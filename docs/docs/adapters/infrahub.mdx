@@ -52,6 +52,7 @@ The adapter reads connection settings from the synchronization configuration and
       token: "<INFRAHUB_TOKEN>"  # Optional if using env var
       branch: "main"            # Optional, defaults to main
       verify_ssl: true          # Optional, defaults to true
+      timeout: 60               # Optional, request timeout in seconds, defaults to 60
       source: "data-sync"       # Optional, CoreAccountGroup name for lineage source
       owner: "network-team"     # Optional, CoreAccountGroup name for lineage owner
   ```
@@ -94,6 +95,7 @@ The adapter reads connection settings from the synchronization configuration and
 | `token` | string | Yes* | - | API token for authentication |
 | `branch` | string | No | main | Target branch for operations |
 | `verify_ssl` | boolean | No | true | Verify SSL certificates |
+| `timeout` | integer | No | 60 | Timeout in seconds for each request to Infrahub |
 | `source` | string | No | - | CoreAccountGroup name to use as lineage source |
 | `owner` | string | No | - | CoreAccountGroup name to use as lineage owner |
 | `pagination_size` | integer | No | 500 | Number of nodes in each page of a read |
@@ -238,6 +240,11 @@ uv run infrahub-sync generate --name from-netbox --directory examples/
 - Ensure referenced objects are synced before objects that reference them (check `order` in configuration)
 - Verify the unique identifier used in references matches the target object's identifier
 - Check logs for "Unable to find ... in the Store" messages
+
+### Request timeouts
+
+- Creating or updating a node with many relationship peers (for example a group with tens of thousands of members) can take longer than the default 60 seconds and fail with `ServerNotResponsiveError`
+- Raise `timeout` in settings for these syncs
 
 ### Branch operations
 
