@@ -1,0 +1,1 @@
+Read direct Microsoft Graph group membership with expanded group lists, batching full reads only for groups at the 20-entry expansion limit. Preserve advanced group queries with batched full membership reads and report full-group and batch-call counts in collection logs.

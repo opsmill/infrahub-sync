@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import gc
+import json
 import logging
 from typing import TYPE_CHECKING, Any, TypeVar
 
@@ -467,8 +468,9 @@ def test_membership_mode_reads_its_endpoint_and_keeps_only_users(membership: str
     adapter.load()
 
     expected_paths = [router.members_path(graph_id(number), transitive=transitive) for number in (11, 12)]
-    assert sorted(member_paths(router)) == expected_paths
-    assert all(router.requests_for(path)[0].url.params["$select"] == "id" for path in expected_paths)
+    assert sorted(member_paths(router)) == (expected_paths if transitive else [])
+    assert (router.requests_for("/groups")[0].url.params.get("$expand") is None) == transitive
+    assert all(router.requests_for(path)[0].url.params["$select"] == "id" for path in expected_paths if transitive)
     groups = loaded(adapter, IdentityGroup)
     assert groups[graph_id(11)].members == [graph_id(1), graph_id(2)]
     assert groups[graph_id(12)].members == [graph_id(1)]
@@ -567,8 +569,8 @@ def test_summary_log_counts_member_requests(caplog: pytest.LogCaptureFixture) ->
     ]
     assert len(summaries) == 1
     fields = summaries[0].split()
-    assert "member_requests=3" in fields
-    assert "requests=5" in fields
+    assert "member_requests=0" in fields
+    assert "requests=2" in fields
 
 
 def test_members_mapping_without_reference_is_refused_naming_the_field() -> None:
@@ -588,7 +590,7 @@ def test_members_mapping_without_reference_is_refused_naming_the_field() -> None
     "refused_path",
     [
         pytest.param("/users", id="users-read"),
-        pytest.param(GraphRouter.members_path(graph_id(11)), id="member-read"),
+        pytest.param(GraphRouter.members_path(graph_id(11), transitive=True), id="member-read"),
     ],
 )
 def test_permission_refusal_during_load_raises_permission_error(refused_path: str) -> None:
@@ -596,7 +598,9 @@ def test_permission_refusal_during_load_raises_permission_error(refused_path: st
     router.add_records("/users", [user_record(1, "alice@example.com")])
     router.add_records("/groups", [group_record(11, "network-engineers")])
     router.add_error(refused_path, 403, code="Authorization_RequestDenied")
-    adapter = make_adapter(make_config([USERS_ENTRY, GROUPS_WITH_MEMBERS_ENTRY]), router)
+    adapter = make_adapter(
+        make_config([USERS_ENTRY, GROUPS_WITH_MEMBERS_ENTRY], settings={"membership": "transitive"}), router
+    )
 
     with pytest.raises(MsgraphPermissionError) as excinfo:
         adapter.load()
@@ -636,7 +640,7 @@ def test_failing_member_read_cancels_the_other_reads_before_the_client_closes(
 ) -> None:
     credential = FakeCredential()
     client_closed_when_cancelled: list[bool] = []
-    router = GatedRouter(gated_path=GraphRouter.members_path(graph_id(12)))
+    router = GatedRouter(gated_path=GraphRouter.members_path(graph_id(12), transitive=True))
 
     async def blocking_sleep(seconds: float) -> None:  # noqa: ARG001 - same signature as asyncio.sleep
         router.sleep_started.set()
@@ -650,9 +654,13 @@ def test_failing_member_read_cancels_the_other_reads_before_the_client_closes(
     router.add_records("/users", [user_record(1, "alice@example.com")])
     router.add_records("/groups", [group_record(11, "network-engineers"), group_record(12, "network-admins")])
     # Group 11 is throttled and waits; group 12 is refused once that wait has started.
-    router.add_error(router.members_path(graph_id(11)), 429, headers={"Retry-After": "1"})
-    router.add_error(router.members_path(graph_id(12)), 403, code="Authorization_RequestDenied")
-    adapter = make_adapter(make_config([USERS_ENTRY, GROUPS_WITH_MEMBERS_ENTRY]), router, credential=credential)
+    router.add_error(router.members_path(graph_id(11), transitive=True), 429, headers={"Retry-After": "1"})
+    router.add_error(router.members_path(graph_id(12), transitive=True), 403, code="Authorization_RequestDenied")
+    adapter = make_adapter(
+        make_config([USERS_ENTRY, GROUPS_WITH_MEMBERS_ENTRY], settings={"membership": "transitive"}),
+        router,
+        credential=credential,
+    )
     # asyncio logs "Task was destroyed but it is pending" and "Task exception was never retrieved" as errors.
     caplog.set_level(logging.WARNING, logger="asyncio")
 
@@ -660,7 +668,7 @@ def test_failing_member_read_cancels_the_other_reads_before_the_client_closes(
         adapter.load()
     gc.collect()
 
-    assert router.members_path(graph_id(12)) in str(excinfo.value)
+    assert router.members_path(graph_id(12), transitive=True) in str(excinfo.value)
     assert client_closed_when_cancelled == [False]
     assert credential.closed is True
     assert [record.getMessage() for record in caplog.records if record.name == "asyncio"] == []
@@ -803,7 +811,7 @@ def test_members_are_read_only_for_groups_that_pass_the_entry_filters() -> None:
 
     adapter.load()
 
-    assert member_paths(router) == [router.members_path(graph_id(11))]
+    assert member_paths(router) == []
     assert loaded(adapter, IdentityGroup)[graph_id(11)].members
 
 
@@ -817,5 +825,162 @@ def test_filter_on_members_reads_the_members_of_every_group() -> None:
 
     adapter.load()
 
-    assert sorted(member_paths(router)) == [router.members_path(graph_id(11)), router.members_path(graph_id(12))]
+    assert member_paths(router) == []
     assert set(loaded(adapter, IdentityGroup)) == {graph_id(11)}
+
+
+@pytest.mark.parametrize("count", [0, 1, 19])
+def test_direct_expansion_under_limit_needs_no_full_read(count: int) -> None:
+    router = GraphRouter(honor_select=True)
+    members = [member_record(graph_id(index)) for index in range(1, count + 1)]
+    router.add_records("/groups", [group_record(100, "Invented group", members=members)])
+    adapter = make_adapter(make_config([GROUPS_WITH_MEMBERS_ENTRY]), router)
+
+    records = adapter._records()["groups"]
+
+    assert records[0]["members"] == sorted(member["id"] for member in members)
+    assert router.paths() == ["/groups"]
+    assert router.requests[0].url.params["$expand"] == "members($select=id)"
+    assert router.requests[0].url.params["$top"] == "999"
+    assert "displayName" in router.requests[0].url.params["$select"]
+
+
+def test_direct_expansion_keeps_only_typed_users_and_deduplicates() -> None:
+    router = GraphRouter()
+    members = [
+        member_record(graph_id(1)),
+        member_record(graph_id(1)),
+        member_record(graph_id(2), GROUP_ODATA_TYPE),
+        member_record(graph_id(3), DEVICE_ODATA_TYPE),
+        {"id": graph_id(4)},
+        {"@odata.type": "#microsoft.graph.user"},
+    ]
+    router.add_records("/groups", [group_record(100, "Invented group", members=members)])
+    adapter = make_adapter(make_config([GROUPS_WITH_MEMBERS_ENTRY]), router)
+
+    assert adapter._records()["groups"][0]["members"] == [graph_id(1)]
+    assert router.paths() == ["/groups"]
+
+
+def test_exact_limit_counts_non_users_and_replaces_expansion() -> None:
+    router = GraphRouter()
+    expanded = [member_record(graph_id(index), DEVICE_ODATA_TYPE) for index in range(20)]
+    router.add_records("/groups", [group_record(100, "Invented group", members=expanded)])
+    router.add_members(graph_id(100), [member_record(graph_id(1))])
+    adapter = make_adapter(make_config([GROUPS_WITH_MEMBERS_ENTRY]), router)
+
+    assert adapter._records()["groups"][0]["members"] == [graph_id(1)]
+    assert router.paths() == ["/groups", "/$batch"]
+    assert len(router.subrequests) == 1
+    assert router.subrequests[0].url.params["$select"] == "id"
+    assert router.subrequests[0].url.params["$count"] == "true"
+    assert router.subrequests[0].headers["ConsistencyLevel"] == "eventual"
+
+
+def test_capped_group_follows_all_member_pages() -> None:
+    router = GraphRouter()
+    expanded = [member_record(graph_id(index)) for index in range(1, 21)]
+    router.add_records("/groups", [group_record(100, "Invented group", members=expanded)])
+    router.add_pages(router.members_path(graph_id(100)), [expanded, [member_record(graph_id(21)), expanded[0]]])
+    adapter = make_adapter(make_config([GROUPS_WITH_MEMBERS_ENTRY]), router)
+
+    assert adapter._records()["groups"][0]["members"] == sorted(graph_id(index) for index in range(1, 22))
+    assert router.paths() == ["/groups", "/$batch", "/$batch"]
+    assert all(request.headers["ConsistencyLevel"] == "eventual" for request in router.subrequests)
+
+
+@pytest.mark.parametrize(("group_count", "capped", "page_size"), [(47, 0, 10), (47, 21, 10), (40, 40, 10), (1, 1, 1)])
+def test_direct_request_counts_and_collection_counters(
+    group_count: int, capped: int, page_size: int, caplog: pytest.LogCaptureFixture
+) -> None:
+    router = GraphRouter()
+    groups = [
+        group_record(
+            100 + index, f"Invented {index}", members=[member_record(graph_id(1))] * (20 if index < capped else 1)
+        )
+        for index in range(group_count)
+    ]
+    router.add_pages("/groups", [groups[offset : offset + page_size] for offset in range(0, group_count, page_size)])
+    for index in range(capped):
+        router.add_members(graph_id(100 + index), [member_record(graph_id(1))])
+    adapter = make_adapter(make_config([GROUPS_WITH_MEMBERS_ENTRY], settings={"page_size": page_size}), router)
+    caplog.set_level(logging.INFO, logger=MSGRAPH_LOGGER)
+
+    records = adapter._records()["groups"]
+
+    assert len(records) == group_count
+    assert len(router.requests_for("/groups")) == (group_count + page_size - 1) // page_size
+    assert len(router.requests_for("/$batch")) == (capped + 19) // 20
+    assert len(router.subrequests) == capped
+    assert all(record["members"] == [graph_id(1)] for record in records)
+    collection_log = next(record.getMessage() for record in caplog.records if "collection read" in record.getMessage())
+    assert f"groups_read_in_full={capped}" in collection_log.split()
+    assert f"batch_calls={(capped + 19) // 20}" in collection_log.split()
+
+
+def test_filtered_out_capped_group_never_gets_full_read() -> None:
+    entry = {**GROUPS_WITH_MEMBERS_ENTRY, "filters": [{"field": "displayName", "operation": "==", "value": "Included"}]}
+    router = GraphRouter()
+    expanded = [member_record(graph_id(1))] * 20
+    router.add_records(
+        "/groups",
+        [
+            group_record(100, "Included", members=expanded),
+            group_record(101, "Excluded", members=expanded),
+        ],
+    )
+    router.add_members(graph_id(100), [member_record(graph_id(1))])
+    adapter = make_adapter(make_config([entry]), router)
+
+    adapter._records()
+
+    assert [router.relative_path(request) for request in router.subrequests] == [router.members_path(graph_id(100))]
+
+
+def test_advanced_group_query_keeps_filter_and_batches_without_expand() -> None:
+    router = GraphRouter()
+    router.add_records("/groups", [group_record(100, "Invented group")])
+    router.add_members(graph_id(100), [member_record(graph_id(1))])
+    entry = {**GROUPS_WITH_MEMBERS_ENTRY, "mapping": "chosen"}
+    settings = {
+        "collections": {"chosen": {"resource": "groups", "advanced_query": True, "filter": "securityEnabled eq true"}}
+    }
+    adapter = make_adapter(make_config([entry], settings=settings), router)
+
+    assert adapter._records()["chosen"][0]["members"] == [graph_id(1)]
+    request = router.requests_for("/groups")[0]
+    assert "$expand" not in request.url.params
+    assert request.url.params["$filter"] == "securityEnabled eq true"
+    assert request.url.params["$count"] == "true"
+    assert request.headers["ConsistencyLevel"] == "eventual"
+    assert router.paths() == ["/groups", "/$batch"]
+
+
+@pytest.mark.parametrize("members", [None, {}, ["invalid"]])
+def test_invalid_expansion_fails_instead_of_dropping_members(members: object) -> None:
+    router = GraphRouter()
+    router.add_body("/groups", json.dumps({"value": [group_record(100, "Invented group", members=members)]}).encode())
+    adapter = make_adapter(make_config([GROUPS_WITH_MEMBERS_ENTRY]), router)
+
+    with pytest.raises(msgraphsync.MsgraphRequestError, match="valid expanded 'members' list"):
+        adapter._records()
+
+    assert router.paths() == ["/groups"]
+
+
+def test_direct_expansion_retains_collection_filter_on_every_page() -> None:
+    router = GraphRouter()
+    router.add_pages("/groups", [[group_record(100, "Invented one")], [group_record(101, "Invented two")]])
+    entry = {**GROUPS_WITH_MEMBERS_ENTRY, "mapping": "chosen"}
+    settings = {
+        "page_size": 1,
+        "collections": {"chosen": {"resource": "groups", "filter": "startswith(displayName,'Invented')"}},
+    }
+    adapter = make_adapter(make_config([entry], settings=settings), router)
+
+    assert len(adapter._records()["chosen"]) == 2
+    for request in router.requests:
+        assert request.url.params["$expand"] == "members($select=id)"
+        assert request.url.params["$filter"] == "startswith(displayName,'Invented')"
+        assert request.url.params["$top"] == "1"
+    assert router.subrequests == []

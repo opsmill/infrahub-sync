@@ -7,6 +7,7 @@ fails at import time where the optional SDK is missing.
 
 from __future__ import annotations
 
+import json
 import time
 from typing import TYPE_CHECKING, Any
 
@@ -137,6 +138,7 @@ class GraphRouter:
         self.honor_select = honor_select
         self.base_path = httpx.URL(self.base_url).path.rstrip("/")
         self.requests: list[httpx.Request] = []
+        self.subrequests: list[httpx.Request] = []
         self._pages: dict[str, list[list[dict[str, Any]]]] = {}
         self._queued: dict[str, list[Callable[[httpx.Request], httpx.Response]]] = {}
 
@@ -224,6 +226,25 @@ class GraphRouter:
         queued = self._queued.get(path)
         if queued:
             return queued.pop(0)(request)
+        if path == "/$batch":
+            responses = []
+            for operation in json.loads(request.content)["requests"]:
+                assert operation["method"] == "GET"
+                subrequest = httpx.Request(
+                    "GET", self.base_url + operation["url"], headers=operation.get("headers", {})
+                )
+                self.subrequests.append(subrequest)
+                response = self.handle(subrequest)
+                self.requests.pop()
+                responses.append(
+                    {
+                        "id": operation["id"],
+                        "status": response.status_code,
+                        "headers": dict(response.headers),
+                        "body": response.json(),
+                    }
+                )
+            return httpx.Response(200, json={"responses": list(reversed(responses))})
         pages = self._pages.get(path, [[]])
         token = request.url.params.get("$skiptoken")
         index = int(token) if token else 0
@@ -233,7 +254,25 @@ class GraphRouter:
         if path.endswith(USER_CAST):
             records = [record for record in records if record.get("@odata.type", USER_ODATA_TYPE) == USER_ODATA_TYPE]
         if self.honor_select:
-            records = _project(records, request.url.params.get("$select"))
+            select = request.url.params.get("$select")
+            if select and request.url.params.get("$expand"):
+                select += ",members"
+            records = _project(records, select)
+        if request.url.params.get("$expand") == "members($select=id)":
+            records = [
+                {
+                    **record,
+                    "members": record.get(
+                        "members",
+                        [
+                            member
+                            for page in self._pages.get(self.members_path(str(record["id"])), [[]])
+                            for member in page
+                        ],
+                    )[:20],
+                }
+                for record in records
+            ]
         body: dict[str, Any] = {"value": records}
         if index + 1 < len(pages):
             body["@odata.nextLink"] = str(request.url.copy_set_param("$skiptoken", str(index + 1)))
