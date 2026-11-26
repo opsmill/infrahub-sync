@@ -1,0 +1,27 @@
+tasks/adapters.py
+  s_5c07df28acc2f7::t_e684d8a8804235 9-11
+AGENTS.md
+  s_5c07df28acc2f7::t_e684d8a8804235 244
+.github/workflows/workflow-tests.yml
+  s_5c07df28acc2f7::t_e684d8a8804235 235-236
+docs/docs/development/knowledge/image-publishing.md
+  s_5c07df28acc2f7::t_e684d8a8804235 68-70
+docs/docs/development/knowledge/repository-tour.md
+  s_5c07df28acc2f7::t_e684d8a8804235 511,611
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "590ba536d4494fe85f794bdad91e72ba4a2329a7",
+  "prompts": {},
+  "sessions": {
+    "s_5c07df28acc2f7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fbc39d46-65b3-4b37-963d-93c800de638e",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
