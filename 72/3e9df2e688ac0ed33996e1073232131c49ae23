@@ -1,0 +1,25 @@
+docker-compose.yml
+  s_b7e124e0850544::t_b139555065f83b 183,240,259,323,395
+infrahub_sync/testcontainers/docker-compose.yml
+  s_b7e124e0850544::t_75aecba427788c 183,240,259,323,395
+pyproject.toml
+  s_b7e124e0850544::t_05168b06ed4784 3
+uv.lock
+  s_b7e124e0850544::t_3ded23ecb7f75f 1326
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "723e9df2e688ac0ed33996e1073232131c49ae23",
+  "prompts": {},
+  "sessions": {
+    "s_b7e124e0850544": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "2a9e16b5-a567-44a0-b993-a44493a00002",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
