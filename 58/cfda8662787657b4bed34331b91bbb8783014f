@@ -1,0 +1,81 @@
+.agents/skills/speckit-agent-context-update/SKILL.md
+  s_90e4d4a45e3d38::t_c7be450522e7bc 8-10
+.agents/skills/speckit-analyze/SKILL.md
+  s_90e4d4a45e3d38::t_86d1f7d9c41440 9,61,78,110-114,126-127,160-162,170-171,178,199-205
+.agents/skills/speckit-checklist/SKILL.md
+  s_90e4d4a45e3d38::t_8ee07459e860da 9
+.agents/skills/speckit-checkpoint-commit/SKILL.md
+  s_90e4d4a45e3d38::t_05dcfecbbcd67e 8-10
+.agents/skills/speckit-clarify/SKILL.md
+  s_90e4d4a45e3d38::t_32519df4e83bbb 9
+.agents/skills/speckit-constitution/SKILL.md
+  s_90e4d4a45e3d38::t_ce8fc9ebcc9ad6 9
+.agents/skills/speckit-converge/SKILL.md
+  s_90e4d4a45e3d38::t_c2fad4fc4a4321 8
+.agents/skills/speckit-critique-run/SKILL.md
+  s_90e4d4a45e3d38::t_5b243685340aae 8-10,31,224
+.agents/skills/speckit-git-commit/SKILL.md
+  s_90e4d4a45e3d38::t_99c68c94bffe0d 8-10
+.agents/skills/speckit-git-feature/SKILL.md
+  s_90e4d4a45e3d38::t_a886f3ebe7df2b 8-10
+.agents/skills/speckit-git-initialize/SKILL.md
+  s_90e4d4a45e3d38::t_5fff6b375998f3 8-10
+.agents/skills/speckit-git-remote/SKILL.md
+  s_90e4d4a45e3d38::t_4981243aaf9bf7 8-10
+.agents/skills/speckit-git-validate/SKILL.md
+  s_90e4d4a45e3d38::t_6c8031951b7fa7 8-10
+.agents/skills/speckit-implement/SKILL.md
+  s_90e4d4a45e3d38::t_17e2bbc04f5dbd 9
+.agents/skills/speckit-opsmill-auto/SKILL.md
+  s_90e4d4a45e3d38::t_97b58094f69e2a 8-10
+.agents/skills/speckit-opsmill-extract/SKILL.md
+  s_90e4d4a45e3d38::t_c816a18b5ad30c 8-10
+.agents/skills/speckit-opsmill-implement/SKILL.md
+  s_90e4d4a45e3d38::t_f6707bbfe489b4 8-10
+.agents/skills/speckit-opsmill-prep/SKILL.md
+  s_90e4d4a45e3d38::t_e0338f65eba38f 8-10
+.agents/skills/speckit-opsmill-qa/SKILL.md
+  s_90e4d4a45e3d38::t_56fbdc8b902b61 8-10
+.agents/skills/speckit-opsmill-retrospect/SKILL.md
+  s_90e4d4a45e3d38::t_f295b35b468147 8-10
+.agents/skills/speckit-opsmill-summary/SKILL.md
+  s_90e4d4a45e3d38::t_0e43698a1f3a00 8-10
+.agents/skills/speckit-plan/SKILL.md
+  s_90e4d4a45e3d38::t_d0c0922221bf40 9
+.agents/skills/speckit-specify/SKILL.md
+  s_90e4d4a45e3d38::t_0ea40f7d822f9a 9,98,100,116
+.agents/skills/speckit-tasks/SKILL.md
+  s_90e4d4a45e3d38::t_80c79758ff2872 9,72,79,141,200-203
+.agents/skills/speckit-taskstoissues/SKILL.md
+  s_90e4d4a45e3d38::t_6c80476b8c95bc 8-10,32,178
+.specify/init-options.json
+  s_90e4d4a45e3d38::t_f8693bb80a96f1 8
+.specify/integration.json
+  s_90e4d4a45e3d38::t_cde25b6c42c0e1 2
+.specify/integrations/claude.manifest.json
+  s_90e4d4a45e3d38::t_d6fc6d01901b15 3-4,6-14
+.specify/integrations/speckit.manifest.json
+  s_90e4d4a45e3d38::t_5d78601d71aa98 3,6,9,17-18
+.specify/scripts/bash/common.sh
+  s_90e4d4a45e3d38::t_f22af28c0e9f63 636-640,702,715-716,740,759-762,767-768,784,791,819-820,845-846,858-859,925-935
+.specify/scripts/bash/create-new-feature.sh
+  s_90e4d4a45e3d38::t_3af1cf94e429ea 91-92
+.specify/scripts/bash/markdown_sections.py
+  s_90e4d4a45e3d38::t_592cd38e760b74 1-230
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "58cfda8662787657b4bed34331b91bbb8783014f",
+  "prompts": {},
+  "sessions": {
+    "s_90e4d4a45e3d38": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5c36fadc-867e-4529-bea2-22a1f6ce2e8a",
+        "model": "unknown"
+      },
+      "human_author": "Pol Michel <polmichel29@gmail.com>"
+    }
+  }
+}
