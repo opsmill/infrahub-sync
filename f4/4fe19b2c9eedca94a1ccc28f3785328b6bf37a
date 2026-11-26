@@ -1,0 +1,32 @@
+tests/compose/lifecycle.py
+  s_5c07df28acc2f7::t_cde80fa2cc896d 490-493,496-497,507
+tests/compose/test_lifecycle.py
+  s_5c07df28acc2f7::t_01c2a50c8e2f7d 59-61
+  s_5c07df28acc2f7::t_cbfcc82040c62a 18,62-64,266-268,531-533
+tests/compose/test_bootstrap_idempotence.py
+  s_5c07df28acc2f7::t_01c2a50c8e2f7d 68-70
+  s_5c07df28acc2f7::t_cde80fa2cc896d 211,222
+tests/compose/test_configuration_free_startup.py
+  s_5c07df28acc2f7::t_49772cf010b4b3 85-98
+  s_5c07df28acc2f7::t_56d85027b68c92 286-287
+  s_5c07df28acc2f7::t_f7eee96bc22a53 248-249,252
+  s_5c07df28acc2f7::t_21aadaae6e98be 206-207,211-216,222
+  s_5c07df28acc2f7::t_df61562fb1e791 149-159
+  s_5c07df28acc2f7::t_3da355cecac4ad 7-9
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f44fe19b2c9eedca94a1ccc28f3785328b6bf37a",
+  "prompts": {},
+  "sessions": {
+    "s_5c07df28acc2f7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fbc39d46-65b3-4b37-963d-93c800de638e",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
