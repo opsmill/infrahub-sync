@@ -1,0 +1,52 @@
+infrahub_sync/adapter_files/libraries.py
+  s_5c07df28acc2f7::t_9b276ba2cc0232 77-78,633-642,670-672,691-698,702
+  s_5c07df28acc2f7::t_f873c101e7b965 45,69,609-616,836-837
+dev/specs/031-registered-adapters/contracts/adapter-file.md
+  s_5c07df28acc2f7::t_1182f9dd02fd4c 10-12,25-30,152-154
+tests/adapter_files/test_libraries.py
+  s_5c07df28acc2f7::t_61f081cf86e827 29-37,79-94,138,224-261,402
+  s_5c07df28acc2f7::t_37007ee2e130d5 431
+tests/adapter_files/test_archive.py
+  s_5c07df28acc2f7::t_37007ee2e130d5 76,125-126
+  s_5c07df28acc2f7::t_02f8a802adf2f8 75
+  s_5c07df28acc2f7::t_67bfdcf61326e1 74,123-124,127-129
+  s_5c07df28acc2f7::t_77a4e7b3eac085 130-131
+tests/adapter_files/test_unpacked_copy.py
+  s_5c07df28acc2f7::t_d960fab8b194dc 427-432,434-442
+  s_5c07df28acc2f7::t_a05c06951bd285 29,209-219,222,224-230
+  s_5c07df28acc2f7::t_ce552f1d73844e 27,433
+infrahub_sync/adapter_files/unpacked_copies.py
+  s_5c07df28acc2f7::t_af3b9bc9dfca47 22,41,104-106,121-127,305-306
+tests/service/test_adapter_registration.py
+  s_5c07df28acc2f7::t_80abf3a8041ff8 49,400-414,535-542
+docs/docs/reference/sync-http-api.mdx
+  s_5c07df28acc2f7::t_1182f9dd02fd4c 774-776
+infrahub_sync/cli_adapters.py
+  s_5c07df28acc2f7::t_8d7c3106d3db18 68-69
+tests/adapter_files/archives.py
+  s_5c07df28acc2f7::t_6c6050a1ccecf8 5,9-10,102-142
+dev/specs/031-registered-adapters/research.md
+  s_5c07df28acc2f7::t_03d9aeafa5ee40 884-896
+infrahub_sync/adapter_files/archive.py
+  s_5c07df28acc2f7::t_9ca3baf3ee8b50 47-48,154-160
+  s_5c07df28acc2f7::t_2271ab720832ad 5-6
+  s_5c07df28acc2f7::t_91737017ce638a 112-113,120,321,353-354,358-359,381-406,414-416,423
+changelog/+adapter-file-registration-refusals.security.md
+  s_5c07df28acc2f7::t_88fe5f1ef163e6 1-8
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "983fe7c953488b7eef42af3561a19d4a522199b2",
+  "prompts": {},
+  "sessions": {
+    "s_5c07df28acc2f7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fbc39d46-65b3-4b37-963d-93c800de638e",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
