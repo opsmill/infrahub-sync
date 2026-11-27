@@ -1,0 +1,26 @@
+tests/service/test_flow_adapter_loading.py
+  s_5c07df28acc2f7::t_6a0d1dc625f9d7 11,13,26,565-601
+  s_5c07df28acc2f7::t_dfc73e4370c9b0 602-603
+tests/adapter_files/test_loading.py
+  s_5c07df28acc2f7::t_38a0e2f171a477 11
+  s_5c07df28acc2f7::t_711fed62f8c469 858-867,882,884-886,891-911
+  s_5c07df28acc2f7::t_a1136a432ce5aa 912-913
+infrahub_sync/adapter_files/loading.py
+  s_5c07df28acc2f7::t_c08ef9c8bae238 454-456,787-789,791,794-799
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "cc5ce9db64cd9a85fce1651b67ccdfa0ebd3ddd2",
+  "prompts": {},
+  "sessions": {
+    "s_5c07df28acc2f7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fbc39d46-65b3-4b37-963d-93c800de638e",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
