@@ -1,0 +1,39 @@
+infrahub_sync/adapter_files/loading.py
+  s_5c07df28acc2f7::t_fe295dbc33fac1 32-35
+tests/adapter_files/test_loading.py
+  s_5c07df28acc2f7::t_20a6fb91d49cfb 233
+dev/specs/031-registered-adapters/contracts/http-api.md
+  s_5c07df28acc2f7::t_fe295dbc33fac1 230-233,278
+docs/docs/reference/sync-http-api.mdx
+  s_5c07df28acc2f7::t_fe295dbc33fac1 660,728
+tests/service/test_failure_cause.py
+  s_5c07df28acc2f7::t_20a6fb91d49cfb 624
+docs/docs/adapters/managing-adapters.mdx
+  s_5c07df28acc2f7::t_fe295dbc33fac1 168-172
+infrahub_sync/product_store/configs.py
+  s_5c07df28acc2f7::t_fe295dbc33fac1 224-226
+dev/specs/031-registered-adapters/contracts/cli.md
+  s_5c07df28acc2f7::t_fe295dbc33fac1 196-199
+infrahub_sync/cli_adapters.py
+  s_5c07df28acc2f7::t_fe295dbc33fac1 100-101
+changelog/+adapter-move-schedule-races.fixed.md
+  s_5c07df28acc2f7::t_fe295dbc33fac1 4
+infrahub_sync/service/failure_cause.py
+  s_5c07df28acc2f7::t_fe295dbc33fac1 816-818
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "1f9403c386f732aab0073d25b79c7fca6625ac3a",
+  "prompts": {},
+  "sessions": {
+    "s_5c07df28acc2f7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fbc39d46-65b3-4b37-963d-93c800de638e",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
