@@ -1,0 +1,34 @@
+dev/specs/031-registered-adapters/research.md
+  s_5c07df28acc2f7::t_7cdd95b1d7b71a 680-691
+adapters/README.md
+  s_5c07df28acc2f7::t_463ea122e729a1 75-84
+infrahub_sync/adapter_files/build.py
+  s_5c07df28acc2f7::t_f2a29efca462ce 967,982
+  s_5c07df28acc2f7::t_6175532579cedc 17-18,58,60,279,281-282,285,287-288,339-340,470-520,640,646-647,693,939-941
+dev/specs/031-registered-adapters/contracts/cli.md
+  s_5c07df28acc2f7::t_463ea122e729a1 122-123,140-156
+tests/adapter_files/test_build.py
+  s_5c07df28acc2f7::t_07dd3ebc3b2cdf 36,388,429-486
+  s_5c07df28acc2f7::t_cb7dee0109faad 487-488
+tests/adapters_parity/test_ipfabricsync_project.py
+  s_5c07df28acc2f7::t_8117053ac0cd4f 19,21-22,50-55,204-205,207-208,210,740
+  s_5c07df28acc2f7::t_07dd3ebc3b2cdf 211-212
+adapters/ipfabricsync/pyproject.toml
+  s_5c07df28acc2f7::t_06da78ea4f10dd 31-33,35-36
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "570e9622cc6eb8d5e211a1a34f151f1ff43e2dee",
+  "prompts": {},
+  "sessions": {
+    "s_5c07df28acc2f7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fbc39d46-65b3-4b37-963d-93c800de638e",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
