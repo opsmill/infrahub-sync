@@ -1,0 +1,26 @@
+infrahub_sync/adapter_files/build.py
+  s_5c07df28acc2f7::t_f18d7e19b16983 12-19,22-34,37-56,59-63,65
+  s_5c07df28acc2f7::t_41f140e20da98a 1186,1258
+  s_5c07df28acc2f7::t_4744a8d19d5472 1143-1152,1180,1184-1185,1187-1210,1217-1218,1232,1236,1240-1257,1259-1329,1400-1406,1613,1623
+development/Dockerfile
+  s_5c07df28acc2f7::t_f18d7e19b16983 103-107
+tests/adapter_files/test_build.py
+  s_5c07df28acc2f7::t_d84addc8f5a5ff 1708-1787
+  s_5c07df28acc2f7::t_3d0da61a91e3be 1092-1097,1103-1106,1108,1117,1130,1141-1212
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "12f6bfd06640c014e52d153b7776221611a5106a",
+  "prompts": {},
+  "sessions": {
+    "s_5c07df28acc2f7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fbc39d46-65b3-4b37-963d-93c800de638e",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
