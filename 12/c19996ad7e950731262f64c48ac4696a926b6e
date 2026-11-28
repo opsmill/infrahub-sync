@@ -1,0 +1,28 @@
+tests/dev_stack/test_build_inputs.py
+  s_5c07df28acc2f7::t_a4bed4ffa93639 99-113,138-147
+tests/image/test_build_context.py
+  s_5c07df28acc2f7::t_7135593c3df49f 9
+  s_5c07df28acc2f7::t_f7a55bea393e1e 74
+  s_5c07df28acc2f7::t_85abeac596420d 69-73,75-77
+tasks/dev.py
+  s_5c07df28acc2f7::t_a4bed4ffa93639 160-165,167-169,653-664,669,675
+  s_5c07df28acc2f7::t_f7a55bea393e1e 652,670,686
+.dockerignore
+  s_5c07df28acc2f7::t_a4bed4ffa93639 13-20
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "12c19996ad7e950731262f64c48ac4696a926b6e",
+  "prompts": {},
+  "sessions": {
+    "s_5c07df28acc2f7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fbc39d46-65b3-4b37-963d-93c800de638e",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
