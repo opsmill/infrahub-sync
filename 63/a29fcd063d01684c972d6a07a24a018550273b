@@ -1,0 +1,31 @@
+docs/docs/development/guides/adding-an-adapter.md
+  s_5c07df28acc2f7::t_07d01cddbd7148 327-334,349-350
+  s_5c07df28acc2f7::t_6314428690b699 351
+dev/specs/031-registered-adapters/contracts/adapter-file.md
+  s_5c07df28acc2f7::t_3dae6d0c4596e7 249-258
+dev/specs/031-registered-adapters/contracts/cli.md
+  s_5c07df28acc2f7::t_3dae6d0c4596e7 115-123,129-130,143-149,156-168,170-172,175-176,230,232-233,235,237-238,241-244,246-259
+  s_5c07df28acc2f7::t_07d01cddbd7148 169
+dev/specs/031-registered-adapters/research.md
+  s_5c07df28acc2f7::t_07d01cddbd7148 567-603
+changelog/+adapter-build-from-lock.changed.md
+  s_5c07df28acc2f7::t_07d01cddbd7148 1
+adapters/README.md
+  s_5c07df28acc2f7::t_07d01cddbd7148 286-293
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "63a29fcd063d01684c972d6a07a24a018550273b",
+  "prompts": {},
+  "sessions": {
+    "s_5c07df28acc2f7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fbc39d46-65b3-4b37-963d-93c800de638e",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
