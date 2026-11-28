@@ -1,0 +1,40 @@
+infrahub_sync/adapter_files/build.py
+  s_5c07df28acc2f7::t_9209b3743f74ef 100,484-491,495-496,520-522,549-550,552,558-559,573,577,580-769,771-773,775-796,800-851,859,865-873,876,888-915,919-921,930,942-943,945-946,948,950
+  s_5c07df28acc2f7::t_0986249e1964b7 208-209,797-799,1026-1061,1063-1067,1072-1073,1094,1182-1186,1190-1197,1217-1218,1229,1232,1237,1260-1261
+  s_5c07df28acc2f7::t_f2b571d52c4f30 294,296-297,301,352,444-446
+  s_5c07df28acc2f7::t_fd48813398bb7f 770
+  s_5c07df28acc2f7::t_aa44ceb947d541 774,916-918
+  s_5c07df28acc2f7::t_4ab3b3a2517edc 12-43,64,68,70,112-116
+adapters/ipfabricsync/pyproject.toml
+  s_5c07df28acc2f7::t_ba01851717f9d0 31-36,38-39
+tests/adapter_files/test_build.py
+  s_5c07df28acc2f7::t_5e5b1968d5d1ee 624,626,629,631-647,722,764,767-771,810-811,813,817-818,821-823,849,852,858-862,872,876,905,919,1030,1039-1042,1044,1047,1049,1052-1054,1070,1078,1332-1333
+  s_5c07df28acc2f7::t_4fed5935c738a9 102,311,328-347,349,351-403,408,410,414-467,472-487,490,493-496,502-542,548-575,578,580-582,587-590,593-599,603,606,608-610,613,615,619-623,625,627-628,630,648-668,674-701
+  s_5c07df28acc2f7::t_40ca74332db506 157-162,669-673,873-875
+  s_5c07df28acc2f7::t_09b5a73b0746e2 6-13,70,94,96,98-101,103-110,124,129-156,163-211
+  s_5c07df28acc2f7::t_0f341c9b9c8977 212-213
+tests/adapters_parity/test_ipfabricsync_project.py
+  s_5c07df28acc2f7::t_1526c80ab0695d 19-21,24,205-206,211-215,742-748,750,760-762
+changelog/+adapter-build-from-lock.changed.md
+  s_5c07df28acc2f7::t_4cf0e141ef7c0f 1
+tests/fixtures/adapter_projects/sample/1.0.0/uv.lock
+  s_5c07df28acc2f7::t_844fd0df19a39c 1-8
+tests/fixtures/adapter_projects/sample/1.1.0/uv.lock
+  s_5c07df28acc2f7::t_9ff486c9454d9e 1-8
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "4185e2cca42d15111b819e6c84c4e8aafbca86a7",
+  "prompts": {},
+  "sessions": {
+    "s_5c07df28acc2f7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fbc39d46-65b3-4b37-963d-93c800de638e",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
