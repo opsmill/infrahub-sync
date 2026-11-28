@@ -1,0 +1,28 @@
+tests/adapter_files/test_declaration.py
+  s_5c07df28acc2f7::t_3f6073ac8ae569 267-271
+tests/client/test_schedules.py
+  s_5c07df28acc2f7::t_a480c96808f2ba 134-141,143
+changelog/+registered-adapter-review-fixes.fixed.md
+  s_5c07df28acc2f7::t_a76ad15e51dc84 1
+tests/cli/test_adapters_command.py
+  s_5c07df28acc2f7::t_a480c96808f2ba 760,762
+  s_5c07df28acc2f7::t_3f6073ac8ae569 758
+infrahub_sync/service/adapter_routes.py
+  s_5c07df28acc2f7::t_3f6073ac8ae569 78-79
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "79f497b078d53c0f6ad37310c4b78de8d8bcfe58",
+  "prompts": {},
+  "sessions": {
+    "s_5c07df28acc2f7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fbc39d46-65b3-4b37-963d-93c800de638e",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
