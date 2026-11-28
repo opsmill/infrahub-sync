@@ -1,0 +1,28 @@
+tests/service/test_adapter_move_route.py
+  s_5c07df28acc2f7::t_5f5e18c3ee5a80 319,322-342,346-354
+  s_5c07df28acc2f7::t_3aca665b913dfc 343-345
+tests/service/test_adapter_removal_route.py
+  s_5c07df28acc2f7::t_3aca665b913dfc 310-312
+  s_5c07df28acc2f7::t_5f5e18c3ee5a80 284,287,292-309,313-315
+  s_5c07df28acc2f7::t_c4fde165754312 316-317
+infrahub_sync/service/adapter_routes.py
+  s_5c07df28acc2f7::t_a31adb38c2a6a2 33-37,54,59,61-77,160,200,221
+dev/specs/031-registered-adapters/contracts/http-api.md
+  s_5c07df28acc2f7::t_ca587b662d969c 37-40
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "6b41bb349eedc72b80b8006b1ad7541e8010a976",
+  "prompts": {},
+  "sessions": {
+    "s_5c07df28acc2f7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fbc39d46-65b3-4b37-963d-93c800de638e",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
