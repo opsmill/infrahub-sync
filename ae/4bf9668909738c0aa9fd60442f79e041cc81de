@@ -1,0 +1,23 @@
+AGENTS.md
+  s_5c07df28acc2f7::t_b64156ef7758a1 245
+dev/specs/031-registered-adapters/spec.md
+  s_5c07df28acc2f7::t_7408f1388db3d1 686-687
+dev/specs/031-registered-adapters/tasks.md
+  s_5c07df28acc2f7::t_a57d4ca6f3ac66 669-670
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ae4bf9668909738c0aa9fd60442f79e041cc81de",
+  "prompts": {},
+  "sessions": {
+    "s_5c07df28acc2f7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fbc39d46-65b3-4b37-963d-93c800de638e",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
