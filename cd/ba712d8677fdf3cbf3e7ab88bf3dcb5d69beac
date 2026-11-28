@@ -1,0 +1,30 @@
+tests/client/test_adapters.py
+  s_5c07df28acc2f7::t_40e065eda4b407 24-25,443-466
+  s_5c07df28acc2f7::t_564c6a6eb63c18 467-468
+tests/client/test_schedules.py
+  s_5c07df28acc2f7::t_40e065eda4b407 116-147
+infrahub_sync/cli_adapters.py
+  s_5c07df28acc2f7::t_814c437c313831 103-104,106-107
+  s_5c07df28acc2f7::t_b03470efa189c4 105
+tests/cli/test_schedule_commands.py
+  s_5c07df28acc2f7::t_be3c50e09b0a8b 587-634
+tests/cli/test_client_commands.py
+  s_5c07df28acc2f7::t_a878735d57b8d7 393-434
+  s_5c07df28acc2f7::t_92b4c2a7e1e978 390-392
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "cdba712d8677fdf3cbf3e7ab88bf3dcb5d69beac",
+  "prompts": {},
+  "sessions": {
+    "s_5c07df28acc2f7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fbc39d46-65b3-4b37-963d-93c800de638e",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
