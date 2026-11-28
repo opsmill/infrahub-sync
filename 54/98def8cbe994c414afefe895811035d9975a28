@@ -1,0 +1,37 @@
+AGENTS.md
+  s_5c07df28acc2f7::t_1188faf495e160 119,244
+docs/docs/development-stack.mdx
+  s_5c07df28acc2f7::t_1188faf495e160 225-230
+tasks/adapters.py
+  s_5c07df28acc2f7::t_1188faf495e160 10-12,171-177,196-197
+docs/docs/development/guides/adding-an-adapter.md
+  s_5c07df28acc2f7::t_6e5ae065fc4797 81,91-95,311-315,322-340,445
+dev/specs/031-registered-adapters/research.md
+  s_5c07df28acc2f7::t_1ba9d67255c5b4 513-566,734-746,750-751
+  s_5c07df28acc2f7::t_d5fe7957aff351 747-749
+dev/specs/031-registered-adapters/contracts/cli.md
+  s_5c07df28acc2f7::t_1049aaa06eadf0 106-139,150-153,164-191,206-212,216-217,231-232
+adapters/README.md
+  s_5c07df28acc2f7::t_38ea372adcb680 23,54,59-60,75-88,127-139,182,245-246,250-257,272-288
+docs/docs/development/knowledge/repository-tour.md
+  s_5c07df28acc2f7::t_1188faf495e160 474,519-520
+dev/specs/031-registered-adapters/handoff.md
+  s_5c07df28acc2f7::t_09c90f4682b4c1 130-144
+  s_5c07df28acc2f7::t_737e71dd1c5865 229-248,384-386
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "5498def8cbe994c414afefe895811035d9975a28",
+  "prompts": {},
+  "sessions": {
+    "s_5c07df28acc2f7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fbc39d46-65b3-4b37-963d-93c800de638e",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
