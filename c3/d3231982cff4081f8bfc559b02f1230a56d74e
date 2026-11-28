@@ -1,0 +1,94 @@
+docs/docs/reference/cli.mdx
+  s_5c07df28acc2f7::t_a5440fdef6fcee 53,1008,1022,1026,1028-1064,1066,1071,1080
+pyproject.toml
+  s_5c07df28acc2f7::t_a5440fdef6fcee 131-134,158
+tasks/netbox.py
+  s_5c07df28acc2f7::t_a5440fdef6fcee 110
+changelog/+demo-prepare.added.md
+  s_5c07df28acc2f7::t_a5440fdef6fcee 1
+tests/cli/test_demo_prepare.py
+  s_5c07df28acc2f7::t_a5440fdef6fcee 1,14,22,39-43,47,114-115,169-204
+tests/demo/test_prepare.py
+  s_5c07df28acc2f7::t_a5440fdef6fcee 13,18,20,313-541
+docs/docs/adapters/choosing-an-adapter.mdx
+  s_5c07df28acc2f7::t_a5440fdef6fcee 96
+tasks/dev.py
+  s_5c07df28acc2f7::t_a5440fdef6fcee 19,222,701,1414,1457,1462,1473,1477,1481,1489,1507,1514
+changelog/+demo-prepare-branch.added.md
+  s_5c07df28acc2f7::t_a5440fdef6fcee 1
+changelog/+infrahubctl-dev-only.changed.md
+  s_5c07df28acc2f7::t_a5440fdef6fcee 1
+tests/cli/test_login_commands.py
+  s_5c07df28acc2f7::t_a5440fdef6fcee 351,358-364
+docs/docs/tutorials/try-the-netbox-demo.mdx
+  s_5c07df28acc2f7::t_a5440fdef6fcee 16,20-21,27,33,35-46,73-75,87,91,114,116,119-126,152,157,160-161,164-169,171-172,181,188-189,191,193-194,204-207,269-276,278
+tests/demo/fakes.py
+  s_5c07df28acc2f7::t_a5440fdef6fcee 20,187-214
+AGENTS.md
+  s_5c07df28acc2f7::t_a5440fdef6fcee 123
+docs/docs/installation.mdx
+  s_5c07df28acc2f7::t_a5440fdef6fcee 49-52,57,65,68-76
+infrahub_sync/demo/errors.py
+  s_5c07df28acc2f7::t_a5440fdef6fcee 24-27
+tests/dev_stack/test_dev_tasks.py
+  s_5c07df28acc2f7::t_a5440fdef6fcee 28,35-36,95,114,814-816,831-832
+docs/docs/contributing.mdx
+  s_5c07df28acc2f7::t_a5440fdef6fcee 60-61
+docs/docs/reference/sync-http-api.mdx
+  s_5c07df28acc2f7::t_a9f753bab2e8c2 50-53
+  s_5c07df28acc2f7::t_449015e3ba196c 49
+development/Dockerfile
+  s_5c07df28acc2f7::t_a5440fdef6fcee 51-54
+tests/image/test_demo_assets.py
+  s_5c07df28acc2f7::t_a5440fdef6fcee 1,38
+examples/netbox_to_infrahub/README.md
+  s_5c07df28acc2f7::t_a5440fdef6fcee 18
+infrahub_sync/cli.py
+  s_5c07df28acc2f7::t_a5440fdef6fcee 196-198,3579-3580,3583-3584,3603-3610,3614-3618,3620,3622-3636,3648-3651,3664
+README.md
+  s_5c07df28acc2f7::t_a5440fdef6fcee 22-24
+infrahub_sync/demo/prepare.py
+  s_5c07df28acc2f7::t_a5440fdef6fcee 1,3-7,24,36-39,44-54,85-96,122-123,196-269,328-329,331,335-342,348-350,355-357,359-373,385-386
+docs/docs/development-stack.mdx
+  s_5c07df28acc2f7::t_a5440fdef6fcee 41-42,628
+changelog/+demo-prepare-netbox.changed.md
+  s_5c07df28acc2f7::t_a5440fdef6fcee 1
+adapters/aci/uv.lock
+  s_5c07df28acc2f7::t_1e8b5ba671c744 389
+adapters/genericrestapi/uv.lock
+  s_5c07df28acc2f7::t_dadfbee5d5a3c5 389
+adapters/ipfabricsync/uv.lock
+  s_5c07df28acc2f7::t_20ce93b2e3f603 617
+adapters/msgraphsync/uv.lock
+  s_5c07df28acc2f7::t_47485df048c292 810
+adapters/nautobot/uv.lock
+  s_5c07df28acc2f7::t_9ab8cd9762dd03 389
+adapters/netbox/uv.lock
+  s_5c07df28acc2f7::t_d74ca41e4f192e 392
+adapters/peeringmanager/uv.lock
+  s_5c07df28acc2f7::t_4e47bd2125560e 389
+adapters/prometheus/uv.lock
+  s_5c07df28acc2f7::t_30367053daed39 389
+adapters/slurpitsync/uv.lock
+  s_5c07df28acc2f7::t_9d6fe70795bc13 389
+adapters/webex/uv.lock
+  s_5c07df28acc2f7::t_3035258eea77cd 389
+uv.lock
+  s_5c07df28acc2f7::t_a7a0de5ed4aadd 1234,1285
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "c3d3231982cff4081f8bfc559b02f1230a56d74e",
+  "prompts": {},
+  "sessions": {
+    "s_5c07df28acc2f7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fbc39d46-65b3-4b37-963d-93c800de638e",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
