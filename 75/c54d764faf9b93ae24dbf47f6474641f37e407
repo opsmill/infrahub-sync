@@ -1,0 +1,25 @@
+changelog/+adapter-build-inputs.housekeeping.md
+  s_5c07df28acc2f7::t_003f300b59f632 1
+infrahub_sync/adapter_files/build.py
+  s_5c07df28acc2f7::t_af13f8e99715a8 1
+changelog/+adapter-files-own-stage.security.md
+  s_5c07df28acc2f7::t_003f300b59f632 1
+changelog/+ipfabricsync-pinned-wheel.security.md
+  s_5c07df28acc2f7::t_003f300b59f632 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "75c54d764faf9b93ae24dbf47f6474641f37e407",
+  "prompts": {},
+  "sessions": {
+    "s_5c07df28acc2f7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fbc39d46-65b3-4b37-963d-93c800de638e",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
