@@ -1,0 +1,26 @@
+.dockerignore
+  s_5c07df28acc2f7::t_b9ff828d2c4323 14-18,20
+tasks/dev.py
+  s_5c07df28acc2f7::t_b9ff828d2c4323 163,165-166,168
+tests/dev_stack/test_build_inputs.py
+  s_5c07df28acc2f7::t_b9ff828d2c4323 116-123
+  s_5c07df28acc2f7::t_5b9cbfdc9384a2 150
+development/Dockerfile
+  s_5c07df28acc2f7::t_34d4429224faba 92-100
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b9a016b3ec7f6c107eadd5577e770b924cd510d2",
+  "prompts": {},
+  "sessions": {
+    "s_5c07df28acc2f7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fbc39d46-65b3-4b37-963d-93c800de638e",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
