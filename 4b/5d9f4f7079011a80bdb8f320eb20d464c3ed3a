@@ -1,0 +1,41 @@
+adapters/slurpitsync/pyproject.toml
+  s_5c07df28acc2f7::t_b628a46cbd9575 30
+adapters/README.md
+  s_5c07df28acc2f7::t_6ea388913952ab 59
+adapters/prometheus/pyproject.toml
+  s_5c07df28acc2f7::t_b628a46cbd9575 29
+adapters/msgraphsync/pyproject.toml
+  s_5c07df28acc2f7::t_b628a46cbd9575 35
+docs/docs/development/guides/adding-an-adapter.md
+  s_5c07df28acc2f7::t_6ea388913952ab 418
+adapters/ipfabricsync/pyproject.toml
+  s_5c07df28acc2f7::t_b628a46cbd9575 51
+adapters/aci/pyproject.toml
+  s_5c07df28acc2f7::t_b628a46cbd9575 27
+adapters/nautobot/pyproject.toml
+  s_5c07df28acc2f7::t_b628a46cbd9575 28
+adapters/webex/pyproject.toml
+  s_5c07df28acc2f7::t_b628a46cbd9575 36
+adapters/netbox/pyproject.toml
+  s_5c07df28acc2f7::t_b628a46cbd9575 28
+adapters/peeringmanager/pyproject.toml
+  s_5c07df28acc2f7::t_b628a46cbd9575 36
+adapters/genericrestapi/pyproject.toml
+  s_5c07df28acc2f7::t_b628a46cbd9575 29
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "4b5d9f4f7079011a80bdb8f320eb20d464c3ed3a",
+  "prompts": {},
+  "sessions": {
+    "s_5c07df28acc2f7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fbc39d46-65b3-4b37-963d-93c800de638e",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
