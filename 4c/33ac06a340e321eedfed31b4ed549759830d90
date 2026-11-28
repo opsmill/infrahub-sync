@@ -1,0 +1,19 @@
+adapters/msgraphsync/uv.lock
+  s_5c07df28acc2f7::t_39d8b32b880677 1336,1341,1343,1348,1355,1357,1362,1368,1370
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "4c33ac06a340e321eedfed31b4ed549759830d90",
+  "prompts": {},
+  "sessions": {
+    "s_5c07df28acc2f7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fbc39d46-65b3-4b37-963d-93c800de638e",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
