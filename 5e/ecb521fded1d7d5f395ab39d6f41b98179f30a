@@ -1,0 +1,27 @@
+dev/specs/031-registered-adapters/tasks.md
+  s_5c07df28acc2f7::t_8cc36858830b69 428-433
+  s_5c07df28acc2f7::t_fdee6a4ec875e7 421
+dev/specs/031-registered-adapters/handoff.md
+  s_5c07df28acc2f7::t_8cc36858830b69 105-106,119-120,209-212
+  s_5c07df28acc2f7::t_b1395b8993f32e 235
+  s_5c07df28acc2f7::t_7d41ad5ecb986b 22,24-26,28-29,31,48-52,61-63,84-85,147-148,181-184,186,188,192,194,199-204,206-208,225-231,242-250,411-412,452-461,549-551,586-594,608-612
+dev/specs/031-registered-adapters/quickstart-results.md
+  s_5c07df28acc2f7::t_62e9b4f1a2aef1 1397-1445,1448-1575,1579-1582,1586-1656,1658-1663
+  s_5c07df28acc2f7::t_55c5d05841ef8f 1446-1447,1576-1578,1583-1585,1657
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "5eecb521fded1d7d5f395ab39d6f41b98179f30a",
+  "prompts": {},
+  "sessions": {
+    "s_5c07df28acc2f7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fbc39d46-65b3-4b37-963d-93c800de638e",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": null
+    }
+  }
+}
