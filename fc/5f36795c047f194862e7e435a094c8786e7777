@@ -1,0 +1,21 @@
+dev/specs/031-registered-adapters/handoff.md
+  s_5c07df28acc2f7::t_a8bec54ccc734b 42,65-67,325-328,336-338,343-344,360,594-597,757-758
+dev/specs/031-registered-adapters/quickstart-results.md
+  s_5c07df28acc2f7::t_a8bec54ccc734b 1680,1682-1683,1701-1704,1733-1735,1830-1833,2063-2106,2114,2124-2128
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "fc5f36795c047f194862e7e435a094c8786e7777",
+  "prompts": {},
+  "sessions": {
+    "s_5c07df28acc2f7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fbc39d46-65b3-4b37-963d-93c800de638e",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
