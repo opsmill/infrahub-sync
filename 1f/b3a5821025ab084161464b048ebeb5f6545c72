@@ -1,0 +1,37 @@
+dev/specs/031-registered-adapters/handoff.md
+  s_5c07df28acc2f7::t_ed930fb131b779 529-536
+  s_5c07df28acc2f7::t_59b0672a3be98b 200-204
+  s_5c07df28acc2f7::t_984743a20ef850 63-66
+  s_5c07df28acc2f7::t_e3ec40103aac50 199,205-207
+  s_5c07df28acc2f7::t_779905c7eaaeff 34-43
+  s_5c07df28acc2f7::t_63d3f3116ed508 138,737-741,743-749,766
+  s_5c07df28acc2f7::t_8d60bbe2f73988 305-309,311-324,326-348,350-354
+  s_5c07df28acc2f7::t_3b12e5a7aebcdf 71-72
+  s_5c07df28acc2f7::t_5a9e6efe0babc3 510-512
+  s_5c07df28acc2f7::t_893a88d38997d5 571-607
+  s_5c07df28acc2f7::t_1e8cdfc624ad58 325,357-358
+dev/specs/031-registered-adapters/quickstart-results.md
+  s_5c07df28acc2f7::t_39cdf7e6c80e69 1677-1679,1681-1728,1730-2019,2021-2023,2025-2039,2053-2068,2070-2094
+  s_5c07df28acc2f7::t_5cb7b5caea74e4 2069
+  s_5c07df28acc2f7::t_3c25a888f6a757 1680
+  s_5c07df28acc2f7::t_d6da1755c5aba9 1729
+  s_5c07df28acc2f7::t_6b9da2cb0860a8 2020,2024
+  s_5c07df28acc2f7::t_1e8cdfc624ad58 2040-2052
+  s_5c07df28acc2f7::t_10c5feeb700d09 2095-2096
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "1fb3a5821025ab084161464b048ebeb5f6545c72",
+  "prompts": {},
+  "sessions": {
+    "s_5c07df28acc2f7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fbc39d46-65b3-4b37-963d-93c800de638e",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
