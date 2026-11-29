@@ -1,0 +1,21 @@
+tests/integration/test_isolated_worker_handoff_integration.py
+  s_5c07df28acc2f7::t_f83e19983bb537 190-192
+  s_5c07df28acc2f7::t_257bed6ff7d058 52-57
+  s_5c07df28acc2f7::t_8f7478ba836e7f 186-189
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "1be136f8f7955fde01053643767e6ba7956cd716",
+  "prompts": {},
+  "sessions": {
+    "s_5c07df28acc2f7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fbc39d46-65b3-4b37-963d-93c800de638e",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
