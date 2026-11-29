@@ -1,0 +1,25 @@
+dev/adr/0061-only-registered-code-runs-in-a-run.md
+  s_5c07df28acc2f7::t_7e72188326101c 87-92
+dev/specs/031-registered-adapters/handoff.md
+  s_5c07df28acc2f7::t_7e72188326101c 22,44-47,71-72,212-216,218,220,224,226-229,395,443-456,460-462,469,473,479,484,491,503,507,509-513,519,523,555,821
+dev/specs/031-registered-adapters/spec.md
+  s_5c07df28acc2f7::t_7e72188326101c 170-188
+dev/specs/031-registered-adapters/tasks.md
+  s_5c07df28acc2f7::t_7e72188326101c 805-834
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "2fceeba6c7634dbf24b48c8e399cebba8c04c4f4",
+  "prompts": {},
+  "sessions": {
+    "s_5c07df28acc2f7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fbc39d46-65b3-4b37-963d-93c800de638e",
+        "model": "claude-fable-5-2"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
