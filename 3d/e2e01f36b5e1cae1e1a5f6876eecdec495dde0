@@ -1,0 +1,31 @@
+changelog/+adapters-remove.added.md
+  s_5c07df28acc2f7::t_5fc893aa08aa6d 1
+changelog/+adapter-active-version.added.md
+  s_5c07df28acc2f7::t_5fc893aa08aa6d 1
+docs/docs/reference/sync-http-api.mdx
+  s_5c07df28acc2f7::t_20eb2ee80c71d3 447,555,568-571,577-579,601
+docs/docs/adapters/managing-adapters.mdx
+  s_5c07df28acc2f7::t_480e94886a4937 206,209-210,212-214
+infrahub_sync/product_store/store.py
+  s_5c07df28acc2f7::t_2cf7d6e6ac9259 8688-8689,8698-8699,8739,10021-10025
+  s_5c07df28acc2f7::t_28b49901a4731f 10026-10027
+tests/product_store/test_adapter_installs.py
+  s_5c07df28acc2f7::t_2fd6c3e2e46d1e 538
+  s_5c07df28acc2f7::t_ea399cd4dd03b4 535-537,539-555
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "3de2e01f36b5e1cae1e1a5f6876eecdec495dde0",
+  "prompts": {},
+  "sessions": {
+    "s_5c07df28acc2f7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fbc39d46-65b3-4b37-963d-93c800de638e",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
