@@ -1,0 +1,52 @@
+infrahub_sync/product_store/store.py
+  s_5c07df28acc2f7::t_6eb94e0dfaf105 63-67
+  s_5c07df28acc2f7::t_f5e9c92027d988 6138-6141,6145,6148-6149,6151-6157,6163-6195,6197-6228,6230-6339,6346-6418,6423-6443,6445-6476,6480-6516
+  s_5c07df28acc2f7::t_efbd069bc4315a 6150
+  s_5c07df28acc2f7::t_b641a0297bf5cc 6229,10018-10025
+  s_5c07df28acc2f7::t_fb974c3a80b3a8 74-75,6624-6627,6633
+  s_5c07df28acc2f7::t_cf402bb423982f 10011-10017,10026-10043
+  s_5c07df28acc2f7::t_f035141e5d8d27 51,161-168
+  s_5c07df28acc2f7::t_1508a7eafe1445 1770-1809,8598-8605,8610-8611,8616-8620,8624-8625,8636-8642,8653-8779
+  s_5c07df28acc2f7::t_af2a540814c0c7 6196,6340-6345,6419-6422,6444,6477-6479
+  s_5c07df28acc2f7::t_b3b119509d0ab4 6517
+tests/product_store/sample_adapters.py
+  s_5c07df28acc2f7::t_cb5a77f6e5dbae 21,29,43-45,48-50,55-57,75-102,168-197
+  s_5c07df28acc2f7::t_c99ca7b68e93d8 198-199
+infrahub_sync/product_store/adapter_versions.py
+  s_5c07df28acc2f7::t_fc831494a18152 256-257,259,263,267-281,284
+  s_5c07df28acc2f7::t_ae2ac5d98fcd8c 777-786
+  s_5c07df28acc2f7::t_00867ce044fae4 40
+infrahub_sync/product_store/models.py
+  s_5c07df28acc2f7::t_2ff1219efac461 909-916
+infrahub_sync/product_store/__init__.py
+  s_5c07df28acc2f7::t_265b3041b08d68 205-210
+  s_5c07df28acc2f7::t_a160913082ffcb 12-14,17-23,158
+  s_5c07df28acc2f7::t_efbd069bc4315a 15-16,150-151,162
+infrahub_sync/product_store/adapter_installs.py
+  s_5c07df28acc2f7::t_efbd069bc4315a 28-29,138-161,543-577
+  s_5c07df28acc2f7::t_af2a540814c0c7 359,504-506
+  s_5c07df28acc2f7::t_07eb85ed6029b4 1-25,33-40,58-137,162-358,360-503,507-542
+  s_5c07df28acc2f7::t_680ef8ba1ff341 26-27,30-32,41-57
+  s_5c07df28acc2f7::t_dc8738a0c0897f 578
+tests/product_store/test_adapter_installs.py
+  s_5c07df28acc2f7::t_a117824a31e68a 1-89,91-118,121-162,164-166,168-273,277-303,307-311,315-318,321-349,351,354-355,357,359,367-369,371-533
+  s_5c07df28acc2f7::t_65d2875313e3e9 90,119-120,163,167,312-314,319-320,356,361-365,370,534
+  s_5c07df28acc2f7::t_df556d3232e682 274-276,304-306
+  s_5c07df28acc2f7::t_aa370de326f2f3 350,352-353,358,360,366
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "a0b6dd1ca5db94e072dcf0b36ec395e40f9528fc",
+  "prompts": {},
+  "sessions": {
+    "s_5c07df28acc2f7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fbc39d46-65b3-4b37-963d-93c800de638e",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
