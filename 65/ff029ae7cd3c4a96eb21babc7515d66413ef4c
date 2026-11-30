@@ -1,0 +1,21 @@
+dev/specs/031-registered-adapters/handoff.md
+  s_5c07df28acc2f7::t_b53be7aeba9d48 695-697
+dev/specs/031-registered-adapters/quickstart-results.md
+  s_5c07df28acc2f7::t_51927a9925828e 2207
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "65ff029ae7cd3c4a96eb21babc7515d66413ef4c",
+  "prompts": {},
+  "sessions": {
+    "s_5c07df28acc2f7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fbc39d46-65b3-4b37-963d-93c800de638e",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
