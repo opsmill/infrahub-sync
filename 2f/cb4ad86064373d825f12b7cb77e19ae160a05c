@@ -1,0 +1,43 @@
+docs/docs/adapters/managing-adapters.mdx
+  s_5c07df28acc2f7::t_6d672600a701e0 220,231-233
+  s_5c07df28acc2f7::t_0ad9b99f7bc371 241-242,245-247
+  s_5c07df28acc2f7::t_a3eea3d8971b50 248
+tests/service/test_failure_cause.py
+  s_5c07df28acc2f7::t_ed72a34bfd3b15 10,738-743,745,748-751
+  s_5c07df28acc2f7::t_132283ce5d17e4 20,634,648-652,655-656,690-737,744,746-747,752-761
+changelog/+runs-load-registered-adapters.added.md
+  s_5c07df28acc2f7::t_95d5bd70034306 1
+infrahub_sync/adapter_files/loading.py
+  s_5c07df28acc2f7::t_cee1bf338ff677 15-16,32-34,68-72,77,156-157,191-194,204-205,227-241,415-416,449-453,496,605-606,624-636,640-642,822-823,827-831,855-867,869-874,897-907
+  s_5c07df28acc2f7::t_1c2ab431ee7b46 1
+  s_5c07df28acc2f7::t_a41d94c5ce7f93 447,637-639,868
+  s_5c07df28acc2f7::t_e4b8c00f848620 448
+docs/docs/reference/sync-http-api.mdx
+  s_5c07df28acc2f7::t_0ad9b99f7bc371 600,611,616-621
+infrahub_sync/service/failure_cause.py
+  s_5c07df28acc2f7::t_8297ee12b4b355 833-837
+  s_5c07df28acc2f7::t_52ad37c740fdc1 1
+  s_5c07df28acc2f7::t_d56e4b09479c20 31,679-686,688-692,704,706-707,718-720,724,827-832
+tests/adapter_files/test_loading.py
+  s_5c07df28acc2f7::t_b2bbbae9e9f0b6 955-956,960
+  s_5c07df28acc2f7::t_6c240377927f69 929-954,957-959,961-997,1001-1031,1034-1049
+  s_5c07df28acc2f7::t_1ef4339d4fb8ad 998-1000,1032-1033
+dev/specs/031-registered-adapters/tasks.md
+  s_5c07df28acc2f7::t_58162aa04ecd3f 977
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "2fcb4ad86064373d825f12b7cb77e19ae160a05c",
+  "prompts": {},
+  "sessions": {
+    "s_5c07df28acc2f7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fbc39d46-65b3-4b37-963d-93c800de638e",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
