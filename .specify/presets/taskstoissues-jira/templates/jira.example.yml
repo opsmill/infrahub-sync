@@ -8,7 +8,7 @@
 
 # REQUIRED — Atlassian site URL. Matched against
 # getAccessibleAtlassianResources to resolve cloudId.
-cloud: https://opsmill.atlassian.net/
+cloud: https://opsmill.atlassian.net
 
 # REQUIRED — Jira project key new issues are created in (e.g. IFC, INFP).
 default_project_key: PROJ
@@ -17,7 +17,7 @@ default_project_key: PROJ
 default_issue_type: Task
 
 # REQUIRED — custom field IDs for your Jira instance. Retrieve with
-# mcp__claude_ai_Atlassian__getJiraIssueTypeMetaWithFields and paste below.
+# the issue type metadata of the Atlassian MCP server and paste below.
 custom_fields:
   epic_link: customfield_XXXXX
   team: customfield_XXXXX
