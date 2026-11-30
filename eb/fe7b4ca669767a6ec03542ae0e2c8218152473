@@ -1,0 +1,24 @@
+tests/service/test_adapter_install.py
+  s_5c07df28acc2f7::t_70816c9ff8d803 61,299-316
+  s_5c07df28acc2f7::t_db8799c33aac17 317-318
+tests/adapter_files/test_loading.py
+  s_5c07df28acc2f7::t_dc2dd8592eaab6 496-502
+tests/service/test_failure_cause.py
+  s_5c07df28acc2f7::t_dc2dd8592eaab6 608-627
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ebfe7b4ca669767a6ec03542ae0e2c8218152473",
+  "prompts": {},
+  "sessions": {
+    "s_5c07df28acc2f7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fbc39d46-65b3-4b37-963d-93c800de638e",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
