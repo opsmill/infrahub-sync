@@ -1,0 +1,41 @@
+changelog/+netbox-adapter-file-only.removed.md
+  s_5c07df28acc2f7::t_c95157389cbe49 4
+changelog/+peeringmanager-adapter-file-only.removed.md
+  s_5c07df28acc2f7::t_c95157389cbe49 4
+changelog/+msgraphsync-adapter-file-only.removed.md
+  s_5c07df28acc2f7::t_c95157389cbe49 5
+changelog/+prometheus-adapter-file-only.removed.md
+  s_5c07df28acc2f7::t_c95157389cbe49 4
+changelog/+webex-adapter-file-only.removed.md
+  s_5c07df28acc2f7::t_c95157389cbe49 5
+changelog/+genericrestapi-adapter-file-only.removed.md
+  s_5c07df28acc2f7::t_c95157389cbe49 4
+changelog/+aci-adapter-file-only.removed.md
+  s_5c07df28acc2f7::t_6bb4f2e846fe4a 4
+changelog/+slurpitsync-adapter-file-only.removed.md
+  s_5c07df28acc2f7::t_c95157389cbe49 5
+changelog/+source-adapter-fallback.removed.md
+  s_5c07df28acc2f7::t_c95157389cbe49 3
+changelog/+ipfabricsync-adapter-file-only.removed.md
+  s_5c07df28acc2f7::t_6bb4f2e846fe4a 5
+tests/adapter_files/test_loading.py
+  s_5c07df28acc2f7::t_0390e603285a32 969-999
+changelog/+nautobot-adapter-file-only.removed.md
+  s_5c07df28acc2f7::t_c95157389cbe49 4
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f34d17a4228c86b55b3871829ccdac5212e9aba5",
+  "prompts": {},
+  "sessions": {
+    "s_5c07df28acc2f7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fbc39d46-65b3-4b37-963d-93c800de638e",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
