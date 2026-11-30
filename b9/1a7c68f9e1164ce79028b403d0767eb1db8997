@@ -1,0 +1,91 @@
+AGENTS.md
+  s_5c07df28acc2f7::t_75adf7eeb997e4 119-120
+adapters/README.md
+  s_5c07df28acc2f7::t_3684c56779e346 204,206-209
+changelog/+adapter-file-checks.housekeeping.md
+  s_5c07df28acc2f7::t_4b11bd1e7db226 1
+changelog/+adapter-signature-removed.removed.md
+  s_5c07df28acc2f7::t_1e35d3f56e9486 1
+dev/specs/031-registered-adapters/tasks.md
+  s_5c07df28acc2f7::t_cf614953488418 1010
+docs/docs/adapters/ipfabric.mdx
+  s_5c07df28acc2f7::t_297a72ef257fec 33
+docs/docs/adapters/local-adapters.mdx
+  s_5c07df28acc2f7::t_4ba775c9e84e65 24-27,52-53,57-58
+docs/docs/adapters/managing-adapters.mdx
+  s_5c07df28acc2f7::t_57fb6bbb940147 19,58,69-70,88-89,108-110
+docs/docs/adapters/msgraphsync.mdx
+  s_5c07df28acc2f7::t_a60c909b11b0c0 9,391,394
+docs/docs/adapters/webex.mdx
+  s_5c07df28acc2f7::t_1ee78dfa08e04c 7,201,204
+docs/docs/development/guides/adding-an-adapter.md
+  s_5c07df28acc2f7::t_d9eb65c5c15734 295-297,402-403,421-422,441-445,455
+docs/docs/development/knowledge/repository-tour.md
+  s_5c07df28acc2f7::t_2c6aa898b3a369 472,484,498-500,517
+docs/docs/reference/sync-http-api.mdx
+  s_5c07df28acc2f7::t_406edbe8a8bfdf 433-434,626,634-636,640,642-643,663,677-678,681,683,1618
+infrahub_sync/adapter_files/names.py
+  s_5c07df28acc2f7::t_7ed68e375e4798 1,3,6-7,31
+infrahub_sync/client/models.py
+  s_5c07df28acc2f7::t_4cbcd4403d83e5 1092-1094
+infrahub_sync/configuration/conversion.py
+  s_5c07df28acc2f7::t_fdb3fd2ae8f5f3 303-318,502
+infrahub_sync/product_store/adapter_versions.py
+  s_5c07df28acc2f7::t_d8eeab64331754 83-84,86,196,198,240
+infrahub_sync/product_store/models.py
+  s_5c07df28acc2f7::t_c87b6ed3dd85b8 791,899-901
+infrahub_sync/product_store/store.py
+  s_5c07df28acc2f7::t_5cb68230b1f35d 409-412,430-435,1085,1087,1090-1097,1104,1976,1990-1998
+infrahub_sync/service/adapter_actions.py
+  s_5c07df28acc2f7::t_0dc121ecdd259b 730
+infrahub_sync/service/adapter_bootstrap.py
+  s_5c07df28acc2f7::t_a67e87e3ad836d 267,342-344,366-368
+infrahub_sync/service/adapter_checks.py
+  s_5c07df28acc2f7::t_0d84ec85b41d1b 45,119
+infrahub_sync/service/events.py
+  s_5c07df28acc2f7::t_367ef314ff65b1 249
+infrahub_sync/service/settings.py
+  s_5c07df28acc2f7::t_5e6f805b6418bf 31
+tests/adapter_files/test_image.py
+  s_5c07df28acc2f7::t_b1d898867d8038 100-102,189,211
+tests/adapter_files/test_names.py
+  s_5c07df28acc2f7::t_57987ecb89a34a 1-6,13,19-22,26-29
+tests/demo/test_wheel_assets.py
+  s_5c07df28acc2f7::t_ea294dfb500fd4 54-56
+tests/dev_stack/test_build_inputs.py
+  s_5c07df28acc2f7::t_09e51500f4d2f2 155
+tests/product_store/sample_adapters.py
+  s_5c07df28acc2f7::t_285fe06f45e070 144
+tests/product_store/test_adapter_installs.py
+  s_5c07df28acc2f7::t_7633691ce9b6ce 438
+tests/product_store/test_adapter_kept_files.py
+  s_5c07df28acc2f7::t_f3b0ddd58e2e89 145
+tests/product_store/test_adapter_versions.py
+  s_5c07df28acc2f7::t_73b5f4a2b6891c 84,133,159,167,203,267,518-519,529,531,712-752
+tests/service/test_adapter_events.py
+  s_5c07df28acc2f7::t_d952e6b2f7c5ba 40,57,131
+tests/service/test_adapter_removal_route.py
+  s_5c07df28acc2f7::t_f89cf1d3b6af35 185
+tests/service/test_adapter_upgrade_checks.py
+  s_5c07df28acc2f7::t_51c600c80d2e29 109-112,120,149
+tests/service/test_bootstrap_adapters.py
+  s_5c07df28acc2f7::t_4efe71653a2655 1,4-5,7,245,265,500,511,752
+tests/service/test_settings_adapters.py
+  s_5c07df28acc2f7::t_ec6edf1049a4d2 67-70
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b91a7c68f9e1164ce79028b403d0767eb1db8997",
+  "prompts": {},
+  "sessions": {
+    "s_5c07df28acc2f7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fbc39d46-65b3-4b37-963d-93c800de638e",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
