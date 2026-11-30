@@ -1,0 +1,33 @@
+tests/product_store/test_contract.py
+  s_5c07df28acc2f7::t_d7696dd736ff81 86-96
+changelog/+adapter-active-version.added.md
+  s_5c07df28acc2f7::t_f8cd12115aee37 1
+infrahub_sync/service/adapter_removal.py
+  s_5c07df28acc2f7::t_d228c71280f82f 4-7,13-16,24,56,70-72,112-113,156,158-159
+  s_5c07df28acc2f7::t_efbd069bc4315a 45-46
+tests/service/test_adapter_removal_route.py
+  s_5c07df28acc2f7::t_f0e48d571d137f 3-6,21-22,33-38,42-49,61,145-148,236,239,242-243,245,247-267,270-275,309-316,319-320,322,324-326,328-330
+  s_5c07df28acc2f7::t_c9026bde28e8ba 278-308,317-318,321,323,327,331-332
+  s_5c07df28acc2f7::t_b8dd1df009ac0b 276-277
+infrahub_sync/service/adapter_routes.py
+  s_5c07df28acc2f7::t_d228c71280f82f 215,217-221
+tests/product_store/test_adapter_removal.py
+  s_5c07df28acc2f7::t_eb31d788e19675 1,3-7,27,30,32,35,38-45,129,132,135-138,141-147,151,154,156-157,159,161-169,172,175-176,179,182-199,349,362-368,371-373,375-376,379-380,384-392,394-400,402
+  s_5c07df28acc2f7::t_abb885a8865187 401,403
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "195c5ba3ed55fadf7288de26cce99f81376e7d43",
+  "prompts": {},
+  "sessions": {
+    "s_5c07df28acc2f7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fbc39d46-65b3-4b37-963d-93c800de638e",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
