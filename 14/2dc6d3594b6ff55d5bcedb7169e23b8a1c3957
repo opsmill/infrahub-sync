@@ -1,0 +1,21 @@
+tests/test_live_fixture_preconditions.py
+  s_5c07df28acc2f7::t_de063a4ed5152c 7-10,168
+tests/integration/test_saved_plan_apply_integration.py
+  s_5c07df28acc2f7::t_de063a4ed5152c 67-69,280-282,433-437,480
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "142dc6d3594b6ff55d5bcedb7169e23b8a1c3957",
+  "prompts": {},
+  "sessions": {
+    "s_5c07df28acc2f7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fbc39d46-65b3-4b37-963d-93c800de638e",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
