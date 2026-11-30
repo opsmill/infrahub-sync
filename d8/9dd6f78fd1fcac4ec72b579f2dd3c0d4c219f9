@@ -1,0 +1,55 @@
+infrahub_sync/product_store/store.py
+  s_5c07df28acc2f7::t_afa1dfe6e044e6 4940-4941
+docs/docs/orchestration.mdx
+  s_5c07df28acc2f7::t_5279045425d994 251-255
+tests/client/test_models.py
+  s_5c07df28acc2f7::t_54954558c548b2 817,824,827
+changelog/+schedule-adapter-refusals.changed.md
+  s_5c07df28acc2f7::t_ceb7b90b33437d 1
+infrahub_sync/cli.py
+  s_5c07df28acc2f7::t_4819faa84a0cff 3117,3120-3123,3160-3171,3174-3177,3179,3182,3184-3185,3202-3203
+  s_5c07df28acc2f7::t_afa1dfe6e044e6 3309-3310,3332
+tests/service/test_failure_cause.py
+  s_5c07df28acc2f7::t_10ab7fd8710f2b 34,628-651,653-654,656-658,663-665,681
+infrahub_sync/service/failure_cause.py
+  s_5c07df28acc2f7::t_fe140ee074c43b 781-782
+  s_5c07df28acc2f7::t_7b2bb3a315dd6b 677,699-708,736-740,742-743,745,764-765,768,772,776,787-789,795-796,815,819,823,826-827,830
+tests/service/test_adapter_upgrade_checks.py
+  s_5c07df28acc2f7::t_54954558c548b2 138-139
+docs/docs/adapters/managing-adapters.mdx
+  s_5c07df28acc2f7::t_5279045425d994 215,256-258
+  s_5c07df28acc2f7::t_ceb7b90b33437d 252-253,260-261,263-264
+tests/service/test_schedule_routes.py
+  s_5c07df28acc2f7::t_527856d731e514 989
+  s_5c07df28acc2f7::t_cc9bf69524470b 71,990-993,997,1000,1004,1006,1011-1012,1015,1022,1028,1037,1049,1057
+tests/service/test_earlier_configurations.py
+  s_5c07df28acc2f7::t_54954558c548b2 36,159,162
+infrahub_sync/client/models.py
+  s_5c07df28acc2f7::t_83c720bc0128da 1174-1179
+infrahub_sync/service/schedules.py
+  s_5c07df28acc2f7::t_83c720bc0128da 63,383-385,409-410,412-415,417,419-420,1429
+docs/docs/reference/cli.mdx
+  s_5c07df28acc2f7::t_527856d731e514 824-825,846
+tests/cli/test_schedule_commands.py
+  s_5c07df28acc2f7::t_7f3d42501df672 372,377-378,380,386-389,394-396,399-401,403,407-411,418,423,426,441,448-473,476,480
+docs/docs/reference/sync-http-api.mdx
+  s_5c07df28acc2f7::t_5279045425d994 987-989,2239,2265,2267-2274
+dev/specs/031-registered-adapters/tasks.md
+  s_5c07df28acc2f7::t_aa920da5ebfa84 970
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "d89dd6f78fd1fcac4ec72b579f2dd3c0d4c219f9",
+  "prompts": {},
+  "sessions": {
+    "s_5c07df28acc2f7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fbc39d46-65b3-4b37-963d-93c800de638e",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
