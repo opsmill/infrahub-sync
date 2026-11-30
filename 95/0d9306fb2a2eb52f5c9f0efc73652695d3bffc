@@ -1,0 +1,39 @@
+tests/service/test_adapter_install.py
+  s_5c07df28acc2f7::t_8ec305bc78bfd3 723
+  s_5c07df28acc2f7::t_d6d123e2e6ec59 553-568
+  s_5c07df28acc2f7::t_3fb397e4ddca24 722,724-727
+  s_5c07df28acc2f7::t_aaaa78b2910953 569
+docs/docs/adapters/managing-adapters.mdx
+  s_5c07df28acc2f7::t_50b331a48bfa94 108-110
+tests/adapter_files/test_libraries.py
+  s_5c07df28acc2f7::t_6839ff3bade0fd 382-389,392-436,441-442
+  s_5c07df28acc2f7::t_bf15a72527b3fd 467
+  s_5c07df28acc2f7::t_4f99786261832f 437-440
+  s_5c07df28acc2f7::t_3d67e12359435d 443
+infrahub_sync/adapter_files/libraries.py
+  s_5c07df28acc2f7::t_9c4b586de7db6b 44,73,641-645,697,758-779,909-913,917
+infrahub_sync/cli_adapters.py
+  s_5c07df28acc2f7::t_d52ad7fa8518a1 71-74
+dev/specs/031-registered-adapters/tasks.md
+  s_5c07df28acc2f7::t_d4533163f625c8 1246
+docs/docs/reference/sync-http-api.mdx
+  s_5c07df28acc2f7::t_f2de65893f7cbe 663
+changelog/+adapter-compiled-code-refused.changed.md
+  s_5c07df28acc2f7::t_5ddc912960de73 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "950d9306fb2a2eb52f5c9f0efc73652695d3bffc",
+  "prompts": {},
+  "sessions": {
+    "s_5c07df28acc2f7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fbc39d46-65b3-4b37-963d-93c800de638e",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
