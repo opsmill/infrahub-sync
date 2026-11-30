@@ -1,0 +1,21 @@
+scripts/capture_ui_screenshots.py
+  s_9d4fe1d38c03cf::t_6fb4d2e19e9aeb 24
+  s_9d4fe1d38c03cf::t_9537a693d26f34 26-30
+  s_9d4fe1d38c03cf::t_9ba1fa0c952789 23,25
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "387f4cca7c81539aa2d43cb3c75b36f43e4fa39c",
+  "prompts": {},
+  "sessions": {
+    "s_9d4fe1d38c03cf": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a21d6d-032c-7f81-8667-dc0b09695971",
+        "model": "gpt-6-sol"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
