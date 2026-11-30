@@ -1,0 +1,28 @@
+dev/specs/031-registered-adapters/contracts/cli.md
+  s_5c07df28acc2f7::t_dbdf4c1bae96db 244-255
+dev/specs/031-registered-adapters/quickstart.md
+  s_5c07df28acc2f7::t_dbdf4c1bae96db 168-182
+dev/specs/031-registered-adapters/tasks.md
+  s_5c07df28acc2f7::t_dbdf4c1bae96db 1132-1154,1240
+dev/specs/031-registered-adapters/plan.md
+  s_5c07df28acc2f7::t_dbdf4c1bae96db 232-234,286-301
+dev/specs/031-registered-adapters/spec.md
+  s_5c07df28acc2f7::t_dbdf4c1bae96db 482-498,1160-1165
+  s_5c07df28acc2f7::t_2902473bf1693d 1166
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "178dcabc4c9d3a6ee044408ab41dbe89241346ad",
+  "prompts": {},
+  "sessions": {
+    "s_5c07df28acc2f7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fbc39d46-65b3-4b37-963d-93c800de638e",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
