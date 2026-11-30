@@ -1,0 +1,45 @@
+dev/specs/031-registered-adapters/spec.md
+  s_5c07df28acc2f7::t_18c61fc4664dcc 95-96,456-481,705-708,1064-1065,1077-1078,1090-1095,1097,1104-1105,1121-1127,1139-1141,1163-1165,1167-1169,1184-1185,1263-1264,1286-1287
+dev/specs/031-registered-adapters/checklists/requirements.md
+  s_5c07df28acc2f7::t_79ed76b72eb372 44
+dev/specs/031-registered-adapters/quickstart.md
+  s_5c07df28acc2f7::t_79ed76b72eb372 93-98
+dev/specs/031-registered-adapters/contracts/adapter-file.md
+  s_5c07df28acc2f7::t_211ddc4f41b362 365-371
+dev/specs/031-registered-adapters/research.md
+  s_5c07df28acc2f7::t_211ddc4f41b362 1388-1403
+dev/specs/031-registered-adapters/critique-2026-11-30.md
+  s_5c07df28acc2f7::t_79ed76b72eb372 168,234-240
+dev/specs/031-registered-adapters/alignment-check.md
+  s_5c07df28acc2f7::t_79ed76b72eb372 36-37
+dev/specs/031-registered-adapters/data-model.md
+  s_5c07df28acc2f7::t_a56a3eb6a10945 30-31,179-199
+  s_5c07df28acc2f7::t_3af056bcf19984 200
+dev/specs/031-registered-adapters/plan.md
+  s_5c07df28acc2f7::t_a56a3eb6a10945 28-29,276-278,280-281,297,308-311
+  s_5c07df28acc2f7::t_f9425c60dde8b4 91,130
+dev/specs/031-registered-adapters/tasks.md
+  s_5c07df28acc2f7::t_edd10f9e5b5bca 908-910,1060-1063,1066-1068,1100-1106,1109-1110,1158-1159,1167-1169,1173-1176,1193,1199-1203
+dev/specs/031-registered-adapters/contracts/cli.md
+  s_5c07df28acc2f7::t_211ddc4f41b362 165-166,169-173,177-178,184,200-202
+dev/specs/031-registered-adapters/contracts/http-api.md
+  s_5c07df28acc2f7::t_211ddc4f41b362 356-367,381-399,408-409,432,437
+dev/adr/0063-a-worker-builds-an-adapter-from-source-and-no-project-code-runs.md
+  s_5c07df28acc2f7::t_b8152776fda992 5-6,49-51,88-91
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "372fa46a693ec4fe224c0d4e059b0f5a4b3fe997",
+  "prompts": {},
+  "sessions": {
+    "s_5c07df28acc2f7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fbc39d46-65b3-4b37-963d-93c800de638e",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
