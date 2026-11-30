@@ -1,0 +1,60 @@
+docs/sidebars.ts
+  s_9d4fe1d38c03cf::t_c77bd0b07120a5 129
+  s_9d4fe1d38c03cf::t_4bc19c21eafbd9 38
+docs/docs/running-a-sync.mdx
+  s_9d4fe1d38c03cf::t_4bc19c21eafbd9 19-21
+docs/docs/guides/credentials.mdx
+  s_9d4fe1d38c03cf::t_4bc19c21eafbd9 27-29
+pyproject.toml
+  s_9d4fe1d38c03cf::t_1853f8856ad6f1 173-175
+docs/docs/guides/web-interface.mdx
+  s_9d4fe1d38c03cf::t_4bc19c21eafbd9 1-119
+tasks/docs.py
+  s_9d4fe1d38c03cf::t_b5feba8f546302 1,21,23-28
+  s_9d4fe1d38c03cf::t_5df6e464ec371e 22
+  s_9d4fe1d38c03cf::t_18b49bffd7df16 29-30
+docs/docs/development/guides/capture-ui-screenshots.md
+  s_9d4fe1d38c03cf::t_c77bd0b07120a5 1-20,22-27,29-33,35-36,40-44
+  s_9d4fe1d38c03cf::t_24cdff6e4914c8 37-38
+  s_9d4fe1d38c03cf::t_3e019402cf873e 21,39
+  s_9d4fe1d38c03cf::t_b5feba8f546302 28,34
+docs/docs/guides/accounts.mdx
+  s_9d4fe1d38c03cf::t_4bc19c21eafbd9 107-109
+docs/docs/development/guides/index.md
+  s_9d4fe1d38c03cf::t_c77bd0b07120a5 27-28
+scripts/ui_screenshot_fixtures.json
+  s_9d4fe1d38c03cf::t_cefa5b77a353be 652,702
+  s_9d4fe1d38c03cf::t_517d3969d8fdf4 1-651,653-701,703-900
+changelog/+web-interface-guide.added.md
+  s_9d4fe1d38c03cf::t_9ca92a3a04390d 1
+scripts/__init__.py
+  s_9d4fe1d38c03cf::t_b5feba8f546302 1
+scripts/capture_ui_screenshots.py
+  s_9d4fe1d38c03cf::t_326238140348d8 234,248
+  s_9d4fe1d38c03cf::t_b5feba8f546302 285-286,302,332-339
+  s_9d4fe1d38c03cf::t_ba0f97f3156626 1-12,15-30,35-85,87-91,95-108,110-117,119-135,141-148,150-154,156,158-159,184-187,189-192,194-198,200,202,204-219,222-223,225-227,230-233,235-247,249-284,287-288,291-292,294-301,303,310-313,317,319,323-331,340-343
+  s_9d4fe1d38c03cf::t_1359f3b5ac609f 176-183,188
+  s_9d4fe1d38c03cf::t_495175154f2bd8 92-94
+  s_9d4fe1d38c03cf::t_a2d83032ea7055 136-140,160-175,304-309,320-322
+  s_9d4fe1d38c03cf::t_96004836fd2a2f 14,220-221,228-229,289-290,318
+  s_9d4fe1d38c03cf::t_9a1753bb9abae8 13,31-34,118,149,155,157,193,199,201,203,224,293
+  s_9d4fe1d38c03cf::t_fdc8e0236421b7 86,109,314-316
+uv.lock
+  s_9d4fe1d38c03cf::t_2e80f781ccb313 1380-1382,1424,1461,2181-2199,2752-2763
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "e2736e0d91c2ad3b80a88baf73edb8a2a1adaeda",
+  "prompts": {},
+  "sessions": {
+    "s_9d4fe1d38c03cf": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a21d6d-032c-7f81-8667-dc0b09695971",
+        "model": "gpt-6-sol"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
