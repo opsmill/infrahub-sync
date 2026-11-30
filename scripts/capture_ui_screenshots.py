@@ -20,7 +20,14 @@ from urllib.error import URLError
 from urllib.parse import parse_qs, urlsplit
 from urllib.request import urlopen
 
-from playwright.sync_api import Page, Route, expect, sync_playwright
+# TODO(OpsMill): Type-check optional screenshot imports when lint installs Playwright.  # noqa: FIX002
+# https://github.com/opsmill/infrahub-sync/issues/459
+from playwright.sync_api import (  # ty: ignore[unresolved-import] - optional screenshots extra
+    Page,
+    Route,
+    expect,
+    sync_playwright,
+)
 
 ROOT = Path(__file__).resolve().parents[1]
 FRONTEND = ROOT / "frontend"

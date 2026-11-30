@@ -4,8 +4,6 @@ Reads only the `pull_request_target` event payload: the workflow never checks
 out or runs code from the pull request head.
 """
 
-# ruff: noqa: INP001
-
 from __future__ import annotations
 
 import argparse
