@@ -1,0 +1,31 @@
+docs/docs/compose-deployment.mdx
+  s_9d4fe1d38c03cf::t_5cd1e13291f7f8 655
+docs/docs/operations/compose-troubleshooting.mdx
+  s_9d4fe1d38c03cf::t_5cd1e13291f7f8 28
+docs/docs/quickstart-compose.mdx
+  s_9d4fe1d38c03cf::t_b2241173790995 15,21
+  s_9d4fe1d38c03cf::t_181e4a53f9e178 43,45-47,66-71
+  s_9d4fe1d38c03cf::t_87481673ee58c4 48
+docs/docs/installation.mdx
+  s_9d4fe1d38c03cf::t_7f9753f22b3e99 35
+docs/docs/kubernetes-deployment.mdx
+  s_9d4fe1d38c03cf::t_5cd1e13291f7f8 136-142,300
+docs/docs/container-image.mdx
+  s_9d4fe1d38c03cf::t_5cd1e13291f7f8 48
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "7d9fc5a4063cf0cfb05877e2cce5109bf793ddf5",
+  "prompts": {},
+  "sessions": {
+    "s_9d4fe1d38c03cf": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a21d6d-032c-7f81-8667-dc0b09695971",
+        "model": "gpt-6-sol"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
