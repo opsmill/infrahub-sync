@@ -1,0 +1,69 @@
+examples/prefect_remote_run/requests/README.md
+  s_5c07df28acc2f7::t_bbca8165f74285 3,5-8
+  s_5c07df28acc2f7::t_9784d7190b24af 4
+AGENTS.md
+  s_5c07df28acc2f7::t_b5517c40563e20 305-309
+docs/docs/readme.mdx
+  s_5c07df28acc2f7::t_b5517c40563e20 86-89
+docs/docs/development/knowledge/index.md
+  s_5c07df28acc2f7::t_bbca8165f74285 10-11,68-69
+docs/docs/development/knowledge/orchestration-prefect.md
+  s_5c07df28acc2f7::t_b5517c40563e20 8-11,16,224-240,242,303-305,307-308,310
+docs/docs/reference/config.mdx
+  s_5c07df28acc2f7::t_b5517c40563e20 122-126
+docs/docs/adapters/netbox.mdx
+  s_5c07df28acc2f7::t_b5517c40563e20 79
+docs/docs/development/guidelines/secret-redaction.md
+  s_5c07df28acc2f7::t_b5517c40563e20 28,134-135
+  s_5c07df28acc2f7::t_bbca8165f74285 359
+docs/docs/development/knowledge/configuration-foundation.md
+  s_5c07df28acc2f7::t_b5517c40563e20 57
+docs/docs/development/knowledge/incremental-and-cache.md
+  s_5c07df28acc2f7::t_b5517c40563e20 115,117
+docs/docs/development/knowledge/repository-tour.md
+  s_5c07df28acc2f7::t_b5517c40563e20 26,342-344,554-555,578-581
+README.md
+  s_5c07df28acc2f7::t_b5517c40563e20 244,246-247
+docs/docs/development/knowledge/planned-write-and-apply.md
+  s_5c07df28acc2f7::t_b5517c40563e20 534
+docs/docs/orchestration.mdx
+  s_5c07df28acc2f7::t_b5517c40563e20 499-506,520,523,650-651
+dev/specs/031-registered-adapters/tasks.md
+  s_5c07df28acc2f7::t_752edeb2b46edc 826,833-838
+docs/docs/adapters/local-adapters.mdx
+  s_5c07df28acc2f7::t_b5517c40563e20 74-77
+docs/docs/reference/prefect-remote-run.mdx
+  s_5c07df28acc2f7::t_e5e7c6a0bd7a49 14
+  s_5c07df28acc2f7::t_b5517c40563e20 5-13,15-20
+docs/docs/adapters/infrahub.mdx
+  s_5c07df28acc2f7::t_b5517c40563e20 112
+docs/docs/reference/sync-http-api.mdx
+  s_5c07df28acc2f7::t_b5517c40563e20 11-14,1867-1869
+docs/docs/development/knowledge/sync-architecture.md
+  s_5c07df28acc2f7::t_b5517c40563e20 100,331
+docs/docs/configuration-package.mdx
+  s_5c07df28acc2f7::t_b5517c40563e20 366-368,370
+examples/prefect_remote_run/README.md
+  s_5c07df28acc2f7::t_b5517c40563e20 3-10
+docs/docs/development/knowledge/execution-surface.md
+  s_5c07df28acc2f7::t_b5517c40563e20 8,12-15,27,72-74,77,81
+  s_5c07df28acc2f7::t_bbca8165f74285 113,115,139
+docs/docs/development/knowledge/adapter-anatomy.md
+  s_5c07df28acc2f7::t_b5517c40563e20 220-222
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "8002abd68afeae0fdd9600a8dc1ac81043cfd23b",
+  "prompts": {},
+  "sessions": {
+    "s_5c07df28acc2f7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fbc39d46-65b3-4b37-963d-93c800de638e",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
