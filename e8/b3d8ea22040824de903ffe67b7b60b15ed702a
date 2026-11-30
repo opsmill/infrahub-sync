@@ -1,0 +1,137 @@
+infrahub_sync/service/adapter_routes.py
+  s_5c07df28acc2f7::t_053eadcaef797a 119
+docs/docs/development/guides/adding-an-adapter.md
+  s_5c07df28acc2f7::t_4f17d40a3c4e3b 211
+  s_5c07df28acc2f7::t_ac0770f14af77d 34-36,431-432
+infrahub_sync/client/models.py
+  s_5c07df28acc2f7::t_c7e0b3db15335c 143-144,771,773-777
+  s_5c07df28acc2f7::t_898a7ec9447483 785-786
+  s_5c07df28acc2f7::t_7a5d07e49af35f 1057
+  s_5c07df28acc2f7::t_053eadcaef797a 1122,1567-1568
+docs/docs/reference/sync-http-api.mdx
+  s_5c07df28acc2f7::t_b5f27eee5ff744 1586
+  s_5c07df28acc2f7::t_571e85d90474fa 512-513,518,528-529,544,551-552,597,617-618,920,970,976,981-983
+docs/docs/adapters/local-adapters.mdx
+  s_5c07df28acc2f7::t_321d29a014cc44 31,65-66
+docs/docs/kubernetes-deployment.mdx
+  s_5c07df28acc2f7::t_ac0770f14af77d 686-689
+infrahub_sync/service/events.py
+  s_5c07df28acc2f7::t_9a441026d82baa 25,28
+  s_5c07df28acc2f7::t_870d53cf90be14 284,289-291
+docs/docs/adapters/aci.mdx
+  s_5c07df28acc2f7::t_6ff4ba62c5fd0d 27
+infrahub_sync/cli_adapters.py
+  s_5c07df28acc2f7::t_df14711c389891 1,45-46,661
+docs/docs/adapters/ipfabric.mdx
+  s_5c07df28acc2f7::t_6ff4ba62c5fd0d 35
+tests/product_store/test_contract.py
+  s_5c07df28acc2f7::t_7f17f2b0476f2f 3807
+tests/product_store/test_schedules.py
+  s_5c07df28acc2f7::t_f3da21d2d5fad3 1326
+tests/service/test_health_adapters.py
+  s_5c07df28acc2f7::t_c07be904bdd3b0 4-7,68,149,152,158,162,171,174,179,243,246,248-249,349,430-433,439-441,452,476-478,481,484,491,519,522-525,535-538,543
+infrahub_sync/product_store/store.py
+  s_5c07df28acc2f7::t_5509c314d82ae3 7602-7603,7605-7606,7629-7630,7634,7641,7648
+  s_5c07df28acc2f7::t_3a5a262685091f 8627,8630-8632,8638-8639,8644
+  s_5c07df28acc2f7::t_396d61e131c968 1222,1224-1227,7589,7721
+  s_5c07df28acc2f7::t_37cf982fb86c22 399-403
+  s_5c07df28acc2f7::t_c7e0b3db15335c 6527,6529-6531,6550,6552,8611-8613
+tests/cli/test_client_commands.py
+  s_5c07df28acc2f7::t_88f69c12174f9e 349-350,356-357
+  s_5c07df28acc2f7::t_f3da21d2d5fad3 2403,2424
+infrahub_sync/configuration/conversion_declarations.py
+  s_5c07df28acc2f7::t_7a5d07e49af35f 10
+docs/docs/adapters/peering-manager.mdx
+  s_5c07df28acc2f7::t_321d29a014cc44 25
+infrahub_sync/service/adapter_health.py
+  s_5c07df28acc2f7::t_50e770b388c06d 3-7,9-10,46,77-78,97,103-104,124-127
+docs/docs/adapters/slurpit.mdx
+  s_5c07df28acc2f7::t_321d29a014cc44 27
+docs/docs/adapters/webex.mdx
+  s_5c07df28acc2f7::t_321d29a014cc44 11
+docs/docs/adapters/genericrestapi.mdx
+  s_5c07df28acc2f7::t_6ff4ba62c5fd0d 19
+docs/docs/adapters/managing-adapters.mdx
+  s_5c07df28acc2f7::t_13af5abf1441cd 7-9,11,20-21,23-25,34,217-218,241-242,268-282
+changelog/+cli-refusal-findings.changed.md
+  s_5c07df28acc2f7::t_96d00b89d7d4d7 1
+changelog/+configuration-adapter-version.added.md
+  s_5c07df28acc2f7::t_96d00b89d7d4d7 1
+docs/docs/reference/cli.mdx
+  s_5c07df28acc2f7::t_48816fe63e2f64 1518
+docs/docs/compose-deployment.mdx
+  s_5c07df28acc2f7::t_ac0770f14af77d 1586-1588
+docs/docs/development/knowledge/repository-tour.md
+  s_5c07df28acc2f7::t_80e0b434946390 52-53,483,495
+changelog/+adapter-move-schedule-races.fixed.md
+  s_5c07df28acc2f7::t_96d00b89d7d4d7 1
+infrahub_sync/cli.py
+  s_5c07df28acc2f7::t_053eadcaef797a 717-718
+  s_5c07df28acc2f7::t_30605ea0580fc7 878-879
+infrahub_sync/configuration/validation.py
+  s_5c07df28acc2f7::t_053eadcaef797a 665,762-763,773
+infrahub_sync/service/schedules.py
+  s_5c07df28acc2f7::t_053eadcaef797a 105,610-611
+tests/product_store/test_adapter_versions.py
+  s_5c07df28acc2f7::t_51ac0b5433996a 69
+tests/product_store/test_configuration_adapters.py
+  s_5c07df28acc2f7::t_72cc2866b9e776 199-200
+  s_5c07df28acc2f7::t_30b0f4481ae882 6-7,36,38,54-56,115-116,141-142,147,149-183
+infrahub_sync/service/health.py
+  s_5c07df28acc2f7::t_c7e0b3db15335c 7-10,352
+infrahub_sync/service/adapter_models.py
+  s_5c07df28acc2f7::t_7ad1cc7740887c 3-5
+infrahub_sync/product_store/adapter_versions.py
+  s_5c07df28acc2f7::t_dda9e91536c873 354,356-357,360,404
+  s_5c07df28acc2f7::t_f37165a8ea0c8e 536,542,571,584,591,594,596,625
+tests/client/test_models.py
+  s_5c07df28acc2f7::t_037b564247715a 212
+changelog/+registered-adapter-review-fixes.fixed.md
+  s_5c07df28acc2f7::t_96d00b89d7d4d7 1
+infrahub_sync/product_store/adapter_health.py
+  s_5c07df28acc2f7::t_c7e0b3db15335c 27,30-31
+infrahub_sync/service/config_routes.py
+  s_5c07df28acc2f7::t_caeb65964fae46 52,295-296,390,393,656,751,852
+  s_5c07df28acc2f7::t_2db74e58e76055 752
+infrahub_sync/product_store/models.py
+  s_5c07df28acc2f7::t_7a5d07e49af35f 902
+infrahub_sync/client/client.py
+  s_5c07df28acc2f7::t_6bfc9a46178b4f 423,425
+infrahub_sync/product_store/configs.py
+  s_5c07df28acc2f7::t_053eadcaef797a 1086-1088
+  s_5c07df28acc2f7::t_3275075670a76e 74,180-184,189,194,203,866,880
+docs/docs/adapters/netbox.mdx
+  s_5c07df28acc2f7::t_321d29a014cc44 25
+dev/specs/031-registered-adapters/tasks.md
+  s_5c07df28acc2f7::t_b33863712ab3eb 962
+docs/docs/adapters/nautobot.mdx
+  s_5c07df28acc2f7::t_321d29a014cc44 27
+tests/service/test_config_adapter_version.py
+  s_5c07df28acc2f7::t_27a4e75a652069 7-8,23,141-143,147,149-150
+docs/docs/adapters/prometheus.mdx
+  s_5c07df28acc2f7::t_321d29a014cc44 29
+tests/cli/test_adapters_command.py
+  s_5c07df28acc2f7::t_65d00ca8cde664 3-4,615,617-618,620-637,641-642
+  s_5c07df28acc2f7::t_90ec5c333100db 581-583
+  s_5c07df28acc2f7::t_7c070c44200f14 612,616,645
+infrahub_sync/service/adapter_actions.py
+  s_5c07df28acc2f7::t_621eebfb5f112f 118,619
+tests/client/test_adapters.py
+  s_5c07df28acc2f7::t_ec80439e1926f5 493
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "e8b3d8ea22040824de903ffe67b7b60b15ed702a",
+  "prompts": {},
+  "sessions": {
+    "s_5c07df28acc2f7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fbc39d46-65b3-4b37-963d-93c800de638e",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
