@@ -1,0 +1,22 @@
+infrahub_sync/adapter_files/lock.py
+  s_5c07df28acc2f7::t_577e33adaca917 483-487,492-494
+  s_5c07df28acc2f7::t_b6b956fe3cd546 30,76-77
+tests/adapter_files/test_lock.py
+  s_5c07df28acc2f7::t_ac2e9899c27ea9 409-410
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "2d70dc3ed9e63d306d5a393d608ab88c2929b7c7",
+  "prompts": {},
+  "sessions": {
+    "s_5c07df28acc2f7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fbc39d46-65b3-4b37-963d-93c800de638e",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
