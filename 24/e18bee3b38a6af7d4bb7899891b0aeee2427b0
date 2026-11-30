@@ -1,0 +1,42 @@
+dev/specs/031-registered-adapters/checklists/requirements.md
+  s_5c07df28acc2f7::t_2c0054bda74854 44-45
+dev/specs/031-registered-adapters/research.md
+  s_5c07df28acc2f7::t_fc3bbe07c518e5 1348-1351,1354,1356-1357
+dev/specs/031-registered-adapters/critique-2026-11-30.md
+  s_5c07df28acc2f7::t_82fa8e846cddba 31-33,164,166-167,169,181,198,207-224
+dev/specs/031-registered-adapters/quickstart.md
+  s_5c07df28acc2f7::t_2c0054bda74854 83-86,88-93
+dev/specs/031-registered-adapters/data-model.md
+  s_5c07df28acc2f7::t_fc3bbe07c518e5 67-68,193,211-212
+dev/specs/031-registered-adapters/contracts/cli.md
+  s_5c07df28acc2f7::t_fc3bbe07c518e5 73-74,91-92,155-156,172-173
+dev/specs/031-registered-adapters/contracts/http-api.md
+  s_5c07df28acc2f7::t_fc3bbe07c518e5 129,204-205,261-264,266-269,401
+  s_5c07df28acc2f7::t_431a4607044bce 184-187
+dev/specs/031-registered-adapters/contracts/adapter-file.md
+  s_5c07df28acc2f7::t_fc3bbe07c518e5 175,190-194
+dev/specs/031-registered-adapters/spec.md
+  s_5c07df28acc2f7::t_3aeb290b6c24fe 95-97,398-428,466-467,594-597,771-777,930,952-956,1020-1021,1060-1062,1075-1078,1148-1149,1202-1203
+dev/specs/031-registered-adapters/tasks.md
+  s_5c07df28acc2f7::t_ca59280c146016 880-881,971-973,990,992-995,1000,1048-1049,1064-1067,1085-1086,1089-1095,1099-1103,1120-1122,1151,1154
+dev/specs/031-registered-adapters/plan.md
+  s_5c07df28acc2f7::t_530b95147b8f30 133,254-256,260-261,268-275,278,283,296-298
+dev/specs/031-registered-adapters/alignment-check.md
+  s_5c07df28acc2f7::t_2c0054bda74854 36-37,45,71
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "24e18bee3b38a6af7d4bb7899891b0aeee2427b0",
+  "prompts": {},
+  "sessions": {
+    "s_5c07df28acc2f7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fbc39d46-65b3-4b37-963d-93c800de638e",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
