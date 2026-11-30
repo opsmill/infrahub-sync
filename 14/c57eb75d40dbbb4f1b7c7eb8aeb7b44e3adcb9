@@ -1,0 +1,24 @@
+dev/specs/031-registered-adapters/handoff.md
+  s_5c07df28acc2f7::t_01c23784c03099 483
+  s_5c07df28acc2f7::t_4c4fe7fef53a0f 3-5,25,56-67,88-92,122,238-264,272-276,477,539-654,658-662,666-668,677-684,706-707,733-734,794-798,822-848,1028-1035
+dev/specs/031-registered-adapters/tasks.md
+  s_5c07df28acc2f7::t_a6bba9f02346e3 674,678,683,686,689,691,693,863-892
+  s_5c07df28acc2f7::t_eeec3430f22580 861-862
+  s_5c07df28acc2f7::t_4847ea9b1b32d5 893
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "14c57eb75d40dbbb4f1b7c7eb8aeb7b44e3adcb9",
+  "prompts": {},
+  "sessions": {
+    "s_5c07df28acc2f7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fbc39d46-65b3-4b37-963d-93c800de638e",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
