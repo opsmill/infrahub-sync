@@ -1,0 +1,35 @@
+dev/specs/031-registered-adapters/spec.md
+  s_5c07df28acc2f7::t_22e0fbeaf70148 499-515,1016-1017,1025-1028,1114-1118,1134-1136,1161-1163,1165-1166,1190-1191
+dev/specs/031-registered-adapters/contracts/cli.md
+  s_5c07df28acc2f7::t_22e0fbeaf70148 207-208,253-256
+dev/specs/031-registered-adapters/tasks.md
+  s_5c07df28acc2f7::t_22e0fbeaf70148 1060-1066,1070-1073,1141-1144,1153-1154,1158-1162,1169-1172,1174,1227-1232,1235-1237,1245,1261
+dev/specs/031-registered-adapters/plan.md
+  s_5c07df28acc2f7::t_22e0fbeaf70148 81-83,292-294,297-299,308-309
+dev/specs/031-registered-adapters/quickstart.md
+  s_5c07df28acc2f7::t_56b8e3125a96f3 177-182
+dev/specs/031-registered-adapters/contracts/adapter-file.md
+  s_5c07df28acc2f7::t_22e0fbeaf70148 365-372,387-392
+dev/specs/031-registered-adapters/research.md
+  s_5c07df28acc2f7::t_22e0fbeaf70148 1395-1399
+dev/specs/031-registered-adapters/contracts/http-api.md
+  s_5c07df28acc2f7::t_22e0fbeaf70148 393
+dev/specs/031-registered-adapters/data-model.md
+  s_5c07df28acc2f7::t_22e0fbeaf70148 181
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "3385d8532d537cc903546e86342430dc099000cf",
+  "prompts": {},
+  "sessions": {
+    "s_5c07df28acc2f7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fbc39d46-65b3-4b37-963d-93c800de638e",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
