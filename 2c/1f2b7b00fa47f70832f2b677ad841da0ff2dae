@@ -1,0 +1,21 @@
+dev/specs/031-registered-adapters/tasks.md
+  s_5c07df28acc2f7::t_9a787aacddd021 925-927,938-939,944-945,970-972,982-983,1021-1022,1048-1049,1141-1144
+  s_5c07df28acc2f7::t_2d515c8d19ef17 886-889
+  s_5c07df28acc2f7::t_15a2f3cfae1c30 1150
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "2c1f2b7b00fa47f70832f2b677ad841da0ff2dae",
+  "prompts": {},
+  "sessions": {
+    "s_5c07df28acc2f7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fbc39d46-65b3-4b37-963d-93c800de638e",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
