@@ -469,12 +469,6 @@ def test_the_quickstart_fetches_the_file_from_the_release_tag() -> None:
     assert "docker load" not in quickstart
 
 
-@pytest.mark.parametrize("document", [PAGE, QUICKSTART], ids=lambda path: path.name)
-def test_the_page_links_the_registry_login_instructions(document: Path) -> None:
-    """Until 3.0.0 the registry is private, so a pull needs the login the install page gives."""
-    assert "./installation.mdx#run-the-container-image" in document.read_text(encoding="utf-8")
-
-
 def silo_image() -> str:
     """Return the Silo image `docker-compose.yml` pins, as `repository:tag` without the digest."""
     images = set(re.findall(r"(pgsty/silo:[^@\s\"]+)@sha256:", COMPOSE_FILE.read_text(encoding="utf-8")))

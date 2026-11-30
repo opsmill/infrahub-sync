@@ -4,7 +4,7 @@ title: "Capture web interface screenshots"
 
 The images in [Use the web interface](../../guides/web-interface.mdx) come from the current
 frontend, captured by Playwright with fixed illustrative API responses. The capture uses a local
-Vite server and needs no Sync service, database, credentials or network data.
+frontend development server and needs no Sync service, database, credentials or network data.
 
 ## Set up
 
@@ -28,7 +28,7 @@ Check that the seven pages still render with the fixed sample data:
 uv run invoke docs.screenshots
 ```
 
-Regenerate the seven PNGs in `docs/docs/media/web-interface/`:
+Regenerate the seven images in `docs/docs/media/web-interface/`:
 
 ```bash
 uv run invoke docs.screenshots --update
@@ -36,9 +36,9 @@ uv run invoke docs.screenshots --update
 
 The task also honors `UPDATE_DOCS_SCREENSHOTS=1`, matching the Infrahub screenshot workflow.
 
-The task launches Vite, signs in with a synthetic account, checks each screen, and then captures
+The task starts the frontend development server, signs in with a synthetic account, checks each screen, and then captures
 the configuration list and detail, runs list and plan-ready run, plan review, credentials, and
-accounts. It pins the browser to a light theme, a fixed clock and a 1200-pixel viewport. Sample
+accounts. It pins the browser to a light theme, a fixed clock and a 1200-pixel width. Sample
 responses live in `scripts/ui_screenshot_fixtures.json`; the browser intercepts `/api/` requests,
 so the sample account and credential names never reach a service. Update the fixtures when the
-documented workflow changes, then review the PNGs and the text in the user guide together.
+documented workflow changes, then review the images and the text in the user guide together.
