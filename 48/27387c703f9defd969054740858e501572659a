@@ -1,0 +1,47 @@
+dev/specs/031-registered-adapters/contracts/adapter-file.md
+  s_5c07df28acc2f7::t_1889e5a69c121f 164,166-168,329,338,340-344
+dev/specs/031-registered-adapters/critique-2026-11-30.md
+  s_5c07df28acc2f7::t_aad35f44ed530d 170-171,202-204,226-233
+dev/specs/031-registered-adapters/plan.md
+  s_5c07df28acc2f7::t_1eb5d73f54e4af 34-36,38-39,56-57,64-66,73,144,193-195,232-234,273-276,281-284,299-301,306-308
+  s_5c07df28acc2f7::t_98b36b08fbd3a9 294-295
+dev/specs/031-registered-adapters/tasks.md
+  s_5c07df28acc2f7::t_c1b6c7c9681f7d 173,177,1031-1033,1054-1057,1068-1069,1129-1132,1159-1161,1178-1197,1206-1207
+  s_5c07df28acc2f7::t_0f3fc6a7d6e12d 908-909
+dev/specs/031-registered-adapters/spec.md
+  s_5c07df28acc2f7::t_9c27ca465bf031 73-75,432-454,650-651,661-664,784,953-959,961-964,1023,1038-1040,1081,1085-1088,1218-1219,1241-1247
+  s_5c07df28acc2f7::t_e661701e1676ec 241-242,250-251
+dev/specs/031-registered-adapters/research.md
+  s_5c07df28acc2f7::t_c73ab083af0f1a 537-541,1366-1387
+  s_5c07df28acc2f7::t_c6e9a6177c67b6 1202
+dev/adr/0063-a-worker-builds-an-adapter-from-source-and-no-project-code-runs.md
+  s_5c07df28acc2f7::t_328ac1ea6c8430 5-7,45,63-69,76-79,104-106
+  s_5c07df28acc2f7::t_142d800d10229c 107
+dev/specs/031-registered-adapters/contracts/cli.md
+  s_5c07df28acc2f7::t_a7f24a8e031126 10,178,181-206
+dev/specs/031-registered-adapters/contracts/http-api.md
+  s_5c07df28acc2f7::t_1889e5a69c121f 403
+dev/specs/031-registered-adapters/alignment-check.md
+  s_5c07df28acc2f7::t_977227403ae6b4 36-38
+  s_5c07df28acc2f7::t_aad35f44ed530d 64-65,67
+dev/specs/031-registered-adapters/quickstart.md
+  s_5c07df28acc2f7::t_aad35f44ed530d 153-159
+dev/specs/031-registered-adapters/checklists/requirements.md
+  s_5c07df28acc2f7::t_977227403ae6b4 44-45
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "4827387c703f9defd969054740858e501572659a",
+  "prompts": {},
+  "sessions": {
+    "s_5c07df28acc2f7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fbc39d46-65b3-4b37-963d-93c800de638e",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
