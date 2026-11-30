@@ -33,9 +33,6 @@ flow, and for the configuration and reviewed-run procedure that follows it.
 
 - A Linux host on `amd64` or `arm64`. The image is published for both platforms,
   and Docker pulls the one that matches the host.
-- A registry login. Until the 3.0.0 release, the registry project is open to
-  invited testers only, so run `docker login registry.opsmill.io` before the
-  first start. See [Install Infrahub Sync](./installation.mdx#run-the-container-image).
 - Port 8001 free on `127.0.0.1`, or another port set in `.env`. The Sync API is
   the only port the deployment publishes. Its default leaves port 8000 to
   Infrahub, so both can run on one machine.
@@ -655,7 +652,7 @@ checking the image's signature.
 
 If the image cannot be pulled, `up` stops with a pull error that names the image
 reference, for example `registry.opsmill.io/opsmill/infrahub-sync:<version>`.
-Check the registry login, `VERSION`, and `INFRAHUB_SYNC_DOCKER_IMAGE`.
+Check registry reachability, `VERSION`, and `INFRAHUB_SYNC_DOCKER_IMAGE`.
 
 A file from a newer release can expect services, settings, or a schema that an
 older image does not have. Prefer fetching the `docker-compose.yml` of the release

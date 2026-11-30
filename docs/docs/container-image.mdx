@@ -45,20 +45,11 @@ test before the release pushes either one.
 
 ## Pull the image
 
-Until the 3.0.0 release, the registry project is private and open to invited testers
-only. Sign in with the account you were given before you pull:
-
-```bash
-docker login registry.opsmill.io
-```
-
-Then pull a version:
+Pull a version without signing in to the registry:
 
 ```bash
 docker pull registry.opsmill.io/opsmill/infrahub-sync:<version>
 ```
-
-From 3.0.0, the project is public and the `docker login` step is no longer needed.
 
 ## Command forms
 

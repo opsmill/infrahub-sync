@@ -124,19 +124,6 @@ which Sync release will contain them.
 - The `infrahub-sync` CLI on your workstation, to call the Sync API through a port forward. Read
   [Install the CLI](./installation.mdx#install-the-cli). You can also run the CLI in the cluster
   from the Sync image, as [Call the Sync API](#call-the-sync-api) describes.
-- Until the 3.0.0 release, a registry login. The registry serves the Sync image only to invited
-  testers until then; read [Run the container image](./installation.mdx#run-the-container-image).
-  Kubernetes pulls the image with an image pull Secret that holds that login:
-
-  ```bash
-  kubectl create namespace infrahub-sync
-  kubectl -n infrahub-sync create secret docker-registry opsmill-registry \
-    --docker-server=registry.opsmill.io \
-    --docker-username=<username> \
-    --docker-password=<password>
-  ```
-
-  Name the Secret in `imagePullSecrets`. The chart applies it to every pod of the release.
 
 :::note
 The chart is not in the registry until an Infrahub Sync release whose image holds the Prefect
@@ -146,7 +133,13 @@ server and the start check is published. Until then, install the chart from a ch
 in that checkout, and leave out `--version`.
 :::
 
-## Create the credentials Secret
+## Create the namespace and credentials Secret
+
+Create the namespace first:
+
+```bash
+kubectl create namespace infrahub-sync
+```
 
 The chart refuses to render without credentials, and no value has a default credential. Create
 one Secret that holds them and name it in `credentials.existingSecret`. Each key of the Secret
@@ -229,8 +222,6 @@ Write the values that stay the same for every upgrade into a file, for example `
 ```yaml
 credentials:
   existingSecret: infrahub-sync
-imagePullSecrets:
-  - name: opsmill-registry
 ```
 
 Then install:
@@ -306,7 +297,7 @@ ends. The command takes the token from the variable that `read -rs` set:
 read -rs INFRAHUB_SYNC_API_TOKEN && export INFRAHUB_SYNC_API_TOKEN
 kubectl -n infrahub-sync run infrahub-sync-cli --rm -it --restart=Never \
   --image=registry.opsmill.io/opsmill/infrahub-sync:<version> \
-  --overrides='{"apiVersion":"v1","spec":{"enableServiceLinks":false,"imagePullSecrets":[{"name":"opsmill-registry"}]}}' \
+  --overrides='{"apiVersion":"v1","spec":{"enableServiceLinks":false}}' \
   --env=INFRAHUB_SYNC_API_URL=http://infrahub-sync-api:8000 \
   --env=INFRAHUB_SYNC_API_TOKEN="$INFRAHUB_SYNC_API_TOKEN" \
   --command -- infrahub-sync whoami
