@@ -1,0 +1,36 @@
+tests/product_store/test_contract.py
+  s_5c07df28acc2f7::t_2f0538249296c6 5804-5851
+infrahub_sync/product_store/store.py
+  s_5c07df28acc2f7::t_b69ff4aae410b1 361-384,386-397
+  s_5c07df28acc2f7::t_28dc41714aa7cc 584,588,592
+  s_5c07df28acc2f7::t_317ed6e1efe816 545-548,550-551,558-565,567,569
+tests/product_store/test_adapter_versions.py
+  s_5c07df28acc2f7::t_ad3e424b40cd5f 592-638,644-691
+  s_5c07df28acc2f7::t_848cfdaf241b99 639-643
+  s_5c07df28acc2f7::t_e4eec197b24203 68-69,71-73
+changelog/+adapter-active-version.added.md
+  s_5c07df28acc2f7::t_7b285793319cb4 1
+tests/product_store/test_receipt_kinds.py
+  s_5c07df28acc2f7::t_c63835760f3d0d 73-85
+  s_5c07df28acc2f7::t_7fc8c453a138f6 48-58,60-61,63,72,173-201
+  s_5c07df28acc2f7::t_887d177d703ff6 202-204
+infrahub_sync/product_store/models.py
+  s_5c07df28acc2f7::t_37a1313cc00b90 547-554
+  s_5c07df28acc2f7::t_c45abc42b1c1ca 587
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "44af5afea1f77d0ddd3675f90019b2e11353a8de",
+  "prompts": {},
+  "sessions": {
+    "s_5c07df28acc2f7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fbc39d46-65b3-4b37-963d-93c800de638e",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
