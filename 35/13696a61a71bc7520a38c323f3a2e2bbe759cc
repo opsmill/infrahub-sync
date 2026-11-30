@@ -1,0 +1,19 @@
+docs/docs/development/guides/capture-ui-screenshots.md
+  s_9d4fe1d38c03cf::t_400a05df2c9c43 7,31,39,41,44
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "3513696a61a71bc7520a38c323f3a2e2bbe759cc",
+  "prompts": {},
+  "sessions": {
+    "s_9d4fe1d38c03cf": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a21d6d-032c-7f81-8667-dc0b09695971",
+        "model": "gpt-6-sol"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
