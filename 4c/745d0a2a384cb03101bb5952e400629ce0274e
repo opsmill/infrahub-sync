@@ -1,0 +1,43 @@
+infrahub_sync/orchestration/serve.py
+  s_5c07df28acc2f7::t_101fee7d406a3a 31,86-88
+  s_5c07df28acc2f7::t_a303cac35dbd16 1-7,11,13-14
+changelog/+source-adapter-fallback.removed.md
+  s_5c07df28acc2f7::t_ae48bc9159380c 6
+infrahub_sync/utils.py
+  s_5c07df28acc2f7::t_a303cac35dbd16 120-123
+infrahub_sync/runtime_schema/worker.py
+  s_5c07df28acc2f7::t_97192346c7efa3 134-136
+tests/orchestration/test_flow.py
+  s_5c07df28acc2f7::t_2739f1d12256bf 596-599,603
+  s_5c07df28acc2f7::t_9731729df8af96 1,3-7,24,34,40,43,46,51,61-62,526,530,533,535-542,544-548,550-551,554-557,559-563,566-567,570,572,574-577,579-581,583-594,602,604-605,607,609-647,651-659,662-664,666-688,690-691,693-697,699-707,759-776
+changelog/+direct-prefect-flow-retired.removed.md
+  s_5c07df28acc2f7::t_ae48bc9159380c 1
+infrahub_sync/execution.py
+  s_5c07df28acc2f7::t_a303cac35dbd16 1446-1450,1520-1524
+  s_5c07df28acc2f7::t_9731729df8af96 8
+  s_5c07df28acc2f7::t_97192346c7efa3 10-14,197-198
+tests/service/test_flow_and_prefect.py
+  s_5c07df28acc2f7::t_2c02d9d4cdaadd 364,367-373,391,399-400
+dev/specs/031-registered-adapters/tasks.md
+  s_5c07df28acc2f7::t_ea5df39d2ab776 813,819-825,840-843
+pyproject.toml
+  s_5c07df28acc2f7::t_f5fa6f813c6355 236
+infrahub_sync/orchestration/flow.py
+  s_5c07df28acc2f7::t_101fee7d406a3a 1-10,38,42-43,62-76,166-167,192-203,206-207,209
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "4c745d0a2a384cb03101bb5952e400629ce0274e",
+  "prompts": {},
+  "sessions": {
+    "s_5c07df28acc2f7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fbc39d46-65b3-4b37-963d-93c800de638e",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
