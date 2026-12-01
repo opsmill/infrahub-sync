@@ -1,0 +1,25 @@
+tests/service/test_registered_schema_guard.py
+  s_5c07df28acc2f7::t_505c95bf373744 619
+  s_5c07df28acc2f7::t_0f05959c6ba200 614-616,618
+tests/test_stored_credential_marker.py
+  s_5c07df28acc2f7::t_d09d91ebc69713 66,643
+  s_5c07df28acc2f7::t_cf8fd230eccc0c 115-116,330-354
+tests/service/test_account_presentation.py
+  s_5c07df28acc2f7::t_8dbc084c76dab7 14,25,477-490,496
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "6807c71a4a47c9cebde6ef2d8df62be9bea83ffa",
+  "prompts": {},
+  "sessions": {
+    "s_5c07df28acc2f7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fbc39d46-65b3-4b37-963d-93c800de638e",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
