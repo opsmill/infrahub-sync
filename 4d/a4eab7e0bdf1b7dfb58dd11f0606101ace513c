@@ -1,0 +1,44 @@
+infrahub_sync/adapter_files/process_group.py
+  s_5c07df28acc2f7::t_e03a3879be08e5 127,137
+  s_5c07df28acc2f7::t_cd51b83920da47 16,19,74-75,79-82,91-109,116-117
+tests/adapter_files/git_server.py
+  s_5c07df28acc2f7::t_a8914ee2d5762c 74-77,85-88
+  s_5c07df28acc2f7::t_85dc83beb55ec1 1-73,78-84,89-215
+tests/adapter_files/test_git_source.py
+  s_5c07df28acc2f7::t_194f7255059c4a 99-103,169,189,305,322
+  s_5c07df28acc2f7::t_a8914ee2d5762c 65
+  s_5c07df28acc2f7::t_8fa6024c4e7875 105
+  s_5c07df28acc2f7::t_421f457bf86a50 1-64,66-98,104,106-168,170-188,190-304,306-321,323-340
+changelog/+adapter-git-source-reader.housekeeping.md
+  s_5c07df28acc2f7::t_8fa6024c4e7875 1
+infrahub_sync/adapter_files/git_source.py
+  s_5c07df28acc2f7::t_3b0393163abd7e 251-252
+  s_5c07df28acc2f7::t_cd9b0765b5df56 1-128,132-225,227-249,253-303,308-310,316-367,369-458
+  s_5c07df28acc2f7::t_8fa6024c4e7875 129-131
+  s_5c07df28acc2f7::t_194f7255059c4a 368
+  s_5c07df28acc2f7::t_eb9980ab9dc16c 304-307,311-315
+  s_5c07df28acc2f7::t_ec38dccb526e33 250
+  s_5c07df28acc2f7::t_98f098118073b3 226
+infrahub_sync/adapter_files/source_archive.py
+  s_5c07df28acc2f7::t_c85e4644c17643 74,79,108,274-292
+  s_5c07df28acc2f7::t_194f7255059c4a 82
+  s_5c07df28acc2f7::t_f7eb78570f02ec 293-294
+dev/specs/031-registered-adapters/tasks.md
+  s_5c07df28acc2f7::t_dc13a50504a9fc 1122
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "4da4eab7e0bdf1b7dfb58dd11f0606101ace513c",
+  "prompts": {},
+  "sessions": {
+    "s_5c07df28acc2f7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fbc39d46-65b3-4b37-963d-93c800de638e",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
