@@ -1,0 +1,21 @@
+dev/specs/031-registered-adapters/overnight-log.md
+  s_5c07df28acc2f7::t_5d0735cacd48e4 88-107
+  s_5c07df28acc2f7::t_874459a162099d 251-282
+  s_5c07df28acc2f7::t_ea72bc95539409 374-387
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "1fd30fd2f4f903e7c8eac9969274a47abfa82c4b",
+  "prompts": {},
+  "sessions": {
+    "s_5c07df28acc2f7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fbc39d46-65b3-4b37-963d-93c800de638e",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
