@@ -1,0 +1,66 @@
+infrahub_sync/cli_adapter_access.py
+  s_5c07df28acc2f7::t_43f622119b4c5e 23,40-41,43-54,238-293,295-299,301-302,305-307,309-364,369,372
+  s_5c07df28acc2f7::t_85bba09638cdc9 42,294,300,303-304,308
+infrahub_sync/product_store/__init__.py
+  s_5c07df28acc2f7::t_d6fa059f56ed7a 41-46,183-186
+dev/specs/031-registered-adapters/data-model.md
+  s_5c07df28acc2f7::t_510a767537e44c 145-147,160-163
+infrahub_sync/client/__init__.py
+  s_5c07df28acc2f7::t_97eed0464316b0 37-38,144-145
+tests/service/test_adapter_sources.py
+  s_5c07df28acc2f7::t_510a767537e44c 111-114,282-286
+  s_5c07df28acc2f7::t_245faf54f69a67 1-48,50-110,115-281,287-320
+  s_5c07df28acc2f7::t_a333c4249c6d74 49
+infrahub_sync/client/client.py
+  s_5c07df28acc2f7::t_eedd3b7276d2cf 1218-1290
+  s_5c07df28acc2f7::t_97eed0464316b0 53-54
+  s_5c07df28acc2f7::t_aaf5898dca70c9 1291
+infrahub_sync/product_store/adapter_sources.py
+  s_5c07df28acc2f7::t_74388995ba28da 1-238
+infrahub_sync/service/adapter_access_routes.py
+  s_5c07df28acc2f7::t_11dc9f6321c496 8-10,23,26-27,30-31,33,36,41-43,45,57-58,135-185
+  s_5c07df28acc2f7::t_cc927cb0f460d1 186
+infrahub_sync/product_store/store.py
+  s_5c07df28acc2f7::t_d6fa059f56ed7a 55,173,434-442,444-448,2055-2084,7287-7353,9648-9721
+  s_5c07df28acc2f7::t_4d9e6804cf0215 9722
+infrahub_sync/cli_adapters.py
+  s_5c07df28acc2f7::t_43f622119b4c5e 126-139
+tests/test_stored_credential_marker.py
+  s_5c07df28acc2f7::t_38a5e1cf5f0da3 104-109,364,566-585,629-632,674-679,687,708-709
+tests/cli/test_account_commands.py
+  s_5c07df28acc2f7::t_85bba09638cdc9 679-681
+tests/product_store/test_adapter_access_store.py
+  s_5c07df28acc2f7::t_874aeec767a307 17-19,21,36-37,120-200
+infrahub_sync/client/models.py
+  s_5c07df28acc2f7::t_eedd3b7276d2cf 2046-2066
+dev/specs/031-registered-adapters/tasks.md
+  s_5c07df28acc2f7::t_510a767537e44c 1117
+tests/product_store/test_contract.py
+  s_5c07df28acc2f7::t_d6fa059f56ed7a 160-163
+tests/service/test_account_presentation.py
+  s_5c07df28acc2f7::t_38a5e1cf5f0da3 507-527,551-552
+changelog/+adapter-sources.added.md
+  s_5c07df28acc2f7::t_510a767537e44c 1
+docs/docs/reference/cli.mdx
+  s_5c07df28acc2f7::t_510a767537e44c 1541,1897-2025
+infrahub_sync/service/adapter_access_actions.py
+  s_5c07df28acc2f7::t_3b3c7891f171e6 50-52,59-64,69-70,72,83,85-90,111-114,119,144-157,259-289,527-628,630,638-650,653-719,730-736
+  s_5c07df28acc2f7::t_07aa03f84aecde 629,631-637,651-652,720-729
+  s_5c07df28acc2f7::t_faca2e5766e471 737
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "7c29cd56ab4d4ac6b715ac59bb49047e214b7876",
+  "prompts": {},
+  "sessions": {
+    "s_5c07df28acc2f7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fbc39d46-65b3-4b37-963d-93c800de638e",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
