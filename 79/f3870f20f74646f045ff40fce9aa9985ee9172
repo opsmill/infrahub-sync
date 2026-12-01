@@ -1,0 +1,25 @@
+tests/cli/test_parity_and_closure.py
+  s_5c07df28acc2f7::t_5ed26476e6ebfe 415
+  s_5c07df28acc2f7::t_7d46195e7f695c 372-389
+  s_5c07df28acc2f7::t_538ff9a97f15ad 36-38
+  s_5c07df28acc2f7::t_3e412d79737a21 34-35,42
+  s_5c07df28acc2f7::t_6791227bfdf00b 371,390-391
+changelog/+adapters-register.added.md
+  s_5c07df28acc2f7::t_5ed26476e6ebfe 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "79f3870f20f74646f045ff40fce9aa9985ee9172",
+  "prompts": {},
+  "sessions": {
+    "s_5c07df28acc2f7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fbc39d46-65b3-4b37-963d-93c800de638e",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
