@@ -1,0 +1,49 @@
+tests/service/test_adapter_build_release.py
+  s_5c07df28acc2f7::t_cddf950e1b5034 308
+  s_5c07df28acc2f7::t_8e7f5685505c98 94,104,352-366
+  s_5c07df28acc2f7::t_86e3a6b67724a5 367-368
+changelog/+adapter-package-index.added.md
+  s_5c07df28acc2f7::t_1c9fe055e8de5c 1
+dev/specs/031-registered-adapters/contracts/cli.md
+  s_5c07df28acc2f7::t_eeb64a46eee130 198-199
+docs/docs/adapters/managing-adapters.mdx
+  s_5c07df28acc2f7::t_eeb64a46eee130 196-198,427-428
+dev/specs/031-registered-adapters/spec.md
+  s_5c07df28acc2f7::t_0c0a8c3f170d05 528-540,1115-1117,1198
+infrahub_sync/service/adapter_build_flow.py
+  s_5c07df28acc2f7::t_535bdffdf314aa 27-29
+  s_5c07df28acc2f7::t_3abbdd98eab377 25-26,165,199,201-205,211-212,238-240,242-243,257-258,262-265,268,270,657-659
+infrahub_sync/client/client.py
+  s_5c07df28acc2f7::t_9803805e695656 1173-1175,1231
+tests/service/test_adapter_install_source.py
+  s_5c07df28acc2f7::t_a18f741dd8a64c 423,435-445,448
+tests/service/test_adapter_install_adapter_source.py
+  s_5c07df28acc2f7::t_39f11879b95ada 277,282,286-332
+infrahub_sync/service/adapter_routes.py
+  s_5c07df28acc2f7::t_46f2dd82cce039 256-257,290-291
+dev/specs/031-registered-adapters/contracts/http-api.md
+  s_5c07df28acc2f7::t_eeb64a46eee130 262-264,303-306,422-423,516
+infrahub_sync/service/adapter_actions.py
+  s_5c07df28acc2f7::t_1a7da056a48ab5 679-680,777-778
+  s_5c07df28acc2f7::t_3045795db93c5f 40-41,50-51,643-644,647-648,740-741,744-745
+docs/docs/reference/sync-http-api.mdx
+  s_5c07df28acc2f7::t_eeb64a46eee130 798,804,849-850,857,970
+frontend/src/api/types.generated.ts
+  s_5c07df28acc2f7::t_7950b75b8b1e99 1103-1104,1134-1135
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "cedd9c77c3a780b302f420d45f61db771766b037",
+  "prompts": {},
+  "sessions": {
+    "s_5c07df28acc2f7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fbc39d46-65b3-4b37-963d-93c800de638e",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
