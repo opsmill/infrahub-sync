@@ -1,0 +1,28 @@
+tests/dev_stack/test_profiles.py
+  s_5c07df28acc2f7::t_d1b3ebf1b322be 7-8,64-69
+.gitignore
+  s_5c07df28acc2f7::t_b9dce4dbe88bb2 47-49
+development/docker-compose.yml
+  s_5c07df28acc2f7::t_1babc0e99cac17 30-36
+  s_5c07df28acc2f7::t_56afd4158ae7dd 365-403,405-426
+tests/compose/test_package_index_profile.py
+  s_5c07df28acc2f7::t_4105288b7ecb2b 1-73
+changelog/+dev-stack-package-index.housekeeping.md
+  s_5c07df28acc2f7::t_b85d8ddd9aa8e9 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "df61f4fbf00466b0d048c19a462c4d2bc195dfa1",
+  "prompts": {},
+  "sessions": {
+    "s_5c07df28acc2f7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fbc39d46-65b3-4b37-963d-93c800de638e",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
