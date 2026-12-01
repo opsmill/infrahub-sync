@@ -1,0 +1,22 @@
+dev/adr/0064-the-sync-api-releases-the-access-values-of-a-build-to-its-worker.md
+  s_5c07df28acc2f7::t_204b8ea76c6d05 33-37,53-55,60-61,96-97,107-109
+  s_5c07df28acc2f7::t_c23ccd79c468af 6
+docs/docs/development/constitution.md
+  s_5c07df28acc2f7::t_204b8ea76c6d05 80-81,95-96,154-155
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "5d40ff5f4520f3cc29e3546810e1b838a64ed727",
+  "prompts": {},
+  "sessions": {
+    "s_5c07df28acc2f7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fbc39d46-65b3-4b37-963d-93c800de638e",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
