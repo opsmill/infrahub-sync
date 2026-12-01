@@ -1,0 +1,75 @@
+tests/product_store/test_adapter_installs.py
+  s_5c07df28acc2f7::t_135536fffb15e7 350-373
+  s_5c07df28acc2f7::t_a59b1a03de3d2b 36
+docs/docs/adapters/managing-adapters.mdx
+  s_5c07df28acc2f7::t_f2cf1ed016b26a 153-154
+docs/docs/kubernetes-deployment.mdx
+  s_5c07df28acc2f7::t_f2cf1ed016b26a 434-435
+infrahub_sync/service/adapter_routes.py
+  s_5c07df28acc2f7::t_a7f8417d76d2c9 11-14,24-25,63,107-112,124-130,150-153,159,163,168,208,214-241,248-257
+  s_5c07df28acc2f7::t_b2e4c4aec4afed 64,243-246
+  s_5c07df28acc2f7::t_3672ea7b188394 258
+  s_5c07df28acc2f7::t_275dc0c3b9e806 242,247,259
+docs/docs/reference/sync-http-api.mdx
+  s_5c07df28acc2f7::t_c6fc2894230a75 687-747
+tests/product_store/test_adapter_builds.py
+  s_5c07df28acc2f7::t_a59b1a03de3d2b 392-428
+infrahub_sync/service/adapter_build_flow.py
+  s_5c07df28acc2f7::t_ff452a8f4cf4f6 98
+infrahub_sync/product_store/store.py
+  s_5c07df28acc2f7::t_99d8744c6b9287 1970-1971,7104-7107,9318-9328
+  s_5c07df28acc2f7::t_844acf8fd124f9 1828-1838,6278-6317,8912-8935
+  s_5c07df28acc2f7::t_26095128a1982f 6318,7108,8936,9329
+docs/docs/compose-deployment.mdx
+  s_5c07df28acc2f7::t_037ac26461ec07 663
+  s_5c07df28acc2f7::t_f2cf1ed016b26a 642-646
+changelog/+adapter-install-source.added.md
+  s_5c07df28acc2f7::t_3991990ff3bb8d 1
+infrahub_sync/service/settings.py
+  s_5c07df28acc2f7::t_f45519cb50546e 612-613
+infrahub_sync/service/service.py
+  s_5c07df28acc2f7::t_7cd4b12f87a772 113
+  s_5c07df28acc2f7::t_b1dcc74d7ca7ec 403-413
+dev/specs/031-registered-adapters/tasks.md
+  s_5c07df28acc2f7::t_3991990ff3bb8d 1090
+infrahub_sync/product_store/adapter_installs.py
+  s_5c07df28acc2f7::t_fec2b1985b55ed 237-238,248
+tests/service/test_adapter_install_source.py
+  s_5c07df28acc2f7::t_c7a61aedc4a620 35,282-285,305-309
+  s_5c07df28acc2f7::t_f3d2fe07297a76 30,37,433,502
+  s_5c07df28acc2f7::t_fa7448523831a2 1-29,31-34,36,38-281,286-304,310-432,434-501,503-518
+tests/service/test_http_api.py
+  s_5c07df28acc2f7::t_b4f627d79a3f5f 1711-1712
+infrahub_sync/service/orchestration.py
+  s_5c07df28acc2f7::t_ff452a8f4cf4f6 212-218
+infrahub_sync/product_store/adapter_builds.py
+  s_5c07df28acc2f7::t_fec2b1985b55ed 193-194,207-208,370-371
+  s_5c07df28acc2f7::t_99d8744c6b9287 620-638
+infrahub_sync/service/adapter_actions.py
+  s_5c07df28acc2f7::t_bd0c838eeaa87f 307,315,626-627
+  s_5c07df28acc2f7::t_f45519cb50546e 694-696
+  s_5c07df28acc2f7::t_ff452a8f4cf4f6 135
+  s_5c07df28acc2f7::t_31c05fe13ab152 1
+  s_5c07df28acc2f7::t_60ad5ad8fe6c30 35-44,71,76-81,85,88,91,122-123,138-143,150,152-158,209-231,241-242,249,270,295-302,304-306,308,310-314,316,319,323,326-330,573-625,628-693,697-795,1186-1221,1315-1318
+infrahub_sync/service/presentation.py
+  s_5c07df28acc2f7::t_f45519cb50546e 39
+infrahub_sync/service/adapter_models.py
+  s_5c07df28acc2f7::t_9b0e1188ad7620 4-5
+  s_5c07df28acc2f7::t_41d05f522dc573 208-243
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "7be3be92a9bd50b6837befe2b54b9a951b43bd21",
+  "prompts": {},
+  "sessions": {
+    "s_5c07df28acc2f7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fbc39d46-65b3-4b37-963d-93c800de638e",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
