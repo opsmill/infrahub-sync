@@ -1,0 +1,50 @@
+docs/docs/adapters/ipfabric.mdx
+  s_5c07df28acc2f7::t_4939ae758c1d38 34
+docs/docs/adapters/msgraphsync.mdx
+  s_5c07df28acc2f7::t_4939ae758c1d38 9
+docs/docs/adapters/slurpit.mdx
+  s_5c07df28acc2f7::t_4939ae758c1d38 25
+docs/docs/development/guides/adding-an-adapter.md
+  s_5c07df28acc2f7::t_00b61e4f94406b 457-458
+docs/docs/adapters/nautobot.mdx
+  s_5c07df28acc2f7::t_4939ae758c1d38 25
+docs/docs/adapters/authoring-adapters.mdx
+  s_5c07df28acc2f7::t_00b61e4f94406b 219-220
+docs/docs/adapters/managing-adapters.mdx
+  s_5c07df28acc2f7::t_00b61e4f94406b 222-224
+docs/docs/adapters/prometheus.mdx
+  s_5c07df28acc2f7::t_4939ae758c1d38 27
+docs/docs/tutorials/nautobot-to-existing-infrahub.mdx
+  s_5c07df28acc2f7::t_4939ae758c1d38 272-277
+docs/docs/tutorials/try-the-netbox-demo.mdx
+  s_5c07df28acc2f7::t_4939ae758c1d38 132-137
+docs/docs/adapters/webex.mdx
+  s_5c07df28acc2f7::t_4939ae758c1d38 7
+docs/docs/reference/sync-http-api.mdx
+  s_5c07df28acc2f7::t_190cd24d427ed1 761-764,811,883-964,1645,1647-1652,1654-1662
+  s_5c07df28acc2f7::t_2916fd05dbb4b3 410-464,473-474,480,487,491-492,494-497,522,532,536-537,555,558-560,564-566,568-569,571,576-577,584-588,592-593,623-624,651
+  s_5c07df28acc2f7::t_2510d42b268b71 1912
+  s_5c07df28acc2f7::t_22aa5892903172 608-609,663-676,678-709,723,748
+docs/docs/adapters/peering-manager.mdx
+  s_5c07df28acc2f7::t_4939ae758c1d38 23
+docs/docs/adapters/netbox.mdx
+  s_5c07df28acc2f7::t_4939ae758c1d38 23
+docs/docs/adapters/aci.mdx
+  s_5c07df28acc2f7::t_4939ae758c1d38 25
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "fb98d8887f6029557e41ad7a75f65f80432584e9",
+  "prompts": {},
+  "sessions": {
+    "s_5c07df28acc2f7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fbc39d46-65b3-4b37-963d-93c800de638e",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
