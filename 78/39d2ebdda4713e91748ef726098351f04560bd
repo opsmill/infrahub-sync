@@ -1,0 +1,33 @@
+docs/docs/compose-deployment.mdx
+  s_5c07df28acc2f7::t_55d8c844dd8704 672-701
+  s_5c07df28acc2f7::t_b5c6d1cd0a279b 423-429
+docs/docs/kubernetes-deployment.mdx
+  s_5c07df28acc2f7::t_b30543f28e8438 461-466,470-477
+  s_5c07df28acc2f7::t_3597d9d3879b52 467-469
+docs/docs/adapters/managing-adapters.mdx
+  s_5c07df28acc2f7::t_dd03e450b2eefc 6-10,12-19,23-27,29-31,54-58,62,64,67-91,93-108,111-160,162,164-166,168-212,215-217,220-221,223,225-226,243-250,252-269,285,290-335,338-392
+  s_5c07df28acc2f7::t_3848da8e5bd280 519-529
+  s_5c07df28acc2f7::t_d60a5a346779d4 336-337
+  s_5c07df28acc2f7::t_896e0c41e3c467 393
+docs/docs/container-image.mdx
+  s_5c07df28acc2f7::t_55d505ac8818be 108-119,121-122
+  s_5c07df28acc2f7::t_1d32a8785f72ac 120
+dev/specs/031-registered-adapters/tasks.md
+  s_5c07df28acc2f7::t_dc68098a2591d1 1206
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "7839d2ebdda4713e91748ef726098351f04560bd",
+  "prompts": {},
+  "sessions": {
+    "s_5c07df28acc2f7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fbc39d46-65b3-4b37-963d-93c800de638e",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
