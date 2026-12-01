@@ -1,0 +1,57 @@
+infrahub_sync/product_store/adapter_builds.py
+  s_5c07df28acc2f7::t_8fffbb56402efa 317-320
+dev/adr/0064-the-sync-api-releases-the-access-values-of-a-build-to-its-worker.md
+  s_5c07df28acc2f7::t_44073f89499328 1-106
+dev/specs/031-registered-adapters/contracts/http-api.md
+  s_5c07df28acc2f7::t_7327980f8da4e5 416-435,466,589-592
+dev/specs/031-registered-adapters/contracts/cli.md
+  s_5c07df28acc2f7::t_7327980f8da4e5 142-143,152
+infrahub_sync/service/credential_actions.py
+  s_5c07df28acc2f7::t_e35d992309e88f 1
+  s_5c07df28acc2f7::t_05550c0a45cfc4 40-47,94-95,109,115,128-135,152,209-214,517-624,1006-1013
+  s_5c07df28acc2f7::t_c94b3f3963a8ad 1014-1015
+dev/specs/031-registered-adapters/tasks.md
+  s_5c07df28acc2f7::t_83054237cce892 1021,1101,1112
+dev/specs/031-registered-adapters/spec.md
+  s_5c07df28acc2f7::t_c02981e19c4fb7 1207,1210
+dev/adr/README.md
+  s_5c07df28acc2f7::t_8f8aeff3232e1f 210-213
+changelog/+adapter-build-access-release.security.md
+  s_5c07df28acc2f7::t_83054237cce892 1
+tests/service/test_adapter_build_release.py
+  s_5c07df28acc2f7::t_036c3b8a365dd6 161-164,270-271,362-365
+  s_5c07df28acc2f7::t_c76671aaac435c 1-21,23-160,165-269,272-361,366-384
+  s_5c07df28acc2f7::t_274f969578c87a 22
+docs/docs/development/constitution.md
+  s_5c07df28acc2f7::t_8f8aeff3232e1f 80-81,95-97,148-157,189-192,266
+dev/specs/031-registered-adapters/plan.md
+  s_5c07df28acc2f7::t_c02981e19c4fb7 143,146
+tests/test_stored_credential_marker.py
+  s_5c07df28acc2f7::t_1016431bd6193a 66,123-125,620-641,682-686
+infrahub_sync/service/adapter_build_flow.py
+  s_5c07df28acc2f7::t_8fffbb56402efa 23-27,93,119-120,130,146,149,191-192,197-221,223,225-243,667-668,689
+  s_5c07df28acc2f7::t_56ffa53d9f5dcf 147-148,222,224
+infrahub_sync/service/credential_routes.py
+  s_5c07df28acc2f7::t_05550c0a45cfc4 14-17,41,72-73,85,175-192
+  s_5c07df28acc2f7::t_49e1c517e9d2d0 193-194
+infrahub_sync/service/credential_client.py
+  s_5c07df28acc2f7::t_0b867082e16d30 7-12,78-79,215-289,291-340,342-356,358-360
+  s_5c07df28acc2f7::t_5b1b4974a4ed42 92,290,341,357
+  s_5c07df28acc2f7::t_11654b1fc61946 361-362
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "0a74c291cfed135428c1ae4ec06e0895853aa0e0",
+  "prompts": {},
+  "sessions": {
+    "s_5c07df28acc2f7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fbc39d46-65b3-4b37-963d-93c800de638e",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
