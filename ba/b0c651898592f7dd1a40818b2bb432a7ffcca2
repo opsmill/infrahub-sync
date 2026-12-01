@@ -1,0 +1,21 @@
+tasks/release.py
+  s_5c07df28acc2f7::t_a28c2b2d82ac24 26,29,32,240-247,264-267
+tests/test_workflow_contracts.py
+  s_5c07df28acc2f7::t_3f4249d8e5e15c 1724,1814-1816,2855-2895
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "bab0c651898592f7dd1a40818b2bb432a7ffcca2",
+  "prompts": {},
+  "sessions": {
+    "s_5c07df28acc2f7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fbc39d46-65b3-4b37-963d-93c800de638e",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
