@@ -1,0 +1,37 @@
+dev/specs/031-registered-adapters/overnight-report.md
+  s_5c07df28acc2f7::t_a7282f74b1aff8 110-111,114-115,117-121
+  s_5c07df28acc2f7::t_4a4f6c22de29db 50-54
+  s_5c07df28acc2f7::t_afd18a20361c11 62-64
+  s_5c07df28acc2f7::t_ce899e208060d1 13-17
+  s_5c07df28acc2f7::t_fd5df799ca7dd5 93-94
+  s_5c07df28acc2f7::t_accfd62bd16001 96-97
+dev/specs/031-registered-adapters/opsmill-implement-report.md
+  s_5c07df28acc2f7::t_5f5fb4a1d89bc5 292
+  s_5c07df28acc2f7::t_d9633bcf00aeea 301-303
+  s_5c07df28acc2f7::t_a25fd9beeb38ec 327-329
+dev/specs/031-registered-adapters/overnight-log.md
+  s_5c07df28acc2f7::t_fa910fedcea57e 109-120,123-124
+  s_5c07df28acc2f7::t_33ce93f40ccc61 333-335
+  s_5c07df28acc2f7::t_0e3b4b2a4a18e5 316-332
+  s_5c07df28acc2f7::t_c2d92533d97cae 349-350
+  s_5c07df28acc2f7::t_267679e8c0ed2f 362-364
+  s_5c07df28acc2f7::t_bede990d8a34f1 406-407,411-412
+  s_5c07df28acc2f7::t_a9421ca0e8a54e 442-450
+  s_5c07df28acc2f7::t_22c04291337bdd 125
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "27f4fafd51217893e12615aff21c058afb96e42e",
+  "prompts": {},
+  "sessions": {
+    "s_5c07df28acc2f7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fbc39d46-65b3-4b37-963d-93c800de638e",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
