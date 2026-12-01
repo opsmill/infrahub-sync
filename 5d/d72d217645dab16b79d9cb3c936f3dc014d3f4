@@ -1,0 +1,28 @@
+tests/tasks/test_adapters_publish_local.py
+  s_5c07df28acc2f7::t_a4649fbd2728ba 1-19,21-53,57-122,126-208
+  s_5c07df28acc2f7::t_2cb2de621f71a4 20,54-56,123-125
+tasks/adapters.py
+  s_5c07df28acc2f7::t_c4088a3d7ae345 482
+  s_5c07df28acc2f7::t_d3dbea61f27d42 66-68,71-76
+  s_5c07df28acc2f7::t_3ad0121beb41af 19-34,40-43,45,48,50-51,54,57
+  s_5c07df28acc2f7::t_5cacda95d16820 341-345,530-532
+  s_5c07df28acc2f7::t_5d1afbc73eb414 243-340,346-481,483-529,533-651
+changelog/+dev-stack-package-index.housekeeping.md
+  s_5c07df28acc2f7::t_c9c85d95f3a2a5 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "5dd72d217645dab16b79d9cb3c936f3dc014d3f4",
+  "prompts": {},
+  "sessions": {
+    "s_5c07df28acc2f7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fbc39d46-65b3-4b37-963d-93c800de638e",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
