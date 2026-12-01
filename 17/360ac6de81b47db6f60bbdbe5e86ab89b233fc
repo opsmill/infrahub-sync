@@ -1,0 +1,28 @@
+frontend/src/api/actions.ts
+  s_5c07df28acc2f7::t_a27094a044297f 287-412
+  s_5c07df28acc2f7::t_4108a1e7bff92d 6
+frontend/src/api/queries.ts
+  s_5c07df28acc2f7::t_01207f2f3b56db 997-999
+  s_5c07df28acc2f7::t_d7ebdabd80de11 9-11
+  s_5c07df28acc2f7::t_65fc4e9aaaee57 506-571
+  s_5c07df28acc2f7::t_010a8483db12c8 950-996,1000-1012
+  s_5c07df28acc2f7::t_87916b31ed20ee 1013-1015
+dev/specs/031-registered-adapters/tasks.md
+  s_5c07df28acc2f7::t_9582cdffbd83ed 1303
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "17360ac6de81b47db6f60bbdbe5e86ab89b233fc",
+  "prompts": {},
+  "sessions": {
+    "s_5c07df28acc2f7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fbc39d46-65b3-4b37-963d-93c800de638e",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
