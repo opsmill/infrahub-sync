@@ -1,0 +1,100 @@
+changelog/+adapter-build-job-worker.housekeeping.md
+  s_5c07df28acc2f7::t_4b6d1029d67917 1
+tests/service/test_service_worker_admission.py
+  s_5c07df28acc2f7::t_03691b60a63eae 35
+  s_5c07df28acc2f7::t_75fd518e01e91c 135,146,182-191
+  s_5c07df28acc2f7::t_81a161f0635e11 192-197
+infrahub_sync/service/flow.py
+  s_5c07df28acc2f7::t_252245f48e80ac 2335-2336,2353,2355,2367-2371,2404,2413,2415-2424,2428-2431
+  s_5c07df28acc2f7::t_9c9f1e06b475c8 246-247,2425-2427
+  s_5c07df28acc2f7::t_6aba462c8aedfc 140,2383-2386,2402-2403,2405-2412,2414
+  s_5c07df28acc2f7::t_93f179730de7e8 2432-2433
+docs/docs/development/knowledge/repository-tour.md
+  s_5c07df28acc2f7::t_6c8cd23f7d4897 477-479,494,503
+tests/service/test_flow_and_prefect.py
+  s_5c07df28acc2f7::t_bb7b436ec060b1 276-277
+  s_5c07df28acc2f7::t_d7b39cc4beb7e3 1000
+infrahub_sync/service/adapter_build_flow.py
+  s_5c07df28acc2f7::t_436b6c215c3f97 515
+  s_5c07df28acc2f7::t_92fbdd6d1148bb 1-58,60,62-91,93,101-115,117-120,122-142,144-203,205-240,242-248,250,252-253,257-259,261-265,267-281,283-289,291-302,306-358,366-386,390-412,414-432,434-452,454-473,477-479,481-495,497-511,516-536,540-563,565-571,576-577,584,587,591
+  s_5c07df28acc2f7::t_252245f48e80ac 59,61,121,578-583,585-586,588-590,592-607
+  s_5c07df28acc2f7::t_6aba462c8aedfc 94-100,116,143,204,241,249,251,260,266,282,290,413,453,474-476,480,496,512-514,564,572-575
+  s_5c07df28acc2f7::t_9c9f1e06b475c8 254-256,303-305,359-362,364-365,387-389,537-539
+  s_5c07df28acc2f7::t_4b6d1029d67917 92
+  s_5c07df28acc2f7::t_bb7b436ec060b1 433
+  s_5c07df28acc2f7::t_4bfdf0e7571990 363
+infrahub_sync/service/adapter_actions.py
+  s_5c07df28acc2f7::t_1e0e7f260e0d21 877-895,970,972
+tests/product_store/test_contract.py
+  s_5c07df28acc2f7::t_1186991aad6269 79
+infrahub_sync/service/events.py
+  s_5c07df28acc2f7::t_bb7b436ec060b1 264
+  s_5c07df28acc2f7::t_36d54567a9b939 261-263
+tests/service/test_adapter_events.py
+  s_5c07df28acc2f7::t_bb7b436ec060b1 27
+dev/specs/031-registered-adapters/contracts/cli.md
+  s_5c07df28acc2f7::t_8d35b86cfd5110 272,283-284
+infrahub_sync/product_store/__init__.py
+  s_5c07df28acc2f7::t_6aba462c8aedfc 147
+  s_5c07df28acc2f7::t_a84f200a36adf5 13
+infrahub_sync/product_store/store.py
+  s_5c07df28acc2f7::t_d75b2a08a42a06 395,467,1942,6992,7012,9144,9171
+  s_5c07df28acc2f7::t_8ef7e1c4110d62 403-404,406,408,413-416,466,1912-1919,1941,1943-1945,1955-1956,6941-6948,6952-6957,6991,6993-6995,7011,7013-7015,7032-7038,9088-9095,9099-9100,9106-9108,9143,9145-9147,9152,9155-9156,9170,9172-9174,9193-9196,9200-9202
+  s_5c07df28acc2f7::t_dd418fca15b737 9223-9264,10371-10380
+  s_5c07df28acc2f7::t_da5e82fab37097 407,9153-9154
+  s_5c07df28acc2f7::t_73dc69139a7350 9203,10381-10382
+infrahub_sync/service/liveness.py
+  s_5c07df28acc2f7::t_36d54567a9b939 29-32,34-37,47,329,332,354,359-382,384-393
+  s_5c07df28acc2f7::t_9c9f1e06b475c8 333-335
+  s_5c07df28acc2f7::t_4b6d1029d67917 33
+  s_5c07df28acc2f7::t_bb7b436ec060b1 383
+  s_5c07df28acc2f7::t_520d4496586748 394
+tests/service/test_adapter_build_flow.py
+  s_5c07df28acc2f7::t_4e0c93e6bfb022 21,65
+  s_5c07df28acc2f7::t_b92981f18a5dcf 95,140,377,523-524,618
+  s_5c07df28acc2f7::t_bb7b436ec060b1 239-241,271-276,303-305,338-344,348-350,365-374,416-418,438-440,475-477,649-651
+  s_5c07df28acc2f7::t_6568390375cfab 1-20,23-61,63-64,66-94,96-139,141-192,199-216,218-233,236-238,242-246,248-270,277-302,306-333,335-337,345-347,351-364,375-376,378-415,419-437,441-474,478-522,525-554,556-575,577-586,588-596,598-600,602-607,609-617,619-648,652-657,659-667
+  s_5c07df28acc2f7::t_80f6bf58d0438b 234-235,334,576
+  s_5c07df28acc2f7::t_eed08d49b5cbe8 22,62,193-198,217,247,555,587,601,608,658
+  s_5c07df28acc2f7::t_4fd1432405ff69 597
+dev/specs/031-registered-adapters/contracts/http-api.md
+  s_5c07df28acc2f7::t_8d35b86cfd5110 421-424,445-446
+dev/specs/031-registered-adapters/data-model.md
+  s_5c07df28acc2f7::t_8d35b86cfd5110 228-232,236,238-245,249
+dev/specs/031-registered-adapters/tasks.md
+  s_5c07df28acc2f7::t_4b6d1029d67917 1082
+infrahub_sync/service/settings.py
+  s_5c07df28acc2f7::t_344c5d16e939a2 82-83,115-119,612-646
+  s_5c07df28acc2f7::t_6c8cd23f7d4897 39-42
+tests/product_store/test_adapter_builds.py
+  s_5c07df28acc2f7::t_a352cbd065516d 507
+  s_5c07df28acc2f7::t_f1ae630b089c42 20,387-429,433-439,442,449-450,452-455,458-459,461-462,464-496,498-506,508
+  s_5c07df28acc2f7::t_9dced2d906137a 12,22-24,509-524
+  s_5c07df28acc2f7::t_eed08d49b5cbe8 430-432
+  s_5c07df28acc2f7::t_d75b2a08a42a06 460,463
+  s_5c07df28acc2f7::t_da5e82fab37097 440-441,443-448,451,456-457,497
+infrahub_sync/adapter_files/process_group.py
+  s_5c07df28acc2f7::t_436b6c215c3f97 87-88
+infrahub_sync/product_store/adapter_builds.py
+  s_5c07df28acc2f7::t_dd418fca15b737 134,485-487
+  s_5c07df28acc2f7::t_da5e82fab37097 32-34,325-326,468-470,490-491
+  s_5c07df28acc2f7::t_d75b2a08a42a06 104,127,257,459,481,512
+  s_5c07df28acc2f7::t_480e387f3b1614 23-31,35-37,43,45,49,57,72-73,100-103,114,116,126,128-131,253-256,264-314,323,374-378,386-394,397-400,412-413,458,460-462,466-467,471-473,482,504-511,513-518,550-556,558-563,567,572,574-578,580-600
+  s_5c07df28acc2f7::t_226a7da34167ef 492
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "56b1c5e5610fb047e9f1fc570a76b51344f4f829",
+  "prompts": {},
+  "sessions": {
+    "s_5c07df28acc2f7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fbc39d46-65b3-4b37-963d-93c800de638e",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
