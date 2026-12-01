@@ -1,0 +1,21 @@
+tests/service/test_worker_route_boundary.py
+  s_5c07df28acc2f7::t_a5454af445ff0e 15-20,60-63,68,71-76,125,136
+tests/service/test_http_api.py
+  s_5c07df28acc2f7::t_05c4ac100637b0 1713-1717,1751
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "c19af75f80b9de5e779ddfe1aecd84d7cc011461",
+  "prompts": {},
+  "sessions": {
+    "s_5c07df28acc2f7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fbc39d46-65b3-4b37-963d-93c800de638e",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
