@@ -1,0 +1,33 @@
+tests/cli/test_adapters_command.py
+  s_5c07df28acc2f7::t_ce03da7a5a1869 875-892
+tests/service/test_run_titles.py
+  s_5c07df28acc2f7::t_00f48b278e3859 13-19,199-215
+  s_5c07df28acc2f7::t_a1f48326930a98 216-217
+tests/service/test_adapter_install_source.py
+  s_5c07df28acc2f7::t_b333d8f5864c31 37,84-89,94,96,98-99,166-167,494-515
+  s_5c07df28acc2f7::t_7e986d85828054 33,516-522
+  s_5c07df28acc2f7::t_c4284db63b2347 523-524
+infrahub_sync/service/adapter_actions.py
+  s_5c07df28acc2f7::t_f63f9241cd4a43 698-699
+  s_5c07df28acc2f7::t_a1455892bf1411 689-690,700-704,715-720,729,732
+tests/service/test_settings_adapters.py
+  s_5c07df28acc2f7::t_cc51ab58fc59aa 17,20,27,167-177
+dev/specs/031-registered-adapters/data-model.md
+  s_5c07df28acc2f7::t_a800086a242653 219,228,240-241
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ce25e4db4f87c4fabcd012972c0789bbc3bf5215",
+  "prompts": {},
+  "sessions": {
+    "s_5c07df28acc2f7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fbc39d46-65b3-4b37-963d-93c800de638e",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
