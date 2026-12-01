@@ -1,0 +1,55 @@
+dev/specs/031-registered-adapters/contracts/cli.md
+  s_5c07df28acc2f7::t_a6f0e539b2100a 54-55
+  s_5c07df28acc2f7::t_5ffaf1c1a7e030 39-40,61-62,76-83,101-102
+adapters/README.md
+  s_5c07df28acc2f7::t_7b4461757b001a 210-213
+RELEASING.md
+  s_5c07df28acc2f7::t_21eae5b0e7bf1a 163,190,192-199
+docs/docs/reference/sync-http-api.mdx
+  s_5c07df28acc2f7::t_307f6940133e7a 776-777
+  s_5c07df28acc2f7::t_a8676a19677511 447-448,466-467,499-502,673,682-687,709-710,722-723,732-733,761
+dev/specs/031-registered-adapters/data-model.md
+  s_5c07df28acc2f7::t_e2271b3b8cfb1a 15-17,113,119,335-338
+infrahub_sync/cli_adapters.py
+  s_5c07df28acc2f7::t_c8257130f87d7b 558,750
+dev/specs/031-registered-adapters/spec.md
+  s_5c07df28acc2f7::t_618ff78f147687 499-514,711-715,876,896-904,1321-1323
+  s_5c07df28acc2f7::t_a3ce5a967de15d 1063-1064
+dev/specs/031-registered-adapters/contracts/http-api.md
+  s_5c07df28acc2f7::t_55c64a892c38ff 32-33,50-51,109-110,120-122,180-181,196-198,205-208,216-223,495,642-644
+docs/docs/development/guides/adding-an-adapter.md
+  s_5c07df28acc2f7::t_7b4461757b001a 300-301,415-416,459-461
+dev/specs/031-registered-adapters/plan.md
+  s_5c07df28acc2f7::t_6e6c6c85799627 267-270,339-341
+docs/docs/adapters/managing-adapters.mdx
+  s_5c07df28acc2f7::t_fbf35b9538a5ef 180,209-216,229-243,265-266
+docs/docs/adapters/authoring-adapters.mdx
+  s_5c07df28acc2f7::t_7b4461757b001a 276-279
+docs/docs/reference/cli.mdx
+  s_5c07df28acc2f7::t_21eae5b0e7bf1a 1601-1602,1634-1638
+  s_5c07df28acc2f7::t_c8257130f87d7b 1639,1683
+dev/specs/031-registered-adapters/tasks.md
+  s_5c07df28acc2f7::t_7fe421adadea88 1251-1264,1279
+dev/specs/031-registered-adapters/quickstart.md
+  s_5c07df28acc2f7::t_ba36afc275304b 161-170
+dev/specs/031-registered-adapters/contracts/adapter-file.md
+  s_5c07df28acc2f7::t_5ffaf1c1a7e030 174,193-200
+dev/adr/0062-an-adapter-has-one-active-version-with-history-and-activation.md
+  s_5c07df28acc2f7::t_08a3ebce52e348 108-115
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "022e1eecbabf039731e7dc1e1c0594aa61ca7220",
+  "prompts": {},
+  "sessions": {
+    "s_5c07df28acc2f7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fbc39d46-65b3-4b37-963d-93c800de638e",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
