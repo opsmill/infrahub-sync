@@ -1,0 +1,81 @@
+docs/docs/development/knowledge/image-publishing.md
+  s_5c07df28acc2f7::t_9dbf1170deec1c 69-72
+.github/workflows/update-infrahub-sdk.yml
+  s_5c07df28acc2f7::t_f602804945462f 56-59,63-64
+  s_5c07df28acc2f7::t_5bf885fa070dba 83
+  s_5c07df28acc2f7::t_2479a63451b257 65
+docs/docs/development/knowledge/repository-tour.md
+  s_5c07df28acc2f7::t_9dbf1170deec1c 614
+tests/tasks/test_adapters_lock.py
+  s_5c07df28acc2f7::t_9987d114ef6547 1-74,76-81
+  s_5c07df28acc2f7::t_f9ca3d6d00b6e3 75
+tests/test_workflow_contracts.py
+  s_5c07df28acc2f7::t_0925444dd1034b 1098-1101,1146,1148-1149,1160-1167,1187-1188,1190,1194-1195
+tests/test_provided_libraries.py
+  s_5c07df28acc2f7::t_c168b8d9c0c352 9,14,27,164-208
+changelog/+adapter-projects-python-and-provided-versions.housekeeping.md
+  s_5c07df28acc2f7::t_297d39c3ab5611 1
+.github/workflows/trigger-push-stable.yml
+  s_5c07df28acc2f7::t_c9f02d0b7ba025 183-190,194
+tasks/adapters.py
+  s_5c07df28acc2f7::t_df5133402e0934 200-202
+  s_5c07df28acc2f7::t_872a616267ca00 203-216,219,224-229,232,235
+  s_5c07df28acc2f7::t_3ead9e9686906a 9-10
+RELEASING.md
+  s_5c07df28acc2f7::t_9dbf1170deec1c 60,93
+AGENTS.md
+  s_5c07df28acc2f7::t_42e8abce6c7b5d 243-244
+adapters/aci/pyproject.toml
+  s_5c07df28acc2f7::t_78d95136890ba5 5
+  s_5c07df28acc2f7::t_fec6f461abde3f 44
+adapters/aci/uv.lock
+  s_5c07df28acc2f7::t_2fb989a9515403 3,7,9,11,25,31,33,38,40,42,47-120,148,154-176,181,183,185,199,201,203,264,282,295,401,406,408,489,491,493,627,635,637,676-708,808,811,816,818,832,837,839,865-921
+adapters/ipfabricsync/pyproject.toml
+  s_5c07df28acc2f7::t_a1136a95272e83 5,69
+adapters/ipfabricsync/uv.lock
+  s_5c07df28acc2f7::t_b52399a7717a60 3,7,9,11,25,31,33,121,123,125,130-203,220,244,250-272,277,279,281,295,297,299,360,378,391,495,501,503,601,606,608,712,714,716,863,871,873,912,917,919,933,935,937,942-974,1138,1141,1146,1148,1162,1167,1169,1195-1251
+adapters/msgraphsync/pyproject.toml
+  s_5c07df28acc2f7::t_b60591723e6b0a 5,53
+adapters/msgraphsync/uv.lock
+  s_5c07df28acc2f7::t_210f95a8301c42 3,23,107,109,111,125,131,133,176,178,180,188,235-308,392,398-420,425,427,429,516,518,520,617,635,648,762,767,769,1113,1115,1117,1320,1328,1330,1396-1428,1537,1540,1545,1547,1561,1566,1568,1594-1650,1737
+adapters/nautobot/pyproject.toml
+  s_5c07df28acc2f7::t_28cd205e98b533 5,45
+adapters/nautobot/uv.lock
+  s_5c07df28acc2f7::t_0ca2aa5d3f0cb4 3,7,9,11,25,31,33,38,40,42,47-120,148,154-176,181,183,185,199,201,203,264,282,295,405,410,412,493,495,497,631,639,641,694-726,826,829,834,836,850,855,857,883-939
+adapters/netbox/pyproject.toml
+  s_5c07df28acc2f7::t_e17c9c122b1a1f 5,45
+adapters/netbox/uv.lock
+  s_5c07df28acc2f7::t_251cb770ae063f 3,6,11,13,15,29,35,37,42,44,46,51-124,152,158-180,185,187,189,203,205,207,268,286,299,410,415,417,498,500,502,636,644,646,663,718-750,850,853,858,860,874,879,881,907-963
+adapters/peeringmanager/pyproject.toml
+  s_5c07df28acc2f7::t_83bce83b19cd25 5,45
+adapters/peeringmanager/uv.lock
+  s_5c07df28acc2f7::t_6e223dd445ba54 3,7,9,11,25,31,33,38,40,42,47-120,148,154-176,181,183,185,199,201,203,264,282,295,401,406,408,489,491,493,627,635,637,676-708,808,811,816,818,832,837,839,865-921
+adapters/prometheus/pyproject.toml
+  s_5c07df28acc2f7::t_00d9f572dcb0ac 5,46
+adapters/prometheus/uv.lock
+  s_5c07df28acc2f7::t_d3c69173357f2a 3,7,9,11,25,31,33,38,40,42,47-120,148,154-176,181,183,185,199,201,203,264,282,295,405,410,412,493,495,497,640,648,650,689-721,821,824,829,831,845,850,852,878-934
+adapters/slurpitsync/pyproject.toml
+  s_5c07df28acc2f7::t_944967a3ed6e01 5,47
+adapters/slurpitsync/uv.lock
+  s_5c07df28acc2f7::t_84a9dbf35b60e7 3,7,9,11,25,31,33,38,40,42,47-120,148,154-176,181,183,185,199,201,203,264,282,295,405,410,412,493,495,497,631,639,641,689-721,835,838,843,845,859,864,866,892-948
+adapters/webex/pyproject.toml
+  s_5c07df28acc2f7::t_b18a13554ea8da 5,45
+adapters/webex/uv.lock
+  s_5c07df28acc2f7::t_40b8b62622cf98 3,7,9,11,25,31,33,38,40,42,47-120,148,154-176,181,183,185,199,201,203,264,282,295,401,406,408,489,491,493,627,635,637,676-708,808,811,816,818,832,837,839,865-921
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "2c38f9d8e2391a81a78ad2983f569b99b3f4222f",
+  "prompts": {},
+  "sessions": {
+    "s_5c07df28acc2f7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fbc39d46-65b3-4b37-963d-93c800de638e",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
