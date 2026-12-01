@@ -1,0 +1,46 @@
+AGENTS.md
+  s_5c07df28acc2f7::t_b78ed34693944a 182-189,193
+pyproject.toml
+  s_5c07df28acc2f7::t_a8503eeb999c73 249-252
+tasks/tests.py
+  s_5c07df28acc2f7::t_c04a1a16485171 16-18
+  s_5c07df28acc2f7::t_a8503eeb999c73 37
+tests/test_unit_tier.py
+  s_5c07df28acc2f7::t_5230b185a3ae47 4,114-134,136-139
+  s_5c07df28acc2f7::t_04aba33954c21e 135
+changelog/+offline-bare-pytest-and-smoke-stack-check.housekeeping.md
+  s_5c07df28acc2f7::t_6b8d0f34e92787 1
+tasks/dev.py
+  s_5c07df28acc2f7::t_1594a5dc81f81b 1288-1324
+  s_5c07df28acc2f7::t_295c01b5d504fe 215-216
+  s_5c07df28acc2f7::t_74cfeb39a6abcd 1465-1469
+tests/dev_stack/test_dev_tasks.py
+  s_5c07df28acc2f7::t_fe770c3860d8ea 98-100
+  s_5c07df28acc2f7::t_976706624a7120 23
+  s_5c07df28acc2f7::t_221a6a3dc53413 117-119
+  s_5c07df28acc2f7::t_a7e6f0049bb6f7 464-523
+  s_5c07df28acc2f7::t_504882fdeb2cbe 524-525
+docs/docs/development/guidelines/testing-tiers.md
+  s_5c07df28acc2f7::t_6b8d0f34e92787 69-73,596-600
+tests/dev_stack/smoke/conftest.py
+  s_5c07df28acc2f7::t_bf76fcf5069d7b 25
+  s_5c07df28acc2f7::t_f09a7ddf6af42e 97
+  s_5c07df28acc2f7::t_c6b26e8069233f 70-80
+  s_5c07df28acc2f7::t_d34f5098f36af7 7-8
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "84ac86fb1c6be66871e028647e8280b31081226a",
+  "prompts": {},
+  "sessions": {
+    "s_5c07df28acc2f7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fbc39d46-65b3-4b37-963d-93c800de638e",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
