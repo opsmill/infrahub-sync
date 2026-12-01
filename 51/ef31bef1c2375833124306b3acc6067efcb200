@@ -1,0 +1,114 @@
+tests/adapters_parity/test_webex_project.py
+  s_5c07df28acc2f7::t_2b6383b7275a58 523-524
+tests/adapters_parity/test_msgraphsync_project.py
+  s_5c07df28acc2f7::t_b5e48551a88761 40
+  s_5c07df28acc2f7::t_970dd82929e9df 476
+  s_5c07df28acc2f7::t_2b6383b7275a58 601-602
+  s_5c07df28acc2f7::t_626a60490421eb 64
+tasks/adapters.py
+  s_5c07df28acc2f7::t_1b76022e0c0fdc 60,228-233,239-245
+tests/adapters_parity/test_ipfabricsync_project.py
+  s_5c07df28acc2f7::t_2b6383b7275a58 706-707
+  s_5c07df28acc2f7::t_970dd82929e9df 20-21,23-24,51,68,201-202,207-208,637,728-729,731-732,735,737-738
+infrahub_sync/adapter_files/build.py
+  s_5c07df28acc2f7::t_d72d45e8b0fa92 1-30,40,42-45,47-48,57-67,70,72,74-87,91-94,96,100,102-105,122,132,142,145-146,148-151,184-185,188,191-192,194-196,198-199,201-202,204-205,207,213,215-216,219,221-223,227,230-231,234-235,237-247,250-253,255-266,268-276,280,283-284,287,290,301,317-327,333-334,336-339,341-355,358,364-365,367-391,394-398,406,408-409,427,429,434
+  s_5c07df28acc2f7::t_56ead1172cfd06 210-212
+changelog/+adapter-files-own-stage.security.md
+  s_5c07df28acc2f7::t_1b5c8ca9a5fdde 1
+tests/cli/test_adapters_command.py
+  s_5c07df28acc2f7::t_bc1851fe88f879 1307,1310,1325-1382
+development/Dockerfile
+  s_5c07df28acc2f7::t_47b89c25f8eb11 91-100,102-111,130,132-137,139-140
+adapters/README.md
+  s_5c07df28acc2f7::t_2c2d6a85665962 150,312,319,322
+  s_5c07df28acc2f7::t_7a401f14509b53 4-8,61-65,82-85,88-89,200-201,216-218,222-223,274-275,285-287,290-295
+docs/docs/development/knowledge/repository-tour.md
+  s_5c07df28acc2f7::t_8035626383d829 466,474-475
+.github/workflows/workflow-tests.yml
+  s_5c07df28acc2f7::t_eb599c9dd92ec3 210-211,213-215,255,259-262,267-272
+tests/adapters_parity/test_aci_project.py
+  s_5c07df28acc2f7::t_2b6383b7275a58 226-227
+dev/specs/031-registered-adapters/tasks.md
+  s_5c07df28acc2f7::t_3298eedc94657b 1032,1224
+AGENTS.md
+  s_5c07df28acc2f7::t_9da67580301368 119
+infrahub_sync/cli_adapters.py
+  s_5c07df28acc2f7::t_0566bd66a655f3 881-882,886-887,890-899,909,912-923,927,931-938,940-941
+  s_5c07df28acc2f7::t_619aa752c91c56 904
+  s_5c07df28acc2f7::t_626a60490421eb 910
+tests/adapters_parity/test_nautobot_project.py
+  s_5c07df28acc2f7::t_2b6383b7275a58 207-208
+tests/test_workflow_contracts.py
+  s_5c07df28acc2f7::t_21cab350f21bbd 963,1023,1027
+  s_5c07df28acc2f7::t_ad95a3b666ff8e 933-962,964-1022,1024-1026,1028-1030
+docs/docs/adapters/ipfabric.mdx
+  s_5c07df28acc2f7::t_9da67580301368 27,30-31
+adapters/ipfabricsync/pyproject.toml
+  s_5c07df28acc2f7::t_2f67dd4512ac0e 33-38
+infrahub_sync/service/adapter_build_flow.py
+  s_5c07df28acc2f7::t_617d7affec903b 632-634,636,638,640,645-646
+  s_5c07df28acc2f7::t_b59b3ea2e9ee4c 36-39,82
+  s_5c07df28acc2f7::t_626a60490421eb 70
+tests/adapters_parity/harness.py
+  s_5c07df28acc2f7::t_ed5d2c0c5ba56c 43,67,163-166,168-172,175-181
+tests/adapter_files/test_lock.py
+  s_5c07df28acc2f7::t_b9edd0e02eaef1 440-468
+tests/service/test_adapter_build_flow.py
+  s_5c07df28acc2f7::t_1271185716da34 638-639,663,698
+infrahub_sync/adapter_files/image.py
+  s_5c07df28acc2f7::t_1b76022e0c0fdc 11-17,20,43-49,58-61,104-105,110,130-131,157-166,177-184
+tests/conftest.py
+  s_5c07df28acc2f7::t_974831c883885f 118-120
+tests/adapters_parity/test_slurpitsync_project.py
+  s_5c07df28acc2f7::t_970dd82929e9df 221,230
+  s_5c07df28acc2f7::t_2b6383b7275a58 262-263
+tests/adapters_parity/test_peeringmanager_project.py
+  s_5c07df28acc2f7::t_2b6383b7275a58 276-277
+tests/adapters_parity/test_prometheus_project.py
+  s_5c07df28acc2f7::t_2b6383b7275a58 293-294
+changelog/+adapter-build-from-lock.changed.md
+  s_5c07df28acc2f7::t_1b5c8ca9a5fdde 1
+infrahub_sync/adapter_files/lock.py
+  s_5c07df28acc2f7::t_43028f26b4ac72 460-461
+  s_5c07df28acc2f7::t_56ead1172cfd06 444-445
+tests/adapters_parity/test_netbox_project.py
+  s_5c07df28acc2f7::t_2b6383b7275a58 207-208
+docs/docs/adapters/local-adapters.mdx
+  s_5c07df28acc2f7::t_9da67580301368 51-55
+infrahub_sync/adapter_files/worker_build.py
+  s_5c07df28acc2f7::t_d1578b6f44c9b6 87,270-276
+  s_5c07df28acc2f7::t_63aea5e92973fd 277-278
+docs/docs/reference/cli.mdx
+  s_5c07df28acc2f7::t_61c305378efe37 1769,1771-1780,1790,1795-1798
+docs/docs/development/guides/adding-an-adapter.md
+  s_5c07df28acc2f7::t_692500f330add0 308-318,321-347,349-352,465
+tests/adapter_files/test_build.py
+  s_5c07df28acc2f7::t_07f165022da85e 20,88,90,93
+  s_5c07df28acc2f7::t_56ead1172cfd06 219,391-392
+  s_5c07df28acc2f7::t_7ec7355c9dfca5 89
+  s_5c07df28acc2f7::t_b1a029038efeb1 428
+  s_5c07df28acc2f7::t_be78dbac04bcf1 1-7,13,15,23-25,28,30,32,34,44-45,47-54,56-59,62-64,67-69,72-85,94-97,100-101,104,108-109,111-114,116-117,119-128,132-134,136-137,140-142,144-148,151,154-160,162-167,170,173-174,176-189,192-195,198-203,205,208-211,215,217,221-223,226-227,229,231,233-235,238,241-244,246-252,256-258,260-263,265-274,276-294,296-297,301,303-304,307-308,310,312,315,318-319,322,324-325,328-329,331,333,336-338,340,343-345,347,349-350,353-358,363,365-366,369-372,374-377,379,382,384-385,388-390,395,397-399,402-406,409-411,413,415-416,419-423,425,429,431,433,436,439-446,448,450,453,456-457,459,461-469
+tests/adapter_files/test_image.py
+  s_5c07df28acc2f7::t_626a60490421eb 23-28
+  s_5c07df28acc2f7::t_c3e8c41051089a 425
+  s_5c07df28acc2f7::t_44675290d76902 3-5,21,31,230-231,233,235,252-254,256,259,288-289,328-329,331-334,337,340-397
+  s_5c07df28acc2f7::t_07f165022da85e 16,336,338
+changelog/+adapters-build.added.md
+  s_5c07df28acc2f7::t_1b5c8ca9a5fdde 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "51ef31bef1c2375833124306b3acc6067efcb200",
+  "prompts": {},
+  "sessions": {
+    "s_5c07df28acc2f7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fbc39d46-65b3-4b37-963d-93c800de638e",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
