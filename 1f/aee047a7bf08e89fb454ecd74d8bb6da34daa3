@@ -1,0 +1,49 @@
+tests/tasks/test_adapter_release.py
+  s_5c07df28acc2f7::t_2b2e666db51231 1-62,64-126,131-155,162-202
+  s_5c07df28acc2f7::t_d2781f82dba0c1 63,127-130,156-161
+.github/workflows/trigger-push-stable.yml
+  s_5c07df28acc2f7::t_9c972d31c13107 76-78,82-83
+  s_5c07df28acc2f7::t_901370a74cd577 107,110-112,114-119
+  s_5c07df28acc2f7::t_57b02af208a0bc 113
+.github/workflows/trigger-release.yml
+  s_5c07df28acc2f7::t_5488fae93d0bfa 15-18
+tasks/release.py
+  s_5c07df28acc2f7::t_0812daf4a60e83 257-258,382-384,418-420
+  s_5c07df28acc2f7::t_aabbc244ee3f0c 26,29,38-49
+  s_5c07df28acc2f7::t_ebd2b4079000d6 216-238,241-249,259-260,282-381,385-417,421-424
+  s_5c07df28acc2f7::t_0aa28c6b5c82e0 31,53-55,239-240,250-254,261-281
+  s_5c07df28acc2f7::t_4894412f6e920f 28,255-256
+  s_5c07df28acc2f7::t_f6d6722956a1f0 50
+tests/test_workflow_contracts.py
+  s_5c07df28acc2f7::t_57b02af208a0bc 2828-2850
+  s_5c07df28acc2f7::t_3a1cd1edfa3fc1 2473,2475,2482-2488,2495
+  s_5c07df28acc2f7::t_35565bfdee5f6c 31,34,2554-2643,2645,2647-2767,2770-2827
+  s_5c07df28acc2f7::t_a094ded60c68c1 937,2644,2646,2768-2769
+  s_5c07df28acc2f7::t_8de55e13904a2b 1818-1822,1824-1825,1830-1847
+  s_5c07df28acc2f7::t_39abd04fdf3578 1848-1849
+.github/workflows/workflow-publish.yml
+  s_5c07df28acc2f7::t_a8916d392e8699 12-18,43-49,72-78,87-89,141-224,354-420
+  s_5c07df28acc2f7::t_956cf714b0d558 421
+changelog/+adapter-release-workflow.added.md
+  s_5c07df28acc2f7::t_574c7158f6e578 1
+.github/workflows/trigger-adapter-release.yml
+  s_5c07df28acc2f7::t_e90fd0d761b6ec 1-113,115-254,257-258,263-270
+  s_5c07df28acc2f7::t_5d455bc7453209 114
+  s_5c07df28acc2f7::t_3f3064ada83960 255-256,259-262
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "1faee047a7bf08e89fb454ecd74d8bb6da34daa3",
+  "prompts": {},
+  "sessions": {
+    "s_5c07df28acc2f7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fbc39d46-65b3-4b37-963d-93c800de638e",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
