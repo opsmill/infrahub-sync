@@ -1,0 +1,21 @@
+dev/specs/031-registered-adapters/contracts/http-api.md
+  s_5c07df28acc2f7::t_cb273c09f2d0ac 462-466
+dev/specs/031-registered-adapters/spec.md
+  s_5c07df28acc2f7::t_bf34695eebd35d 548-556,1222-1229,1445-1448
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "6a600aee587b203934ed945934a32f368a97d6da",
+  "prompts": {},
+  "sessions": {
+    "s_5c07df28acc2f7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fbc39d46-65b3-4b37-963d-93c800de638e",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
