@@ -1,0 +1,25 @@
+tasks/dev.py
+  s_5c07df28acc2f7::t_1f45b2a671d9eb 113-114,797-809,814-816
+  s_5c07df28acc2f7::t_4281081c8e1223 810,818
+tests/dev_stack/test_dev_tasks.py
+  s_5c07df28acc2f7::t_1f45b2a671d9eb 1283-1294
+  s_5c07df28acc2f7::t_4281081c8e1223 1257
+docs/docs/development-stack.mdx
+  s_5c07df28acc2f7::t_4ba2ea56c5c179 474
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "89d6b9771adf3de259e22d24663d3f471a0c789f",
+  "prompts": {},
+  "sessions": {
+    "s_5c07df28acc2f7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fbc39d46-65b3-4b37-963d-93c800de638e",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
