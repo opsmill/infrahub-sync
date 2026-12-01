@@ -1,0 +1,23 @@
+tests/cli/test_parity_and_closure.py
+  s_5c07df28acc2f7::t_5b0df8f086f541 59-74,79,417,450,575,580-619
+tests/adapter_files/test_git_source.py
+  s_5c07df28acc2f7::t_29763b3b19528d 116-142
+tests/adapter_files/git_server.py
+  s_5c07df28acc2f7::t_29763b3b19528d 94-101
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f2e2a4071e1fcdd5bcc7b596accfb57ae1ab813c",
+  "prompts": {},
+  "sessions": {
+    "s_5c07df28acc2f7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fbc39d46-65b3-4b37-963d-93c800de638e",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
