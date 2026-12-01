@@ -1,0 +1,149 @@
+tests/adapter_files/test_names.py
+  s_5c07df28acc2f7::t_34c5cd1f651908 27-31,34
+tests/adapters_parity/test_genericrestapi_package.py
+  s_5c07df28acc2f7::t_48545c9ca21d16 1-484
+docs/docs/adapters/librenms.mdx
+  s_5c07df28acc2f7::t_d307ec57820c12 9
+tests/configuration/test_contracts.py
+  s_5c07df28acc2f7::t_c426444f87b8dd 1625-1626
+  s_5c07df28acc2f7::t_023e6d5b343e0d 1642,1645-1646,1763
+tests/adapters/peer_order.py
+  s_5c07df28acc2f7::t_ef4ba6e45ea463 3,7
+  s_5c07df28acc2f7::t_9ac37a8a58e9e9 1-2,4-6,8-114
+docs/docs/adapters/peering-manager.mdx
+  s_5c07df28acc2f7::t_d307ec57820c12 21
+docs/docs/development/guidelines/testing-adapters.md
+  s_5c07df28acc2f7::t_e47b5de16ce707 74-75
+adapters/README.md
+  s_5c07df28acc2f7::t_d28b2eb9a7f328 70-75
+adapters/peeringmanager/tests/test_peeringmanager_client_settings.py
+  s_5c07df28acc2f7::t_090aa0fc9b8ec8 19
+tests/configuration/test_validation_compatibility.py
+  s_5c07df28acc2f7::t_a10629dffe03a3 274-278
+tests/adapters_parity/test_peeringmanager_project.py
+  s_5c07df28acc2f7::t_395400ba4e5928 584,597-601
+  s_5c07df28acc2f7::t_696273d03fa9e5 14-16,70-71,168,175-176,194-195,202,206-207,210-211,256-257,262-263,265,277,301,304-305,308,313
+infrahub_sync/configuration/capabilities.py
+  s_5c07df28acc2f7::t_2f9ab727fdc51a 20
+  s_5c07df28acc2f7::t_a0d91583e2b931 758-762,770-779
+tests/adapter_files/test_loading.py
+  s_5c07df28acc2f7::t_8e65ab0bb846fb 263-286
+tests/adapter_files/test_packaged_declarations.py
+  s_5c07df28acc2f7::t_bc8fa5e86080ab 1,11-13,16,18-21,64-67,69-79,81-86,89,92-97,116-119,124-129,150-154,157,241,243,250,252,310,390,392
+  s_5c07df28acc2f7::t_2323e34f18ed89 55
+infrahub_sync/adapters/genericrestapi.adapter.json
+  s_5c07df28acc2f7::t_da78e2f8f9674c 1-64
+adapters/webex/pyproject.toml
+  s_5c07df28acc2f7::t_090aa0fc9b8ec8 6-9,22-23,55
+infrahub_sync/adapter_files/loading.py
+  s_5c07df28acc2f7::t_7e920874a7bd9a 11,13-14,407-408,421
+  s_5c07df28acc2f7::t_0854028f4b2c6a 100,429
+docs/docs/adapters/peeringdb.mdx
+  s_5c07df28acc2f7::t_d307ec57820c12 9
+tests/adapters/test_genericrestapi_reference_conversion.py
+  s_5c07df28acc2f7::t_9ac37a8a58e9e9 1-452
+infrahub_sync/product_store/store.py
+  s_5c07df28acc2f7::t_0854028f4b2c6a 26,4526-4527,4534,4536,4554,4559
+infrahub_sync/service/adapter_actions.py
+  s_5c07df28acc2f7::t_7739fc0057eb12 84
+  s_5c07df28acc2f7::t_41ef9d49d46aee 114
+tests/adapters/test_genericrestapi_client_settings.py
+  s_5c07df28acc2f7::t_9ac37a8a58e9e9 1-143
+infrahub_sync/configuration/conversion_declarations.py
+  s_5c07df28acc2f7::t_0854028f4b2c6a 23,90-91,93,119-120,122
+tests/adapter_files/test_lock.py
+  s_5c07df28acc2f7::t_c426444f87b8dd 91-96,100-101
+adapters/peeringmanager/pyproject.toml
+  s_5c07df28acc2f7::t_090aa0fc9b8ec8 6-9,22-23,55
+changelog/+webex-adapter-file-only.removed.md
+  s_5c07df28acc2f7::t_2acdfcb35a068d 1
+infrahub_sync/product_store/adapter_versions.py
+  s_5c07df28acc2f7::t_0854028f4b2c6a 27,513-514,516,576,618
+docs/docs/adapters/observium.mdx
+  s_5c07df28acc2f7::t_d307ec57820c12 9
+tests/adapters/test_genericrestapi_peer_order.py
+  s_5c07df28acc2f7::t_9ac37a8a58e9e9 1-13,15-62
+  s_5c07df28acc2f7::t_546850c0088432 14
+adapters/peeringmanager/infrahub_sync_peeringmanager/adapter.py
+  s_5c07df28acc2f7::t_090aa0fc9b8ec8 5
+changelog/+genericrestapi-in-sync-package.changed.md
+  s_5c07df28acc2f7::t_c1ed2cb8abd74f 1
+infrahub_sync/adapters/genericrestapi.py
+  s_5c07df28acc2f7::t_9ac37a8a58e9e9 1-210
+tests/configuration/test_declaration_source.py
+  s_5c07df28acc2f7::t_9e25ba7587c395 10,117-120
+  s_5c07df28acc2f7::t_4359adbe8d7f60 21-22,25,45-46
+docs/docs/adapters/device42.mdx
+  s_5c07df28acc2f7::t_d307ec57820c12 9
+infrahub_sync/runtime_schema/worker.py
+  s_5c07df28acc2f7::t_3e80a8289194fb 74-86,229,235-236,238-239,244-246
+docs/docs/adapters/webex.mdx
+  s_5c07df28acc2f7::t_d307ec57820c12 7
+changelog/+peeringmanager-adapter-project.housekeeping.md
+  s_5c07df28acc2f7::t_2acdfcb35a068d 1
+tests/adapters/test_genericrestapi_filter_role.py
+  s_5c07df28acc2f7::t_9ac37a8a58e9e9 1-59
+dev/specs/031-registered-adapters/tasks.md
+  s_5c07df28acc2f7::t_e33d230aa50d85 1025
+tests/runtime_schema/test_worker_path.py
+  s_5c07df28acc2f7::t_f026488ab9aa1e 724
+  s_5c07df28acc2f7::t_09118927d8c72f 703-723,725-730
+adapters/peeringmanager/changelog/+peeringmanager-module-left-sync.changed.md
+  s_5c07df28acc2f7::t_c1ed2cb8abd74f 1
+docs/docs/development/knowledge/repository-tour.md
+  s_5c07df28acc2f7::t_e5826682e45bf8 520-521
+  s_5c07df28acc2f7::t_e47b5de16ce707 428-437,527
+docs/docs/adapters/genericrestapi.mdx
+  s_5c07df28acc2f7::t_d307ec57820c12 15,17
+tests/adapters_parity/test_webex_project.py
+  s_5c07df28acc2f7::t_029ab46175edde 16-17,98-99,176-177,185-186,439-440,447,451-452,455-456,502-503,508-509,511,524,542-543,547,553,851-852,854,856
+  s_5c07df28acc2f7::t_f934536324400a 559
+changelog/+webex-adapter-project.housekeeping.md
+  s_5c07df28acc2f7::t_2acdfcb35a068d 1
+tests/image/conftest.py
+  s_5c07df28acc2f7::t_a5bb8dc5f7226f 64-65
+tests/image/test_image_adapter_files.py
+  s_5c07df28acc2f7::t_35b6310daa3f97 1-14,16-82
+  s_5c07df28acc2f7::t_3807b6e48c5e43 15
+changelog/+peeringmanager-adapter-file-only.removed.md
+  s_5c07df28acc2f7::t_2acdfcb35a068d 1
+docs/docs/development/guidelines/writing-an-adapter.md
+  s_5c07df28acc2f7::t_e47b5de16ce707 49-50,204
+adapters/webex/README.md
+  s_5c07df28acc2f7::t_a2bab9fd7dd80f 15-18
+infrahub_sync/service/adapter_checks.py
+  s_5c07df28acc2f7::t_41ef9d49d46aee 10
+  s_5c07df28acc2f7::t_00b2416ebde4aa 33-37,167
+tests/configuration/test_adapter_setting_conformance.py
+  s_5c07df28acc2f7::t_a10629dffe03a3 3-5,22-24,34-35,66-67
+AGENTS.md
+  s_5c07df28acc2f7::t_33759f159659af 103-104
+adapters/webex/infrahub_sync_webex/adapter.py
+  s_5c07df28acc2f7::t_090aa0fc9b8ec8 14
+docs/docs/development/guides/adding-an-adapter.md
+  s_5c07df28acc2f7::t_e47b5de16ce707 49-51,56-57
+infrahub_sync/adapter_files/declaration.py
+  s_5c07df28acc2f7::t_01336238bf4ab2 41-47
+tests/configuration/test_registered_adapter_authority.py
+  s_5c07df28acc2f7::t_c426444f87b8dd 7-10
+adapters/peeringmanager/uv.lock
+  s_5c07df28acc2f7::t_63fb3146c135e4 447
+adapters/webex/uv.lock
+  s_5c07df28acc2f7::t_4c136f202b55f3 447
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "c2cfaaf9bf787289e2ef4320c30c27e38c0e79c8",
+  "prompts": {},
+  "sessions": {
+    "s_5c07df28acc2f7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fbc39d46-65b3-4b37-963d-93c800de638e",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
