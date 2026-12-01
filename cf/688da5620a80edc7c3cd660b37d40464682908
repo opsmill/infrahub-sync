@@ -1,0 +1,35 @@
+docs/docs/adapters/local-adapters.mdx
+  s_5c07df28acc2f7::t_761f6e150171a9 7-12,14,16,22-26,28-29,33,38-39,42,47-51,53-54,56-57,118
+docs/docs/development/guides/testing-an-adapter.md
+  s_5c07df28acc2f7::t_e13c8b96d070e1 7,20-22
+docs/docs/development/guides/adding-an-adapter.md
+  s_5c07df28acc2f7::t_4431e4afb7e3fd 16-17,24-25,41-46,434,453-461,485-486
+  s_5c07df28acc2f7::t_ae50c94d0d4fab 29-30,398
+docs/docs/development/guides/index.md
+  s_5c07df28acc2f7::t_e13c8b96d070e1 13-15,18-20
+docs/docs/adapters/authoring-adapters.mdx
+  s_5c07df28acc2f7::t_aaad1c9bd01170 324-327
+  s_5c07df28acc2f7::t_4e76f06385246a 1-323,328-349
+docs/sidebars.ts
+  s_5c07df28acc2f7::t_c81972639b1212 57
+dev/specs/031-registered-adapters/tasks.md
+  s_5c07df28acc2f7::t_738973ee623367 1197
+docs/docs/adapters/managing-adapters.mdx
+  s_5c07df28acc2f7::t_a9063d8a3bfbf3 21-22
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "cf688da5620a80edc7c3cd660b37d40464682908",
+  "prompts": {},
+  "sessions": {
+    "s_5c07df28acc2f7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fbc39d46-65b3-4b37-963d-93c800de638e",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
