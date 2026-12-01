@@ -1,0 +1,23 @@
+docs/docs/adapters/managing-adapters.mdx
+  s_5c07df28acc2f7::t_0d671dd75157f4 35-79
+changelog/+adapters-web-page.added.md
+  s_5c07df28acc2f7::t_15ab106a44eab0 1-8
+dev/specs/031-registered-adapters/tasks.md
+  s_5c07df28acc2f7::t_3b4de291585a74 1319
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "2fb4e1ade1820f72c9d36b62dfad37c09e5dd843",
+  "prompts": {},
+  "sessions": {
+    "s_5c07df28acc2f7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fbc39d46-65b3-4b37-963d-93c800de638e",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
