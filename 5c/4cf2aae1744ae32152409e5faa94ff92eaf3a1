@@ -1,0 +1,27 @@
+docs/docs/development/guidelines/testing-tiers.md
+  s_5c07df28acc2f7::t_fe710e227d9170 628
+  s_5c07df28acc2f7::t_b0b73b825ae26c 617-627,629-648
+dev/specs/031-registered-adapters/tasks.md
+  s_5c07df28acc2f7::t_a84dd3b1fd17f0 1139,1145,1151,1157
+docs/docs/development-stack.mdx
+  s_5c07df28acc2f7::t_fe710e227d9170 490-491,743
+  s_5c07df28acc2f7::t_093d59356cdce6 56-57,390-392,407,471-489,492-565,731-732
+AGENTS.md
+  s_5c07df28acc2f7::t_2849e6f02031ab 243
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "5c4cf2aae1744ae32152409e5faa94ff92eaf3a1",
+  "prompts": {},
+  "sessions": {
+    "s_5c07df28acc2f7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fbc39d46-65b3-4b37-963d-93c800de638e",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
