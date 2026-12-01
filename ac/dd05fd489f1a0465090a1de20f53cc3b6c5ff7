@@ -1,0 +1,24 @@
+tests/service/test_adapter_install_adapter_source.py
+  s_5c07df28acc2f7::t_675e53aa848c3b 411-425,430-437
+  s_5c07df28acc2f7::t_d76053fbd55d5f 426-429
+tests/service/test_adapter_install_source.py
+  s_5c07df28acc2f7::t_675e53aa848c3b 350-365
+dev/specs/031-registered-adapters/spec.md
+  s_5c07df28acc2f7::t_7dd83f920221b6 557-562,1213-1215
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "acdd05fd489f1a0465090a1de20f53cc3b6c5ff7",
+  "prompts": {},
+  "sessions": {
+    "s_5c07df28acc2f7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fbc39d46-65b3-4b37-963d-93c800de638e",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
