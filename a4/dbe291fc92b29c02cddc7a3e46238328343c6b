@@ -1,0 +1,34 @@
+tests/test_workflow_contracts.py
+  s_5c07df28acc2f7::t_64171ffadc4ff8 1712-1717
+  s_5c07df28acc2f7::t_fe40512d3713f4 583,1571,1738,2247,2536-2542
+  s_5c07df28acc2f7::t_b98d4b1a8f4dcc 2912-2938
+changelog/+adapter-release-workflow.added.md
+  s_5c07df28acc2f7::t_260365278da7eb 1
+.github/workflows/workflow-publish.yml
+  s_5c07df28acc2f7::t_1f1cbaf408a6b2 422-443
+RELEASING.md
+  s_5c07df28acc2f7::t_260365278da7eb 82
+  s_5c07df28acc2f7::t_173d91b389ece1 190-192
+tests/tasks/test_adapter_release.py
+  s_5c07df28acc2f7::t_78c9ab4c579f0c 126-134,161-164,194-197,218-252,262
+  s_5c07df28acc2f7::t_ab5f1ede579c54 253-261,263
+tasks/release.py
+  s_5c07df28acc2f7::t_e91b17a232cffa 330-335,358
+  s_5c07df28acc2f7::t_e1296e4c10d61c 326-329,336-357,359-362,463-466
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "a4dbe291fc92b29c02cddc7a3e46238328343c6b",
+  "prompts": {},
+  "sessions": {
+    "s_5c07df28acc2f7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fbc39d46-65b3-4b37-963d-93c800de638e",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
