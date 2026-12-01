@@ -1,0 +1,25 @@
+tests/adapter_files/test_worker_download.py
+  s_5c07df28acc2f7::t_a1992d5daaa2c6 19-21
+tests/service/test_adapter_build_flow.py
+  s_5c07df28acc2f7::t_9519023cad451d 265-267
+infrahub_sync/service/adapter_build_flow.py
+  s_5c07df28acc2f7::t_9519023cad451d 90,131,518-534
+tests/adapter_files/test_worker_build.py
+  s_5c07df28acc2f7::t_a1992d5daaa2c6 27-29
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "d218b7ed4626aeccbbb2798ea8a89c99f4c823ef",
+  "prompts": {},
+  "sessions": {
+    "s_5c07df28acc2f7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fbc39d46-65b3-4b37-963d-93c800de638e",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
