@@ -1,0 +1,59 @@
+dev/specs/031-registered-adapters/spec.md
+  s_5c07df28acc2f7::t_43969ac18daba7 95-101
+  s_5c07df28acc2f7::t_1a7f91b4b42d13 1622-1627
+  s_5c07df28acc2f7::t_5cf0e33f51f06c 1411-1412
+  s_5c07df28acc2f7::t_923fc0e77f4b19 337-339
+  s_5c07df28acc2f7::t_658062002301dc 1663-1667
+  s_5c07df28acc2f7::t_7cb3ae34825a5c 1387-1391
+  s_5c07df28acc2f7::t_8a2f788be5b4a2 1644-1645
+  s_5c07df28acc2f7::t_0d05e503f55e1a 1451
+  s_5c07df28acc2f7::t_7f2f38de56f019 1695
+  s_5c07df28acc2f7::t_b135bf30733e1f 902-903
+  s_5c07df28acc2f7::t_ca50f5444e9db1 939-944
+  s_5c07df28acc2f7::t_499c70c414d95a 1333-1352,1354-1373,1375-1382
+  s_5c07df28acc2f7::t_6da50a1ae4f8ac 1610-1612
+  s_5c07df28acc2f7::t_9f1718887b5c84 1514-1519
+  s_5c07df28acc2f7::t_29ef3de7bfe106 1043
+  s_5c07df28acc2f7::t_86f687a5e10761 8-9
+  s_5c07df28acc2f7::t_1ee85d23ebdad9 1203-1205
+  s_5c07df28acc2f7::t_5456d97b433fe8 369-371
+  s_5c07df28acc2f7::t_a6629cca9ff370 1046-1047
+  s_5c07df28acc2f7::t_0354a6264b7884 509-510
+  s_5c07df28acc2f7::t_d10b38ac32291c 1529-1548
+  s_5c07df28acc2f7::t_e080160363b99b 702
+  s_5c07df28acc2f7::t_2d9ebb21bcacd1 434-435
+  s_5c07df28acc2f7::t_ee15d87082d6c8 776-779
+  s_5c07df28acc2f7::t_ded7e51c18b036 578-636
+  s_5c07df28acc2f7::t_afbb4dd1ff0767 1228-1232
+  s_5c07df28acc2f7::t_11967d112d9ebf 1470-1471
+  s_5c07df28acc2f7::t_52ab29b167ab1e 1274-1276,1280-1281
+  s_5c07df28acc2f7::t_74e787ff4771dd 1443-1450,1452-1453
+  s_5c07df28acc2f7::t_8970aa222d782c 552-553
+  s_5c07df28acc2f7::t_2edc8e95f91878 1293-1298,1300-1323
+  s_5c07df28acc2f7::t_e4fb4bae2c7176 1494-1500
+  s_5c07df28acc2f7::t_2e9982bbc8dd5c 1689-1694
+  s_5c07df28acc2f7::t_c8b555235b10f7 1475-1477
+  s_5c07df28acc2f7::t_cc9e83c4340dc8 1025-1026
+  s_5c07df28acc2f7::t_2ee4b680a4a010 1487-1489
+  s_5c07df28acc2f7::t_9fa09804b717f5 1418-1419
+  s_5c07df28acc2f7::t_4c7fd5756171f4 1427-1428
+  s_5c07df28acc2f7::t_418520966a66ca 1563-1568
+  s_5c07df28acc2f7::t_24f82906d1ce84 787-792
+  s_5c07df28acc2f7::t_c70148f7ee9711 482-484
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "aee5271de2089d27e4ae2da40d3ccc7d0fa054e6",
+  "prompts": {},
+  "sessions": {
+    "s_5c07df28acc2f7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fbc39d46-65b3-4b37-963d-93c800de638e",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
