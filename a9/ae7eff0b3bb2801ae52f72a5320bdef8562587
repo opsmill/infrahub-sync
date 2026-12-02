@@ -1,0 +1,25 @@
+.dockerignore
+  s_c2272bc91f3b25::t_90dd7dddd7abbd 12-14
+development/Dockerfile
+  s_c2272bc91f3b25::t_338035c6ceaa1e 131-132
+development/docker-compose.yml
+  s_c2272bc91f3b25::t_01b46dc6418bfc 86
+infrahub_sync/adapter_files/declaration.py
+  s_c2272bc91f3b25::t_05d463843d5f21 42
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "a9ae7eff0b3bb2801ae52f72a5320bdef8562587",
+  "prompts": {},
+  "sessions": {
+    "s_c2272bc91f3b25": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23667-6886-7780-bdf5-e8f547ed9a43",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
