@@ -1,0 +1,43 @@
+tests/cli/test_client_commands.py
+  s_5c07df28acc2f7::t_3f4107c74ddf89 2559-2561,2564,2575,2579-2580
+  s_5c07df28acc2f7::t_2c86ace04166e1 2581-2582
+tests/cli/test_adapters_command.py
+  s_5c07df28acc2f7::t_3f4107c74ddf89 42,1057,1060-1061,1064-1081,1084-1087,1090-1140
+  s_5c07df28acc2f7::t_4c4c643eaa67ad 134-142
+  s_5c07df28acc2f7::t_19cfb0a7d2e0fb 734-735,741,757,808,957-958,992-993,1023,1220
+  s_5c07df28acc2f7::t_9fe7551c008d3e 968
+  s_5c07df28acc2f7::t_d383cd63294064 1082-1083,1088-1089
+  s_5c07df28acc2f7::t_cb624086be2e57 133
+infrahub_sync/cli_adapters.py
+  s_5c07df28acc2f7::t_b433bf851f3bc4 111-112,118-119,571-595,770-773,812-813,816-819
+infrahub_sync/cli.py
+  s_5c07df28acc2f7::t_b433bf851f3bc4 2409,2417
+tests/cli/test_login_commands.py
+  s_5c07df28acc2f7::t_c5372909395323 267-268
+dev/specs/031-registered-adapters/tasks.md
+  s_497cabdc2608ae::t_13752f9aaebacf 1423
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "8cebcb4fe13c1d268c6647af21a4da71096249fc",
+  "prompts": {},
+  "sessions": {
+    "s_497cabdc2608ae": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "9fc45039-120f-41d6-82b9-bab741359650",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    },
+    "s_5c07df28acc2f7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fbc39d46-65b3-4b37-963d-93c800de638e",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
