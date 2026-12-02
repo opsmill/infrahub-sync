@@ -206,7 +206,7 @@ def test_loaded_empty_reference_mapping_drops_nonempty_peers(adapter: WebexAdapt
     assert not adapter.get_all("Record")
 
 
-def test_self_reference_is_not_checked(adapter: WebexAdapter) -> None:
+def test_self_reference_is_rejected(adapter: WebexAdapter) -> None:
     adapter.config.schema_mapping[0].fields.append(
         SchemaMappingField(name="parent", mapping="parentId", reference="Record")
     )
@@ -214,10 +214,8 @@ def test_self_reference_is_not_checked(adapter: WebexAdapter) -> None:
     adapter.client.pages: Any = Mock(
         return_value=[{"items": [{"id": "room-1", "displayName": "ROOM-1", "parentId": "ROOM-0"}]}]
     )
-    with capture_logs() as logs:
+    with pytest.raises(ValueError, match=r"Record: field parent references its own mapping"):
         adapter.model_loader("Record", Record)
-    assert cast("Record", adapter.get("Record", "ROOM-1")).parent == "ROOM-0"
-    assert not [event for event in logs if event["log_level"] == "warning"]
 
 
 def test_dict_reference_without_id_logs_the_dict(adapter: WebexAdapter) -> None:

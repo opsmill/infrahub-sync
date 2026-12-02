@@ -199,18 +199,17 @@ class WebexAdapter(GenericrestapiAdapter):
     def _skip_unresolved_references(
         self, records: list[dict[str, Any]], element: SchemaMappingModel, model: type[GenericrestapiModel]
     ) -> list[dict[str, Any]]:
-        """Drop unresolved single references and remove unresolved items from many references.
-
-        Self-references are not checked: the mapping is still loading, so its records cannot be peers yet.
-        """
-        fields = [
-            field
-            for field in element.fields
-            if field.reference and field.mapping and field.static is None and field.reference != element.name
-        ]
+        """Drop unresolved single references and remove unresolved items from many references."""
+        fields = [field for field in element.fields if field.reference and field.mapping and field.static is None]
         peers: dict[str, dict[str, str]] = {}
         for field in fields:
             reference = str(field.reference)
+            if reference == element.name:
+                msg = (
+                    f"Webex: {element.name}: field {field.name} references its own mapping;"
+                    " skip_unresolved_references does not support self-references"
+                )
+                raise ValueError(msg)
             if reference not in self._records:
                 msg = (
                     f"Webex: {element.name}: referenced mapping {reference} must load before this mapping;"
