@@ -253,6 +253,9 @@ def test_an_attribute_kind_outside_the_closed_table_refuses_before_extraction() 
 
 _KIND_DEFAULTS: dict[str, object] = {
     "Text": "a-default",
+    "Email": "ops@example.com",
+    "URL": "https://example.com/",
+    "Color": "#123456",
     "TextArea": "line one\nline two",
     "DateTime": "2026-08-30T00:00:00+00:00",
     "HashedPassword": "hashed",
