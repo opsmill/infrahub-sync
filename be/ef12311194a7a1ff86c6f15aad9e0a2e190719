@@ -1,0 +1,27 @@
+dev/specs/031-registered-adapters/tasks.md
+  s_c2272bc91f3b25::t_8c5d286abe53d0 760
+dev/specs/031-registered-adapters/quickstart-results.md
+  s_c2272bc91f3b25::t_c73e015d4ae192 2528-2570
+  s_c2272bc91f3b25::t_9cb518fa21ad10 2571-2573
+  s_c2272bc91f3b25::t_1da85e9e0f3d85 2574
+dev/specs/031-registered-adapters/research.md
+  s_c2272bc91f3b25::t_8c5d286abe53d0 710-714
+dev/specs/031-registered-adapters/quickstart.md
+  s_c2272bc91f3b25::t_c73e015d4ae192 117-119
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "beef12311194a7a1ff86c6f15aad9e0a2e190719",
+  "prompts": {},
+  "sessions": {
+    "s_c2272bc91f3b25": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23667-6886-7780-bdf5-e8f547ed9a43",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
