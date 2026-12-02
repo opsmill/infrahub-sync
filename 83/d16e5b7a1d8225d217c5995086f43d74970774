@@ -1,0 +1,21 @@
+infrahub_sync/orchestration/flow.py
+  s_c2272bc91f3b25::t_cdb6123499b67b 123,127-130,136-152
+  s_c2272bc91f3b25::t_44f86f26df0b48 124-126
+  s_c2272bc91f3b25::t_c5665dc9de916e 131-135
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "83d16e5b7a1d8225d217c5995086f43d74970774",
+  "prompts": {},
+  "sessions": {
+    "s_c2272bc91f3b25": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23667-6886-7780-bdf5-e8f547ed9a43",
+        "model": "gpt-6-sol"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
