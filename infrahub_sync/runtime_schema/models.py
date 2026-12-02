@@ -32,14 +32,13 @@ if TYPE_CHECKING:
 
     from .domain import DestinationSchemaSnapshot
 
-# The closed attribute-kind domain. It is the generator's ``ATTRIBUTE_KIND_MAP` plus the
-# four string-like kinds the maintained NetBox schema really declares — ``Dropdown``,
-# ``MacAddress``, ``IPHost`` and ``IPNetwork`` — which the generator reaches only through
-# its unknown-kind-to-``str`` fallback. Naming them keeps those qualified kinds without
-# keeping the fallback: a kind outside this table refuses rather than becoming a string.
+# String-like kinds handled by the generator's fallback are listed explicitly here.
 ATTRIBUTE_TYPE_DOMAIN: Mapping[str, Any] = MappingProxyType(
     {
         "Text": str,
+        "Email": str,
+        "URL": str,
+        "Color": str,
         "TextArea": str,
         "DateTime": str,
         "HashedPassword": str,
