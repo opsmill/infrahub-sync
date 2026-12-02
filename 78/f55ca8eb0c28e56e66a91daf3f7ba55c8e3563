@@ -1,0 +1,41 @@
+docs/docs/adapters/managing-adapters.mdx
+  s_5c07df28acc2f7::t_dd6cf30af30afe 397-400
+infrahub_sync/service/credential_actions.py
+  s_5c07df28acc2f7::t_dd6cf30af30afe 44-45
+docs/docs/development/constitution.md
+  s_5c07df28acc2f7::t_dd6cf30af30afe 152-154,267
+dev/specs/031-registered-adapters/research.md
+  s_5c07df28acc2f7::t_dd6cf30af30afe 1241
+changelog/+adapter-build-access-release.security.md
+  s_5c07df28acc2f7::t_dd6cf30af30afe 1
+infrahub_sync/service/credential_routes.py
+  s_5c07df28acc2f7::t_dd6cf30af30afe 16-17,190
+infrahub_sync/service/adapter_build_flow.py
+  s_5c07df28acc2f7::t_dd6cf30af30afe 23
+dev/specs/031-registered-adapters/tasks.md
+  s_5c07df28acc2f7::t_dd6cf30af30afe 1114
+docs/docs/reference/sync-http-api.mdx
+  s_5c07df28acc2f7::t_dd6cf30af30afe 432,944-945
+tests/service/test_adapter_build_release.py
+  s_5c07df28acc2f7::t_dd6cf30af30afe 6-7
+dev/adr/0064-the-sync-api-releases-the-access-values-of-a-build-to-its-worker.md
+  s_5c07df28acc2f7::t_dd6cf30af30afe 47-49
+frontend/src/api/types.generated.ts
+  s_5c07df28acc2f7::t_568c51c818d9d7 996
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "78f55ca8eb0c28e56e66a91daf3f7ba55c8e3563",
+  "prompts": {},
+  "sessions": {
+    "s_5c07df28acc2f7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fbc39d46-65b3-4b37-963d-93c800de638e",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
