@@ -1,0 +1,25 @@
+tests/runtime_schema/test_model_builder.py
+  s_5a9c1f23054479::t_ea4a61e995045f 256-258
+infrahub_sync/runtime_schema/models.py
+  s_5a9c1f23054479::t_184103d5d3cdea 35,39-41
+changelog/+string-attribute-kinds.fixed.md
+  s_5a9c1f23054479::t_f2646c0c57beac 1
+docs/docs/reference/schema-mapping.mdx
+  s_5a9c1f23054479::t_ea4a61e995045f 42-43
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "beb399d6c0358703e0f56d8fdfb178971192920a",
+  "prompts": {},
+  "sessions": {
+    "s_5a9c1f23054479": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2388d-7f2e-7cf0-a74d-012c695965c8",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
