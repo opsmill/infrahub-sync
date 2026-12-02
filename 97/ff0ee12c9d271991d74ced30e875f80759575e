@@ -1,0 +1,64 @@
+development/docker-compose.yml
+  s_c2272bc91f3b25::t_281d6993702c94 292
+infrahub_sync/testcontainers/docker-compose.yml
+  s_c2272bc91f3b25::t_281d6993702c94 287
+tests/service/test_http_api.py
+  s_c2272bc91f3b25::t_85c9f26a9d7ee7 2380-2399
+frontend/src/domain/schedule-page.test.ts
+  s_c2272bc91f3b25::t_f3bfa248a9dd84 47,54,61
+frontend/src/features/adapters/AdaptersPage.tsx
+  s_c2272bc91f3b25::t_f3bfa248a9dd84 230,238,358-364,388,452-453,472,575-578
+  s_c2272bc91f3b25::t_85c9f26a9d7ee7 253-258,262
+  s_c2272bc91f3b25::t_7e5c3d0ed4c8ed 259-261,263,284,579-584
+infrahub_sync/client/models.py
+  s_c2272bc91f3b25::t_281d6993702c94 876
+infrahub_sync/service/adapter_routes.py
+  s_c2272bc91f3b25::t_281d6993702c94 222
+infrahub_sync/service/adapter_actions.py
+  s_c2272bc91f3b25::t_85c9f26a9d7ee7 342-346
+  s_c2272bc91f3b25::t_281d6993702c94 331,336-341,347-348
+infrahub_sync/service/app.py
+  s_c2272bc91f3b25::t_281d6993702c94 85,345,614,742,863
+  s_c2272bc91f3b25::t_85c9f26a9d7ee7 377-379
+frontend/src/features/adapters/UpdatePanel.tsx
+  s_c2272bc91f3b25::t_f3bfa248a9dd84 19,29,52,73,131-138,143
+  s_c2272bc91f3b25::t_c4de73dea89001 130,139
+docs/docs/compose-deployment.mdx
+  s_c2272bc91f3b25::t_5713d36a3e257c 175
+frontend/src/features/adapters/search.ts
+  s_c2272bc91f3b25::t_f3bfa248a9dd84 34-38,40
+infrahub_sync/service/settings.py
+  s_c2272bc91f3b25::t_995ece6f552be5 651
+  s_c2272bc91f3b25::t_281d6993702c94 190-195
+frontend/src/domain/schedules.test.ts
+  s_c2272bc91f3b25::t_f3bfa248a9dd84 47
+frontend/src/features/adapters/AdaptersPage.test.tsx
+  s_c2272bc91f3b25::t_5713d36a3e257c 155,162,183-188,817-820
+  s_c2272bc91f3b25::t_0b6d27762959d7 821-832
+tests/service/test_adapter_source_builds_setting.py
+  s_c2272bc91f3b25::t_5713d36a3e257c 151-152,156-162,166-172
+  s_c2272bc91f3b25::t_1aae1c859b3e00 153
+  s_c2272bc91f3b25::t_85c9f26a9d7ee7 154-155,163-165
+changelog/+source-only-adapters.added.md
+  s_c2272bc91f3b25::t_5713d36a3e257c 1
+docker-compose.yml
+  s_c2272bc91f3b25::t_281d6993702c94 287
+frontend/src/api/types.generated.ts
+  s_c2272bc91f3b25::t_478b6f22dafc8f 3221-3225
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "97ff0ee12c9d271991d74ced30e875f80759575e",
+  "prompts": {},
+  "sessions": {
+    "s_c2272bc91f3b25": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23667-6886-7780-bdf5-e8f547ed9a43",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
