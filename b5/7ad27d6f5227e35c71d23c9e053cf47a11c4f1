@@ -1,0 +1,21 @@
+dev/specs/031-registered-adapters/adapters-page-decision.md
+  s_5c07df28acc2f7::t_456d48fa494a1e 108,110-122
+dev/specs/031-registered-adapters/research.md
+  s_5c07df28acc2f7::t_db606eb73ac02e 1457-1519
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b57ad27d6f5227e35c71d23c9e053cf47a11c4f1",
+  "prompts": {},
+  "sessions": {
+    "s_5c07df28acc2f7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fbc39d46-65b3-4b37-963d-93c800de638e",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
