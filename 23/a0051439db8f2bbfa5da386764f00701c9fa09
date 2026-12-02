@@ -1,0 +1,57 @@
+tests/adapter_files/test_worker_download.py
+  s_5c07df28acc2f7::t_50e99dd79d2df1 481-483
+  s_5c07df28acc2f7::t_72232bcb0fe8f0 22,37,108,113-122,124,130-133,139-154,440-480,484-541
+tests/service/test_adapter_build_flow.py
+  s_5c07df28acc2f7::t_50e99dd79d2df1 307-310
+  s_5c07df28acc2f7::t_34a6c10b7c061f 301-302
+  s_5c07df28acc2f7::t_2dae99efd44270 156,299-300,303-306,312-336,340,593-595,604-606,608
+infrahub_sync/service/adapter_build_flow.py
+  s_5c07df28acc2f7::t_d852d80b8bc425 21-22,24-31,54-56,75-76,127,139,150,170-172,205,212,215-216,218,220-225,238-241,244-247,253-254,261,314-317,330-332,348-352,354,358,375,642-643,669,674,797-798,836-841,844-845,848-849,867-868
+  s_5c07df28acc2f7::t_a5ce4855e66fc3 152
+  s_5c07df28acc2f7::t_50e99dd79d2df1 870
+tests/adapter_files/connect_proxy.py
+  s_5c07df28acc2f7::t_26b2df2b90ed88 1-13,18-92
+  s_5c07df28acc2f7::t_ccc0019d789f3b 14-17
+infrahub_sync/adapter_files/build_network.py
+  s_5c07df28acc2f7::t_115b6e57420df3 95,98
+  s_5c07df28acc2f7::t_e1fe5117ddde9e 1-94,96-97,99
+infrahub_sync/adapter_files/git_source.py
+  s_5c07df28acc2f7::t_50e99dd79d2df1 452
+  s_5c07df28acc2f7::t_5815ab59394112 13-18,39-41,57,144-151,155-159,188,415,423-424,444-451
+infrahub_sync/adapter_files/build.py
+  s_5c07df28acc2f7::t_2c655375c4068b 21,47,70,190-192,202-203,229,235-237,257,331,343-345,376
+infrahub_sync/adapter_files/worker_download.py
+  s_5c07df28acc2f7::t_3f78db80c1a22a 26-36,49,57,170-171,192,201-204,206-209,211,282,324-327,388,396-397,417-424
+  s_5c07df28acc2f7::t_993dd6198a7435 47
+tests/adapter_files/test_git_source.py
+  s_5c07df28acc2f7::t_77b4c69cab448d 22,316
+  s_5c07df28acc2f7::t_9296aeb29add00 34,285-315,317-375
+  s_5c07df28acc2f7::t_c0008e112b5fa8 376-377
+tests/service/test_adapter_build_settings.py
+  s_5c07df28acc2f7::t_50e99dd79d2df1 65-67
+  s_5c07df28acc2f7::t_6ed1d2f22e7802 1-64,68-153,155-244
+  s_5c07df28acc2f7::t_89bec22b37a9ae 154
+infrahub_sync/service/settings.py
+  s_5c07df28acc2f7::t_467ceac2b47246 672-756
+  s_5c07df28acc2f7::t_27906ef03526bf 43-53
+  s_5c07df28acc2f7::t_2c0d71a8715220 99-106
+  s_5c07df28acc2f7::t_ee7aa95ef5f204 61,71-73
+dev/specs/031-registered-adapters/tasks.md
+  s_5c07df28acc2f7::t_7c4fa3c1ab80a5 1359,1406,1410
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "23a0051439db8f2bbfa5da386764f00701c9fa09",
+  "prompts": {},
+  "sessions": {
+    "s_5c07df28acc2f7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fbc39d46-65b3-4b37-963d-93c800de638e",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
