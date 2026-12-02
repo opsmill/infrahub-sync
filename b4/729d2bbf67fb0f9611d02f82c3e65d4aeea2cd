@@ -1,0 +1,23 @@
+changelog/+prefect-worker-default-parameters.fixed.md
+  s_c2272bc91f3b25::t_8c5d286abe53d0 1
+infrahub_sync/service/worker.py
+  s_c2272bc91f3b25::t_c1bae339e1a4c9 67-79,147-157
+tests/service/test_service_worker_admission.py
+  s_c2272bc91f3b25::t_ab2d618911304a 175-176,179,202-205,208
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b4729d2bbf67fb0f9611d02f82c3e65d4aeea2cd",
+  "prompts": {},
+  "sessions": {
+    "s_c2272bc91f3b25": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23667-6886-7780-bdf5-e8f547ed9a43",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
