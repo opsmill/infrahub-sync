@@ -1,0 +1,42 @@
+dev/specs/031-registered-adapters/plan.md
+  s_5c07df28acc2f7::t_e3549fd15f9b04 223
+  s_5c07df28acc2f7::t_abda5322e34003 366-371
+  s_5c07df28acc2f7::t_3c040bf7652327 74-76
+  s_5c07df28acc2f7::t_4e115a59fb50a4 153
+  s_5c07df28acc2f7::t_4c3742a5093660 316-317
+  s_5c07df28acc2f7::t_859959a5f66cda 217-218
+  s_5c07df28acc2f7::t_fd06cbe2364e85 98-99
+  s_5c07df28acc2f7::t_c0b92f80bec3e0 123-126
+  s_5c07df28acc2f7::t_871f332911c0db 148
+  s_5c07df28acc2f7::t_acb3e315d01bce 296
+  s_5c07df28acc2f7::t_63c373493b85b8 331-357
+  s_5c07df28acc2f7::t_225470bbe849c9 163
+  s_5c07df28acc2f7::t_9275edb75e7716 91
+  s_5c07df28acc2f7::t_020890d319378f 233-236
+  s_5c07df28acc2f7::t_14333b2fdeed7b 375-376
+  s_5c07df28acc2f7::t_5c27bfd1d121e6 28-29,32-35
+dev/specs/031-registered-adapters/data-model.md
+  s_5c07df28acc2f7::t_a9966e946bb76b 5-6
+  s_5c07df28acc2f7::t_d6477ad612838b 180-181
+  s_5c07df28acc2f7::t_c1d5f72887e771 33-38
+  s_5c07df28acc2f7::t_16c7bdad7d58c9 174,176-178,182,184,186-187,189,191-195,199-205
+  s_5c07df28acc2f7::t_dbe6b78b848c73 320-321
+  s_5c07df28acc2f7::t_4363c108a6d471 326-328
+  s_5c07df28acc2f7::t_0830c198438376 237
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "4d614f80a8116d68252acf99ccc3c3002daf3578",
+  "prompts": {},
+  "sessions": {
+    "s_5c07df28acc2f7": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fbc39d46-65b3-4b37-963d-93c800de638e",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
