@@ -1,0 +1,25 @@
+dev/specs/032-isolate-adapter-runtime/checklists/requirements.md
+  s_37efd1a9421801::t_fb805fdbe2141c 1-7
+dev/specs/032-isolate-adapter-runtime/plan.md
+  s_37efd1a9421801::t_e5363bd1ea0a8b 1-6
+dev/specs/032-isolate-adapter-runtime/spec.md
+  s_37efd1a9421801::t_0b04a7288046a5 1-40
+dev/specs/032-isolate-adapter-runtime/tasks.md
+  s_37efd1a9421801::t_39a3b8cdd43478 1-12
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "ecd2ff3546b74e92c1ea7695d281099230219c2a",
+  "prompts": {},
+  "sessions": {
+    "s_37efd1a9421801": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23c33-cbef-7b51-8743-5747deb09279",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
