@@ -1,0 +1,25 @@
+dev/specs/033-record-resume-transition/plan.md
+  s_543a1283beee71::t_e931fb312db772 38-44
+dev/specs/033-record-resume-transition/quickstart.md
+  s_543a1283beee71::t_e931fb312db772 19,23
+dev/specs/033-record-resume-transition/spec.md
+  s_543a1283beee71::t_e931fb312db772 40,58
+dev/specs/033-record-resume-transition/critiques/critique-2026-12-03T203830Z.md
+  s_543a1283beee71::t_8304a34f374bcd 1-60
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "b37bda8a07a77308b8cc10be6be6000cf6c1a697",
+  "prompts": {},
+  "sessions": {
+    "s_543a1283beee71": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23d94-bc2c-7f62-b11a-0f1ce6d1f933",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
