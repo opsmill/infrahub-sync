@@ -159,6 +159,42 @@ def test_peer_resolution_refetches_an_incomplete_store_node_of_a_mapped_kind(cli
         )
 
 
+def _resolve_stored_node_with_site(client: InfrahubClientSync, site: dict[str, str] | None) -> InfrahubNodeSync:
+    """Store a node of a kind whose `site` relationship is required, then resolve it as a peer.
+
+    Returns the stored node; the resolution raises `_SchemaFetchAttemptedError` if it re-fetches.
+    """
+    schema = _node_schema()
+    schema.relationships = [
+        RelationshipSchemaAPI(name="site", peer="TestingSite", cardinality=RelationshipCardinality.ONE, optional=False)
+    ]
+    data = {"id": "w1", "name": {"value": "widget-a"}, **({"site": site} if site else {})}
+    node = InfrahubNodeSync(client=client, schema=schema, branch="main", data=data)
+    client.store.set(node=node, key="w1")
+    peer_node = resolve_peer_node(
+        key="w1",
+        rel_schema=RelationshipSchemaAPI(name="widget", peer=KIND, cardinality=RelationshipCardinality.ONE),
+        peer_schema=schema,
+        store=client.store,
+        client=client,
+        fallback=True,
+        schemas={KIND: schema},
+    )
+    assert peer_node is node
+    return node
+
+
+def test_peer_resolution_refetches_a_store_node_missing_a_required_relationship(client: InfrahubClientSync) -> None:
+    """A peer the SDK built through a generic lacks the concrete kind's relationships, so it is re-fetched."""
+    with pytest.raises(_SchemaFetchAttemptedError):
+        _resolve_stored_node_with_site(client, site=None)
+
+
+def test_peer_resolution_keeps_a_store_node_with_its_required_relationship(client: InfrahubClientSync) -> None:
+    """A stored peer whose required relationship holds an id is complete and is not re-fetched."""
+    _resolve_stored_node_with_site(client, site={"id": "s1"})
+
+
 def test_peer_resolution_keeps_an_incomplete_store_node_of_an_unmapped_kind(client: InfrahubClientSync) -> None:
     """A stored peer whose kind is absent from the mapping is returned as is, unfetched."""
     schema = _node_schema()
