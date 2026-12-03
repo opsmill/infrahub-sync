@@ -1,0 +1,42 @@
+dev/specs/032-isolate-adapter-runtime/tasks.md
+  s_37efd1a9421801::t_54b404d1230f12 34-47
+tests/product_store/test_adapter_builds.py
+  s_37efd1a9421801::t_0543ddaac0e0e1 94-97,99-101,106-108
+  s_37efd1a9421801::t_c3aefb15a3e6f8 177-179,187-190,473-474,482-483
+  s_37efd1a9421801::t_4995b114506568 98,102-105
+  s_37efd1a9421801::t_c1ca294084a508 186
+infrahub_sync/product_store/adapter_builds.py
+  s_37efd1a9421801::t_c3aefb15a3e6f8 44,411,438,443,485,499-506,508,510,512
+  s_37efd1a9421801::t_c87c921ef2cba7 511,516-517
+  s_37efd1a9421801::t_4995b114506568 513-515
+docs/docs/adapters/managing-adapters.mdx
+  s_37efd1a9421801::t_07aeecba28592d 399-401
+infrahub_sync/service/adapter_build_flow.py
+  s_37efd1a9421801::t_c3aefb15a3e6f8 102,698,823
+tests/service/test_adapter_build_flow.py
+  s_37efd1a9421801::t_0543ddaac0e0e1 39,805-817
+  s_37efd1a9421801::t_c3bb3ba5dd93c9 818-819
+infrahub_sync/product_store/store.py
+  s_37efd1a9421801::t_4995b114506568 7211
+  s_37efd1a9421801::t_07aeecba28592d 9508-9510
+  s_37efd1a9421801::t_c3aefb15a3e6f8 1980,1996-2000,7159,7197-7201,9471,9498-9502
+  s_37efd1a9421801::t_543bc4b819c0c9 2001,7202,9503
+tests/runtime_schema/test_stored_credential_execution.py
+  s_37efd1a9421801::t_0543ddaac0e0e1 47,122,127-129,198-203,331
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "fb22f742f0f7756b00f95c3a494758c2b728f467",
+  "prompts": {},
+  "sessions": {
+    "s_37efd1a9421801": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23c33-cbef-7b51-8743-5747deb09279",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
