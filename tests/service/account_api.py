@@ -22,6 +22,7 @@ from typing import TYPE_CHECKING, Any, cast
 from fastapi.testclient import TestClient
 
 from infrahub_sync.product_store import local_product_projection
+from infrahub_sync.product_store.claim_proof import CLAIM_HEADER, new_claim_proof
 from infrahub_sync.service import credentials
 from infrahub_sync.service.app import create_app
 from infrahub_sync.service.auth import ADMIN_ACCOUNT_NAME, ADMIN_ACCOUNT_TOKEN_NAME, StoreAccountResolver
@@ -37,6 +38,7 @@ if TYPE_CHECKING:
 
     import pytest
     from httpx import Response
+    from pydantic import SecretStr
 
     from infrahub_sync.product_store import Account, AuditEvent, ProductProjection
     from infrahub_sync.service.adapter_actions import AdapterRegistrationSettings
@@ -149,6 +151,18 @@ class AccountApi:
     _version: dict[str, Any] | None = field(default=None)
     # The token values that a case received in an answer, to check that the store holds none of them.
     received_values: list[str] = field(default_factory=list)
+
+    _proofs: dict[str, SecretStr] = field(default_factory=dict, repr=False)
+
+    def proof(self, claim_id: str) -> SecretStr:
+        """Hold an independent test worker secret for this fixture's claim."""
+        if claim_id not in self._proofs:
+            self._proofs[claim_id] = new_claim_proof()
+        return self._proofs[claim_id]
+
+    def worker_headers(self, token: str, claim_id: str) -> dict[str, str]:
+        """Authenticate as the worker holding this fixture's claim."""
+        return {**bearer(token), CLAIM_HEADER: self.proof(claim_id).get_secret_value()}
 
     def call(self, method: str, path: str, headers: dict[str, str] | None = None, **arguments: Any) -> Response:  # noqa: ANN401
         """Send one request and check that its answer shows nothing that the store keeps secret."""

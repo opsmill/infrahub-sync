@@ -99,6 +99,7 @@ from infrahub_sync.product_store import (
     InstallSource,
 )
 from infrahub_sync.product_store.adapter_installs import EXPIRY_ACTOR, EXPIRY_REASON
+from infrahub_sync.product_store.claim_proof import current_claim_proof, new_claim_proof, worker_claim_scope
 from infrahub_sync.product_store.models import normalized_adapter_version
 
 from .adapter_actions import INSTALL_OPERATION, install_result, refusal_result
@@ -588,16 +589,15 @@ def _check(
         adapter_name=action.adapter_name,
         adapter_version=action.adapter_version,
         install_result=install_result(action, libraries_checked=False),
-        now=environment.clock(),
     )
 
 
 def _end_failed(environment: BuildEnvironment, job: BuildJob, failure: BuildJobFailedError) -> BuildJob:
-    return _record_failure(environment.projection, environment.worker_identity, environment.clock(), job, failure)
+    return _record_failure(environment.projection, environment.worker_identity, job, failure)
 
 
 def _record_failure(
-    projection: ProductProjection, worker_identity: str, now: datetime, job: BuildJob, failure: BuildJobFailedError
+    projection: ProductProjection, worker_identity: str, job: BuildJob, failure: BuildJobFailedError
 ) -> BuildJob:
     """End a job that this worker took ``failed`` with the cause of ``failure``, and write ``adapter.build_failed``."""
     try:
@@ -609,11 +609,11 @@ def _record_failure(
             cause_library=failure.library,
             cause_library_version=failure.version,
             cause_address=failure.address,
-            now=now,
         )
     except BuildJobStateError as error:
         logger.warning("adapter build job was ended before its worker ended it", build_job_id=job.build_job_id)
         return error.job
+    assert ended.ended_at is not None
     projection.record_audit(
         adapter_event(
             ADAPTER_BUILD_FAILED,
@@ -625,7 +625,7 @@ def _record_failure(
             cause=failure.code,
             reason=job.reason,
             build_job_id=job.build_job_id,
-            created_at=now,
+            created_at=ended.ended_at,
         )
     )
     return ended
@@ -694,7 +694,6 @@ def _build_and_install(
         job.build_job_id,
         worker_identity=environment.worker_identity,
         time_limit_seconds=environment.time_limit_seconds,
-        now=environment.clock(),
     )
     result, history_id = _install(environment, job, read, built.content, checksum=built.sha256, secrets=tuple(secrets))
     if result["status"] >= _FIRST_REFUSAL_STATUS:
@@ -731,10 +730,10 @@ def _build_and_install(
         adapter_version=_normalized(built.version),
         history_id=history_id,
         install_result=result,
-        now=environment.clock(),
     )
 
 
+@worker_claim_scope()
 def run_build_job(
     build_job_id: str, environment: BuildEnvironment, *, secrets: list[str] | None = None
 ) -> BuildJob | None:
@@ -750,8 +749,8 @@ def run_build_job(
         job = projection.take_build_job(
             build_job_id,
             worker_identity=environment.worker_identity,
+            proof=current_claim_proof(),
             time_limit_seconds=environment.time_limit_seconds,
-            now=environment.clock(),
         )
     except (BuildJobNotFoundError, BuildJobStateError) as error:
         logger.warning("adapter build job not taken", build_job_id=build_job_id, error=type(error).__name__)
@@ -815,9 +814,8 @@ def _fail_unconfigured(
     projection: ProductProjection, build_job_id: str, worker_identity: str, *, detail: str
 ) -> BuildJob | None:
     """Take the job and end it ``failed`` with ``adapter-build-worker-settings-invalid``, or return ``None``."""
-    now = datetime.now(timezone.utc)
     try:
-        job = projection.take_build_job(build_job_id, worker_identity=worker_identity, now=now)
+        job = projection.take_build_job(build_job_id, worker_identity=worker_identity, proof=new_claim_proof())
     except (BuildJobNotFoundError, BuildJobStateError) as error:
         logger.warning("adapter build job not taken", build_job_id=build_job_id, error=type(error).__name__)
         return None
@@ -825,7 +823,7 @@ def _fail_unconfigured(
         "adapter build job cannot run with the settings of this worker", build_job_id=build_job_id, detail=detail
     )
     failure = BuildJobFailedError(_SETTINGS_INVALID, "a setting of this worker is not accepted")
-    return _record_failure(projection, worker_identity, now, job, failure)
+    return _record_failure(projection, worker_identity, job, failure)
 
 
 def worker_build_environment(

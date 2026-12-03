@@ -21,7 +21,7 @@ from uuid import UUID, uuid4
 
 import structlog
 from packaging.version import Version
-from pydantic import TypeAdapter, ValidationError
+from pydantic import SecretStr, TypeAdapter, ValidationError
 
 from infrahub_sync.adapter_files.declaration import SYNC_ADAPTER_NAMES
 from infrahub_sync.cache.paths import generate_run_id
@@ -79,6 +79,7 @@ from infrahub_sync.product_store.bundle import (
     MAX_BUNDLE_BYTES,
     PLAN_CHECKPOINT_ARTIFACT_ID,
 )
+from infrahub_sync.product_store.claim_proof import ReleaseClaim, new_claim_proof, verifier
 from infrahub_sync.product_store.models import (
     ADAPTER_NAME_PATTERN,
     DEFAULT_LIMIT,
@@ -216,6 +217,11 @@ CREATE UNIQUE INDEX IF NOT EXISTS prefect_executions_run_position
     ON prefect_executions (run_id, position);
 CREATE UNIQUE INDEX IF NOT EXISTS prefect_executions_run_purpose_attempt
     ON prefect_executions (run_id, purpose, attempt);
+CREATE TABLE IF NOT EXISTS execution_release_claims (
+    run_id TEXT NOT NULL, flow_run_id TEXT NOT NULL, verifier TEXT NOT NULL,
+    PRIMARY KEY (run_id, flow_run_id),
+    FOREIGN KEY (run_id, flow_run_id) REFERENCES prefect_executions(run_id, flow_run_id) ON DELETE CASCADE
+);
 CREATE TABLE IF NOT EXISTS write_admissions (
     run_id TEXT PRIMARY KEY, receipt_id TEXT NOT NULL UNIQUE, operation TEXT NOT NULL,
     FOREIGN KEY (run_id) REFERENCES product_runs(run_id),
@@ -411,6 +417,9 @@ CREATE TABLE IF NOT EXISTS adapter_build_jobs (
     CHECK (history_id IS NULL OR state = 'built'),
     CHECK (install_result IS NULL OR state = 'built'),
     CHECK ((cause_library IS NULL AND cause_library_version IS NULL AND cause_address IS NULL) OR state = 'failed')
+);
+CREATE TABLE IF NOT EXISTS build_release_claims (
+    build_job_id TEXT PRIMARY KEY REFERENCES adapter_build_jobs(build_job_id) ON DELETE CASCADE, verifier TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS adapter_build_jobs_building ON adapter_build_jobs (state) WHERE state = 'building';
 CREATE TABLE IF NOT EXISTS adapter_sources (
@@ -1409,6 +1418,7 @@ class _RunStore(Protocol):  # pylint: disable=too-many-public-methods
         worker_id: str,
         claimed_at: datetime,
         admission_deadline_at: datetime,
+        claim_verifier: str,
     ) -> bool: ...
 
     def mark_execution_stalled(self, run_id: str, flow_run_id: str, *, stalled_at: datetime) -> bool: ...
@@ -1657,6 +1667,7 @@ class _RunStore(Protocol):  # pylint: disable=too-many-public-methods
         now: datetime,
         decision: ScheduledStartDecision,
         *,
+        claim_verifier: str,
         receipt_age_limit: timedelta | None = None,
     ) -> ScheduledStartResult: ...
 
@@ -1819,6 +1830,14 @@ class _RunStore(Protocol):  # pylint: disable=too-many-public-methods
 
     def version_credentials(self, config_id: str, registry_version: int) -> dict[CredentialBlock, str]: ...
 
+    def authorize_credential_release(
+        self,
+        claim: ReleaseClaim,
+        *,
+        uses: Sequence[CredentialUse] = (),
+        event: AuditEvent | None = None,
+    ) -> bool: ...
+
     def record_credential_uses(self, uses: Sequence[CredentialUse], *, event: AuditEvent | None = None) -> None: ...
 
     def credential_uses(self, run_id: str) -> tuple[CredentialUse, ...]: ...
@@ -1957,6 +1976,7 @@ class _RunStore(Protocol):  # pylint: disable=too-many-public-methods
         build_job_id: str,
         *,
         worker_identity: str,
+        claim_verifier: str,
         time_limit_seconds: float | None = None,
         now: datetime | None = None,
     ) -> BuildJob: ...
@@ -1972,7 +1992,11 @@ class _RunStore(Protocol):  # pylint: disable=too-many-public-methods
     ) -> BuildJob: ...
 
     def renew_build_deadline(
-        self, build_job_id: str, *, worker_identity: str, time_limit_seconds: float, now: datetime | None = None
+        self,
+        build_job_id: str,
+        *,
+        worker_identity: str,
+        time_limit_seconds: float,
     ) -> BuildJob: ...
 
     def end_build_job(
@@ -2067,6 +2091,20 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
         self._dialect = dialect
         self._initialization_retry_codes = initialization_retry_codes
         self._initialize()
+
+    def _build_time(self, cursor: _Cursor) -> datetime:
+        """Read the database wall clock for build claims, renewal and credential release.
+
+        PostgreSQL's transaction timestamp can predate a wait on the build row.
+        """
+        if self._dialect == "postgresql":
+            cursor.execute("SELECT clock_timestamp()")
+        else:
+            cursor.execute("SELECT strftime('%Y-%m-%dT%H:%M:%f+00:00', 'now')")
+        row = cursor.fetchone()
+        assert row is not None
+        value = row[0]
+        return value if isinstance(value, datetime) else datetime.fromisoformat(value)
 
     def _sql(self, statement: str) -> str:
         """Translate placeholders in module-owned SQL without string literals containing ``?``."""
@@ -2642,6 +2680,7 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
         worker_id: str,
         claimed_at: datetime,
         admission_deadline_at: datetime,
+        claim_verifier: str,
     ) -> bool:
         """Atomically assign an unclaimed, non-terminal execution to one worker."""
         statement = (
@@ -2656,9 +2695,20 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
             "AND cancellation_requested_at IS NULL "
             "AND CAST(submitted_at AS TIMESTAMPTZ) > CAST(? AS TIMESTAMPTZ)"
         )
-        return self._execution_update(
-            statement,
-            (claimed_at.isoformat(), worker_id, run_id, flow_run_id, admission_deadline_at.isoformat()),
+        with self._transaction() as cursor:
+            cursor.execute(
+                self._sql(statement),
+                (claimed_at.isoformat(), worker_id, run_id, flow_run_id, admission_deadline_at.isoformat()),
+            )
+            if cursor.rowcount != 1:
+                return False
+            self._bind_execution_verifier(cursor, run_id, flow_run_id, claim_verifier)
+            return True
+
+    def _bind_execution_verifier(self, cursor: _Cursor, run_id: str, flow_run_id: str, claim_verifier: str) -> None:
+        cursor.execute(
+            self._sql("INSERT INTO execution_release_claims (run_id, flow_run_id, verifier) VALUES (?, ?, ?)"),
+            (run_id, flow_run_id, claim_verifier),
         )
 
     def record_side_reads(self, run_id: str, flow_run_id: str, documents: Mapping[Side, Mapping[str, Any]]) -> bool:
@@ -5380,6 +5430,7 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
         now: datetime,
         decision: ScheduledStartDecision,
         *,
+        claim_verifier: str,
         receipt_age_limit: timedelta | None = None,
     ) -> ScheduledStartResult:
         """Write the decision on one start of a schedule in one transaction (spec 021, research R2).
@@ -5416,7 +5467,7 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
         """
         try:
             with self._transaction() as cursor:
-                return self._admit_scheduled_start(
+                result = self._admit_scheduled_start(
                     cursor,
                     schedule_id,
                     scheduled_start_at,
@@ -5426,6 +5477,9 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
                     decision,
                     receipt_age_limit=receipt_age_limit,
                 )
+                if result.run_id is not None:
+                    self._bind_execution_verifier(cursor, result.run_id, flow_run_id, claim_verifier)
+                return result
         except Exception as exc:  # pylint: disable=broad-exception-caught
             # The unique index on the start is what refuses a second run if the check under
             # the lock did not; DB-API drivers share no integrity-error base class.
@@ -6190,6 +6244,53 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
             return credential_statements.read_version_credentials(
                 cursor, self._sql, config_id=config_id, registry_version=registry_version
             )
+
+    def authorize_credential_release(
+        self,
+        claim: ReleaseClaim,
+        *,
+        uses: Sequence[CredentialUse] = (),
+        event: AuditEvent | None = None,
+    ) -> bool:
+        """Lock the claim and commit its optional release event only while the proof is valid."""
+        with self._transaction() as cursor:
+            if claim.flow_run_id is None:
+                if event is not None:
+                    cursor.execute(
+                        self._sql("UPDATE adapter_build_jobs SET state = state WHERE build_job_id = ?"),
+                        (claim.resource_id,),
+                    )
+                statement = (
+                    "SELECT j.deadline_at FROM adapter_build_jobs j JOIN build_release_claims c "
+                    "ON c.build_job_id = j.build_job_id WHERE j.build_job_id = ? AND j.worker_identity = ? "
+                    "AND j.state = 'building' AND c.verifier = ?"
+                )
+                params = (claim.resource_id, claim.worker_id, claim.digest)
+            else:
+                if event is not None:
+                    cursor.execute(
+                        self._sql(
+                            "UPDATE prefect_executions SET purpose = purpose WHERE run_id = ? AND flow_run_id = ?"
+                        ),
+                        (claim.resource_id, claim.flow_run_id),
+                    )
+                statement = (
+                    "SELECT NULL FROM prefect_executions e JOIN execution_release_claims c "
+                    "ON c.run_id = e.run_id AND c.flow_run_id = e.flow_run_id WHERE e.run_id = ? AND e.flow_run_id = ? "
+                    "AND e.claiming_worker_id = ? AND e.claimed_at IS NOT NULL AND e.terminal_at IS NULL "
+                    "AND e.cancellation_requested_at IS NULL AND c.verifier = ?"
+                )
+                params = (claim.resource_id, claim.flow_run_id, claim.worker_id, claim.digest)
+            cursor.execute(self._sql(statement), params)
+            row = cursor.fetchone()
+            if row is None:
+                return False
+            if row[0] is not None and datetime.fromisoformat(row[0]) <= self._build_time(cursor):
+                return False
+            if event is not None:
+                credential_statements.record_credential_uses(cursor, self._sql, uses)
+                self._insert_event(cursor, event)
+            return True
 
     def record_credential_uses(self, uses: Sequence[CredentialUse], *, event: AuditEvent | None = None) -> None:
         """Record the revisions a stage execution received, and ``event``, in one transaction."""
@@ -7068,6 +7169,7 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
         build_job_id: str,
         *,
         worker_identity: str,
+        claim_verifier: str,
         time_limit_seconds: float | None = None,
         now: datetime | None = None,
     ) -> BuildJob:
@@ -7078,7 +7180,8 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
                 self._sql,
                 build_job_id,
                 worker_identity=worker_identity,
-                now=_now(now),
+                claim_verifier=claim_verifier,
+                now=self._build_time(cursor) if now is None else now,
                 time_limit_seconds=time_limit_seconds,
             )
 
@@ -7104,7 +7207,11 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
             )
 
     def renew_build_deadline(
-        self, build_job_id: str, *, worker_identity: str, time_limit_seconds: float, now: datetime | None = None
+        self,
+        build_job_id: str,
+        *,
+        worker_identity: str,
+        time_limit_seconds: float,
     ) -> BuildJob:
         """Set the deadline of a ``building`` job to now plus the time limit, as it enters its install step."""
         with self._transaction() as cursor:
@@ -7113,7 +7220,7 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
                 self._sql,
                 build_job_id,
                 worker_identity=worker_identity,
-                now=_now(now),
+                clock=lambda: self._build_time(cursor),
                 time_limit_seconds=time_limit_seconds,
             )
 
@@ -7165,7 +7272,11 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
         """End each ``building`` job whose worker is not live, with ``adapter-build-worker-lost``."""
         with self._transaction() as cursor:
             return build_statements.end_lost_build_jobs(
-                cursor, self._sql, live_workers=live_workers, now=_now(now), grace_seconds=grace_seconds
+                cursor,
+                self._sql,
+                live_workers=live_workers,
+                now=self._build_time(cursor) if now is None else now,
+                grace_seconds=grace_seconds,
             )
 
     def end_waiting_build_job(self, build_job_id: str, *, now: datetime | None = None) -> BuildJob:
@@ -7675,6 +7786,7 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
         worker_id: str,
         claimed_at: datetime | None = None,
         admission_ttl_seconds: int = 300,
+        proof: SecretStr | None = None,
     ) -> bool:
         """Claim one pending execution; only a canonical Prefect worker UUID is accepted."""
         if not _is_canonical_uuid(worker_id):
@@ -7688,6 +7800,7 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
             worker_id=worker_id,
             claimed_at=effective_claimed_at,
             admission_deadline_at=admission_deadline_at,
+            claim_verifier=verifier(proof or new_claim_proof()),
         )
 
     def record_side_reads(self, run_id: str, flow_run_id: str, documents: Mapping[Side, Mapping[str, Any]]) -> bool:
@@ -8422,6 +8535,7 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
         now: datetime,
         decision: ScheduledStartDecision,
         *,
+        proof: SecretStr | None = None,
         receipt_age_limit: timedelta | None = None,
         secrets: Sequence[str] = (),
     ) -> ScheduledStartResult:
@@ -8453,6 +8567,7 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
             now,
             decision.model_copy(update=updates),
             receipt_age_limit=receipt_age_limit,
+            claim_verifier=verifier(proof or new_claim_proof()),
         )
 
     def run_in_progress(self, config_id: str, now: datetime, receipt_age_limit: timedelta) -> str | None:
@@ -8897,6 +9012,17 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
         """Return the credential name each block of a version names; a block that names none is absent."""
         return self._records.version_credentials(config_id, registry_version)
 
+    def authorize_credential_release(
+        self,
+        claim: ReleaseClaim,
+        *,
+        uses: Sequence[CredentialUse] = (),
+        event: AuditEvent | None = None,
+        secrets: Sequence[str] = (),
+    ) -> bool:
+        """Authorize a credential release and record the successful release atomically."""
+        return self._records.authorize_credential_release(claim, uses=uses, event=_redacted_event(event, secrets))
+
     def record_credential_uses(
         self, uses: Sequence[CredentialUse], *, event: AuditEvent | None = None, secrets: Sequence[str] = ()
     ) -> None:
@@ -9336,6 +9462,7 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
         build_job_id: str,
         *,
         worker_identity: str,
+        proof: SecretStr | None = None,
         time_limit_seconds: float | None = None,
         now: datetime | None = None,
     ) -> BuildJob:
@@ -9350,7 +9477,11 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
             BuildJobStateError: the job is not ``waiting``, and this worker does not hold it.
         """
         return self._records.take_build_job(
-            build_job_id, worker_identity=worker_identity, time_limit_seconds=time_limit_seconds, now=now
+            build_job_id,
+            worker_identity=worker_identity,
+            time_limit_seconds=time_limit_seconds,
+            now=now,
+            claim_verifier=verifier(proof or new_claim_proof()),
         )
 
     def record_build_source(
@@ -9377,19 +9508,25 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
         )
 
     def renew_build_deadline(
-        self, build_job_id: str, *, worker_identity: str, time_limit_seconds: float, now: datetime | None = None
+        self,
+        build_job_id: str,
+        *,
+        worker_identity: str,
+        time_limit_seconds: float,
     ) -> BuildJob:
         """Set the deadline of a ``building`` job to now plus ``time_limit_seconds``, and return its row.
 
         The worker calls it as the job enters its install step, so the install has a time limit of
-        its own and the backstop does not end the job as lost while the install runs.
+        its own and the backstop does not end the job as lost while the install runs. The store reads the database
+        clock after locking the row. When the build deadline has passed, renewal also revokes the
+        expired credential proof.
 
         Raises:
             BuildJobNotFoundError: there is no such job.
             BuildJobStateError: the job is not ``building``, or another worker took it.
         """
         return self._records.renew_build_deadline(
-            build_job_id, worker_identity=worker_identity, time_limit_seconds=time_limit_seconds, now=now
+            build_job_id, worker_identity=worker_identity, time_limit_seconds=time_limit_seconds
         )
 
     def end_build_job(

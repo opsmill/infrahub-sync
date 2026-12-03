@@ -60,7 +60,7 @@ class InProcessApi(httpx.BaseTransport):
         headers = {
             name: value
             for name, value in request.headers.items()
-            if name.lower() in {"authorization", "content-type", "idempotency-key", "accept"}
+            if name.lower() in {"authorization", "content-type", "idempotency-key", "accept", "x-sync-claim-proof"}
         }
         answer = self._api.client.request(
             request.method,

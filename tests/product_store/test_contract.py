@@ -58,6 +58,7 @@ from infrahub_sync.product_store import (
     local_product_projection,
 )
 from infrahub_sync.product_store import store as product_store_store
+from infrahub_sync.product_store.claim_proof import ReleaseClaim, new_claim_proof, verifier
 from infrahub_sync.product_store.store import (
     FileArtifactStore,
     PostgreSQLRunStore,
@@ -294,6 +295,7 @@ class _CursorAdapter:
 class _ConnectionAdapter:
     def __init__(self, path: Path) -> None:
         self._connection = sqlite3.connect(path)
+        self._connection.create_function("clock_timestamp", 0, lambda: datetime.now(timezone.utc).isoformat())
         self._connection.execute("PRAGMA foreign_keys = ON")
         self._connection.create_function(
             "infrahub_sync_execution_timestamp_microseconds",
@@ -1433,6 +1435,23 @@ def test_every_product_admission_refuses_embedded_execution_without_submitted_at
 
     assert provider.lookup_run("run-001").reason == "run-not-found"
     assert provider.lookup_run("run-reserved").reason == "run-not-found"
+
+
+def test_release_verifier_tracks_the_claim_on_each_provider(listing_provider: ProductProjection) -> None:
+    now = datetime.now(timezone.utc)
+    worker = "8c1da53d-0e6b-4d3d-a0f1-97b6a9ccebf0"
+    store = listing_provider
+    store.create_run(_run())
+    _append_execution(
+        store, "run-001", PrefectExecutionLink(flow_run_id="flow-001", purpose="plan", attempt=1, submitted_at=now)
+    )
+    proof = new_claim_proof()
+    claim = ReleaseClaim("run-001", worker, verifier(proof), "flow-001")
+    assert store.claim_execution("run-001", "flow-001", worker_id=worker, claimed_at=now, proof=proof)
+    assert store.authorize_credential_release(claim, event=_audit_event("release-ok", reason=None))
+    assert store.interrupt_execution("run-001", "flow-001", terminal_at=now)
+    assert not store.authorize_credential_release(claim, event=_audit_event("release-ended", reason=None))
+    assert [event.event_id for event in store.audit_events("run-001")] == ["release-ok"]
 
 
 def test_execution_claim_stall_and_terminal_cas_contract(provider: ProductProjection) -> None:

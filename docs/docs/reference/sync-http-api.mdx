@@ -289,12 +289,15 @@ the credential:
 ### Worker routes
 
 The `worker` account is defined by `INFRAHUB_SYNC_WORKER_TOKEN` on the Sync API. It can call
-only the two routes below; every other route answers `403`, code `forbidden`, to it. Both routes
-answer `403` to every other account, including an administrator. Neither takes an
+the run, build and schedule worker routes. These routes answer `403 forbidden` to every other
+account, including an administrator. None takes an
 `Idempotency-Key` or writes a mutation receipt.
 
 `POST /worker/runs/{run_id}/credentials` returns the values that one stage of a run needs. The
-body is `{"flow_run_id": "<uuid>"}`. It is the only route whose answer holds a value:
+body is `{"flow_run_id": "<uuid>"}`. The worker sends its execution secret in the
+`X-Sync-Claim-Proof` header alongside its worker bearer. A scheduled run and each resume
+claim a fresh secret. The worker can retry with the same proof until the execution ends or
+cancellation begins. A successful response contains the credential fields for the stage.
 
 ```json
 {
@@ -309,6 +312,7 @@ body is `{"flow_run_id": "<uuid>"}`. It is the only route whose answer holds a v
 - The answer holds only the blocks that the stage needs: an apply, a verify and a resume get
   the destination only. A block that names no credential is absent.
 - Refusals, each with no value:
+    - `403 claim-proof-refused` when the claim proof is missing, invalid or revoked
     - `404 run-not-found`
     - `409 execution-not-in-progress`: no claimed, unfinished execution has this run and flow run
     - `422 credential-not-found`, `422 credential-field-missing`, `422 credential-method-unknown`
@@ -427,7 +431,7 @@ index setting are read and changed by an administrator only.
 | `DELETE /adapters/{name}/versions/{version}` | administrator | Removes the file of a kept version that is not active. |
 | `GET /adapter-sources`, `GET /adapter-sources/{name}` | administrator | Lists the adapter sources, or returns one. |
 | `POST /adapter-sources`, `POST /adapter-sources/{name}/token`, `DELETE /adapter-sources/{name}` | administrator | Creates an adapter source, changes or removes its token, and deletes it. |
-| `POST /worker/adapter-builds/{build_job_id}/credentials` | the `worker` account | Releases the access values of a build job while the job is `building`, to a request that sends the worker identity that took it. Every worker shares the `worker` account, so that identity is not a proof. |
+| `POST /worker/adapter-builds/{build_job_id}/credentials` | the `worker` account | Releases the source token while the job is building and its deadline is in the future. The body identifies the worker and the `X-Sync-Claim-Proof` header carries the secret bound when that worker took the job. A missing, incorrect or expired proof receives `403 claim-proof-refused`. |
 
 An adapter item of `GET /adapters`:
 

@@ -1,0 +1,1 @@
+Credential release now requires the secret of the worker that claimed the run stage or adapter build. The Sync API refuses missing, expired and mismatched proofs. The product database clock governs build credential expiry and renewal. Finish active jobs before upgrading the API and workers together.

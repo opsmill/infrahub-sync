@@ -439,11 +439,10 @@ Releases the access values of one build job to the `worker` account (FR-069), as
   prebuilt-only mode can stop it (FR-068a, FR-069).
 - `422 adapter-source-builds-disabled` in prebuilt-only mode, for every job, a check included. The worker ends the
   job `failed` with that cause before any download.
-- Only to the `worker` account, only while the job is `building`, and only to a request whose `worker_identity`
-  is the one that the job recorded when a worker took it. Every worker shares the one `worker` account and its
-  token, so `worker_identity` is not a proof of which worker asks: a holder of the worker token who knows the
-  worker identity of a `building` job receives its values. This is an accepted limit of the shared worker account;
-  a separate credential for each worker is out of scope for spec 031 (FR-069, session of 2026-12-02).
+- Spec 032 adds the `X-Sync-Claim-Proof` header. The worker generates a fresh secret when it takes the
+  job and supplies the same secret when it retries release. The API checks its verifier, the active job,
+  its deadline and the recorded worker identity before releasing any value. Missing, invalid and expired
+  proofs return `403 claim-proof-refused`. A job claimed before the upgrade must be resubmitted.
 - The answer holds the token. No log line, event, failure record or history entry holds it. The worker passes it
   to the read of the repository only, never to the download step or the build process, and discards it after the
   build (FR-067a, FR-073).

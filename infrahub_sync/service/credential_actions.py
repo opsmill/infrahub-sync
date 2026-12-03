@@ -40,8 +40,8 @@ receipt would store the answer, which holds the values.
 Build access: ``CredentialActions.release_build_access`` answers the worker route of a build job
 (spec 031, FR-069, constitution principle VI, third exception). It releases the token of the
 adapter source of the job, paired with its stored address, only to the ``worker`` account, only
-while the job is ``building``, and only to a request that sends the worker identity that took it;
-every worker shares the ``worker`` account, so that identity is not a proof (FR-069). It writes the
+while the job is ``building`` before its deadline, and only to the worker presenting the proof
+it bound to the job when it took it. It writes the
 ``adapter.build_access_released`` event, which names the build job and the adapter source, and takes no
 ``Idempotency-Key``: a receipt would store the answer, which holds the values.
 
@@ -88,6 +88,7 @@ from infrahub_sync.product_store import (
     StoredCredentialNotFoundError,
 )
 from infrahub_sync.product_store.adapter_versions import declarations_of_configuration
+from infrahub_sync.product_store.claim_proof import CLAIM_PROOF_REFUSED, ReleaseClaim, verifier
 from infrahub_sync.product_store.models import is_credential_field_set
 
 from . import branch_review
@@ -122,8 +123,10 @@ from .service import ServiceAPIError, stored_version_refusal
 from .settings import ENCRYPTION_KEY_ENV
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Sequence
     from datetime import datetime
+
+    from pydantic import SecretStr
 
     from infrahub_sync.configuration import ConfigurationPackage
     from infrahub_sync.product_store import (
@@ -444,7 +447,17 @@ class CredentialActions:
     # Release to a worker
     # ------------------------------------------------------------------
 
-    def release(self, principal: Principal, run_id: str, request: ReleaseCredentialsRequest) -> ReleasedCredentials:
+    def _authorize_release(
+        self, claim: ReleaseClaim, *, uses: Sequence[CredentialUse] = (), event: AuditEvent | None = None
+    ) -> None:
+        if not self._access.projection.authorize_credential_release(
+            claim, uses=uses, event=event, secrets=self._process_secrets
+        ):
+            raise ServiceAPIError(403, CLAIM_PROOF_REFUSED, "This credential release requires the active claim proof.")
+
+    def release(
+        self, principal: Principal, run_id: str, request: ReleaseCredentialsRequest, *, proof: SecretStr | None = None
+    ) -> ReleasedCredentials:
         """Return the values of the blocks that the stage of one claimed execution needs.
 
         The caller is the ``worker`` account: the route checks it. Every check of every block
@@ -465,6 +478,11 @@ class CredentialActions:
         if run is None:
             raise ServiceAPIError(404, "run-not-found", _RUN_NOT_FOUND_MESSAGE)
         execution = _execution_in_progress(run, request.flow_run_id)
+        assert execution.claiming_worker_id is not None
+        claim = ReleaseClaim(
+            run_id, execution.claiming_worker_id, verifier(proof) if proof else None, request.flow_run_id
+        )
+        self._authorize_release(claim)
         stage = cast("CredentialStage", execution.purpose)
         named = list(starmap(self._checked_block, self._named(run, stage)))
         named = [entry for entry in named if entry is not None]
@@ -505,7 +523,7 @@ class CredentialActions:
         # The rows and the event hold names, identifiers and revisions only. They are redacted
         # with the secrets of the process, not with the values just decrypted: a name that
         # equals a value, such as a username, must stay intact.
-        projection.record_credential_uses(uses, event=event, secrets=self._process_secrets)
+        self._authorize_release(claim, uses=uses, event=event)
         logger.info(
             "credential.released",
             run_id=run_id,
@@ -519,7 +537,12 @@ class CredentialActions:
         return ReleasedCredentials(run_id=run_id, blocks=blocks)
 
     def release_build_access(
-        self, principal: Principal, build_job_id: str, request: ReleaseBuildAccessRequest
+        self,
+        principal: Principal,
+        build_job_id: str,
+        request: ReleaseBuildAccessRequest,
+        *,
+        proof: SecretStr | None = None,
     ) -> ReleasedBuildAccess:
         """Return the token of the adapter source of one build job, when it has one.
 
@@ -545,6 +568,8 @@ class CredentialActions:
             raise ServiceAPIError(404, "adapter-build-not-found", _BUILD_NOT_FOUND_MESSAGE)
         if job.state != "building" or job.worker_identity != request.worker_identity:
             raise ServiceAPIError(409, "adapter-build-not-in-progress", _BUILD_NOT_IN_PROGRESS_MESSAGE)
+        claim = ReleaseClaim(build_job_id, request.worker_identity, verifier(proof) if proof else None)
+        self._authorize_release(claim)
         if not self._source_builds:
             logger.warning("adapter.build_access_refused", build_job_id=build_job_id, cause=BUILDS_DISABLED_CODE)
             raise ServiceAPIError(422, BUILDS_DISABLED_CODE, BUILDS_DISABLED_MESSAGE)
@@ -573,8 +598,9 @@ class CredentialActions:
             else ReleasedSource(name=source.name, address=source.address, token=token),
         )
         now = self._access.now()
-        projection.record_audit(
-            adapter_access_event(
+        self._authorize_release(
+            claim,
+            event=adapter_access_event(
                 ADAPTER_BUILD_ACCESS_RELEASED,
                 actor=principal.actor,
                 operation=BUILD_ACCESS_RELEASE_OPERATION,
@@ -582,7 +608,6 @@ class CredentialActions:
                 build_job_id=build_job_id,
                 created_at=now,
             ),
-            secrets=self._process_secrets,
         )
         logger.info(
             "adapter.build_access_released",

@@ -44,6 +44,7 @@ pytest.importorskip("psycopg")
 from prefect.testing.utilities import prefect_test_harness
 
 from infrahub_sync.execution import REDACTED, registered_secret_values
+from infrahub_sync.product_store.claim_proof import CLAIM_HEADER
 from infrahub_sync.runtime_schema import worker as worker_module
 from infrahub_sync.service import credential_client
 from infrahub_sync.service import flow as service_flow
@@ -118,14 +119,18 @@ class _InProcessApi(httpx.BaseTransport):
     def __init__(self, api: AccountApi) -> None:
         self._api = api
         self.requests: list[str] = []
+        self.proof_digests: list[str] = []
 
     def handle_request(self, request: httpx.Request) -> httpx.Response:
         path = request.url.path.removeprefix("/api")
         self.requests.append(path)
+        proof = request.headers[CLAIM_HEADER]
+        assert proof
+        self.proof_digests.append(_digest(proof))
         answer = self._api.client.request(
             request.method,
             path,
-            headers={"Authorization": request.headers["Authorization"], "Content-Type": "application/json"},
+            headers=dict(request.headers),
             content=request.read(),
         )
         return httpx.Response(answer.status_code, headers={"Content-Type": "application/json"}, content=answer.content)
@@ -190,14 +195,12 @@ class Workers:
         """Run the plan stage of the run as one worker with its own identifier, and return the final state."""
         worker_id = str(uuid4())
 
-        def claim(projection: ProductProjection, claimed_run_id: str) -> tuple[str, str]:
-            stored = projection.lookup_run(claimed_run_id).value
-            assert stored is not None
-            flow_run_id = stored.prefect_executions[-1].flow_run_id
-            assert projection.claim_execution(claimed_run_id, flow_run_id, worker_id=worker_id)
-            return flow_run_id, worker_id
-
-        monkeypatch.setattr(service_flow, "_claim_current_execution", claim)
+        stored = self.store.lookup_run(run_id).value
+        assert stored is not None
+        flow_run_id = stored.prefect_executions[-1].flow_run_id
+        monkeypatch.setenv("PREFECT__WORKER_ID", worker_id)
+        monkeypatch.setattr(service_flow, "_prefect_flow_run_id", lambda: flow_run_id)
+        monkeypatch.setattr(service_flow, "_require_current_worker_identity", lambda *_args: None)
         return service_sync_run(run_id, "plan", *self.binding(), return_state=True)  # ty: ignore[no-matching-overload] - TODO: ty cannot select prefect's ParamSpec return_state overload
 
     def delete_credential(self, name: str) -> None:
@@ -325,6 +328,7 @@ def test_two_workers_without_a_credential_variable_complete_plans(
         ]
         assert workers.released_events(run_id) == 1
     assert workers.transport.requests == [f"/worker/runs/{run_id}/credentials" for run_id in (first, second)]
+    assert len(set(workers.transport.proof_digests)) == 2
     # Both adapters of both workers were built with the released values.
     assert set(workers.clients["netbox_tokens"]) == {_digest(SOURCE_TOKEN)}
     assert set(workers.clients["infrahub_tokens"]) == {_digest(DESTINATION_TOKEN)}

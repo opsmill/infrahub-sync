@@ -67,6 +67,7 @@ from infrahub_sync.cli import app as cli_app
 from infrahub_sync.client import SyncClient
 from infrahub_sync.execution import redaction_scope
 from infrahub_sync.product_store import NewAdapterVersion, NewBuildJob
+from infrahub_sync.product_store.claim_proof import current_claim_proof
 from infrahub_sync.runtime_schema import RuntimeSideModels
 from infrahub_sync.runtime_schema import worker as worker_module
 from infrahub_sync.service import credential_client
@@ -195,7 +196,7 @@ class _InProcessApi(httpx.BaseTransport):
         headers = {
             name: value
             for name, value in request.headers.items()
-            if name.lower() in {"authorization", "content-type", "idempotency-key", "accept"}
+            if name.lower() in {"authorization", "content-type", "idempotency-key", "accept", "x-sync-claim-proof"}
         }
         answer = self._api.client.request(
             request.method,
@@ -310,7 +311,9 @@ class Product:
         flow_run_id = stored.prefect_executions[-1].flow_run_id
 
         def claim(projection: ProductProjection, claimed_run_id: str) -> tuple[str, str]:
-            assert projection.claim_execution(claimed_run_id, flow_run_id, worker_id=worker_id)
+            assert projection.claim_execution(
+                claimed_run_id, flow_run_id, worker_id=worker_id, proof=current_claim_proof()
+            )
             return flow_run_id, worker_id
 
         monkeypatch.setattr(service_flow, "_claim_current_execution", claim)

@@ -54,6 +54,7 @@ from infrahub_sync.product_store import (
     ProductRun,
     local_product_projection,
 )
+from infrahub_sync.product_store.claim_proof import ReleaseClaim, current_claim_proof, verifier
 from infrahub_sync.service import flow as service_flow
 from infrahub_sync.service.app import create_app
 from infrahub_sync.service.apply_progress import StoreApplyProgressObserver
@@ -1015,7 +1016,9 @@ def _receipt(run_id: str, name: str, operation: str) -> MutationReceipt:
     )
 
 
-def _start(projection: ProductProjection, run_id: str, receipt: MutationReceipt, purpose: str) -> str:
+def _start(
+    projection: ProductProjection, run_id: str, receipt: MutationReceipt, purpose: str, *, claim: bool = True
+) -> str:
     """Append, answer and claim the receipt's execution, as the Sync API and the worker do."""
     flow_run_id = f"flow-{receipt.receipt_id}"
     projection.add_prefect_execution(
@@ -1027,7 +1030,8 @@ def _start(projection: ProductProjection, run_id: str, receipt: MutationReceipt,
     projection.complete_mutation(
         receipt.receipt_id, response_status=202, response_body={"accepted": True}, flow_run_id=flow_run_id
     )
-    assert projection.claim_execution(run_id, flow_run_id, worker_id=_WORKER_ID)
+    if claim:
+        assert projection.claim_execution(run_id, flow_run_id, worker_id=_WORKER_ID)
     return flow_run_id
 
 
@@ -1075,10 +1079,10 @@ def _pass_verify(projection: ProductProjection, run_id: str) -> None:
     )
 
 
-def _admit_resume(projection: ProductProjection, run_id: str, name: str = "resume") -> str:
+def _admit_resume(projection: ProductProjection, run_id: str, name: str = "resume", *, claim: bool = True) -> str:
     reserved, _created = projection.reserve_resume(run_id, _receipt(run_id, name, "resume"))
     assert reserved.state == "reserved", reserved.response_body
-    return _start(projection, run_id, reserved, "resume")
+    return _start(projection, run_id, reserved, "resume", claim=claim)
 
 
 class _KillableDestination:
@@ -1403,9 +1407,11 @@ def resume_worker(
     )
     assert projection.interrupt_execution(run_id, apply_flow_run_id)
     _pass_verify(projection, run_id)
-    resume_flow_run_id = _admit_resume(projection, run_id)
+    resume_flow_run_id = _admit_resume(projection, run_id, claim=False)
     monkeypatch.setattr(service_flow, "_runtime", lambda: projection)
-    monkeypatch.setattr(service_flow, "_claim_current_execution", lambda *_args: (resume_flow_run_id, _WORKER_ID))
+    monkeypatch.setenv("PREFECT__WORKER_ID", _WORKER_ID)
+    monkeypatch.setattr(service_flow, "_prefect_flow_run_id", lambda: resume_flow_run_id)
+    monkeypatch.setattr(service_flow, "_require_current_worker_identity", lambda *_args: None)
     bind_granting_guard(monkeypatch, service_flow)
     monkeypatch.setattr(service_flow, "_run_logger", lambda: (logging.getLogger("test-resume"), False))
     monkeypatch.setattr(service_flow, "resolve_runtime_instance", _instance)
@@ -1444,6 +1450,10 @@ def test_the_resume_stage_applies_from_the_runs_position_and_settles_the_run(
 
     def apply(instance: object, **kwargs: Any) -> RunResult:  # noqa: ANN401
         del instance
+        proof = current_claim_proof()
+        assert proof is not None
+        claim = ReleaseClaim(run_id, _WORKER_ID, verifier(proof), resume_flow_run_id)
+        assert projection.authorize_credential_release(claim)
         calls.append(kwargs)
         return RunResult(
             sync_name="inventory",

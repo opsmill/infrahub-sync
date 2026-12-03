@@ -20,7 +20,7 @@ import {
   describeAccountError,
   meQuery,
 } from "#/api/queries";
-import { clearToken } from "#/api/token";
+import { clearToken, useToken } from "#/api/token";
 import type { components } from "#/api/types.generated";
 import { announce } from "#/components/announcer";
 import { FOCUS_RAC } from "#/components/classes";
@@ -690,6 +690,7 @@ function StateDialog({
   self: boolean;
   onClose: () => void;
 }) {
+  const token = useToken();
   const update = useUpdateAccount();
   const [reason, setReason] = useState("");
   const disable = !account.disabled;
@@ -734,7 +735,7 @@ function StateDialog({
             onSuccess: () => {
               if (self && disable) {
                 // The session was deleted with the account's sessions: the sign-in form follows.
-                clearToken();
+                clearToken(token);
                 return;
               }
               announce(disable ? `${account.name} disabled.` : `${account.name} enabled.`);
@@ -768,6 +769,7 @@ function DeleteDialog({
   onClose: () => void;
   onDeleted: (placeholder: string) => void;
 }) {
+  const token = useToken();
   const remove = useDeleteAccount();
   const [typed, setTyped] = useState("");
   const [reason, setReason] = useState("");
@@ -815,7 +817,7 @@ function DeleteDialog({
           {
             onSuccess: (data) => {
               if (self) {
-                clearToken();
+                clearToken(token);
                 return;
               }
               announce(`Account ${account.name} deleted. Records now show ${data.placeholder}.`);

@@ -391,7 +391,6 @@ def test_the_validation_of_a_version_stored_in_the_removed_format_is_refused_wit
 def test_the_worker_route_refuses_a_run_whose_stored_version_is_in_the_removed_format(
     stored: _StoredOldVersion,
 ) -> None:
-    from tests.service.account_api import bearer
 
     accepted = stored.start("plan")
     assert accepted.status_code in {200, 201, 202}, accepted.json()["error"]["code"]
@@ -399,11 +398,15 @@ def test_the_worker_route_refuses_a_run_whose_stored_version_is_in_the_removed_f
     run = stored.api.store.lookup_run(run_id).value
     assert run is not None
     flow_run_id = run.prefect_executions[-1].flow_run_id
-    assert stored.api.store.claim_execution(run_id, flow_run_id, worker_id=str(uuid4()))
+    assert stored.api.store.claim_execution(
+        run_id, flow_run_id, worker_id=str(uuid4()), proof=stored.api.proof(flow_run_id)
+    )
     stored.rewrite_to_the_removed_format()
 
     response = stored.api.client.post(
-        f"/worker/runs/{run_id}/credentials", headers=bearer(WORKER_TOKEN), json={"flow_run_id": flow_run_id}
+        f"/worker/runs/{run_id}/credentials",
+        headers=stored.api.worker_headers(WORKER_TOKEN, flow_run_id),
+        json={"flow_run_id": flow_run_id},
     )
 
     _format_removed(response)

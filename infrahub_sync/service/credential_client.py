@@ -48,12 +48,15 @@ import structlog
 
 from infrahub_sync.client.models import FAILURE_TYPES
 from infrahub_sync.execution import register_secret_values
+from infrahub_sync.product_store.claim_proof import CLAIM_HEADER, CLAIM_PROOF_REFUSED, current_claim_proof
 
 from .branch_review import PROPOSED_CHANGE_STATES
 from .settings import WorkerSettings, worker_settings
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
+
+    from pydantic import SecretStr
 
 logger = structlog.get_logger(__name__)
 
@@ -182,6 +185,7 @@ def release_run_credentials(
     run_id: str,
     flow_run_id: str,
     *,
+    proof: SecretStr | None = None,
     settings: WorkerSettings | None = None,
     sleep: Callable[[float], object] = time.sleep,
     transport: httpx.BaseTransport | None = None,
@@ -204,6 +208,7 @@ def release_run_credentials(
     request = _Request(
         path=f"/worker/runs/{quote(run_id, safe='')}/credentials",
         body={"flow_run_id": flow_run_id},
+        proof=proof or current_claim_proof(),
         context={"run_id": run_id, "flow_run_id": flow_run_id},
     )
     response = _post(request, settings, sleep, transport)
@@ -242,6 +247,7 @@ def release_build_access(
     build_job_id: str,
     worker_identity: str,
     *,
+    proof: SecretStr | None = None,
     settings: WorkerSettings | None = None,
     sleep: Callable[[float], object] = time.sleep,
     transport: httpx.BaseTransport | None = None,
@@ -261,6 +267,7 @@ def release_build_access(
     request = _Request(
         path=f"/worker/adapter-builds/{quote(build_job_id, safe='')}/credentials",
         body={"worker_identity": worker_identity},
+        proof=proof or current_claim_proof(),
         context={"build_job_id": build_job_id},
     )
     try:
@@ -270,7 +277,7 @@ def release_build_access(
     if response.status_code != _OK:
         document = _json(response)
         code = _error_code(document)
-        if response.status_code in {_UNAUTHENTICATED, _FORBIDDEN}:
+        if response.status_code in {_UNAUTHENTICATED, _FORBIDDEN} and code != CLAIM_PROOF_REFUSED:
             raise BuildAccessUnavailableError(_WORKER_TOKEN_REFUSED)
         details = document["error"].get("details") if code is not None else None
         details = details if isinstance(details, dict) else {}
@@ -381,6 +388,7 @@ class _Request:
     path: str
     body: dict[str, str] | None
     context: dict[str, str]
+    proof: SecretStr | None = field(default=None, repr=False)
 
 
 def _post(
@@ -422,10 +430,15 @@ def _send(
         CredentialUnavailableError: ``api-unreachable`` after the last attempt.
     """
     code: str | None = None
+    headers = {"Authorization": f"Bearer {token}"}
+    if request.proof is not None:
+        raw_proof = request.proof.get_secret_value()
+        register_secret_values((raw_proof,))
+        headers[CLAIM_HEADER] = raw_proof
     for delay in _delays():
         code = None
         try:
-            response = client.post(url, headers={"Authorization": f"Bearer {token}"}, json=request.body)
+            response = client.post(url, headers=headers, json=request.body)
         except httpx.TransportError as error:
             # Only the class is logged: the text of a transport error names the address.
             failure = type(error).__name__
@@ -474,7 +487,7 @@ def _refusal(response: httpx.Response) -> CredentialUnavailableError:
     block = details.get("block")
     name = details.get("name")
     fields = details.get("fields")
-    refused_token = response.status_code in {_UNAUTHENTICATED, _FORBIDDEN}
+    refused_token = response.status_code in {_UNAUTHENTICATED, _FORBIDDEN} and code != CLAIM_PROOF_REFUSED
     reason = "worker-token-refused" if refused_token else _REASON_OF_CODE.get(code or "", _RELEASE_REFUSED)
     return CredentialUnavailableError(
         reason,

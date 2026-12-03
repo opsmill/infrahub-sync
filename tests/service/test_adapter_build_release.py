@@ -10,6 +10,7 @@ No other answer, log line or event holds it.
 from __future__ import annotations
 
 import logging
+from datetime import timedelta
 from functools import partial
 from typing import TYPE_CHECKING, Any
 
@@ -19,7 +20,8 @@ pytest.importorskip("fastapi")
 pytest.importorskip("cryptography")
 
 from infrahub_sync.execution import NoRedactionScopeError, redaction_scope
-from infrahub_sync.product_store import NewBuildJob
+from infrahub_sync.product_store import BuildJobStateError, NewBuildJob
+from infrahub_sync.product_store.claim_proof import CLAIM_HEADER
 from infrahub_sync.service import adapter_build_flow
 from infrahub_sync.service.adapter_access_actions import encrypt_value, source_binding
 from infrahub_sync.service.adapter_build_flow import BuildJobFailedError, released_build_access
@@ -82,7 +84,16 @@ def _source_job(api: AccountApi, build_job_id: str = "build-1", *, take: bool = 
             check=check,
         )
     )
-    return api.store.take_build_job(build_job_id, worker_identity=WORKER, time_limit_seconds=600) if take else job
+    return (
+        api.store.take_build_job(
+            build_job_id,
+            worker_identity=WORKER,
+            time_limit_seconds=600,
+            proof=api.proof(build_job_id),
+        )
+        if take
+        else job
+    )
 
 
 def _archive_job(api: AccountApi, build_job_id: str = "build-archive") -> BuildJob:
@@ -95,7 +106,9 @@ def _archive_job(api: AccountApi, build_job_id: str = "build-archive") -> BuildJ
             archive_sha256="a" * 64,
         )
     )
-    return api.store.take_build_job(build_job_id, worker_identity=WORKER, time_limit_seconds=600)
+    return api.store.take_build_job(
+        build_job_id, worker_identity=WORKER, time_limit_seconds=600, proof=api.proof(build_job_id)
+    )
 
 
 def _release(
@@ -103,7 +116,7 @@ def _release(
 ) -> Response:
     return api.client.post(
         f"/worker/adapter-builds/{build_job_id}/credentials",
-        headers=bearer(WORKER_TOKEN) if headers is None else headers,
+        headers=api.worker_headers(WORKER_TOKEN, build_job_id) if headers is None else headers,
         json={"worker_identity": worker},
     )
 
@@ -116,20 +129,68 @@ def _settings() -> WorkerSettings:
     return WorkerSettings(api_url=API_URL, token=WORKER_TOKEN)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=pytest.RaisesExc(AssertionError, match="shared worker identity authorized build credential release"),
-    reason="Worker isolation review (high): the worker bearer has no binding to the build worker or its job",
-)
 def test_build_credential_release_requires_job_bound_authority(api: AccountApi) -> None:
     _configure(api)
     job = _source_job(api)
 
-    response = _release(api, job.build_job_id)
+    response = _release(api, job.build_job_id, headers=bearer(WORKER_TOKEN))
 
-    assert response.status_code != 200, "shared worker identity authorized build credential release"
-    assert response.status_code in {401, 403}
+    assert (response.status_code, _error(response)) == (403, "claim-proof-refused")
     assert not _holds_a_marker(response.text)
+    assert not [event for event in api.events() if event.event_type == _RELEASED]
+
+
+@pytest.mark.parametrize(
+    "path", ["/worker/runs/{run_id}/credentials", "/worker/adapter-builds/{build_job_id}/credentials"]
+)
+def test_claim_header_is_required_in_openapi(api: AccountApi, path: str) -> None:
+    schema = api.client.get("/openapi.json").json()
+    parameters = schema["paths"][path]["post"]["parameters"]
+    [header] = [item for item in parameters if item["in"] == "header" and item["name"] == CLAIM_HEADER]
+    assert header["required"] is True
+    assert header["schema"]["type"] == "string"
+
+
+def test_api_clock_skew_does_not_expire_a_live_build(api: AccountApi) -> None:
+    _configure(api)
+    job = _source_job(api, take=False)
+    taken = api.store.take_build_job(
+        job.build_job_id, worker_identity=WORKER, proof=api.proof(job.build_job_id), time_limit_seconds=600
+    )
+    assert taken.deadline_at is not None
+    api.clock.now = taken.deadline_at + timedelta(seconds=1)
+
+    assert _release(api, job.build_job_id).status_code == 200
+
+
+def test_another_builds_proof_cannot_release_the_source_token(api: AccountApi) -> None:
+    _configure(api)
+    _source_job(api, "first")
+    _source_job(api, "second")
+    answer = _release(api, "first", headers=api.worker_headers(WORKER_TOKEN, "second"))
+
+    assert (answer.status_code, _error(answer)) == (403, "claim-proof-refused")
+    assert not _holds_a_marker(answer.text)
+    assert not [event for event in api.events() if event.event_type == _RELEASED]
+
+
+def test_a_second_take_cannot_replace_the_proof_of_a_build(api: AccountApi) -> None:
+    _configure(api)
+    job = _source_job(api)
+    with pytest.raises(BuildJobStateError):
+        api.store.take_build_job(job.build_job_id, worker_identity=WORKER, proof=api.proof("another-claim"))
+    assert api.store.take_build_job(job.build_job_id, worker_identity=WORKER, proof=api.proof(job.build_job_id)) == job
+    assert _release(api, job.build_job_id).status_code == 200
+
+
+def test_an_expired_build_deadline_refuses_the_correct_proof(api: AccountApi, monkeypatch: pytest.MonkeyPatch) -> None:
+    _configure(api)
+    job = _source_job(api)
+    assert job.deadline_at is not None
+    monkeypatch.setattr("infrahub_sync.product_store.store.SQLiteRunStore._build_time", lambda *_: job.deadline_at)
+    answer = _release(api, job.build_job_id)
+
+    assert (answer.status_code, _error(answer)) == (403, "claim-proof-refused")
     assert not [event for event in api.events() if event.event_type == _RELEASED]
 
 
@@ -175,6 +236,7 @@ def test_only_the_worker_account_receives_the_values(api: AccountApi, account: s
     _source_job(api)
     headers = bearer(ADMIN_TOKEN) if account == "admin" else api.token_headers(account)
 
+    headers[CLAIM_HEADER] = api.proof("build-1").get_secret_value()
     response = _release(api, "build-1", headers=headers)
 
     assert (response.status_code, _error(response)) == (403, "forbidden")
@@ -260,7 +322,9 @@ def test_the_worker_registers_the_token_before_it_reads_the_answer(api: AccountA
     _source_job(api)
 
     with redaction_scope() as registry:
-        released = release_build_access("build-1", WORKER, settings=_settings(), transport=InProcessApi(api))
+        released = release_build_access(
+            "build-1", WORKER, settings=_settings(), transport=InProcessApi(api), proof=api.proof("build-1")
+        )
 
     assert TOKEN in registry
     assert (released.source_address, released.token) == (REPOSITORY, TOKEN)
@@ -277,7 +341,9 @@ def test_a_refusal_reaches_the_worker_with_its_code_and_no_value(api: AccountApi
     _source_job(api)
 
     with redaction_scope(), pytest.raises(BuildAccessUnavailableError) as refused:
-        release_build_access("build-1", OTHER_WORKER, settings=_settings(), transport=InProcessApi(api))
+        release_build_access(
+            "build-1", OTHER_WORKER, settings=_settings(), transport=InProcessApi(api), proof=api.proof("build-1")
+        )
 
     assert (refused.value.code, refused.value.kind) == ("adapter-build-not-in-progress", None)
     assert not _holds_a_marker(str(refused.value))
@@ -286,7 +352,9 @@ def test_a_refusal_reaches_the_worker_with_its_code_and_no_value(api: AccountApi
 def test_the_build_job_takes_the_token_from_the_released_values(api: AccountApi) -> None:
     _configure(api)
     job = _source_job(api)
-    release = partial(release_build_access, settings=_settings(), transport=InProcessApi(api))
+    release = partial(
+        release_build_access, settings=_settings(), transport=InProcessApi(api), proof=api.proof("build-1")
+    )
 
     with redaction_scope():
         access = released_build_access(job, worker_identity=WORKER, release=release)
@@ -319,7 +387,9 @@ def test_a_build_job_that_gets_no_access_fails_with_its_cause(api: AccountApi, c
         )
     else:
         worker = OTHER_WORKER
-    release = partial(release_build_access, settings=_settings(), transport=InProcessApi(api))
+    release = partial(
+        release_build_access, settings=_settings(), transport=InProcessApi(api), proof=api.proof("build-1")
+    )
 
     with redaction_scope(), pytest.raises(BuildJobFailedError) as failed:
         released_build_access(job, worker_identity=worker, release=release)
@@ -334,7 +404,7 @@ def test_a_released_address_that_is_not_the_one_of_the_job_gives_no_token(api: A
 
     def release(build_job_id: str, worker_identity: str) -> Any:  # noqa: ANN401 - the released access.
         released = release_build_access(
-            build_job_id, worker_identity, settings=_settings(), transport=InProcessApi(api)
+            build_job_id, worker_identity, settings=_settings(), transport=InProcessApi(api), proof=api.proof("build-1")
         )
         return type(released)(
             source_address="https://evil.example.com/a.git",

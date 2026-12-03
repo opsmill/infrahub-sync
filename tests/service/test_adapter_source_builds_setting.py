@@ -35,7 +35,6 @@ from infrahub_sync.service.auth import apply_worker_account
 from infrahub_sync.service.credential_client import BuildAccessUnavailableError, release_build_access
 from infrahub_sync.service.settings import SOURCE_BUILDS_ENV, WorkerSettings, source_builds_enabled, validate_settings
 from tests.adapter_files.archives import adapter_members, zip_bytes
-from tests.service.account_api import bearer
 from tests.service.adapter_access_api import API_URL, InProcessApi, admin_headers, build_access_api, store_dump
 
 if TYPE_CHECKING:
@@ -295,7 +294,9 @@ def _jobs(api: AccountApi, *, take: bool = True) -> dict[str, BuildJob]:
     if not take:
         return recorded
     return {
-        kind: api.store.take_build_job(job.build_job_id, worker_identity=WORKER, time_limit_seconds=600)
+        kind: api.store.take_build_job(
+            job.build_job_id, worker_identity=WORKER, time_limit_seconds=600, proof=api.proof(job.build_job_id)
+        )
         for kind, job in jobs.items()
     }
 
@@ -306,7 +307,7 @@ def test_the_release_route_refuses_every_job(api: AccountApi, kind: str) -> None
 
     response = api.client.post(
         f"/worker/adapter-builds/{job.build_job_id}/credentials",
-        headers=bearer(WORKER_TOKEN),
+        headers=api.worker_headers(WORKER_TOKEN, job.build_job_id),
         json={"worker_identity": WORKER},
     )
 
@@ -320,7 +321,7 @@ def test_the_release_route_answers_when_source_builds_are_on(build_api: Any) -> 
 
     response = api.client.post(
         f"/worker/adapter-builds/{job.build_job_id}/credentials",
-        headers=bearer(WORKER_TOKEN),
+        headers=api.worker_headers(WORKER_TOKEN, job.build_job_id),
         json={"worker_identity": WORKER},
     )
 

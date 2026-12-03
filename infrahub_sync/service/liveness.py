@@ -382,7 +382,7 @@ class RunLivenessReconciler:
         )
         ended = (
             *self._projection.end_lost_build_jobs(
-                live_workers=live, grace_seconds=self._policy.stall_threshold_seconds, now=now
+                live_workers=live, grace_seconds=self._policy.stall_threshold_seconds
             ),
             *self._projection.end_waiting_build_jobs(limit_seconds=self._build_waiting_limit, now=now),
         )

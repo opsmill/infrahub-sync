@@ -200,9 +200,11 @@ scenarios of the move and of the signature are removed.
 4. `uv run invoke dev.destroy`.
    Expected: the `package-index` service is removed with the other services.
 
-## Worker isolation tests
+## Worker credential and isolation tests
 
-The worker isolation review identified three high-priority gaps. These offline tests describe the desired behavior.
+The deployment keeps the Python adapter and model in the same interpreter as the worker stage.
+The constructor and release tests cover the credential checks that Sync enforces. The four import
+cases record the operating-system isolation limit accepted in [spec 032](../032-isolate-adapter-runtime/spec.md).
 
 - **Destination credential during planning.** The destination receives its synthetic credential. The registered
   source must receive a configuration that omits that value. See `test_registered_source_constructor_excludes_destination_credential`
@@ -218,19 +220,18 @@ The worker isolation review identified three high-priority gaps. These offline t
   `test_build_credential_release_requires_job_bound_authority` in
   [the build release tests](../../../tests/service/test_adapter_build_release.py).
 
-Run all seven cases with expected-failure handling disabled to check each protection.
+Run the seven cases offline. Expect three passes and four strict expected failures.
 
 ```bash
-uv run pytest --runxfail \
+uv run pytest -rx \
   tests/service/test_flow_adapter_loading.py::test_registered_source_constructor_excludes_destination_credential \
   tests/service/test_flow_adapter_loading.py::test_registered_source_import_excludes_deployment_credential \
   tests/service/test_worker_credentials_route.py::test_run_credential_release_requires_execution_bound_authority \
   tests/service/test_adapter_build_release.py::test_build_credential_release_requires_job_bound_authority
 ```
 
-The constructor case runs as a regression test. The normal unit suite marks the remaining six cases with strict `xfail`. Remove the marker when its protection passes.
-When adding execution-bound authorization, update the existing successful-release fixtures to authenticate the
-rightful claimant and add cases that refuse credentials scoped to a different run, build, or worker role.
+The release suites also exercise the claiming worker, retries, cancellation, different jobs, and
+a proof presented to the wrong worker route. An unexpected pass in any import case fails the suite.
 
 ## Checks before a pull request
 

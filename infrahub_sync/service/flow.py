@@ -124,6 +124,7 @@ from infrahub_sync.product_store.adapter_versions import (
     declaration_of,
     declarations_of_configuration,
 )
+from infrahub_sync.product_store.claim_proof import current_claim_proof, worker_claim_scope
 from infrahub_sync.product_store.models import BranchReviewKeptCause
 from infrahub_sync.runtime_schema import (
     STAGE_RUNTIME_MODEL_SCOPE,
@@ -635,6 +636,7 @@ def _claim_current_execution(projection: ProductProjection, run_id: str) -> tupl
         flow_run_id,
         worker_id=worker_id,
         admission_ttl_seconds=admission_ttl_seconds,
+        proof=current_claim_proof(),
     ):
         raise ExecutionClaimRefusedError(run_id)
     return flow_run_id, worker_id
@@ -2429,6 +2431,7 @@ def _run_build_job(build_job_id: str, lines: SyncFlowLines, secrets: list[str]) 
     return {"build_job_id": build_job_id, "state": job.state, "cause": job.cause}
 
 
+@worker_claim_scope()
 def _service_sync_run(  # pylint: disable=too-many-positional-arguments,too-many-locals
     run_id: str | None,
     stage: ServiceStage,

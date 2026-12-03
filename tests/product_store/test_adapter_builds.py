@@ -13,6 +13,7 @@ import hashlib
 import threading
 from datetime import timedelta
 from typing import TYPE_CHECKING, Any
+from unittest.mock import Mock
 
 import pytest
 
@@ -28,6 +29,7 @@ from infrahub_sync.product_store import (
     BuildJobStateError,
     NewBuildJob,
 )
+from infrahub_sync.product_store.claim_proof import ReleaseClaim, new_claim_proof, verifier
 from tests.product_store.sample_adapters import ADMIN, T0
 from tests.product_store.test_contract import _PROFILES_WITH_POSTGRESQL, _projection_profile
 
@@ -47,6 +49,13 @@ _GRACE = 30.0
 @pytest.fixture(params=_PROFILES_WITH_POSTGRESQL)
 def projection(request: pytest.FixtureRequest, tmp_path: Path) -> Iterator[ProductProjection]:
     yield from _projection_profile(request.param, tmp_path, "the build job store's PostgreSQL parameter")
+
+
+@pytest.fixture
+def database_clock(monkeypatch: pytest.MonkeyPatch) -> Mock:
+    clock = Mock(return_value=T0)
+    monkeypatch.setattr("infrahub_sync.product_store.store._RelationalRunStore._build_time", clock)
+    return clock
 
 
 def _archive_job(build_job_id: str = "build-1") -> NewBuildJob:
@@ -76,6 +85,51 @@ def _source_job(build_job_id: str = "build-2", *, check: bool = False) -> NewBui
 def _building(projection: ProductProjection, new: NewBuildJob | None = None) -> BuildJob:
     job = projection.create_build_job(new or _archive_job(), now=T0)
     return projection.take_build_job(job.build_job_id, worker_identity=_WORKER, now=T0 + timedelta(seconds=1))
+
+
+def test_only_the_active_build_proof_can_authorize_release(projection: ProductProjection, database_clock: Mock) -> None:
+    job = projection.create_build_job(_archive_job(), now=T0)
+    proof = new_claim_proof()
+    projection.take_build_job(job.build_job_id, worker_identity=_WORKER, now=T0, time_limit_seconds=60, proof=proof)
+    claim = ReleaseClaim(job.build_job_id, _WORKER, verifier(proof))
+
+    assert projection.authorize_credential_release(claim)
+    database_clock.return_value = T0 + timedelta(seconds=60)
+    assert not projection.authorize_credential_release(claim)
+    projection.end_build_job(job.build_job_id, worker_identity=_WORKER, state="failed", cause="adapter-build-failed")
+    database_clock.return_value = T0
+    assert not projection.authorize_credential_release(claim)
+
+
+@pytest.mark.parametrize("seconds", [60, 61])
+def test_install_renewal_cannot_reauthorize_an_expired_build(
+    projection: ProductProjection, database_clock: Mock, seconds: int
+) -> None:
+    job = projection.create_build_job(_archive_job(), now=T0)
+    proof = new_claim_proof()
+    projection.take_build_job(job.build_job_id, worker_identity=_WORKER, now=T0, time_limit_seconds=60, proof=proof)
+    claim = ReleaseClaim(job.build_job_id, _WORKER, verifier(proof))
+    expired = T0 + timedelta(seconds=seconds)
+    database_clock.return_value = expired
+    assert not projection.authorize_credential_release(claim)
+    renewed = projection.renew_build_deadline(job.build_job_id, worker_identity=_WORKER, time_limit_seconds=60)
+    assert renewed.deadline_at == expired + timedelta(seconds=60)
+    assert not projection.authorize_credential_release(claim)
+
+
+def test_build_claim_and_renewal_use_the_database_clock(projection: ProductProjection) -> None:
+    job = projection.create_build_job(_archive_job())
+    proof = new_claim_proof()
+    claim = ReleaseClaim(job.build_job_id, _WORKER, verifier(proof))
+    taken = projection.take_build_job(job.build_job_id, worker_identity=_WORKER, proof=proof, time_limit_seconds=60)
+
+    assert taken.started_at is not None
+    assert taken.deadline_at == taken.started_at + timedelta(seconds=60)
+    assert projection.authorize_credential_release(claim)
+    renewed = projection.renew_build_deadline(job.build_job_id, worker_identity=_WORKER, time_limit_seconds=120)
+    assert renewed.deadline_at is not None
+    assert renewed.deadline_at >= taken.started_at + timedelta(seconds=120)
+    assert projection.authorize_credential_release(claim)
 
 
 def test_a_new_job_of_a_source_archive_is_waiting(projection: ProductProjection) -> None:
@@ -146,14 +200,20 @@ def test_a_job_that_does_not_exist_is_not_found(projection: ProductProjection) -
 
 
 def test_a_worker_takes_a_waiting_job_and_another_worker_cannot(projection: ProductProjection) -> None:
-    taken = _building(projection)
+    projection.create_build_job(_archive_job(), now=T0)
+    proof = new_claim_proof()
+    taken = projection.take_build_job("build-1", worker_identity=_WORKER, now=T0 + timedelta(seconds=1), proof=proof)
 
     assert (taken.state, taken.worker_identity, taken.started_at) == ("building", _WORKER, T0 + timedelta(seconds=1))
     with pytest.raises(BuildJobStateError) as refused:
         projection.take_build_job("build-1", worker_identity=_OTHER_WORKER)
     assert refused.value.job == taken
     # A retry of the worker that holds the job returns the row and changes nothing.
-    assert projection.take_build_job("build-1", worker_identity=_WORKER, now=T0 + timedelta(hours=1)) == taken
+    assert (
+        projection.take_build_job("build-1", worker_identity=_WORKER, now=T0 + timedelta(hours=1), proof=proof) == taken
+    )
+    with pytest.raises(BuildJobStateError):
+        projection.take_build_job("build-1", worker_identity=_WORKER)
 
 
 def test_the_worker_records_the_commit_and_the_declaration_it_read(projection: ProductProjection) -> None:
@@ -434,16 +494,21 @@ def test_a_take_records_the_deadline_of_the_time_limit(projection: ProductProjec
     assert taken.deadline_at == T0 + timedelta(seconds=600)
 
 
-def test_the_install_step_renews_the_deadline_so_a_slow_install_is_not_lost(projection: ProductProjection) -> None:
+def test_the_install_step_renews_the_deadline_so_a_slow_install_is_not_lost(
+    projection: ProductProjection, database_clock: Mock
+) -> None:
     projection.create_build_job(_archive_job(), now=T0)
-    projection.take_build_job("build-1", worker_identity=_WORKER, time_limit_seconds=600, now=T0)
+    proof = new_claim_proof()
+    projection.take_build_job("build-1", worker_identity=_WORKER, time_limit_seconds=600, now=T0, proof=proof)
     install_starts = T0 + timedelta(seconds=590)
+    database_clock.return_value = install_starts
 
-    renewed = projection.renew_build_deadline(
-        "build-1", worker_identity=_WORKER, time_limit_seconds=600, now=install_starts
-    )
+    renewed = projection.renew_build_deadline("build-1", worker_identity=_WORKER, time_limit_seconds=600)
 
     assert (renewed.state, renewed.deadline_at) == ("building", install_starts + timedelta(seconds=600))
+    claim = ReleaseClaim("build-1", _WORKER, verifier(proof))
+    database_clock.return_value = T0 + timedelta(seconds=700)
+    assert projection.authorize_credential_release(claim)
     # Past the deadline of the build and its grace period, but within the deadline of the install.
     assert (
         projection.end_lost_build_jobs(live_workers=None, grace_seconds=_GRACE, now=T0 + timedelta(seconds=700)) == ()
@@ -460,14 +525,14 @@ def test_only_the_worker_of_a_building_job_renews_its_deadline(projection: Produ
     taken = projection.take_build_job("build-1", worker_identity=_WORKER, time_limit_seconds=600, now=T0)
 
     with pytest.raises(BuildJobStateError) as other:
-        projection.renew_build_deadline("build-1", worker_identity=_OTHER_WORKER, time_limit_seconds=600, now=T0)
+        projection.renew_build_deadline("build-1", worker_identity=_OTHER_WORKER, time_limit_seconds=600)
     with pytest.raises(BuildJobStateError) as waiting:
-        projection.renew_build_deadline("build-2", worker_identity=_WORKER, time_limit_seconds=600, now=T0)
+        projection.renew_build_deadline("build-2", worker_identity=_WORKER, time_limit_seconds=600)
     projection.end_lost_build_jobs(live_workers=(), grace_seconds=0, now=T0 + timedelta(seconds=1))
     with pytest.raises(BuildJobStateError) as lost:
-        projection.renew_build_deadline("build-1", worker_identity=_WORKER, time_limit_seconds=600, now=T0)
+        projection.renew_build_deadline("build-1", worker_identity=_WORKER, time_limit_seconds=600)
     with pytest.raises(BuildJobNotFoundError):
-        projection.renew_build_deadline("no-such-job", worker_identity=_WORKER, time_limit_seconds=600, now=T0)
+        projection.renew_build_deadline("no-such-job", worker_identity=_WORKER, time_limit_seconds=600)
 
     assert other.value.job.deadline_at == taken.deadline_at
     assert (waiting.value.job.state, waiting.value.job.deadline_at) == ("waiting", None)

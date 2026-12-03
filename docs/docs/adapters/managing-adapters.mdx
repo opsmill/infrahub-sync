@@ -137,6 +137,22 @@ the file of its version is removed.
 
 `infrahub-sync runs show` prints the adapter name, version and checksum of a run.
 
+## What an adapter can access during a run {#adapter-runtime-access}
+
+Install or activate a version only if you trust its source and the dependencies in its lock file to
+run with the worker's privileges. During a `plan` or `sync`, the worker stage imports the registered
+Python adapter and model classes into the interpreter that runs the Sync engine. From import through
+extraction, that code shares the stage's process environment, filesystem permissions and network
+access. It can read any credentials the worker receives through that environment, including those
+for PostgreSQL, S3, Prefect and the Sync worker account. A saved-plan `apply`, `verify` or `resume`
+uses only the destination.
+
+The source constructor receives its own resolved settings and the destination settings declared in
+the configuration package. Sync omits the released destination credential from that constructor's
+arguments. The Sync API also requires proof of the active run execution or build claim before
+releasing credentials to the worker. These checks govern the constructor arguments and API requests.
+The deployment provides no operating-system isolation between the adapter and the worker stage.
+
 ## Install an adapter version
 
 An install takes the adapter file from one of three places:
@@ -193,8 +209,15 @@ no version, no file and no history entry.
 - With `--source`, a worker reads the repository as a build job, reads the declaration, builds nothing,
   and says that the libraries were not checked. Sync keeps the record of the job, marked as a check.
 
-When `INFRAHUB_SYNC_SOURCE_BUILDS=false`, Sync refuses a project directory or adapter source,
-including a check. A check of a prebuilt file still runs.
+Two independent settings on the Sync API control which install requests it accepts. Both default to
+`true`.
+
+- `INFRAHUB_SYNC_SOURCE_BUILDS=false` refuses installs and checks from a project directory or an adapter source.
+- `INFRAHUB_SYNC_PREBUILT_INSTALLS=false` refuses uploads of prebuilt files, including checks.
+
+With both settings disabled, a run can still use an active version, and an administrator can still
+activate a kept version. Existing versions run with the access described in
+[What an adapter can access during a run](#adapter-runtime-access).
 
 ### Follow a build job
 
@@ -395,8 +418,11 @@ infrahub-sync adapters sources delete acme
 
 Sync encrypts the token with the key of the stored credentials, `INFRAHUB_SYNC_ENCRYPTION_KEY`. The
 Sync API gives the token only to the `worker` account, for a build job of the adapter source while the job
-is building, and only to a request that sends the worker identity that took the job. Every worker shares the
-`worker` account, so that identity is not a proof of which worker asks. The worker sends the token only to the
+is building and before its deadline. The request supplies the identity of the worker and the secret it
+bound when it took that job. The product database clock determines when the claim expires.
+Starting the install before the deadline extends the claim for the install
+period. A worker that already built the file can finish installing it after its original deadline, but its
+expired proof can no longer release the token. The worker sends the token only to the
 address stored with it. After a change of the
 encryption key, a build job of an adapter source with a token fails with `adapter-git-unavailable`:
 set the token again with `sources set-token`.
@@ -411,7 +437,8 @@ the build worker, and set `INFRAHUB_SYNC_BUILD_NETRC_FILE` to its path. Restart 
 changing these settings. The Sync API stores none of the index credentials.
 
 To disable source builds on the deployment, set `INFRAHUB_SYNC_SOURCE_BUILDS=false` on the Sync API.
-This also refuses checks of project directories and adapter sources; prebuilt files remain available.
+This also refuses checks of project directories and adapter sources. To accept prebuilt uploads,
+keep `INFRAHUB_SYNC_PREBUILT_INSTALLS` enabled.
 
 For each library of the lock, the download step reads the index that the lock names for that library,
 when that address is the main index or an additional index of the worker. Otherwise it reads the

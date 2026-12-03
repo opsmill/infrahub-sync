@@ -36,6 +36,8 @@ from infrahub_sync.product_store import (
     NewBuildJob,
     local_product_projection,
 )
+from infrahub_sync.product_store.claim_proof import ReleaseClaim, current_claim_proof, new_claim_proof, verifier
+from infrahub_sync.product_store.store import SQLiteRunStore
 from infrahub_sync.service import adapter_build_flow
 from infrahub_sync.service import flow as service_flow
 from infrahub_sync.service.adapter_build_flow import (
@@ -217,8 +219,13 @@ def _failed(job: BuildJob | None, cause: str) -> BuildJob:
 
 @needs_uv
 def test_a_source_archive_is_built_installed_and_made_active(
-    projection: ProductProjection, tmp_path: Path, authority: TestAuthority, index: PackageIndexServer
+    projection: ProductProjection,
+    tmp_path: Path,
+    authority: TestAuthority,
+    index: PackageIndexServer,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    monkeypatch.setattr(SQLiteRunStore, "_build_time", lambda *_: _T0)
     build_job_id = _archive_job(projection, _marker_files())
     assert _job(projection, build_job_id).state == "waiting"
 
@@ -636,10 +643,13 @@ def _pool(*workers: PoolWorker, now: datetime) -> PoolStatus:
     return PoolStatus(detail_available=True, queue_depth=0, observed_at=now, workers=workers)
 
 
-async def test_a_building_job_whose_worker_left_the_pool_ends_lost(projection: ProductProjection) -> None:
+async def test_a_building_job_whose_worker_left_the_pool_ends_lost(
+    projection: ProductProjection, monkeypatch: pytest.MonkeyPatch
+) -> None:
     build_job_id = _archive_job(projection, _marker_files())
     projection.take_build_job(build_job_id, worker_identity=_WORKER, time_limit_seconds=600, now=_T0)
     now = _T0 + timedelta(seconds=60)
+    monkeypatch.setattr(SQLiteRunStore, "_build_time", lambda *_: now)
 
     await _reconciler(projection, _pool(now=now), now).reconcile_once()
 
@@ -650,22 +660,31 @@ async def test_a_building_job_whose_worker_left_the_pool_ends_lost(projection: P
 
 async def test_a_building_job_past_its_deadline_ends_lost_when_the_pool_gives_no_detail(
     projection: ProductProjection,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     build_job_id = _archive_job(projection, _marker_files())
     projection.take_build_job(build_job_id, worker_identity=_WORKER, time_limit_seconds=600, now=_T0)
     no_detail = PoolStatus(detail_available=False, queue_depth=None, observed_at=None)
 
-    await _reconciler(projection, no_detail, _T0 + timedelta(seconds=600)).reconcile_once()
+    database_now = _T0 + timedelta(seconds=600)
+    monkeypatch.setattr(SQLiteRunStore, "_build_time", lambda *_: database_now)
+    # A fast API clock must not end a build before its database deadline and grace period.
+    api_now = _T0 + timedelta(hours=1)
+    await _reconciler(projection, no_detail, api_now).reconcile_once()
     assert _job(projection, build_job_id).state == "building"
-    await _reconciler(projection, no_detail, _T0 + timedelta(seconds=630)).reconcile_once()
+    database_now += timedelta(seconds=30)
+    await _reconciler(projection, no_detail, api_now).reconcile_once()
 
     _failed(projection.read_build_job(build_job_id), WORKER_LOST_CAUSE)
 
 
-async def test_a_building_job_of_a_live_worker_is_left_alone(projection: ProductProjection) -> None:
+async def test_a_building_job_of_a_live_worker_is_left_alone(
+    projection: ProductProjection, monkeypatch: pytest.MonkeyPatch
+) -> None:
     build_job_id = _archive_job(projection, _marker_files())
     projection.take_build_job(build_job_id, worker_identity=_WORKER, time_limit_seconds=600, now=_T0)
     now = _T0 + timedelta(seconds=60)
+    monkeypatch.setattr(SQLiteRunStore, "_build_time", lambda *_: now)
     worker = PoolWorker(worker_id=_WORKER, status="online", last_heartbeat=now, heartbeat_interval_seconds=30)
 
     await _reconciler(projection, _pool(worker, now=now), now).reconcile_once()
@@ -722,13 +741,19 @@ def test_the_install_step_has_a_deadline_of_its_own(
 ) -> None:
     """A build that ends near its deadline leaves its install the whole time limit: the backstop does not end it."""
     environment = _environment(projection, tmp_path, authority, index)
-    clock = cast("_Clock", environment.clock)
+    database_clock = _Clock()
+    monkeypatch.setattr(SQLiteRunStore, "_build_time", lambda *_: database_clock.now)
+    # The worker clock stays at the start while database time advances.
     # The build ends 200 seconds after the take: past the deadline of the build (120) and its grace (30).
-    monkeypatch.setattr(adapter_build_flow, "build_source", _slow_build(clock, 200))
+    monkeypatch.setattr(adapter_build_flow, "build_source", _slow_build(database_clock, 200))
     real_install = adapter_build_flow._install
     lost_during_install: list[tuple[BuildJob, ...]] = []
 
     def install(*arguments: Any, **keywords: Any) -> Any:  # noqa: ANN401
+        proof = current_claim_proof()
+        assert proof is not None
+        claim = ReleaseClaim("build-1", _WORKER, verifier(proof))
+        assert not projection.authorize_credential_release(claim)
         lost_during_install.append(
             projection.end_lost_build_jobs(live_workers=None, grace_seconds=30, now=_T0 + timedelta(seconds=200))
         )
@@ -755,6 +780,7 @@ def test_a_job_ended_as_lost_before_its_install_installs_nothing(
 ) -> None:
     environment = _environment(projection, tmp_path, authority, index)
     clock = cast("_Clock", environment.clock)
+    monkeypatch.setattr(SQLiteRunStore, "_build_time", lambda *_: clock.now)
 
     def reconcile() -> None:
         projection.end_lost_build_jobs(live_workers=None, grace_seconds=30, now=clock.now)
@@ -799,6 +825,21 @@ def test_the_service_flow_runs_a_build_job_as_the_worker_of_its_flow_run(
     assert result == {"build_job_id": build_job_id, "state": "failed", "cause": "adapter-build-failed"}
     assert checked == [("11111111-1111-1111-1111-111111111111", _WORKER)]
     assert _job(projection, build_job_id).worker_identity == _WORKER
+
+
+def test_unconfigured_duplicate_cannot_end_another_invocations_build(
+    projection: ProductProjection, tmp_path: Path
+) -> None:
+    build_job_id = _source_job(projection)
+    owned = projection.take_build_job(build_job_id, worker_identity=_WORKER, proof=new_claim_proof())
+
+    delivery = adapter_build_flow.run_worker_build_job(
+        build_job_id, projection, _WORKER, tmp_path, environ={"INFRAHUB_SYNC_BUILD_TIMEOUT_SECONDS": "invalid"}
+    )
+
+    assert delivery is None
+    assert projection.read_build_job(build_job_id) == owned
+    assert not _events(projection, _BUILD_FAILED_EVENT)
 
 
 def _unreadable_image_list() -> tuple[object, ...]:

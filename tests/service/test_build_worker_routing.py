@@ -340,11 +340,12 @@ def _building(projection: ProductProjection, worker_identity: str) -> str:
     ids=["build-worker-live", "build-worker-gone"],
 )
 async def test_the_reconciler_reads_the_workers_of_the_build_pool_for_build_jobs(
-    tmp_path: Path, build_pool_workers: tuple[str, ...], state: str
+    tmp_path: Path, build_pool_workers: tuple[str, ...], state: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     projection = local_product_projection(tmp_path)
     build_job_id = _building(projection, _BUILD_WORKER)
     now = _T0 + timedelta(seconds=60)
+    monkeypatch.setattr("infrahub_sync.product_store.store.SQLiteRunStore._build_time", lambda *_: now)
     # The service pool holds a live worker with the identity of the build worker: it is not read for builds.
     pools = _Pools(
         {

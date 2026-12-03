@@ -1,11 +1,5 @@
 import { useSyncExternalStore } from "react";
 
-/*
- * The session token the Sync API returned when the person signed in. It is kept for this browser
- * tab only: `sessionStorage` is discarded when the tab closes. When the browser blocks storage, the
- * token is kept in memory and is lost on a reload. No cookie is set.
- */
-
 const STORAGE_KEY = "infrahub-sync.session-token";
 
 /** The token to keep for a typed value: trimmed, or `undefined` when nothing is left. */
@@ -34,52 +28,82 @@ export function refusesHeldToken(
 const listeners = new Set<() => void>();
 const clearedListeners = new Set<() => void>();
 
-function readStored(): string | undefined {
+/** Move an existing tab session into shared storage on the first visit after an upgrade. */
+function initialToken(): string | undefined {
+  if (typeof window === "undefined") return undefined;
+  let legacy: string | undefined;
   try {
-    return normalizeToken(sessionStorage.getItem(STORAGE_KEY));
+    legacy = normalizeToken(sessionStorage.getItem(STORAGE_KEY));
+    if (legacy) sessionStorage.removeItem(STORAGE_KEY);
   } catch {
-    // Storage throws when the browser blocks site data.
-    return undefined;
+    // Shared storage may still be available.
+  }
+  try {
+    const shared = localStorage.getItem(STORAGE_KEY);
+    if (shared === null && legacy) localStorage.setItem(STORAGE_KEY, legacy);
+    return shared === null ? legacy : normalizeToken(shared);
+  } catch {
+    return legacy;
   }
 }
 
-let token = readStored();
+let token = initialToken();
+let sessionVersion = 0;
 
 function update(next: string | undefined) {
+  if (next === token) return;
+  const previous = token;
   token = next;
+  sessionVersion++;
+  if (previous) for (const listener of clearedListeners) listener();
   for (const listener of listeners) listener();
 }
 
-/** The token held for this tab, if any. */
+if (typeof window !== "undefined") {
+  window.addEventListener("storage", (event) => {
+    if (event.key !== STORAGE_KEY && event.key !== null) return;
+    if (event.storageArea === localStorage) {
+      // The value may already have changed again since the event was queued.
+      update(normalizeToken(localStorage.getItem(STORAGE_KEY)));
+    }
+  });
+}
+
+/** The session used by requests from this page. */
 export function getToken(): string | undefined {
   return token;
 }
 
-/** Keeps a token for this tab. An empty value is ignored. */
+/** Share a successful sign-in with other windows at the same origin. */
 export function setToken(value: string) {
   const next = normalizeToken(value);
   if (!next) return;
   try {
-    sessionStorage.setItem(STORAGE_KEY, next);
+    localStorage.setItem(STORAGE_KEY, next);
   } catch {
-    // The token still applies to this page, but it is not kept after a reload.
+    // The token still applies to this page until a reload.
   }
   update(next);
 }
 
-/** Removes the token from this tab and tells the caches that subscribed with `onTokenCleared` to empty. */
-export function clearToken() {
+/** End the specified session, preserving a newer sign-in from another tab. */
+export function clearToken(expected: string | undefined) {
+  if (!expected || expected !== token) return;
   try {
-    sessionStorage.removeItem(STORAGE_KEY);
+    const current = normalizeToken(localStorage.getItem(STORAGE_KEY));
+    if (current && current !== expected) {
+      update(current);
+      return;
+    }
+    // An empty value prevents an older tab-only session from being migrated after sign-out.
+    localStorage.setItem(STORAGE_KEY, "");
   } catch {
-    // Nothing was stored.
+    // Storage is unavailable. Clear the in-memory session below.
   }
-  const had = token !== undefined;
   update(undefined);
-  if (had) for (const listener of clearedListeners) listener();
 }
 
-/** Calls `listener` each time the held token is removed; returns the unsubscribe function. */
+/** Calls the listener when a session ends or is replaced, so its cached data can be discarded. */
 export function onTokenCleared(listener: () => void): () => void {
   clearedListeners.add(listener);
   return () => clearedListeners.delete(listener);
@@ -90,7 +114,12 @@ function subscribe(listener: () => void) {
   return () => listeners.delete(listener);
 }
 
-/** The token held for this tab, following `setToken` and `clearToken`. */
+/** The current session, including sign-in and sign-out in another window. */
 export function useToken(): string | undefined {
   return useSyncExternalStore(subscribe, getToken);
+}
+
+/** A non-secret React key to remount account-specific UI whenever the session changes. */
+export function useSessionKey(): number | undefined {
+  return useSyncExternalStore(subscribe, () => (token ? sessionVersion : undefined));
 }

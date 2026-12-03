@@ -130,7 +130,8 @@ a complete one.
 When Sync constructs a registered source adapter, its `config.destination.settings` contains the
 settings declared in the configuration package. Only the destination adapter's configuration receives
 the values released from its stored credential. The source still receives its own credentials in
-`adapter.settings`.
+`adapter.settings`. Both classes run in the worker stage's interpreter. See
+[What an adapter can access during a run](./managing-adapters.mdx#adapter-runtime-access).
 
 ## The libraries that Sync provides, and the lock
 

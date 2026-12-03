@@ -25,6 +25,9 @@ pytest.importorskip("cryptography")
 
 from structlog.testing import capture_logs
 
+from infrahub_sync.product_store import NewBuildJob
+from infrahub_sync.product_store.claim_proof import CLAIM_HEADER, ReleaseClaim
+from infrahub_sync.product_store.store import SQLiteRunStore
 from infrahub_sync.service.auth import apply_worker_account
 from infrahub_sync.service.credential_crypto import CredentialCipher
 from infrahub_sync.service.orchestration import Submission
@@ -34,11 +37,12 @@ from tests.service import account_api
 from tests.service.account_api import ADMIN_TOKEN, AccountApi, bearer, build_account_api
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
     from pathlib import Path
 
     from httpx import Response
 
-    from infrahub_sync.product_store import AuditEvent
+    from infrahub_sync.product_store import AuditEvent, CredentialUse
 
 WORKER_TOKEN = "worker-token-of-the-environment-1"  # noqa: S105 - a test value, not a secret.
 SOURCE_TOKEN = "released-marker-source-token-4d1a"  # noqa: S105 - a test value, not a secret.
@@ -109,7 +113,9 @@ class Released:
         assert run is not None
         flow_run_id = run.prefect_executions[-1].flow_run_id
         if claimed:
-            assert self.api.store.claim_execution(run_id, flow_run_id, worker_id=str(uuid4()))
+            assert self.api.store.claim_execution(
+                run_id, flow_run_id, worker_id=str(uuid4()), proof=self.api.proof(flow_run_id)
+            )
         if stage != "plan":
             self.execute("UPDATE prefect_executions SET purpose = ? WHERE run_id = ?", (stage, run_id))
         return run_id, flow_run_id
@@ -138,7 +144,7 @@ class Released:
     def release(self, run_id: str, flow_run_id: str, *, headers: dict[str, str] | None = None) -> Response:
         return self.api.client.post(
             f"/worker/runs/{run_id}/credentials",
-            headers=bearer(WORKER_TOKEN) if headers is None else headers,
+            headers=self.api.worker_headers(WORKER_TOKEN, flow_run_id) if headers is None else headers,
             json={"flow_run_id": flow_run_id},
         )
 
@@ -173,21 +179,86 @@ def _refused(response: Response, status: int, code: str) -> dict[str, Any]:
     return error
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=pytest.RaisesExc(AssertionError, match="shared worker identity authorized run credential release"),
-    reason="Worker isolation review (high): the worker bearer has no binding to the claimed execution",
-)
 def test_run_credential_release_requires_execution_bound_authority(released: Released) -> None:
     released.store_credentials()
     run_id, flow_run_id = released.run()
 
-    response = released.release(run_id, flow_run_id)
+    response = released.release(run_id, flow_run_id, headers=bearer(WORKER_TOKEN))
 
-    assert response.status_code != 200, "shared worker identity authorized run credential release"
-    assert response.status_code in {401, 403}
-    assert not _holds_a_value(response.text)
+    _refused(response, 403, "claim-proof-refused")
     assert not released.released_events()
+
+
+def test_another_execution_proof_cannot_release_run_credentials(released: Released) -> None:
+    released.store_credentials()
+    run_id, flow_id = released.run()
+    _, other_flow = released.run()
+    response = released.release(run_id, flow_id, headers=released.api.worker_headers(WORKER_TOKEN, other_flow))
+
+    _refused(response, 403, "claim-proof-refused")
+    assert released.released_events() == []
+
+
+def test_run_and_build_proofs_cannot_be_exchanged(released: Released) -> None:
+    released.store_credentials()
+    run_id, flow_id = released.run()
+    api = released.api
+    api.store.create_build_job(
+        NewBuildJob(
+            build_job_id=run_id,
+            source_kind="archive",
+            reason="test",
+            requested_by=api.identifier("admin"),
+            archive_sha256="b" * 64,
+        )
+    )
+    api.store.take_build_job(run_id, worker_identity="test-build-worker", proof=api.proof("build-proof"))
+    run_answer = released.release(run_id, flow_id, headers=api.worker_headers(WORKER_TOKEN, "build-proof"))
+    build_answer = api.client.post(
+        f"/worker/adapter-builds/{run_id}/credentials",
+        headers=api.worker_headers(WORKER_TOKEN, flow_id),
+        json={"worker_identity": "test-build-worker"},
+    )
+
+    _refused(run_answer, 403, "claim-proof-refused")
+    _refused(build_answer, 403, "claim-proof-refused")
+    assert released.released_events() == []
+
+
+def test_cancellation_between_decryption_and_audit_refuses_the_release(
+    released: Released, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    released.store_credentials()
+    run_id, flow_id = released.run()
+    authorize = released.api.store.authorize_credential_release
+
+    def cancel_before_record(
+        claim: ReleaseClaim,
+        *,
+        uses: Sequence[CredentialUse] = (),
+        event: AuditEvent | None = None,
+        secrets: Sequence[str] = (),
+    ) -> bool:
+        if event is not None:
+            released.execute(
+                "UPDATE prefect_executions SET cancellation_requested_at = claimed_at WHERE run_id = ?", (run_id,)
+            )
+        return authorize(claim, uses=uses, event=event, secrets=secrets)
+
+    monkeypatch.setattr(released.api.store, "authorize_credential_release", cancel_before_record)
+    _refused(released.release(run_id, flow_id), 403, "claim-proof-refused")
+    assert released.api.store.credential_uses(run_id) == ()
+    assert released.released_events() == []
+
+
+def test_a_claim_from_before_the_upgrade_cannot_release_credentials(released: Released, tmp_path: Path) -> None:
+    released.store_credentials()
+    run_id, flow_id = released.run()
+    released.execute("DROP TABLE execution_release_claims")
+    SQLiteRunStore(next(tmp_path.rglob("*.sqlite3")))
+
+    _refused(released.release(run_id, flow_id), 403, "claim-proof-refused")
+    assert released.released_events() == []
 
 
 def test_a_claimed_execution_receives_the_values_of_both_blocks(released: Released) -> None:
@@ -197,6 +268,7 @@ def test_a_claimed_execution_receives_the_values_of_both_blocks(released: Releas
     response = released.release(run_id, flow_run_id)
 
     assert response.status_code == 200
+    assert released.api.proof(flow_run_id).get_secret_value() not in released.dump()
     body = response.json()
     assert body["run_id"] == run_id
     assert sorted(body["blocks"]) == ["destination", "source"]
@@ -486,6 +558,7 @@ def test_every_account_but_the_worker_is_forbidden(released: Released, presented
         "account-token": lambda: api.token_headers("alice"),
         "account-session": lambda: api.session_headers("alice"),
     }[presented]()
+    headers[CLAIM_HEADER] = api.proof(flow_run_id).get_secret_value()
 
     _refused(released.release(run_id, flow_run_id, headers=headers), 403, "forbidden")
 

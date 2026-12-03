@@ -41,7 +41,7 @@ A row holds no token, no password, no output of a process and no content of a fi
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
 from typing import TYPE_CHECKING, Any, Final, Literal
 
@@ -408,6 +408,7 @@ def take_build_job(  # pylint: disable=too-many-arguments
     build_job_id: str,
     *,
     worker_identity: str,
+    claim_verifier: str,
     now: datetime,
     time_limit_seconds: float | None = None,
 ) -> BuildJob:
@@ -430,9 +431,22 @@ def take_build_job(  # pylint: disable=too-many-arguments
         raise ValueError(msg)
     deadline = None if time_limit_seconds is None else _utc_iso(now + timedelta(seconds=time_limit_seconds))
     cursor.execute(sql(_TAKE), (worker_identity, _utc_iso(now), deadline, build_job_id))
+    claimed = cursor.rowcount == 1
+    if claimed:
+        cursor.execute(
+            sql("INSERT INTO build_release_claims (build_job_id, verifier) VALUES (?, ?)"),
+            (build_job_id, claim_verifier),
+        )
     job = _required(cursor, sql, build_job_id)
     if job.state != "building" or job.worker_identity != worker_identity:
         raise BuildJobStateError(job, "be taken")
+    if not claimed:
+        cursor.execute(
+            sql("SELECT 1 FROM build_release_claims WHERE build_job_id = ? AND verifier = ?"),
+            (build_job_id, claim_verifier),
+        )
+        if cursor.fetchone() is None:
+            raise BuildJobStateError(job, "be taken")
     return job
 
 
@@ -468,7 +482,7 @@ def renew_build_deadline(  # pylint: disable=too-many-arguments
     build_job_id: str,
     *,
     worker_identity: str,
-    now: datetime,
+    clock: Callable[[], datetime],
     time_limit_seconds: float,
 ) -> BuildJob:
     """Set the deadline of a ``building`` job to ``now`` plus the time limit, as the job enters its install step.
@@ -482,13 +496,25 @@ def renew_build_deadline(  # pylint: disable=too-many-arguments
         BuildJobNotFoundError: there is no such job.
         BuildJobStateError: the job is not ``building``, or another worker took it.
     """
-    deadline = _utc_iso(now + timedelta(seconds=time_limit_seconds))
-    cursor.execute(sql(_RENEW_DEADLINE), (deadline, build_job_id, worker_identity))
-    changed = cursor.rowcount == 1
+    # Serialize with release, the liveness reconciler and another renewal before reading the clock.
+    cursor.execute(
+        sql(
+            "UPDATE adapter_build_jobs SET state = state WHERE build_job_id = ? AND state = 'building' AND worker_identity = ?"
+        ),
+        (build_job_id, worker_identity),
+    )
+    owned = cursor.rowcount == 1
     job = _required(cursor, sql, build_job_id)
-    if not changed:
+    if not owned:
         raise BuildJobStateError(job, "start its install for this worker")
-    return job
+    now = clock()
+    deadline = _utc_iso(now + timedelta(seconds=time_limit_seconds))
+    if job.deadline_at is not None and job.deadline_at <= now:
+        # The install can still finish using the source it already built. Its new deadline
+        # must never revive the expired authority to release the source credential.
+        cursor.execute(sql("DELETE FROM build_release_claims WHERE build_job_id = ?"), (build_job_id,))
+    cursor.execute(sql(_RENEW_DEADLINE), (deadline, build_job_id, worker_identity))
+    return replace(job, deadline_at=datetime.fromisoformat(deadline))
 
 
 def end_build_job(  # pylint: disable=too-many-arguments

@@ -991,8 +991,7 @@ export interface paths {
          * Release Build Access
          * @description Return the access values of one build job, each with the address it goes to (FR-069).
          *
-         *     The token of the adapter source of the job. Only while the job is
-         *     `building`, and only to a request that sends the worker identity that took it. The answer is built here and not checked
+         *     The worker sends its identity and the secret it bound when it took the job. The answer is built here and not checked
          *     against the model again: an error of that check could quote a value.
          */
         post: operations["release_build_access_worker_adapter_builds__build_job_id__credentials_post"];
@@ -8307,7 +8306,10 @@ export interface operations {
     release_credentials_worker_runs__run_id__credentials_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                /** @description The secret bound by the trusted worker when it claimed this execution or build. */
+                "X-Sync-Claim-Proof": string;
+            };
             path: {
                 run_id: string;
             };
@@ -8396,7 +8398,10 @@ export interface operations {
     release_build_access_worker_adapter_builds__build_job_id__credentials_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                /** @description The secret bound by the trusted worker when it claimed this execution or build. */
+                "X-Sync-Claim-Proof": string;
+            };
             path: {
                 build_job_id: string;
             };
