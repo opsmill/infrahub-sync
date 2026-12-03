@@ -1,0 +1,35 @@
+docs/docs/adapters/managing-adapters.mdx
+  s_37efd1a9421801::t_9acb02da0ada34 146-148
+  s_37efd1a9421801::t_6b303527823b64 140-145,149-155,212-220,439-440
+dev/specs/031-registered-adapters/quickstart.md
+  s_37efd1a9421801::t_6b303527823b64 203,205-207,223,226,233-234
+dev/specs/032-isolate-adapter-runtime/checklists/requirements.md
+  s_37efd1a9421801::t_6b303527823b64 7-9
+dev/specs/032-isolate-adapter-runtime/spec.md
+  s_37efd1a9421801::t_6b303527823b64 1-50
+dev/specs/032-isolate-adapter-runtime/plan.md
+  s_37efd1a9421801::t_6b303527823b64 3-22
+dev/specs/032-isolate-adapter-runtime/tasks.md
+  s_37efd1a9421801::t_6b303527823b64 48,51-52,58-65
+  s_37efd1a9421801::t_0185f1be10a927 50,53-57
+docs/docs/adapters/authoring-adapters.mdx
+  s_37efd1a9421801::t_6b303527823b64 133-134
+dev/specs/032-isolate-adapter-runtime/contracts/source-stage.md
+  s_37efd1a9421801::t_6b303527823b64 1-4
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "0e59f019f36f3148f7ccdb9c6b6eaba7f475f016",
+  "prompts": {},
+  "sessions": {
+    "s_37efd1a9421801": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23c33-cbef-7b51-8743-5747deb09279",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
