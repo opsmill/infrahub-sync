@@ -1,0 +1,24 @@
+docs/docs/development/knowledge/repository-tour.md
+  s_543a1283beee71::t_da48ea1a84358d 345-351
+dev/specs/033-record-resume-transition/tasks.md
+  s_543a1283beee71::t_da48ea1a84358d 58
+  s_543a1283beee71::t_5930108e0c2819 59-73
+changelog/+resume-transition.housekeeping.md
+  s_543a1283beee71::t_c4973809e782ca 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "1c21f52fef12daadd8dd9a3efef12fcaf4cad36e",
+  "prompts": {},
+  "sessions": {
+    "s_543a1283beee71": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23d94-bc2c-7f62-b11a-0f1ce6d1f933",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
