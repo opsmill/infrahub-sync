@@ -1,0 +1,75 @@
+tests/configuration/test_infrahub_parallel_reads.py
+  s_91860208b0255e::t_d6c9755cf6222f 1-18,20-27
+  s_91860208b0255e::t_dcc604bc6d163a 19
+development/bench/datasets/peer-rescue/objects.yml
+  s_91860208b0255e::t_947937a9b9bcfc 1-25
+examples/netbox_to_infrahub/config.yml
+  s_91860208b0255e::t_be322df3d4b13b 46
+docs/docs/adapters/infrahub.mdx
+  s_91860208b0255e::t_ebc01ccfc604bc 31,283
+  s_543a1283beee71::t_5e8eacda4d5bc0 30
+  s_91860208b0255e::t_d6c9755cf6222f 97-99
+changelog/+projected-infrahub-peer-reads.changed.md
+  s_91860208b0255e::t_d6c9755cf6222f 2
+  s_91860208b0255e::t_e7d782c47e2526 1
+infrahub_sync/configuration/capabilities.py
+  s_91860208b0255e::t_be322df3d4b13b 8,198-231,233-235,829-831,838
+  s_91860208b0255e::t_ed4f2f988c417a 232
+development/bench/datasets/peer-rescue/schema.yml
+  s_91860208b0255e::t_947937a9b9bcfc 1-54
+examples/netbox_to_infrahub/package.yml
+  s_91860208b0255e::t_be322df3d4b13b 47
+tests/adapters/test_infrahub_metadata_read.py
+  s_91860208b0255e::t_4983c8fc480630 340
+development/bench/datasets/peer-rescue/README.md
+  s_91860208b0255e::t_ebc01ccfc604bc 1-11
+tests/plan/problem_plan.py
+  s_91860208b0255e::t_f6a5e775bbff6f 229,231
+  s_91860208b0255e::t_4983c8fc480630 227-228,230,233
+  s_91860208b0255e::t_3025f7679775b8 232
+tests/adapters/test_infrahub_peer_dataset.py
+  s_91860208b0255e::t_d6c9755cf6222f 22,80,82,86-91
+  s_91860208b0255e::t_a96828305acddd 42,63-67,81,84-85
+  s_543a1283beee71::t_487720f2eb8cff 36-37,39-41,45-48,93-94,96-97,158-159,163-181,188-189,191-193,195-197
+  s_543a1283beee71::t_dc20b6b5a3668c 124,126-129,182-187
+  s_543a1283beee71::t_5e2c24348c0921 15,38,154,190,194
+  s_91860208b0255e::t_adf46eb0b8667b 148
+  s_91860208b0255e::t_ae24508805811c 1-14,16-19,23-29,33-35,43-44,49-53,55-62,68-79,92,95,98-110,112-119,121-123,125,130,132,134-139,141-143,145,152,156-157,160-162
+  s_543a1283beee71::t_c0ba574b7735be 30-32
+  s_543a1283beee71::t_3dfd2303e8f716 20-21,54,83,111,120,131,133,140,144,146-147,149-151,153,155
+infrahub_sync/adapters/infrahub.py
+  s_543a1283beee71::t_c0ba574b7735be 1369-1371,1383-1385,1390,1392
+  s_91860208b0255e::t_135dcd78e1afb3 173
+  s_543a1283beee71::t_82a2439a99e99d 1356,1364-1365
+  s_543a1283beee71::t_a9101235405007 169,1391
+  s_91860208b0255e::t_4983c8fc480630 9,77-78,163,699-704,719,729,1486,1500,1506,1597-1600,1612-1620
+  s_543a1283beee71::t_4d889a960d68dd 1324,1350-1355,1357-1363,1366-1368,1372-1382,1386-1389
+  s_91860208b0255e::t_be322df3d4b13b 31,79,1008,1038-1043
+  s_543a1283beee71::t_34fc4c6c367723 80,174-183,1393,1601
+tests/adapters/test_infrahub_peer_identifier.py
+  s_91860208b0255e::t_4983c8fc480630 227
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "b1738af66ed0d266840748fc5fd6d22314ed4a1e",
+  "prompts": {},
+  "sessions": {
+    "s_543a1283beee71": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23d94-bc2c-7f62-b11a-0f1ce6d1f933",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    },
+    "s_91860208b0255e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23d9a-e9ec-7290-86f5-f86054984e94",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
