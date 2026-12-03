@@ -1,0 +1,19 @@
+dev/specs/032-isolate-adapter-runtime/contracts/source-stage.md
+  s_37efd1a9421801::t_464a8670cc340c 1-25
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "a0384e14c74e4764af231cd595a77e4c0c8de72b",
+  "prompts": {},
+  "sessions": {
+    "s_37efd1a9421801": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23c33-cbef-7b51-8743-5747deb09279",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
