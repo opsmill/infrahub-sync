@@ -1,0 +1,44 @@
+tests/product_store/test_postgresql_isolation.py
+  s_543a1283beee71::t_864ee67261af94 562
+  s_543a1283beee71::t_72984136d4e519 548
+infrahub_sync/service/liveness.py
+  s_543a1283beee71::t_30092c3b0653d8 515
+infrahub_sync/service/service.py
+  s_543a1283beee71::t_30092c3b0653d8 71,899
+tests/service/test_automatic_resume.py
+  s_543a1283beee71::t_30092c3b0653d8 53
+  s_543a1283beee71::t_72984136d4e519 1654
+infrahub_sync/product_store/store.py
+  s_543a1283beee71::t_30092c3b0653d8 34,1146,2320,2328-2329,2374-2378,2382-2389,2397-2399,2404,2408,5912,5918,5922
+  s_543a1283beee71::t_72984136d4e519 2379-2381,2390-2396
+dev/specs/033-record-resume-transition/tasks.md
+  s_543a1283beee71::t_ea2d1ccc3ad5b1 33-36
+tests/product_store/test_automatic_resumes.py
+  s_543a1283beee71::t_2e3a8ab33cc5b4 30,38,280,307,313-314,318,325,346,367,373-374,379-383,414,417,420-422,426-427,430-436,445-452,487,491,501,534,554
+  s_543a1283beee71::t_72984136d4e519 274,284,308-312,315-317,331,338-344,350,368-372,375-378,399,409,418-419,428-429,437-444,453-459,466-471,476-482,493-499,528-530,545-550
+  s_543a1283beee71::t_504300f0b8ab1f 384
+tests/product_store/test_schedules.py
+  s_543a1283beee71::t_72984136d4e519 1428-1429,1431-1433,1508,1548-1549,1551-1553,1608-1609,1611-1613
+  s_543a1283beee71::t_30092c3b0653d8 59,1523
+  s_543a1283beee71::t_864ee67261af94 71,1421,1430,1438,1482,1524-1528,1550,1599,1610
+tests/service/test_resume_run.py
+  s_543a1283beee71::t_72984136d4e519 1597
+  s_543a1283beee71::t_864ee67261af94 60,1711-1712
+  s_543a1283beee71::t_30092c3b0653d8 62
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "9fe2279552c1ede642f4209748eb1d72f42f5b8d",
+  "prompts": {},
+  "sessions": {
+    "s_543a1283beee71": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23d94-bc2c-7f62-b11a-0f1ce6d1f933",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
