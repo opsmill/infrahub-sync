@@ -1,0 +1,38 @@
+dev/specs/031-registered-adapters/quickstart.md
+  s_37efd1a9421801::t_91a9e28a874595 203-220,222-230,232-234
+  s_37efd1a9421801::t_ce3db72ccd828e 221,231
+changelog/+source-constructor-credentials.security.md
+  s_37efd1a9421801::t_ce3db72ccd828e 1
+docs/docs/adapters/authoring-adapters.mdx
+  s_37efd1a9421801::t_ce3db72ccd828e 130-134
+tests/service/test_adapter_build_release.py
+  s_37efd1a9421801::t_bbf5f7320e51a7 119-135
+tests/service/test_flow_adapter_loading.py
+  s_37efd1a9421801::t_bbf5f7320e51a7 14,29,52,54,250-259,263-265,267-298
+  s_37efd1a9421801::t_2f8972e06ca1c2 27,77,100,260-262,266
+  s_37efd1a9421801::t_346499642593b7 299-300
+tests/service/test_worker_credentials_route.py
+  s_37efd1a9421801::t_bbf5f7320e51a7 176-192
+infrahub_sync/__init__.py
+  s_37efd1a9421801::t_f8e12a75fc56fa 239-240,250-255
+infrahub_sync/configuration/runtime.py
+  s_37efd1a9421801::t_23aa992a927c09 7,125-129
+infrahub_sync/utils.py
+  s_37efd1a9421801::t_1390764a76abaa 169
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "ff382a7f68386fd5f76b346d27d2b4503a5b1f50",
+  "prompts": {},
+  "sessions": {
+    "s_37efd1a9421801": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23c33-cbef-7b51-8743-5747deb09279",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
