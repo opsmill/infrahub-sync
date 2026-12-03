@@ -1,0 +1,21 @@
+tests/product_store/test_postgresql_isolation.py
+  s_543a1283beee71::t_9edb02b3fb853c 17,30-32,486-488,497,512,546-554,578-581
+infrahub_sync/product_store/resume_events.py
+  s_543a1283beee71::t_9edb02b3fb853c 15-16
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "1c9935419c653f7d1d0db06a4540c9fe35aec5cf",
+  "prompts": {},
+  "sessions": {
+    "s_543a1283beee71": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23d94-bc2c-7f62-b11a-0f1ce6d1f933",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
