@@ -1,0 +1,234 @@
+infrahub_sync/service/adapter_build_flow.py
+  s_37efd1a9421801::t_408c62810ffc15 736,752
+  s_37efd1a9421801::t_c3aefb15a3e6f8 102
+  s_37efd1a9421801::t_2d9145b7f1f346 596,600,616,628,818,826
+tests/configuration/test_removed_credential_format.py
+  s_37efd1a9421801::t_116625e20deafa 401-403,407-408
+  s_37efd1a9421801::t_d5ae69ad209bde 409
+infrahub_sync/service/credential_routes.py
+  s_37efd1a9421801::t_408c62810ffc15 37,39,42,194,214
+  s_37efd1a9421801::t_1d484dbd3b0e93 187,207
+  s_37efd1a9421801::t_3f9cf8e010de3f 16,211
+  s_37efd1a9421801::t_2d9145b7f1f346 177-182
+  s_37efd1a9421801::t_a7a712040ac8dd 73-85,201
+tests/service/test_worker_credentials_route.py
+  s_37efd1a9421801::t_7717a42b9664a5 28,30
+  s_37efd1a9421801::t_116625e20deafa 116-118,147,186,192-201,255-256,259-263,271
+  s_37efd1a9421801::t_b1f536bd55dd67 29,45,235-237,238-242,254,258
+  s_37efd1a9421801::t_62a9ca69658e01 202-234,243-245,247-253,257,561
+  s_37efd1a9421801::t_7d3d35e9b36811 40,188,246
+tests/service/test_schedule_admission.py
+  s_37efd1a9421801::t_b1f536bd55dd67 31,152-163,165-171
+  s_37efd1a9421801::t_1c4e0e17126357 173-174
+  s_37efd1a9421801::t_7d3d35e9b36811 164,172
+tests/service/test_resume_run.py
+  s_37efd1a9421801::t_7f9d5cc1117f97 57,1019-1021,1033-1034,1082,1085,1410,1412-1414,1453-1455
+  s_37efd1a9421801::t_7d3d35e9b36811 1456
+tests/service/adapter_access_api.py
+  s_37efd1a9421801::t_116625e20deafa 63
+tests/service/test_adapter_build_release.py
+  s_37efd1a9421801::t_116625e20deafa 88-91,92-96,109,111,119,136,166-176,187-189,191-194,325-327,344-346,355-357,390-392,407
+  s_37efd1a9421801::t_62a9ca69658e01 23-24,177-185,239
+  s_37efd1a9421801::t_89266d44bc64cc 87,195-196
+  s_37efd1a9421801::t_7d3d35e9b36811 110,186,190
+  s_37efd1a9421801::t_2d9145b7f1f346 143-145
+  s_37efd1a9421801::t_87c009f3a89eba 13,146-163
+  s_37efd1a9421801::t_84a19694c2e36f 138,164-165
+tests/runtime_schema/test_stored_credential_execution.py
+  s_37efd1a9421801::t_116625e20deafa 133
+  s_37efd1a9421801::t_0543ddaac0e0e1 47,122,127-129,198-203,331
+tests/service/test_adapter_source_builds_setting.py
+  s_37efd1a9421801::t_116625e20deafa 297-299,310,324
+infrahub_sync/service/credential_actions.py
+  s_37efd1a9421801::t_b1f536bd55dd67 43-44,91,456
+  s_37efd1a9421801::t_9fdb901a6cfd88 483,571
+  s_37efd1a9421801::t_408c62810ffc15 129-130,450-453,455,458-460,481-482,484-485,526,540-544,572,601-603
+  s_37efd1a9421801::t_116625e20deafa 126
+  s_37efd1a9421801::t_69b521118010fa 457,545
+  s_37efd1a9421801::t_a7a712040ac8dd 454
+infrahub_sync/service/credential_client.py
+  s_37efd1a9421801::t_b1f536bd55dd67 51,59-60,280,490
+  s_37efd1a9421801::t_408c62810ffc15 188,211,250,270,391,433-437,441
+tests/test_stored_credential_marker.py
+  s_37efd1a9421801::t_116625e20deafa 199,314-316
+  s_37efd1a9421801::t_2fca6df2a393f1 70
+tests/service/account_api.py
+  s_37efd1a9421801::t_b1f536bd55dd67 41
+  s_37efd1a9421801::t_116625e20deafa 155-165
+  s_37efd1a9421801::t_b9a9df12441277 25,166
+infrahub_sync/service/flow.py
+  s_37efd1a9421801::t_b1f536bd55dd67 2434
+  s_37efd1a9421801::t_408c62810ffc15 127,639
+tests/service/test_credential_deletion.py
+  s_37efd1a9421801::t_116625e20deafa 172-174,180-181
+  s_37efd1a9421801::t_1c76c1a7fe8073 182
+tests/service/test_credential_revisions_on_runs.py
+  s_37efd1a9421801::t_116625e20deafa 115-117,124-125
+  s_37efd1a9421801::t_39dce69f5acb2d 126
+infrahub_sync/service/schedule_admission.py
+  s_37efd1a9421801::t_408c62810ffc15 224
+  s_37efd1a9421801::t_cc8884177a5f80 36
+dev/specs/032-isolate-adapter-runtime/tasks.md
+  s_37efd1a9421801::t_aa5ac526413867 25-27
+  s_37efd1a9421801::t_770f60f7eac8a1 5-24
+  s_37efd1a9421801::t_84c481f711a52a 28
+  s_37efd1a9421801::t_9ebad4c4c559ab 29-32
+  s_37efd1a9421801::t_54b404d1230f12 34-47
+  s_37efd1a9421801::t_6b303527823b64 48,51-52,58-65
+  s_37efd1a9421801::t_0185f1be10a927 50,53-57
+dev/specs/031-registered-adapters/contracts/http-api.md
+  s_37efd1a9421801::t_3359fbf25369af 442-445
+docs/docs/reference/sync-http-api.mdx
+  s_37efd1a9421801::t_3f9cf8e010de3f 292-293,297-300,315,434
+docs/docs/adapters/managing-adapters.mdx
+  s_37efd1a9421801::t_3f9cf8e010de3f 421
+  s_37efd1a9421801::t_07aeecba28592d 424-425
+  s_37efd1a9421801::t_9acb02da0ada34 146-148
+  s_37efd1a9421801::t_6b303527823b64 140-145,149-155,212-220,440-441
+  s_37efd1a9421801::t_2d9145b7f1f346 422-423
+docs/docs/guides/credentials.mdx
+  s_37efd1a9421801::t_3f9cf8e010de3f 287,290-294,302-304
+  s_37efd1a9421801::t_fd4b4e91c86dd5 305
+frontend/src/api/types.generated.ts
+  s_37efd1a9421801::t_83ec7ae6235c55 994,8312,8404
+  s_37efd1a9421801::t_d98e76a5933b18 8309-8311,8401-8403
+tests/product_store/test_adapter_builds.py
+  s_37efd1a9421801::t_0543ddaac0e0e1 104,108-109,111-112,133-134
+  s_37efd1a9421801::t_c3aefb15a3e6f8 203-205,213-216,501-502,509
+  s_37efd1a9421801::t_4995b114506568 110,116
+  s_37efd1a9421801::t_c1ca294084a508 212
+  s_37efd1a9421801::t_7d3d35e9b36811 16,54-60,90,96-98,100-101,113-114,117,504,510-511,528,530,533,535
+  s_37efd1a9421801::t_2d9145b7f1f346 105-107,115,497-499,506
+  s_37efd1a9421801::t_a0c36b3ddac91c 130-131
+  s_37efd1a9421801::t_8eb80210824984 120-129,132
+  s_37efd1a9421801::t_33297983d78737 118-119
+infrahub_sync/product_store/adapter_builds.py
+  s_37efd1a9421801::t_c3aefb15a3e6f8 44,411,438,443,485,499-506,508,510,512
+  s_37efd1a9421801::t_c87c921ef2cba7 511,516-517
+  s_37efd1a9421801::t_4995b114506568 513-515
+tests/service/test_adapter_build_flow.py
+  s_37efd1a9421801::t_0543ddaac0e0e1 830-842
+  s_37efd1a9421801::t_c3bb3ba5dd93c9 843-844
+  s_37efd1a9421801::t_8eb80210824984 652,669-673,675-676,687
+  s_37efd1a9421801::t_7d3d35e9b36811 228,783
+  s_37efd1a9421801::t_2d9145b7f1f346 222-226,646-648,663,681-683
+  s_37efd1a9421801::t_a40855adaa0380 39-40,744-746,748,753-756
+infrahub_sync/product_store/store.py
+  s_37efd1a9421801::t_07aeecba28592d 9522
+  s_37efd1a9421801::t_c3aefb15a3e6f8 1979,1995-1999,7172,7210-7214,9484,9511-9515
+  s_37efd1a9421801::t_7d3d35e9b36811 6288,7223,9520-9521,9529
+  s_37efd1a9421801::t_2d9145b7f1f346 7275-7279,9024
+  s_37efd1a9421801::t_a7a712040ac8dd 2095-2108,6286,7184
+  s_37efd1a9421801::t_234b494e7793ff 6287
+dev/specs/031-registered-adapters/quickstart.md
+  s_37efd1a9421801::t_6b303527823b64 203,205-207,223,226,233-234
+dev/specs/032-isolate-adapter-runtime/checklists/requirements.md
+  s_37efd1a9421801::t_6b303527823b64 7-9
+dev/specs/032-isolate-adapter-runtime/spec.md
+  s_37efd1a9421801::t_6b303527823b64 1-50
+dev/specs/032-isolate-adapter-runtime/plan.md
+  s_37efd1a9421801::t_6b303527823b64 3-22
+docs/docs/adapters/authoring-adapters.mdx
+  s_37efd1a9421801::t_6b303527823b64 133-134
+dev/specs/032-isolate-adapter-runtime/contracts/source-stage.md
+  s_37efd1a9421801::t_6b303527823b64 1-4
+dev/specs/032-isolate-adapter-runtime/opsmill-implement-report.md
+  s_37efd1a9421801::t_9f0e41f5d06789 1-103
+changelog/+credential-release-proof.security.md
+  s_37efd1a9421801::t_2d9145b7f1f346 1
+infrahub_sync/service/liveness.py
+  s_37efd1a9421801::t_8eb80210824984 385
+tests/product_store/test_contract.py
+  s_37efd1a9421801::t_7d3d35e9b36811 1451
+  s_37efd1a9421801::t_2d9145b7f1f346 1453
+  s_37efd1a9421801::t_a7a712040ac8dd 298
+tests/service/test_build_worker_routing.py
+  s_37efd1a9421801::t_5fc9b360a2a508 343,348
+changelog/+shared-browser-session.changed.md
+  s_d2d57ef3be58fb::t_84651c85079aba 1
+frontend/README.md
+  s_d2d57ef3be58fb::t_84651c85079aba 52-53,60
+frontend/src/main.tsx
+  s_d2d57ef3be58fb::t_1536834ee7aa17 5,15-16
+docs/docs/guides/accounts.mdx
+  s_d2d57ef3be58fb::t_84651c85079aba 98-100
+frontend/src/api/token.test.ts
+  s_d2d57ef3be58fb::t_1536834ee7aa17 1-80
+frontend/src/api/token.ts
+  s_d2d57ef3be58fb::t_84651c85079aba 37,44
+  s_d2d57ef3be58fb::t_34ddb369cfa5b8 31-32,34-36,38-40,42-43,46,50,54-55,58,62-72,77,82,84,89-91,93-99,101,106,117
+  s_d2d57ef3be58fb::t_1536834ee7aa17 51,57,121-124
+  s_d2d57ef3be58fb::t_5a97c9e2270601 33
+  s_d2d57ef3be58fb::t_1d228930ed8834 125
+docs/docs/development-stack.mdx
+  s_d2d57ef3be58fb::t_84651c85079aba 301-302
+  s_c2272bc91f3b25::t_a936af86b56c7a 733
+changelog/421.added.md
+  s_d2d57ef3be58fb::t_84651c85079aba 1
+docs/docs/development/knowledge/local-accounts.md
+  s_d2d57ef3be58fb::t_84651c85079aba 262-266
+frontend/src/api/client.ts
+  s_d2d57ef3be58fb::t_34ddb369cfa5b8 51-53,128,155-156,159-160,162-165,169
+frontend/src/components/sign-in.tsx
+  s_d2d57ef3be58fb::t_1536834ee7aa17 64-65
+docs/docs/compose-deployment.mdx
+  s_d2d57ef3be58fb::t_84651c85079aba 846-847,854-855
+frontend/src/routes/accounts.tsx
+  s_d2d57ef3be58fb::t_34ddb369cfa5b8 23,693,738,772,820
+docs/docs/development/knowledge/adapter-anatomy.md
+  s_c2272bc91f3b25::t_a936af86b56c7a 206
+infrahub_sync/cli.py
+  s_c2272bc91f3b25::t_e0d1ed5ba4a8f0 1289
+  s_c2272bc91f3b25::t_a936af86b56c7a 1232-1233
+infrahub_sync/cli_adapter_access.py
+  s_c2272bc91f3b25::t_a936af86b56c7a 39-40
+docs/docs/development/knowledge/configuration-foundation.md
+  s_c2272bc91f3b25::t_a936af86b56c7a 161-163
+docs/docs/reference/cli.mdx
+  s_c2272bc91f3b25::t_f3e72c8cf850c0 453-454,1888
+  s_c2272bc91f3b25::t_6bd585a0797589 510
+tests/image/test_build_proxy.py
+  s_c2272bc91f3b25::t_1f5882da0f9508 5,7,9-11,27
+.github/workflows/ci-docker-image.yml
+  s_c2272bc91f3b25::t_1f5882da0f9508 192
+docs/docs/development/guidelines/testing-tiers.md
+  s_c2272bc91f3b25::t_1f5882da0f9508 82,660
+docs/docs/development/knowledge/image-publishing.md
+  s_c2272bc91f3b25::t_1f5882da0f9508 34
+tests/cli/test_client_commands.py
+  s_c2272bc91f3b25::t_1f5882da0f9508 357
+.github/workflows/workflow-tests.yml
+  s_c2272bc91f3b25::t_9e64d0f871fa6c 47
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "72388395733e7a8dea91e6b997b20613431a4561",
+  "prompts": {},
+  "sessions": {
+    "s_37efd1a9421801": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23c33-cbef-7b51-8743-5747deb09279",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    },
+    "s_c2272bc91f3b25": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23667-6886-7780-bdf5-e8f547ed9a43",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    },
+    "s_d2d57ef3be58fb": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23c92-1d9e-7c92-a4f7-d12c98416155",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
