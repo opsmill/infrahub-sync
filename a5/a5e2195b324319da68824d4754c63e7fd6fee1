@@ -1,0 +1,26 @@
+tests/service/test_automatic_resume.py
+  s_543a1283beee71::t_0e6406ee43b89b 1640,1642,1644-1645,1647-1651,1654-1655,1658-1660,1667-1668,1671-1681,1685-1687,1691,1699,1702-1703
+  s_543a1283beee71::t_93f7beb7c76025 1682-1684
+tests/product_store/test_postgresql_isolation.py
+  s_543a1283beee71::t_df530005374e8f 482-484,494-496,549-559,575-584
+dev/specs/033-record-resume-transition/tasks.md
+  s_543a1283beee71::t_895d931265a8cd 42-44
+tests/service/test_resume_run.py
+  s_543a1283beee71::t_0e6406ee43b89b 1629,1631-1632,1636,1638-1640,1644,1651,1653,1660,1669-1677,1680-1681,1683,1686,1688-1689
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "a5a5e2195b324319da68824d4754c63e7fd6fee1",
+  "prompts": {},
+  "sessions": {
+    "s_543a1283beee71": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23d94-bc2c-7f62-b11a-0f1ce6d1f933",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
