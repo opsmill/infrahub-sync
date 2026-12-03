@@ -1,0 +1,37 @@
+dev/specs/032-isolate-adapter-runtime/tasks.md
+  s_37efd1a9421801::t_aa5ac526413867 25-27
+  s_37efd1a9421801::t_770f60f7eac8a1 5-24
+  s_37efd1a9421801::t_84c481f711a52a 28
+  s_37efd1a9421801::t_9ebad4c4c559ab 29-32
+dev/specs/031-registered-adapters/contracts/http-api.md
+  s_37efd1a9421801::t_3359fbf25369af 442-445
+dev/specs/031-registered-adapters/quickstart.md
+  s_37efd1a9421801::t_1d484dbd3b0e93 231-233
+docs/docs/reference/sync-http-api.mdx
+  s_37efd1a9421801::t_3f9cf8e010de3f 292-293,297-300,315,434
+docs/docs/adapters/managing-adapters.mdx
+  s_37efd1a9421801::t_3f9cf8e010de3f 398-399
+docs/docs/guides/credentials.mdx
+  s_37efd1a9421801::t_3f9cf8e010de3f 287,290-294,302-304
+  s_37efd1a9421801::t_fd4b4e91c86dd5 305
+changelog/+credential-release-proof.security.md
+  s_37efd1a9421801::t_3f9cf8e010de3f 1
+frontend/src/api/types.generated.ts
+  s_37efd1a9421801::t_83ec7ae6235c55 994,8309-8312,8401-8404
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "d42f123988dce01625e6fb407190b20a9e0d380d",
+  "prompts": {},
+  "sessions": {
+    "s_37efd1a9421801": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23c33-cbef-7b51-8743-5747deb09279",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
