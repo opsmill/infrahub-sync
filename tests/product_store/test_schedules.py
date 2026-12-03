@@ -56,6 +56,7 @@ from infrahub_sync.product_store import (
     ScheduleRecord,
     ScheduleTransitionError,
 )
+from infrahub_sync.product_store.models import ADAPTER_REFUSAL_FAILURE_TYPE
 from infrahub_sync.product_store.store import FileArtifactStore, PostgreSQLRunStore, SQLiteRunStore
 from tests.product_store.postgresql_isolation import isolated_schema_fixture
 from tests.product_store.test_contract import _named_configuration_package, _with_named_credentials
@@ -248,6 +249,7 @@ def _end(  # noqa: PLR0913 - the verdict of one execution.
     run_outcome: str = "failed",
     release_write_admission: bool = False,
     at: datetime = _FIRST_START + timedelta(minutes=5),
+    results: dict[str, Any] | None = None,
 ) -> None:
     assert projection.commit_claimed_execution(
         run_id,
@@ -261,7 +263,7 @@ def _end(  # noqa: PLR0913 - the verdict of one execution.
             outcome=run_outcome,
             finished_at=at,
             summary={},
-            results={},
+            results=results or {},
             release_write_admission=release_write_admission,
         ),
     )
@@ -1314,6 +1316,78 @@ def test_the_end_of_a_scheduled_run_sets_the_count_of_failed_runs(
 
     stored = _stored(projection, schedule.schedule_id)
     assert (stored.consecutive_failures, stored.state) == (expected, "active")
+
+
+def _adapter_refusal(run_id: str, *, flow_run_id: str | None = None) -> dict[str, Any]:
+    """Return the results of a ``sync`` refused for its adapter, as the worker records them (spec 031)."""
+    return {
+        "sync_failure": {
+            "failure_type": ADAPTER_REFUSAL_FAILURE_TYPE,
+            "reason": "adapter-not-installed",
+            "adapter": {"name": "netbox", "version": None},
+            "flow_run_id": flow_run_id or f"flow-{run_id}",
+        }
+    }
+
+
+def _refused_runs(projection: ProductProjection, schedule: ScheduleRecord, count: int, *, first: int) -> list[str]:
+    """Admit ``count`` starts of the schedule, one a day, and end each ``sync`` as refused for its adapter."""
+    run_ids: list[str] = []
+    for index in range(first, first + count):
+        result = _admit(projection, schedule, _FIRST_START + index * _DAY)
+        run_id = result.run_id or ""
+        _end(projection, run_id, results=_adapter_refusal(run_id))
+        run_ids.append(run_id)
+    return run_ids
+
+
+def test_a_run_refused_for_its_adapter_neither_counts_nor_sets_the_count_to_zero(
+    projection: ProductProjection,
+) -> None:
+    """A refused run is skipped over: the count keeps its value (spec 031, decision of 2026-11-26)."""
+    schedule = _created(projection)
+    _failed_runs(projection, schedule, 2)
+
+    refused = _refused_runs(projection, schedule, MAX_CONSECUTIVE_FAILURES, first=2)
+
+    stored = _stored(projection, schedule.schedule_id)
+    assert (stored.state, stored.state_reason, stored.consecutive_failures) == ("active", None, 2)
+    assert _schedule_events(projection, schedule) == ()
+    # Each refused run is still in the run list, with its outcome and its failure record.
+    listed = {run.run_id: run for run in projection.list_runs(RunFilters(schedule_id=schedule.schedule_id)).items}
+    for run_id in refused:
+        assert listed[run_id].outcome == "failed"
+        assert listed[run_id].results["sync_failure"]["failure_type"] == ADAPTER_REFUSAL_FAILURE_TYPE
+
+
+def test_failed_runs_on_both_sides_of_a_refused_run_stop_the_schedule(projection: ProductProjection) -> None:
+    schedule = _created(projection)
+    _failed_runs(projection, schedule, MAX_CONSECUTIVE_FAILURES - 1)
+    _refused_runs(projection, schedule, 1, first=MAX_CONSECUTIVE_FAILURES - 1)
+    assert _stored(projection, schedule.schedule_id).consecutive_failures == MAX_CONSECUTIVE_FAILURES - 1
+
+    (last,) = _failed_runs(projection, schedule, 1, first=MAX_CONSECUTIVE_FAILURES)
+
+    stopped = _stored(projection, schedule.schedule_id)
+    assert (stopped.state, stopped.state_reason, stopped.consecutive_failures) == (
+        "stopped",
+        "repeated-failures",
+        MAX_CONSECUTIVE_FAILURES,
+    )
+    (event,) = _schedule_events(projection, schedule)
+    assert event.run_id == last
+
+
+def test_a_refusal_record_of_another_execution_does_not_skip_the_run(projection: ProductProjection) -> None:
+    """The results of a run are merged, so only a record that names the ending execution skips it."""
+    schedule = _created(projection)
+    _failed_runs(projection, schedule, 2)
+    result = _admit(projection, schedule, _FIRST_START + 2 * _DAY)
+    run_id = result.run_id or ""
+
+    _end(projection, run_id, results=_adapter_refusal(run_id, flow_run_id="flow-an-earlier-execution"))
+
+    assert _stored(projection, schedule.schedule_id).consecutive_failures == 3
 
 
 def test_an_interrupted_scheduled_run_counts_as_failed(projection: ProductProjection) -> None:

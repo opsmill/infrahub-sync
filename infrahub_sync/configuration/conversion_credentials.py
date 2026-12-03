@@ -16,7 +16,7 @@ from .capabilities import get_adapter_capabilities
 if TYPE_CHECKING:
     from collections.abc import Iterable
 
-    from .capabilities import CredentialField
+    from .capabilities import CredentialField, DeclarationSource
 
 CredentialOrigin = Literal["literal", "placeholder", "variable", "none"]
 """Where a v2 credential value came from: the file, a ``${NAME}`` placeholder, a variable, or nowhere."""
@@ -59,20 +59,21 @@ def set_command(name: str, fields: Iterable[str]) -> str:
     return f"{_SET_COMMAND} {name}{username}"
 
 
-def credential_name(adapter: str, settings: Iterable[str]) -> str:
+def credential_name(adapter: str, settings: Iterable[str], *, declarations: DeclarationSource) -> str:
     """Return the name of the stored credential that fills ``settings`` of one adapter block.
 
     A block names one stored credential (spec 027 FR-020). When the credential fills one
     setting, the name is ``<adapter>-<setting>`` in lower case with ``_`` changed to ``-``,
     for example ``netbox-token``. When it fills several (a username and a password), no single
-    setting names it, and the name is ``<adapter>-account``.
+    setting names it, and the name is ``<adapter>-account``. The declaration of the adapter, from
+    ``declarations``, states its credential settings.
 
     Raises:
-        UnknownAdapterCapabilitiesError: ``adapter`` is not a bundled adapter.
+        UnknownAdapterCapabilitiesError: ``declarations`` has no declaration of ``adapter``.
         ValueError: ``settings`` is empty, or one is not a credential setting of ``adapter``.
     """
     filled = tuple(settings)
-    declared = get_adapter_capabilities(adapter).credential_setting_paths
+    declared = get_adapter_capabilities(adapter, declarations=declarations).credential_setting_paths
     for setting in filled:
         if setting not in declared:
             msg = f"{setting!r} is not a credential setting of adapter {adapter!r}"

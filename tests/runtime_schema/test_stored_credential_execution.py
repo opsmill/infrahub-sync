@@ -71,6 +71,9 @@ if TYPE_CHECKING:
     from infrahub_sync.configuration import ConfigurationPackage
     from infrahub_sync.product_store import ProductProjection
 
+# NetBox is only the example source here; the loading step is not under test (tests/conftest.py).
+pytestmark = pytest.mark.usefixtures("netbox_runs_without_adapter_row")
+
 WORKER_TOKEN = "worker-token-of-the-environment-2"  # noqa: S105 - a test value, not a secret.
 SOURCE_TOKEN = "execution-marker-source-token-7c2d"  # noqa: S105 - a test value, not a secret.
 DESTINATION_TOKEN = "execution-marker-destination-token-b41f"  # noqa: S105 - a test value, not a secret.
@@ -278,7 +281,7 @@ def workers(
     _forget_netbox_adapter()
     monkeypatch.setattr("infrahub_sync.adapters.infrahub.InfrahubClientSync", infrahub_client)
 
-    def read_schema(_package: ConfigurationPackage, _branch: str) -> dict[str, Any]:
+    def read_schema(_package: ConfigurationPackage, _branch: str, **_declarations: object) -> dict[str, Any]:
         return SNAPSHOT
 
     monkeypatch.setattr(worker_module, "read_destination_schema_snapshot", read_schema)
@@ -348,7 +351,7 @@ def test_an_error_raised_after_the_release_and_before_the_stage_collects_its_sec
     run_id = workers.run()
     seen: dict[str, bool] = {}
 
-    def failing_schema_read(_package: ConfigurationPackage, _branch: str) -> dict[str, Any]:
+    def failing_schema_read(_package: ConfigurationPackage, _branch: str, **_declarations: object) -> dict[str, Any]:
         # The stage released its values and has not yet collected the secrets of its configuration.
         seen["registered_at_the_release"] = set(MARKERS) <= set(registered_secret_values())
         logging.getLogger("infrahub_sync.adapters.test").error(

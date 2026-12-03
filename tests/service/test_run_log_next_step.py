@@ -221,6 +221,15 @@ def test_record_failure_returns_none_and_warns_when_the_claim_is_lost(
         def commit_claimed_execution(*_args: object, **_kwargs: object) -> bool:
             return False
 
+        # The failure record reads the adapter version that the run loaded (spec 031, T063).
+        @staticmethod
+        def read_run_adapter_use(run_id: str) -> object:
+            return projection.read_run_adapter_use(run_id)
+
+        @staticmethod
+        def read_adapter_version(adapter_name: str, adapter_version: str) -> object:
+            return projection.read_adapter_version(adapter_name, adapter_version)
+
     with caplog.at_level(logging.WARNING, logger="test-service"):
         recorded = _record(
             cast("ProductProjection", _LostClaim()),

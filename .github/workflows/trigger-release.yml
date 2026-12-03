@@ -12,6 +12,10 @@ on:
 
 jobs:
   publish:
+    # A release at an adapter tag (`adapters/<name>/<version>`) is the release of
+    # one adapter: trigger-adapter-release.yml has published its package already,
+    # and its tag is not a version of Sync or of the image.
+    if: ${{ !startsWith(github.ref_name, 'adapters/') }}
     # A called workflow can only keep or narrow this token: signing the image
     # needs `id-token`, and appending the image digest to the release notes needs
     # `contents: write`, which only the `record_image` job of workflow-publish.yml

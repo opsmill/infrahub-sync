@@ -1,5 +1,13 @@
 # Run Infrahub Sync remotely with Prefect
 
+> **Retired in 3.0.** The direct Prefect flow that this walkthrough serves is retired. It
+> refuses every request, a plan included, with `DirectFlowRetiredError`, before it reads a
+> configuration or looks for an adapter. A plan through Prefect is now a registered run:
+> register the configuration with the Sync API (`infrahub-sync configs register`) and plan it
+> (`infrahub-sync plan`). The steps below describe the flow as it was before it was retired;
+> steps 6 and 7 now end in a failed flow run that states the refusal. This example will be
+> removed with the flow.
+
 This example starts a Prefect server, serves the packaged `infrahub-sync` flow, and
 invokes a **plan** (read-only) and then a **confirmed sync** (writes) over Prefect's
 REST API. It reuses the `examples/custom_adapter` sync project as its source: five

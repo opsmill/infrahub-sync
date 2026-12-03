@@ -27,6 +27,7 @@ from infrahub_sync.configuration import (
     RemovedCredentialFormatError,
     parse_stored_configuration_package,
 )
+from infrahub_sync.configuration.capabilities import PACKAGED_DECLARATIONS
 from infrahub_sync.configuration.credential_admission import (
     CREDENTIAL_BLOCKS,
     STAGE_CREDENTIAL_BLOCKS,
@@ -56,6 +57,7 @@ from infrahub_sync.product_store import (
     RelatedResource,
     RunFilters,
 )
+from infrahub_sync.product_store.adapter_versions import declarations_of_configuration
 from infrahub_sync.product_store.configs import CONFIGURATION_NOT_FOUND_REASON, CONFIGURATION_VERSION_NOT_FOUND_REASON
 from infrahub_sync.product_store.models import (
     ACCOUNT_ID_PATTERN,
@@ -102,11 +104,13 @@ from .models import (
     public_run_log_page,
     public_run_page,
     public_run_resource,
+    run_adapter_resource,
 )
 from .orchestration import (
     Observation,
     OrchestrationUnavailableError,
     ServiceOrchestration,
+    Submission,
 )
 from .paging import FilterValue, decode_cursor, timestamp_cursor, timestamp_key, validate_limit
 from .plan_step import stage_plan_step
@@ -131,6 +135,9 @@ if TYPE_CHECKING:
     from infrahub_sync.product_store import Account
 
 logger = structlog.get_logger(__name__)
+# The declarations that this module gives to each reader of adapter facts: the ones stored in the
+# Sync package. This module is an entry point, so it names the source; no reader names one.
+_DECLARATIONS = PACKAGED_DECLARATIONS
 
 
 def _plan_step_timings(link: PrefectExecutionLink, *, run_id: str, prefect_state: str | None) -> PlanStepTimings | None:
@@ -393,6 +400,17 @@ class RunService:  # pylint: disable=too-many-public-methods  # the routes and t
         """Return the product store and the clock, for the account routes."""
         return AccountAccess(projection=self._projection, now=self._clock, secrets=self._secrets)
 
+    async def submit_flow_run(self, parameters: dict[str, object], *, idempotency_key: str) -> Submission:
+        """Create one flow run of the service deployment that is not a run, such as the flow run of a build job.
+
+        A replay with the same ``idempotency_key`` returns the flow run that the orchestrator
+        created first.
+
+        Raises:
+            Exception: the error of the orchestrator, which the caller translates.
+        """
+        return await self._orchestration.submit(parameters, idempotency_key=idempotency_key)
+
     def record_account_event(
         self,
         event_type: str,
@@ -566,8 +584,15 @@ class RunService:  # pylint: disable=too-many-public-methods  # the routes and t
             raise self._error(422, refused.code, refused.message, details=refused.details())
         return package, stored.package_checksum
 
-    def _stored_credential_refusal(self, package: ConfigurationPackage, stage: str) -> StoredCredentialFinding | None:
+    def _stored_credential_refusal(
+        self, package: ConfigurationPackage, stage: str, *, run_id: str | None = None
+    ) -> StoredCredentialFinding | None:
         """Return why a named stored credential cannot serve a block of the stage, or ``None``.
+
+        The fields that the source needs come from the declaration of the adapter version that
+        the run ``run_id`` recorded when it loaded its adapter, and otherwise from the one of
+        the adapter version that the configuration ``config_id`` uses (spec 031, research R12).
+        A run that is being created has recorded none yet.
 
         Only the blocks the stage connects to are checked, as the worker route releases only
         those: an apply, a resume and a verify are not refused for the credential of the
@@ -580,7 +605,12 @@ class RunService:  # pylint: disable=too-many-public-methods  # the routes and t
             return None if credential is None else tuple(credential.fields)
 
         findings = stored_credential_findings(
-            package, stored_fields, blocks=STAGE_CREDENTIAL_BLOCKS.get(stage, CREDENTIAL_BLOCKS)
+            package,
+            stored_fields,
+            blocks=STAGE_CREDENTIAL_BLOCKS.get(stage, CREDENTIAL_BLOCKS),
+            declarations=declarations_of_configuration(
+                self._projection, package.configuration.source.name, run_id=run_id, fallback=_DECLARATIONS
+            ),
         )
         return findings[0] if findings else None
 
@@ -1223,7 +1253,7 @@ class RunService:  # pylint: disable=too-many-public-methods  # the routes and t
             ) from None
         except ConfigurationPackageParseError:
             return
-        refused = self._stored_credential_refusal(package, "approve")
+        refused = self._stored_credential_refusal(package, "approve", run_id=run.run_id)
         if refused is None:
             return
         self._audit(
@@ -1740,8 +1770,9 @@ class RunService:  # pylint: disable=too-many-public-methods  # the routes and t
         page = self._projection.list_runs(run_filters, after=after, limit=page_size)
         last = page.items[-1] if page.has_more else None
         next_cursor = None if last is None else timestamp_cursor(last.started_at, last.run_id, filters)
-        counts = self._projection.automatic_resume_counts([run.run_id for run in page.items])
-        return public_run_page(page.items, next_cursor, counts)
+        run_ids = [run.run_id for run in page.items]
+        counts = self._projection.automatic_resume_counts(run_ids)
+        return public_run_page(page.items, next_cursor, counts, self._projection.run_adapter_uses(run_ids))
 
     def list_events(  # pylint: disable=too-many-arguments
         self,
@@ -2383,8 +2414,10 @@ class RunService:  # pylint: disable=too-many-public-methods  # the routes and t
         operations = self._plan_operations(run)
         automatic_resumes = self._projection.automatic_resumes_of(run.run_id)
         count = automatic_resume_count(automatic_resumes)
+        # What the run recorded when it loaded the adapter of its source (spec 031, FR-023).
+        loaded = self._projection.read_run_adapter_use(run.run_id)
         return RunResource(
-            run=public_run_resource(run, automatic_resume_count=count),
+            run=public_run_resource(run, automatic_resume_count=count, adapter=loaded),
             orchestration=tuple(orchestration),
             apply_progress=apply_progress_view(run, operations),
             resumes=run_resumes(run, lambda link: self._resume_receipt(run, link, pending), operations),
@@ -2397,6 +2430,7 @@ class RunService:  # pylint: disable=too-many-public-methods  # the routes and t
             ),
             automatic_resumes=automatic_resume_view(automatic_resumes),
             automatic_resume_count=count,
+            adapter=None if loaded is None else run_adapter_resource(loaded),
         )
 
     def _event(

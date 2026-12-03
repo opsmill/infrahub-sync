@@ -1,0 +1,1 @@
+The Webex adapter has a standalone project under `adapters/webex/`, from which `infrahub-sync adapters build` builds its adapter file. The project holds the first declaration of the adapter, and the project subclasses the generic REST API adapter of the Sync package and requires `infrahub-sync` alone.

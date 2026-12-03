@@ -6,14 +6,17 @@ title: "Adapter anatomy"
 
 > Part of: Develop > Knowledge | Related: [Sync architecture](sync-architecture.md), [Schema mapping](schema-mapping.md), [Adding an adapter](../guides/adding-an-adapter.md)
 
-An adapter is a single module under `infrahub_sync/adapters/<name>.py` that defines two
-classes: an **adapter class** that loads and writes objects, and a **model class** that the
-generated models inherit. `infrahub_sync/adapters/netbox.py` is the reference example;
+An adapter defines two classes: an **adapter class** that loads and writes objects, and a
+**model class** that the generated models inherit. A source adapter lives in a project of its own
+under `adapters/<name>/`, in the module `infrahub_sync_<name>/adapter.py`, next to its declaration
+`infrahub-sync-adapter.json`. The project is built into an adapter file that an administrator
+registers through the Sync API. The Infrahub adapter is the exception: it is part of the Sync
+package, in `infrahub_sync/adapters/infrahub.py`, and is the only destination.
+`adapters/netbox/infrahub_sync_netbox/adapter.py` is the reference example;
 `examples/custom_adapter/custom_adapter_src/custom_adapter.py` is a minimal from-scratch one.
 
-The registered Sync service runs only the adapters in `infrahub_sync/adapters/`, because only
-they have a capability declaration. A module outside the package can be loaded during local
-development, but a package that names it is refused at registration; see
+The registered Sync service runs only registered adapter files and the Infrahub adapter. A module
+outside them can be loaded during local development only; see
 [How the class is found](#how-the-class-is-found).
 
 ### The two classes
@@ -128,8 +131,9 @@ adapter that lacks either member makes `sync` or `apply` fail its pre-write veri
 The refusal names the adapter class before any write reaches the destination. The gate is an
 `isinstance` check against the protocol, so it verifies that both members are **present**, never
 that their signatures match: a wrong signature surfaces at the first operation instead.
-Other commands, including plan review, are unaffected. `infrahub` is the only adapter in this
-repository that implements the surface today.
+Other commands, including plan review, are unaffected. `infrahub` is the only adapter that
+implements the surface. An adapter file states the role `source` only, so no registered adapter can
+be a destination.
 
 An implementation must execute the single recorded operation convergently (a re-apply must not
 duplicate), return the destination node id, resolve every relationship peer through the
@@ -191,24 +195,34 @@ across models. See [Schema mapping](schema-mapping.md) for the field semantics.
 
 ### How the class is found
 
-A configuration selects the adapter in one of these ways:
+A registered package selects its source adapter by `source.name` only. The facts of the adapter
+come from a declaration, which Sync reads as data:
 
-- `name: netbox` — a built-in under `infrahub_sync/adapters/`.
-- `adapter: ./path/to/file.py:MyAdapter` — a filesystem path and class name.
-- `adapter: my_pkg.adapters:MyAdapter` — a dotted import path.
-- an installed package exposing an `infrahub_sync.adapters` entry point.
+- For a source adapter, the declaration is the `infrahub-sync-adapter.json` of the adapter version
+  that the configuration uses. A new configuration uses the newest registered version that
+  supports the running Sync version. Registration and validation of a package whose source names an
+  adapter with no registered version give the finding `missing-adapter`.
+- For `infrahub`, the declaration is `infrahub_sync/adapters/infrahub.adapter.json` in the Sync
+  package. The functions that read its schema and permissions and check its lineage live in
+  `infrahub_sync/configuration/capabilities.py` (`ADAPTER_CODE`), selected by the adapter name.
 
-`plugin_loader.py` resolves these in order.
+Registration refuses a package that sets `source.adapter`, with the finding
+`adapter-override-not-supported`, and a package that sets `destination.adapter` or
+`adapters_path` (`infrahub_sync/configuration/models.py`).
 
-A registered package is stricter. Registration looks up the source and destination `name` in
-`BUILTIN_ADAPTER_CAPABILITIES` (`infrahub_sync/configuration/capabilities.py`), which lists
-only the bundled adapters, and refuses any other name. It also refuses a filesystem `adapter`
-target, the `adapters_path` field, and any `adapter` key on the destination
-(`infrahub_sync/configuration/models.py`). A source `adapter` that names a dotted import path or
-an entry point passes that check, but the package is still refused unless its `name` is a
-bundled adapter. Filesystem paths and `adapters_path` apply only to local development loading;
-see [Local adapters](../../adapters/local-adapters.mdx) and
-[Adding an adapter](../guides/adding-an-adapter.md#the-current-boundary-for-adapters-outside-the-distribution).
+A run of a registered configuration loads the classes in `adapter_files/loading.py`: it verifies
+the adapter file of the adapter version that the configuration uses, unpacks it, appends the
+directory to the import path and imports the two classes that `entry` of the declaration names.
+It refuses the run when a class was not loaded from that directory. The destination is the Infrahub
+adapter, imported by name
+([ADR 0061](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/dev/adr/0061-only-registered-code-runs-in-a-run.md)).
+
+A run that does not go through the Sync API resolves its adapter
+through `plugin_loader.py` instead. No route of a deployment starts such a run since the direct
+Prefect flow was retired in 3.0; a test or a development script still can. The loader accepts a name, a filesystem path and class name
+(`adapter: ./path/to/file.py:MyAdapter`), a dotted import path (`adapter: my_pkg.adapters:MyAdapter`)
+and an installed package that exposes an `infrahub_sync.adapters` entry point. These forms apply to
+local development only; see [Local adapters](../../adapters/local-adapters.mdx).
 
 ### See also
 

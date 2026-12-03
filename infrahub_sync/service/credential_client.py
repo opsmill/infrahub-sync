@@ -4,6 +4,12 @@ A stage execution calls ``release_run_credentials`` after it claimed its executi
 answers with the values of the stored credentials that the blocks of the stage name
 (``POST /api/worker/runs/{run_id}/credentials``, contracts/http-api.md).
 
+A build job calls ``release_build_access`` after its worker took the job (spec 031, FR-069). The
+Sync API answers with the token of the adapter source of the job, paired with its stored
+address (``POST /api/worker/adapter-builds/{id}/credentials``).
+A refusal is a ``BuildAccessUnavailableError`` with the code of the refusal and, for a value that
+cannot be decrypted, what it belongs to.
+
 The admission of a scheduled start calls ``read_schedule_proposed_change_states`` before its run
 exists (``POST /api/worker/schedules/{schedule_id}/proposed-change-states``). The Sync API reads
 Infrahub itself and answers with the state of each earlier proposed change. That answer holds no
@@ -69,6 +75,8 @@ _FORBIDDEN: Final = 403
 # The answer of the states route when the Sync API could not read Infrahub, and its code.
 _READ_FAILED: Final = 424
 _READ_FAILED_CODE: Final = "proposed-change-read-failed"
+# The longest name or address of a refusal of the build route that an error keeps.
+_SUBJECT_MAX_LENGTH: Final = 2048
 
 CredentialUnavailableReason = Literal[
     "api-unreachable",
@@ -81,6 +89,7 @@ CredentialUnavailableReason = Literal[
 ]
 
 _API_UNREACHABLE: Final[CredentialUnavailableReason] = "api-unreachable"
+_WORKER_TOKEN_REFUSED: Final[CredentialUnavailableReason] = "worker-token-refused"
 _RELEASE_REFUSED: Final[CredentialUnavailableReason] = "release-refused"
 
 # The refusal codes of the worker route that have a reason of their own (research R6).
@@ -201,6 +210,126 @@ def release_run_credentials(
     if response.status_code != _OK:
         raise _refusal(response)
     return _released(response, run_id)
+
+
+class BuildAccessUnavailableError(RuntimeError):
+    """The worker could not get the access values of its build job. The message holds no value.
+
+    ``code`` is the code of the refusal of the Sync API, or ``api-unreachable``, ``worker-token-refused``
+    or ``answer-invalid``. ``kind`` and ``subject`` name what a value that cannot be decrypted
+    belongs to: ``adapter-source`` and its name, kept only when it has the form of one.
+    """
+
+    def __init__(self, code: str, *, kind: str | None = None, subject: str | None = None) -> None:
+        parts = [f"the Sync API did not release the access values of the build job; code {code}"]
+        if kind is not None and subject is not None:
+            parts.append(f"{kind} {subject}")
+        super().__init__("; ".join(parts))
+        self.code = code
+        self.kind = kind
+        self.subject = subject
+
+
+@dataclass(frozen=True)
+class ReleasedBuildAccess:
+    """The token of an adapter source and its address, or neither for a source archive."""
+
+    source_address: str | None = None
+    token: str | None = field(default=None, repr=False)
+
+
+def release_build_access(
+    build_job_id: str,
+    worker_identity: str,
+    *,
+    settings: WorkerSettings | None = None,
+    sleep: Callable[[float], object] = time.sleep,
+    transport: httpx.BaseTransport | None = None,
+) -> ReleasedBuildAccess:
+    """Return the access values of one build job that this worker took, each with its address.
+
+    Every released value is added to the redaction registry before the answer is checked.
+    ``settings``, ``sleep`` and ``transport`` are as for ``release_run_credentials``.
+
+    Raises:
+        BuildAccessUnavailableError: the Sync API could not be reached after the retries, it
+            refused, or its answer is not the contract. No value is in the error.
+        NoRedactionScopeError: no redaction registry is bound; checked before the request.
+        CredentialSettingsError: ``settings`` is not given and the variables of the worker break a rule.
+    """
+    register_secret_values(())
+    request = _Request(
+        path=f"/worker/adapter-builds/{quote(build_job_id, safe='')}/credentials",
+        body={"worker_identity": worker_identity},
+        context={"build_job_id": build_job_id},
+    )
+    try:
+        response = _post(request, settings, sleep, transport)
+    except CredentialUnavailableError as error:
+        raise BuildAccessUnavailableError(error.reason) from None
+    if response.status_code != _OK:
+        document = _json(response)
+        code = _error_code(document)
+        if response.status_code in {_UNAUTHENTICATED, _FORBIDDEN}:
+            raise BuildAccessUnavailableError(_WORKER_TOKEN_REFUSED)
+        details = document["error"].get("details") if code is not None else None
+        details = details if isinstance(details, dict) else {}
+        kind = details.get("kind")
+        subject = details.get("name") if kind == "adapter-source" else None
+        known = kind == "adapter-source" and isinstance(subject, str) and _subject(subject)
+        raise BuildAccessUnavailableError(
+            code or _RELEASE_REFUSED, kind=kind if known else None, subject=subject if known else None
+        )
+    return _released_access(response, build_job_id)
+
+
+def _subject(text: str) -> bool:
+    """Return whether a name or an address of a refusal can be kept: printable and of a bounded length."""
+    return 0 < len(text) <= _SUBJECT_MAX_LENGTH and text.isprintable()
+
+
+def _released_access(response: httpx.Response, build_job_id: str) -> ReleasedBuildAccess:
+    """Register every value of the answer, then check the answer and return the access values.
+
+    Raises:
+        BuildAccessUnavailableError: ``answer-invalid``.
+    """
+    document = _json(response)
+    if not isinstance(document, dict):
+        raise BuildAccessUnavailableError(_ANSWER_INVALID)
+    source = document.get("adapter_source")
+    entries = [source]
+    # Before any check: an answer that is refused below has its values in the registry too.
+    for entry in entries:
+        if isinstance(entry, dict):
+            register_secret_values(
+                value for key in ("username", "password", "token") if isinstance(value := entry.get(key), str)
+            )
+    if document.get("build_job_id") != build_job_id:
+        raise BuildAccessUnavailableError(_ANSWER_INVALID)
+    try:
+        return ReleasedBuildAccess(
+            source_address=None if source is None else _text(source, "address", optional=False),
+            token=None if source is None else _text(source, "token"),
+        )
+    except (TypeError, KeyError):
+        raise BuildAccessUnavailableError(_ANSWER_INVALID) from None
+
+
+def _text(entry: Any, key: str, *, optional: bool = True) -> str | None:
+    """Return one text value of an object of the answer.
+
+    Raises:
+        TypeError: the entry is not an object, or the value is not text (or ``None`` when optional).
+    """
+    if not isinstance(entry, dict):
+        raise TypeError
+    value = entry.get(key)
+    if value is None and optional:
+        return None
+    if not isinstance(value, str):
+        raise TypeError
+    return value
 
 
 def read_schedule_proposed_change_states(

@@ -1,8 +1,14 @@
-"""A stand-in for the Sync API client the development tasks store credentials with.
+"""Stand-ins for the Sync API client and for `adapters.publish-local` of the development tasks.
 
-`dev.start` stores the development credentials through the Sync API after the stack starts.
-No test of the development tasks may reach a Sync API, so every test in this directory gets
-this stand-in in place of the real client. It keeps a digest of each value, never the value.
+`dev.start` stores the development credentials through the Sync API after the stack starts,
+and `dev.demo` adds the package index of the stack to the package index setting. No test of the
+development tasks may reach a Sync API, so every test in this directory gets this stand-in in
+place of the real client. It keeps a digest of each value, never the value.
+
+The `preview` and `demo` presets run `adapters.publish-local`, which builds wheels and writes
+certificates into the checkout; every test here records the call instead. The folder of the
+development certificate authority is reported missing, so no Compose command depends on what an
+earlier `publish-local` left in the checkout.
 """
 
 from __future__ import annotations
@@ -76,6 +82,25 @@ class CredentialClient:
         self._refuse()
         assert name in self._store.existing
         self._store.calls.append(("set", name, digest(token)))
+
+
+@dataclass
+class PublishLocal:
+    """The runs of `adapters.publish-local` that the development tasks asked for."""
+
+    runs: int = 0
+
+    def run(self, _context: object) -> None:
+        self.runs += 1
+
+
+@pytest.fixture(autouse=True)
+def publish_local(monkeypatch: pytest.MonkeyPatch) -> PublishLocal:
+    """Record `adapters.publish-local`, and report no development certificate authority, for every test here."""
+    recorder = PublishLocal()
+    monkeypatch.setattr(dev, "_publish_local", recorder.run)
+    monkeypatch.setattr(dev, "development_ca_directory", lambda: None)
+    return recorder
 
 
 @pytest.fixture(autouse=True)

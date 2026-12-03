@@ -32,6 +32,7 @@ compares that list with the empty list, or compares digests.
 
 from __future__ import annotations
 
+import contextlib
 import dataclasses
 import functools
 import hashlib
@@ -61,16 +62,28 @@ from sqlalchemy.engine import make_url
 from structlog.testing import capture_logs
 from typer.testing import CliRunner
 
+from infrahub_sync.adapter_files.source_archive import project_files, source_archive_limits
 from infrahub_sync.cli import app as cli_app
 from infrahub_sync.client import SyncClient
+from infrahub_sync.execution import redaction_scope
+from infrahub_sync.product_store import NewAdapterVersion, NewBuildJob
 from infrahub_sync.runtime_schema import RuntimeSideModels
 from infrahub_sync.runtime_schema import worker as worker_module
 from infrahub_sync.service import credential_client
 from infrahub_sync.service import flow as service_flow
+from infrahub_sync.service.adapter_build_flow import (
+    git_source_reader,
+    released_build_access,
+    run_build_job,
+    worker_build_environment,
+)
 from infrahub_sync.service.auth import apply_worker_account
 from infrahub_sync.service.flow import service_sync_run
 from infrahub_sync.service.orchestration import Submission
 from infrahub_sync.service.settings import WORKER_API_URL_ENV, WORKER_TOKEN_ENV
+from tests.adapter_files.archives import declaration_document
+from tests.adapter_files.git_server import GIT, GitServer, TestRepository
+from tests.adapter_files.package_index import TestAuthority
 from tests.configuration.validation_packages import credential_package_data
 from tests.helpers.stored_credentials import TEST_ENCRYPTION_KEY
 from tests.runtime_schema.test_registered_execution import (
@@ -89,14 +102,24 @@ if TYPE_CHECKING:
     from collections.abc import Iterator
 
     from infrahub_sync.configuration import ConfigurationPackage
-    from infrahub_sync.product_store import ProductProjection
+    from infrahub_sync.product_store import BuildJob, ProductProjection
+    from infrahub_sync.service.adapter_build_flow import BuildAccess
+
+# NetBox is only the example source here; the loading step is not under test (tests/conftest.py).
+pytestmark = pytest.mark.usefixtures("netbox_runs_without_adapter_row")
 
 API_URL = "http://sync-api.test:8000"
 WORKER_TOKEN = "worker-token-of-the-marker-test-1"  # noqa: S105 - a test value, not a secret.
 # The two values no output may hold. Test values only; they reach no system.
 SOURCE_MARKER = "marker-source-3b9e61d07c5a4f28-stored-credential"
 DESTINATION_MARKER = "marker-destination-a4c81f5e9d0b7263-stored-credential"
-MARKERS = (SOURCE_MARKER, DESTINATION_MARKER)
+# The token of an adapter source (spec 031, T161).
+ADAPTER_SOURCE_MARKER = "marker-adapter-source-7f3c90a1e5d24b68-token"
+MARKERS = (SOURCE_MARKER, DESTINATION_MARKER, ADAPTER_SOURCE_MARKER)
+ADAPTER_SOURCE = "marker-repository"
+# The repository of the adapter source: a project whose declaration names a reserved name, so the
+# worker reads it with the token and the job ends at the rule of a reserved name (T162, T163).
+MARKER_PROJECT = Path(__file__).resolve().parent / "fixtures" / "adapter_projects" / "marker"
 SOURCE_CREDENTIAL = "netbox-marker"
 DESTINATION_CREDENTIAL = "infrahub-marker"
 OLD_VARIABLE_PREFIX = "INFRAHUB_SYNC_CREDENTIAL_"
@@ -104,6 +127,13 @@ OLD_VARIABLE_PREFIX = "INFRAHUB_SYNC_CREDENTIAL_"
 WORKER_ROUTE_PREFIX = "/worker/"
 # The parameters of a `GET` route that this test has no value for: the test creates no schedule.
 UNFILLED_PARAMETERS = {"schedule_id"}
+# The adapter version that the read of every route views.
+ADAPTER_NAME = "sample"
+ADAPTER_VERSION = "1.0.0"
+# The build job that the read of every route views.
+BUILD_JOB_ID = "build-marker"
+BUILD_WORKER = "6d1f6f7e-0000-4000-8000-0000000000aa"
+NAME_RESERVED = "adapter-name-reserved"
 
 
 def _digest(value: object) -> str:
@@ -300,7 +330,54 @@ class Product:
             "registry_version": [version["registry_version"]],
             "artifact_id": sorted(_values_of(artifacts, "artifact_id")),
         }
-        names_of = {"credentials": [SOURCE_CREDENTIAL, DESTINATION_CREDENTIAL], "accounts": ["admin"]}
+        # One adapter version, recorded in the store: this product registers no adapter file.
+        self.store.register_adapter_version(
+            NewAdapterVersion(
+                adapter_name=ADAPTER_NAME,
+                adapter_version=ADAPTER_VERSION,
+                sha256=_digest("the adapter file of this test"),
+                size_bytes=1,
+                python_tag="py3",
+                platform="any",
+                declaration=declaration_document(name=ADAPTER_NAME, version=ADAPTER_VERSION),
+                sync_versions=">=3,<4",
+                libraries="{}",
+                origin="api",
+            ),
+            actor=self.api.identifier("admin"),
+        )
+        values["version"] = [ADAPTER_VERSION]
+        # One build job of a source archive that ended built, with the answer of its install (spec 031).
+        file_sha256 = _digest("the adapter file of this test")
+        self.store.create_build_job(
+            NewBuildJob(
+                build_job_id=BUILD_JOB_ID,
+                source_kind="archive",
+                reason="marker test: build",
+                requested_by=self.api.identifier("admin"),
+                archive_sha256=_digest("the source archive of this test"),
+                adapter_name=ADAPTER_NAME,
+                adapter_version=ADAPTER_VERSION,
+            )
+        )
+        self.store.take_build_job(BUILD_JOB_ID, worker_identity="marker-worker", time_limit_seconds=600)
+        self.store.end_build_job(
+            BUILD_JOB_ID,
+            worker_identity="marker-worker",
+            state="built",
+            sha256_hex=file_sha256,
+            install_result={
+                "status": 200,
+                "body": {"adapter": {"name": ADAPTER_NAME, "version": ADAPTER_VERSION, "sha256": file_sha256}},
+            },
+        )
+        values["build_job_id"] = [BUILD_JOB_ID]
+        names_of = {
+            "credentials": [SOURCE_CREDENTIAL, DESTINATION_CREDENTIAL],
+            "accounts": ["admin"],
+            "adapters": [ADAPTER_NAME],
+            "adapter-sources": [ADAPTER_SOURCE],
+        }
         left_out: list[str] = []
         document = cast("Any", self.api.client.app).openapi()
         for path, operations in sorted(document["paths"].items()):
@@ -424,7 +501,7 @@ def product(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Product
     _forget_netbox_adapter()
     monkeypatch.setattr("infrahub_sync.adapters.infrahub.InfrahubClientSync", infrahub_client)
 
-    def read_schema(_package: ConfigurationPackage, _branch: str) -> dict[str, Any]:
+    def read_schema(_package: ConfigurationPackage, _branch: str, **_declarations: object) -> dict[str, Any]:
         return SNAPSHOT
 
     monkeypatch.setattr(worker_module, "read_destination_schema_snapshot", read_schema)
@@ -483,9 +560,26 @@ def product(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Product
     _forget_netbox_adapter()
 
 
+def _repository(root: Path) -> TestRepository:
+    """Return a repository with the marker project below ``adapters/marker`` at the tag ``v1.0.0``."""
+    repository = TestRepository(root)
+    files = project_files(MARKER_PROJECT)
+    declaration = json.loads(files["infrahub-sync-adapter.json"])
+    files["infrahub-sync-adapter.json"] = json.dumps({**declaration, "name": "genericrestapi"}).encode()
+    repository.commit({f"adapters/marker/{path}": content for path, content in files.items()})
+    repository.tag("v1.0.0")
+    return repository
+
+
+@pytest.mark.skipif(GIT is None, reason="the worker reads the adapter source with the program git")
 def test_no_output_holds_the_value_of_a_stored_credential(  # noqa: PLR0914, PLR0915 - one scenario, searched in every place.
     product: Product, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
+    authority = TestAuthority(product.root / "git-authority")
+    bundle = authority.bundle(product.root / "git-authority.pem")
+    git_server = GitServer(authority, _repository(product.root / "git-repositories").root, token=ADAPTER_SOURCE_MARKER)
+    serving = contextlib.ExitStack()
+    serving.enter_context(git_server)
     records = _Records()
     root_logger = logging.getLogger()
     previous_level = root_logger.level
@@ -501,6 +595,11 @@ def test_no_output_holds_the_value_of_a_stored_credential(  # noqa: PLR0914, PLR
                 key="marker-create-destination",
                 body={"name": DESTINATION_CREDENTIAL, "token": DESTINATION_MARKER, "description": "marker test"},
             )
+            # An adapter source with a token, created with the CLI.
+            product.cli(
+                "adapters", "sources", "create", ADAPTER_SOURCE, "--address", git_server.address(),
+                "--token-stdin", stdin=ADAPTER_SOURCE_MARKER + "\n",
+            )  # fmt: skip
             version = product.request(
                 "POST", "/configs", key="marker-register", body={"package": _package(), "reason": "register"}
             )["version"]
@@ -531,6 +630,62 @@ def test_no_output_holds_the_value_of_a_stored_credential(  # noqa: PLR0914, PLR
             applied = product.execute(run_id, monkeypatch)
             assert applied.is_completed(), applied.type
 
+            # A build job of the adapter source, requested through the install route and run by a
+            # worker: the worker takes the job, receives the token
+            # through the worker route of the build job, and gives the token to the reader of the
+            # repository, which runs git against a repository of the test that requires the token.
+            # The project names a reserved name, so the job ends failed with a record, an event and
+            # log lines that the search below covers (spec 031, T160, T162, T163).
+            source_build_job_id = product.request(
+                "POST",
+                "/adapters/install/adapter-source",
+                key="marker-install-adapter-source",
+                body={
+                    "adapter_source": ADAPTER_SOURCE,
+                    "reference": "v1.0.0",
+                    "directory": "adapters/marker",
+                    "reason": "marker test: build from the adapter source",
+                },
+            )["build_job_id"]
+            received: dict[str, Any] = {}
+
+            def access(job: BuildJob) -> BuildAccess:
+                built = released_build_access(
+                    job,
+                    worker_identity=BUILD_WORKER,
+                    release=functools.partial(credential_client.release_build_access, transport=product.transport),
+                )
+                received["values"] = {_digest(value) for value in built.secret_values}
+                return built
+
+            reader = git_source_reader(limits=source_archive_limits(), ca_bundle=bundle)
+
+            def read_repository(job: BuildJob, token: str | None, *, work: Path, deadline: Any) -> Any:  # noqa: ANN401
+                received["token"] = _digest(token)
+                try:
+                    return reader(job, token, work=work, deadline=deadline)
+                finally:
+                    # The work directory of the read, before the job removes it.
+                    received["left"] = [
+                        path.name for path in work.rglob("*") if path.is_file() and _holds_a_marker(path.read_bytes())
+                    ]
+
+            environment = dataclasses.replace(
+                worker_build_environment(product.store, BUILD_WORKER, product.root / "build-scratch"),
+                access=access,
+                ca_bundle=bundle,
+                git_reader=read_repository,
+            )
+            with redaction_scope() as registry:
+                ended = run_build_job(source_build_job_id, environment, secrets=registry)
+            assert ended is not None
+            assert (ended.state, ended.cause) == ("failed", NAME_RESERVED)
+            assert received["token"] == _digest(ADAPTER_SOURCE_MARKER)
+            assert received["left"] == []
+            # The token reached the repository, as the header of the requests to its address.
+            assert any(header is not None for header in git_server.authorizations)
+            assert received["values"] == {_digest(ADAPTER_SOURCE_MARKER)}
+
             # Everything a person reads afterwards: every route that reads, and the CLI.
             left_out = product.read_every_route(run_id, version)
             for arguments in (
@@ -544,11 +699,14 @@ def test_no_output_holds_the_value_of_a_stored_credential(  # noqa: PLR0914, PLR
                 ("runs", "plan", run_id),
                 ("runs", "results", run_id),
                 ("runs", "artifacts", run_id),
+                ("adapters", "sources", "list"),
+                ("adapters", "sources", "show", ADAPTER_SOURCE, "--json"),
             ):
                 product.cli(*arguments)
     finally:
         root_logger.removeHandler(records)
         root_logger.setLevel(previous_level)
+        serving.close()
 
     stored = product.store.lookup_run(run_id).value
     assert stored is not None
@@ -567,7 +725,11 @@ def test_no_output_holds_the_value_of_a_stored_credential(  # noqa: PLR0914, PLR
     assert len(product.clients["applied_operations"]) == len(plan["operations"]) > 0
     # And the search finds a value where one is: the two answers of the worker route.
     worker_answers = product.answers.holding(worker_route=True)
-    assert worker_answers == [f"POST /worker/runs/{run_id}/credentials -> 200"] * 2
+    assert worker_answers == [
+        f"POST /worker/runs/{run_id}/credentials -> 200",
+        f"POST /worker/runs/{run_id}/credentials -> 200",
+        f"POST /worker/adapter-builds/{source_build_job_id}/credentials -> 200",
+    ]
 
     # 1. Every answer of the Sync API except the worker route.
     assert product.answers.holding(worker_route=False) == []
@@ -584,6 +746,10 @@ def test_no_output_holds_the_value_of_a_stored_credential(  # noqa: PLR0914, PLR
         f"GET /runs/{run_id}/results",
         f"GET /runs/{run_id}/logs",
         "GET /events",
+        f"GET /adapter-builds/{BUILD_JOB_ID}",
+        "POST /adapter-sources",
+        "GET /adapter-sources",
+        f"GET /adapter-sources/{ADAPTER_SOURCE}",
     ):
         assert expected in read, f"no answer of `{expected}` was searched"
     unexpected = sorted(path for path in left_out if not UNFILLED_PARAMETERS & set(_parameters(path)))
@@ -591,7 +757,7 @@ def test_no_output_holds_the_value_of_a_stored_credential(  # noqa: PLR0914, PLR
 
     # 2. The output of the CLI.
     assert [label for label, held in product.cli_output if held] == []
-    assert len(product.cli_output) == 11
+    assert len(product.cli_output) == 14
 
     # 3. The logs, the structured log events, and the standard output and error of the process.
     assert [number for number, line in enumerate(records.lines) if _holds_a_marker(line)] == []
@@ -605,6 +771,8 @@ def test_no_output_holds_the_value_of_a_stored_credential(  # noqa: PLR0914, PLR
         "run": json.dumps(stored.model_dump(mode="json")),
         "audit events": product.api.stored_text(),
         "credential uses": repr(product.store.credential_uses(run_id)),
+        # The build job of the adapter source, as its worker ended it.
+        "build job": repr(product.store.read_build_job(source_build_job_id)),
         "configuration version": json.dumps(version),
     }
     assert [name for name, text in run_records.items() if _holds_a_marker(text)] == []
@@ -612,6 +780,8 @@ def test_no_output_holds_the_value_of_a_stored_credential(  # noqa: PLR0914, PLR
     # 5. The SQLite store, and every file the Sync API, the worker and Prefect wrote.
     dump = product.store_dump()
     assert SOURCE_CREDENTIAL in dump, "the dump does not hold the stored credentials"
+    assert ADAPTER_SOURCE in dump, "the dump does not hold the adapter source"
+    assert "adapter_package_index" not in dump
     dump_holds_a_marker = _holds_a_marker(dump)
     assert not dump_holds_a_marker
     # The dump prints a BLOB column as hexadecimal text.

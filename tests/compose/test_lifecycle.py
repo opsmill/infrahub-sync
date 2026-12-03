@@ -15,6 +15,7 @@ on purpose.
 from __future__ import annotations
 
 import json
+import re
 import time
 import uuid
 from typing import TYPE_CHECKING, Any
@@ -55,6 +56,12 @@ pytestmark = pytest.mark.compose
 # Its own ports, so this deployment and the shared one can both be up.
 API_PORT = "8031"
 PREFECT_PORT = "4231"
+# The busy check and the approved path both register the smoke configuration on this
+# module's deployment, and a name serves one configuration only.
+BUSY_CHECK_NAME = "compose-suite-busy-check"
+# The key of an adapter file that a start stores from the image, below the prefix of the store:
+# `adapters/<name>/<version>/<sha256>/file`.
+IMAGE_ADAPTER_KEY = re.compile(r"(?:.+/)?adapters/[^/]+/[^/]+/[0-9a-f]{64}/file")
 BUSY_OBSERVATION_SECONDS = 30
 # The tail an operator asks `docker compose logs` for, per service.
 LOG_TAIL = 200
@@ -256,7 +263,9 @@ def test_a_busy_worker_is_still_ready_at_the_deployment_level(started: Deploymen
     worker = started.container("sync-worker")
     with api_client(started, principal) as client:
         config_id, registry_version = register(
-            client, smoke_package(started.destination), "compose suite: configuration for the busy check"
+            client,
+            smoke_package(started.destination, BUSY_CHECK_NAME),
+            "compose suite: configuration for the busy check",
         )
         paused = docker(["pause", worker])
         assert paused.returncode == 0, paused.stderr
@@ -519,7 +528,9 @@ def test_the_next_up_after_down_volumes_is_a_cold_bootstrap(started: Deployment)
 
         state = probe_json(started, DURABLE_STATE)
         assert state["runs"] == 0, state["runs"]
-        assert state["objects"] == [], state["objects"]
+        # The adapter files of the image are stored again by this new start (spec 031, FR-032);
+        # no other object, so nothing that a run wrote survived.
+        assert [key for key in state["objects"] if not IMAGE_ADAPTER_KEY.fullmatch(key)] == [], state["objects"]
         assert state["configuration_versions"] == [], state["configuration_versions"]
         assert volume_exists(foreign), "the cold start took a volume this project does not own"
     finally:

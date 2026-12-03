@@ -177,32 +177,26 @@ def test_the_legacy_loader_still_resolves_a_checkout_module() -> None:
     assert PluginLoader().resolve(CHECKOUT_MODULE).__name__ == "InstalledSourceAdapter"
 
 
-def test_a_registered_run_refuses_a_checkout_dotted_source(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    """The execution-level case: admission, not just the resolver, closes the hole."""
-    from infrahub_sync.configuration import parse_configuration_package
-    from infrahub_sync.configuration.runtime import resolve_runtime_instance
-    from infrahub_sync.runtime_schema import build_runtime_model_plan
-    from infrahub_sync.runtime_schema import worker as worker_module
-    from tests.configuration.validation_packages import credential_package_data
+def test_a_registered_run_refuses_a_checkout_dotted_source(tmp_path: Path) -> None:
+    """The execution-level case, since spec 031: `source.adapter` is refused before any resolution.
 
-    snapshot = {
-        "BuiltinTag": {
-            "human_friendly_id": ["name__value"],
-            "uniqueness_constraints": [["name__value"]],
-            "attributes": {"name": {"kind": "Text", "optional": False, "default_value": None, "unique": True}},
-            "relationships": {},
-        }
-    }
-    monkeypatch.setattr(worker_module, "read_destination_schema_snapshot", lambda _package, _branch: snapshot)
-    # The fields that the Sync API released to the run for each block of the package.
-    released = {"source": {"token": "provenance-canary"}, "destination": {"token": "provenance-canary"}}
+    Earlier releases refused this source when the provenance rule answered. A run now loads the
+    registered adapter file of its configuration, so the dotted target is never resolved and
+    never imported; the provenance rule above still guards the installed-only loader.
+    """
+    from infrahub_sync.configuration import parse_configuration_package
+    from tests.configuration.validation_packages import credential_package_data
+    from tests.runtime_schema.override_refusals import (
+        assert_registration_refuses_the_override,
+        assert_run_start_refuses_the_override,
+    )
+
     content = credential_package_data()
     content["configuration"]["schema_mapping"] = [
         {"name": "BuiltinTag", "mapping": "extras.tags", "fields": [{"name": "name", "mapping": "name"}]}
     ]
     content["configuration"]["source"]["adapter"] = CHECKOUT_MODULE
     package = parse_configuration_package(content)
-    instance = resolve_runtime_instance(package, directory=str(tmp_path), released=released)
 
-    with pytest.raises(PluginLoadError, match="installed distribution"):
-        build_runtime_model_plan(package=package, instance=instance, run_branch=None, scope="both")
+    assert_registration_refuses_the_override(package)
+    assert_run_start_refuses_the_override(package, tmp_path)

@@ -58,7 +58,7 @@ def test_the_ca_bundle_is_installed_before_any_client_is_built(
     set_process_start_settings(monkeypatch)
     monkeypatch.setattr(module, "install_custom_ca_bundle", install)
     monkeypatch.setattr(module, first_client_step, build)
-    monkeypatch.setattr(worker, "_pool_argument", lambda _argv: "default")
+    monkeypatch.setattr(worker, "_arguments", lambda _argv: ("default", "sync"))
 
     with pytest.raises(_StopError):
         module.main()

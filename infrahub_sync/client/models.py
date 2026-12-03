@@ -21,6 +21,8 @@ from pydantic import (
     model_validator,
 )
 
+from infrahub_sync.adapter_files.git_references import directory_refusal, reference_refusal
+
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
@@ -31,6 +33,8 @@ TerminalOutcome = Literal["succeeded", "failed", "cancelled", "abandoned", "ambi
 # The longest `cause` and `next_action` text a failed stage records in a run's results, and the
 # longest the CLI prints of each.
 MAX_FAILURE_CAUSE_TEXT = 1000
+# The longest Infrahub error code, node kind and attribute name a stage failure record holds.
+MAX_FAILURE_NAME_TEXT = 128
 
 # The fixed next actions the service records and the CLI prints as `hint:`. Defined here because
 # the CLI and the service both import this module, and the CLI uses them for a record an older
@@ -107,11 +111,18 @@ _REGISTRY_VERSION_MESSAGE = "registry_version must be an integer in the registry
 _REASON_MESSAGE = "reason must be printable and trimmed"
 # The longest reason a request can give for an action.
 REASON_MAX_LENGTH = 512
+# The longest text of an adapter version that a request carries, as the Sync API reads it.
+ADAPTER_VERSION_TEXT_MAX_LENGTH = 64
 # The rule of a local account name (spec 022, research R8), which the Sync API and the client both
 # apply: no space, so a name differs from every placeholder and is safe in a URL path.
 ACCOUNT_NAME_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9._@-]{0,63}$"
 # The name of a stored credential, as a package names it in ``credential:`` (spec 027).
 CREDENTIAL_NAME_PATTERN = r"^[a-z][a-z0-9-]{0,62}$"
+# The name of an adapter, as a configuration package names it in ``source.name`` (spec 031).
+ADAPTER_NAME_PATTERN = r"^[a-z][a-z0-9_-]{0,127}$"
+# The text of an adapter version that the client sends in a URL path. The Sync API decides whether
+# the text is a version.
+ADAPTER_VERSION_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9.+!_-]{0,63}$"
 _JSON_PACKAGE_MESSAGE = "package must be recursively exact JSON-native"
 _PACKAGE_CHECK_FIELDS_MESSAGE = "exactly one of package and document is required"
 _ARTIFACT_TIME_MESSAGE = "artifact-reference timestamps must include a timezone"
@@ -130,6 +141,10 @@ _HEALTH_STATUS_MESSAGE = (
 )
 _HEALTH_TIME_MESSAGE = "health timestamps must include a timezone"
 _WORKERS_HEALTH_MESSAGE = "worker details must be present exactly when the worker state is known"
+_ADAPTERS_HEALTH_MESSAGE = (
+    "the adapters check must be degraded exactly when a version cannot run or a configuration is not valid, "
+    "its lists must match its counts, and it must report nothing when its state is unknown"
+)
 _ARTIFACT_IDS_MESSAGE = "artifact IDs must be unique within a product record"
 _ARTIFACT_OWNER_MESSAGE = "every artifact reference must belong to the product record's run ID"
 _EXECUTION_IDS_MESSAGE = "execution IDs must be unique within a product record"
@@ -455,6 +470,18 @@ class RunApprovalResource(_ResourceModel):
         return checked
 
 
+class RunAdapterResource(_ResourceModel):
+    """The adapter version that a run loaded for its source, with the checksum that the run verified (spec 031).
+
+    The values are copies that the run recorded, so they stay as they are after the adapter
+    version is removed.
+    """
+
+    name: str
+    version: str
+    sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
 class PublicRunResource(_ResourceModel):
     """Represent the public product record for one Sync run."""
 
@@ -493,6 +520,9 @@ class PublicRunResource(_ResourceModel):
     # How many times Sync resumed the run's interrupted write without a person (spec 030).
     # A Sync API that predates spec 030 returns no value, and the run reads as never resumed.
     automatic_resume_count: int = Field(default=0, ge=0)
+    # The adapter version that the run loaded for its source (spec 031). ``None`` for a run that
+    # loaded no source adapter, and for a Sync API that predates the field.
+    adapter: RunAdapterResource | None = None
 
     @field_validator("started_at", "finished_at", "scheduled_start_at")
     @classmethod
@@ -724,17 +754,94 @@ def expected_health_status(
     return "healthy"
 
 
+class AdapterVersionHealthResource(_ResourceModel):
+    """Report one active adapter version that cannot run under this Sync release (FR-034).
+
+    ``causes`` holds the code of each reason, which is also the cause of the refusal of a run:
+    ``adapter-sync-version-unsupported``, ``adapter-library-version``, ``adapter-library-provided``
+    or ``adapter-library-missing``. ``configurations`` is the number of configurations whose source
+    names the adapter; it can be zero.
+    """
+
+    name: str
+    version: str
+    causes: list[str] = Field(min_length=1)
+    configurations: int = Field(ge=0, strict=True)
+
+
+class AdapterNewerVersionHealthResource(_ResourceModel):
+    """Report one adapter whose kept version that a start added is ordered after its active version (decision E).
+
+    ``available`` is the highest such version; ``infrahub-sync adapters activate`` makes it active.
+    """
+
+    name: str
+    active: str
+    available: str
+
+
+class AdaptersHealthResource(_ResourceModel):
+    """Report the facts of FR-034 on the adapter versions, as the check ``adapters`` of ``GET /api/health``.
+
+    The three counts are those of every answer: ``versions_that_cannot_run``, the active versions
+    that a run would refuse under this Sync release; ``newer_maintained_versions``, the adapters
+    whose kept version that a start added is newer than the active version; and
+    ``configurations_not_valid``, the configurations that are not valid with the active version of
+    their adapter. ``versions`` and ``newer_versions`` name them, and only an answer to a signed-in
+    caller holds them (decision 5); they are ``None`` otherwise. No field names a configuration.
+
+    ``degraded`` when ``versions_that_cannot_run`` or ``configurations_not_valid`` is above zero: a
+    newer maintained version alone does not degrade the check. ``unknown`` when the product
+    database could not be read; the counts are then ``None`` and the lists empty. This check does
+    not change the ``status`` of the report: an install or an activation by an administrator
+    repairs it, a restart does not.
+    """
+
+    status: Literal["ok", "degraded", "unknown"]
+    versions_that_cannot_run: int | None = Field(default=None, ge=0, strict=True)
+    newer_maintained_versions: int | None = Field(default=None, ge=0, strict=True)
+    configurations_not_valid: int | None = Field(default=None, ge=0, strict=True)
+    versions: list[AdapterVersionHealthResource] | None = None
+    newer_versions: list[AdapterNewerVersionHealthResource] | None = None
+
+    @model_validator(mode="after")
+    def _require_consistent_check(self) -> AdaptersHealthResource:
+        counts = (self.versions_that_cannot_run, self.newer_maintained_versions, self.configurations_not_valid)
+        if self.status == "unknown":
+            consistent = all(count is None for count in counts) and not self.versions and not self.newer_versions
+        else:
+            consistent = (
+                self.versions_that_cannot_run is not None
+                and self.newer_maintained_versions is not None
+                and self.configurations_not_valid is not None
+                and (self.status == "degraded")
+                == (self.versions_that_cannot_run > 0 or self.configurations_not_valid > 0)
+                and (self.versions is None or len(self.versions) == self.versions_that_cannot_run)
+                and (self.newer_versions is None or len(self.newer_versions) == self.newer_maintained_versions)
+            )
+        if not consistent or (self.versions is None) != (self.newer_versions is None):
+            raise ValueError(_ADAPTERS_HEALTH_MESSAGE)
+        return self
+
+    def without_names(self) -> AdaptersHealthResource:
+        """Return the check as a caller without sign-in receives it: the status and the counts only."""
+        return self.model_copy(update={"versions": None, "newer_versions": None})
+
+
 class HealthResource(_ResourceModel):
     """Report the health of the Sync API's components and of its workers.
 
     The model does not fix the number or the order of the components: it requires at least one,
-    each named once, and a ``status`` that matches the components and the workers.
+    each named once, and a ``status`` that matches the components and the workers. ``adapters``
+    is the check on the adapter versions (spec 031); it is null for a Sync API that does not
+    report it, and it does not change ``status``.
     """
 
     status: Literal["healthy", "unhealthy"]
     dependencies: list[DependencyHealthResource]
     workers: WorkersHealthResource
     timestamp: datetime
+    adapters: AdaptersHealthResource | None = None
 
     @field_validator("timestamp")
     @classmethod
@@ -754,15 +861,19 @@ class HealthResource(_ResourceModel):
 
 
 class PrincipalResource(_ResourceModel):
-    """Name the authenticated caller, whether it is an administrator, and whether the site requires approval.
+    """Name the authenticated caller, whether it is an administrator, whether the site requires approval, and whether it builds from source.
 
     ``approval_required`` defaults to ``False`` for a Sync API that predates the setting, since such a
-    service never requires approval.
+    service never requires approval. ``source_builds`` is the value of ``INFRAHUB_SYNC_SOURCE_BUILDS``
+    that the Sync API read when it started (spec 031, FR-068b); it defaults to ``True`` for a Sync API
+    that predates the setting, since such a service has no prebuilt-only mode.
     """
 
     actor: str
     administrator: bool
     approval_required: bool = False
+    source_builds: bool = True
+    prebuilt_installs: bool = True
 
 
 class ApplyProgressKindResource(_ResourceModel):
@@ -878,7 +989,10 @@ class RunResource(_ResourceModel):
     that no decision concerns, and for a Sync API that predates spec 030, `automatic_resumes` is
     empty and `automatic_resume_count` is 0. `credentials_used` holds one entry for each block
     whose stored credential values a stage execution received, oldest first; it is empty for a
-    run whose stages received none, and for a Sync API that predates spec 027.
+    run whose stages received none, and for a Sync API that predates spec 027. `adapter` is the
+    adapter version that the run loaded for its source, with the checksum that the run verified;
+    it is `None` for a run that loaded no source adapter, and for a Sync API that predates
+    spec 031. `run.adapter` holds the same value.
     """
 
     run: PublicRunResource
@@ -888,6 +1002,7 @@ class RunResource(_ResourceModel):
     credentials_used: tuple[CredentialUsedResource, ...] = ()
     automatic_resumes: tuple[AutomaticResumeResource, ...] = ()
     automatic_resume_count: int = Field(default=0, ge=0)
+    adapter: RunAdapterResource | None = None
 
 
 class ApprovedPlanSummaryResource(_ResourceModel):
@@ -980,6 +1095,22 @@ class EventDetailsResource(_ResourceModel):
     start_after: int | None = Field(default=None, ge=0)
     operations_not_checked: int | None = Field(default=None, ge=0)
     resume_flow_run_id: str | None = Field(default=None, min_length=1)
+    # The events of an adapter version (spec 031): the version and the SHA-256 of the adapter
+    # file. `from_adapter_version` is the version that was active before an install or an
+    # activation.
+    adapter_version: str | None = None
+    sha256: str | None = None
+    from_adapter_version: str | None = None
+    # The events of an install, an activation and an activation by a start (spec 031, phase 11):
+    # the kind of source of the file, the commit SHA that a build read, the build job, and the
+    # number of configurations that the warning listed. No key holds a token or a password.
+    source_kind: str | None = None
+    git_commit: str | None = None
+    build_job_id: str | None = None
+    invalid_configurations: int | None = Field(default=None, ge=0)
+    # True on the event of an install of a prebuilt file under a reserved name with the option
+    # `allow_reserved_name`, and of an activation of such a version (decision of 2026-12-01).
+    reserved_name_override: bool | None = None
 
     @field_validator("start_at", "first_start_at", "last_start_at")
     @classmethod
@@ -1027,6 +1158,24 @@ class ScheduleOpenBranchResource(_ResourceModel):
     proposed_change_id: str | None = None
 
 
+class ScheduleAdapterRefusalResource(_ResourceModel):
+    """The latest run of an active schedule was refused because it could not load its adapter (spec 031).
+
+    Such a run does not count toward the failed runs that stop the schedule. ``reason`` is the
+    cause code of the refusal, such as ``adapter-not-installed``. ``adapter_name`` and
+    ``adapter_version`` name the adapter the run could not load; ``adapter_version`` is ``None``
+    when the adapter has no active version. ``configuration_name`` is ``None`` when the
+    configuration package declares no name.
+    """
+
+    run_id: str = Field(pattern=_IDENTIFIER_PATTERN)
+    config_id: str = Field(min_length=1)
+    configuration_name: str | None = None
+    reason: str | None = Field(default=None, max_length=MAX_FAILURE_NAME_TEXT)
+    adapter_name: str | None = Field(default=None, max_length=MAX_FAILURE_NAME_TEXT)
+    adapter_version: str | None = Field(default=None, max_length=MAX_FAILURE_NAME_TEXT)
+
+
 class ScheduleResource(_ResourceModel):
     """Represent one schedule: its cadence, its settings, its state and its most recent run.
 
@@ -1067,6 +1216,13 @@ class ScheduleResource(_ResourceModel):
     # The count of failed runs in a row.
     consecutive_failures: int = Field(ge=0)
     open_branch: ScheduleOpenBranchResource | None = None
+    # Set while the latest run of an active schedule was refused for its adapter, until an install
+    # or an activation makes another version active (spec 031, FR-026c).
+    # ``waiting_for_adapter_action`` holds a refusal whose cause an install or an activation
+    # repairs, ``refused_for_adapter`` any other refusal; at most one is set. ``None`` for a Sync
+    # API that does not return them.
+    waiting_for_adapter_action: ScheduleAdapterRefusalResource | None = None
+    refused_for_adapter: ScheduleAdapterRefusalResource | None = None
     created_at: datetime
     updated_at: datetime
 
@@ -1282,6 +1438,7 @@ FailureType = Literal[
     "transform_failed",
     "credential_missing",
     "credential_unavailable",
+    "adapter_unavailable",
     "verification_failed",
     "apply_refused",
     "left_out_review_required",
@@ -1307,14 +1464,14 @@ the failures of the branch review operations of a scheduled run (spec 021, resea
 `credential_unavailable` is a stage that could not get the stored credential values of its run
 from the Sync API (spec 027, FR-019): the cause says which of the reasons applies.
 
+`adapter_unavailable` is a run that could not load the registered adapter version of its
+configuration (spec 031): `reason` of the record holds the cause code.
+
 `write_guard_contended` is a write that did not start because another writer held the
 configuration's write guard for the whole wait (ADR 0010).
 """
 
 FAILURE_TYPES: tuple[FailureType, ...] = get_args(FailureType)
-
-# The longest Infrahub error code, node kind and attribute name a stage failure record holds.
-MAX_FAILURE_NAME_TEXT = 128
 
 
 class FailureSystemResource(_ResourceModel):
@@ -1338,6 +1495,20 @@ class FailedOperationDetailResource(_ResourceModel):
     action: str = Field(min_length=1)
     kind: str = Field(min_length=1)
     identity: dict[str, Any] | None = None
+
+
+class FailureAdapterResource(_ResourceModel):
+    """The adapter that a run could not load: its name, and its version when the configuration uses one."""
+
+    name: str | None = Field(default=None, max_length=MAX_FAILURE_NAME_TEXT)
+    version: str | None = Field(default=None, max_length=MAX_FAILURE_NAME_TEXT)
+
+
+class FailureFindingResource(_ResourceModel):
+    """One finding of the validation at run start: its code and its location, and no message."""
+
+    code: str | None = Field(default=None, max_length=MAX_FAILURE_NAME_TEXT)
+    location: str | None = Field(default=None, max_length=MAX_FAILURE_CAUSE_TEXT)
 
 
 class StageFailureResource(_ResourceModel):
@@ -1379,6 +1550,11 @@ class StageFailureResource(_ResourceModel):
     # it ended (`write_guard_contended`), confirmed in the run records. `None` when it is not known.
     # Validated like every other run ID, so the CLI and the web interface never name a malformed one.
     active_run_id: str | None = Field(default=None, pattern=_IDENTIFIER_PATTERN)
+    # A run that could not load its registered adapter (`adapter_unavailable`, spec 031): `reason`
+    # holds the cause code, `adapter` the adapter, and `findings` the code and the location of each
+    # finding of the validation at run start (`adapter-version-not-validated`).
+    adapter: FailureAdapterResource | None = None
+    findings: tuple[FailureFindingResource, ...] | None = None
 
 
 class ResultsResource(_ResourceModel):
@@ -1417,6 +1593,13 @@ class ArtifactContent(_ResourceModel):
     digest: str = Field(pattern=r"^[0-9a-f]{64}$")
 
 
+class AdapterVersionRefResource(_ResourceModel):
+    """The name and the version of one registered adapter version (spec 031)."""
+
+    name: str
+    version: str
+
+
 class ConfigurationSummaryResource(_ResourceModel):
     """Identify one registered configuration."""
 
@@ -1427,6 +1610,9 @@ class ConfigurationSummaryResource(_ResourceModel):
     # The highest registered version. The server always sends it; ``None`` only when reading
     # a server that predates the field.
     latest_version: int | None = Field(default=None, ge=1)
+    # The active version of the adapter that the source of the latest version names (spec 031).
+    # ``None`` when the source is the Infrahub adapter, or when the adapter has no active version.
+    adapter: AdapterVersionRefResource | None = None
 
     @field_validator("created_at")
     @classmethod
@@ -1481,6 +1667,8 @@ class ConfigurationVersionSummaryResource(_ResourceModel):
     registration_reason: str | None = None
     # ``True`` when the registration request said the package was not validated (spec 025).
     registered_without_validation: bool = False
+    # Each adapter version that this configuration version was validated with (spec 031).
+    validated_with: tuple[AdapterVersionRefResource, ...] = ()
     latest_run: RunReference | None = None
     latest_applied_run: RunReference | None = None
 
@@ -1509,6 +1697,8 @@ class ConfigurationVersionResource(_ResourceModel):
     created_at: datetime
     # ``True`` when the registration request said the package was not validated (spec 025).
     registered_without_validation: bool = False
+    # Each adapter version that this configuration version was validated with (spec 031).
+    validated_with: tuple[AdapterVersionRefResource, ...] = ()
 
     @field_validator("created_at")
     @classmethod
@@ -1532,6 +1722,8 @@ class ConfigurationVersionReferenceResource(_ResourceModel):
     created_at: datetime
     # ``True`` when the registration request said the package was not validated (spec 025).
     registered_without_validation: bool = False
+    # Each adapter version that this configuration version was validated with (spec 031).
+    validated_with: tuple[AdapterVersionRefResource, ...] = ()
 
     @field_validator("created_at")
     @classmethod
@@ -1610,6 +1802,324 @@ class CredentialPage(_ResourceModel):
 
     items: tuple[CredentialResource, ...]
     next_offset: int | None = Field(default=None, ge=0)
+
+
+class AdapterVersionResource(_ResourceModel):
+    """What the Sync API shows of one version of an adapter (spec 031).
+
+    ``state`` is ``registered`` or ``removed``; ``kept`` is true while the file is kept, and
+    ``active`` says whether it is the active version of its adapter. ``origin`` is ``image`` for a
+    version that the Sync image carries and ``api`` for one that an administrator installed.
+    ``supports_this_sync_version`` says whether the adapter version supports the version of the
+    Sync API that answered. ``registered_by`` is an account name.
+    """
+
+    name: str
+    version: str
+    state: str
+    kept: bool
+    active: bool
+    origin: str
+    sha256: str
+    size_bytes: int = Field(ge=0)
+    python_tag: str
+    platform: str
+    sync_versions: str
+    supports_this_sync_version: bool
+    registered_by: str
+    registered_at: datetime
+
+
+class AdapterVersionDetailResource(AdapterVersionResource):
+    """One adapter version with the declaration of its file."""
+
+    declaration: dict[str, Any]
+
+
+class AdapterSourceResource(_ResourceModel):
+    """Where the file of a version came from: ``archive``, ``adapter-source``, ``file`` or ``image``.
+
+    ``sha256`` is the checksum of a source archive. The other fields are set for an adapter
+    source only. It never holds a token.
+    """
+
+    kind: str
+    sha256: str | None = None
+    adapter_source: str | None = None
+    address: str | None = None
+    reference: str | None = None
+    directory: str | None = None
+    commit: str | None = None
+
+
+class AdapterActiveVersionResource(_ResourceModel):
+    """The active version of an adapter, its origin and source, and who made it active and when.
+
+    ``activated_by`` is an account name, or the name of Sync for a start. ``reserved_name_override``
+    is true when the version is a prebuilt file installed under a reserved name with the option
+    ``allow_reserved_name`` (decision of 2026-12-01).
+    """
+
+    version: str
+    sha256: str
+    origin: str
+    origin_text: str
+    source: AdapterSourceResource | None = None
+    supports_this_sync_version: bool
+    activated_by: str | None = None
+    activated_at: datetime | None = None
+    reserved_name_override: bool = False
+
+
+class AdapterResource(_ResourceModel):
+    """One adapter: its active version, its kept versions, and the number of its configurations.
+
+    ``newer_maintained_version`` is a version that a start added and that is ordered after the
+    active version, or ``None``.
+    """
+
+    name: str
+    active: AdapterActiveVersionResource | None = None
+    kept_versions: tuple[str, ...] = ()
+    newer_maintained_version: str | None = None
+    configurations: int = Field(ge=0)
+
+
+class AdapterPage(_ResourceModel):
+    """One page of adapters, by name. ``next_cursor`` is ``None`` on the last page."""
+
+    items: tuple[AdapterResource, ...]
+    next_cursor: str | None = None
+
+
+class AdapterNotValidConfigurationResource(_ResourceModel):
+    """One configuration version that is not valid with the active version of its adapter."""
+
+    config_id: str
+    name: str | None = None
+    registry_version: int
+
+
+class AdapterDetailResource(AdapterResource):
+    """One adapter with each of its versions, kept and removed, and the configurations that are not valid."""
+
+    versions: tuple[AdapterVersionResource, ...] = ()
+    configurations_not_valid: tuple[AdapterNotValidConfigurationResource, ...] = ()
+
+
+class AdapterHistoryEntryResource(_ResourceModel):
+    """One install, activation or activation by a start. ``actor`` is an account name.
+
+    ``reserved_name_override`` is true for a prebuilt file installed under a reserved name with the
+    option ``allow_reserved_name``, and for an activation of such a version (decision of 2026-12-01).
+    """
+
+    history_id: str
+    action: str
+    version: str
+    previous_version: str | None = None
+    sha256: str
+    actor: str
+    recorded_at: datetime
+    reason: str
+    source: AdapterSourceResource
+    build_job_id: str | None = None
+    invalid_configurations: int = Field(ge=0)
+    file_kept: bool
+    reserved_name_override: bool = False
+
+
+class AdapterHistoryPage(_ResourceModel):
+    """One page of the history of an adapter, newest first."""
+
+    items: tuple[AdapterHistoryEntryResource, ...]
+    next_cursor: str | None = None
+
+
+class AdapterActionTargetResource(_ResourceModel):
+    """The adapter version of an install or an activation. ``sha256`` is ``None`` for a check of a source."""
+
+    name: str
+    version: str
+    sha256: str | None = None
+
+
+class AdapterScheduleUseResource(_ResourceModel):
+    """One schedule, not deleted, that names a configuration version."""
+
+    schedule_id: str
+    name: str
+
+
+class AdapterActionVersionResource(_ResourceModel):
+    """One configuration version that an install or an activation validated, with an error finding."""
+
+    registry_version: int
+    latest: bool
+    schedules: tuple[AdapterScheduleUseResource, ...] = ()
+
+
+class AdapterActionFindingResource(_ResourceModel):
+    """One finding of the warning: a code and a location, and no message and no value of a setting."""
+
+    registry_version: int
+    severity: str
+    code: str
+    location: str
+
+
+class AdapterActionConfigurationResource(_ResourceModel):
+    """One configuration that is not valid with the version of an install or an activation."""
+
+    config_id: str
+    name: str | None = None
+    versions: tuple[AdapterActionVersionResource, ...] = ()
+    findings: tuple[AdapterActionFindingResource, ...] = ()
+
+
+class AdapterActionSummaryResource(_ResourceModel):
+    """The number of configurations validated, and of those that are not valid."""
+
+    validated: int = Field(ge=0)
+    not_valid: int = Field(ge=0)
+
+
+class AdapterActionResource(_ResourceModel):
+    """The answer of an install and of an activation (spec 031, FR-053, FR-055).
+
+    With ``check``, ``history_id`` is ``None`` and nothing changed. ``history_id`` is also
+    ``None`` for an install of the version that is active already. ``reserved_name_override`` is
+    true when an install of a prebuilt file was accepted under a reserved name because of the option
+    ``allow_reserved_name``, and for an activation of such a version (decision of 2026-12-01).
+    """
+
+    adapter: AdapterActionTargetResource
+    previous_version: str | None = None
+    check: bool
+    history_id: str | None = None
+    configurations_not_valid: tuple[AdapterActionConfigurationResource, ...] = ()
+    summary: AdapterActionSummaryResource
+    libraries_checked: bool
+    reserved_name_override: bool = False
+
+
+class AdapterBuildTargetResource(_ResourceModel):
+    """The adapter that a build job builds. ``sha256`` is set once the job built the adapter file."""
+
+    name: str
+    version: str
+    sha256: str | None = None
+
+
+class AdapterBuildResource(_ResourceModel):
+    """One build job of an adapter source (spec 031, FR-062).
+
+    ``state`` is ``waiting``, ``building``, ``built`` or ``failed``. ``cause`` and ``message`` are
+    set for ``failed``; ``message`` is a fixed text of the Sync API for the cause. ``install`` is
+    ``None`` until the install that follows the build ends; it then holds the answer of the install,
+    or its refusal as an error envelope (``{"error": {...}}``).
+    """
+
+    build_job_id: str
+    state: Literal["waiting", "building", "built", "failed"]
+    cause: str | None = None
+    message: str | None = None
+    adapter: AdapterBuildTargetResource | None = None
+    source: AdapterSourceResource
+    check: bool = False
+    requested_by: str
+    requested_at: datetime
+    started_at: datetime | None = None
+    ended_at: datetime | None = None
+    install: dict[str, Any] | None = None
+
+    @property
+    def ended(self) -> bool:
+        """Return whether the job is ``built`` or ``failed``."""
+        return self.state in {"built", "failed"}
+
+
+class AdapterSourceItemResource(_ResourceModel):
+    """One adapter source (spec 031, FR-072): its name, its address and whether a token is set; never the token.
+
+    ``created_by`` and ``updated_by`` are account names.
+    """
+
+    name: str
+    address: str
+    token_set: bool
+    created_by: str
+    created_at: datetime
+    updated_by: str | None = None
+    updated_at: datetime | None = None
+
+
+class AdapterSourceListResource(_ResourceModel):
+    """Every adapter source, sorted by name."""
+
+    items: tuple[AdapterSourceItemResource, ...]
+
+
+class AdapterActivateRequest(_RequestModel):
+    """Make a kept version of an adapter active (spec 031, FR-056).
+
+    ``reason`` is required: the history entry and the event record it. With ``check``, the Sync
+    API validates and answers the warning, and changes nothing (FR-055).
+    """
+
+    model_config = ConfigDict(extra="forbid", frozen=True, str_strip_whitespace=False)
+    version: str = Field(min_length=1, max_length=ADAPTER_VERSION_TEXT_MAX_LENGTH)
+    reason: str = Field(min_length=1, max_length=REASON_MAX_LENGTH)
+    check: StrictBool = False
+
+    @field_validator("reason")
+    @classmethod
+    def _validate_reason(cls, value: str) -> str:
+        if value != value.strip() or not value.isprintable():
+            raise ValueError(_REASON_MESSAGE)
+        return value
+
+
+class AdapterSourceInstallRequest(_RequestModel):
+    """Install from an adapter source at a tag or a commit, below an optional directory (spec 031, FR-061).
+
+    The request names the adapter source and never a token or an address: the worker reads the
+    address stored with the adapter source, and the Sync API releases its token to that worker for
+    the build job only (FR-069). ``reference`` is a tag name or a full commit SHA; ``directory`` is a
+    relative path of the repository, or ``None`` for its root. With ``check``, the worker reads the
+    declaration and validates the configurations, builds nothing, and stores no version, no file and
+    no history entry (FR-055).
+    """
+
+    model_config = ConfigDict(extra="forbid", frozen=True, str_strip_whitespace=False)
+    adapter_source: str = Field(pattern=CREDENTIAL_NAME_PATTERN)
+    reference: str = Field(min_length=1, max_length=255)
+    directory: str | None = Field(default=None, min_length=1, max_length=1024)
+    reason: str = Field(min_length=1, max_length=REASON_MAX_LENGTH)
+    check: StrictBool = False
+
+    @field_validator("reference")
+    @classmethod
+    def _validate_reference(cls, value: str) -> str:
+        refusal = reference_refusal(value)
+        if refusal is not None:
+            raise ValueError(refusal)
+        return value
+
+    @field_validator("directory")
+    @classmethod
+    def _validate_directory(cls, value: str | None) -> str | None:
+        refusal = None if value is None else directory_refusal(value)
+        if refusal is not None:
+            raise ValueError(refusal)
+        return value
+
+    @field_validator("reason")
+    @classmethod
+    def _validate_reason(cls, value: str) -> str:
+        if value != value.strip() or not value.isprintable():
+            raise ValueError(_REASON_MESSAGE)
+        return value
 
 
 class DeletedAccountResource(_ResourceModel):
@@ -1727,9 +2237,10 @@ class ConfigErrorDetail(_ResourceModel):
     status: int
     family: str
     reason: str | None = None
-    # Set when a registration is refused for the stored credentials it names: one entry for each
-    # block whose credential does not exist or does not hold a field the block needs. Absent
-    # from every other error body.
+    # Set when validation refuses a package. ``findings`` holds the findings of the package.
+    # ``credentials`` is present when the package names stored credentials that cannot serve
+    # their blocks: one entry for each block whose credential does not exist or does not hold a
+    # field the block needs. Absent from every other error body.
     details: dict[str, Any] | None = None
 
     # No return annotation on purpose, as on `ErrorDetail`.

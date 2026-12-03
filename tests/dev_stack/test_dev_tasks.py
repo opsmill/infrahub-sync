@@ -19,9 +19,12 @@ from invoke import Context
 
 from tasks import dev
 
-from .conftest import CredentialStore, digest
+from .conftest import CredentialStore, PublishLocal, digest
+from .smoke import conftest as smoke_conftest
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from invoke.tasks import Task
 
 ADMIN_TOKEN = dev.PUBLIC_INFRAHUB_ADMIN_TOKEN
@@ -92,6 +95,10 @@ class FakeDocker:
         self.netbox_running = False
         # False makes the local NetBox probes fail, as when Docker does not answer them.
         self.netbox_probe_ok = True
+        # The Compose project of each container that publishes the Sync API port (8001) on the
+        # host, which `docker ps --format ...` lists; None makes that probe fail, as with no
+        # Docker daemon.
+        self.api_port_projects: list[str] | None = [project]
         # What `infrahub-sync demo prepare netbox --json` prints, and whether it succeeds.
         self.prepare_stdout = json.dumps(PREPARED)
         self.prepare_ok = True
@@ -108,6 +115,14 @@ class FakeDocker:
         if "label=com.docker.compose.project=netbox-absent" in command:
             running_probe = command.startswith("docker ps --quiet")
             return _Result("netbox-id" if self.netbox_running and running_probe else "", ok=self.netbox_probe_ok)
+        if command.startswith("docker ps --format "):
+            projects = self.api_port_projects
+            rows = [f"{name}\t127.0.0.1:8001->8000/tcp" for name in projects or []]
+            # Two containers that do not publish host port 8001: another host port, and port 8001
+            # inside the container behind host port 32768, which `docker ps --filter publish=8001`
+            # would list.
+            rows += ["hivemind\t0.0.0.0:8080->8080/tcp, [::]:8080->8080/tcp", "other\t0.0.0.0:32768->8001/tcp"]
+            return _Result("".join(f"{row}\n" for row in rows), ok=projects is not None)
         return None
 
     def _prepare_answer(self, command: str) -> _Result | None:
@@ -400,7 +415,7 @@ def test_dev_restart_recreates_the_sync_containers(context: Context, fake: FakeD
     assert fake.compose_commands() == [
         "docker compose --profile sync --profile infrahub --project-name infrahub-sync-dev "
         "-f development/docker-compose.yml up --detach --wait --wait-timeout 420 --force-recreate --no-deps "
-        "sync-bootstrap sync-api sync-worker"
+        "sync-bootstrap sync-api sync-worker sync-build-worker"
     ]
     assert not any(command.startswith("docker image inspect") for command in fake.commands)
 
@@ -419,7 +434,7 @@ def test_lifecycle_tasks_select_every_profile(
     _body(task_object)(context)
 
     assert fake.compose_commands() == [
-        "docker compose --profile sync --profile infrahub --project-name infrahub-sync-dev "
+        "docker compose --profile sync --profile infrahub --profile package-index --project-name infrahub-sync-dev "
         f"-f development/docker-compose.yml {arguments}"
     ]
 
@@ -452,6 +467,85 @@ def test_dev_smoke_seeds_then_runs_the_suite_against_the_dev_stack(
     assert fake.envs[-1] == {dev.SMOKE_STACK_VARIABLE: "dev"}
 
 
+# The smoke suite writes, so it runs only against the stack that `dev.smoke` names (spec 031,
+# FR-070): the container that publishes the Sync API port must belong to that Compose project.
+@pytest.mark.parametrize(
+    "projects",
+    [["infrahub-sync-dev"], []],
+    ids=["the-container-belongs-to-the-named-project", "no-container-publishes-the-port"],
+)
+def test_the_smoke_suite_runs_against_the_named_stack(context: Context, fake: FakeDocker, projects: list[str]) -> None:
+    """No container publishes the port in dependencies mode, where `dev.api` listens on the host."""
+    fake.api_port_projects = projects
+    settings = dev.dev_settings(context)
+
+    assert dev.smoke_stack_mismatch(context, settings) is None
+    smoke_conftest.skip_unless_the_stack_publishes_the_api(context, settings)
+    assert "docker ps --format '{{.Label \"com.docker.compose.project\"}}\t{{.Ports}}'" in fake.commands
+
+
+@pytest.mark.parametrize(
+    ("projects", "named"),
+    [
+        (["t031live-a"], "t031live-a"),
+        (["infrahub-sync-dev", "sync-a6"], "sync-a6"),
+        ([""], "(no Compose project)"),
+    ],
+    ids=["another-project", "two-projects", "a-container-outside-compose"],
+)
+def test_the_smoke_suite_skips_when_another_project_publishes_the_api_port(
+    context: Context, fake: FakeDocker, projects: list[str], named: str
+) -> None:
+    fake.api_port_projects = projects
+    settings = dev.dev_settings(context)
+
+    with pytest.raises(pytest.skip.Exception) as skipped:
+        smoke_conftest.skip_unless_the_stack_publishes_the_api(context, settings)
+
+    message = str(skipped.value)
+    assert f"port 8001 belongs to the Compose project {named}, not to infrahub-sync-dev" in message
+
+
+def test_the_smoke_suite_skips_when_docker_does_not_list_the_containers(context: Context, fake: FakeDocker) -> None:
+    fake.api_port_projects = None
+    settings = dev.dev_settings(context)
+
+    with pytest.raises(pytest.skip.Exception, match="Compose project that publishes port 8001 is not known"):
+        smoke_conftest.skip_unless_the_stack_publishes_the_api(context, settings)
+
+
+def test_dev_smoke_refuses_another_project_before_it_seeds(
+    context: Context, fake: FakeDocker, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seeded: list[str] = []
+    monkeypatch.setattr(dev, "_infrahub_reachable", lambda _address: True)
+    monkeypatch.setattr(dev, "load_smoke_dataset", lambda _context, address, _token: seeded.append(address))
+    fake.api_port_projects = ["t031live-a"]
+
+    with pytest.raises(dev.DevStackError, match="t031live-a, not to infrahub-sync-dev"):
+        _body(dev.dev_smoke)(context)
+
+    assert seeded == []
+    assert dev.SMOKE_COMMAND not in fake.commands
+
+
+@pytest.mark.parametrize(
+    ("ports", "published"),
+    [
+        ("127.0.0.1:8001->8000/tcp", True),
+        ("0.0.0.0:8001->8000/tcp, [::]:8001->8000/tcp", True),
+        ("127.0.0.1:7999-8002->7999-8002/tcp", True),
+        ("0.0.0.0:32768->8001/tcp", False),
+        ("8001/tcp", False),
+        ("127.0.0.1:18001->8000/tcp", False),
+        ("", False),
+    ],
+)
+def test_the_host_side_of_a_publication_decides(ports: str, *, published: bool) -> None:
+    """Only the host port counts: the port inside the container is the one `--filter publish` matches."""
+    assert dev.publishes_host_port(ports, 8001) is published
+
+
 def test_dev_seed_refuses_an_infrahub_on_another_network(context: Context, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv(dev.INFRAHUB_NETWORK_VARIABLE, "lab_default")
 
@@ -475,6 +569,7 @@ def test_the_dev_namespace_holds_the_contract_tasks() -> None:
         "deps",
         "api",
         "worker",
+        "build-worker",
         "frontend",
         "demo",
     }
@@ -720,6 +815,7 @@ def test_dev_preview_starts_netbox_then_the_stack_then_seeds_infrahub(
     monkeypatch.setattr(dev, "netbox_token", lambda _values: "nbt_dev.token")
     monkeypatch.setattr(dev, "ensure_netbox", lambda *_args: events.append("netbox"))
     monkeypatch.setattr(dev, "load_smoke_dataset", lambda _context, address, _token: events.append(f"seed {address}"))
+    monkeypatch.setattr(dev, "_publish_local", lambda _context: events.append("publish-local"))
     real_run = fake.run
 
     def run(command: str, **kwargs: Any) -> _Result:  # noqa: ANN401 -- Invoke's keyword arguments
@@ -731,8 +827,8 @@ def test_dev_preview_starts_netbox_then_the_stack_then_seeds_infrahub(
 
     _body(dev.dev_preview)(context)
 
-    assert events == ["netbox", "up", "seed http://127.0.0.1:8091"]
-    assert "--profile sync --profile infrahub " in fake.compose_commands()[0]
+    assert events == ["netbox", "publish-local", "up", "seed http://127.0.0.1:8091"]
+    assert "--profile sync --profile infrahub --profile package-index " in fake.compose_commands()[0]
     assert environments_with_a_token(fake, ADMIN_TOKEN, "nbt_dev.token") == []
 
 
@@ -763,10 +859,16 @@ def test_the_demo_preset_runs_infrahub_and_netbox_without_the_smoke_dataset() ->
 
     assert demo.local_infrahub
     assert demo.netbox
+    assert demo.package_index
     assert not demo.smoke_dataset
-    # `preview` is unchanged: the same services, and the smoke dataset.
+    # `preview` has the same services, and the smoke dataset.
     preview = dev.preset_named("preview")
-    assert (preview.local_infrahub, preview.netbox, preview.smoke_dataset) == (True, True, True)
+    assert (preview.local_infrahub, preview.netbox, preview.smoke_dataset, preview.package_index) == (
+        True,
+        True,
+        True,
+        True,
+    )
 
 
 def test_dev_start_with_the_demo_preset_starts_netbox_and_writes_nothing_into_infrahub(
@@ -781,7 +883,7 @@ def test_dev_start_with_the_demo_preset_starts_netbox_and_writes_nothing_into_in
     _body(dev.dev_start)(context, preset="demo")
 
     assert events == ["netbox"]
-    assert "--profile sync --profile infrahub " in fake.compose_commands()[0]
+    assert "--profile sync --profile infrahub --profile package-index " in fake.compose_commands()[0]
     assert environments_with_a_token(fake, ADMIN_TOKEN, "nbt_dev.token") == []
 
 
@@ -1135,3 +1237,109 @@ def test_check_host_processes_names_dev_api_for_an_answer_that_is_not_a_json_obj
 
     with pytest.raises(dev.DevStackError, match=r"dev\.api"):
         dev.check_host_processes(settings)
+
+
+# ----- The package index of the stack (spec 031, FR-083) ---------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("name", "profiles"),
+    [
+        ("sync", ("sync",)),
+        ("infrahub", ("sync", "infrahub")),
+        ("preview", ("sync", "infrahub", "package-index")),
+        ("demo", ("sync", "infrahub", "package-index")),
+    ],
+)
+def test_each_preset_selects_its_profiles(name: str, profiles: tuple[str, ...]) -> None:
+    preset = dev.preset_named(name)
+
+    assert preset.profiles == profiles
+    assert preset.package_index is ("package-index" in profiles)
+
+
+def test_every_profile_holds_the_package_index_so_the_lifecycle_tasks_reach_it() -> None:
+    assert dev.ALL_PROFILES == ("sync", "infrahub", "package-index")
+    # The host build worker uses the demo index on its published port.
+    assert dev.preset_named("demo").deps_profiles == ("infrahub", "package-index")
+
+
+@pytest.mark.parametrize("preset", ["sync", "infrahub"])
+def test_a_preset_without_the_package_index_does_not_publish_it(
+    context: Context, fake: FakeDocker, preset: str, publish_local: PublishLocal
+) -> None:
+    fake.running = set()
+
+    _body(dev.dev_start)(context, preset=preset)
+
+    assert publish_local.runs == 0
+    assert "package-index" not in fake.compose_commands()[0]
+
+
+@pytest.mark.usefixtures("demo")
+def test_dev_demo_gives_the_local_index_to_compose_without_changing_the_sync_api(
+    context: Context, fake: FakeDocker, credential_store: CredentialStore, publish_local: PublishLocal
+) -> None:
+    _body(dev.dev_demo)(context)
+
+    assert publish_local.runs == 1
+    assert not any(call[0] == "add-package-index" for call in credential_store.calls)
+    started = [env for command, env in zip(fake.commands, fake.envs, strict=True) if " up --detach --wait " in command]
+    assert started
+    assert started[0] is not None
+    assert started[0]["INFRAHUB_SYNC_BUILD_EXTRA_INDEX_URLS"] == dev.DEMO_PACKAGE_INDEX
+
+
+@pytest.mark.usefixtures("demo")
+def test_a_second_dev_demo_does_not_change_the_sync_api_index(
+    context: Context, credential_store: CredentialStore
+) -> None:
+    _body(dev.dev_demo)(context)
+    _body(dev.dev_demo)(context)
+    assert not any(call[0] == "add-package-index" for call in credential_store.calls)
+
+
+def test_every_compose_command_trusts_the_development_authority_once_it_exists(
+    context: Context, fake: FakeDocker, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """The download step of a build in the worker trusts the package index through the CA mount (FR-073)."""
+    monkeypatch.delenv(dev.CA_CERTIFICATES_VARIABLE, raising=False)
+    monkeypatch.setattr(dev, "development_ca_directory", lambda: tmp_path)
+    monkeypatch.setattr(dev, "DEV_ENV_FILE", tmp_path / "missing.env")
+    context.config.run.env = {"KEPT": "1"}
+    fake.running = set()
+
+    _body(dev.dev_start)(context, preset="infrahub")
+    _body(dev.dev_restart)(context)
+
+    compose_envs = [env for command, env in zip(fake.commands, fake.envs, strict=True) if " up " in command]
+    config_envs = [
+        env for command, env in zip(fake.commands, fake.envs, strict=True) if command.endswith("config --format json")
+    ]
+    assert len(compose_envs) == 2
+    for env in (*compose_envs, *config_envs):
+        assert env == {"KEPT": "1", dev.CA_CERTIFICATES_VARIABLE: str(tmp_path)}
+
+
+def test_a_ca_folder_the_shell_names_is_kept(
+    context: Context, fake: FakeDocker, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setenv(dev.CA_CERTIFICATES_VARIABLE, "/etc/team-ca")
+    monkeypatch.setattr(dev, "development_ca_directory", lambda: tmp_path)
+    fake.running = set()
+
+    _body(dev.dev_start)(context, preset="infrahub")
+
+    assert all(env is None or dev.CA_CERTIFICATES_VARIABLE not in env for env in fake.envs)
+
+
+@pytest.mark.parametrize("line", ["INFRAHUB_SYNC_CA_CERTIFICATES=./ca", "export INFRAHUB_SYNC_CA_CERTIFICATES=./ca"])
+def test_a_ca_folder_the_env_file_names_is_kept(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, line: str) -> None:
+    """Compose reads `development/.env`; a value the tasks passed in the environment would replace it."""
+    monkeypatch.delenv(dev.CA_CERTIFICATES_VARIABLE, raising=False)
+    monkeypatch.setattr(dev, "development_ca_directory", lambda: tmp_path)
+    env_file = tmp_path / ".env"
+    env_file.write_text(f"# the team's authority\n{line}\n", encoding="utf-8")
+
+    assert dev.ca_certificates_environment(env_file) == {}
+    assert dev.ca_certificates_environment(tmp_path / "missing.env") == {dev.CA_CERTIFICATES_VARIABLE: str(tmp_path)}

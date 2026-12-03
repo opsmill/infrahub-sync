@@ -2,13 +2,26 @@ from __future__ import annotations
 
 from typing import Any
 
-from infrahub_sync.adapters.slurpitsync import SlurpitsyncModel
+from infrahub_sync.plugin_loader import PluginLoader
+
+# Load model class dynamically at runtime (honor adapters_path, safe fallback)
+try:
+    _loader = PluginLoader.from_env_and_args(adapter_paths=[])
+
+    _spec = "slurpitsync"
+
+    _ModelBaseClass = _loader.resolve(_spec, default_class_candidates=("Model",))
+except Exception:
+    # Fallback: use DiffSyncModel to avoid import-time failure
+    from diffsync import DiffSyncModel as _FallbackModel
+
+    _ModelBaseClass = _FallbackModel
 
 
 # -------------------------------------------------------
 # Generated file - do not edit.
 # -------------------------------------------------------
-class InfraDevice(SlurpitsyncModel):
+class InfraDevice(_ModelBaseClass):
     _modelname = "InfraDevice"
     _identifiers = ("hostname",)
     _attributes = ("manufacturer", "location", "device_type", "platform", "fqdn")
@@ -23,7 +36,7 @@ class InfraDevice(SlurpitsyncModel):
     local_data: Any | None = None
 
 
-class InfraHardwareInfo(SlurpitsyncModel):
+class InfraHardwareInfo(_ModelBaseClass):
     _modelname = "InfraHardwareInfo"
     _identifiers = ("device", "serial")
     _attributes = ("name", "description", "product", "version")
@@ -38,7 +51,7 @@ class InfraHardwareInfo(SlurpitsyncModel):
     local_data: Any | None = None
 
 
-class InfraIPAddress(SlurpitsyncModel):
+class InfraIPAddress(_ModelBaseClass):
     _modelname = "InfraIPAddress"
     _identifiers = ("address", "ip_prefix")
     _attributes = ("interface",)
@@ -50,7 +63,7 @@ class InfraIPAddress(SlurpitsyncModel):
     local_data: Any | None = None
 
 
-class InfraInterface(SlurpitsyncModel):
+class InfraInterface(_ModelBaseClass):
     _modelname = "InfraInterface"
     _identifiers = ("device", "name")
     _attributes = ("description", "mac_address")
@@ -63,7 +76,7 @@ class InfraInterface(SlurpitsyncModel):
     local_data: Any | None = None
 
 
-class InfraPlatform(SlurpitsyncModel):
+class InfraPlatform(_ModelBaseClass):
     _modelname = "InfraPlatform"
     _identifiers = ("name",)
     _attributes = ()
@@ -73,7 +86,7 @@ class InfraPlatform(SlurpitsyncModel):
     local_data: Any | None = None
 
 
-class InfraPrefix(SlurpitsyncModel):
+class InfraPrefix(_ModelBaseClass):
     _modelname = "InfraPrefix"
     _identifiers = ("vrf", "prefix")
     _attributes = ()
@@ -84,7 +97,7 @@ class InfraPrefix(SlurpitsyncModel):
     local_data: Any | None = None
 
 
-class InfraVLAN(SlurpitsyncModel):
+class InfraVLAN(_ModelBaseClass):
     _modelname = "InfraVLAN"
     _identifiers = ("vlan_id", "name")
     _attributes = ()
@@ -95,7 +108,7 @@ class InfraVLAN(SlurpitsyncModel):
     local_data: Any | None = None
 
 
-class InfraVRF(SlurpitsyncModel):
+class InfraVRF(_ModelBaseClass):
     _modelname = "InfraVRF"
     _identifiers = ("name",)
     _attributes = ()
@@ -105,7 +118,7 @@ class InfraVRF(SlurpitsyncModel):
     local_data: Any | None = None
 
 
-class InfraVersion(SlurpitsyncModel):
+class InfraVersion(_ModelBaseClass):
     _modelname = "InfraVersion"
     _identifiers = ("version",)
     _attributes = ("devices", "file")
@@ -117,7 +130,7 @@ class InfraVersion(SlurpitsyncModel):
     local_data: Any | None = None
 
 
-class LocationGeneric(SlurpitsyncModel):
+class LocationGeneric(_ModelBaseClass):
     _modelname = "LocationGeneric"
     _identifiers = ("name",)
     _attributes = (
@@ -146,7 +159,7 @@ class LocationGeneric(SlurpitsyncModel):
     local_data: Any | None = None
 
 
-class OrganizationGeneric(SlurpitsyncModel):
+class OrganizationGeneric(_ModelBaseClass):
     _modelname = "OrganizationGeneric"
     _identifiers = ("name",)
     _attributes = ("type",)
@@ -157,7 +170,7 @@ class OrganizationGeneric(SlurpitsyncModel):
     local_data: Any | None = None
 
 
-class ChoiceDeviceType(SlurpitsyncModel):
+class ChoiceDeviceType(_ModelBaseClass):
     _modelname = "ChoiceDeviceType"
     _identifiers = ("name",)
     _attributes = ("manufacturer",)

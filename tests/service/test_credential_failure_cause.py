@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import pytest
 
+from infrahub_sync.configuration.capabilities import PACKAGED_DECLARATIONS
+
 pytest.importorskip("prefect")
 
 from infrahub_sync.client.models import FAILURE_TYPES
@@ -56,7 +58,7 @@ def _unavailable(reason: str) -> CredentialUnavailableError:
     ],
 )
 def test_each_reason_has_its_own_cause_and_next_action(reason: str, cause: str, next_action: str) -> None:
-    record = failure_record("plan", _unavailable(reason))
+    record = failure_record("plan", _unavailable(reason), declarations=PACKAGED_DECLARATIONS)
 
     assert record["failure_type"] == FAILURE_TYPE
     assert cause in record["cause"]
@@ -68,7 +70,9 @@ def test_each_reason_has_its_own_cause_and_next_action(reason: str, cause: str, 
 
 @pytest.mark.parametrize("resumable", [False, True])
 def test_a_version_in_the_removed_credential_format_says_to_register_a_new_version(*, resumable: bool) -> None:
-    record = failure_record("apply", _unavailable("credential-format-removed"), resumable=resumable)
+    record = failure_record(
+        "apply", _unavailable("credential-format-removed"), resumable=resumable, declarations=PACKAGED_DECLARATIONS
+    )
 
     assert record["failure_type"] == FAILURE_TYPE
     assert "removed" in record["cause"]
@@ -82,7 +86,7 @@ def test_a_version_in_the_removed_credential_format_says_to_register_a_new_versi
 
 
 def test_a_missing_credential_names_the_command_and_the_administrator() -> None:
-    record = failure_record("plan", _unavailable("credential-missing"))
+    record = failure_record("plan", _unavailable("credential-missing"), declarations=PACKAGED_DECLARATIONS)
 
     assert f"`infrahub-sync credentials create {NAME}`" in record["next_action"]
     assert "administrator" in record["next_action"]
@@ -92,13 +96,13 @@ def test_the_failure_is_found_under_the_error_that_wraps_it() -> None:
     wrapped = RuntimeError("the stage could not start")
     wrapped.__cause__ = _unavailable("credential-missing")
 
-    assert failure_class(wrapped) == FAILURE_TYPE
+    assert failure_class(wrapped, declarations=PACKAGED_DECLARATIONS) == FAILURE_TYPE
 
 
 def test_a_worker_without_its_variables_is_not_an_internal_error() -> None:
     refused = CredentialSettingsError("INFRAHUB_SYNC_API_URL must be set")
 
-    record = failure_record("plan", refused)
+    record = failure_record("plan", refused, declarations=PACKAGED_DECLARATIONS)
 
     assert record["failure_type"] == FAILURE_TYPE
     assert "INFRAHUB_SYNC_API_URL" in record["cause"]
@@ -106,7 +110,9 @@ def test_a_worker_without_its_variables_is_not_an_internal_error() -> None:
 
 
 def test_a_resumable_run_continues_with_its_saved_plan() -> None:
-    record = failure_record("apply", _unavailable("api-unreachable"), resumable=True)
+    record = failure_record(
+        "apply", _unavailable("api-unreachable"), resumable=True, declarations=PACKAGED_DECLARATIONS
+    )
 
     assert "infrahub-sync runs resume RUN_ID" in record["next_action"]
     assert "plan again" not in record["next_action"]

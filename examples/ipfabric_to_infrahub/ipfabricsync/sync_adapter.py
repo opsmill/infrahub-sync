@@ -1,4 +1,6 @@
-from infrahub_sync.adapters.ipfabricsync import IpfabricsyncAdapter
+from __future__ import annotations
+
+from infrahub_sync.plugin_loader import PluginLoader
 
 from .sync_models import (
     ChoiceDeviceType,
@@ -16,10 +18,15 @@ from .sync_models import (
 )
 
 
+# Load adapter class dynamically at runtime
+
+_AdapterBaseClass = PluginLoader().resolve("ipfabricsync")
+
+
 # -------------------------------------------------------
 # Generated file - do not edit.
 # -------------------------------------------------------
-class IpfabricsyncSync(IpfabricsyncAdapter):
+class IpfabricsyncSync(_AdapterBaseClass):
     InfraDevice = InfraDevice
     InfraIPAddress = InfraIPAddress
     InfraInterfaceL3 = InfraInterfaceL3

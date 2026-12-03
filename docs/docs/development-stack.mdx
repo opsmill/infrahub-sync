@@ -53,8 +53,8 @@ server and the Sync services:
 | --- | --- | --- |
 | `sync` (default) | Nothing. The worker syncs into an Infrahub you already run, by default one on your machine at port 8000. | `uv run invoke dev.start` |
 | `infrahub` | A local Infrahub, which `dev.seed` and `dev.smoke` write to. | `uv run invoke dev.infrahub` or `uv run invoke dev.start --preset infrahub` |
-| `preview` | A local Infrahub and the local NetBox, and the smoke dataset loaded into that Infrahub. One command from a fresh clone to a stack you can try. | `uv run invoke dev.preview` or `uv run invoke dev.start --preset preview` |
-| `demo` | A local Infrahub and the local NetBox. A NetBox that does not exist yet gets the `demo` dataset. Nothing is written into Infrahub. `dev.demo` also loads the NetBox demo's schema and registers its configuration. | `uv run invoke dev.demo` or `uv run invoke dev.start --preset demo` |
+| `preview` | A local Infrahub, the local NetBox, the [package index of the stack](#use-the-package-index-of-the-stack), and the smoke dataset loaded into that Infrahub. One command from a fresh clone to a stack you can try. | `uv run invoke dev.preview` or `uv run invoke dev.start --preset preview` |
+| `demo` | A local Infrahub, the local NetBox and the package index of the stack. A NetBox that does not exist yet gets the `demo` dataset. Nothing is written into Infrahub. `dev.demo` loads the NetBox demo's schema and registers its configuration. The build worker reads the local package index. | `uv run invoke dev.demo` or `uv run invoke dev.start --preset demo` |
 
 `dev.deps` takes the same `--preset` option. To use one preset for every task in a shell,
 export `INFRAHUB_SYNC_DEV_PRESET`, for example `export INFRAHUB_SYNC_DEV_PRESET=infrahub`.
@@ -98,15 +98,15 @@ server containers, and the Infrahub and NetBox of the preset, and both end with 
 Sync processes use the store that `INFRAHUB_SYNC_S3_ENDPOINT_URL` names instead (see
 [Use an external object store or a private CA](#use-an-external-object-store-or-a-private-ca)).
 
-- Everything in containers (`dev.start`): the Sync API and the worker also run in containers.
+- Everything in containers (`dev.start`): the Sync API, sync worker and build worker also run in containers.
   Use this mode to try a change the way an operator deployment runs it.
-- Sync API and worker on the host (`dev.deps`, then `dev.api` and `dev.worker`): the two Sync
-  processes run in your terminals, from your checkout's Python environment. Use this mode to
+- Sync processes on the host (`dev.deps`): run `dev.api`, `dev.worker` and, for source builds,
+  `dev.build-worker` in separate terminals from your checkout's Python environment. Use this mode to
   work on `infrahub_sync/service/` with a debugger or with log output in the foreground.
 
 Both modes publish the Sync API on the same port, so stop one mode before you start the
 other. To leave the container mode, run `uv run invoke dev.stop`. To leave the host mode, stop
-`dev.api` and `dev.worker` with Ctrl-C.
+each host process with Ctrl-C.
 
 ## Run everything in containers
 
@@ -222,6 +222,12 @@ you pull a dependency update. A change to Python code alone never changes the ha
 To rebuild by hand, for example after a failed build, run `uv run invoke dev.build`. Add
 `--no-cache` to rebuild every layer.
 
+The image build also builds the adapter file of each project under `adapters/`, with the
+libraries that the `uv.lock` of the project records. Each of these locks records the version and
+the requirements of `infrahub-sync` from the root `pyproject.toml`. After you change either one
+there, the image build stops with `uv cannot use the uv.lock of the project` until you run
+`uv run invoke adapters.lock` and build again.
+
 The image tag is `infrahub-sync:dev`. A second checkout on the same machine builds the same
 tag, so it replaces the image the first checkout runs. To keep the two apart, export
 `SYNC_IMAGE` with another tag, such as `infrahub-sync:my-branch`, in each shell that runs the
@@ -237,7 +243,7 @@ uv run invoke dev.deps --preset infrahub
 
 `dev.deps` rebuilds the image when its inputs changed, starts PostgreSQL, the object store, the
 Prefect server and the Infrahub and NetBox of the preset, and runs `sync-bootstrap` once to create the database, the bucket,
-the Prefect work pool and the deployment. It prints the addresses, including PostgreSQL on
+the Prefect work pools and their deployments. It prints the addresses, including PostgreSQL on
 `127.0.0.1:5440` (`STORAGE_POSTGRES_PORT`) and the object store on `http://127.0.0.1:9010`
 (`MINIO_PORT`), and then returns.
 
@@ -247,10 +253,11 @@ stop them with Ctrl-C:
 ```bash
 uv run invoke dev.api       # terminal 2
 uv run invoke dev.worker    # terminal 3
+uv run invoke dev.build-worker  # terminal 4, for adapter source checks and builds
 ```
 
-`dev.api` listens on `127.0.0.1` at the Sync API port, 8001 by default. Both processes take the
-settings that the `sync-api` and `sync-worker` containers would get, with the addresses of
+`dev.api` listens on `127.0.0.1` at the Sync API port, 8001 by default. Each process takes its
+settings from the corresponding Compose service, with the addresses of
 PostgreSQL, the object store and the Prefect server moved to their loopback ports. No task
 starts a background process or writes a process ID file. After a code change, stop the process
 with Ctrl-C and run the task again.
@@ -259,7 +266,7 @@ with Ctrl-C and run the task again.
 `dev.worker` read that record when they start. They refuse to start when no record exists,
 because `dev.deps` has not run yet, or when it names another Sync version or work pool. Run
 `dev.deps` before you start them, and again when the version in `pyproject.toml` or the
-`WORK_POOL` setting changes.
+`WORK_POOL` or `BUILD_WORK_POOL` setting changes. The two pools must have distinct names.
 
 In the first terminal, run the smoke suite:
 
@@ -381,6 +388,9 @@ In this mode:
 | `uv run invoke dev.stop` | Stops the containers and keeps the data volumes. `dev.start` starts them again with their data. |
 | `uv run invoke dev.destroy` | Removes the containers and the data volumes: the PostgreSQL databases, the object store's buckets and the Infrahub data. The image is kept. |
 
+`dev.destroy` keeps the folder `development/package-index/`, with the wheels and the development
+certificate authority. To start again with a new authority, delete that folder.
+
 ## Change a port or a setting
 
 Every setting in `development/docker-compose.yml` reads `${NAME:-default}`, so exporting a
@@ -395,6 +405,7 @@ resolved Compose file, so they print and use the values you set.
 | `INFRAHUB_BIND_ADDRESS` | `127.0.0.1` | The address the stack's Infrahub is published on |
 | `STORAGE_POSTGRES_PORT` | `5440` | PostgreSQL's host port |
 | `MINIO_PORT` | `9010` | The object store's host port |
+| `PACKAGE_INDEX_PORT` | `8443` | The host port of the package index of the stack |
 | `SYNC_IMAGE` | `infrahub-sync:dev` | The image tag the stack builds and runs |
 | `ADMIN_ACCOUNT_PASSWORD` | `infrahub-sync-dev-password` | The password of the Sync API's `admin` account, 12 to 1,024 characters |
 | `ADMIN_ACCOUNT_TOKEN` | `infrahub-sync-dev-token` | The API token of the Sync API's `admin` account: at least 16 printable ASCII characters with no space at either end, not starting with `ifs_pat_` or `ifs_ses_` |
@@ -458,7 +469,96 @@ bundled store's development keys. `dev.deps` prints the endpoint as the object s
 To trust a private certificate authority, set `INFRAHUB_SYNC_CA_CERTIFICATES` to a host
 directory of CA certificate files. The containers mount it, and `dev.api` and `dev.worker` read
 it in place. A relative path is relative to the `development/` directory. When it is unset, the
-Sync processes trust no extra certificate.
+Sync processes trust no extra certificate, unless `adapters.publish-local` has created the
+development certificate authority: the `dev` tasks then set the variable to
+`development/package-index/ca-certificates/` for every Compose command. When you set the
+variable yourself, in your shell or in `development/.env`, the tasks keep your value: copy `development/package-index/ca-certificates/infrahub-sync-development-ca.pem`
+into your directory so that the Sync services trust the package index of the stack.
+
+## Use the package index of the stack
+
+The stack can run a package index of your own computer, in the Compose profile
+`package-index`. It serves the adapter packages of this checkout, `infrahub-sync-<name>`, so you
+can install an adapter from an adapter source or a source archive, and build an adapter that
+extends one of them, before any of them is published to PyPI. Nothing it serves leaves your
+computer.
+
+`uv run invoke adapters.publish-local` writes what the index serves into
+`development/package-index/`, a folder that Git ignores:
+
+- It builds the wheel of each project under `adapters/` with `uv build --wheel` and a fixed
+  `SOURCE_DATE_EPOCH`, so the same source gives a file with the same SHA-256.
+- It writes the index pages in the PEP 503 format, `simple/index.html` and one page for each
+  package, with the SHA-256 of each file. A package of an earlier run that is no longer built leaves the index.
+- When they are missing, it creates a development certificate authority and the certificate of
+  the `package-index` service for the names `package-index` and `localhost`. The keys stay in
+  `private/` and `tls/`, readable by your account only, and the service does not serve them.
+- It names each project it skipped, and why: a build that failed, or a wheel that requires a
+  path of your computer.
+
+Running it again writes the same bytes when the sources have not changed. The `preview` and
+`demo` presets run it before they start the containers, and select the profile, including when started with `dev.deps`.
+Use the same preset for the host build worker, for example `uv run invoke dev.build-worker --preset demo`,
+so it uses the local HTTPS index on its published port.
+
+The `package-index` service serves the folder read-only over HTTPS:
+
+| Address | Used by |
+| --- | --- |
+| `https://package-index/simple/` | The build worker, on the network of the stack |
+| `https://localhost:8443/simple/` | Your computer; `PACKAGE_INDEX_PORT` changes the port |
+
+The Sync services trust the development certificate authority through
+`INFRAHUB_SYNC_CA_CERTIFICATES`, which the `dev` tasks set (see
+[Use an external object store or a private CA](#use-an-external-object-store-or-a-private-ca)).
+The download step of an adapter build in the worker therefore accepts the certificate of the
+index.
+
+### The demo flow
+
+`uv run invoke dev.demo` runs `adapters.publish-local` and starts the `demo` preset. The preset
+sets `INFRAHUB_SYNC_BUILD_EXTRA_INDEX_URLS=https://package-index/simple/` on the build worker. The
+main index remains the public Python Package Index, which holds `infrahub-sync` and the other
+libraries that the adapters need.
+
+The stack is then ready to install an adapter from an adapter source or a source archive whose
+lock names `infrahub-sync-netbox` or another package of the index.
+
+The `ipfabricsync` package needs `urllib3-future` from its own index,
+`https://jawah.github.io/urllib3.future/isolation/simple/`, which `publish-local` does not copy.
+To build an adapter that requires `infrahub-sync-ipfabricsync`, add that index to the build worker:
+
+```bash
+export INFRAHUB_SYNC_BUILD_EXTRA_INDEX_URLS="https://package-index/simple/ https://jawah.github.io/urllib3.future/isolation/simple/"
+uv run invoke dev.restart --preset demo
+```
+
+### Lock a project against the package index
+
+To lock an adapter project that extends a package of the index, for example one that requires
+`infrahub-sync-netbox`, add the index to its `pyproject.toml`:
+
+```toml
+[[tool.uv.index]]
+name = "development"
+url = "https://localhost:8443/simple/"
+```
+
+Then lock it with `SSL_CERT_FILE` set to the bundle that `publish-local` writes. The bundle holds
+the public certificate authorities and the development certificate authority, because `uv` trusts
+only the file that `SSL_CERT_FILE` names, and the lock also reads PyPI:
+
+```bash
+export SSL_CERT_FILE="$PWD/development/package-index/ca.pem"
+cd path/to/your-adapter
+uv lock
+```
+
+`uv.lock` then records `https://localhost:8443/simple/` as the source of the packages of the
+index. The setting of the stack does not hold that address, so the download step of a build
+reads the main index first, then each additional index in its order. It finds the file in
+`https://package-index/simple/` with the SHA-256 that the lock records, because `publish-local`
+built it from the same source.
 
 ## Run a first sync
 
@@ -624,15 +724,17 @@ Use the addresses the worker container can reach, as in step 6.
 | `dev.build [--no-cache]` | Builds the image from your checkout and labels it with the hash of its build inputs. |
 | `dev.start [--preset NAME] [--infrahub-network NAME]` | Rebuilds the image when its inputs changed, then starts the containers of the preset and waits until they are healthy. The preset is `sync`, `infrahub`, `preview` or `demo`. |
 | `dev.infrahub` | `dev.start --preset infrahub`: the Sync services and a local Infrahub. |
-| `dev.preview` | `dev.start --preset preview`: a local Infrahub, the local NetBox and the smoke dataset in Infrahub. |
-| `dev.demo` | `dev.start --preset demo`, then `infrahub-sync demo prepare netbox` on your machine: loads the NetBox demo's schema into the local Infrahub and registers its configuration. A new NetBox gets the `demo` dataset; an existing NetBox keeps its data. Prints the web interface address, the configuration ID and the commands for a first plan. |
+| `dev.preview` | `dev.start --preset preview`: `adapters.publish-local`, then a local Infrahub, the local NetBox, the package index and the smoke dataset in Infrahub. |
+| `dev.demo` | `dev.start --preset demo`, which runs `adapters.publish-local` first, sets the local index on the build worker, and runs `infrahub-sync demo prepare netbox` on your machine: loads the NetBox demo's schema into the local Infrahub and registers its configuration. A new NetBox gets the `demo` dataset; an existing NetBox keeps its data. Prints the web interface address, the configuration ID and the commands for a first plan. |
 | `dev.restart` | Recreates the Sync containers so they run the mounted code. No rebuild. |
 | `dev.deps [--preset NAME] [--infrahub-network NAME]` | Rebuilds the image when its inputs changed, starts the containers the Sync processes depend on, prints the addresses and returns. |
 | `dev.api` | Runs the Sync API on the host, in the foreground. |
 | `dev.worker` | Runs the Sync worker on the host, in the foreground. |
+| `dev.build-worker [--preset NAME]` | Runs the adapter build worker on the host with its build pool, indexes and `netrc` file. |
 | `dev.seed` | Loads the smoke dataset into the stack's Infrahub. Needs the `infrahub` or `preview` preset. |
 | `dev.smoke` | Loads the smoke dataset, then runs the smoke suite. In host mode, it first checks `dev.api` and `dev.worker` through the `GET /api/health` route of the Sync API. |
 | `dev.status` | Shows the containers, their health and the addresses. |
 | `dev.logs [-n SERVICE] [-l LINES]` | Shows the last lines of one service's logs, `sync-api` and 50 lines by default. |
 | `dev.stop` | Stops the containers and keeps the data volumes. |
 | `dev.destroy` | Removes the containers and the data volumes and keeps the image. |
+| `adapters.publish-local` | Builds the wheel of each project under `adapters/` into `development/package-index/` with its index pages (PEP 503), and creates the development certificate authority and the certificate of the `package-index` service when they are missing. |

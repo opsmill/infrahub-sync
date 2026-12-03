@@ -1,11 +1,10 @@
 """Plan one source record whose peer list comes in a given order (spec 019 T013, FR-023).
 
-Not a test module: it holds the driver that `test_netbox_peer_order.py`,
-`test_nautobot_peer_order.py` and `test_genericrestapi_peer_order.py` share. No assertion lives
+Not a test module: it holds the driver of `test_genericrestapi_peer_order.py`. No assertion lives
 here.
 
 `plan_peer_order` builds a source adapter of the class under test without its provider client,
-as `tests/adapters/test_reference_conversion.py` does, stores three `BuiltinTag` peers, converts
+as `test_genericrestapi_reference_conversion.py` does, stores three `BuiltinTag` peers, converts
 one `OrganizationRIR` record through the adapter's own `record_to_data`, and derives the
 operations of that source against a destination through `operations_from_diff`, the function a
 plan uses. A test calls it with a peer list and with the same list reversed, and compares the

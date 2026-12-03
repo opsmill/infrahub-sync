@@ -31,9 +31,11 @@ Both addresses reach the same Harbor project. Pushes must use the `HARBOR_HOST` 
 
 1. **`build`**: a matrix with linux/amd64 on `ubuntu-24.04` and linux/arm64 on
    `ubuntu-24.04-arm`. Each leg builds and loads its image, then runs
-   `pytest -m docker tests/image/test_image_artifact.py` with `INFRAHUB_SYNC_DOCKER_IMAGE` and `VERSION` set. The
-   smoke test checks the CLI, `GET /version` from the default API command, the runtime
-   identity, the OCI labels, and that no injected secret reaches the logs. The image's
+   `pytest -m docker tests/image/test_image_artifact.py tests/image/test_no_vendor_client.py tests/image/test_build_proxy.py` with
+   `INFRAHUB_SYNC_DOCKER_IMAGE` and `VERSION` set. The smoke test checks the CLI, `GET /version` from the
+   default API command, the runtime identity, the OCI labels, that no injected secret reaches the logs,
+   and that the Python environment of the image holds no maintained source adapter and no vendor client
+   of one, outside the adapter files. The image's
    `revision` label must equal the commit built from `ref`. With `publish` set, the leg then
    pushes by digest.
 2. **`merge`**: only runs with `publish`, after every leg has passed. It runs
@@ -63,7 +65,11 @@ and fails **Full qualification**.
 
 - `trigger-push-stable.yml` opens the release PR. It validates the version as canonical PEP 440
   (`str(Version(v)) == v`), bumps `pyproject.toml` and `uv.lock`, and runs
-  `invoke release.update-docker-compose` so the root `docker-compose.yml` pins the release.
+  `invoke release.update-docker-compose` so the root `docker-compose.yml` pins the release. It then
+  runs `invoke adapters.provided-libraries` and `invoke adapters.lock`, in this order:
+  `infrahub_sync/provided_libraries.json` states the version of `infrahub-sync` and the versions of the
+  libraries that Sync provides, and each lock under `adapters/` records the version of `infrahub-sync`
+  and holds each provided library at the version that the file states.
 - `release-publish.yml` runs on the merge to `main`. It runs
   `invoke release.validate-docker-compose`, then creates the tag and the GitHub release with one
   of three flag sets:

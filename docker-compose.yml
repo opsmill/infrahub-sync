@@ -71,6 +71,7 @@ x-sync-storage: &sync-storage
   AWS_ACCESS_KEY_ID: "${INFRAHUB_SYNC_S3_ACCESS_KEY:-infrahub-sync}"
   AWS_SECRET_ACCESS_KEY: "${INFRAHUB_SYNC_S3_SECRET_KEY:-infrahub-sync-object-store}"
   INFRAHUB_SYNC_SERVICE_WORK_POOL: "${INFRAHUB_SYNC_WORK_POOL:-infrahub-sync}"
+  INFRAHUB_SYNC_BUILD_WORK_POOL: "${INFRAHUB_SYNC_BUILD_WORK_POOL:-infrahub-sync-build}"
   PREFECT_API_URL: "http://prefect-server:4200/api"
   # The Prefect server refuses every API call without this value, because a
   # caller that can create a deployment in the work pool decides what the worker
@@ -283,6 +284,8 @@ services:
       # true: after the worker of a write disappears, the Sync API runs verify and resumes the
       # run by itself. Read by sync-api only.
       INFRAHUB_SYNC_AUTOMATIC_RESUME: "${INFRAHUB_SYNC_AUTOMATIC_RESUME-false}"
+      INFRAHUB_SYNC_PREBUILT_INSTALLS: "${INFRAHUB_SYNC_PREBUILT_INSTALLS:-true}"
+      INFRAHUB_SYNC_SOURCE_BUILDS: "${INFRAHUB_SYNC_SOURCE_BUILDS:-true}"
       PREFECT_WORKER_QUERY_SECONDS: "${PREFECT_WORKER_QUERY_SECONDS:-10}"
       # The key that encrypts stored credentials: 32 bytes, base64-encoded. Only the API
       # is given it. Generate one with
@@ -351,15 +354,36 @@ services:
       # address, with the token of the `worker` account: the same value as on sync-api.
       INFRAHUB_SYNC_API_URL: "http://sync-api:8000"
       INFRAHUB_SYNC_WORKER_TOKEN: "${INFRAHUB_SYNC_WORKER_TOKEN:?INFRAHUB_SYNC_WORKER_TOKEN is required}"
+      HTTPS_PROXY: "${HTTPS_PROXY:-}"
+      HTTP_PROXY: "${HTTP_PROXY:-}"
+      NO_PROXY: "${NO_PROXY:-}"
+      https_proxy: "${https_proxy:-${HTTPS_PROXY:-}}"
+      http_proxy: "${http_proxy:-${HTTP_PROXY:-}}"
+      no_proxy: "${no_proxy:-${NO_PROXY:-}}"
+      # The worker keeps one unpacked copy of each adapter file here, the fourth tmpfs below, and
+      # compares it with the verified file before each run that uses it.
+      INFRAHUB_SYNC_ADAPTER_UNPACK_DIR: "/var/lib/infrahub-sync-unpack"
     read_only: true
     volumes: *sync-ca
-    tmpfs: *sync-scratch
+    # The three scratch roots of every Sync service, unchanged and noexec (the Docker default for
+    # a tmpfs mount), and one more that allows loading compiled code: an adapter file that carries
+    # compiled libraries (ipfabricsync, msgraphsync) cannot load from a noexec mount. Only the worker
+    # loads adapter code, so only the worker has it. The limit holds the copies of two adapter files
+    # at the default unpacked limit of 256 MiB (INFRAHUB_SYNC_ADAPTER_UNPACKED_MAX_BYTES) at the same
+    # time; runs of one file share its copy, and unused copies are removed to fit a new one in that limit.
+    # The largest maintained file, msgraphsync, unpacks to about 142 MiB. A tmpfs uses memory only
+    # for what is written to it.
+    tmpfs:
+      - "/var/lib/infrahub-sync:uid=10001,gid=10001,mode=0700"
+      - "/var/lib/infrahub-sync/prefect:uid=10001,gid=10001,mode=0700"
+      - "/tmp/infrahub-sync:uid=10001,gid=10001,mode=0700"
+      - "/var/lib/infrahub-sync-unpack:uid=10001,gid=10001,mode=0700,exec,size=512m"
     # Looks only at this worker's own process: its event loop writes the alive file on a
     # timer that calls no other service, so an outage of PostgreSQL or Prefect leaves this
     # container healthy, and a hung process makes it unhealthy (spec 029, R-7). Docker runs no
     # health check in a paused container, so a paused container shows as paused, not unhealthy.
     # The command is WORKER_HEALTHCHECK_COMMAND in infrahub_sync/service/worker_alive.py.
-    healthcheck:
+    healthcheck: &sync-worker-healthcheck
       test:
         - "CMD"
         - "python"
@@ -380,6 +404,43 @@ services:
       timeout: 5s
       retries: 3
       start_period: 60s
+
+  sync-build-worker:
+    image: "${INFRAHUB_SYNC_DOCKER_IMAGE:-registry.opsmill.io/opsmill/infrahub-sync}:${VERSION:-3.0.0a6}"
+    restart: unless-stopped
+    command:
+      - "python"
+      - "-m"
+      - "infrahub_sync.service.worker"
+      - "--pool"
+      - "${INFRAHUB_SYNC_BUILD_WORK_POOL:-infrahub-sync-build}"
+      - "--role"
+      - "build"
+    depends_on:
+      sync-bootstrap:
+        condition: service_completed_successfully
+    environment:
+      <<: *sync-storage
+      INFRAHUB_SYNC_API_URL: "http://sync-api:8000"
+      INFRAHUB_SYNC_WORKER_TOKEN: "${INFRAHUB_SYNC_WORKER_TOKEN:?INFRAHUB_SYNC_WORKER_TOKEN is required}"
+      INFRAHUB_SYNC_BUILD_INDEX_URL: "${INFRAHUB_SYNC_BUILD_INDEX_URL:-}"
+      INFRAHUB_SYNC_BUILD_EXTRA_INDEX_URLS: "${INFRAHUB_SYNC_BUILD_EXTRA_INDEX_URLS:-}"
+      INFRAHUB_SYNC_BUILD_NETRC_FILE: "/run/secrets/build-netrc"
+      HTTPS_PROXY: "${HTTPS_PROXY:-}"
+      HTTP_PROXY: "${HTTP_PROXY:-}"
+      NO_PROXY: "${NO_PROXY:-}"
+      https_proxy: "${https_proxy:-${HTTPS_PROXY:-}}"
+      http_proxy: "${http_proxy:-${HTTP_PROXY:-}}"
+      no_proxy: "${no_proxy:-${NO_PROXY:-}}"
+      PREFECT_WORKER_QUERY_SECONDS: "${PREFECT_WORKER_QUERY_SECONDS:-10}"
+      PREFECT_WORKER_HEARTBEAT_SECONDS: "${PREFECT_WORKER_HEARTBEAT_SECONDS:-10}"
+    read_only: true
+    volumes: *sync-ca
+    secrets:
+      - source: build-netrc
+        target: build-netrc
+    tmpfs: *sync-scratch
+    healthcheck: *sync-worker-healthcheck
 
   # The operator's client, in the same image, behind a profile so no ordinary
   # start creates it. Call it as `docker compose run --rm --no-deps -T cli ...`:
@@ -450,6 +511,11 @@ configs:
       SQL
 
       echo "infrahub-sync: product and Prefect roles and databases are present"
+
+secrets:
+  # /dev/null is an empty netrc when no private package index is configured.
+  build-netrc:
+    file: "${INFRAHUB_SYNC_BUILD_NETRC_SECRET_FILE:-/dev/null}"
 
 volumes:
   postgres-data:

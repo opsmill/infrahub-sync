@@ -18,7 +18,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final, Literal
 
-from .capabilities import BUILTIN_ADAPTER_CAPABILITIES, UnknownCredentialMethodError, credential_field_map
+from infrahub_sync.adapter_files.declaration import declared_credential_field_map
+
+from .capabilities import UnknownCredentialMethodError
 from .conversion_credentials import create_command, ordered_fields, set_command
 from .credentials import CredentialConfigurationError
 from .models import ValidationFinding
@@ -26,6 +28,7 @@ from .models import ValidationFinding
 if TYPE_CHECKING:
     from collections.abc import Callable, Collection, Iterable
 
+    from .capabilities import DeclarationSource
     from .models import ConfigurationPackage
 
 CredentialBlock = Literal["source", "destination"]
@@ -111,6 +114,7 @@ def stored_credential_findings(
     stored_fields: Callable[[str], Collection[str] | None],
     *,
     blocks: Iterable[CredentialBlock] = CREDENTIAL_BLOCKS,
+    declarations: DeclarationSource,
 ) -> tuple[StoredCredentialFinding, ...]:
     """Return one finding for each of ``blocks`` whose named stored credential cannot serve it.
 
@@ -126,15 +130,17 @@ def stored_credential_findings(
     reports the last two (``missing-adapter``, ``credential-not-used``).
 
     ``stored_fields`` is called once for each block that needs a credential, in the order of
-    ``blocks``.
+    ``blocks``. ``declarations`` gives the declaration of the adapter of each block, which states
+    the fields that the block needs.
     """
     findings: list[StoredCredentialFinding] = []
     for block, name in named_credentials(package, blocks).items():
         adapter = getattr(package.configuration, block)
-        if adapter.name not in BUILTIN_ADAPTER_CAPABILITIES:
+        declaration = declarations.get(adapter.name)
+        if declaration is None:
             continue
         try:
-            needed = credential_field_map(adapter.name, adapter.settings or {}).fields
+            needed = declared_credential_field_map(declaration, adapter.settings or {}).fields
         except UnknownCredentialMethodError:
             message = (
                 f"{block} names the stored credential {name!r}, and its auth_method is not one that "

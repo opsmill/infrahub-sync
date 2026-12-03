@@ -1,0 +1,64 @@
+{
+  "format_version": 1,
+  "name": "genericrestapi",
+  "roles": [
+    "source"
+  ],
+  "allowed_settings": [
+    "api_endpoint",
+    "auth_method",
+    "password",
+    "response_key_pattern",
+    "timeout",
+    "token",
+    "url",
+    "username",
+    "verify_ssl"
+  ],
+  "credential_setting_paths": [
+    "token",
+    "username",
+    "password"
+  ],
+  "credential_fields": {
+    "fixed": {},
+    "by_setting": {
+      "setting": "auth_method",
+      "default": "token",
+      "values": {
+        "token": {
+          "token": "token"
+        },
+        "x-auth-token": {
+          "token": "token"
+        },
+        "api-key": {
+          "token": "token"
+        },
+        "key": {
+          "token": "token"
+        },
+        "basic": {
+          "username": "username",
+          "password": "password"
+        },
+        "none": {}
+      }
+    }
+  },
+  "incremental_extraction": false,
+  "rules": [
+    "relative-mapping-endpoints"
+  ],
+  "entry": {
+    "adapter": "infrahub_sync.adapters.genericrestapi:GenericrestapiAdapter",
+    "model": "infrahub_sync.adapters.genericrestapi:GenericrestapiModel"
+  },
+  "credential_environment_hints": [
+    "GENERICRESTAPI_URL",
+    "GENERICRESTAPI_TOKEN",
+    "GENERICRESTAPI_USERNAME",
+    "GENERICRESTAPI_PASSWORD"
+  ],
+  "request_error_modules": []
+}

@@ -2,6 +2,22 @@
 title: Prefect remote run
 ---
 
+:::warning Retired in 3.0
+
+The direct Prefect flow that this page describes is retired in 3.0. It refuses every request,
+a plan included, with `DirectFlowRetiredError`, before it reads a configuration or looks for an
+adapter. A caller reads the refusal in the state message of the failed flow run.
+
+A plan through Prefect is now a registered run. Register the configuration with the Sync API
+(`infrahub-sync configs register`) and plan it (`infrahub-sync plan`); the Sync API starts
+the run in Prefect. See the [Sync HTTP API](./sync-http-api.mdx) and
+[Schedule sync runs](../orchestration.mdx).
+
+The rest of this page describes the flow as it was before it was retired. The page will be
+removed with the flow.
+
+:::
+
 `infrahub-sync` ships an optional Prefect integration that exposes one read-only plan run
 as a Prefect deployment, so a plan can be started and observed over Prefect's own REST API
 instead of by shelling out to the CLI.

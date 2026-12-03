@@ -4,9 +4,10 @@
 `tests/integration/test_saved_plan_apply_integration.py` and are called only from
 `integration`-marked fixtures, so on a default run neither is exercised at all. The first
 decides whether a duplicate object at a live destination is reported as a **fixture** error
-or misread as a convergence bug in the product; the second decides whether SC-016's live half
-**runs or skips**, and a skip decided by an unexercised check is indistinguishable from a
-deletion. Both are pure and take plain data, so the cases below run them offline. They are
+or misread as a convergence bug in the product; the second decided whether SC-016's live half
+**ran or skipped**. That live half was removed when the plan and the apply of the module moved to
+the worker (spec 031, T112); the function and its cases stay, so that the check can come back
+with them. Both are pure and take plain data, so the cases below run them offline. They are
 deliberately **not** `integration`-marked and contact nothing.
 
 The schema doubles are `SimpleNamespace` because these functions read one or two attributes
@@ -164,7 +165,7 @@ def _peer_schema(
 
 
 def test_a_constraint_the_resolver_filters_pin_admits_no_ambiguity() -> None:
-    """The live case: the covering constraint is returned, so SC-016's live half skips."""
+    """The case of the live slice: the covering constraint is returned, so SC-016's live half would skip."""
     covering = covering_uniqueness_constraint(
         destination_schema=_peer_schema(
             lag_constraints=[["device", "name__value"]], device_constraints=[["name__value"]]

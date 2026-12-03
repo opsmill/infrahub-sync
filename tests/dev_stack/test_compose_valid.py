@@ -36,7 +36,7 @@ OPTIONAL_SETTINGS = ("ENCRYPTION_KEY", "WORKER_TOKEN")
 # none (spec 027, contracts/environment.md), with the services that are given each.
 DEVELOPMENT_DEFAULTS = {
     "INFRAHUB_SYNC_ENCRYPTION_KEY": {"sync-api"},
-    "INFRAHUB_SYNC_WORKER_TOKEN": {"sync-api", "sync-worker"},
+    "INFRAHUB_SYNC_WORKER_TOKEN": {"sync-api", "sync-build-worker", "sync-worker"},
 }
 
 _NO_COMPOSE_PLUGIN = "is not a docker command"

@@ -1,0 +1,1 @@
+The product store records each build of an adapter source in the new table `adapter_build_jobs`: a job moves from `waiting` to `building` when one worker takes it, then to `built` or `failed`, and a job whose worker is no longer live ends `failed` with `adapter-build-worker-lost`.

@@ -183,10 +183,34 @@ sequence and a lowercase kebab-case title, no `adr-` prefix, for example `0001-u
   that only the Sync API holds, what the two routes of the `worker` account return, which stored
   versions are refused, and the limits of the execution check and of the receipt check.
   Supersedes 0039; partly supersedes 0026 and 0040.
+- [0058 — A maintained source adapter is a registered file, built from its own project](0058-a-maintained-adapter-is-a-registered-file.md)
+  — the amendment of constitution principle III to version 2.0.0: why a maintained source adapter
+  lives in its own project under `adapters/<name>/`, why the Infrahub adapter stays in the Sync
+  package, and the migration plan for the adapters that are not moved yet.
 - [0059 — The Compose file defaults its internal credentials](0059-the-compose-file-defaults-its-internal-credentials.md)
   — why the six credentials used only between the Compose services have fixed defaults, and why
   the `admin` password, the worker token and the encryption key stay required. Partly
   supersedes 0016.
+- [0060 — A configuration uses one adapter version, and a move changes it](0060-a-configuration-uses-one-adapter-version.md)
+  — **superseded by 0062** — why the adapter version belonged to the configuration and not to a
+  configuration version, why Sync records each validation, what a move validated, and why no adapter
+  version was chosen for a configuration registered before the change.
+- [0061 — Only registered code runs in a run](0061-only-registered-code-runs-in-a-run.md)
+  — why a run loads only the registered adapter version of its configuration and no installed code,
+  what the worker verifies before any read and any credential, and why a kept unpacked copy is compared
+  with the file before each use.
+- [0062 — An adapter has one active version, with history and activation of kept versions](0062-an-adapter-has-one-active-version-with-history-and-activation.md)
+  — why every configuration of an adapter runs its active version, what an install validates and why it
+  warns instead of waiting, why an activation of a kept version needs no build, which files are kept, and
+  when a start activates the version of the image. Supersedes 0060.
+- [0063 — A worker builds an adapter from its source, and no code of the project runs during the build](0063-a-worker-builds-an-adapter-from-source-and-no-project-code-runs.md)
+  — why the Sync API stores a source and a worker builds it, why the build runs no build backend and no
+  build backend, where the libraries come from, which steps reach the network, and why the token of a
+  repository is stored with its address and not as a stored credential.
+- [0064 — The Sync API releases the access values of a build to its worker, and `genericrestapi` is part of the Sync package](0064-the-sync-api-releases-the-access-values-of-a-build-to-its-worker.md)
+  — the amendment of constitution principles VI and III to version 2.2.0: why the Sync API stores the token of
+  an adapter source and the passwords of the package index setting and releases them only to the worker of a
+  build job, for the address stored with each, and why `genericrestapi` may be part of the Sync package.
 
 ## Related
 

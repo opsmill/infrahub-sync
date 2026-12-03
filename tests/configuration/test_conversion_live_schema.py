@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from infrahub_sync.configuration import conversion_live_schema
-from infrahub_sync.configuration.capabilities import DestinationSchemaReadError
+from infrahub_sync.configuration.capabilities import PACKAGED_DECLARATIONS, DestinationSchemaReadError
 from infrahub_sync.configuration.conversion import ConversionResult
 from infrahub_sync.configuration.conversion_live_schema import (
     fill_default_ip_namespaces,
@@ -16,6 +16,7 @@ from infrahub_sync.configuration.conversion_live_schema import (
     with_live_schema,
 )
 from infrahub_sync.runtime_schema.domain import normalize_destination_schema
+from tests.declaration_sources import use_adapter_code
 
 if TYPE_CHECKING:
     from infrahub_sync.configuration.models import ConfigurationPackage
@@ -149,9 +150,11 @@ def _result() -> ConversionResult:
 
 def test_live_schema_fills_and_notes(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
-        conversion_live_schema, "read_live_destination_schema", lambda _p: normalize_destination_schema(_SNAPSHOT)
+        conversion_live_schema,
+        "read_live_destination_schema",
+        lambda _p, **_declarations: normalize_destination_schema(_SNAPSHOT),
     )
-    result = with_live_schema(_result())
+    result = with_live_schema(_result(), declarations=PACKAGED_DECLARATIONS)
     assert result.package is not None
     fields = result.package["configuration"]["schema_mapping"][1]["fields"]
     assert {"name": "ip_namespace", "static": "default", "reference": "IpamNamespace"} in fields
@@ -159,13 +162,13 @@ def test_live_schema_fills_and_notes(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_failed_read_is_noted_and_package_unchanged(monkeypatch: pytest.MonkeyPatch) -> None:
-    def refuse(_package: object) -> None:
+    def refuse(_package: object, **_declarations: object) -> None:
         msg = "refused"
         raise DestinationSchemaReadError(msg, reason="unauthorized")
 
     monkeypatch.setattr(conversion_live_schema, "read_live_destination_schema", refuse)
     original = _result()
-    result = with_live_schema(original)
+    result = with_live_schema(original, declarations=PACKAGED_DECLARATIONS)
     assert result.package == original.package
     assert any("not read (unauthorized)" in note.text for note in result.notes)
 
@@ -179,12 +182,9 @@ def test_schema_read_sends_no_token_and_names_no_credential(monkeypatch: pytest.
         seen["branch"] = branch
         return _SNAPSHOT
 
-    class _Capabilities:
-        destination_schema_accessor = staticmethod(accessor)
-
-    monkeypatch.setattr(conversion_live_schema, "get_adapter_capabilities", lambda _name: _Capabilities())
+    use_adapter_code(monkeypatch, "infrahub", destination_schema_accessor=accessor)
     original = _result()
-    read_live_destination_schema(original.package or {})
+    read_live_destination_schema(original.package or {}, declarations=PACKAGED_DECLARATIONS)
     assert "token" not in seen["settings"]
     assert seen["credential"] is None
     assert seen["branch"] == "main"
@@ -202,23 +202,24 @@ def test_schema_read_resolves_the_branch_like_the_runtime(
         seen["branch"] = branch
         return _SNAPSHOT
 
-    class _Capabilities:
-        destination_schema_accessor = staticmethod(accessor)
-
-    monkeypatch.setattr(conversion_live_schema, "get_adapter_capabilities", lambda _name: _Capabilities())
+    use_adapter_code(monkeypatch, "infrahub", destination_schema_accessor=accessor)
     package = _result().package or {}
     package["configuration"]["destination"]["settings"]["branch"] = declared
-    read_live_destination_schema(package)
+    read_live_destination_schema(package, declarations=PACKAGED_DECLARATIONS)
     assert seen["branch"] == expected
 
 
 def test_filled_package_that_fails_a_registration_check_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
-        conversion_live_schema, "read_live_destination_schema", lambda _p: normalize_destination_schema(_SNAPSHOT)
+        conversion_live_schema,
+        "read_live_destination_schema",
+        lambda _p, **_declarations: normalize_destination_schema(_SNAPSHOT),
     )
     monkeypatch.setattr(
-        conversion_live_schema, "_check_filled", lambda _package: (conversion_live_schema.RefusalEntry("/", "x"),)
+        conversion_live_schema,
+        "_check_filled",
+        lambda _package, _declarations: (conversion_live_schema.RefusalEntry("/", "x"),),
     )
-    result = with_live_schema(_result())
+    result = with_live_schema(_result(), declarations=PACKAGED_DECLARATIONS)
     assert result.package is None
     assert result.refusals

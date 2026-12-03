@@ -42,6 +42,9 @@ from tests.service.execution_fixtures import append_execution, stage_root
 if TYPE_CHECKING:
     from infrahub_sync.product_store import ProductProjection
 
+# NetBox is only the example source here; the loading step is not under test (tests/conftest.py).
+pytestmark = pytest.mark.usefixtures("netbox_runs_without_adapter_row")
+
 WORKER_ID = "7c2f4b90-4c1e-4a58-8b6a-2d9e1f0c7b34"
 SYNC_NAME = "inventory"
 

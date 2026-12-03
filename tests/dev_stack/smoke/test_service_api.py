@@ -69,8 +69,9 @@ def unique_config_name(prefix: str = "smoke-registered") -> str:
 def smoke_package(infrahub_url: str, name: str | None = None) -> dict[str, Any]:
     """The declared package the smoke registers, as `POST /configs` accepts it.
 
-    Both adapters are the bundled `infrahub` one, so the registered worker resolves them
-    through the installed loader with nothing generated and nothing on the filesystem. Each
+    Both adapters are the `infrahub` adapter of the Sync package, so the registered worker
+    imports its classes by module and class name, with nothing generated and nothing on the
+    filesystem. Each
     block names the stored credential `infrahub-token`, which `dev.start` stores through the
     Sync API. The Sync API releases its value to the worker for a run, so no secret value is
     ever posted or recorded here.

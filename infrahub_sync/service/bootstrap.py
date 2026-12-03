@@ -1,20 +1,33 @@
 """Converge the durable objects one deployment needs, and change nothing else.
 
 This is the one-off job a Compose deployment runs before its API and its worker
-start: the product schema, the artifact bucket, the Prefect process work pool,
-the installed deployment, and the Prefect schedule of each stored schedule, which the
-match step makes equal to the store. Everything here is safe to repeat — a second run
+start: the product schema, the artifact bucket, the Prefect process work pools of
+runs and of build jobs (``INFRAHUB_SYNC_BUILD_WORK_POOL``, spec 031, FR-068c), the
+installed service and build deployments, the Prefect schedule of each stored schedule, which the
+match step makes equal to the store, and the active and kept adapter versions of the
+adapter files that the Sync image carries. Everything here is safe to repeat — a second run
 observes what the first created and, apart from Prefect schedules that differ from the
 store, writes nothing.
 
-The bootstrap record is the last step: the Sync version and the work pool this run
-set up. The API and the worker read it when they start and refuse to start when it
-is missing or names another version or pool (`start_check`). A repeated run for the
-same version and pool leaves the record as it is.
+The bootstrap record is the last step: the Sync version and the service work pool
+this run set up. The API and the worker read it when they start and refuse to start
+when it is missing or names another version or pool (`start_check`); a build worker
+compares the version only, because the record names the service pool. A repeated
+run for the same version and pool leaves the record as it is.
 
 The configuration registry is not one of those objects. A deployment converges
 infrastructure and starts empty; which package it runs is a decision an operator
 makes through the API, and one nothing here may make for them.
+
+The adapter versions are the one exception, by decision E of 2026-11-30 (spec 031,
+FR-032, research R25): a start decides which adapter version runs. For each adapter of
+the image, it installs and activates the image's version when the adapter has no active
+version, or when its active version cannot run under this Sync release, validated and
+warned as an install by an administrator is and recorded in the history as an action of
+the start. Otherwise it adds the image's version as a kept version and activates
+nothing. It changes no configuration version and registers none, handles only the files
+that the list of the image names, and never adds again a version that has a row, so a
+version that an administrator removed stays removed (`adapter_bootstrap`).
 
 Two further boundaries are deliberate. Nothing in the long-running services does
 any of this: an API or a worker that converged bootstrap state on startup would
@@ -49,11 +62,13 @@ from infrahub_sync.product_store import (
     EarlierProductDatabaseError,
 )
 
+from .adapter_bootstrap import ImageAdaptersResult, register_image_adapters
 from .compatibility import installed_server_version
 from .deploy import WORK_POOL_ENV
 from .deploy import main as apply_deployment
 from .orchestration import PrefectOrchestration
 from .schedules import match_prefect_schedules
+from .settings import AdapterSettingsError, build_work_pool
 from .storage import (
     S3_BUCKET_ENV,
     S3_ENDPOINT_ENV,
@@ -69,9 +84,13 @@ from .trust_store import TrustStoreError, install_custom_ca_bundle
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from infrahub_sync.product_store import ProductProjection
+    from infrahub_sync.product_store import BootstrapRecord, ProductProjection
 
-logger = structlog.get_logger(__name__)
+# Named, not `__name__`: the Compose file runs this module with `python -m`, where `__name__`
+# is `__main__`. That logger is outside the `infrahub_sync` package logger, so it would not get
+# the INFO level that `configure_service_logging` sets, and every progress line would be dropped.
+LOGGER_NAME = "infrahub_sync.service.bootstrap"
+logger = structlog.get_logger(LOGGER_NAME)
 
 # The pool type this deployment's worker joins. Prefect's own process worker
 # supplies the template, so a pool created here is the one `prefect work-pool
@@ -114,6 +133,9 @@ BOOTSTRAP_RECORD_FAILED = "bootstrap-record-failed"
 # database in place, so the database must be replaced with a new, empty one.
 PRODUCT_DATABASE_FROM_EARLIER_BUILD = "product-database-from-earlier-build"
 SCHEDULES_NOT_MATCHED = "schedules-not-matched"
+# At least one adapter file that the Sync package lists could not be registered. The log holds one
+# line for each such file, with the code of its cause.
+IMAGE_ADAPTERS_NOT_REGISTERED = "image-adapters-not-registered"
 
 
 class BootstrapError(RuntimeError):
@@ -295,10 +317,16 @@ def _required(name: str) -> str:
     return value
 
 
-async def _converge_pool(name: str) -> bool:
-    """Own one Prefect client for the one step that needs one."""
+async def _converge_pool(*names: str) -> bool:
+    """Create each work pool that is absent, with one Prefect client; return whether one was created.
+
+    The names are the service work pool and the build work pool (spec 031, FR-068c).
+    """
+    created = False
     async with get_client() as client:
-        return await converge_work_pool(client, name)
+        for name in names:
+            created = await converge_work_pool(client, name) or created
+    return created
 
 
 async def _match_schedules(projection: ProductProjection) -> None:
@@ -349,6 +377,48 @@ def _restore_schedules(projection: ProductProjection) -> None:
         raise BootstrapError(SCHEDULES_NOT_MATCHED) from None
 
 
+def _register_image_adapters(projection: ProductProjection) -> ImageAdaptersResult:
+    """Install, activate or add the adapter files of the image by the start rule, or fail the bootstrap.
+
+    Every file is tried: a file that fails does not stop the others, and each failure has its own
+    log line with its code. The step then fails as a whole, so no bootstrap record is written and
+    the Sync API and the worker do not start with an adapter of their image missing. A file that
+    the list of the image does not name, and a version that has a row already, are not failures.
+
+    Raises:
+        BootstrapError: ``image-adapters-not-registered``.
+    """
+    try:
+        result = register_image_adapters(projection)
+    except Exception as error:  # noqa: BLE001  # pylint: disable=broad-exception-caught
+        # Only the class name: a list of the Sync package that cannot be read, or a provider error.
+        logger.error("%s: %s", IMAGE_ADAPTERS_NOT_REGISTERED, type(error).__name__)  # noqa: TRY400 - the class only.
+        raise BootstrapError(IMAGE_ADAPTERS_NOT_REGISTERED) from None
+    if result.failed:
+        raise BootstrapError(IMAGE_ADAPTERS_NOT_REGISTERED)
+    return result
+
+
+def _log_converged(
+    *, created_bucket: bool, created_pool: bool, adapters: ImageAdaptersResult, record: BootstrapRecord
+) -> None:
+    """Report each step of a bootstrap that completed, one line for each."""
+    logger.info("bucket %s", "created" if created_bucket else "present")
+    logger.info("object store refuses a second create-only write")
+    logger.info("work pool %s", "created" if created_pool else "present")
+    logger.info("deployment applied")
+    logger.info("product schema converged; the configuration registry is the operator's to fill")
+    logger.info("schedules handed to the task manager")
+    logger.info(
+        "adapter files of the image: %d added, %d made active, %d present already, %d not listed",
+        len(adapters.registered),
+        len(adapters.activated),
+        adapters.present,
+        adapters.not_listed,
+    )
+    logger.info("bootstrap recorded for Sync version %s and work pool %s", record.sync_version, record.work_pool)
+
+
 def _converge() -> None:
     """Run every convergence step in the order a deployment depends on.
 
@@ -375,7 +445,9 @@ def _converge() -> None:
 
     work_pool = _required(WORK_POOL_ENV)
     try:
-        created_pool = asyncio.run(_converge_pool(work_pool))
+        created_pool = asyncio.run(_converge_pool(work_pool, build_work_pool()))
+    except AdapterSettingsError as error:
+        raise BootstrapError(str(error)) from error
     except BootstrapError:
         raise
     except Exception:  # noqa: BLE001  # pylint: disable=broad-exception-caught
@@ -403,6 +475,10 @@ def _converge() -> None:
 
     _restore_schedules(projection)
 
+    # After the schedules, so that a file that cannot be registered does not leave the stored
+    # schedules without their Prefect schedules. It changes no configuration.
+    adapters = _register_image_adapters(projection)
+
     # Last, so a record exists only once every step above has completed. The Sync API and the
     # worker refuse to start until it names their own version and work pool (spec 018 FR-007b).
     try:
@@ -410,13 +486,7 @@ def _converge() -> None:
     except Exception:  # noqa: BLE001  # pylint: disable=broad-exception-caught
         raise BootstrapError(BOOTSTRAP_RECORD_FAILED) from None
 
-    logger.info("bucket %s", "created" if created_bucket else "present")
-    logger.info("object store refuses a second create-only write")
-    logger.info("work pool %s", "created" if created_pool else "present")
-    logger.info("deployment applied")
-    logger.info("product schema converged; the configuration registry is the operator's to fill")
-    logger.info("schedules handed to the task manager")
-    logger.info("bootstrap recorded for Sync version %s and work pool %s", record.sync_version, record.work_pool)
+    _log_converged(created_bucket=created_bucket, created_pool=created_pool, adapters=adapters, record=record)
 
 
 def _configure_logging() -> None:

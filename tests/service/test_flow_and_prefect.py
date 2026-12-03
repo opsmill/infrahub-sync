@@ -72,6 +72,9 @@ if TYPE_CHECKING:
 
     from infrahub_sync.configuration import ConfigurationPackage
 
+# NetBox is only the example source here; the loading step is not under test (tests/conftest.py).
+pytestmark = pytest.mark.usefixtures("netbox_runs_without_adapter_row")
+
 # What a faked `_verify_registered_apply` returns: the stage reads only the plan's operation
 # count before the faked apply (spec 016, the apply progress observer's `total`).
 _UNCHECKED_MANIFEST = SimpleNamespace(operations_count=1)
@@ -138,6 +141,7 @@ def _instance(
     *,
     directory: str,
     resolve_source_credentials: bool = True,
+    **_declarations: object,
 ) -> SimpleNamespace:
     """Build the flow's minimal runtime fake from a registered package."""
     del directory, resolve_source_credentials
@@ -269,6 +273,8 @@ def test_service_and_direct_prefect_flow_schemas_are_separate_and_exact() -> Non
         "confirm_left_out",
         # A flow run of a Prefect schedule carries this parameter instead of run_id (spec 021).
         "schedule_id",
+        # A flow run of a build job carries only this parameter (spec 031, research R25).
+        "build_job_id",
     )
     assert tuple(inspect.signature(infrahub_sync_run.fn).parameters) == (
         "sync_name",
@@ -357,11 +363,16 @@ def test_service_worker_log_bridge_never_leaks_a_secret_to_stderr_on_a_failed_re
     assert stderr.count("could not be forwarded") == 1
 
 
-def test_direct_and_service_log_bridges_serialize_ownership_and_restore_state(  # noqa: PLR0914, PLR0915
+def test_two_log_bridges_serialize_ownership_and_restore_state(  # noqa: PLR0914, PLR0915
     monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
 ) -> None:
-    """Concurrent flow bridges must not share records or clobber logger state."""
+    """Concurrent bridges must not share records or clobber logger state.
+
+    The first holder enters `remote_log_bridge` itself and fails inside the block. Before the
+    direct Prefect flow was retired, that holder was a run of the direct flow; the flow now
+    refuses every request before it opens a bridge, so the block is entered here directly. The
+    second holder is the service worker's own bridge, as before.
+    """
     direct_canary = "direct-flow-secret-canary"
     service_canary = "service-flow-secret-canary"
     direct_logger = _RecordingRunLogger()
@@ -379,7 +390,7 @@ def test_direct_and_service_log_bridges_serialize_ownership_and_restore_state(  
     direct_failures: list[BaseException] = []
     service_failures: list[BaseException] = []
 
-    def fail_direct_request(*_args: object, **_kwargs: object) -> NoReturn:
+    def fail_inside_the_block() -> NoReturn:
         direct_entered.set()
         assert release_direct.wait(timeout=5)
         failure_message = "direct flow failed"
@@ -387,7 +398,8 @@ def test_direct_and_service_log_bridges_serialize_ownership_and_restore_state(  
 
     def run_direct() -> None:
         try:
-            infrahub_sync_run.fn("inventory")
+            with direct_flow.remote_log_bridge(direct_logger, secrets=[direct_canary]):
+                fail_inside_the_block()
         except BaseException as exc:  # noqa: BLE001 - retain thread failure for the main test.
             direct_failures.append(exc)
 
@@ -404,10 +416,6 @@ def test_direct_and_service_log_bridges_serialize_ownership_and_restore_state(  
         except BaseException as exc:  # noqa: BLE001 - retain thread failure for the main test.
             service_failures.append(exc)
 
-    monkeypatch.setattr("infrahub_sync.orchestration.flow.get_run_logger", lambda: direct_logger)
-    monkeypatch.setattr("infrahub_sync.orchestration.flow.collect_secret_values", lambda: (direct_canary,))
-    monkeypatch.setattr("infrahub_sync.orchestration.flow.run_remote_request", fail_direct_request)
-    monkeypatch.setenv(direct_flow.CONFIG_DIR_ENV, str(tmp_path))
     original_ownership_lock = direct_flow._REMOTE_LOGGER_OWNERSHIP_LOCK
     ownership_probe = _LoggerOwnershipProbe(original_ownership_lock)
     monkeypatch.setattr(direct_flow, "_REMOTE_LOGGER_OWNERSHIP_LOCK", ownership_probe)
@@ -503,6 +511,7 @@ def test_service_flow_redacts_worker_logs_exception_chain_and_failed_state(
         *,
         directory: str,
         resolve_source_credentials: bool = True,
+        **_declarations: object,
     ):
         del directory, resolve_source_credentials
         logging.getLogger("infrahub_sync.service.worker").warning(
@@ -988,7 +997,7 @@ async def test_prefect_extras_executor_receives_opaque_key_unchanged() -> None:
     assert submission.flow_run_id == str(client.flow_run.id)
     assert client.keys == ["opaque-prefect-key"]
     # The deployment fills the defaults of the parameters the request leaves out.
-    assert client.parameters == [{**parameters, "confirm_left_out": False, "schedule_id": None}]
+    assert client.parameters == [{**parameters, "confirm_left_out": False, "schedule_id": None, "build_job_id": None}]
     assert client.names == ["Plan sync of netbox-to-infrahub"]
     assert client.flow_run.tags == sorted(
         {

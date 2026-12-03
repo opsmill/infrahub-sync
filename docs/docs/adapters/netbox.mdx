@@ -18,7 +18,11 @@ NetBox is an open-source infrastructure resource management tool that centralize
 
 ## Requirements
 
-This adapter uses the [NetBox SDK](https://pypi.org/project/pynetbox), `pynetbox`. The Sync image and the `service` extra install it.
+The `netbox` adapter is an adapter project of its own, in [`adapters/netbox/`](https://github.com/opsmill/infrahub-sync/tree/feature/v3-develop/adapters/netbox). The command `infrahub-sync adapters build adapters/netbox` builds its adapter file, which holds the adapter and the [NetBox SDK](https://pypi.org/project/pynetbox), `pynetbox`. The Sync package, its `service` extra and the Sync image no longer install `pynetbox`.
+
+A run loads the active version of the NetBox adapter. The Sync image carries an adapter file of `netbox`, and the first start of a deployment installs it and makes it active, so a NetBox configuration can be registered with no action of an administrator. `infrahub-sync adapters list` shows the active version. The name `netbox` is reserved: an administrator installs another version only from an adapter source of the OpsMill repository at a tag, or makes a kept version active, as [Manage adapter versions](./managing-adapters.mdx#reserved-adapter-names) describes. Without an active version, the Sync API refuses to register a configuration whose source names `netbox`, with the finding `missing-adapter`.
+
+A run of a NetBox configuration loads the active version of the adapter. While the adapter has no active version, its runs are refused with `adapter-not-installed`.
 
 ## Sync directions supported
 
@@ -68,7 +72,7 @@ infrahub-sync credentials create infrahub-token
 | `url` | Yes | NetBox URL, as the Sync worker reaches it |
 | `verify_ssl` | No | Verify TLS certificates. Defaults to `true`. |
 
-The worker uses the declared `url`. `NETBOX_ADDRESS` and `NETBOX_URL` in the worker environment do not replace it. The worker gets the token of the stored credential from the Sync API for each run, and reads no token from its environment. Do not write `token` in `settings`. For direct adapter use without a registered package, such as the [Prefect remote run](../reference/prefect-remote-run.mdx), `NETBOX_ADDRESS`, `NETBOX_URL`, and `NETBOX_TOKEN` take precedence over the declared settings.
+The worker uses the declared `url`. `NETBOX_ADDRESS` and `NETBOX_URL` in the worker environment do not replace it. The worker gets the token of the stored credential from the Sync API for each run, and reads no token from its environment. Do not write `token` in `settings`. For direct adapter use without a registered package, `NETBOX_ADDRESS`, `NETBOX_URL`, and `NETBOX_TOKEN` take precedence over the declared settings. The [Prefect remote run](../reference/prefect-remote-run.mdx), which used the adapter in this way, is retired in 3.0 and refuses every request.
 
 ### Schema mapping
 

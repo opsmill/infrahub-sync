@@ -1,0 +1,1 @@
+The help of `configs convert` and the documentation say that a configuration package names an adapter that has a registered version in the Sync API, not an adapter bundled with Sync. The source adapters that OpsMill maintains are no longer part of the Sync package; the image holds them as adapter files.

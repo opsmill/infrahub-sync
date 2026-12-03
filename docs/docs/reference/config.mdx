@@ -95,7 +95,7 @@ Configuration for source and destination adapters.
 
 | Property | Type | Description | Mandatory |
 | -------- | ---- | ----------- | --------- |
-| name | string | Name of a bundled adapter. See [Choose an adapter](../adapters/choosing-an-adapter.mdx). | Yes |
+| name | string | Name of an adapter that has a registered version in the Sync API. See [Choose an adapter](../adapters/choosing-an-adapter.mdx). | Yes |
 | credential | string | Name of the stored credential that holds the token, or the username and the password, of this block. Omit it when the adapter's authentication method needs none. See [Credentials](../configuration-package.mdx#credentials). | No |
 | settings | Dictionary | Adapter-specific settings such as `url`. A credential setting, such as `token`, `username` or `password`, is not written here; the block names a stored credential instead. | No |
 
@@ -119,10 +119,11 @@ unset, and TLS verification stays on. Transport settings that a package cannot d
 still come from the worker. For example, the IP Fabric SDK reads `IPF_CERT`, `IPF_PROXY`,
 and `IPF_TIMEOUT`, and a `.env` file in the worker's working directory.
 
-Direct adapter use without a registered package is different. The
-[Prefect remote run](./prefect-remote-run.mdx) loads the `config.yml` files under its
-configuration directory and lets each adapter read its environment variables, such as `NETBOX_URL`, before the
-declared settings. Each adapter page lists its variables.
+Direct adapter use without a registered package is different: each adapter reads its
+environment variables, such as `NETBOX_URL`, before the declared settings, and each adapter page
+lists its variables. The [Prefect remote run](./prefect-remote-run.mdx), which loaded the
+`config.yml` files under its configuration directory in this way, is retired in 3.0 and refuses
+every request.
 
 <!-- vale off -->
 

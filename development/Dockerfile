@@ -29,12 +29,21 @@ RUN apt-get update \
  && rm -f /usr/local/bin/pip /usr/local/bin/pip3 /usr/local/bin/pip3.13
 
 # ---------------------------------------------------------------------------
-# Build stage: resolve nothing, install the committed lock, keep uv out of the
-# runtime image.
+# The uv program, at one fixed version. The build stage installs the committed
+# lock with it, and the runtime stage carries the same program (FR-079). Both
+# copy it from this one stage, so the two cannot differ.
+# ---------------------------------------------------------------------------
+FROM ghcr.io/astral-sh/uv:0.9.7@sha256:ba4857bf2a068e9bc0e64eed8563b065908a4cd6bfb66b531a9c424c8e25e142 AS uv
+
+# ---------------------------------------------------------------------------
+# Build stage: install the committed lock.
+# The third-party libraries of Sync come from `uv.lock`. The build backend that
+# builds the Sync wheel, `hatchling`, is not in that lock: `[build-system]` of
+# `pyproject.toml` names it with no version, so uv takes the newest release.
 # ---------------------------------------------------------------------------
 FROM base AS build
 
-COPY --from=ghcr.io/astral-sh/uv:0.9.7@sha256:ba4857bf2a068e9bc0e64eed8563b065908a4cd6bfb66b531a9c424c8e25e142 /uv /usr/local/bin/uv
+COPY --from=uv /uv /usr/local/bin/uv
 
 ENV UV_PROJECT_ENVIRONMENT=/opt/infrahub-sync/venv \
     UV_COMPILE_BYTECODE=1 \
@@ -73,6 +82,64 @@ COPY tests/data/nightly_schema/traditional-infrastructure-sot ./tests/data/night
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --frozen --no-dev --no-editable --extra service \
         --refresh-package infrahub-sync --reinstall-package infrahub-sync
+
+# ---------------------------------------------------------------------------
+# Adapter files stage: build one adapter file for each adapter project under
+# `adapters/`, for the processor type of the image.
+# ---------------------------------------------------------------------------
+# This stage starts from the build stage, because the build of an adapter file needs
+# the installed Sync: its version, the list of the libraries it provides, and the
+# interpreter of the build process. The step runs the one build code of a worker
+# (FR-081, `infrahub_sync/adapter_files/build.py`): no code of a project runs. For
+# each project it reads `pyproject.toml`, `uv.lock` and the declaration as data, and
+# `uv` installs the wheels of the lock, each checked against the SHA-256 that the lock
+# records, with no build backend; then a new Python process with an empty environment
+# and no network copies the libraries and the package of the adapter into the file.
+# The libraries that Sync provides are not carried. The download step uses a cache of
+# its own in a temporary directory, so no cache of this stage or of the build stage
+# is read or written.
+#
+# The step reads two package indexes, and chooses no version there: the public
+# Python Package Index, and the isolation index of `urllib3-future` as an additional
+# index (FR-082), from which the lock of `ipfabricsync` takes that library. A project
+# cannot name an index.
+#
+# The stage builds the files for the processor type of the image that it is part
+# of (`TARGETARCH`), so the image of each processor type carries the files of that
+# processor type; a start refuses a file of another processor type. The download
+# step installs the wheels for that target, so the stage gives the same files when
+# it runs on another processor type.
+#
+# A change to an adapter project builds this stage again and no layer of the build
+# stage, while a change to Sync builds the install of the build stage and this stage.
+#
+# `-P` keeps `/src` off the import path, so the module that runs is the one of the
+# installed package, not the one of the source tree copied above. With no project
+# under `adapters/` the directory is created empty and the list is empty. The files
+# are made read-only here, and the runtime stage copies their modes. The directory
+# is owned by root there, so the runtime user cannot add a file to it.
+#
+# The module writes the list of the files, `image_adapters.json` (the name, the
+# version and the SHA-256 of each file), to `/opt/infrahub-sync/image_adapters.json`,
+# outside the Sync package and outside the directory of the files. The runtime stage
+# copies it there only: a start reads that one list in every image, the development
+# stack included, and installs or adds a file of `/opt/infrahub-sync/adapters/` only
+# when the list holds its SHA-256. No setting changes where the list is read.
+FROM build AS adapter-files
+
+ARG TARGETARCH
+COPY adapters ./adapters
+RUN case "${TARGETARCH}" in \
+        amd64) platform=linux_x86_64 ;; \
+        arm64) platform=linux_aarch64 ;; \
+        *) echo "the image has no adapter files for the processor type '${TARGETARCH}'" >&2; exit 1 ;; \
+    esac \
+ && /opt/infrahub-sync/venv/bin/python -P -m infrahub_sync.adapter_files.image \
+        /src/adapters /opt/infrahub-sync/adapters --list /opt/infrahub-sync/image_adapters.json \
+        --platform "${platform}" \
+        --additional-index https://jawah.github.io/urllib3.future/isolation/simple/ \
+ && find /opt/infrahub-sync/adapters -type f -exec chmod 0444 {} + \
+ && chmod 0444 /opt/infrahub-sync/image_adapters.json
 
 # ---------------------------------------------------------------------------
 # Web stage: build the web interface; no Node runtime reaches the runtime image.
@@ -117,8 +184,9 @@ FROM base AS runtime
 ARG VERSION
 ARG REVISION
 ARG CREATED
-# The SHA-256 of `development/Dockerfile`, `pyproject.toml`, `uv.lock` and the web interface's
-# build inputs under `frontend/`, set only by the development build. The
+# The SHA-256 of `development/Dockerfile`, `pyproject.toml`, `uv.lock`, the web interface's
+# build inputs under `frontend/` and the adapter projects under `adapters/`, set
+# only by the development build. The
 # development tasks compare it with the checkout to decide whether the image
 # needs a rebuild. Release builds leave it empty.
 ARG BUILD_INPUTS=""
@@ -148,11 +216,25 @@ RUN groupadd --system --gid 10001 infrahub-sync \
 # SIGTERM on to the command (`-g`: to its whole process group, so the child
 # process of each run receives it too) and removes finished orphans. Same
 # entrypoint as the Infrahub image.
+#
+# The runtime image also holds the `git` and `uv` programs, each at a fixed
+# version (FR-079). Sync calls the programs; it depends on no Git library in
+# Python. The Debian release of `git` is pinned here, and `uv` comes from the
+# `uv` stage above, pinned by its digest.
 RUN apt-get update \
- && apt-get install --yes --no-install-recommends tini=0.19.0-1+b3 \
+ && apt-get install --yes --no-install-recommends \
+    tini=0.19.0-1+b3 \
+    git=1:2.39.5-0+deb12u3 \
  && rm -rf /var/lib/apt/lists/*
 
+COPY --from=uv /uv /usr/local/bin/uv
+
+# The venv as the build stage installed it; the adapter files stage does not reach it.
 COPY --from=build --chown=0:0 /opt/infrahub-sync/venv /opt/infrahub-sync/venv
+# The adapter files that bootstrap registers, owned by root and read-only.
+COPY --from=adapter-files --chown=0:0 /opt/infrahub-sync/adapters /opt/infrahub-sync/adapters
+# The list of their checksums, the one list that a start reads (see the adapter files stage).
+COPY --from=adapter-files --chown=0:0 /opt/infrahub-sync/image_adapters.json /opt/infrahub-sync/image_adapters.json
 COPY --chown=0:0 pyproject.toml uv.lock /opt/infrahub-sync/
 # The built web interface, served by the Sync API at the root.
 COPY --from=web --chown=0:0 /src/frontend/dist /opt/infrahub-sync/web

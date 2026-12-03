@@ -18,6 +18,14 @@ The example package is [`examples/aci_to_infrahub/package.yml`](https://github.c
 
 *Cisco ACI* is a software-defined networking (SDN) controller for data center fabrics. This adapter reads its tenants, fabric topology, fabric nodes, and physical interfaces through the ACI REST API.
 
+## Requirements
+
+The `aci` adapter is an adapter project of its own, in [`adapters/aci/`](https://github.com/opsmill/infrahub-sync/tree/feature/v3-develop/adapters/aci). The command `infrahub-sync adapters build adapters/aci` builds its adapter file. The adapter has no vendor client: it sends its requests with `requests` and `urllib3`, which Sync provides, so the adapter file holds the adapter alone.
+
+A run loads the active version of the ACI adapter. The Sync image carries an adapter file of `aci`, and the first start of a deployment installs it and makes it active, so an ACI configuration can be registered with no action of an administrator. `infrahub-sync adapters list` shows the active version. The name `aci` is reserved: an administrator installs another version only from an adapter source of the OpsMill repository at a tag, or makes a kept version active, as [Manage adapter versions](./managing-adapters.mdx#reserved-adapter-names) describes. Without an active version, the Sync API refuses to register a configuration whose source names `aci`, with the finding `missing-adapter`.
+
+A run loads the active version of the ACI adapter. While the adapter has no active version, its runs are refused with `adapter-not-installed`.
+
 ## Sync direction
 
 Cisco ACI → Infrahub

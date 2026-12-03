@@ -2,13 +2,26 @@ from __future__ import annotations
 
 from typing import Any
 
-from infrahub_sync.adapters.ipfabricsync import IpfabricsyncModel
+from infrahub_sync.plugin_loader import PluginLoader
+
+# Load model class dynamically at runtime (honor adapters_path, safe fallback)
+try:
+    _loader = PluginLoader.from_env_and_args(adapter_paths=[])
+
+    _spec = "ipfabricsync"
+
+    _ModelBaseClass = _loader.resolve(_spec, default_class_candidates=("Model",))
+except Exception:
+    # Fallback: use DiffSyncModel to avoid import-time failure
+    from diffsync import DiffSyncModel as _FallbackModel
+
+    _ModelBaseClass = _FallbackModel
 
 
 # -------------------------------------------------------
 # Generated file - do not edit.
 # -------------------------------------------------------
-class InfraDevice(IpfabricsyncModel):
+class InfraDevice(_ModelBaseClass):
     _modelname = "InfraDevice"
     _identifiers = ("hostname",)
     _attributes = (
@@ -33,7 +46,7 @@ class InfraDevice(IpfabricsyncModel):
     local_data: Any | None = None
 
 
-class InfraIPAddress(IpfabricsyncModel):
+class InfraIPAddress(_ModelBaseClass):
     _modelname = "InfraIPAddress"
     _identifiers = ("interface", "address")
     _attributes = ("prefix", "description")
@@ -46,7 +59,7 @@ class InfraIPAddress(IpfabricsyncModel):
     local_data: Any | None = None
 
 
-class InfraInterfaceL3(IpfabricsyncModel):
+class InfraInterfaceL3(_ModelBaseClass):
     _modelname = "InfraInterfaceL3"
     _identifiers = ("device", "name")
     _attributes = ("description", "speed", "mtu", "mac_address")
@@ -61,7 +74,7 @@ class InfraInterfaceL3(IpfabricsyncModel):
     local_data: Any | None = None
 
 
-class InfraNOSVersion(IpfabricsyncModel):
+class InfraNOSVersion(_ModelBaseClass):
     _modelname = "InfraNOSVersion"
     _identifiers = ("manufacturer", "model", "version")
     _attributes = ("platform",)
@@ -74,7 +87,7 @@ class InfraNOSVersion(IpfabricsyncModel):
     local_data: Any | None = None
 
 
-class InfraPartNumber(IpfabricsyncModel):
+class InfraPartNumber(_ModelBaseClass):
     _modelname = "InfraPartNumber"
     _identifiers = ("device", "name")
     _attributes = (
@@ -98,7 +111,7 @@ class InfraPartNumber(IpfabricsyncModel):
     local_data: Any | None = None
 
 
-class InfraPlatform(IpfabricsyncModel):
+class InfraPlatform(_ModelBaseClass):
     _modelname = "InfraPlatform"
     _identifiers = ("name",)
     _attributes = ("description",)
@@ -109,7 +122,7 @@ class InfraPlatform(IpfabricsyncModel):
     local_data: Any | None = None
 
 
-class InfraPrefix(IpfabricsyncModel):
+class InfraPrefix(_ModelBaseClass):
     _modelname = "InfraPrefix"
     _identifiers = ("vrf", "prefix")
     _attributes = ("vlan", "location")
@@ -122,7 +135,7 @@ class InfraPrefix(IpfabricsyncModel):
     local_data: Any | None = None
 
 
-class InfraVLAN(IpfabricsyncModel):
+class InfraVLAN(_ModelBaseClass):
     _modelname = "InfraVLAN"
     _identifiers = ("location", "vlan_id")
     _attributes = ("description", "name")
@@ -135,7 +148,7 @@ class InfraVLAN(IpfabricsyncModel):
     local_data: Any | None = None
 
 
-class InfraVRF(IpfabricsyncModel):
+class InfraVRF(_ModelBaseClass):
     _modelname = "InfraVRF"
     _identifiers = ("name",)
     _attributes = ("vrf_rd",)
@@ -146,7 +159,7 @@ class InfraVRF(IpfabricsyncModel):
     local_data: Any | None = None
 
 
-class LocationGeneric(IpfabricsyncModel):
+class LocationGeneric(_ModelBaseClass):
     _modelname = "LocationGeneric"
     _identifiers = ("name",)
     _attributes = ("type", "description")
@@ -158,7 +171,7 @@ class LocationGeneric(IpfabricsyncModel):
     local_data: Any | None = None
 
 
-class OrganizationGeneric(IpfabricsyncModel):
+class OrganizationGeneric(_ModelBaseClass):
     _modelname = "OrganizationGeneric"
     _identifiers = ("name",)
     _attributes = ("type",)
@@ -169,7 +182,7 @@ class OrganizationGeneric(IpfabricsyncModel):
     local_data: Any | None = None
 
 
-class ChoiceDeviceType(IpfabricsyncModel):
+class ChoiceDeviceType(_ModelBaseClass):
     _modelname = "ChoiceDeviceType"
     _identifiers = ("name", "manufacturer")
     _attributes = ("description",)

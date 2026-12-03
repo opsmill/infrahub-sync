@@ -531,7 +531,7 @@ The engine stays free of the store. `Potenda.apply_plan` takes two optional keyw
   `operations_written`: through the end of the plan for a resume that succeeded, through its own
   last marker otherwise.
 
-The CLI-local path and the direct Prefect path pass neither and behave as before.
+A call of `execute_run` that passes neither behaves as before; no route of a deployment makes one since the direct Prefect flow was retired.
 
 The service worker passes `StoreApplyProgressObserver` (`infrahub_sync/service/apply_progress.py`)
 from its apply, `sync` and resume stages. It saves through `record_apply_progress` after 500
@@ -666,8 +666,7 @@ in full, so a delete-bearing plan is the **ordinary** case, not an exception. Se
 ### A note on logging
 
 The code on this path creates its loggers with `structlog.get_logger(__name__)`, as the other
-modules in `infrahub_sync/` do. The one exception is `adapters/msgraphsync.py`, which wraps its
-standard `logging` logger with `structlog`. `infrahub_sync/log.py` delivers each event through the standard
+modules in `infrahub_sync/` do. `infrahub_sync/log.py` delivers each event through the standard
 library's `logging`, so the warning levels described above are `logging` levels, and a handler or
 `caplog` receives each line with its message text.
 

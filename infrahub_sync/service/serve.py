@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import platform
 from functools import partial
 from typing import TYPE_CHECKING, Any
 
@@ -11,9 +12,11 @@ import uvicorn
 from prefect.client.orchestration import get_client
 from prefect.settings import get_current_settings
 
+from infrahub_sync.adapter_files.libraries import packaged_provided_libraries
 from infrahub_sync.execution import collect_secret_values
 from infrahub_sync.product_store.accounts import DuplicateCredentialError, EnvironmentAccountConflictError
 
+from .adapter_health import adapters_health, log_adapters_at_start
 from .app import create_app
 from .auth import WORKER_ACCOUNT_NAME, StoreAccountResolver, apply_admin_account, apply_worker_account
 from .config_routes import ConfigurationRoutes
@@ -23,6 +26,7 @@ from .health import (
     Check,
     DependencyCheck,
     HealthChecker,
+    adapters_check,
     database_check,
     object_store_check,
     task_manager_check,
@@ -51,6 +55,7 @@ from .settings import (
     CredentialSettingsError,
     HealthSettingsError,
     admin_account_settings,
+    build_work_pool,
     credential_settings,
     encryption_key,
     health_check_timeout_seconds,
@@ -266,12 +271,20 @@ def build_app(
         cancellation_recovery_seconds=policy.stall_threshold_seconds,
         prefect_ui_url=prefect_ui_url,
     )
+    # The adapter versions that no longer fit this Sync release, and the configurations that use
+    # none: one log line for each at start, and the health check `adapters` (spec 031, FR-034).
+    provided_libraries = packaged_provided_libraries()
+    machine = platform.machine()
+    log_adapters_at_start(projection, provided=provided_libraries, machine=machine)
     # Built after the projection, which has already refused any bad database or S3 setting.
     health_checker = HealthChecker(
         checks=health_checks(os.environ, health_timeout, get_current_settings().api.url),
         pool_reader=partial(orchestration.pool_status, work_pool),
         minimum=health_minimum,
         check_timeout=health_timeout,
+        adapters_reader=adapters_check(
+            partial(adapters_health, projection, provided=provided_libraries, machine=machine)
+        ),
     )
     reconciler = RunLivenessReconciler(
         projection,
@@ -280,6 +293,8 @@ def build_app(
         work_pool,
         # The reconciler submits the automatic check and resume through the run service.
         submitter=service,
+        # Build jobs run on the build worker: its pool tells a lost build job (spec 031, FR-068c, FR-074).
+        build_work_pool_name=build_work_pool(),
     )
     schedules = schedule_service_factory(
         projection,

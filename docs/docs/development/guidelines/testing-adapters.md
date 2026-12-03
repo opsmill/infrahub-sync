@@ -23,8 +23,8 @@ api.dcim.devices.filter.return_value = [ ... ]
 api = pynetbox.api(url=os.environ["NETBOX_URL"], token=...)
 ```
 
-The unit suite must pass with no network access and no secrets. Tests that need a live system
-are integration tests (see below).
+The unit tests of an adapter must pass with no network access and no secrets. Tests that need a
+live system are integration tests (see below).
 
 ### Cover the conversion path
 
@@ -61,17 +61,25 @@ are integration tests (see below).
 - Authentication failures (401 / 403) and timeouts surface as clear errors, not silent passes.
 - Unknown model names raise rather than returning empty.
 
-### Skip cleanly when the optional dependency is absent
+### Test a source adapter in its own project
 
-**Always guard a module that hard-imports an optional SDK:**
+**Always put the unit tests of a source adapter in `adapters/<name>/tests/`:**
 
-```python
-import pytest
+- The tests run in the environment of the project, with its lock and its vendor client. The vendor
+  client is a dependency of the project, so a test does not need to skip when it is absent. Some
+  modules copied from the Sync package still call `pytest.importorskip` on the client; in the
+  environment of the project that call does not skip.
+- A project holds the tests of its own adapter. A case that applied to several adapters is written in
+  each project; for example, the helper `peer_order.py` is in the `tests/` directory of the
+  `nautobot` and `netbox` projects, and in `tests/adapters/` of the repository for the generic REST
+  API adapter of the Sync package.
+- A test does not import `tests` or `development`. The editable install of Sync makes them
+  importable in the environment of a project, and an installed Sync does not have them.
+- The adapter file has its own test, `tests/adapters_parity/test_<name>_project.py` at the repository
+  root. Its tests marked `network` build the file and assert the plan rows, the plan problems and the
+  plan fingerprint from recorded source data.
 
-pytest.importorskip("pynetbox")  # module-level: skip, don't error, when the dep is missing
-```
-
-This keeps collection green in environments that did not install that adapter's extra.
+The Infrahub adapter is part of the Sync package, and its tests are in `tests/adapters/`.
 
 <!-- Extracted from dev/specs/archive/001-plan-artifact-saved-apply on 2026-07-28 -->
 
@@ -120,7 +128,8 @@ the outermost observable you can reach offline:
 
 - One assertion target per test; parametrize configuration-parsing and mapping cases instead of
   looping inside a test.
-- Place unit tests under `tests/adapters/` named `test_<adapter>_*.py`.
+- Name a unit test module `test_<adapter>_*.py`: under `adapters/<name>/tests/` for a source
+  adapter, under `tests/adapters/` for the Infrahub adapter.
 - Mark anything that talks to a real system `@pytest.mark.integration` and keep it under
   `tests/integration/` so the offline default, `uv run invoke tests.tests-unit`, stays offline.
 

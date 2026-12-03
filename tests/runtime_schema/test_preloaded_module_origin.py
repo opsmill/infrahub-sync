@@ -19,7 +19,7 @@ from diffsync import Adapter
 from infrahub_sync.plugin_loader import PluginLoader, PluginLoadError
 from tests.runtime_schema.installed_distribution import install_distribution
 
-BUNDLED_MODULE = "infrahub_sync.adapters.prometheus"
+BUNDLED_MODULE = "infrahub_sync.adapters.infrahub"
 INSTALLED_MODULE = "diffsync.store"
 
 

@@ -33,6 +33,10 @@ from infrahub_sync.plan.models import PROBLEM_TYPES
 from infrahub_sync.product_store import Account, EventOrder
 
 from .account_routes import account_router
+from .adapter_access_actions import AdapterAccessActions
+from .adapter_access_routes import adapter_access_router
+from .adapter_actions import AdapterActions, AdapterRegistrationSettings, process_adapter_settings
+from .adapter_routes import adapter_router
 from .auth import Principal, PrincipalResolver
 from .compatibility import API_STABILITY, API_VERSIONS, installed_sdk_version, installed_server_version
 from .config_routes import (
@@ -50,7 +54,7 @@ from .credential_actions import CredentialActions, destination_credential_values
 from .credential_crypto import CredentialCipher
 from .credential_routes import credential_router
 from .events import ACCOUNT_REFUSED
-from .liveness import AUTOMATIC_RESUME_ACTOR, RunLivenessReconciler
+from .liveness import RunLivenessReconciler
 from .models import (
     ApplyRunRequest,
     ApprovedRunResource,
@@ -74,11 +78,11 @@ from .models import (
     VersionResource,
 )
 from .paging import InvalidCursorError
-from .presentation import AccountNameMiddleware, AccountReader
+from .presentation import RESERVED_ACTORS, AccountNameMiddleware, AccountReader
 from .schedule_routes import schedule_router
 from .schedules import ScheduleService
 from .service import MAX_EVENT_OFFSET, RunService, ServiceAPIError, parse_event_time
-from .settings import approval_required, validate_settings
+from .settings import approval_required, prebuilt_installs_enabled, source_builds_enabled, validate_settings
 
 logger = structlog.get_logger(__name__)
 
@@ -336,11 +340,16 @@ def _include_routers(
     schedules: ScheduleService | None,
     credential_cipher: CredentialCipher | None,
     authenticate_worker: Callable[..., Principal],
+    adapter_settings: AdapterRegistrationSettings,
+    source_builds: bool = True,
+    prebuilt_installs: bool = True,
 ) -> None:
     """Add the routes built outside ``create_app``.
 
     They are the configurations, the schedules, the approval, the events, the run logs, the saved
-    plan, the accounts and the stored credentials.
+    plan, the accounts, the stored credentials, the registered adapters, and the adapter
+    sources of their builds. ``source_builds`` is the value of
+    ``INFRAHUB_SYNC_SOURCE_BUILDS`` read when the application was built (FR-068a).
     """
     if configuration_routes is not None:
         if isinstance(configuration_routes, ConfigurationRoutes):
@@ -357,8 +366,21 @@ def _include_routers(
     application.include_router(account_router(service, authenticate))
     application.include_router(
         credential_router(
-            CredentialActions(service, credential_cipher), authenticate, idempotency_key, authenticate_worker
+            CredentialActions(service, credential_cipher, source_builds=source_builds),
+            authenticate,
+            idempotency_key,
+            authenticate_worker,
         )
+    )
+    application.include_router(
+        adapter_router(
+            AdapterActions(service, adapter_settings, source_builds=source_builds, prebuilt_installs=prebuilt_installs),
+            authenticate,
+            idempotency_key,
+        )
+    )
+    application.include_router(
+        adapter_access_router(AdapterAccessActions(service, credential_cipher), authenticate, idempotency_key)
     )
 
 
@@ -388,6 +410,28 @@ def _authenticator(service: RunService, resolver: PrincipalResolver) -> Callable
         return principal
 
     return authenticate
+
+
+def _signed_in(resolver: PrincipalResolver, authorization: str | None) -> bool:
+    """Return whether a request on the health route carries a bearer value of an account that is accepted.
+
+    The route needs no sign-in and declares no security scheme, so it reads the ``Authorization``
+    header itself. A missing, unknown or expired value is not refused and not recorded: a
+    monitoring tool polls this route. The reserved actors are not signed in, and a value that
+    cannot be read gives the answer without sign-in.
+    """
+    scheme, _, value = (authorization or "").partition(" ")
+    token = value.strip(" ") if scheme.lower() == "bearer" else ""
+    if not token:
+        return False
+    try:
+        principal = resolver.resolve(token).principal
+    # The health report must answer while the product database cannot be read: the caller then
+    # gets the answer without sign-in. Only the type of the error is logged.
+    except Exception as error:  # pylint: disable=broad-exception-caught  # noqa: BLE001
+        logger.warning("health route: the bearer value was not read", error_type=type(error).__name__)
+        return False
+    return principal is not None and principal.actor not in RESERVED_ACTORS
 
 
 def require_worker(service: RunService, resolver: PrincipalResolver) -> Callable[..., Principal]:
@@ -434,9 +478,11 @@ def _principal_resolver(
             service.record_authentication_refusal(request.url.path, "missing-or-invalid-authorization")
             raise ServiceAPIError(401, "unauthenticated", "a valid bearer token is required")
         resolution = resolver.resolve(token)
-        if resolution.principal is not None and resolution.principal.actor == AUTOMATIC_RESUME_ACTOR:
-            # The reserved actor of the automatic check and resume is never a request's actor,
-            # whatever resolver is configured: only the liveness reconciler acts as it (research R5).
+        if resolution.principal is not None and resolution.principal.actor in RESERVED_ACTORS:
+            # A reserved actor is never a request's actor, whatever resolver is configured: only the
+            # liveness reconciler acts as the actor of the automatic check and resume (spec 030,
+            # research R5), and only the bootstrap job as the actor that registers the adapter
+            # files of the image (spec 031).
             service.record_authentication_refusal(request.url.path, "reserved-actor")
             raise ServiceAPIError(401, "unauthenticated", "a valid bearer token is required")
         if resolution.principal is not None:
@@ -535,6 +581,7 @@ def create_app(
     schedules: ScheduleService | None = None,
     credential_cipher: CredentialCipher | None = None,
     health_checker: HealthReporter | None = None,
+    adapter_settings: AdapterRegistrationSettings | None = None,
 ) -> FastAPI:
     """Create the service application from explicit providers.
 
@@ -551,11 +598,20 @@ def create_app(
     with ``503 credential-key-not-configured`` (spec 027). A Sync API process always has the key
     (``serve.build_process_service``); only an application built in a test has none.
 
+    The adapter routes are always served. ``adapter_settings`` holds what an install checks an
+    adapter file against. Without it, the application reads the settings of the process once, here:
+    the limits from the environment, the provided libraries from the Sync package, and the reserved
+    names from the list of the image (spec 031, FR-020). A test passes its own.
+
     Raises:
         ValueError: A service setting such as ``INFRAHUB_SYNC_REQUIRE_APPROVAL`` holds a value that
             is not accepted, so the service does not start.
     """
     validate_settings()
+    # Read once: the value of the process, which `GET /me`, the install routes and the release
+    # route of a build job answer with until the Sync API starts again (FR-068a, FR-068b).
+    source_builds = source_builds_enabled()
+    prebuilt_installs = prebuilt_installs_enabled()
 
     application = FastAPI(
         title="Infrahub Sync API", version=installed_server_version(), lifespan=_lifespan(reconciler, schedules)
@@ -619,24 +675,33 @@ def create_app(
         response_model=HealthResource,
         responses={503: {"model": HealthResource | ErrorEnvelope}},
     )
-    async def get_health() -> JSONResponse:
-        """Return the health of the components and workers, without authentication (spec 029)."""
-        return await health_answer()
+    async def get_health(request: Request) -> JSONResponse:
+        """Return the health of the components and workers, without authentication (spec 029).
+
+        The check ``adapters`` names the adapters, their versions and the cause codes only for a
+        signed-in caller; any other caller gets its status and its counts (spec 031, FR-034a).
+        """
+        return await health_answer(signed_in=_signed_in(resolver, request.headers.get("authorization")))
 
     # A monitoring tool can ask with HEAD: the same status and headers, and the server sends no body.
     # Left out of the OpenAPI document, which keeps one operation for the report.
     @application.head("/health", include_in_schema=False)
     async def head_health() -> JSONResponse:
         """Answer `GET /health`'s status and headers for a HEAD request."""
-        return await health_answer()
+        return await health_answer(signed_in=False)
 
-    async def health_answer() -> JSONResponse:
+    async def health_answer(*, signed_in: bool) -> JSONResponse:
         if health_checker is None:
             raise ServiceAPIError(503, "service-unavailable", "the Sync service is temporarily unavailable")
         report = await health_checker.report()
+        content = report.model_dump(mode="json")
+        if report.adapters is not None and not signed_in:
+            content["adapters"] = report.adapters.without_names().model_dump(
+                mode="json", exclude={"versions", "newer_versions"}
+            )
         return JSONResponse(
             status_code=200 if report.status == "healthy" else 503,
-            content=report.model_dump(mode="json"),
+            content=content,
             headers={"Cache-Control": "no-store"},
         )
 
@@ -666,13 +731,15 @@ def create_app(
 
     @application.get("/me", responses=ERROR_RESPONSES)
     def get_me(principal: Annotated[Principal, Depends(authenticate)]) -> PrincipalResource:
-        """Return the caller's actor name, administrator flag and the approval setting; performs no other action."""
+        """Return the caller's actor name, administrator flag, the approval setting and whether source builds are on; performs no other action."""
         return PrincipalResource(
             # A principal of the product store carries its account name; the identifier in
             # `actor` is never shown.
             actor=principal.actor if principal.name is None else principal.name,
             administrator=principal.administrator,
             approval_required=approval_required(),
+            source_builds=source_builds,
+            prebuilt_installs=prebuilt_installs,
         )
 
     @application.post("/runs", status_code=202, response_model=RunResource, responses=ERROR_RESPONSES)
@@ -791,6 +858,9 @@ def create_app(
         schedules=schedules,
         credential_cipher=credential_cipher,
         authenticate_worker=require_worker(service, resolver),
+        adapter_settings=process_adapter_settings() if adapter_settings is None else adapter_settings,
+        source_builds=source_builds,
+        prebuilt_installs=prebuilt_installs,
     )
     # Added last, so it is the outermost middleware: the registry is bound before any route,
     # exception handler or other middleware of the request runs, and all of them share it.

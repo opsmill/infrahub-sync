@@ -21,15 +21,44 @@ and
 | `infrahub_sync/configuration/conversion_authentication.py` | `V2_AUTHENTICATION_METHODS` and `V2_FIXED_CREDENTIALS`: which credential settings each v2 authentication method used |
 | `infrahub_sync/configuration/conversion_live_schema.py` | `with_live_schema`: the schema read without a token and the IP namespace fill |
 | `infrahub_sync/configuration/conversion_report.py` | The lines of the report, of the refusals and of the next steps |
-| `infrahub_sync/cli.py` (`configs convert`) | Reading the file, the visible variables, the confirmation and the write |
+| `infrahub_sync/configuration/conversion_declarations.py` | Where the declaration of the source adapter comes from: an adapter file or the Sync API |
+| `infrahub_sync/cli.py` (`configs convert`) | Reading the file, the visible variables, the declarations, the confirmation and the write |
 
-`configs convert` does not call the Sync API, so the client matrix of
-`tests/cli/test_parity_and_closure.py` has no row for it.
+### Where the source adapter's declaration comes from
+
+The conversion reads every adapter fact from a `ListedDeclarationSource` that the command gives
+it (spec 031, research R18). The command builds one `ConversionDeclarations`, which holds the
+declaration of the source adapter and takes every other name from the Sync package, whose only
+declaration is the one of `infrahub`. The same object goes to `with_live_schema`.
+
+- `--adapter-file FILE` wins. The command reads the declaration with `read_archive` and
+  `parse_declaration`, as registration does, so no code of the file runs. It does not build a
+  Sync API client. A file that declares another adapter than `source.name` exits with status 2.
+- Otherwise, for any source other than `infrahub`, the command lists the registered adapter
+  versions (`iter_adapters`), keeps the versions of the source adapter that report
+  `supports_this_sync_version`, and reads the declaration of the newest one by version order
+  (`get_adapter_version`). This mirrors `RegistryDeclarationSource.for_new_configuration`, which
+  registration of the converted package uses. The Sync API answers `supports_this_sync_version`
+  for its own version, which is the version that registration checks.
+- A source adapter that has no registered version has no declaration, because the Sync package
+  holds no declaration of a source adapter. The conversion refuses the name with the reason
+  `<name> is not a registered adapter`, followed by the known names. Registration of such a package
+  would be refused with `missing-adapter`. The reason that names INFP-654 (custom adapters, planned
+  for 3.0) is given for an `adapter` key in the block, unless the key names the v2 module of the
+  registered adapter that `name` names, which gets a note instead.
+- A source adapter whose registered versions all fail to support the Sync API version exits with
+  status 1, because registration would refuse the package with `missing-adapter`.
+- The `infrahub` source is part of Sync and needs neither the Sync API nor a file.
+
+Without `--adapter-file`, a missing address, a Sync API that cannot be reached, and a refused
+request fail through the usual client errors, followed by a hint that names `--adapter-file`.
+The command never falls back on the Sync package in that case. The client matrix of
+`tests/cli/test_parity_and_closure.py` has a row for each of the two requests.
 
 ### The conversion is a pure function
 
-`convert_v2_configuration` takes the parsed file, the visible v2 variables and the two address
-flags. It reads no file and no environment, and prints nothing. It returns a `ConversionResult`
+`convert_v2_configuration` takes the parsed file, the visible v2 variables, the two address
+flags and the declarations. It reads no file and no environment, and prints nothing. It returns a `ConversionResult`
 that holds either a package mapping or one or more refusals, never both, and the report
 entries.
 

@@ -1,0 +1,5 @@
+Removed the Peering Manager adapter module (`peeringmanager`) and its declaration from the Sync package. The Peering Manager adapter is now only the adapter file built from `adapters/peeringmanager/`. It subclasses the generic REST API adapter of the Sync package, which the file does not carry. The adapter has no vendor client, so no requirement leaves the Sync package. What changes for a deployment:
+
+- A Peering Manager configuration can be registered only when the Sync API holds a registered version of the Peering Manager adapter file. Without one, registration is refused with the finding `missing-adapter`.
+- A run of a Peering Manager configuration loads the active version of the adapter. While the adapter has no active version, its runs are refused with `adapter-not-installed`.
+- `infrahub-sync configs convert` of a v2 configuration whose source is `peeringmanager` needs the Sync API, with a registered version of the Peering Manager adapter file, or the adapter file given with `--adapter-file`.

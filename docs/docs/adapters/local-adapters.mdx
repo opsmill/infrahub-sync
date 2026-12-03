@@ -3,30 +3,91 @@ title: Local adapters
 ---
 
 import ReferenceLink from "../../src/components/Card";
-import Tabs from '@theme/Tabs';
-import TabItem from '@theme/TabItem';
 
-## Registration limit
+A deployment of Sync runs installed adapter files only. The worker loads the source adapter of a run
+from the active version of the adapter that its configuration names, after it has verified the
+checksum of the file. It never loads an adapter from a file path, from the working directory, from
+`INFRAHUB_SYNC_ADAPTER_PATHS`, or from a package installed next to Sync. This page describes what
+adapter code you can still run on your own computer while you write an adapter, and how you test it
+in a deployment.
 
-:::warning Custom adapters are not qualified for registered packages
+## Adapters of your own in a registered package
 
-In a registered package, `source.name` and `destination.name` must be names of adapters bundled with infrahub-sync, which are listed in [Choose an adapter](./choosing-an-adapter.mdx). Installing your adapter does not add its name. Registration refuses a package that names any other adapter, and the refusal does not name the cause. The package is not stored, so `configs validate` cannot report the cause either. Running a custom adapter from a registered package is not qualified in this release.
+A registered package must name an adapter that has an active version in the Sync API. Registration
+refuses any other name with the finding `missing-adapter`. It also refuses a package that sets
+`source.adapter`, with the finding `adapter-override-not-supported`, or `destination.adapter`, so a
+package cannot choose the code of its adapter. Installing your adapter next to Sync does not add its
+name.
 
-To make a new adapter usable in a registered package, add it to this repository together with its capability declaration. See [Adding an adapter](../development/guides/adding-an-adapter.md).
+To run an adapter of your own in a deployment, write it as an adapter project and have an
+administrator install it, from the project directory, from a Git repository, or as a prebuilt file.
+[Write an adapter](./authoring-adapters.mdx) describes the project and the install. Any name is
+accepted except the reserved ones: `infrahub` and `genericrestapi`, which are part of Sync, and the
+name of each adapter that the Sync image carries, which are refused with `adapter-name-reserved`.
 
-:::
+[Manage adapter versions](./managing-adapters.mdx) describes how an administrator installs, activates
+and removes adapter versions.
 
-## Development work
+## Test an adapter in a development deployment
 
-The sections below describe development work: loading an adapter from a local path, and writing an adapter class.
+An adapter is a project of its own: a `pyproject.toml`, a `uv.lock` and the source of its declaration,
+`infrahub-sync-adapter.json`, in the root of the project. The adapters that OpsMill maintains are under
+`adapters/<name>/` in the repository. You test an adapter by running `plan` with it in a local
+development deployment. How the adapter file reaches that deployment depends on its name.
 
-### Development plugin-loader behavior
+An adapter whose name is not the name of an adapter that OpsMill maintains is installed from its
+project directory. A worker of the deployment builds the adapter file:
 
-The plugin loader can use local filesystem plugins while developing an adapter. `INFRAHUB_SYNC_ADAPTER_PATHS` configures that development behavior; it is not a registered-worker execution path, and it does not make a package registrable.
+```bash
+infrahub-sync adapters install <project directory> --reason "test the adapter"
+infrahub-sync configs register <package> --reason "test the adapter"
+infrahub-sync plan --config-id <configuration> --version 1 --branch <branch> --reason "test the adapter"
+```
 
-### Creating a custom adapter
+- The build worker reads the libraries of the lock from its package index settings, the
+  public Python Package Index by default. The development stack also runs a package index of its own;
+  see [Use the package index of the stack](../development-stack.mdx#use-the-package-index-of-the-stack).
+- `infrahub-sync adapters build <project directory>` runs the same build code on your computer, with no
+  Sync API, and writes the file; `adapters install --file` installs it. See
+  [`infrahub-sync adapters build`](../reference/cli.mdx#infrahub-sync-adapters-build).
+- A version never changes. After you change the adapter, give it a new version before you install it
+  again.
 
-A minimal custom adapter needs to extend `diffsync.Adapter` and implement the necessary methods:
+An adapter that the Sync image carries, such as `netbox`, cannot be installed from a project directory
+or a prebuilt file: its name is reserved. A development image builds the
+adapter file of each project under `adapters/` from the source of the checkout, with a development
+version that changes when the source changes, such as `1.0.0.dev0+g5c67bcf5`. When the deployment
+starts, the bootstrap job adds these files as kept versions, or makes one active when the adapter has no active version that can run. After you change a maintained adapter, build the
+development image again (`uv run invoke dev.build`), start the deployment, and make the new
+development version active with `infrahub-sync adapters activate`.
+
+The developer guide [Adding an adapter](../development/guides/adding-an-adapter.md) describes the
+project of a maintained adapter.
+
+## Loading an adapter from a file path, for development only
+
+The plugin loader of the Sync package resolves the adapter of a run that does not go through the Sync
+API. The [direct Prefect flow](../reference/prefect-remote-run.mdx), which ran a `config.yml`
+file on a trusted development computer, was such a run; it is retired in 3.0 and refuses every request.
+What remains is a run that a test or a development script builds itself. The Sync API and its worker
+never load an adapter from a file path.
+
+The loader takes the adapter name, or the `adapter` value of the source or the destination, and tries
+in this order:
+
+1. A dotted import path, such as `my_package.adapter:MyAdapter`.
+2. A file path, such as `./my_adapter.py:MyAdapter`. The loader looks in each directory that
+   `INFRAHUB_SYNC_ADAPTER_PATHS` names, then relative to the working directory.
+   `INFRAHUB_SYNC_ADAPTER_PATHS` holds a list of directories, separated by `:`, or by `;` when the value
+   contains one.
+3. An installed package that declares an entry point in the group `infrahub_sync.adapters`.
+4. An adapter of the Sync package.
+
+None of these makes a name registrable, and none of them changes what a deployment runs.
+
+## Write an adapter class
+
+A minimal adapter extends `diffsync.Adapter` and implements two methods:
 
 ```python
 from diffsync import Adapter
@@ -49,19 +110,20 @@ class MyCustomAdapter(DiffSyncMixin, Adapter):
         return {"local_id": str(record["id"])}
 ```
 
-The base class reads each model: it calls `list_records`, applies the filters and transforms of the schema mapping on the source side, and builds each record with `record_to_data`. On the destination side, it builds every record it lists, without filters or transforms.
+The base class reads each model: it calls `list_records`, applies the filters and transforms of the
+schema mapping on the source side, and builds each record with `record_to_data`. On the destination
+side, it builds every record it lists, without filters or transforms.
 
-For a more complete example, see the repository's [custom adapter example](https://github.com/opsmill/infrahub-sync/tree/feature/v3-develop/examples/custom_adapter). It is development material: its package names the `mockdb` adapter, which is not bundled, so registration refuses it.
+The repository's [custom adapter example](https://github.com/opsmill/infrahub-sync/tree/feature/v3-develop/examples/custom_adapter)
+is development material: its package names the `mockdb` adapter, which has no installed version, so
+registration refuses it.
 
 <ReferenceLink title="Custom Adapter Example" url="https://github.com/opsmill/infrahub-sync/tree/feature/v3-develop/examples/custom_adapter" openInNewTab />
 
-### Adding custom Jinja filters
+## Add Jinja filters to an adapter
 
-Custom adapters can provide their own Jinja filters for use in transform expressions. This is particularly useful for adapter-specific data transformations.
-
-#### Implementing custom filters
-
-To add custom filters to your adapter, implement the `_add_custom_filters` class method in your DiffSync model class:
+An adapter can provide its own Jinja filters for the transform expressions of a schema mapping.
+Implement the `_add_custom_filters` class method in the model class of the adapter:
 
 ```python
 from typing import Any, ClassVar
@@ -82,21 +144,19 @@ class MyCustomModel(DiffSyncModelMixin, DiffSyncModel):
         """Add custom filters to the Jinja environment."""
 
         def my_custom_filter(value: str) -> str:
-            """Custom filter that transforms values using stored mapping."""
+            """Transform a value with the stored mapping."""
             return cls._my_mapping.get(str(value), value)
 
         def format_identifier(value: str) -> str:
-            """Another custom filter for formatting identifiers."""
+            """Format an identifier."""
             return f"ID-{value.upper()}"
 
-        # Register filters with the Jinja environment
         native_env.filters["my_custom_filter"] = my_custom_filter
         native_env.filters["format_identifier"] = format_identifier
 ```
 
-#### Setting up filter data
-
-If your filters need data (like mappings, lookup values, etc.), initialize it in your adapter:
+When a filter needs data from the source, such as a mapping of identifiers to names, build it in the
+adapter and pass it to the model class:
 
 ```python
 class MyCustomAdapter(DiffSyncMixin, Adapter):
@@ -104,21 +164,15 @@ class MyCustomAdapter(DiffSyncMixin, Adapter):
         super().__init__(*args, **kwargs)
         # ... other initialization
 
-        # Build data needed by filters
         my_mapping = self._build_custom_mapping()
-
-        # Pass data to model class for filter use
         MyCustomModel.set_my_mapping(my_mapping)
 
     def _build_custom_mapping(self) -> dict[str, str]:
-        """Build mapping data from your data source."""
-        # Implementation depends on your data source
+        """Build the mapping from the source."""
         return {"key1": "value1", "key2": "value2"}
 ```
 
-#### Using custom filters in configuration
-
-Once implemented, use your custom filters in transform expressions:
+A transform expression of the schema mapping then uses the filters:
 
 ```yaml
 schema_mapping:
@@ -136,48 +190,10 @@ schema_mapping:
         expression: "{{ 'active' if enabled else 'inactive' }}"
 ```
 
-#### Filter implementation guidelines
+Rules for a filter:
 
-1. **Keep filters focused**: Each filter should do one specific transformation
-2. **Handle edge cases**: Always provide fallback values for missing data
-3. **Use class variables**: Store filter data as class variables for efficient access
-4. **Document your filters**: Add Python documentation strings explaining what each filter does
-5. **Test thoroughly**: Ensure filters work with various input types and edge cases
-
-#### Real-world example: ACI device name filter
-
-Here's how the ACI adapter implements the `aci_device_name` filter:
-
-```python
-class AciModel(DiffSyncModelMixin, DiffSyncModel):
-    _device_mapping: ClassVar[dict[str, str]] = {}
-
-    @classmethod
-    def set_device_mapping(cls, device_mapping: dict[str, str]) -> None:
-        cls._device_mapping = device_mapping
-
-    @classmethod
-    def _add_custom_filters(cls, native_env: Any, item: dict[str, Any]) -> None:
-        def aci_device_name(node_id: str) -> str:
-            """Resolve ACI node IDs to device names."""
-            return cls._device_mapping.get(str(node_id), node_id)
-
-        native_env.filters["aci_device_name"] = aci_device_name
-```
-
-Used in configuration:
-
-```yaml
-transforms:
-  - field: device
-    expression: "{{ l1PhysIf.attributes.dn.split('/')[2].replace('node-', '') | aci_device_name }}"
-```
-
-### Best practices
-
-1. **Package Structure**: Organize complex adapters as packages with `__init__.py`
-2. **Testing**: Include test data and documentation with your adapter
-3. **Configuration**: Use settings to make your adapter configurable
-4. **Error Handling**: Implement proper error handling and logging
-5. **Type Annotations**: Use type hints to make your code more maintainable
-6. **Custom Filters**: Implement adapter-specific Jinja filters for complex transformations
+- Each filter does one transformation.
+- A filter returns the input value, or another fallback value, when the data it needs is missing.
+- The data that a filter reads is held in class variables of the model.
+- Each filter has a documentation string that says what it does, and tests with the input types it
+  receives.

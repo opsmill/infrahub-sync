@@ -1,7 +1,7 @@
 """Generic REST: a reversed peer list gives the same operations (spec 019 T013, FR-023).
 
 The record goes through `GenericrestapiAdapter.record_to_data` and the operations through
-`operations_from_diff`; see `tests/adapters/peer_order.py`.
+`operations_from_diff`; see `peer_order.py` in this directory.
 """
 
 from __future__ import annotations

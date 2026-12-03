@@ -32,6 +32,9 @@ from tests.service.execution_fixtures import append_execution, bind_granting_gua
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
+# NetBox is only the example source here; the loading step is not under test (tests/conftest.py).
+pytestmark = pytest.mark.usefixtures("netbox_runs_without_adapter_row")
+
 WORKER_ID = "3f6b1c2e-52b6-4f1a-9d7c-8a1c0e5b4d21"
 SYNC_NAME_FOR_DIAGNOSTIC = "inventory"
 # The refusal these sync cases expect: the planning leg writes its artifact, and the

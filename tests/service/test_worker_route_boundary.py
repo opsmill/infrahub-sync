@@ -12,11 +12,12 @@ Exempt routes, which read no bearer value at all, so no account is refused on th
 - ``POST /auth/sign-in``: it takes a name and a password, not a token; the ``worker`` account is
   refused there by ``tests/service/test_worker_account.py``.
 
-The worker routes are the two routes of ``WORKER_ROUTES``; a case holds the list exact, so a
-third worker route cannot be added without a change here. The refusal of other accounts on each
-worker route is tested with the route, in ``tests/service/test_worker_credentials_route.py`` and
-``tests/service/test_worker_proposed_change_states_route.py``. ``require_worker`` is tested here
-on a route added for the test.
+The worker routes are the three routes of ``WORKER_ROUTES``; a case holds the list exact, so a
+fourth worker route cannot be added without a change here. The refusal of other accounts on each
+worker route is tested with the route, in ``tests/service/test_worker_credentials_route.py``,
+``tests/service/test_worker_proposed_change_states_route.py`` and
+``tests/service/test_adapter_build_release.py``. ``require_worker`` is tested here on a route added
+for the test.
 """
 
 from __future__ import annotations
@@ -56,14 +57,23 @@ _METHODS = frozenset({"get", "post", "put", "patch", "delete"})
 # The routes that read no bearer value; see the module docstring for why each is exempt.
 EXEMPT_ROUTES = frozenset({("GET", "/version"), ("GET", "/health"), ("POST", "/auth/sign-in")})
 WORKER_PREFIX = "/worker/"
-# Every route that accepts the ``worker`` account (spec 027, FR-004 and FR-005). The first is
-# the only route whose answer holds a value; the second answers with states only.
+# Every route that accepts the ``worker`` account (spec 027, FR-004 and FR-005; spec 031, FR-069).
+# The first and the third are the only routes whose answer holds a value: the values of a run, and
+# the access values of a build job (constitution principle VI, third exception); the second answers
+# with states only.
 WORKER_ROUTES = frozenset(
     {
         ("POST", "/worker/runs/{run_id}/credentials"),
         ("POST", "/worker/schedules/{schedule_id}/proposed-change-states"),
+        ("POST", "/worker/adapter-builds/{build_job_id}/credentials"),
     }
 )
+# The body of each worker route that names nothing: the execution of a run, or the worker of a build job.
+_WORKER_BODIES: dict[str, dict[str, str] | None] = {
+    "/worker/runs/{run_id}/credentials": {"flow_run_id": "none"},
+    "/worker/schedules/{schedule_id}/proposed-change-states": {"flow_run_id": "none"},
+    "/worker/adapter-builds/{build_job_id}/credentials": {"worker_identity": "none"},
+}
 
 
 def _application(store: ProductProjection) -> tuple[FastAPI, RunService]:
@@ -112,7 +122,7 @@ def test_the_enumeration_reaches_the_routes_of_the_included_routers() -> None:
     assert set(_OPERATIONS) >= EXEMPT_ROUTES
 
 
-def test_the_worker_routes_are_exactly_the_two_routes_of_the_contract() -> None:
+def test_the_worker_routes_are_exactly_the_three_routes_of_the_contract() -> None:
     assert {operation for operation in _OPERATIONS if WORKER_PREFIX in operation[1]} == WORKER_ROUTES
 
 
@@ -123,7 +133,7 @@ def test_a_worker_route_accepts_the_worker_token(
     client, _store, _service = api
 
     response = client.request(
-        method, _concrete(path), headers={"Authorization": f"Bearer {_WORKER_TOKEN}"}, json={"flow_run_id": "none"}
+        method, _concrete(path), headers={"Authorization": f"Bearer {_WORKER_TOKEN}"}, json=_WORKER_BODIES[path]
     )
 
     # The identifier names nothing, so the route answers that; it does not refuse the account.

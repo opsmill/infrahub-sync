@@ -34,6 +34,9 @@ from tests.service.test_sync_left_out_stop import _RUN_ID, _harness, _report
 if TYPE_CHECKING:
     from pathlib import Path
 
+# NetBox is only the example source here; the loading step is not under test (tests/conftest.py).
+pytestmark = pytest.mark.usefixtures("netbox_runs_without_adapter_row")
+
 _STOP_OUTCOME = "left-out-review-required"
 
 

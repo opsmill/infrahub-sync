@@ -10,6 +10,7 @@ from hashlib import sha256
 from math import isfinite
 from time import monotonic, sleep
 from typing import TYPE_CHECKING, Any, Literal, TypeVar, cast
+from urllib.parse import quote
 from uuid import uuid4
 
 import httpx
@@ -25,12 +26,15 @@ from .errors import (
     NotSyncAPIError,
     ProtocolError,
     RefusedCredential,
+    RefusedFinding,
     RunTerminalError,
     RunWaitTimeoutError,
     TransportError,
 )
 from .models import (
     ACCOUNT_NAME_PATTERN,
+    ADAPTER_NAME_PATTERN,
+    ADAPTER_VERSION_PATTERN,
     CREDENTIAL_NAME_PATTERN,
     LOG_STAGES,
     MAX_LIMIT,
@@ -39,6 +43,18 @@ from .models import (
     MIN_LIMIT,
     REASON_MAX_LENGTH,
     AccountResource,
+    AdapterActionResource,
+    AdapterActivateRequest,
+    AdapterBuildResource,
+    AdapterDetailResource,
+    AdapterHistoryPage,
+    AdapterPage,
+    AdapterResource,
+    AdapterSourceInstallRequest,
+    AdapterSourceItemResource,
+    AdapterSourceListResource,
+    AdapterVersionDetailResource,
+    AdapterVersionResource,
     ApplyRunRequest,
     ApprovedRunResource,
     ApproveRunRequest,
@@ -83,6 +99,7 @@ from .models import (
     ScheduleResource,
     SessionResource,
     TokenResource,
+    ValidationFindingResource,
     ValidationReportResource,
     VerifyRunRequest,
     VersionResource,
@@ -97,7 +114,8 @@ _Item = TypeVar("_Item")
 
 _IDENTIFIER = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 _DIGEST = re.compile(r"sha-256=(?P<digest>[0-9a-f]{64})")
-_ERROR_STATUSES = frozenset({401, 403, 404, 409, 410, 422, 503})
+# 413 is the answer of the adapter registration to a file above the limit of the deployment.
+_ERROR_STATUSES = frozenset({401, 403, 404, 409, 410, 413, 422, 503})
 _CONFIG_ERROR_STATUSES = _ERROR_STATUSES | {400}
 _MAX_JSON_BYTES = 16 * 1024 * 1024
 # The health report's `status` that each HTTP status of `GET /health` must carry.
@@ -148,6 +166,21 @@ _ACCOUNT_NAME = re.compile(ACCOUNT_NAME_PATTERN)
 _CREDENTIAL_NAME = re.compile(CREDENTIAL_NAME_PATTERN)
 _DESCRIPTION_ARG = "description"
 _LIST_CREDENTIALS = "list_credentials"
+_ADAPTER_NAME = re.compile(ADAPTER_NAME_PATTERN)
+_ADAPTER_VERSION = re.compile(ADAPTER_VERSION_PATTERN)
+_LIST_ADAPTERS = "list_adapters"
+_ADAPTER_HISTORY = "adapter_history"
+_INSTALL_ADAPTER_FILE = "install_adapter_file"
+_INSTALL_ADAPTER_SOURCE = "install_adapter_source"
+_ARCHIVE_ARG = "archive"
+_BUILD_JOB_ID_ARG = "build_job_id"
+_CHECK_ARG = "check"
+_ALLOW_RESERVED_NAME_ARG = "allow_reserved_name"
+_PATH_ARG = "path"
+_VERSION_ARG = "version"
+_ADAPTER_FILE_MEDIA_TYPE = "application/zip"
+# The size of each part of an adapter file that the client reads and sends.
+_UPLOAD_CHUNK_BYTES = 1024 * 1024
 # The refusal of a deletion while something current names the credential: its ``details`` hold two lists.
 _CREDENTIAL_IN_USE = (409, "credential-in-use")
 # The value a client built by `SyncClient.without_token` holds in place of a token. It is never sent.
@@ -204,6 +237,29 @@ def _refused_credentials(details: Mapping[str, object] | None) -> tuple[RefusedC
         return ()
     parsed = _RefusedCredentialDetails.model_validate(details)
     return tuple(RefusedCredential(item.block, item.name, item.code, item.fields) for item in parsed.credentials)
+
+
+class _RefusedPackageDetails(BaseModel):
+    """The ``details`` of a refused package: ``findings`` is absent or a list of validation findings."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    findings: tuple[ValidationFindingResource, ...] = ()
+
+
+def _refused_findings(details: Mapping[str, object] | None) -> tuple[RefusedFinding, ...]:
+    """Return the findings that the ``details`` of a package refused by validation hold.
+
+    An answer without ``details``, or whose details hold no ``findings``, has none.
+
+    Raises:
+        ValidationError: ``findings`` is not a list of findings with a code, a severity, a
+            location and a message.
+    """
+    if details is None:
+        return ()
+    parsed = _RefusedPackageDetails.model_validate(details)
+    return tuple(RefusedFinding(item.code, item.severity, item.location, item.message) for item in parsed.findings)
 
 
 class SyncClient:  # pylint: disable=too-many-public-methods
@@ -883,6 +939,411 @@ class SyncClient:  # pylint: disable=too-many-public-methods
         name = self._credential_name(name)
         self._request_empty(
             "delete_credential", "DELETE", f"/credentials/{name}", idempotency_key=self._new_key(idempotency_key)
+        )
+
+    def list_adapters(
+        self, name: str | None = None, *, limit: int | None = None, cursor: str | None = None
+    ) -> AdapterPage:
+        """Return one page of adapters, one item for each adapter, by name.
+
+        Each item holds the active version with its origin and source, the kept versions, the
+        newer version that a start added, and the number of configurations. ``name`` keeps one
+        adapter.
+        """
+
+        params: dict[str, str | int] = {}
+        if name is not None:
+            params[_NAME_ARG] = self._adapter_name(name)
+        params.update(self._page_params(limit, cursor))
+        return self._request_model(_LIST_ADAPTERS, "GET", "/adapters", model=AdapterPage, success={200}, params=params)
+
+    def iter_adapters(self, name: str | None = None, *, limit: int | None = None) -> Iterator[AdapterResource]:
+        """Yield every adapter that matches the filter, reading pages until ``next_cursor`` is null."""
+
+        return self._iterate(_LIST_ADAPTERS, self.list_adapters, name=name, limit=limit)
+
+    def get_adapter(self, name: str) -> AdapterDetailResource:
+        """Return one adapter, with each version, kept and removed, and the configurations that are not valid.
+
+        Raises:
+            APIError: with ``404 adapter-not-found`` when the adapter has no version.
+        """
+
+        name = self._adapter_name(name)
+        return self._request_model(
+            "get_adapter", "GET", f"/adapters/{name}", model=AdapterDetailResource, success={200}
+        )
+
+    def get_adapter_version(self, name: str, version: str) -> AdapterVersionDetailResource:
+        """Return one adapter version, also a removed one, with its declaration."""
+
+        name = self._adapter_name(name)
+        if not isinstance(version, str) or _ADAPTER_VERSION.fullmatch(version) is None:
+            raise ClientInputError(_VERSION_ARG)
+        return self._request_model(
+            "get_adapter_version",
+            "GET",
+            f"/adapters/{name}/versions/{quote(version, safe='')}",
+            model=AdapterVersionDetailResource,
+            success={200},
+        )
+
+    def adapter_history(self, name: str, *, limit: int | None = None, cursor: str | None = None) -> AdapterHistoryPage:
+        """Return one page of the history of an adapter, newest first: each install and activation."""
+
+        name = self._adapter_name(name)
+        return self._request_model(
+            _ADAPTER_HISTORY,
+            "GET",
+            f"/adapters/{name}/history",
+            model=AdapterHistoryPage,
+            success={200},
+            params=self._page_params(limit, cursor),
+        )
+
+    def activate_adapter(
+        self,
+        name: str,
+        version: str,
+        *,
+        reason: str,
+        check: bool = False,
+        idempotency_key: str | None = None,
+    ) -> AdapterActionResource:
+        """Make a kept version of an adapter active, and return the warning. Administrator only.
+
+        The Sync API validates the configurations whose source names the adapter, and makes the
+        version active also when some are not valid: the answer lists them. With ``check``, it
+        validates and changes nothing. ``reason`` is required.
+
+        Raises:
+            ClientInputError: with the name of the argument that is not accepted. Nothing is sent.
+            APIError: with ``404 adapter-version-not-found``, ``409 adapter-version-not-kept``,
+                ``409 adapter-version-active``, or ``422`` and the cause of a version that cannot
+                run under this Sync release, with ``details.findings``.
+        """
+
+        name = self._adapter_name(name)
+        if not isinstance(version, str) or _ADAPTER_VERSION.fullmatch(version) is None:
+            raise ClientInputError(_VERSION_ARG)
+        if check is not True and check is not False:
+            raise ClientInputError(_CHECK_ARG)
+        try:
+            request = AdapterActivateRequest.model_validate(
+                {_VERSION_ARG: version, _REASON_ARG: reason, _CHECK_ARG: check}
+            )
+        except ValidationError as error:
+            # The error names the argument and never the value.
+            fields = {str(item["loc"][0]) for item in error.errors() if item["loc"]}
+            raise ClientInputError(_REASON_ARG if _REASON_ARG in fields else _VERSION_ARG) from None
+        return self._request_model(
+            "activate_adapter",
+            "POST",
+            f"/adapters/{name}/activate",
+            model=AdapterActionResource,
+            success={200},
+            body=request,
+            idempotency_key=f"adapter-activate-{uuid4().hex}" if idempotency_key is None else idempotency_key,
+        )
+
+    def remove_adapter_version(
+        self, name: str, version: str, *, reason: str, idempotency_key: str | None = None
+    ) -> AdapterVersionResource:
+        """Remove one adapter version that no configuration uses, and return it. Administrator only.
+
+        The answer has the state ``removed``. The Sync API keeps the record of the version, so an
+        earlier run still shows its name and its version, and deletes the adapter file. Registering
+        the same file again returns the version to ``registered``. ``reason`` is required: the
+        event of the removal records it. Removing a version that is removed already changes
+        nothing and returns it.
+
+        Raises:
+            ClientInputError: with the name of the argument that is not accepted. Nothing is sent.
+            APIError: with ``409 adapter-version-in-use`` while a configuration uses the version.
+                ``details`` of the error holds ``configurations`` and ``schedules``, and nothing
+                was removed. With ``404 adapter-version-not-found`` when no such version exists.
+        """
+
+        name = self._adapter_name(name)
+        if not isinstance(version, str) or _ADAPTER_VERSION.fullmatch(version) is None:
+            raise ClientInputError(_VERSION_ARG)
+        if reason is None:
+            raise ClientInputError(_REASON_ARG)
+        params = cast("dict[str, str | int]", self._with_reason({}, reason))
+        return self._request_model(
+            "remove_adapter_version",
+            "DELETE",
+            f"/adapters/{name}/versions/{quote(version, safe='')}",
+            model=AdapterVersionResource,
+            success={200},
+            params=params,
+            idempotency_key=f"adapter-remove-{uuid4().hex}" if idempotency_key is None else idempotency_key,
+        )
+
+    def install_adapter_file(
+        self,
+        path: str | os.PathLike[str],
+        *,
+        reason: str,
+        check: bool = False,
+        idempotency_key: str | None = None,
+        request_timeout: float | None = None,
+        allow_reserved_name: bool = False,
+    ) -> tuple[int, AdapterActionResource]:
+        """Install the prebuilt adapter file at ``path``, and return the status and the answer. Administrator only.
+
+        The file is read and sent in parts, so it is never held whole in memory. The version
+        becomes active also when configurations are not valid with it: the answer lists them. The
+        status is ``201`` when a new version became active, and ``200`` when the version is known
+        with the same checksum, and for ``check``, which validates and stores nothing.
+        ``allow_reserved_name`` sends the option that accepts a name of an adapter of the Sync image
+        (decision of 2026-12-01); ``reserved_name_override`` of the answer says whether it applied.
+
+        Raises:
+            ClientInputError: with the argument ``path`` when the file cannot be opened, or the
+                name of another argument that is not accepted. Nothing is sent.
+            APIError: with ``413 adapter-file-too-large``, ``409 adapter-version-exists`` or
+                ``422`` and the code of the check that refused the file; ``details`` holds the
+                cause.
+        """
+
+        if check is not True and check is not False:
+            raise ClientInputError(_CHECK_ARG)
+        if allow_reserved_name is not True and allow_reserved_name is not False:
+            raise ClientInputError(_ALLOW_RESERVED_NAME_ARG)
+        if reason is None:
+            raise ClientInputError(_REASON_ARG)
+        key = f"adapter-install-{uuid4().hex}" if idempotency_key is None else idempotency_key
+        if not isinstance(key, str) or not key.strip():
+            raise ClientInputError(_IDEMPOTENCY_KEY_ARG)
+        params = cast("dict[str, str | int]", self._with_reason({}, reason))
+        if check:
+            params[_CHECK_ARG] = "true"
+        if allow_reserved_name:
+            params[_ALLOW_RESERVED_NAME_ARG] = "true"
+        self._require_token()
+        self._ensure_compatible()
+        try:
+            handle = open(path, "rb")  # noqa: PTH123, SIM115 - closed below, after the request read it.
+        except (OSError, TypeError, ValueError):
+            raise ClientInputError(_PATH_ARG) from None
+        with handle:
+            try:
+                size = os.fstat(handle.fileno()).st_size
+            except OSError:
+                raise ClientInputError(_PATH_ARG) from None
+            headers = {
+                "Idempotency-Key": key,
+                "Content-Type": _ADAPTER_FILE_MEDIA_TYPE,
+                # The stated length lets the Sync API refuse a file above its limit before it reads it.
+                "Content-Length": str(size),
+            }
+            response = self._send(
+                _INSTALL_ADAPTER_FILE,
+                "POST",
+                "/adapters/install/file",
+                headers=headers,
+                params=params,
+                content=iter(lambda: handle.read(_UPLOAD_CHUNK_BYTES), b""),
+                request_timeout=request_timeout,
+            )
+        answer = self._success(response, _INSTALL_ADAPTER_FILE, AdapterActionResource, {200, 201})
+        return response.status_code, answer
+
+    def install_adapter_source(
+        self,
+        archive: bytes,
+        *,
+        reason: str,
+        check: bool = False,
+        idempotency_key: str | None = None,
+        request_timeout: float | None = None,
+    ) -> tuple[int, AdapterBuildResource | AdapterActionResource]:
+        """Send the source archive of an adapter project, and return the status and the answer. Administrator only.
+
+        The Sync API stores the archive with a build job and answers ``202`` with the job, which a
+        worker builds and installs: :meth:`get_adapter_build` reads it. With ``check``, it
+        validates the configurations with the declaration only, stores nothing, and answers ``200``
+        with the answer of an install whose ``libraries_checked`` is false.
+
+        Raises:
+            ClientInputError: with the name of the argument that is not accepted. Nothing is sent.
+            APIError: with ``413 adapter-source-too-large``, ``422`` and the code of the rule that
+                refused the archive, ``422 adapter-source-builds-disabled`` when source builds
+                are disabled, or ``503``; ``details`` holds the
+                cause.
+        """
+
+        if check is not True and check is not False:
+            raise ClientInputError(_CHECK_ARG)
+        if reason is None:
+            raise ClientInputError(_REASON_ARG)
+        if not isinstance(archive, bytes) or not archive:
+            raise ClientInputError(_ARCHIVE_ARG)
+        key = f"adapter-install-{uuid4().hex}" if idempotency_key is None else idempotency_key
+        if not isinstance(key, str) or not key.strip():
+            raise ClientInputError(_IDEMPOTENCY_KEY_ARG)
+        params = cast("dict[str, str | int]", self._with_reason({}, reason))
+        if check:
+            params[_CHECK_ARG] = "true"
+        self._require_token()
+        self._ensure_compatible()
+        headers = {
+            "Idempotency-Key": key,
+            "Content-Type": _ADAPTER_FILE_MEDIA_TYPE,
+            # The stated length lets the Sync API refuse an archive above its limit before it reads it.
+            "Content-Length": str(len(archive)),
+        }
+        response = self._send(
+            _INSTALL_ADAPTER_SOURCE,
+            "POST",
+            "/adapters/install/source",
+            headers=headers,
+            params=params,
+            content=iter((archive,)),
+            request_timeout=request_timeout,
+        )
+        if response.status_code == 202:
+            return 202, self._success(response, _INSTALL_ADAPTER_SOURCE, AdapterBuildResource, {202})
+        return response.status_code, self._success(response, _INSTALL_ADAPTER_SOURCE, AdapterActionResource, {200})
+
+    def install_from_adapter_source(  # pylint: disable=too-many-arguments
+        self,
+        adapter_source: str,
+        reference: str,
+        *,
+        reason: str,
+        directory: str | None = None,
+        check: bool = False,
+        idempotency_key: str | None = None,
+    ) -> AdapterBuildResource:
+        """Install from an adapter source at a tag or a commit, and return the build job. Administrator only.
+
+        The request names the adapter source, never a token or an address (FR-061). The Sync API
+        records a build job and answers ``202`` with it; a worker reads the repository, builds and
+        installs: :meth:`get_adapter_build` reads the job. With ``check``, the job validates the
+        configurations with the declaration only and stores no version (FR-055).
+
+        Raises:
+            ClientInputError: with the name of the argument that is not accepted. Nothing is sent.
+            APIError: with ``404 adapter-source-not-found``, ``422 adapter-source-builds-disabled``
+                when source builds are disabled, or ``503``.
+        """
+
+        if check is not True and check is not False:
+            raise ClientInputError(_CHECK_ARG)
+        values = {
+            "adapter_source": adapter_source,
+            "reference": reference,
+            "directory": directory,
+            _REASON_ARG: reason,
+            _CHECK_ARG: check,
+        }
+        try:
+            request = AdapterSourceInstallRequest.model_validate(values)
+        except ValidationError as error:
+            # The error names the argument and never the value.
+            fields = sorted(str(item["loc"][0]) for item in error.errors() if item["loc"])
+            raise ClientInputError(fields[0] if fields else _REASON_ARG) from None
+        return self._request_model(
+            "install_from_adapter_source",
+            "POST",
+            "/adapters/install/adapter-source",
+            model=AdapterBuildResource,
+            success={202},
+            body=request,
+            idempotency_key=f"adapter-install-{uuid4().hex}" if idempotency_key is None else idempotency_key,
+        )
+
+    def get_adapter_build(self, build_job_id: str) -> AdapterBuildResource:
+        """Return one build job: its state and, once the install that followed the build ended, its result.
+
+        Raises:
+            ClientInputError: with ``build_job_id`` when it is not an identifier. Nothing is sent.
+            APIError: with ``404 adapter-build-not-found``.
+        """
+
+        build_job_id = self._identifier(build_job_id, _BUILD_JOB_ID_ARG)
+        return self._request_model(
+            "get_adapter_build",
+            "GET",
+            f"/adapter-builds/{build_job_id}",
+            model=AdapterBuildResource,
+            success={200},
+        )
+
+    def list_adapter_sources(self) -> tuple[AdapterSourceItemResource, ...]:
+        """Return every adapter source by name, with whether a token is set and no token. Administrator only."""
+
+        page = self._request_model(
+            "list_adapter_sources", "GET", "/adapter-sources", model=AdapterSourceListResource, success={200}
+        )
+        return page.items
+
+    def get_adapter_source(self, name: str) -> AdapterSourceItemResource:
+        """Return one adapter source, with no token. Administrator only.
+
+        Raises:
+            APIError: with ``404 adapter-source-not-found``.
+        """
+
+        name = self._credential_name(name)
+        return self._request_model(
+            "get_adapter_source", "GET", f"/adapter-sources/{name}", model=AdapterSourceItemResource, success={200}
+        )
+
+    def create_adapter_source(
+        self, name: str, address: str, *, token: str | None = None, idempotency_key: str | None = None
+    ) -> AdapterSourceItemResource:
+        """Create an adapter source: a name, an ``https://`` address and an optional token. Administrator only.
+
+        The token is sent in the request body only; the answer holds none.
+
+        Raises:
+            APIError: with ``409 adapter-source-exists`` or ``422 adapter-source-address-invalid``.
+        """
+
+        body: dict[str, object] = {"name": self._credential_name(name), "address": self._text(address, "address")}
+        body.update(self._credential_values(token=token))
+        return self._request_model(
+            "create_adapter_source",
+            "POST",
+            "/adapter-sources",
+            model=AdapterSourceItemResource,
+            success={201},
+            body=body,
+            idempotency_key=self._new_key(idempotency_key),
+        )
+
+    def set_adapter_source_token(
+        self, name: str, token: str | None, *, idempotency_key: str | None = None
+    ) -> AdapterSourceItemResource:
+        """Replace the token of an adapter source, or remove it with ``token`` ``None``. Administrator only."""
+
+        name = self._credential_name(name)
+        return self._request_model(
+            "set_adapter_source_token",
+            "POST",
+            f"/adapter-sources/{name}/token",
+            model=AdapterSourceItemResource,
+            success={200},
+            body={"token": None if token is None else self._text(token, "token")},
+            idempotency_key=self._new_key(idempotency_key),
+        )
+
+    def delete_adapter_source(self, name: str, *, idempotency_key: str | None = None) -> None:
+        """Delete an adapter source and its token. Administrator only.
+
+        Raises:
+            APIError: with ``409 adapter-source-in-use`` while a build job of it is waiting or building.
+        """
+
+        name = self._credential_name(name)
+        self._request_empty(
+            "delete_adapter_source",
+            "DELETE",
+            f"/adapter-sources/{name}",
+            idempotency_key=self._new_key(idempotency_key),
         )
 
     def me(self) -> PrincipalResource:
@@ -1593,6 +2054,7 @@ class SyncClient:  # pylint: disable=too-many-public-methods
         authenticated: bool = True,
         headers: dict[str, str] | None = None,
         json: object = None,
+        content: Iterator[bytes] | None = None,
         params: dict[str, str | int] | tuple[tuple[str, str | int], ...] | None = None,
         request_timeout: float | None = None,
     ) -> httpx.Response:
@@ -1607,6 +2069,7 @@ class SyncClient:  # pylint: disable=too-many-public-methods
                 path,
                 headers=request_headers,
                 json=json,
+                content=content,
                 params=params,
                 timeout=self._http.timeout if request_timeout is None else request_timeout,
             )
@@ -1677,6 +2140,7 @@ class SyncClient:  # pylint: disable=too-many-public-methods
                 detail.reason,
                 mutation_id=mutation_id,
                 credentials=_refused_credentials(detail.details),
+                findings=_refused_findings(detail.details),
             )
         detail = ErrorEnvelope.model_validate(payload).error
         if detail.status != status:
@@ -1709,6 +2173,13 @@ class SyncClient:  # pylint: disable=too-many-public-methods
     def _account_name(value: object) -> str:
         """Refuse an account name that the Sync API cannot hold, so the name is safe in a URL path."""
         if not isinstance(value, str) or _ACCOUNT_NAME.fullmatch(value) is None:
+            raise ClientInputError(_NAME_ARG)
+        return value
+
+    @staticmethod
+    def _adapter_name(value: object) -> str:
+        """Refuse a name that no adapter can have, so the name is safe in a URL path."""
+        if not isinstance(value, str) or _ADAPTER_NAME.fullmatch(value) is None:
             raise ClientInputError(_NAME_ARG)
         return value
 

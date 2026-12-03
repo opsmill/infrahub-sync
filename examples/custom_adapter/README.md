@@ -10,8 +10,8 @@ must have the package and custom adapter installed in its execution environment.
 ## This package does not register as shipped
 
 **`mockdb` has no adapter capability declaration, so registering this package is refused.**
-Configuration validation resolves the package's `source.name` against a closed registry that
-holds only the adapters bundled with infrahub-sync, and `mockdb` is not one of them. The
+Configuration validation resolves the package's `source.name` against the adapters that have a
+registered version in the Sync API, and `mockdb` is not one of them. The
 refusal happens before any configuration or version row is written, so nothing is registered.
 
 What the CLI shows you is the service's fixed refusal envelope — HTTP `422`, code
@@ -42,8 +42,8 @@ Treat it as a shape reference and a deterministic source fixture:
 | `examples/custom_adapter/package.yml` | The registry envelope that wraps `config.yml` |
 
 **No runnable register-to-apply sequence is given here, because there is none for this
-package.** It cannot enter that cycle until `mockdb` has a bundled capability declaration,
-and adding one means adding the adapter to the distribution.
+package.** It cannot enter that cycle until `mockdb` has a registered adapter version, built from a project
+with its own declaration. Custom adapters are planned for 3.0 (INFP-654).
 
 For the current command forms and the worked register → validate → plan → review → apply →
 verify flow, follow

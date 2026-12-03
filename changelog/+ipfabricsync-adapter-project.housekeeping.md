@@ -1,0 +1,1 @@
+Added the standalone adapter project `adapters/ipfabricsync/` for the IP Fabric adapter, and a table in the `pyproject.toml` of an adapter project that states installer arguments for `infrahub-sync adapters build`.

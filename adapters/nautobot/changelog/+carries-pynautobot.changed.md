@@ -1,0 +1,1 @@
+The Nautobot adapter file carries `pynautobot`. Sync no longer provides it, because the Nautobot module left the Sync package. The tests of the Nautobot adapter that the Sync repository held, the Nautobot cases of its shared static-value and reference tests, and the client-settings case of its compose credential test are now tests of this project.

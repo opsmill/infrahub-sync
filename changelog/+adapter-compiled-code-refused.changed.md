@@ -1,0 +1,1 @@
+The install of an adapter file, and `infrahub-sync adapters build`, now refuse a file whose adapter package holds compiled code (`.so`, `.pyd`, `.dylib`, `.dll`), with the code `adapter-compiled-code-not-supported`. An adapter with compiled code of its own is not supported in 3.0. Compiled code in a library that the file carries is still accepted.

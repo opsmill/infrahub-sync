@@ -72,8 +72,14 @@ destination system of record.
 
 Adapters are the primary extension point; every connector MUST honor the same contract.
 
-- A new adapter MUST live in `infrahub_sync/adapters/<name>.py` and follow the existing
-  adapter patterns rather than inventing new structure.
+- A maintained source adapter MUST live in its own project under `adapters/<name>/`, which
+  builds the adapter file that an administrator registers. Until the adapter is moved to its
+  project, it stays in `infrahub_sync/adapters/<name>.py`. A new source adapter starts in
+  `adapters/<name>/`.
+- The Infrahub adapter is part of the Sync package and MUST live in `infrahub_sync/adapters/`.
+- `genericrestapi` MAY also be part of the Sync package, next to the Infrahub adapter, as a base that
+  other adapters build on.
+- An adapter MUST follow the existing adapter patterns rather than inventing new structure.
 - It MUST provide a `diff` pathway before `sync` is enabled.
 - It MUST ship a connection configuration schema and a sanitized example under `examples/`.
 - It MUST document required environment variables and expected error cases, and add a page
@@ -83,7 +89,12 @@ Adapters are the primary extension point; every connector MUST honor the same co
 
 **Rationale:** Consistent adapters keep the CLI predictable, make each new connector
 reviewable against a known shape, and guarantee a read-only pathway exists before any
-write path is exposed.
+write path is exposed. A project for each source adapter lets an adapter be released
+without a release of Sync
+([ADR 0058](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/dev/adr/0058-a-maintained-adapter-is-a-registered-file.md)).
+A base that other adapters build on can be provided by Sync, so that an adapter that builds on it takes
+it from the Sync package and not from a local path, which a build refuses
+([ADR 0064](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/dev/adr/0064-the-sync-api-releases-the-access-values-of-a-build-to-its-worker.md)).
 
 #### IV. Type safety and explicit contracts
 
@@ -134,6 +145,18 @@ Security is enforced at the boundary, and secrets never leak.
   that the published port accepts, the key that encrypts stored credentials, and a credential of
   a source or destination system MUST NOT have a default value. See
   [ADR 0059](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/dev/adr/0059-the-compose-file-defaults-its-internal-credentials.md).
+- Exception for the access tokens of adapter sources: the Sync API MAY store the access token of an adapter
+  source. The token MUST be encrypted with the key that encrypts stored credentials. The Sync API MUST release
+  it only through the worker route of a build job, only to the `worker` account, only while the job is
+  `building` and only to a request that sends the worker identity that took it, and only for the address
+  stored with it. Every worker shares the `worker` account, so that identity is not a proof of which worker
+  asks. The build MUST NOT pass the token to code of the adapter project, and MUST NOT write it into the
+  environment of the build process, an image, a log or a record; the build worker discards it after the build.
+  A token MUST NOT appear in any other response, CLI output, web page, log or record. The user names and
+  passwords of package indexes are not stored by the Sync API: the deployment gives them as a secret to the
+  build worker only, a worker that runs no sync. See
+  [ADR 0064](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/dev/adr/0064-the-sync-api-releases-the-access-values-of-a-build-to-its-worker.md)
+  and [ADR 0065](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/dev/adr/0065-the-deployment-sets-the-build-network-of-a-worker.md).
 - Never print or guess secrets; tracebacks and structured logs MUST NOT contain credentials.
 - Example configurations MUST be authentic but sanitized. They MUST NOT contain real tokens or
   internal hostnames; use placeholder values instead.
@@ -165,9 +188,10 @@ reversible.
 #### Security requirements
 
 - Credentials only via environment variables, a secret manager, or the stored credentials of the
-  Sync API, which are encrypted in the Sync database and released only through the worker route;
-  no secrets in code, logs, tracebacks, or example configurations. The exception is the
-  internal-credential defaults of the root `docker-compose.yml` that Principle VI allows.
+  Sync API, which are encrypted in the Sync database and released only through the worker route of
+  a run; no secrets in code, logs, tracebacks, or example configurations. The exceptions are the
+  internal-credential defaults of the root `docker-compose.yml` and the access tokens of adapter sources,
+  released only through the worker route of a build job, that Principle VI allows.
 - Default to read-only; the mutating `sync` and `apply` commands require explicit approval and
   confirmed targets.
 - Handle authentication failures (401/403) and authorization boundaries explicitly.
@@ -241,4 +265,4 @@ This constitution is the authoritative reference for development standards in th
   sets the principles those documents
   implement. Where they appear to conflict, the constitution governs.
 
-**Version**: 1.5.0 | **Ratified**: 2026-06-22 | **Last Amended**: 2026-11-26
+**Version**: 2.3.0 | **Ratified**: 2026-06-22 | **Last Amended**: 2026-12-02

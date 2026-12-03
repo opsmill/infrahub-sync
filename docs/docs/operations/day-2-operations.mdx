@@ -106,7 +106,7 @@ changes these steps of an image change:
   or writes it. If you return to an earlier image, that release needs the
   `INFRAHUB_SYNC_CREDENTIAL_*` variables again and cannot run a version that names a stored
   credential.
-- Warm incremental reads: no adapter bundled with Sync reads only the records changed since
+- Warm incremental reads: no adapter that OpsMill maintains reads only the records changed since
   the last run, and the Sync API and the Prefect flow always read every record. A custom
   source adapter that defines `safe_cursor_before_load` reads this way only when it also
   implements `list_changed_records`; it then checks the changed records for problems as a

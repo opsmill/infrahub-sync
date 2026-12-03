@@ -64,7 +64,7 @@ The sections below explain each part. For the package format itself, see
 
 `source` and `destination` each name an adapter, a stored credential and the connection settings:
 
-- `name` selects a bundled adapter. See [Choose an adapter](./adapters/choosing-an-adapter.mdx)
+- `name` selects an adapter that has a registered version in the Sync API. See [Choose an adapter](./adapters/choosing-an-adapter.mdx)
   for the adapters and their settings.
 - `url` is the address that the Sync worker uses. The worker runs in a container on a Compose
   deployment and on the [local development stack](./development-stack.mdx), and there

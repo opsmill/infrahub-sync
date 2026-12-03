@@ -1,0 +1,1 @@
+Each adapter project under `adapters/` declares Python 3.11 to 3.13, and `invoke adapters.lock` holds each library that Sync provides at the version that `infrahub_sync/provided_libraries.json` states, so the tests of an adapter project run against the libraries of the Sync image. Run `invoke adapters.provided-libraries` before `invoke adapters.lock`.

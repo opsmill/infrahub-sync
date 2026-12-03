@@ -245,8 +245,14 @@ and the action it needs:
 | `repeated-failures` | Five runs in a row failed, were interrupted or ended ambiguous. | Check the last runs of the schedule, then resume it. |
 
 A run that succeeds or ends with no change sets the count of failed runs back to zero. A skipped
-or missed start, a run that a person cancelled and a run that stopped for a review of records left
-out do not change the count. A resume of a schedule stopped for another reason is refused with
+or missed start, a run that a person cancelled, a run that stopped for a review of records left
+out and a run refused because it could not load its adapter do not change the count. While the
+latest run of an active schedule was refused for its adapter, `schedules show` and `schedules list`
+warn that the runs are refused, and name the configuration and the cause code. When an install or an
+activation repairs the cause, the warning says that the schedule waits for one, and an administrator
+installs another version with `infrahub-sync adapters install` or makes a kept version active with
+`infrahub-sync adapters activate`. For any other cause, `runs show` gives the action that repairs it.
+An install or an activation does not start a stopped schedule again. A resume of a schedule stopped for another reason is refused with
 `schedule-stopped` while the reason still holds. A resume also checks the other reasons: when the
 owner's account is disabled or deleted, or the schedule writes to the default branch while approval is
 required, the resume of a paused schedule or of a schedule stopped for `repeated-failures` is
@@ -491,17 +497,14 @@ timeout limits.
 
 ### Prefect
 
-Prefect runs underneath both packaged execution surfaces — the Sync API and worker that the
-Compose deployment runs, and the direct deployment below — rather than being something you
-choose instead of Compose:
+Prefect runs underneath the Sync API and the worker that the Compose deployment runs, rather
+than being something you choose instead of Compose:
 
-- Install the `prefect` extra to serve one direct deployment that accepts read-only plan
-  requests through Prefect's API, without the rest of the Sync service; it refuses
-  `operation="sync"`. Use the Sync API for confirmed sync or reviewed-plan apply. Sync output
-  is forwarded into the flow-run log. This is a smaller alternative to a full Compose
-  deployment when you only need to start plan requests through Prefect. See the
-  [Prefect remote run reference](./reference/prefect-remote-run.mdx) and
-  `examples/prefect_remote_run/README.md` in the repository.
+- The direct deployment of the `prefect` extra, which accepted read-only plan requests
+  through Prefect's API without the rest of the Sync service, is retired in 3.0. It refuses
+  every request, a plan included, and its message names the registered run that replaces it.
+  A plan through Prefect is a registered run that the Sync API starts. See the
+  [Prefect remote run reference](./reference/prefect-remote-run.mdx).
 - Install the `service` extra to run the Sync-owned authenticated HTTP API, durable records
   and artifacts, reviewed-plan apply, idempotency, cancellation, schedules, and worker execution —
   the same surface the [Compose deployment](./compose-deployment.mdx) runs its `sync-api` and
@@ -515,11 +518,10 @@ choose instead of Compose:
 - You want one place to observe many sync projects.
 
 **Trade-offs:** Prefect itself has to be operated. If you do not already run it, this adds
-services to operate. The direct deployment runs and observes one plan; it has no schedule, retry,
-queue, or overlap policy.
+services to operate.
 
 For retry policies, triggers, or several syncs composed into a larger workflow, configure Prefect
-around either packaged surface or wrap the CLI in a flow you own. Create a schedule of the Sync
+around the Sync service or wrap the CLI in a flow you own. Create a schedule of the Sync
 service with `infrahub-sync schedules create`, not in the Prefect UI: the Sync API creates and
 changes the Prefect schedule of each Sync schedule, and the worker refuses a flow run of the
 service deployment that carries neither a Sync run nor a Sync schedule.
@@ -646,8 +648,8 @@ No container receives a source or destination credential in its environment: the
 the values of a run from the Sync API, and `sync-api` reads the destination schema with the
 stored value when it validates a package. `cli` receives only the Sync API URL and token.
 
-This differs from the direct Prefect flow, described in
-[Prefect remote run](./reference/prefect-remote-run.mdx). The direct Prefect flow runs a `config.yml` file outside a registered package, so it uses no stored credential: its adapters read the address, the token, the username and the password from the environment of the serving process. The Sync API and its worker read no such variable for a registered package; there, each block names a stored credential.
+The direct Prefect flow, described in
+[Prefect remote run](./reference/prefect-remote-run.mdx), was different: it ran a `config.yml` file outside a registered package, and its adapters read the address, the token, the username and the password from the environment of the serving process. It is retired in 3.0 and refuses every request. The Sync API and its worker read no such variable for a registered package; there, each block names a stored credential.
 
 ## What this release does not include
 

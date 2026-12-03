@@ -1,0 +1,1 @@
+`infrahub-sync adapters build DIRECTORY` builds the adapter file of an adapter project without a Sync API, for a site with no network, and applies the checks of an install that need no Sync API to the file before it writes it.

@@ -18,7 +18,7 @@ from infrahub_sync.utils import import_adapter
 def _qualified(cls: type) -> str:
     """Name a resolved class without comparing identity.
 
-    Other suites re-import the bundled adapter modules dynamically, so two live class
+    Other suites re-import the adapter modules of the Sync package dynamically, so two live class
     objects for one adapter can coexist in a session; the qualified name is what this
     test is about anyway.
     """

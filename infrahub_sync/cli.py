@@ -28,7 +28,9 @@ import typer
 import yaml
 from pydantic import ValidationError
 
-from infrahub_sync import cli_accounts, cli_credentials, cli_session
+from infrahub_sync import cli_accounts, cli_adapters, cli_credentials, cli_session
+from infrahub_sync.adapter_files.archive import AdapterFileError
+from infrahub_sync.adapter_files.declaration import AdapterDeclarationError
 from infrahub_sync.client import (
     APIError,
     ApplyRunRequest,
@@ -47,6 +49,7 @@ from infrahub_sync.client import (
     PackageCheckResource,
     PlanResource,
     ProtocolError,
+    RefusedFinding,
     RegisteredConfigurationResource,
     RegisteredVersionResource,
     ResumeRunRequest,
@@ -54,10 +57,12 @@ from infrahub_sync.client import (
     RunTerminalError,
     RunWaitTimeoutError,
     ScheduleActionRequest,
+    ScheduleAdapterRefusalResource,
     ScheduleResource,
     SyncClient,
     SyncClientError,
     TransportError,
+    ValidationFindingResource,
     ValidationReportResource,
     VerifyRunRequest,
 )
@@ -79,7 +84,16 @@ from infrahub_sync.configuration.conversion import (
     ConversionInputError,
     ConversionResult,
     convert_v2_configuration,
+    v2_source_name,
     visible_v2_variables,
+)
+from infrahub_sync.configuration.conversion_declarations import (
+    AdapterFileNameError,
+    ConversionDeclarations,
+    NoSupportedAdapterVersionError,
+    declarations_from_api,
+    declarations_from_file,
+    needs_declaration,
 )
 from infrahub_sync.configuration.conversion_report import next_step_lines, refusal_lines, report_lines
 from infrahub_sync.configuration.removed_credential_format import (
@@ -95,6 +109,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 
     from infrahub_sync.client.models import (
+        AdapterVersionRefResource,
         ArtifactReferenceResource,
         ConfigurationSummaryResource,
         ConfigurationVersionReferenceResource,
@@ -127,6 +142,7 @@ _REQUEST_ARG = "request"
 _PACKAGE_ARG = "package"
 # The client operation that `configs check` reports when the Sync API breaks the paging contract.
 _CHECK_PACKAGE = "check_package"
+_GET_ADAPTER_VERSION = "get_adapter_version"
 _KIND_ARG = "kind"
 _ACTION_ARG = "action"
 _JSON_ARG = "json"
@@ -364,6 +380,9 @@ def _error_fields(error: SyncClientError) -> tuple[str, tuple[tuple[str, object]
                 ("family", error.family),
                 ("reason", error.reason),
                 ("mutation_id", error.mutation_id),
+                # The findings of a package that validation refused, one line each, in the form
+                # of the findings of `configs check` (spec 031, contracts/cli.md).
+                *(("finding", _finding_text(finding)) for finding in error.findings),
             ),
         )
     elif isinstance(error, APIError):
@@ -424,6 +443,7 @@ def _error_fields(error: SyncClientError) -> tuple[str, tuple[tuple[str, object]
         *_account_message(error),
         *cli_credentials.in_use_fields(error),
         *cli_credentials.refused_credential_fields(error),
+        *cli_adapters.error_fields(error),
     )
 
 
@@ -605,6 +625,7 @@ _COMMAND_SUPPORT = cli_accounts.CommandSupport(
 )
 cli_accounts.register(app, _COMMAND_SUPPORT)
 cli_credentials.register(app, _COMMAND_SUPPORT)
+cli_adapters.register(app, _COMMAND_SUPPORT)
 
 
 def _is_not_found(error: SyncClientError) -> bool:
@@ -680,6 +701,12 @@ def _echo_blocks(resources: Iterable[_Resource], echo: Callable[[_Resource], Non
         echo(resource)
 
 
+def _adapter_versions(*adapters: AdapterVersionRefResource | None) -> str | None:
+    """Describe adapter versions as `<name> <version>`, separated by commas, or `None` for none."""
+    named = [f"{adapter.name} {adapter.version}" for adapter in adapters if adapter is not None]
+    return ", ".join(named) or None
+
+
 def _echo_config_summary(resource: ConfigurationSummaryResource) -> None:
     _echo_fields(
         (
@@ -687,6 +714,9 @@ def _echo_config_summary(resource: ConfigurationSummaryResource) -> None:
             ("name", resource.name),
             ("latest_version", resource.latest_version),
             ("created_at", resource.created_at.isoformat()),
+            # The active version of the adapter that the source names (spec 031). <none> for a
+            # source that names the Infrahub adapter, and for an adapter with no active version.
+            ("adapter", _adapter_versions(resource.adapter)),
         )
     )
 
@@ -713,6 +743,7 @@ def _echo_config_version_summary(resource: ConfigurationVersionSummaryResource) 
             ("registered_by", resource.registered_by),
             ("registration_reason", resource.registration_reason),
             ("registered_without_validation", resource.registered_without_validation),
+            ("validated_with", _adapter_versions(*resource.validated_with)),
             ("latest_run", _run_reference(resource.latest_run)),
             ("latest_applied_run", _run_reference(resource.latest_applied_run, applied=True)),
         )
@@ -729,6 +760,8 @@ def _echo_config_version_reference(
             ("package_checksum", resource.package_checksum),
             ("created_at", resource.created_at.isoformat()),
             ("registered_without_validation", resource.registered_without_validation),
+            # Each adapter version that the configuration version was validated with (spec 031).
+            ("validated_with", _adapter_versions(*resource.validated_with)),
         )
     )
 
@@ -781,14 +814,14 @@ def _echo_package_check(resource: PackageCheckResource) -> None:
     _echo_findings(resource)
 
 
+def _finding_text(finding: ValidationFindingResource | RefusedFinding) -> str:
+    """Return one finding as the line `finding:` prints it, without the label."""
+    return f"code={finding.code} severity={finding.severity} location={finding.location} message={finding.message}"
+
+
 def _echo_findings(resource: ValidationReportResource | PackageCheckResource) -> None:
     for finding in resource.findings:
-        typer.echo(
-            _display(
-                "finding: "
-                f"code={finding.code} severity={finding.severity} location={finding.location} message={finding.message}"
-            )
-        )
+        typer.echo(_display(f"finding: {_finding_text(finding)}"))
 
 
 @configs_app.command("register")
@@ -946,7 +979,7 @@ def configs_validate(
         raise typer.Exit(code=1)
 
 
-# --- configs convert: a local command that needs no Sync API ------------------------------
+# --- configs convert: reads the source adapter's declaration from the Sync API or a file ------
 
 
 def _stdin_is_terminal() -> bool:
@@ -1043,17 +1076,68 @@ def _is_same_file(first: Path, second: Path) -> bool:
         return False
 
 
-def _with_live_schema(path: Path, result: ConversionResult) -> tuple[ConversionResult, Mapping[str, Any]]:
+def _with_live_schema(
+    path: Path, result: ConversionResult, declarations: ConversionDeclarations
+) -> tuple[ConversionResult, Mapping[str, Any]]:
     """Fill IP namespaces from the live Infrahub schema; a filled package that fails a check is refused."""
     # Imported here: the schema reader pulls in the Infrahub SDK, which no other convert path needs.
     # pylint: disable-next=import-outside-toplevel
     from infrahub_sync.configuration.conversion_live_schema import with_live_schema
 
-    filled = with_live_schema(result)
+    filled = with_live_schema(result, declarations=declarations)
     if filled.package is None:
         _echo_lines(refusal_lines(path.name, filled.refusals), err=True)
         raise typer.Exit(1)
     return filled, filled.package
+
+
+def _v2_source(path: Path, data: object) -> str:
+    """Return the source adapter name of a v1 or v2 configuration; other input exits 2."""
+    try:
+        return v2_source_name(data)
+    except ConversionInputError as error:
+        _convert_fail(f"error: {path.name} cannot be converted: {error}", 2)
+
+
+def _conversion_declarations(ctx: typer.Context, source_name: str, adapter_file: Path | None) -> ConversionDeclarations:
+    """Return the declarations that the conversion reads (spec 031, research R18).
+
+    ``--adapter-file`` wins: its declaration is read from the archive, and the Sync API is not
+    asked. Otherwise the declaration of the source adapter comes from the Sync API, except for the
+    Infrahub adapter, which is part of Sync: its declaration always comes from the Sync package, so
+    ``--adapter-file`` is refused with exit 2 when the source is ``infrahub`` (FR-022b).
+    """
+    if adapter_file is not None and not needs_declaration(source_name):
+        _convert_fail(
+            f"error: --adapter-file is refused because the source of config.yml is {source_name}: the Infrahub "
+            "adapter is part of Sync and its declaration comes from the Sync package; run again without "
+            "--adapter-file",
+            2,
+        )
+    if adapter_file is not None:
+        try:
+            return declarations_from_file(adapter_file, source_name)
+        except AdapterFileNameError as error:
+            _convert_fail(f"error: --adapter-file {adapter_file.name}: {error}", 2)
+        except (AdapterFileError, AdapterDeclarationError) as error:
+            # Neither message holds a member name or a value of the file.
+            _convert_fail(f"error: --adapter-file {adapter_file.name} cannot be read ({error.code}): {error}", 2)
+        except OSError:
+            _convert_fail(f"error: cannot read {adapter_file}", 2)
+    if not needs_declaration(source_name):
+        return ConversionDeclarations()
+    hint = (
+        f"configs convert reads the declaration of the {source_name} adapter from the Sync API; "
+        "without the Sync API, pass --adapter-file with the adapter file of the adapter"
+    )
+    with _client_errors(hint=lambda _: hint):
+        client = _client(ctx)
+        try:
+            return declarations_from_api(client, source_name)
+        except AdapterDeclarationError:
+            raise ProtocolError(_GET_ADAPTER_VERSION) from None
+        except NoSupportedAdapterVersionError as error:
+            _convert_fail(f"error: {error}; or pass --adapter-file with an adapter file that supports it", 1)
 
 
 @configs_app.command("check")
@@ -1105,9 +1189,18 @@ def _has_error_finding(report: PackageCheckResource) -> bool:
 
 
 @configs_app.command("convert")
-def configs_convert(
+def configs_convert(  # pylint: disable=too-many-arguments
+    ctx: typer.Context,
     path: Path = typer.Argument(..., help="The v1 or v2 config.yml to read."),
     *,
+    adapter_file: Path | None = typer.Option(
+        None,
+        "--adapter-file",
+        help=(
+            "Read the declaration of the source adapter from this adapter file, and not from the "
+            "Sync API. No code of the file runs."
+        ),
+    ),
     output: Path | None = typer.Option(
         None, "--output", help="Where to write the package. Defaults to package.yml next to PATH."
     ),
@@ -1125,15 +1218,27 @@ def configs_convert(
         help="Read the Infrahub schema, without a token, and map an unmapped IP namespace to 'default'.",
     ),
 ) -> None:
-    """Convert a v1 or v2 config.yml into a V3 configuration package. Needs no Sync API.
+    """Convert a v1 or v2 config.yml into a V3 configuration package.
 
     \b
-    The command never prints or reads a credential value. It opens no network
-    connection unless --live-schema is given; then it reads the Infrahub schema
-    without a token and maps each IP namespace that a uniqueness constraint
-    needs and config.yml does not map to the 'default' namespace, where v2
-    wrote it. It prints a report, asks before it writes, and writes nothing
-    without a terminal unless --yes is given.
+    The command reads the declaration of the source adapter, which states the
+    settings the adapter accepts and its credentials. With --adapter-file, it
+    reads the declaration from that adapter file and opens no connection to
+    the Sync API; no code of the file runs. Otherwise it reads the declaration
+    of the active version of the adapter, with the address and the token of
+    every other command. The Infrahub adapter is part of Sync: a configuration
+    whose source is Infrahub needs neither, and the command refuses
+    --adapter-file for it. A source adapter that has no active version in the
+    Sync API is refused. An administrator can install it with
+    `infrahub-sync adapters install`, or you can pass --adapter-file with its adapter file.
+
+    \b
+    The command never prints or reads a credential value. With --live-schema
+    it also reads the Infrahub schema without a token and maps each IP
+    namespace that a uniqueness constraint needs and config.yml does not map
+    to the 'default' namespace, where v2 wrote it. It prints a report, asks
+    before it writes, and writes nothing without a terminal unless --yes is
+    given.
 
     \b
     The package names one stored credential in each block that uses
@@ -1149,10 +1254,10 @@ def configs_convert(
 
     \b
     Exit status 1, nothing written, when the configuration has any of:
-    - a source or destination name that is not a bundled adapter
+    - a source or destination name that is not a registered adapter
     - a custom adapter (INFP-654, planned for 3.0)
     - a destination other than Infrahub
-    - a setting the bundled adapter does not accept
+    - a setting the registered adapter does not accept
     - an `auth_method` value v2 did not accept
     - a placeholder v2 did not read
     - an address with a user name or password
@@ -1166,6 +1271,10 @@ def configs_convert(
     - --output names the input file, even with --force
     - there is no terminal and --yes is not given
     - the package cannot be written
+    - the Sync API cannot be reached or refuses the request, and
+      --adapter-file is not given
+    - no registered version of the source adapter supports the version of the
+      Sync API
 
     \b
     Exit status 2 when:
@@ -1173,8 +1282,14 @@ def configs_convert(
     - PATH is not valid YAML
     - PATH is not a v1 or v2 configuration
     - the directory of the output file does not exist
+    - the Sync API address or token is missing or invalid, and --adapter-file
+      is not given
+    - the --adapter-file file cannot be read, is not an adapter file, or
+      declares another adapter than the source of config.yml
+    - --adapter-file is given and the source of config.yml is `infrahub`
     """
     data = _read_v2_configuration(path)
+    source_name = _v2_source(path, data)
     target = output if output is not None else path.parent / "package.yml"
     if not target.parent.is_dir():
         _convert_fail(f"error: the directory of {target} does not exist", 2)
@@ -1184,12 +1299,14 @@ def configs_convert(
         _convert_fail(f"error: --output {target} is the input file {path}; choose another path", 1)
     if target.exists() and not force:
         _convert_fail(f"{target} exists; pass --force to replace it", 1)
+    declarations = _conversion_declarations(ctx, source_name, adapter_file)
     try:
         result = convert_v2_configuration(
             cast("Mapping[str, Any]", data),
             visible_v2_variables(os.environ),
             source_url=source_url,
             destination_url=destination_url,
+            declarations=declarations,
         )
     except ConversionInputError as error:
         _convert_fail(f"error: {path.name} cannot be converted: {error}", 2)
@@ -1198,7 +1315,7 @@ def configs_convert(
         raise typer.Exit(1)
     package = result.package
     if live_schema:
-        result, package = _with_live_schema(path, result)
+        result, package = _with_live_schema(path, result, declarations)
     _echo_lines([*report_lines(path.name, cast("dict[str, Any]", data)["name"], result), ""])
     if not yes:
         if not _stdin_is_terminal():
@@ -1243,6 +1360,11 @@ def _echo_run(resource: RunResource) -> None:
             ("prefect_flow_run_url", selected.prefect_flow_run_url if selected is not None else None),
         )
     )
+    # Printed only for a run that loaded a source adapter (spec 031, FR-023): the name, the
+    # version and the checksum that the run recorded. They stay after the version is removed.
+    adapter = resource.adapter or run.adapter
+    if adapter is not None:
+        _echo_fields((("adapter", f"{adapter.name} {adapter.version} sha256={adapter.sha256}"),))
     # Printed only for an approved run: an unapproved run has no approval lines at all.
     if run.approval is not None:
         _echo_fields(
@@ -2284,7 +2406,11 @@ def _echo_verification_operations(verification: dict[str, Any]) -> None:
 
 @app.command("whoami")
 def whoami_cmd(ctx: typer.Context) -> None:
-    """Show the account that the API token or the saved session belongs to, whether it is an administrator, and whether approval is required."""
+    """Show the account of the API token or the saved session, and the settings of the Sync API that it reads.
+
+    The command prints the account, whether it is an administrator, whether approval is required, and
+    whether the Sync API builds adapters from source (`source_builds`).
+    """
     with _client_errors():
         principal = _client(ctx).me()
         _echo_fields(
@@ -2292,8 +2418,13 @@ def whoami_cmd(ctx: typer.Context) -> None:
                 ("actor", principal.actor),
                 ("administrator", principal.administrator),
                 ("approval_required", principal.approval_required),
+                ("source_builds", principal.source_builds),
             )
         )
+
+
+# The failure type of a run that could not load its adapter (spec 031).
+_ADAPTER_UNAVAILABLE = "adapter_unavailable"
 
 
 def _run_row(run: PublicRunResource) -> str:
@@ -2311,7 +2442,25 @@ def _run_row(run: PublicRunResource) -> str:
     # Only a run that Sync resumed without a person has the column (spec 030).
     if run.automatic_resume_count:
         columns = (*columns, f"auto resumes: {run.automatic_resume_count}")
+    # Only a run refused because it could not load its adapter has the column (spec 031, FR-026c).
+    reason = _adapter_refusal_reason(run.results)
+    if reason is not None:
+        columns = (*columns, f"reason: {reason}")
     return _display("  ".join(columns))
+
+
+def _adapter_refusal_reason(results: Mapping[str, Any]) -> str | None:
+    """Return the cause code of a run refused because it could not load its adapter, or ``None``.
+
+    The code is the ``reason`` of the ``plan_failure`` or ``sync_failure`` record with the failure
+    type ``adapter_unavailable``, for example ``adapter-checksum-mismatch``. Only a plan and a sync
+    load the source adapter, and a run whose stage failed that way does not continue.
+    """
+    for stage in ("plan", "sync"):
+        record = stage_failure_resource(results.get(f"{stage}_failure"))
+        if record is not None and record.failure_type == _ADAPTER_UNAVAILABLE and record.reason:
+            return record.reason[:MAX_FAILURE_CAUSE_TEXT]
+    return None
 
 
 class TriggerTypeOption(str, Enum):
@@ -2339,6 +2488,7 @@ def runs_list(  # pylint: disable=too-many-arguments
     """List runs, newest first: run, configuration@version, branch, trigger type, phase, outcome, actor, start time.
 
     A run that Sync resumed without a person adds `auto resumes: N`, the number of automatic resumes.
+    A run refused because it could not load its adapter adds `reason: CODE`, the cause code.
     """
     with _client_errors():
         if version is not None and config is None:
@@ -2525,6 +2675,9 @@ def runs_show(
     person: whether it started, its cause, the result of its check, where it resumed, and why it did not start.
     Then `trigger_type` is `manual` for a run a person started and `scheduled` for a run a schedule started; a
     scheduled run also shows its `schedule_id` and `scheduled_start_at`, the start time of the cadence.
+    A run that loaded the adapter of its source adds an `adapter:` line after `prefect_flow_run_url`, with the
+    name, the version and the SHA-256 of the adapter file that the run verified. The line stays as it is after
+    the adapter version is removed.
     A run with a stage that received the values of a stored credential adds a `Credentials used:` section, with one
     line per stage and block: `<stage> <block>: <name> revision <number>`. The name and the revision are the ones
     recorded when the stage received the values, so a plan and its apply can show two revisions of one credential,
@@ -2959,7 +3112,83 @@ def _echo_schedule(schedule: ScheduleResource) -> None:
         ("start_late_by_at_most_seconds", schedule.start_late_by_at_most_seconds),
         ("waiting_start_at", _time(schedule.waiting_start_at)),
     )
-    _echo_fields((*fields, *((name, value) for name, value in optional if value is not None)))
+    _echo_fields(
+        (*fields, *((name, value) for name, value in optional if value is not None), *_refusal_fields(schedule))
+    )
+
+
+def _refusal_fields(schedule: ScheduleResource) -> tuple[tuple[str, object], ...]:
+    """Return the lines of a schedule whose runs are refused for their adapter; none when they are not (spec 031)."""
+    wait = schedule.waiting_for_adapter_action
+    if wait is not None:
+        return (
+            ("waiting_for_adapter_action", wait.configuration_name or wait.config_id),
+            ("adapter_action_adapter", _adapter_label(wait)),
+            ("adapter_action_reason", wait.reason),
+            ("adapter_action_refused_run_id", wait.run_id),
+        )
+    refused = schedule.refused_for_adapter
+    if refused is not None:
+        return (
+            ("refused_for_adapter", refused.configuration_name or refused.config_id),
+            ("adapter_refusal_adapter", _adapter_label(refused)),
+            ("adapter_refusal_reason", refused.reason),
+            ("adapter_refusal_run_id", refused.run_id),
+        )
+    return ()
+
+
+def _adapter_label(wait: ScheduleAdapterRefusalResource) -> str | None:
+    """Return the adapter that a refused run could not load: its name, and its version when it has one."""
+    if wait.adapter_name is None:
+        return None
+    return f"{wait.adapter_name} {wait.adapter_version}" if wait.adapter_version else wait.adapter_name
+
+
+def _refusal_text(refusal: ScheduleAdapterRefusalResource) -> str:
+    """Return which configuration's runs are refused, and for which adapter and cause."""
+    configuration = (
+        f"{refusal.configuration_name} ({refusal.config_id})"
+        if refusal.configuration_name is not None
+        else refusal.config_id
+    )
+    adapter = _adapter_label(refusal)
+    refused = f"the adapter {adapter}" if adapter is not None else "their adapter"
+    reason = f" ({refusal.reason})" if refusal.reason is not None else ""
+    return (
+        f"the runs of the configuration {configuration} are refused because they cannot load {refused}{reason}; "
+        "these runs do not count as failed runs"
+    )
+
+
+def _adapter_refusal_warnings(refusal: ScheduleAdapterRefusalResource) -> list[str]:
+    """Return the warning and the hint of a schedule whose runs are refused for a cause that no adapter action repairs.
+
+    For ``adapter-version-not-validated``, the hint also names `configs version` and
+    `schedules change`: a corrected configuration version, named by the schedule, repairs it.
+    """
+    hint = f"hint: `infrahub-sync runs show {refusal.run_id}` gives the cause and the next action"
+    if refusal.reason == "adapter-version-not-validated":
+        hint += (
+            "; register a corrected configuration version with `infrahub-sync configs version`, and change the "
+            "schedule to it with `infrahub-sync schedules change`"
+        )
+    return [f"warning: the runs of this schedule are refused for their adapter: {_refusal_text(refusal)}", hint]
+
+
+def _adapter_action_warnings(wait: ScheduleAdapterRefusalResource) -> list[str]:
+    """Return the warning and the hint of a schedule whose runs wait for an install or an activation (spec 031)."""
+    activate = (
+        f"`infrahub-sync adapters activate {wait.adapter_name} <version>`"
+        if wait.adapter_name is not None
+        else "`infrahub-sync adapters activate`"
+    )
+    return [
+        f"warning: this schedule waits for an install or an activation of its adapter: {_refusal_text(wait)}",
+        f"hint: `infrahub-sync runs show {wait.run_id}` gives the cause and the next action; an administrator "
+        f"installs another version with `infrahub-sync adapters install`, or makes a kept version active with "
+        f"{activate}",
+    ]
 
 
 def _echo_schedule_warnings(schedule: ScheduleResource, *, name_it: bool = False) -> None:
@@ -2975,6 +3204,10 @@ def _echo_schedule_warnings(schedule: ScheduleResource, *, name_it: bool = False
         action = _STOPPED_ACTIONS.get(schedule.state_reason or "")
         if action is not None:
             warnings.append(f"hint: {action}")
+    if schedule.waiting_for_adapter_action is not None:
+        warnings.extend(_adapter_action_warnings(schedule.waiting_for_adapter_action))
+    elif schedule.refused_for_adapter is not None:
+        warnings.extend(_adapter_refusal_warnings(schedule.refused_for_adapter))
     if not schedule.prefect_synced:
         warnings.append("warning: this schedule is not yet handed to the task manager")
     if warnings and name_it:
@@ -3078,8 +3311,8 @@ def schedules_list(
 ) -> None:
     """List schedules, newest first: schedule, name, configuration@version, state, cron, time zone, next start.
 
-    Deleted schedules are left out unless `--state deleted` is given. A schedule that is stopped, or not yet
-    handed to the task manager, adds warning lines on standard error.
+    Deleted schedules are left out unless `--state deleted` is given. A schedule that is stopped, whose runs are
+    refused for their adapter, or that is not yet handed to the task manager adds warning lines on standard error.
     """
     with _client_errors():
         client = _client(ctx)
@@ -3099,7 +3332,9 @@ def schedules_show(
     schedule: str = typer.Argument(..., metavar="SCHEDULE", help=_SCHEDULE_HELP),
 ) -> None:
     """Show every field of a schedule: its state, the reason of a stopped schedule, its last run and the count of
-    consecutive failed runs. A stopped schedule adds a warning with the action its reason needs.
+    consecutive failed runs. A stopped schedule adds a warning with the action its reason needs. A schedule whose
+    latest run was refused for its adapter adds a warning that names the configuration and the cause, and says
+    that the schedule waits for an install or an activation when one of these repairs that cause.
     """
     with _client_errors():
         resource = _resolve_schedule(_client(ctx), schedule)

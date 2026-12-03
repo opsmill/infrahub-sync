@@ -173,6 +173,23 @@ def _refused(response: Response, status: int, code: str) -> dict[str, Any]:
     return error
 
 
+@pytest.mark.xfail(
+    strict=True,
+    raises=pytest.RaisesExc(AssertionError, match="shared worker identity authorized run credential release"),
+    reason="Worker isolation review (high): the worker bearer has no binding to the claimed execution",
+)
+def test_run_credential_release_requires_execution_bound_authority(released: Released) -> None:
+    released.store_credentials()
+    run_id, flow_run_id = released.run()
+
+    response = released.release(run_id, flow_run_id)
+
+    assert response.status_code != 200, "shared worker identity authorized run credential release"
+    assert response.status_code in {401, 403}
+    assert not _holds_a_value(response.text)
+    assert not released.released_events()
+
+
 def test_a_claimed_execution_receives_the_values_of_both_blocks(released: Released) -> None:
     released.store_credentials()
     run_id, flow_run_id = released.run()

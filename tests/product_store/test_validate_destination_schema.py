@@ -12,15 +12,13 @@ from __future__ import annotations
 import ast
 import socket
 from collections.abc import Mapping
-from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 
 from infrahub_sync.configuration import schema_validation
-from infrahub_sync.configuration import validation as validation_module
-from infrahub_sync.configuration.capabilities import BUILTIN_ADAPTER_CAPABILITIES
+from infrahub_sync.configuration.capabilities import PACKAGED_DECLARATIONS
 from infrahub_sync.configuration.schema_validation import DestinationSchemaOptions
 from infrahub_sync.configuration.validation import collect_findings
 from infrahub_sync.product_store import configs as configs_service
@@ -32,12 +30,14 @@ from tests.configuration.validation_packages import (
     credential_package_data,
     package,
 )
+from tests.declaration_sources import changed_declaration, packaged_with, use_adapter_code
 from tests.helpers.stored_credentials import create_stored_credential_names
 
 if TYPE_CHECKING:
     from collections.abc import ItemsView, Iterator
 
     from infrahub_sync.configuration import ConfigurationPackage
+    from infrahub_sync.configuration.capabilities import DeclarationSource
     from infrahub_sync.product_store import ProductProjection
 
 _SNAPSHOT: dict[str, Any] = {
@@ -66,11 +66,7 @@ class _SpiedAccessor:
 
 def _inject_accessor(monkeypatch: pytest.MonkeyPatch) -> _SpiedAccessor:
     accessor = _SpiedAccessor()
-    table = dict(BUILTIN_ADAPTER_CAPABILITIES)
-    table["infrahub"] = replace(
-        table["infrahub"], destination_schema_accessor=accessor, destination_access_accessor=None
-    )
-    monkeypatch.setattr(schema_validation, "BUILTIN_ADAPTER_CAPABILITIES", table)
+    use_adapter_code(monkeypatch, "infrahub", destination_schema_accessor=accessor, destination_access_accessor=None)
     return accessor
 
 
@@ -102,12 +98,14 @@ def _validate(
     config_id: str,
     projection: ProductProjection,
     destination_schema: DestinationSchemaOptions | None = None,
+    declarations: DeclarationSource = PACKAGED_DECLARATIONS,
 ) -> configs_service.ValidationReport:
     return configs_service.validate(
         config_id=config_id,
         registry_version=1,
         projection=projection,
         destination_schema=destination_schema,
+        declarations=declarations,
     )
 
 
@@ -220,20 +218,16 @@ def test_the_opt_in_report_is_identical_across_invocations(tmp_path: Path, monke
 def test_core_and_schema_findings_merge_in_the_stable_sort_order(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # Capability drift after registration: the source adapter disappears from the table,
+    # Capability drift after registration: the declaration of the source adapter disappears,
     # so the core reports missing-adapter while the schema checks judge the snapshot.
     accessor = _SpiedAccessor()
-    table = dict(BUILTIN_ADAPTER_CAPABILITIES)
-    table["infrahub"] = replace(
-        table["infrahub"], destination_schema_accessor=accessor, destination_access_accessor=None
-    )
-    del table["netbox"]
+    use_adapter_code(monkeypatch, "infrahub", destination_schema_accessor=accessor, destination_access_accessor=None)
     data = _mapping_package_data("NopeKind")
     config_id, projection = _registered(tmp_path, data)
-    monkeypatch.setattr(schema_validation, "BUILTIN_ADAPTER_CAPABILITIES", table)
-    monkeypatch.setattr(validation_module, "BUILTIN_ADAPTER_CAPABILITIES", table)
 
-    report = _validate(config_id, projection, destination_schema=_opt_in())
+    without_netbox = packaged_with(without=["netbox"])
+
+    report = _validate(config_id, projection, destination_schema=_opt_in(), declarations=without_netbox)
 
     assert [(finding.code, finding.location) for finding in report.findings] == [
         ("destination-schema-mismatch", "/configuration/schema_mapping/0/name"),
@@ -241,7 +235,7 @@ def test_core_and_schema_findings_merge_in_the_stable_sort_order(
     ]
     # The non-schema portion is exactly what the core reports for the same stored bytes.
     core = [finding for finding in report.findings if finding.code == "missing-adapter"]
-    assert tuple(core) == collect_findings(package(data))
+    assert tuple(core) == collect_findings(package(data), declarations=without_netbox)
 
 
 # --- AR9 at the boundary: a failed read is a finding, never a service refusal -----------
@@ -257,11 +251,7 @@ def test_a_failed_schema_read_returns_a_report_rather_than_a_refusal(
         msg = f"schema read failed for branch {branch!r}"
         raise DestinationSchemaReadError(msg, reason="unreachable")
 
-    table = dict(BUILTIN_ADAPTER_CAPABILITIES)
-    table["infrahub"] = replace(
-        table["infrahub"], destination_schema_accessor=_raising, destination_access_accessor=None
-    )
-    monkeypatch.setattr(schema_validation, "BUILTIN_ADAPTER_CAPABILITIES", table)
+    use_adapter_code(monkeypatch, "infrahub", destination_schema_accessor=_raising, destination_access_accessor=None)
     config_id, projection = _registered(tmp_path)
 
     report = _validate(config_id, projection, destination_schema=_opt_in())
@@ -291,19 +281,12 @@ def test_the_opt_in_against_a_non_declaring_destination_reports_both_gate_findin
 ) -> None:
     # No shipped adapter accepts the destination role without declaring schema validation and
     # writes, so the destination is a patched declaration of infrahub that declares neither.
-    table = dict(BUILTIN_ADAPTER_CAPABILITIES)
-    table["infrahub"] = replace(
-        table["infrahub"],
-        supported_destination_write_operations=frozenset(),
-        destination_schema_validation=False,
-        destination_schema_accessor=None,
-    )
-    monkeypatch.setattr(validation_module, "BUILTIN_ADAPTER_CAPABILITIES", table)
-    monkeypatch.setattr(schema_validation, "BUILTIN_ADAPTER_CAPABILITIES", table)
+    use_adapter_code(monkeypatch, "infrahub", destination_schema_accessor=None)
+    without_writes = packaged_with(changed_declaration("infrahub", destination_write_operations=()))
     data = credential_package_data()
     config_id, projection = _registered(tmp_path, data)
 
-    report = _validate(config_id, projection, destination_schema=_opt_in())
+    report = _validate(config_id, projection, destination_schema=_opt_in(), declarations=without_writes)
 
     assert [(finding.code, finding.location) for finding in report.findings] == [
         ("destination-schema-validation-unsupported", "/configuration/destination"),

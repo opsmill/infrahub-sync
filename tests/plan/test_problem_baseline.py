@@ -14,19 +14,16 @@ from collections import UserDict
 from typing import TYPE_CHECKING, Any
 from unittest.mock import MagicMock
 
-import pytest
-
 from infrahub_sync import SyncAdapter
 from infrahub_sync.plan.derive import operations_from_diff
 from infrahub_sync.plan.problems import run_problem_pass
 from infrahub_sync.runtime_schema.worker import bind_runtime_models, mapped_dropdown_choices
+from tests.netbox_project import NetboxAdapter, NetboxModel
 
 if TYPE_CHECKING:
+    import pytest
+
     from tests.plan.conftest import PlanProblemFixture
-
-pytest.importorskip("pynetbox")
-
-from infrahub_sync.adapters.netbox import NetboxAdapter, NetboxModel
 
 
 class _Record(UserDict):
@@ -44,7 +41,7 @@ def _netbox_adapter(
     monkeypatch.setattr(NetboxAdapter, "_create_netbox_client", lambda _self, _adapter: MagicMock())
     config = fixture.config()
     adapter = NetboxAdapter(target=target, adapter=SyncAdapter(name="netbox"), config=config)
-    adapter.top_level = fixture.order  # ty: ignore[invalid-attribute-access]
+    adapter.top_level = fixture.order
     bind_runtime_models(adapter, fixture.build_models(model_base=NetboxModel, config=config))
     for element in config.schema_mapping:
         assert element.mapping is not None

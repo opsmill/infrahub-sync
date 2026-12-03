@@ -1,3 +1,4 @@
+# pylint: disable=too-many-lines  # the stored credential routes, and the releases to the worker of a run and of a build job
 """The requests, answers and actions of the stored credential routes (spec 027, contracts/http-api.md).
 
 ``credential_routes`` mounts the routes; each route calls one method of ``CredentialActions``.
@@ -36,6 +37,14 @@ block the stage needs, and only then decrypts. It writes the ``run_credential_us
 the ``credential.released`` event in one transaction, and takes no ``Idempotency-Key``: a
 receipt would store the answer, which holds the values.
 
+Build access: ``CredentialActions.release_build_access`` answers the worker route of a build job
+(spec 031, FR-069, constitution principle VI, third exception). It releases the token of the
+adapter source of the job, paired with its stored address, only to the ``worker`` account, only
+while the job is ``building``, and only to a request that sends the worker identity that took it;
+every worker shares the ``worker`` account, so that identity is not a proof (FR-069). It writes the
+``adapter.build_access_released`` event, which names the build job and the adapter source, and takes no
+``Idempotency-Key``: a receipt would store the answer, which holds the values.
+
 Earlier proposed changes of a schedule: ``CredentialActions.proposed_change_states`` answers the
 second worker route. A scheduled start with branch review reads these states before its run
 exists, so the worker can receive no value for it. The Sync API decrypts the destination token,
@@ -59,6 +68,7 @@ import structlog
 from infrahub_sync.client.models import DEFAULT_LIMIT
 from infrahub_sync.configuration import ConfigurationPackageParseError, parse_stored_configuration_package
 from infrahub_sync.configuration.capabilities import (
+    PACKAGED_DECLARATIONS,
     DestinationSchemaReadError,
     UnknownCredentialMethodError,
     credential_field_map,
@@ -77,9 +87,13 @@ from infrahub_sync.product_store import (
     StoredCredentialInvalidError,
     StoredCredentialNotFoundError,
 )
+from infrahub_sync.product_store.adapter_versions import declarations_of_configuration
 from infrahub_sync.product_store.models import is_credential_field_set
 
 from . import branch_review
+from .adapter_access_actions import AccessValueUndecryptableError, token_of
+from .adapter_access_models import ReleaseBuildAccessRequest, ReleasedBuildAccess, ReleasedSource
+from .adapter_actions import BUILDS_DISABLED_CODE, BUILDS_DISABLED_MESSAGE
 from .credential_crypto import CredentialDecryptionError
 from .credential_models import (
     CreateCredentialRequest,
@@ -93,11 +107,13 @@ from .credential_models import (
     ReleasedCredentials,
 )
 from .events import (
+    ADAPTER_BUILD_ACCESS_RELEASED,
     CREDENTIAL_CREATED,
     CREDENTIAL_DELETED,
     CREDENTIAL_REFUSED,
     CREDENTIAL_UPDATED,
     CREDENTIAL_VALUE_CHANGED,
+    adapter_access_event,
     credential_event,
     credentials_released_event,
 )
@@ -110,7 +126,13 @@ if TYPE_CHECKING:
     from datetime import datetime
 
     from infrahub_sync.configuration import ConfigurationPackage
-    from infrahub_sync.product_store import AuditEvent, PrefectExecutionLink, ProductRun
+    from infrahub_sync.product_store import (
+        AdapterSource,
+        AuditEvent,
+        BuildJob,
+        PrefectExecutionLink,
+        ProductRun,
+    )
     from infrahub_sync.product_store.models import CredentialBlock, CredentialStage
 
     from .auth import Principal
@@ -127,6 +149,7 @@ SET_VALUE_OPERATION: Final = "credential-set-value"
 DESCRIBE_OPERATION: Final = "credential-describe"
 DELETE_OPERATION: Final = "credential-delete"
 RELEASE_OPERATION: Final = "credential-release"
+BUILD_ACCESS_RELEASE_OPERATION: Final = "adapter-build-access-release"
 
 # The blocks each stage builds (research R5). A saved-plan apply, a resume and a verify build the
 # destination only, as `flow.py` resolves them; a plan and a sync, scheduled or not, build both.
@@ -166,6 +189,9 @@ _PROPOSED_CHANGE_READ_FAILED_MESSAGE = (
 _EARLIER_BRANCH_STATES: Final = ("pending", "open")
 # A registered package reads nothing from a directory (`flow._NO_CONFIGURATION_DIRECTORY`).
 _NO_CONFIGURATION_DIRECTORY: Final = ""
+# The declarations that this module gives to each reader of adapter facts: the ones stored in the
+# Sync package. This module is an entry point, so it names the source; no reader names one.
+_DECLARATIONS = PACKAGED_DECLARATIONS
 _BLOCK_CREDENTIAL_NOT_FOUND_MESSAGE = (
     "the {block} names the stored credential {name!r}, which does not exist; an administrator creates it "
     "with `infrahub-sync credentials create {name}`"
@@ -180,6 +206,12 @@ _IN_USE_MESSAGE = (
     "not deleted, names it; register a version that names another credential, or change or delete the schedule"
 )
 _EXISTS_MESSAGE = "a stored credential already has the name {name!r}; change its value instead"
+_BUILD_NOT_FOUND_MESSAGE = "no build job has this identifier"
+_BUILD_NOT_IN_PROGRESS_MESSAGE = "the build job is not building, or another worker took it"
+_BUILD_SOURCE_MISSING_MESSAGE = (
+    "the adapter source of the build job no longer exists with the address that the job recorded"
+)
+_ACCESS_UNDECRYPTABLE_MESSAGE = "{what} cannot be decrypted with the current key; an administrator sets it again"
 
 
 @dataclass(frozen=True)
@@ -228,11 +260,15 @@ class CredentialActions:
     ``cipher`` is ``None`` when the application was built without ``INFRAHUB_SYNC_ENCRYPTION_KEY``,
     which only a test does (a Sync API process refuses to start without it): the list and the view
     answer, and every change answers ``503 credential-key-not-configured``.
+
+    ``source_builds`` is the value of ``INFRAHUB_SYNC_SOURCE_BUILDS`` that the Sync API read when it
+    started: with ``False``, the release route of a build job refuses every job (FR-068a).
     """
 
-    def __init__(self, service: RunService, cipher: CredentialCipher | None) -> None:
+    def __init__(self, service: RunService, cipher: CredentialCipher | None, *, source_builds: bool = True) -> None:
         self._service = service
         self._cipher = cipher
+        self._source_builds = source_builds
 
     @property
     def _access(self) -> AccountAccess:
@@ -482,6 +518,99 @@ class CredentialActions:
         )
         return ReleasedCredentials(run_id=run_id, blocks=blocks)
 
+    def release_build_access(
+        self, principal: Principal, build_job_id: str, request: ReleaseBuildAccessRequest
+    ) -> ReleasedBuildAccess:
+        """Return the token of the adapter source of one build job, when it has one.
+
+        The caller is the ``worker`` account: the route checks it. The job must be ``building``
+        and taken by ``request.worker_identity``. Each value comes with the address stored with it,
+        and the worker sends it to no other address (FR-069). Every value is decrypted before any is
+        answered, and each is added to the redaction registry of the request.
+
+        In prebuilt-only mode the route refuses every job, a check included, so its worker ends it
+        ``failed`` with ``adapter-source-builds-disabled`` before any download (FR-068a, FR-069).
+
+        Raises:
+            ServiceAPIError: ``404 adapter-build-not-found``; ``409 adapter-build-not-in-progress``;
+                ``422 adapter-source-builds-disabled`` in prebuilt-only mode;
+                ``422 adapter-source-not-found`` when the adapter source of the job is gone or has
+                another address; ``500 adapter-access-undecryptable`` with ``details.kind`` and the
+                name or the address; ``503 credential-key-not-configured`` when a value is stored and
+                no key is set. No refusal holds a value.
+        """
+        projection = self._access.projection
+        job = projection.read_build_job(build_job_id)
+        if job is None:
+            raise ServiceAPIError(404, "adapter-build-not-found", _BUILD_NOT_FOUND_MESSAGE)
+        if job.state != "building" or job.worker_identity != request.worker_identity:
+            raise ServiceAPIError(409, "adapter-build-not-in-progress", _BUILD_NOT_IN_PROGRESS_MESSAGE)
+        if not self._source_builds:
+            logger.warning("adapter.build_access_refused", build_job_id=build_job_id, cause=BUILDS_DISABLED_CODE)
+            raise ServiceAPIError(422, BUILDS_DISABLED_CODE, BUILDS_DISABLED_MESSAGE)
+        source = self._build_source(job)
+        cipher = self._require_cipher() if source is not None and source.token is not None else None
+        try:
+            token = None if source is None or cipher is None else token_of(cipher, source)
+        except AccessValueUndecryptableError as error:
+            logger.warning(
+                "adapter.build_access_undecryptable",
+                build_job_id=build_job_id,
+                kind=error.kind,
+                subject=error.subject,
+                cause=error.reason,
+            )
+            raise ServiceAPIError(
+                500,
+                "adapter-access-undecryptable",
+                _ACCESS_UNDECRYPTABLE_MESSAGE.format(what=f"the token of the adapter source {error.subject!r}"),
+                details={"kind": error.kind, "name": error.subject},
+            ) from None
+        released = ReleasedBuildAccess(
+            build_job_id=build_job_id,
+            adapter_source=None
+            if source is None
+            else ReleasedSource(name=source.name, address=source.address, token=token),
+        )
+        now = self._access.now()
+        projection.record_audit(
+            adapter_access_event(
+                ADAPTER_BUILD_ACCESS_RELEASED,
+                actor=principal.actor,
+                operation=BUILD_ACCESS_RELEASE_OPERATION,
+                sources=() if source is None else (source.name,),
+                build_job_id=build_job_id,
+                created_at=now,
+            ),
+            secrets=self._process_secrets,
+        )
+        logger.info(
+            "adapter.build_access_released",
+            build_job_id=build_job_id,
+            worker_identity=request.worker_identity,
+            adapter_source=None if source is None else source.name,
+            token_set=token is not None,
+        )
+        return released
+
+    def _build_source(self, job: BuildJob) -> AdapterSource | None:
+        """Return the adapter source of a job of an adapter source, with the address that the job recorded.
+
+        Raises:
+            ServiceAPIError: ``422 adapter-source-not-found``.
+        """
+        if job.source_kind != "adapter-source" or job.adapter_source_name is None:
+            return None
+        source = self._access.projection.read_adapter_source(job.adapter_source_name)
+        if source is None or source.address != job.adapter_source_address:
+            raise ServiceAPIError(
+                422,
+                "adapter-source-not-found",
+                _BUILD_SOURCE_MISSING_MESSAGE,
+                details={"name": job.adapter_source_name},
+            )
+        return source
+
     def proposed_change_states(self, schedule_id: str) -> ProposedChangeStates:
         """Return the state in Infrahub of each earlier proposed change of a schedule, by its run.
 
@@ -536,6 +665,7 @@ class CredentialActions:
                 directory=_NO_CONFIGURATION_DIRECTORY,
                 resolve_source_credentials=False,
                 released={"destination": fields},
+                declarations=_DECLARATIONS,
             )
             client = branch_review.build_client(instance.destination.settings or {}, branch_review.DEFAULT_BRANCH)
             for row in branches:
@@ -545,7 +675,7 @@ class CredentialActions:
                 )
         except (*branch_review.BRANCH_REVIEW_ERRORS, CredentialConfigurationError) as error:
             # Only the class leaves this function: the text of the error can name the address.
-            failure = failure_class(error)
+            failure = failure_class(error, declarations=_DECLARATIONS)
             logger.warning(
                 "schedule.proposed_change_read_failed",
                 schedule_id=schedule_id,
@@ -567,8 +697,10 @@ class CredentialActions:
 
     def _named(
         self, run: ProductRun, stage: CredentialStage
-    ) -> list[tuple[CredentialBlock, str, ConfigurationPackage]]:
+    ) -> list[tuple[CredentialBlock, str, ConfigurationPackage, str]]:
         """Return the blocks of the stage that name a credential, read from the run's stored version.
+
+        Each entry holds the block, the credential name, the package and the run.
 
         The stored version is the source: the names are part of its declared content, which the
         package checksum covers. A run without a registered version names no stored credential.
@@ -583,17 +715,28 @@ class CredentialActions:
         except ConfigurationPackageParseError as error:
             # The parse error can quote the declared content; the answer names the fact only.
             raise stored_version_refusal(error, _VERSION_UNAVAILABLE_MESSAGE) from None
-        named: list[tuple[CredentialBlock, str, ConfigurationPackage]] = []
+        named: list[tuple[CredentialBlock, str, ConfigurationPackage, str]] = []
         for block in STAGE_BLOCKS[stage]:
             name = getattr(package.configuration, block).credential
             if name is not None:
-                named.append((block, name, package))
+                named.append((block, name, package, run.run_id))
         return named
 
     def _checked_block(
-        self, block: CredentialBlock, name: str, package: ConfigurationPackage
+        self,
+        block: CredentialBlock,
+        name: str,
+        package: ConfigurationPackage,
+        run_id: str | None = None,
     ) -> _BlockCredential | None:
         """Return the block with its credential and the fields it needs, or ``None`` when it needs none.
+
+        The fields come from the declaration of the adapter version that the run ``run_id``
+        recorded when it loaded its adapter (spec 031, research R12), through
+        ``declarations_of_configuration``. The worker loads the adapter before it asks for the
+        credentials, so a release for a plan or a sync reads the declaration of the adapter
+        version that the run uses. Without ``run_id``, and for a run that recorded none, the
+        fields come from the adapter version that the configuration ``config_id`` uses.
 
         Raises:
             ServiceAPIError: ``422 credential-not-found``, ``422 credential-field-missing`` or
@@ -601,8 +744,11 @@ class CredentialActions:
                 and the missing fields, never a value.
         """
         adapter = getattr(package.configuration, block)
+        declarations = declarations_of_configuration(
+            self._access.projection, package.configuration.source.name, run_id=run_id, fallback=_DECLARATIONS
+        )
         try:
-            needed = credential_field_map(adapter.name, adapter.settings or {}).fields
+            needed = credential_field_map(adapter.name, adapter.settings or {}, declarations=declarations).fields
         except UnknownCredentialMethodError:
             # An adapter without a capability declaration is not caught: registration refuses
             # it, so a stored version cannot name one.

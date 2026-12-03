@@ -16,7 +16,7 @@ from packaging.requirements import Requirement
 from packaging.specifiers import SpecifierSet
 from packaging.version import Version
 
-from tests.image.conftest import REPO_ROOT, external_image_references
+from tests.image.conftest import REPO_ROOT, RUNTIME_PROGRAMS, external_image_references
 
 DOCKERFILE = REPO_ROOT / "development" / "Dockerfile"
 PYPROJECT = REPO_ROOT / "pyproject.toml"
@@ -126,6 +126,32 @@ def test_the_project_still_supports_every_python_it_claims(series: str) -> None:
 
     assert 'requires-python = ">=3.10,<3.14"' in text
     assert f'"Programming Language :: Python :: {series}"' in text
+
+
+def runtime_stage() -> str:
+    """Return the text of the runtime stage of the Dockerfile."""
+    dockerfile = DOCKERFILE.read_text(encoding="utf-8")
+    found = re.search(r"^FROM base AS runtime$.*", dockerfile, re.MULTILINE | re.DOTALL)
+    assert found is not None, f"no runtime stage in {DOCKERFILE}"
+    return found.group(0)
+
+
+def test_the_runtime_stage_installs_git_at_its_fixed_debian_release() -> None:
+    """FR-079: `git` is installed by an exact Debian release of the version that the image test expects."""
+    pins = re.findall(r"\bgit=(\S+)", runtime_stage())
+
+    assert len(pins) == 1, pins
+    assert pins[0].startswith(f"1:{RUNTIME_PROGRAMS['git']}-"), pins
+
+
+def test_the_runtime_stage_copies_uv_from_the_stage_pinned_by_digest() -> None:
+    """FR-079: `uv` comes from one stage whose image names the version that the image test expects."""
+    dockerfile = DOCKERFILE.read_text(encoding="utf-8")
+    stage = re.search(r"^FROM (ghcr\.io/astral-sh/uv:(\S+)@sha256:[0-9a-f]{64}) AS uv$", dockerfile, re.MULTILINE)
+
+    assert stage is not None, f"no `uv` stage pinned by digest in {DOCKERFILE}"
+    assert stage.group(2) == RUNTIME_PROGRAMS["uv"], stage.group(1)
+    assert "COPY --from=uv /uv /usr/local/bin/uv" in runtime_stage()
 
 
 def test_every_external_image_the_dockerfile_reads_is_pinned_by_digest() -> None:

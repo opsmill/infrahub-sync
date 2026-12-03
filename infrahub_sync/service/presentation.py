@@ -3,9 +3,10 @@
 A record holds an account identifier, never a name. Every JSON answer of the API application
 passes through `AccountNameMiddleware`, which shows the account name where a record holds an
 identifier. A route therefore needs no step of its own, and an answer replayed from a stored
-receipt is presented like an answer that was just built. The reserved actor of the automatic
-resume (spec 030) is no account: it is shown as `AUTOMATIC_RESUME_DISPLAY_NAME`, with no
-account lookup.
+receipt is presented like an answer that was just built. A reserved actor is no account, and is
+shown by its own name with no account lookup: the actor of the automatic resume (spec 030) as
+`AUTOMATIC_RESUME_DISPLAY_NAME`, and the actor of the bootstrap job that registers the adapter files
+of the image (spec 031) as `BOOTSTRAP_DISPLAY_NAME`.
 """
 
 from __future__ import annotations
@@ -20,6 +21,7 @@ from starlette.datastructures import Headers, MutableHeaders
 
 from infrahub_sync.product_store.models import ACCOUNT_ID_PATTERN
 
+from .adapter_bootstrap import BOOTSTRAP_ACTOR, BOOTSTRAP_DISPLAY_NAME
 from .liveness import AUTOMATIC_RESUME_ACTOR
 
 if TYPE_CHECKING:
@@ -31,8 +33,10 @@ if TYPE_CHECKING:
 ACCOUNT_FIELDS = frozenset(
     {
         "actor",
+        "activated_by",
         "approved_by",
         "registered_by",
+        "requested_by",
         "owner",
         "left_out_set_by",
         "created_by",
@@ -49,7 +53,14 @@ AccountReader = Callable[[Sequence[str]], Mapping[str, "Account"]]
 
 # What every answer shows in place of the reserved actor of the automatic check and resume.
 AUTOMATIC_RESUME_DISPLAY_NAME = "Sync (automatic resume)"
-_AUTOMATIC_RESUME_MARK = AUTOMATIC_RESUME_ACTOR.encode()
+# What every answer shows in place of each reserved actor. No account has one of these identifiers,
+# and no request acts as one of them (`app.py`).
+RESERVED_ACTOR_DISPLAY_NAMES: Mapping[str, str] = {
+    AUTOMATIC_RESUME_ACTOR: AUTOMATIC_RESUME_DISPLAY_NAME,
+    BOOTSTRAP_ACTOR: BOOTSTRAP_DISPLAY_NAME,
+}
+RESERVED_ACTORS = frozenset(RESERVED_ACTOR_DISPLAY_NAMES)
+_RESERVED_ACTOR_MARKS = tuple(actor.encode() for actor in RESERVED_ACTOR_DISPLAY_NAMES)
 
 _ACCOUNT_ID = re.compile(ACCOUNT_ID_PATTERN)
 # Every account identifier starts with these bytes, so a body without them needs no parsing.
@@ -83,7 +94,7 @@ def _actor_values(body: Any) -> set[str]:
 
 def account_identifiers(body: Any) -> set[str]:
     """Return every account identifier that `present_accounts` would replace with an account's name."""
-    return _actor_values(body) - {AUTOMATIC_RESUME_ACTOR}
+    return _actor_values(body) - RESERVED_ACTORS
 
 
 def present_accounts(body: Any, read_accounts: AccountReader) -> Any:
@@ -92,17 +103,17 @@ def present_accounts(body: Any, read_accounts: AccountReader) -> Any:
     Only the string value of a key of `ACCOUNT_FIELDS`, and the `id` of a related
     resource or of a primary resource of kind `account`, is replaced, and only when it has the
     form of an account identifier. An identifier that no account has is left as it is. The accounts are read with
-    one call; a body that holds no identifier is returned as it is, with no call. The reserved
-    actor of the automatic resume, in the same places, is replaced by
-    `AUTOMATIC_RESUME_DISPLAY_NAME` without reading any account.
+    one call; a body that holds no identifier is returned as it is, with no call. A reserved
+    actor, in the same places, is replaced by its name of `RESERVED_ACTOR_DISPLAY_NAMES` without
+    reading any account.
     """
     values = _actor_values(body)
     if not values:
         return body
-    identifiers = sorted(values - {AUTOMATIC_RESUME_ACTOR})
+    identifiers = sorted(values - RESERVED_ACTORS)
     accounts = read_accounts(identifiers) if identifiers else {}
     names = {identifier: display_name(account) for identifier, account in accounts.items()}
-    names[AUTOMATIC_RESUME_ACTOR] = AUTOMATIC_RESUME_DISPLAY_NAME
+    names.update(RESERVED_ACTOR_DISPLAY_NAMES)
     return _convert_accounts(body, lambda value: names.get(value, value))
 
 
@@ -134,7 +145,7 @@ def _convert_related(entry: Any, convert: _Convert) -> Any:
 
 def _convert_identifier(value: str, convert: _Convert) -> str:
     """Apply `convert` to an account identifier or the reserved actor; return any other value as it is."""
-    return convert(value) if value == AUTOMATIC_RESUME_ACTOR or _ACCOUNT_ID.fullmatch(value) else value
+    return convert(value) if value in RESERVED_ACTORS or _ACCOUNT_ID.fullmatch(value) else value
 
 
 class AccountNameMiddleware:
@@ -179,7 +190,7 @@ class AccountNameMiddleware:
 
     async def _present(self, raw: bytes) -> bytes:
         """Return the bytes to send: `raw` itself unless an account identifier was replaced."""
-        if _ACCOUNT_ID_MARK not in raw and _AUTOMATIC_RESUME_MARK not in raw:
+        if _ACCOUNT_ID_MARK not in raw and not any(mark in raw for mark in _RESERVED_ACTOR_MARKS):
             return raw
         try:
             body = json.loads(raw)

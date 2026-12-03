@@ -6,123 +6,142 @@ title: "Adding an adapter"
 
 > Part of: Develop > Guides | Related: [Adapter anatomy](../knowledge/adapter-anatomy.md), [Writing an adapter](../guidelines/writing-an-adapter.md), [Repository tour](../knowledge/repository-tour.md)
 
-**Verified 2026-09-16 against source revision
-[`61b6a1b9dccae637b522084f563858dfcd5e31a9`](https://github.com/opsmill/infrahub-sync/tree/61b6a1b9dccae637b522084f563858dfcd5e31a9).** The command forms were
-read from `uv run infrahub-sync … --help` at that exact revision; the capability, validation
-and registration behavior from
-[`infrahub_sync/configuration/capabilities.py`](https://github.com/opsmill/infrahub-sync/blob/61b6a1b9dccae637b522084f563858dfcd5e31a9/infrahub_sync/configuration/capabilities.py),
-[`infrahub_sync/configuration/validation.py`](https://github.com/opsmill/infrahub-sync/blob/61b6a1b9dccae637b522084f563858dfcd5e31a9/infrahub_sync/configuration/validation.py),
-[`infrahub_sync/product_store/configs.py`](https://github.com/opsmill/infrahub-sync/blob/61b6a1b9dccae637b522084f563858dfcd5e31a9/infrahub_sync/product_store/configs.py),
-[`infrahub_sync/service/config_routes.py`](https://github.com/opsmill/infrahub-sync/blob/61b6a1b9dccae637b522084f563858dfcd5e31a9/infrahub_sync/service/config_routes.py) and
-[`infrahub_sync/service/app.py`](https://github.com/opsmill/infrahub-sync/blob/61b6a1b9dccae637b522084f563858dfcd5e31a9/infrahub_sync/service/app.py); the write-gate behavior
-from [`infrahub_sync/plan/verify.py`](https://github.com/opsmill/infrahub-sync/blob/61b6a1b9dccae637b522084f563858dfcd5e31a9/infrahub_sync/plan/verify.py),
-[`infrahub_sync/potenda/__init__.py`](https://github.com/opsmill/infrahub-sync/blob/61b6a1b9dccae637b522084f563858dfcd5e31a9/infrahub_sync/potenda/__init__.py),
-[`infrahub_sync/execution.py`](https://github.com/opsmill/infrahub-sync/blob/61b6a1b9dccae637b522084f563858dfcd5e31a9/infrahub_sync/execution.py) and
-[`infrahub_sync/service/flow.py`](https://github.com/opsmill/infrahub-sync/blob/61b6a1b9dccae637b522084f563858dfcd5e31a9/infrahub_sync/service/flow.py).
-The refusal recorded in [The current boundary](#the-current-boundary-for-adapters-outside-the-distribution)
-was reproduced in-process against the shipped example package, read-only. The worked
-register-to-apply flow was **not** replayed against a live service for this revision.
+The procedure for connecting a new source system to Sync. This is the canonical procedure;
+`AGENTS.md` links here. It was written from the code of specification 031 (registered adapters)
+on 2026-11-26. The flow from build to plan in a development deployment was not run for this page.
 
-The end-to-end procedure for connecting a new system to infrahub-sync as a source or a
-destination. This is the canonical procedure; `AGENTS.md` links here.
+A new source adapter is a project of its own under `adapters/<name>/`. The command
+`infrahub-sync adapters build` turns the project into an adapter file: one zip archive that holds the
+adapter code, its declaration and the libraries that Sync does not provide. An administrator
+installs a version through the Sync API, and a run loads the active version of the adapter that its
+configuration names
+([ADR 0058](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/dev/adr/0058-a-maintained-adapter-is-a-registered-file.md)).
+[`adapters/README.md`](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/adapters/README.md)
+is the recipe for the files of a project. This guide is the procedure around it.
 
-### Before you start: the service runs only bundled adapters
+### What a deployment runs
 
-The registered Sync service runs only adapters that ship in this repository. A package names
-its adapter by a short configuration name, such as `netbox`, and the service looks that name
-up in a fixed set of capability declarations. A package that names any other adapter is
-refused at registration, and nothing is stored. Installing the adapter where the worker can
-import it does not change this.
+- **A run loads only an installed adapter version.** The worker reads the adapter file of the active
+  version of the adapter, verifies its size and SHA-256, unpacks it and imports the two classes
+  that the declaration names. It does not load an adapter from a file path, from the plugin loader,
+  from an entry point or from a package installed next to Sync
+  ([ADR 0061](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/dev/adr/0061-only-registered-code-runs-in-a-run.md)).
+- **A package names an adapter that has an active version.** Registration and validation of a
+  package whose source names an adapter with no active version give the finding
+  `missing-adapter`. The source adapter is chosen by `source.name` only: a package that sets
+  `source.adapter` is refused with the finding `adapter-override-not-supported`, and a package that
+  sets `destination.adapter` is refused when it is read.
+- **A run loads the active version of its adapter.** A configuration names an adapter, not an adapter
+  version. A run of a configuration whose adapter has no active version is refused before any read
+  with `adapter-not-installed`.
+- **An adapter file is a source adapter.** Its declaration states the role `source` only, and Sync
+  refuses a file that states `destination`. The Infrahub adapter is the only destination. It is part
+  of the Sync package, in `infrahub_sync/adapters/`, and has no adapter version.
 
-Adding an adapter therefore means adding two things together: the connector under
-`infrahub_sync/adapters/`, and its capability declaration. This guide teaches that route.
-
-The worked example in Step 1, `examples/custom_adapter/`, shows the shape of an adapter. Its
-`package.yml` is refused at registration like any other package that names an adapter outside
-the repository. Loading an adapter from a file path is development-only behavior; see
-[Local adapters](../../adapters/local-adapters.mdx).
-[The current boundary](#the-current-boundary-for-adapters-outside-the-distribution) below
-records the evidence for this limit.
+This guide is for an adapter that OpsMill maintains in this repository. An author outside OpsMill
+follows the public guide [Write an adapter](../../adapters/authoring-adapters.mdx): the same project
+files, installed from a project directory or a Git repository under a name that is not reserved.
+[Local adapters](../../adapters/local-adapters.mdx) describes what a developer can still run from a
+file path, and [Manage adapter versions](../../adapters/managing-adapters.mdx) the commands of an
+administrator.
 
 ### When to add an adapter
 
-Add one when you need to read from, or write to, a system that has no connector yet. The
-bundled connectors live in `infrahub_sync/adapters/`: `aci`, `genericrestapi`, `infrahub`,
-`ipfabricsync`, `nautobot`, `netbox`, `peeringmanager`, `prometheus` and `slurpitsync`.
+Add one when you need to read from a system that has no adapter yet. The maintained source adapters
+are the projects `aci`, `ipfabricsync`, `msgraphsync`, `nautobot`, `netbox`, `peeringmanager`,
+`prometheus`, `slurpitsync` and `webex` under `adapters/`, and `genericrestapi`, which is part of the
+Sync package (`infrahub_sync/adapters/genericrestapi.py`).
 
 Before writing one, check whether you can avoid it:
 
-- If the system has a REST API, subclass `GenericrestapiAdapter` and configure it rather than
-  writing a connector from scratch.
-- If a bundled adapter already covers the system, you may only need a new configuration.
+- If the system has a REST API, a configuration of the `genericrestapi` adapter can be enough. When
+  it is not, subclass `GenericrestapiAdapter` of `infrahub_sync.adapters.genericrestapi`, which Sync
+  provides, as `adapters/peeringmanager/` does.
+- If an adapter already covers the system, you may only need a new configuration.
 
 ### Prerequisites
 
-- A working development environment — `uv sync --extra dev --extra prefect --extra service`;
-  see [Contributing](../../contributing.mdx).
+- A working development environment: `uv sync --extra dev --extra prefect --extra service`, with
+  Python 3.11 to 3.13. See [Contributing](../../contributing.mdx).
+- The program `uv` on the path. `adapters build` runs it.
 - An understanding of [adapter anatomy](../knowledge/adapter-anatomy.md) and
   [schema mapping](../knowledge/schema-mapping.md).
-- Read access to the source system, or write access to the destination.
-- The destination schema — for an Infrahub destination, the node kinds you will map to.
+- Read access to the source system.
+- The destination schema: the Infrahub node kinds you will map to.
 
 ### Steps
 
-#### Step 1: Take the shape from the worked example
+#### Step 1: Create the adapter project
 
-`examples/custom_adapter/` holds a complete adapter and model pair driven by a mock source, and
-it is the shortest way to see the shape:
+Follow the recipe in `adapters/README.md`. A project holds:
 
-| File | What it shows |
-|---|---|
-| `custom_adapter_src/custom_adapter.py` | `MockdbAdapter` and `MockdbModel` — the two classes, a client, `list_records` and a full `record_to_data` |
-| `custom_adapter_src/mock_db.json` | The five-device fixture the adapter reads |
-| `config.yml` | The declared configuration |
-| `package.yml` | The registry envelope that wraps it |
+```text
+adapters/<name>/
+├── pyproject.toml               # distribution infrahub-sync-<name>, with its own version
+├── uv.lock                      # its own lock: the versions that the adapter file carries; the root lock does not name the project
+├── infrahub-sync-adapter.json   # the source of the declaration of the adapter file
+├── infrahub_sync_<name>/        # the adapter's package
+├── tests/                       # the unit tests of the adapter; no __init__.py
+└── changelog/                   # the news fragments of the adapter
+```
 
-Read it for shape, then follow the steps below for the in-repository route. The example's own
-adapter target is a repository-local path, which is development material rather than an
-identity a deployed worker can register — see
-[The current boundary](#the-current-boundary-for-adapters-outside-the-distribution).
+The project depends on `infrahub-sync` with the range of Sync versions it supports, and on the vendor
+client of the source system. A project is not a member of a uv workspace.
 
-Then pick a starting point:
+Commit the `uv.lock` of the project. The adapter file carries the libraries that the lock records,
+at the versions of the lock. Run `uv lock` in the project directory after each change of its
+`dependencies`: `adapters build` refuses a project with no lock, and a lock that does not agree with
+`pyproject.toml`.
 
-| Situation | Start from |
-|-----------|------------|
-| REST or JSON API | Subclass `GenericrestapiAdapter` (`infrahub_sync/adapters/peeringmanager.py`) |
-| Bespoke SDK or protocol | A fresh `DiffSyncMixin` adapter (`infrahub_sync/adapters/netbox.py`) |
-| Learning the shape | `examples/custom_adapter/custom_adapter_src/custom_adapter.py` |
+#### Step 2: Write the adapter classes
 
-#### Step 2: Create the adapter module
-
-Create `infrahub_sync/adapters/<name>.py` and define the two classes and a client:
+Write the adapter class and the model class in the adapter's package, for example
+`infrahub_sync_mysystem/adapter.py`, and export both from its `__init__.py`:
 
 ```python
+import mysystem_client
 from diffsync import Adapter, DiffSyncModel
-from infrahub_sync import DiffSyncMixin, DiffSyncModelMixin, SchemaMappingModel, SyncAdapter, SyncConfig
+
+from infrahub_sync import DiffSyncMixin, DiffSyncModelMixin, SyncAdapter, SyncConfig
+from infrahub_sync.configuration.credentials import select_runtime_credential
+
 
 class MysystemAdapter(DiffSyncMixin, Adapter):
     type = "MySystem"
 
-    def __init__(self, target, adapter, config, *args, **kwargs):
+    def __init__(self, target: str, adapter: SyncAdapter, config: SyncConfig, *args, **kwargs) -> None:
         super().__init__(*args, **kwargs)
         self.target = target
         self.config = config
-        self.settings = adapter.settings or {}
-        self.client = self._create_client(self.settings)
+        self.client = self._create_client(adapter)
+
+    def _create_client(self, adapter: SyncAdapter) -> mysystem_client.Client:
+        settings = adapter.settings or {}
+        url = select_runtime_credential(settings, "url", ("MYSYSTEM_ADDRESS",))
+        token = select_runtime_credential(settings, "token", ("MYSYSTEM_TOKEN",))
+        return mysystem_client.Client(url, token=token)
 
     def list_records(self, model_name, element): ...
 
     def record_to_data(self, record, element, model): ...
 
+
 class MysystemModel(DiffSyncModelMixin, DiffSyncModel):
     pass
 ```
 
-Follow [Writing an adapter](../guidelines/writing-an-adapter.md): mixin first, `structlog`,
-optional-dependency import with `# ty: ignore[unresolved-import]`, and credentials read through
-`select_runtime_credential`, never from a value written in a package.
+The vendor client is a dependency of the project, so the adapter imports it at the top of the module
+like any other library. An adapter imports from Sync only the public names of `infrahub_sync` and the
+shared helpers that stay in the Sync package: `infrahub_sync.adapters.utils`,
+`infrahub_sync.adapters.references`, `infrahub_sync.adapters.rest_api_client` and
+`infrahub_sync.adapters.endpoint_records`, with `configuration.credentials`, `cache.cursors`,
+`load_report` and `plan.models`. Documenting this surface for authors outside OpsMill is not part of
+specification 031.
 
-#### Step 3: implement `list_records` and `record_to_data`
+Follow [Writing an adapter](../guidelines/writing-an-adapter.md): mixin first, `structlog`, and
+credentials read through `select_runtime_credential`, never from a value written in a package.
+
+#### Step 3: Implement `list_records` and `record_to_data`
 
 The base class owns the read loop. For each mapping entry, `model_loader` calls `list_records`,
 applies the entry's filters on the source side, and passes each record to `load_record`, which
@@ -182,187 +201,167 @@ has a complete version, including the single and list reference cases.
 
 #### Step 4: Keep model writes inherited
 
-Models inherit `create`, `update` and `delete` from DiffSync. V3 does not call these methods.
-For a destination that can write, implement the adapter-level planned-write surface in Step 5.
+Models inherit `create`, `update` and `delete` from DiffSync. V3 does not call these methods. An
+adapter file is a source adapter, so it implements no write. The writes of a run go through the
+planned-write surface of the Infrahub destination (`PlannedWriteDestination` in
+`infrahub_sync/plan/write_surface.py`); [Planned writes and apply](../knowledge/planned-write-and-apply.md)
+describes it.
 
-#### Step 5: Implement the planned-write surface (optional, destination only)
+#### Step 5: Write the declaration
 
-**Infrahub-only in v1.** Read this step as documentation of the Infrahub destination's write
-surface, not as a general extension point. Both members are typed with `PeerResolver`, which is
-the Infrahub adapter's concrete resolver class, so a non-Infrahub destination cannot conform to
-the protocol statically without importing the Infrahub adapter. Making the resolver type
-adapter-neutral is a tracked follow-up: raise it before writing a second implementation rather
-than working around the Infrahub import.
+`infrahub-sync-adapter.json` in the root of the project is the source of the declaration of the
+adapter file. Sync reads it as data and never imports the adapter to learn its facts. Validation of
+a package uses the declaration of the active version of the adapter that its source names. The contract of
+format version 1 is in `dev/specs/031-registered-adapters/contracts/adapter-file.md`.
+`adapters/netbox/infrahub-sync-adapter.json` is an example:
 
-`infrahub-sync apply` replays a plan artifact that a previous `plan` saved. It does not load
-either side and does not re-compare, so it cannot go through the model's `create` / `update`.
-It goes through a surface on the **adapter** instead — `PlannedWriteDestination` in
-`infrahub_sync/plan/write_surface.py`, which has **two** members:
-
-```python
-def new_peer_resolver(self) -> PeerResolver:
-    """Build the peer resolver for one apply, bound to this adapter."""
-
-def apply_planned_operation(self, *, operation: PlannedOperation, peers: PeerResolver) -> str:
-    """Execute one planned operation convergently. Returns the destination node id."""
+```json
+{
+  "format_version": 1,
+  "name": "netbox",
+  "version": "1.0.0",
+  "sync_versions": ">=3.0.0a1,<4",
+  "roles": ["source"],
+  "allowed_settings": ["token", "url", "verify_ssl"],
+  "credential_setting_paths": ["token"],
+  "credential_fields": {"fixed": {"token": "token"}, "by_setting": null},
+  "incremental_extraction": true,
+  "rules": [],
+  "entry": {
+    "adapter": "infrahub_sync_netbox.adapter:NetboxAdapter",
+    "model": "infrahub_sync_netbox.adapter:NetboxModel"
+  },
+  "credential_environment_hints": ["NETBOX_ADDRESS", "NETBOX_TOKEN"],
+  "request_error_modules": ["pynetbox."]
+}
 ```
 
-Both are required: the engine builds the per-apply resolver through the factory rather than
-constructing one itself, so an adapter offering only the write method is not a planned-write
-destination and is refused with the rest.
+- `name` is the name that a package states in `source.name`. It is lowercase and is matched
+  exactly.
+- `version` equals the version in `pyproject.toml`, and `sync_versions` equals the range of
+  `infrahub-sync` in `pyproject.toml`.
+- Leave out `python_tag` and `platform`. The build derives both.
+- `allowed_settings` is the closed set of settings that a package may state. Registration refuses
+  any other setting.
+- `credential_setting_paths` names the settings that hold a credential. A package names a stored
+  credential with `credential: <name>` and holds no value at these paths.
+- `credential_fields` says which field of a stored credential (`token`, `username` or `password`)
+  fills which setting: `fixed` for an adapter that always needs the same fields, `by_setting` for an
+  adapter whose fields depend on a setting such as `auth_method`. Each key of a map is one setting
+  name, with no dot.
+- `incremental_extraction` is `true` only when the adapter implements the cursor methods of
+  Step 6.
+- `rules` names checks that Sync applies to a package. Format 1 knows
+  `relative-mapping-endpoints`, which the generic REST and Peering Manager adapters state.
+- `entry` names the adapter class and the model class, as `module:Class`, inside the file.
+- `credential_environment_hints` are the variable names that a message shows when a credential is
+  missing. `request_error_modules` are the module name prefixes that mark an error as a request
+  error of the vendor client.
 
-**An adapter without this surface cannot write at all through the registered route.** It is
-refused in the pre-write verification gate — **before any write reaches the destination** —
-with an error naming the adapter class:
+The parser refuses an unknown field and a declaration that breaks a rule, and names the field.
 
-```text
-The destination adapter 'MysystemAdapter' cannot apply a saved plan. Use `infrahub-sync plan`
-to review changes without writing, or choose a destination whose adapter implements the
-planned-write surface before running `sync` or `apply`.
-```
+#### Step 6: Add incremental support (optional)
 
-Registered V3 `sync` runs plan, verify and apply under one configuration guard. The apply
-leg runs the same `isinstance(destination, PlannedWriteDestination)` check as saved-plan `apply`.
-A destination lacking the surface is refused by both commands.
+If the source can filter by change, override `cursor_tier_for` to return the right `CursorTier`
+and implement `list_changed_since`, and optionally `list_existing_ids`. `list_changed_since`
+yields model data, so it filters, transforms and calls `record_to_data` itself. For a warm read
+of the source, also implement `list_changed_records`, which returns the raw changed records; the
+engine admits them through `load_record`, so the read reports the problems of a full read. See
+[incremental sync and cache](../knowledge/incremental-and-cache.md#what-an-adapter-implements). Set
+`incremental_extraction` to `true` in the declaration at the same time. Skip this and the
+adapter performs full extracts.
 
-For registered runs, only Infrahub currently provides destination schema discovery, so a run
-naming any other destination is refused before it can create a plan
-(`infrahub_sync/runtime_schema/worker.py`). `infrahub` is also the only one of the nine adapters
-shipped in this repository that implements the planned-write surface. Adding another writable
-destination requires both schema discovery and the planned-write surface.
+#### Step 7: Write the tests of the project
 
-The gate is an `isinstance` check against the protocol, which verifies that both members are
-**present** and not that their signatures match. Get a signature wrong and the refusal will not
-catch it — the apply will fail at the first operation instead. Type-check your adapter
-(`uv run ty check .`) rather than relying on that gate.
-
-If you do implement it, the method must:
-
-- **Execute exactly one operation, convergently** — re-applying the same plan must not
-  duplicate the object. Take `operation.payload` and `operation.identity` as recorded; do not
-  recompute either, and do not read the destination to decide what to write.
-- **Return the destination node id** as a string. The engine feeds it back to the resolver so
-  later operations in the same plan can refer to this object.
-- **Touch no destination field the operation did not map.** The payload is authoritative for the
-  fields it carries and for nothing else. Watch the relationship path in particular: a client that
-  re-renders a whole object on write may send explicit nulls for the fields you never set — the
-  Infrahub SDK does exactly that for optional cardinality-one relationships on a node it considers
-  existing.
-- **Resolve relationship peers through the supplied resolver**, never through a loaded store.
-  Call `peers.resolve(peer_kind=..., identity=..., referring_operation_id=...)` for each peer
-  in each `operation.relationships` entry; it returns one node id per identity, and
-  cardinality is your concern, not its.
-- **Decline a `delete` rather than executing one** — raise `SkippedDeleteOperation`
-  (`infrahub_sync.plan.errors`) and touch nothing. V3 apply records deletes and does not
-  execute them, so deletes are outside the planned-write contract. In practice your method will not see one:
-  the engine recognizes a `delete` in its
-  own apply loop, records its identifier and never dispatches it to the write surface. Raise
-  it anyway — it is the defensive half of the contract, for any caller that is not the
-  engine. Either way the run applies every non-delete in the same plan and ends `applied`
-  with the skipped count recorded.
-
-The full contract — the convergent upsert sequence, the keyedness gate, relationship
-replace-set reconciliation and the error taxonomy — is in
-[the destination write surface contract](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/dev/specs/archive/001-plan-artifact-saved-apply/contracts/destination-write-surface.md).
-`infrahub_sync/adapters/infrahub.py` is the reference implementation, and
-[Planned writes and apply](../knowledge/planned-write-and-apply.md) is the knowledge page.
-
-#### Step 6: Declare the adapter's capabilities
-
-**This is the step that makes a package using your adapter admissible.** Configuration
-validation does not import your module or inspect your class; it resolves the package's
-`source.name` and `destination.name` against `BUILTIN_ADAPTER_CAPABILITIES` in
-`infrahub_sync/configuration/capabilities.py`. An adapter with no entry there has no declared
-configuration boundary, and every package naming it is refused.
-
-Add one `AdapterConfigurationCapabilities` entry, keyed by the exact lowercase configuration
-name:
-
-```python
-"mysystem": AdapterConfigurationCapabilities(
-    adapter_name="mysystem",
-    roles=_SOURCE_ONLY,                                   # or _BOTH for a destination
-    allowed_settings=frozenset({"token", "url", "verify_ssl"}),
-    credential_setting_paths=("token",),
-    incremental_extraction=False,
-),
-```
-
-The declaration is connection-free: it says what a package may declare, not what the adapter
-can reach. Its own `__post_init__` enforces the rules, so a mistake fails at import:
-
-- `adapter_name` must be a lowercase configuration name, and the lookup is exact rather than
-  case-folded.
-- At least one role, drawn from `source` and `destination`.
-- A source-only adapter cannot declare destination write operations.
-- Every credential path must sit inside `allowed_settings`, and paths must be unique.
-- `destination_schema_validation` and `destination_schema_accessor` are one fact: declare both
-  or neither.
-- Set `incremental_extraction` only if the adapter really implements the cursor methods; the
-  conformance tests hold this flag to the runtime overrides.
-
-[Configuration foundation](../knowledge/configuration-foundation.md) explains the declaration
-in full.
-
-#### Step 7: Update the frozen expected set and satisfy setting conformance
-
-Two product tests guard that registry, and both must be updated or satisfied in the same
-change:
-
-| Test | What it holds |
-|---|---|
-| `tests/configuration/test_contracts.py` | The frozen set of adapter names that must have a static declaration, plus the contract version and the destination write operations |
-| `tests/configuration/test_adapter_setting_conformance.py` | That the settings your adapter module actually reads match the settings its declaration allows |
-
-For the first, add your name to the expected set in
-`test_all_bundled_adapter_modules_have_static_declarations`. For the second, make the module's
-`self.settings` reads and the declared `allowed_settings` agree. A runtime knob you
-deliberately keep out of registered packages goes in that test's refusal map, with a comment
-saying why, rather than being quietly widened into `allowed_settings`.
-
-Run them directly while iterating:
+Write the unit tests under `adapters/<name>/tests/`. They run in the environment of the project,
+with its vendor client. See [Testing an adapter](testing-an-adapter.md) and the rules in
+[Testing adapters](../guidelines/testing-adapters.md). From the project directory:
 
 ```bash
-uv run pytest -q tests/configuration/test_contracts.py \
-  tests/configuration/test_adapter_setting_conformance.py
+uv sync --locked
+uv run --locked pytest
+uv run ruff check .
+uv run ruff format --check .
+uv run ty check
 ```
 
-#### Step 8: Write the schema mapping and the configuration
+#### Step 8: Add the project to the checks of the repository root
 
-Create an example project directory with a `config.yml` that selects the adapter and maps
-resources to destination models:
+- Add the project name to the matrix of the job `adapters` in `.github/workflows/workflow-tests.yml`.
+  `tests/test_workflow_contracts.py` fails while a directory under `adapters/` with a
+  `pyproject.toml` is not in the matrix.
+- Add `tests/adapters_parity/test_<name>_project.py`. The job `adapters` runs
+  `pytest -m network` on that module for each project. The modules of the maintained adapters build
+  the file, check it, load its classes in a new process, and assert the plan rows and the plan
+  fingerprint ([ADR 0007](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/dev/adr/0007-canonical-plan-fingerprint-as-equivalence-oracle.md))
+  from recorded source data. The shared parts are in `tests/adapters_parity/harness.py`.
+- The name of the project becomes a reserved name once an image carries it: the image build writes
+  it into `/opt/infrahub-sync/image_adapters.json`, and an install from a prebuilt file refuses it
+  with `adapter-name-reserved` unless the administrator adds `--allow-reserved-name`. No list of names in
+  the Sync package needs a change.
 
-```yaml
----
-name: mysystem-example
+#### Step 9: Build the adapter file
 
-source:
-  name: mysystem
-  settings:
-    url: "https://mysystem.example.com"
+Build the file from the root environment, as the job `adapters` does:
 
-destination:
-  name: infrahub
-  settings:
-    url: "http://localhost:8000"
-
-schema_mapping:
-  - name: InfraDevice
-    mapping: devices
-    identifiers: ["name"]
-    fields:
-      - name: name
-        mapping: name
+```bash
+uv run infrahub-sync adapters build adapters/<name> --output /tmp/adapter-files
 ```
 
-Omit `order` — it is computed from `reference` edges by
-`infrahub_sync/dependency_graph.py`. See [schema mapping](../knowledge/schema-mapping.md) for
-fields, filters and transforms.
+The command runs the one build code of a worker on your computer (FR-081): the image stage, the job
+`adapters` and a build job of the Sync API run the same code. It reads the project as a source
+archive: `pyproject.toml`, `uv.lock`, the declaration and the package that `entry` names. No code of
+the project runs, and no build backend runs. `uv` installs the wheels that the lock records, each
+checked against its SHA-256, for the target of `--platform` and `--python-tag` (the processor type of
+your computer and the Python of the Sync image by default), and leaves out the libraries that Sync
+provides. A new Python process with no network and an empty environment then writes the file. The
+command imports nothing, so it runs no load check (FR-046): the tests of the project import the
+adapter, and the first import from the file is in a run. It applies the checks of an install that
+need no Sync API, then prints the path of the file and its SHA-256. When a step fails, the command
+prints the code and writes no file. The codes are in
+[Files that Sync refuses at registration](../../adapters/managing-adapters.mdx#files-that-sync-refuses-at-registration).
 
-#### Step 9: Wrap it in a registry envelope
+The download step reads the public Python Package Index, or the index of `--index`, and each index of
+`--additional-index` in its order. A project cannot name an index. The job `adapters` and the image
+stage pass `https://jawah.github.io/urllib3.future/isolation/simple/` as an additional index, because
+the lock of `ipfabricsync` takes `urllib3-future` from it:
 
-A registered package is the envelope, not the bare configuration. Add `package.yml` beside
-`config.yml`, with the configuration nested under `configuration:`:
+```bash
+uv run infrahub-sync adapters build adapters/ipfabricsync --platform linux_x86_64 \
+  --additional-index https://jawah.github.io/urllib3.future/isolation/simple/ --output /tmp/adapter-files
+```
+
+Each refusal names the cause and what to do:
+
+- **The project has no `uv.lock` (`adapter-source-lock-missing`), or the lock does not agree with
+  `pyproject.toml` (`adapter-source-lock-unreadable`).** Run `uv lock` in the project directory.
+- **The lock takes a carried library from a directory, a Git repository or an address
+  (`adapter-source-local-path`).** Publish that library to a package index and require it with a
+  version range. Only the path to Sync is accepted. The option `local-projects` is removed.
+- **`pyproject.toml` states `installer-arguments` (`adapter-source-installer-arguments`).** Remove
+  the key, and name the index with `--additional-index`, or, for a build job, as an additional index of
+  `INFRAHUB_SYNC_BUILD_EXTRA_INDEX_URLS` on the build worker.
+- **`pyproject.toml` lists `version` or `dependencies` in `dynamic`, or the package of the adapter
+  holds compiled code (`adapter-source-invalid`, `adapter-source-compiled-code`).** State both as
+  static values; an adapter whose own package holds compiled code is not supported in 3.0.
+- **The lock records a library with no wheel for the target, or with no SHA-256
+  (`adapter-library-no-wheel`, `adapter-library-no-hash`).** The file carries wheels only, and the
+  build compiles no source distribution. Choose a version of the library that has such a wheel, then
+  run `uv lock`. The same code names a library that no index of the command holds.
+- **A carried library does not accept the version of a library that Sync provides**
+  (`adapter-library-version`). The lock was written for another version of that library. Run
+  `uv lock --upgrade-package '<name>==<version that Sync provides>'` in the project directory.
+- **A wheel of a package index does not have the SHA-256 that the lock records
+  (`adapter-library-hash-mismatch`).** The command installs no such wheel. Check the index.
+
+The command leaves out every dependency group of the project, and it downloads the libraries of the
+lock at each run: its installer does not use the cache of `uv` of your account.
+
+#### Step 10: Add an example
+
+Put a directory under `examples/<system>_to_infrahub/` with a `config.yml` and a `package.yml`.
+A registered package is the envelope, with the configuration nested under `configuration:`. It
+names the adapter by `source.name` only, and names a stored credential instead of a value:
 
 ```yaml
 format_version: 1
@@ -370,6 +369,7 @@ configuration:
   name: mysystem-example
   source:
     name: mysystem
+    credential: mysystem-token
     settings:
       url: "https://mysystem.example.com"
   destination:
@@ -385,51 +385,37 @@ configuration:
           mapping: name
 ```
 
-The two files must agree: a product test parses every `examples/*/package.yml` and asserts its
-`configuration` block equals the sibling `config.yml`. See
-[Configuration package](../../configuration-package.mdx) for the envelope's full reference.
+Omit `order`: it is computed from `reference` edges by `infrahub_sync/dependency_graph.py`. See
+[schema mapping](../knowledge/schema-mapping.md) for fields, filters and transforms, and
+[Configuration package](../../configuration-package.mdx) for the envelope. A product test parses
+every `examples/*/package.yml` and asserts that its `configuration` block equals the sibling
+`config.yml`, and that the path of the `package.yml` appears in `README.md`, in a page of
+`docs/docs/` or in a Markdown file of `examples/` (`tests/cli/test_parity_and_closure.py`). The
+documentation page of Step 11 is the place for it.
 
-#### Step 10: Add incremental support (optional)
+#### Step 11: Add a documentation page
 
-If the source can filter by change, override `cursor_tier_for` to return the right `CursorTier`
-and implement `list_changed_since`, and optionally `list_existing_ids`. `list_changed_since`
-yields model data, so it filters, transforms and calls `record_to_data` itself. For a warm read
-of the source, also implement `list_changed_records`, which returns the raw changed records; the
-engine admits them through `load_record`, so the read reports the problems of a full read. See
-[incremental sync and cache](../knowledge/incremental-and-cache.md#what-an-adapter-implements). Set
-`incremental_extraction=True` in the capability entry at the same time. Skip this and the
-adapter performs full extracts.
-
-#### Step 11: Add an example and document the environment variables
-
-Put the directory under `examples/<system>_to_infrahub/` — or `infrahub_to_<system>/` — with
-its `config.yml` and `package.yml`, and document the required environment variables and the
-install extra for the optional SDK.
-
-#### Step 12: add tests
-
-Write unit tests under `tests/adapters/` that mock the client. See
-[Testing an adapter](testing-an-adapter.md) and the rules in
-[Testing adapters](../guidelines/testing-adapters.md). The offline default must stay green:
-
-```bash
-uv run invoke tests.tests-unit
-```
-
-[Testing tiers](../guidelines/testing-tiers.md) explains which further suite, if any, your
-change needs.
-
-#### Step 13: Add a documentation page
-
-Create a page under `docs/docs/adapters/` covering the overview, configuration keys,
-environment variables, an example configuration and the common errors. Add it to
-`docs/sidebars.ts`, and lint it:
+Create a page under `docs/docs/adapters/` with the overview, the settings, the fields of the stored
+credential, an example configuration and the common errors. State that a run needs an installed
+version of the adapter. Add the page to `docs/sidebars.ts`, and lint it:
 
 ```bash
 uv run rumdl check docs/docs/adapters/
 ```
 
-### The worked flow: register to convergence
+#### Step 12: Add the news fragments
+
+Add one fragment under `adapters/<name>/changelog/` and one under `changelog/`; see
+[Changelog](../../contributing.mdx). A project has no towncrier configuration yet: task T089 of
+specification 031 adds one to each project, as part of the release of one adapter.
+
+### Run the adapter in a development deployment
+
+The name of a maintained adapter is reserved, so you do not install a file that you built by hand
+under it. `--allow-reserved-name` would accept it, but the option is for the files of an adapter release
+at a site with no network. The development image builds the adapter file of
+each project under `adapters/` from the source of the checkout, with a development version such as
+`1.0.0.dev0+g5c67bcf5`, and the bootstrap job adds these files when the deployment starts.
 
 Run the local gates first:
 
@@ -439,177 +425,66 @@ uv run invoke lint
 uv run invoke tests.tests-unit
 ```
 
-Then drive the package through the Sync API. Every command below is a client of that service:
-the CLI reads no source system and no local plan file, so `INFRAHUB_SYNC_API_URL` and a token
-must be set.
+Then follow [Test an adapter in a development deployment](../../adapters/local-adapters.mdx#test-an-adapter-in-a-development-deployment)
+and the [Local development stack](../../development-stack.mdx) page: build the development image
+with `uv run invoke dev.build`, start a stack that has a destination Infrahub, create the stored
+credential that the package names, register the package with `infrahub-sync configs register`, and
+create a plan with `infrahub-sync plan`. These steps were not run for this page.
 
-```bash
-export INFRAHUB_SYNC_API_URL=https://sync.example.com
-export INFRAHUB_SYNC_API_TOKEN=<token>
-```
+- `infrahub-sync adapters list --name <name>` shows the version that the start added, its origin
+  `image` and whether it supports the running Sync version.
+- A configuration that names the adapter runs with its active version.
+- `infrahub-sync runs show RUN_ID` shows the adapter name, version and checksum that the run loaded.
+  When the run cannot load the adapter, it ends with the failure type `adapter_unavailable` and a
+  cause code; see
+  [When a run cannot load its adapter](../../adapters/managing-adapters.mdx#when-a-run-cannot-load-its-adapter).
+- After you change the adapter, build the image again and start the stack. The changed source gives a
+  new development version, which the start adds as a kept version. Make it active with
+  `infrahub-sync adapters activate <name> <version> --reason "<reason>"`.
 
-**Register the package.** The path argument is positional, and it is the envelope:
+`configs register`, `plan` and `runs plan` write nothing to the destination. Run `sync` or `apply`
+only with explicit approval against a known-safe target. [Run a sync](../../running-a-sync.mdx)
+covers wait, idempotency, delete and failure behavior.
 
-```bash
-uv run infrahub-sync configs register examples/mysystem_to_infrahub/package.yml \
-  --reason "register the mysystem example"
-```
+### How an adapter file reaches a deployment
 
-Registration prints the service-issued configuration identity and its first version. Both are
-positional arguments from here on.
-
-**Validate the registered version.** This re-checks the stored version against the *current*
-capability declarations, so it can report a finding on a package that registered cleanly
-earlier:
-
-```bash
-uv run infrahub-sync configs validate CONFIG_ID 1
-```
-
-**Create a plan run.** `plan` takes its identity as options. The audit reason is optional;
-when given, it is recorded in the audit history:
-
-```bash
-uv run infrahub-sync plan --config-id CONFIG_ID --version 1 \
-  --reason "review the new adapter"
-```
-
-**Review the saved plan**, and copy the `plan_checksum` from the output:
-
-```bash
-uv run infrahub-sync runs plan RUN_ID --detail
-```
-
-Against an **empty destination that matches the mapping**, the worked example produces five
-`InfraDevice` creates — one per record in `mock_db.json`. A destination that already holds
-those devices produces fewer operations, or none. Do not read a different count as a failure
-without checking what the destination held first.
-
-**Apply the reviewed plan.** The run identity is positional, and the checksum you just reviewed
-is a required option. The audit reason is optional. The service verifies the checksum before
-any worker executes:
-
-```bash
-uv run infrahub-sync apply RUN_ID \
-  --expected-checksum PLAN_CHECKSUM \
-  --reason "apply the reviewed plan"
-```
-
-**Verify convergence.** Create a new plan over the same registered version. It should report
-zero creates, zero updates and zero deletes. If it does not, inspect the worker's installed
-adapter, the destination schema and the source records before applying anything else.
-
-`configs register`, `configs validate` and `runs plan` write nothing to the destination; `plan`
-plans against both sides and writes nothing. Run `sync` or `apply` only with explicit approval
-against a known-safe target. [Run a sync](../../running-a-sync.mdx) covers wait, idempotency,
-delete and failure behavior.
-
-### The current boundary for adapters outside the distribution
-
-**At this revision, an adapter installed outside the distribution has no qualified execution
-path.** A package whose `source.name` or `destination.name` is not a bundled adapter is refused at
-registration, and no configuration or version row is created. One narrower route is admitted but
-not qualified: a package whose `source.name` is a bundled adapter may set `source.adapter` to the
-import path of an adapter class in an installed distribution, and the worker then runs that class
-as the source (`infrahub_sync/configuration/models.py`, `_require_strict_model`; test
-`test_an_installed_dotted_source_with_an_infrahub_destination_may_execute`). The destination may not
-name one. This is recorded here so you do not discover the boundary after writing a connector.
-
-What the evidence shows, reproduced read-only and in-process against the shipped
-`examples/custom_adapter/package.yml` at revision `61b6a1b9dccae637b522084f563858dfcd5e31a9`.
-Points 1 to 3 were checked again at `d9ef147c569a42ec4471bba78ec270c343cdfa28`: the mapping
-still has the same nine keys, and `validate_package_credentials` still refuses the package
-with the same message.
-
-1. `BUILTIN_ADAPTER_CAPABILITIES` in
-   [`infrahub_sync/configuration/capabilities.py`](https://github.com/opsmill/infrahub-sync/blob/61b6a1b9dccae637b522084f563858dfcd5e31a9/infrahub_sync/configuration/capabilities.py)
-   is a read-only mapping with exactly nine keys — the nine bundled adapters. There is no
-   registration hook, entry-point scan or plugin path that adds a tenth.
-
-2. Validation resolves capabilities from the package's **`source.name`** — the short
-   configuration name — and never from `source.adapter`. So an installed dotted import target
-   or entry point does not make the package admissible on its own; the missing piece is the
-   capability declaration, and only a bundled adapter has one. When `source.name` is bundled,
-   the capabilities checked are that bundled adapter's, not those of the class `source.adapter`
-   names.
-
-3. The refusal is produced in `_accumulate` in
-   [`infrahub_sync/configuration/validation.py`](https://github.com/opsmill/infrahub-sync/blob/61b6a1b9dccae637b522084f563858dfcd5e31a9/infrahub_sync/configuration/validation.py),
-   which emits one finding for the unresolved role and judges nothing deeper inside it:
-
-   ```text
-   severity=error  code=missing-adapter  location=/configuration/source
-   adapter 'mockdb' has no configuration capability declaration
-   ```
-
-   That finding exists only inside the service's own validation error. `configs validate`
-   returns findings in this shape, but only for content **already present in the store** — and
-   a package naming an unregistered adapter never gets there. It is not what a refused
-   registration tells you; see the next two points.
-
-4. **Registration is the refusing surface.** `configs.register`
-   ([`infrahub_sync/product_store/configs.py`](https://github.com/opsmill/infrahub-sync/blob/61b6a1b9dccae637b522084f563858dfcd5e31a9/infrahub_sync/product_store/configs.py))
-   calls `create_configuration` on the durable projection, which runs
-   `validate_package_credentials` *before* it inserts a configuration or version row. That
-   raises on the first error, and `register` converts it into the service's validation error.
-
-5. **What the client actually sees is a generic envelope, and there is no way to get more.**
-   The route maps that error to `ConfigurationAPIError(422, "validation", proven_pre_effect=True)`,
-   and the application's handler renders a fixed public body — status `422`, code
-   `configs-validation`, family `validation`, `reason` null, and the message *the configuration
-   service refused the request*. The `missing-adapter` finding and the adapter name are **not**
-   in it.
-
-   Nor is there a second route to them for this package. `configs version` refuses the same
-   way and before inserting, and you cannot reach it anyway without a `CONFIG_ID` that
-   registration never issued — so there is no stored version for `configs validate` to judge.
-   [`config_routes.py`](https://github.com/opsmill/infrahub-sync/blob/61b6a1b9dccae637b522084f563858dfcd5e31a9/infrahub_sync/service/config_routes.py) logs nothing, and the
-   durable audit event carries only actor, operation, reason, outcome and timestamps — its
-   model forbids extra fields, so the finding is not in it either.
-
-   **Treat that as part of the product gap.** A package rejected for an unregistered adapter
-   gets no public diagnostic naming the cause. Determining it currently means reading the
-   service source, or reproducing the validation in-process as this page did.
-
-6. **Refusing is not the same as writing nothing.** Before validation runs, the mutation
-   route reserves and claims an idempotency receipt for the request. Because the refusal is
-   marked `proven_pre_effect`, that receipt is then *released*, so the same `Idempotency-Key`
-   can be retried rather than being burned. The route also appends a durable audit event for
-   the attempt with outcome `unavailable`. So no configuration row and no version row is
-   created, but the refusal does leave durable evidence behind.
-
-So: `examples/custom_adapter/package.yml` **does not run register-to-apply as shipped**. It is
-a shape reference and a source fixture. The repository-local adapter target it declares is
-development material; it is not an installed worker identity, and installing the adapter
-somewhere a worker can import it does not change the outcome, because the refusal is about the
-missing capability declaration rather than about whether the class can be imported.
-
-The supported route today is the in-repository one this guide teaches: add the adapter under
-`infrahub_sync/adapters/`, add its capability entry, and update the two conformance tests. That
-is what Steps 6 and 7 are for.
-
-For the development-time plugin loader and what it is and is not, see
-[Local adapters](../../adapters/local-adapters.mdx).
+- **In the Sync image.** The build of the image builds the adapter file of each project under
+  `adapters/` and writes the name, the version and the SHA-256 of each file into
+  `/opt/infrahub-sync/image_adapters.json`, outside the Sync package. A start installs or adds only
+  the files that this list names, with the origin `image`.
+- **As a release of the adapter alone.** The release workflow of one adapter creates the tag
+  `adapters/<name>/<version>`, publishes the package `infrahub-sync-<name>` to PyPI, and attaches the
+  prebuilt adapter files to a GitHub release at the tag; [RELEASING.md](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/RELEASING.md)
+  describes it. An administrator installs that version from an adapter source of the OpsMill
+  repository at the tag. A site with no network installs the attached file with
+  `adapters install --file FILE --allow-reserved-name`, because the name of the adapter is reserved;
+  see [Reserved adapter names](../../adapters/managing-adapters.mdx#reserved-adapter-names).
+- **From a source of the author.** An adapter of an author outside OpsMill is built by a worker of the
+  deployment from a project directory or a Git repository; see
+  [Write an adapter](../../adapters/authoring-adapters.mdx).
 
 ### Quality checklist
 
-- [ ] Adapter inherits `DiffSyncMixin` / `DiffSyncModelMixin`, mixin first, with a `type`.
+- [ ] The project follows `adapters/README.md`: `pyproject.toml` with `hatchling` pinned to one version in `[build-system]`, its own `uv.lock` that agrees with `pyproject.toml`, the package `infrahub_sync_<name>`, `infrahub-sync-adapter.json` and `tests/`.
+- [ ] The adapter inherits `DiffSyncMixin` / `DiffSyncModelMixin`, mixin first, with a `type`.
 - [ ] The adapter implements `list_records` and `record_to_data`, and keeps the base-class `model_loader`; `record_to_data` sets `local_id` and resolves references with `peer_unique_id` or `peer_unique_ids`.
-- [ ] Decided whether the adapter implements the planned-write surface — **both** `new_peer_resolver` and `apply_planned_operation`. A destination without both cannot write through registered `sync` or through saved-plan `apply`; if that is the intended position, confirmed the write gate refuses cleanly and that `plan` and plan review still work.
-- [ ] An `AdapterConfigurationCapabilities` entry added to `BUILTIN_ADAPTER_CAPABILITIES`, with roles, allowed settings and credential paths that match the module.
-- [ ] `tests/configuration/test_contracts.py` expected set updated, and `tests/configuration/test_adapter_setting_conformance.py` satisfied.
-- [ ] Optional SDK imported with `# ty: ignore[unresolved-import]`; credentials read through `select_runtime_credential`; no secrets logged or committed.
-- [ ] `uv run invoke format` and `uv run invoke lint` are clean; `uv run ty check .` exits 0.
-- [ ] `configs register`, `configs validate` and `plan` succeed for the example, and the plan reviews as expected against a known destination state.
-- [ ] Unit tests added under `tests/adapters/`; `uv run invoke tests.tests-unit` passes offline.
-- [ ] Example added under `examples/` with both `config.yml` and `package.yml`; environment variables documented.
+- [ ] The declaration states the role `source`, the settings the adapter reads, its credential settings and the stored fields that fill them; `version` and `sync_versions` agree with `pyproject.toml`.
+- [ ] Credentials read through `select_runtime_credential`; no secrets logged or committed.
+- [ ] The project's tests, Ruff and ty pass from the project directory.
+- [ ] The project is in the matrix of the job `adapters`, it has `tests/adapters_parity/test_<name>_project.py`.
+- [ ] `infrahub-sync adapters build` writes the file and prints its SHA-256.
+- [ ] `uv run invoke format`, `uv run invoke lint` and `uv run invoke tests.tests-unit` pass at the repository root.
+- [ ] `configs register` and `plan` succeed for the example in a development deployment, and the plan reviews as expected against a known destination state.
+- [ ] Example added under `examples/` with both `config.yml` and `package.yml`.
 - [ ] Documentation page added under `docs/docs/adapters/` and listed in `docs/sidebars.ts`.
+- [ ] News fragments added under `adapters/<name>/changelog/` and `changelog/`.
 
 ### Related resources
 
-- [Adapter anatomy](../knowledge/adapter-anatomy.md) — the classes and the contract.
-- [Writing an adapter](../guidelines/writing-an-adapter.md) — the rules.
-- [Testing an adapter](testing-an-adapter.md) — the tests to add.
-- [Testing tiers](../guidelines/testing-tiers.md) — which suite proves what.
-- [Configuration foundation](../knowledge/configuration-foundation.md) — the capability declaration.
-- [Repository tour](../knowledge/repository-tour.md) — where each of these modules lives.
+- [Adapter anatomy](../knowledge/adapter-anatomy.md): the classes and the contract.
+- [Writing an adapter](../guidelines/writing-an-adapter.md): the rules.
+- [Testing an adapter](testing-an-adapter.md): the tests to add.
+- [Testing tiers](../guidelines/testing-tiers.md): which suite proves what.
+- [Manage adapter versions](../../adapters/managing-adapters.mdx): install, activate and remove adapter versions.
+- [Write an adapter](../../adapters/authoring-adapters.mdx): the public guide for authors outside OpsMill.
+- [Repository tour](../knowledge/repository-tour.md): where each of these modules lives.

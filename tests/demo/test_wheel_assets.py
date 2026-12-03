@@ -51,3 +51,9 @@ def test_the_wheel_carries_the_demo_schema_and_package(tmp_path: Path) -> None:
         for source in sources:
             assert archive.read(f"{BUNDLED_ROOT}/schema/{source.name}") == source.read_bytes(), source.name
         assert archive.read(f"{BUNDLED_ROOT}/netbox/package.yml") == SOURCE_PACKAGE.read_bytes()
+        # The list of maintained adapter names and the signing keys are removed (decision F of 2026-11-30).
+        assert "infrahub_sync/maintained_adapters.json" not in archive.namelist()
+        assert "infrahub_sync/adapter_signing_keys.json" not in archive.namelist()
+        # The list of the adapter files of the image is not part of the package: the image build
+        # writes it to `/opt/infrahub-sync/image_adapters.json` (decision 4 of 2026-11-30).
+        assert "infrahub_sync/image_adapters.json" not in archive.namelist()

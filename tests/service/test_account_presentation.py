@@ -11,6 +11,7 @@ import json
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from hashlib import sha256
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
 import pytest
@@ -21,6 +22,7 @@ pytest.importorskip("prefect")
 from fastapi.testclient import TestClient
 from pydantic import BaseModel
 
+from infrahub_sync.adapter_files.source_archive import pack_project
 from infrahub_sync.client import models as client_models
 from infrahub_sync.client.models import ResumeResource
 from infrahub_sync.product_store import (
@@ -33,6 +35,7 @@ from infrahub_sync.product_store import (
 from infrahub_sync.product_store.store import ProductStoreProviderError
 from infrahub_sync.service import models as service_models
 from infrahub_sync.service import service as service_module
+from infrahub_sync.service.adapter_actions import process_adapter_settings
 from infrahub_sync.service.app import create_app
 from infrahub_sync.service.auth import StoreAccountResolver
 from infrahub_sync.service.config_routes import ConfigurationRoutes
@@ -51,6 +54,7 @@ from infrahub_sync.service.presentation import (
 from infrahub_sync.service.resume_view import automatic_resume_view
 from infrahub_sync.service.schedules import ScheduleService
 from infrahub_sync.service.service import PLAN_ARTIFACT_ID, RunService
+from tests.adapter_files.archives import adapter_members, zip_bytes
 from tests.configuration.validation_packages import package_data
 from tests.helpers.stored_credentials import TEST_ENCRYPTION_KEY
 from tests.service.health_fixtures import fake_health_checker
@@ -59,7 +63,6 @@ from tests.service.test_approval import _RecordingOrchestration
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
-    from pathlib import Path
 
     from httpx import Response
 
@@ -245,6 +248,7 @@ def _api_fixture(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> _Api:
         credential_cipher=CredentialCipher(TEST_ENCRYPTION_KEY),
         # Its answer lists workers, so a health answer is proven to make no account read.
         health_checker=fake_health_checker(),
+        adapter_settings=process_adapter_settings({}),
     )
     return _Api(
         client=TestClient(application),
@@ -453,8 +457,83 @@ def _credential_answers(api: _Api) -> list[Response]:
     ]
 
 
+def _adapter_answers(api: _Api) -> list[Response]:
+    """Return the answers of an adapter version that the administrator installed."""
+    installed = api.client.post(
+        "/adapters/install/file",
+        headers={**api.administrator_headers, "Idempotency-Key": "adapter-1"},
+        params={"reason": "install the sample adapter"},
+        content=zip_bytes(adapter_members()),
+    )
+    assert installed.status_code == 201, installed.text
+    return [
+        api.client.get("/adapters/sample/versions/1.0.0", headers=api.owner_headers),
+        api.client.get("/adapters/sample", headers=api.owner_headers),
+        api.client.get("/adapters", headers=api.owner_headers),
+        api.client.get("/adapters/sample/history", headers=api.owner_headers),
+    ]
+
+
+def _build_job_answers(api: _Api) -> list[Response]:
+    """Return the answers of a build job that the administrator requested with a source archive (spec 031)."""
+    marker = Path(__file__).resolve().parents[1] / "fixtures" / "adapter_projects" / "marker"
+    accepted = api.client.post(
+        "/adapters/install/source",
+        headers={**api.administrator_headers, "Idempotency-Key": "source-1"},
+        params={"reason": "install the marker adapter from its source"},
+        content=pack_project(marker),
+    )
+    assert accepted.status_code == 202, accepted.text
+    build_job_id = accepted.json()["build_job_id"]
+    # And a build job of an adapter source (T163).
+    created = api.client.post(
+        "/adapter-sources",
+        headers={**api.administrator_headers, "Idempotency-Key": "source-2"},
+        json={"name": "acme", "address": "https://git.example.com/adapters.git"},
+    )
+    assert created.status_code == 201, created.text
+    from_source = api.client.post(
+        "/adapters/install/adapter-source",
+        headers={**api.administrator_headers, "Idempotency-Key": "source-3"},
+        json={"adapter_source": "acme", "reference": "v1.0.0", "reason": "install the marker adapter from Git"},
+    )
+    assert from_source.status_code == 202, from_source.text
+    source_job_id = from_source.json()["build_job_id"]
+    return [
+        accepted,
+        api.client.get(f"/adapter-builds/{build_job_id}", headers=api.owner_headers),
+        from_source,
+        api.client.get(f"/adapter-builds/{source_job_id}", headers=api.owner_headers),
+    ]
+
+
+def _adapter_source_answers(api: _Api) -> list[Response]:
+    """Return the answers of an adapter source that the administrator created and changed (spec 031, T161)."""
+    created = api.client.post(
+        "/adapter-sources",
+        headers={**api.administrator_headers, "Idempotency-Key": "adapter-source-1"},
+        json={"name": "private", "address": "https://git.example.com/adapters.git", "token": "presentation-token"},
+    )
+    changed = api.client.post(
+        "/adapter-sources/private/token",
+        headers={**api.administrator_headers, "Idempotency-Key": "adapter-source-2"},
+        json={"token": "presentation-token-2"},
+    )
+    assert (created.status_code, changed.status_code) == (201, 200), created.text
+    return [
+        created,
+        changed,
+        api.client.get("/adapter-sources/private", headers=api.administrator_headers),
+        api.client.get("/adapter-sources", headers=api.administrator_headers),
+    ]
+
+
 # One entry per response model that declares an account field: the routes that answer with it.
 _ANSWERS: dict[str, Callable[[_Api], list[Response]]] = {
+    "AdapterVersionResource.registered_by": _adapter_answers,
+    "AdapterActiveVersionResource.activated_by": _adapter_answers,
+    "AdapterHistoryEntryResource.actor": _adapter_answers,
+    "AdapterBuildResource.requested_by": _build_job_answers,
     "PublicRunResource.actor": _run_answers,
     # The copies of `PublicRunResource` that the service emits for a run and for a run list.
     "EmittedRunResource.actor": _run_answers,
@@ -471,6 +550,8 @@ _ANSWERS: dict[str, Callable[[_Api], list[Response]]] = {
     "EmittedScheduleResource.left_out_set_by": _schedule_answers,
     "CredentialResource.created_by": _credential_answers,
     "CredentialResource.updated_by": _credential_answers,
+    "AdapterSourceItemResource.created_by": _adapter_source_answers,
+    "AdapterSourceItemResource.updated_by": _adapter_source_answers,
 }
 # Fields whose key is an account field of the presentation but whose value is not an account.
 _NOT_ACCOUNTS = frozenset(

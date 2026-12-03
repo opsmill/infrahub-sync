@@ -44,10 +44,10 @@ uv run invoke tests.tests-unit
 This is the single offline default, and it is what a change has to keep green. It runs:
 
 ```text
-pytest -m "not integration and not smoke and not docker and not compose" -n auto
+pytest -m "not integration and not smoke and not docker and not compose and not network" -n auto
 ```
 
-So it excludes four marker families: `integration`, `smoke`, `docker` and `compose`. It needs no network, no credentials and no running stack.
+So it excludes five marker families: `integration`, `smoke`, `docker`, `compose` and `network`. It needs no network, no credentials and no running stack.
 
 The tests run in parallel through pytest-xdist, with one worker process per processor core. On a CI runner with 2 processor cores, the run takes about 3.5 minutes instead of about 14, which keeps the unit test jobs inside their 15-minute limit. To run the tests in one process, for example to find a test that depends on the order of other tests, pass `--workers 0`:
 
@@ -66,8 +66,11 @@ Below Python 3.11 the task adds two ignores, because the Sync service is unavail
 --ignore=tests/service --ignore=tests/runtime_schema/test_worker_path.py
 ```
 
-Prefer the task over a hand-written `pytest` invocation. A bare `pytest -q` collects the
-smoke and integration suites against whatever environment your shell happens to name.
+A bare `pytest` selects the same tests: `addopts` in `pyproject.toml` holds the same marker
+expression. A `-m` on the command line replaces that expression, so `pytest -m integration` or
+`pytest -m smoke` selects the live tests against whatever environment your shell happens to name.
+Prefer the task over a hand-written `pytest` invocation: it adds the parallel workers and the
+Python 3.10 ignores.
 
 ### The tiers
 
@@ -76,8 +79,9 @@ smoke and integration suites against whatever environment your shell happens to 
 | Unit | `uv run invoke tests.tests-unit` | The installed extras, plus the `docker compose` CLI on your PATH | Nothing outside `tmp_path` |
 | Integration | `uv run invoke tests.tests-integration` | Varies by family — see below; no single set of variables covers the tier | Varies by family: read-only, temporary local state, or a disposable live target — see below |
 | Smoke | `uv run invoke dev.smoke` | The development stack with a local Infrahub, started with `dev.infrahub` | Seeds and writes to the disposable stack |
-| Image smoke | `uv run pytest -m docker tests/image/test_image_artifact.py` | A locally built image named by `INFRAHUB_SYNC_DOCKER_IMAGE` and `VERSION`, and a Docker daemon | Throwaway containers it starts and removes |
+| Image smoke | `uv run pytest -m docker tests/image/test_image_artifact.py tests/image/test_no_vendor_client.py tests/image/test_build_proxy.py` | A locally built image named by `INFRAHUB_SYNC_DOCKER_IMAGE` and `VERSION`, and a Docker daemon | Throwaway containers it starts and removes |
 | Compose (opt-in) | `INFRAHUB_SYNC_DOCKER_IMAGE=infrahub-sync VERSION=compose-test uv run pytest -m compose tests/compose` | A Docker daemon and a locally built `infrahub-sync:compose-test` image | A real container stack it brings up and tears down |
+| Adapter projects (opt-in) | `uv run pytest -m network tests/adapters_parity` | The program `uv` and the package index, which the installer reads for the vendor client of each adapter project under `adapters/` | Nothing outside `tmp_path` |
 
 #### Integration
 
@@ -98,8 +102,7 @@ needs, the second names each setting and where to get it.
 |---|---|---|
 | Infrahub destination | `INFRAHUB_ADDRESS`, `INFRAHUB_API_TOKEN` | destination schema read, keyed write, node conversion, replace-set shrink |
 | Apply guard | A disposable PostgreSQL at `APPLY_GUARD_TEST_POSTGRESQL_DSN`, plus `psycopg` (and Prefect for the managed variant) | apply-guard and managed write-guard |
-| Saved-plan apply | `INFRAHUB_ADDRESS` and `INFRAHUB_API_TOKEN` **plus** `NETBOX_URL` and `NETBOX_TOKEN` | saved-plan apply |
-| Remote run | `INFRAHUB_ADDRESS`, `INFRAHUB_API_TOKEN`, `PREFECT_API_URL`, and a separately served deployment the test resolves | remote-run |
+| Saved-plan apply | `INFRAHUB_ADDRESS` and `INFRAHUB_API_TOKEN` **plus** `INFRAHUB_SYNC_API_URL`, `INFRAHUB_SYNC_API_TOKEN`, `NETBOX_URL` and `NETBOX_TOKEN`, and a running development stack whose worker reaches that NetBox | saved-plan apply |
 | Durable store | `INFRAHUB_SYNC_STORAGE_INTEGRATION_DATABASE_URL`, `_S3_BUCKET` and `_S3_ENDPOINT_URL`, plus `boto3` and `psycopg` | service storage, isolated worker handoff |
 | Live stack | A running development stack, probed rather than configured | managed write-guard live |
 | Prefect idempotency | The `prefect` and `opsmill_prefect_extras` imports only | [`tests/integration/test_service_prefect_idempotency.py`](https://github.com/opsmill/infrahub-sync/blob/d9ef147c569a42ec4471bba78ec270c343cdfa28/tests/integration/test_service_prefect_idempotency.py) |
@@ -109,7 +112,6 @@ needs, the second names each setting and where to get it.
 |---|---|---|
 | `INFRAHUB_ADDRESS`, `INFRAHUB_API_TOKEN` | A disposable Infrahub | The development stack's Infrahub: `http://127.0.0.1:8000`, and the development admin token `06438eb2-8019-4776-878c-0941b1f1d1ec` that `development/docker-compose.infrahub.yml` defaults to. This token is public, so use it only while the stack publishes Infrahub on `127.0.0.1`. When `INFRAHUB_BIND_ADDRESS` publishes Infrahub on another address, export `INFRAHUB_INITIAL_ADMIN_TOKEN` with a token of your own and use the same value as `INFRAHUB_API_TOKEN`. If that address is not `0.0.0.0`, also set `INFRAHUB_ADDRESS` to `http://<that address>:8000` (or the port in `INFRAHUB_PORT`) |
 | `NETBOX_URL`, `NETBOX_TOKEN` | A NetBox with the `seed` dataset | Printed by `uv run invoke netbox.seed` |
-| `PREFECT_API_URL` | A Prefect server that has the served `infrahub-sync` deployment | The development stack's Prefect: `http://127.0.0.1:4230/api`. Start the deployment separately, as the remote-run module docstring describes |
 | `APPLY_GUARD_TEST_POSTGRESQL_DSN` | A disposable PostgreSQL database | A separate database on the development stack's PostgreSQL (port 5440). These tests terminate backends on it |
 | `PRODUCT_STORE_TEST_POSTGRESQL_DSN` | A disposable PostgreSQL database | A second separate database on the development stack's PostgreSQL |
 | `INFRAHUB_SYNC_STORAGE_INTEGRATION_DATABASE_URL` | A disposable PostgreSQL database | A third separate database on the development stack's PostgreSQL |
@@ -126,10 +128,13 @@ they receive.
 
 Three families need more detail than the tables give:
 
-- **Saved-plan apply** needs a NetBox reachable at `NETBOX_URL`, seeded with the fixed dataset
-  the test module's own docstring describes (sites `site-a`/`site-b`/`site-c`, racks
-  `rack-site-<x>-<n>`, devices `dev-01`…`dev-40`, tags `tag-01`…`tag-10`). `development/netbox/`
-  provisions exactly that NetBox, disposable and local:
+- **Saved-plan apply** plans and applies through the Sync API of the development stack: the
+  test registers a bounded package, and the worker of the stack runs it with the registered
+  NetBox adapter file. The test process resolves no source adapter. It needs a NetBox seeded with
+  the fixed dataset the test module's own docstring describes (sites `site-a`/`site-b`/`site-c`,
+  racks `rack-site-<x>-<n>`, devices `dev-01`…`dev-40`, tags `tag-01`…`tag-10`), which the worker
+  reads at `http://netbox:8080`. `NETBOX_URL` and `NETBOX_TOKEN` only switch the module on.
+  `development/netbox/` provisions exactly that NetBox, disposable and local:
 
   ```bash
   uv run invoke netbox.seed        # starts NetBox, resets it, loads the `seed` dataset, and prints the URL and token
@@ -142,10 +147,13 @@ Three families need more detail than the tables give:
   banner later without touching the already-running containers.
   `netbox.seed` accepts `--dataset`: `seed` (the default) for this test, or `demo` for
   [the `from-netbox` example check](#the-from-netbox-example-check). Each dataset replaces
-  the whole NetBox database. Point
+  the whole NetBox database. Start the development stack after NetBox, so that `dev.infrahub`
+  connects the worker to NetBox and stores the credentials `netbox-token` and `infrahub-token`,
+  which the package names. Point
   `INFRAHUB_ADDRESS` and
-  `INFRAHUB_API_TOKEN` at a disposable Infrahub with the schema library loaded (see step 4 of
-  [Run the complete tier](#run-the-complete-tier)) — the test writes to it and does not clean up, so reset it
+  `INFRAHUB_API_TOKEN` at the Infrahub of that stack with the schema library loaded, and
+  `INFRAHUB_SYNC_API_URL` and `INFRAHUB_SYNC_API_TOKEN` at its Sync API (see step 4 of
+  [Run the complete tier](#run-the-complete-tier)) — the test writes to the default branch and does not clean up, so reset it
   (`invoke dev.destroy`, `dev.infrahub`, reload the schema) between runs. Then:
 
   ```bash
@@ -253,7 +261,6 @@ not commit them. The other values are the development defaults of `development/d
    ```bash
    export INFRAHUB_ADDRESS="http://127.0.0.1:8000"
    export INFRAHUB_API_TOKEN="06438eb2-8019-4776-878c-0941b1f1d1ec"
-   export PREFECT_API_URL="http://127.0.0.1:4230/api"
    export APPLY_GUARD_TEST_POSTGRESQL_DSN="postgresql://postgres:devpassword@127.0.0.1:5440/apply_guard_test"
    export PRODUCT_STORE_TEST_POSTGRESQL_DSN="postgresql://postgres:devpassword@127.0.0.1:5440/product_store_test"
    export INFRAHUB_SYNC_STORAGE_INTEGRATION_DATABASE_URL="postgresql://postgres:devpassword@127.0.0.1:5440/storage_test"
@@ -262,10 +269,6 @@ not commit them. The other values are the development defaults of `development/d
    export AWS_ACCESS_KEY_ID="devaccesskey"
    export AWS_SECRET_ACCESS_KEY="devsecretkey"
    ```
-
-   For the remote-run test, also start the served deployment in a second terminal, as
-   [`test_remote_run_live.py`](https://github.com/opsmill/infrahub-sync/blob/d9ef147c569a42ec4471bba78ec270c343cdfa28/tests/integration/test_remote_run_live.py)
-   describes. Without it, that test skips.
 
 3. Run the tier with the skip report. Leave `NETBOX_URL` and `NETBOX_TOKEN` unset here, because
    the saved-plan family needs its own fresh Infrahub (step 4):
@@ -285,6 +288,8 @@ not commit them. The other values are the development defaults of `development/d
    uv run invoke netbox.seed
    uv run invoke dev.infrahub
    uv run infrahubctl schema load tests/data/nightly_schema --wait 120
+   export INFRAHUB_SYNC_API_URL="http://127.0.0.1:8001"
+   export INFRAHUB_SYNC_API_TOKEN="infrahub-sync-dev-token"
    export NETBOX_URL="<URL printed by netbox.seed>"
    export NETBOX_TOKEN="<token printed by netbox.seed>"
    uv run pytest -m integration -rs tests/integration/test_saved_plan_apply_integration.py
@@ -298,8 +303,6 @@ not commit them. The other values are the development defaults of `development/d
    uv run invoke dev.destroy
    uv run invoke netbox.destroy
    ```
-
-   Stop the served deployment if you started one.
 
 The nightly workflow runs the same families through `.github/scripts/nightly_e2e.py`, which
 derives the settings from the development stack's resolved Compose file.
@@ -435,7 +438,8 @@ The suite sets up the same services as the `from-netbox` check, then runs these 
    The configuration is the NetBox example of the `2.0.2` tag, because the `2.0.1` example maps
    kinds that the loaded schema does not have.
 4. It converts the same `config.yml` with `configs convert --live-schema --yes`, using the host
-   addresses of NetBox and Infrahub, then sets the package's addresses to the ones the Sync
+   addresses of NetBox and Infrahub. The conversion reads the NetBox declaration from the stack's
+   Sync API, which registered the NetBox adapter file of the image. It then sets the package's addresses to the ones the Sync
    worker reaches on the stack's networks (`http://netbox:8080` and
    `http://infrahub-server:8000`). It registers the package and runs `plan` on the `v2-gate`
    branch. NetBox does not change between the v2 sync and the plan.
@@ -494,19 +498,23 @@ When you finish a local run, remove both stacks as for the `from-netbox` check.
 Three live qualifications exercise the saved-plan write surface end to end.
 
 `tests/integration/test_saved_plan_apply_integration.py` runs the full
-NetBox → Infrahub path on a **keyed slice**: `BuiltinTag`, `LocationSite`,
+NetBox → Infrahub path through the Sync API on a **keyed slice**: `BuiltinTag`, `LocationSite`,
 `LocationRack`, `OrganizationManufacturer`, `DcimPlatform` and `DcimDeviceType`
 are seeded, and `DcimDevice` is the kind under test. Every one declares
 `human_friendly_id: ['name__value']`, so every planned write renders a key. It
 needs the pinned schema library loaded, a NetBox carrying the deterministic
 dataset (sites `site-a`/`site-b`/`site-c`, devices `dev-01`…`dev-40`, tags
-`tag-01`…`tag-10`), and `NETBOX_URL` / `NETBOX_TOKEN` alongside the Infrahub
-variables — see [Saved-plan apply](#integration) above for
-provisioning. **Six tests must pass.** A seventh is optional: SC-016's ambiguous-peer
-half skips when the destination schema admits no genuinely ambiguous peer, which
-is the case on a keyed slice, since every kind is filtered on exactly the
-component its uniqueness constraint pins. The skip message names the constraint
-that establishes it.
+`tag-01`…`tag-10`), and the Sync API variables and `NETBOX_URL` / `NETBOX_TOKEN` alongside the
+Infrahub variables — see [Saved-plan apply](#integration) above for
+provisioning. **Three tests must pass**: the apply commits every create and update and applies
+no delete, a new plan after the apply holds no create and no update, and the peer sets at the
+destination match the plan.
+
+Since the source adapters left the Sync package, the plan and the apply run in the worker, not
+in the test process. Three checks that patched code in the test process are therefore gone: that
+an apply calls no extraction, that a crash injected before or after one write leaves the
+destination convergent, and the record of the query that the peer resolver sends. The
+ambiguous-peer check, which could not run on a keyed slice, is gone too.
 
 **It needs a fresh disposable Infrahub for each run.** The suite writes and does
 not clean up: it perturbs the destination with a per-run canary and then asserts
@@ -585,7 +593,11 @@ uv run invoke dev.smoke
 `dev.smoke` seeds the smoke dataset and then runs `pytest -m smoke tests/dev_stack/smoke -q`
 against the running stack. It writes: the seed creates a device on `main` and forks the
 `preview-smoke` branch, and the suite drives real plan and apply runs against that branch.
-Every test in it skips rather than fails when the stack is not reachable.
+Every test in it skips rather than fails when the stack is not reachable. Every test also
+skips when the container that publishes the Sync API port belongs to another Compose project than
+the one `dev.smoke` names, and `dev.smoke` then stops before it seeds, so neither writes to another
+stack. A stack started from another checkout with the default project name (`infrahub-sync-dev`)
+passes that check.
 
 The suite runs in a single process by design. Its modules share one Infrahub branch and one
 Prefect deployment, and a collection hook orders them against each other; a distributed run
@@ -609,16 +621,48 @@ uv run pytest -q -m "not smoke" tests/dev_stack/smoke
 [Local development stack](../../development-stack.mdx) is the full procedure for the stack
 itself.
 
+#### The package index of the development stack
+
+Use the package index of the development stack to try adapter features on a live stack before
+any adapter package is published to PyPI: an install from an adapter source or a source archive,
+and the build of an adapter that extends a maintained one.
+
+```bash
+uv run invoke dev.demo
+```
+
+`dev.demo` runs `uv run invoke adapters.publish-local`, which builds the wheel of each project
+under `adapters/` into `development/package-index/` with its index pages (PEP 503) and creates the
+development certificate authority when it is missing. It then starts the `demo` preset, which
+selects the Compose profile `package-index`, and sets
+`INFRAHUB_SYNC_BUILD_EXTRA_INDEX_URLS=https://package-index/simple/` on the build worker.
+`dev.preview` also runs `adapters.publish-local` and sets that worker value.
+
+`adapters.publish-local` names each project it skipped and the reason. A project it skipped is
+not in the index, so a build that needs that package fails in the download step. Read the
+output before you treat a failed build as a defect of the adapter.
+
+To lock a project against the index from your computer, add
+`https://localhost:8443/simple/` as an index of the project and set `SSL_CERT_FILE` to
+`development/package-index/ca.pem` before `uv lock`. The procedure, and the additional index
+that `ipfabricsync` needs, are in
+[Use the package index of the stack](../../development-stack.mdx#use-the-package-index-of-the-stack).
+
+The tests of the task and the profile are offline and run in the unit tier:
+`tests/tasks/test_adapters_publish_local.py` builds stand-in wheels and checks the index, the
+SHA-256 of each link, a second run and the certificates; `tests/compose/test_package_index_profile.py`
+reads the Compose file. Neither starts the service.
+
 #### Image smoke
 
 ```bash
 docker build -f development/Dockerfile -t infrahub-sync:smoke .
-INFRAHUB_SYNC_DOCKER_IMAGE=infrahub-sync VERSION=smoke uv run pytest -m docker tests/image/test_image_artifact.py
+INFRAHUB_SYNC_DOCKER_IMAGE=infrahub-sync VERSION=smoke uv run pytest -m docker tests/image/test_image_artifact.py tests/image/test_no_vendor_client.py tests/image/test_build_proxy.py
 ```
 
 This is what the image check runs on a pull request, once per platform, on a native
 `linux/amd64` and a native `linux/arm64` runner. It checks that the CLI answers `--help`, that
-the API answers `GET /api/version`, that the image holds the built web interface, and that the image carries its OCI labels. The revision label
+the API answers `GET /api/version`, that the image holds the built web interface, that the image carries its OCI labels, and that the Python environment of the image holds no maintained source adapter and no vendor client of one, outside the adapter files, except `prometheus-client`, which Prefect requires. The revision label
 case compares the label to the commit checked out, so a local build without labels fails that
 case. Pass the same `--label` values CI passes to reproduce it in full.
 

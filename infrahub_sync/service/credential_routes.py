@@ -11,6 +11,11 @@
 - ``POST /worker/runs/{run_id}/credentials``, for the ``worker`` account only (FR-005). It is the
   one route whose answer holds values. It takes no ``Idempotency-Key`` and writes no mutation
   receipt, because a receipt stores the answer;
+- ``POST /worker/adapter-builds/{build_job_id}/credentials``, for the ``worker`` account only (spec
+  031, FR-069): the access values of one build job, each with the address stored with it, only
+  while the job is ``building`` and only to a request that sends the worker identity that took it.
+  Like the route of a run, it
+  takes no ``Idempotency-Key`` and writes no receipt, because a receipt stores the answer;
 - ``POST /worker/schedules/{schedule_id}/proposed-change-states``, for the ``worker`` account only.
   The Sync API reads the states of the schedule's earlier proposed changes from Infrahub itself,
   with the stored credential of the destination, and answers with the states only. The request
@@ -34,6 +39,7 @@ from fastapi.responses import JSONResponse
 
 from infrahub_sync.client.models import CREDENTIAL_NAME_PATTERN, DEFAULT_LIMIT, MAX_LIMIT, MIN_LIMIT
 
+from .adapter_access_models import ReleaseBuildAccessRequest, ReleasedBuildAccess
 from .auth import Principal
 from .credential_actions import (
     CREATE_OPERATION,
@@ -64,6 +70,8 @@ _STATES_ERRORS: dict[int | str, dict[str, Any]] = {
 }
 _RunId = Annotated[str, Path(min_length=1, max_length=200)]
 _ScheduleId = Annotated[str, Path(min_length=1, max_length=200)]
+# An identifier of a build job: the Sync API makes them, so a text outside this pattern names no job.
+_BuildJobId = Annotated[str, Path(pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")]
 _CHANGE_ERRORS: dict[int | str, dict[str, Any]] = {
     status: {"model": ErrorEnvelope} for status in (401, 403, 404, 409, 422, 503)
 }
@@ -75,7 +83,7 @@ def credential_router(
     idempotency_key: Callable[..., str],
     authenticate_worker: Callable[..., Principal],
 ) -> APIRouter:
-    """Return the routes of the stored credentials: the routes for accounts and the two worker routes.
+    """Return the routes of the stored credentials: the routes for accounts and the three worker routes.
 
     ``authenticate_worker`` is ``app.require_worker``: it lets the ``worker`` account through and
     answers ``403 forbidden`` to every other account.
@@ -163,6 +171,25 @@ def credential_router(
         check could quote a value.
         """
         released = actions.release(principal, run_id, body)
+        return JSONResponse(status_code=200, content=released.model_dump(mode="json"))
+
+    @router.post(
+        "/worker/adapter-builds/{build_job_id}/credentials",
+        response_model=ReleasedBuildAccess,
+        responses=_RELEASE_ERRORS,
+    )
+    def release_build_access(
+        principal: Annotated[Principal, Depends(authenticate_worker)],
+        build_job_id: _BuildJobId,
+        body: ReleaseBuildAccessRequest,
+    ) -> JSONResponse:
+        """Return the access values of one build job, each with the address it goes to (FR-069).
+
+        The token of the adapter source of the job. Only while the job is
+        `building`, and only to a request that sends the worker identity that took it. The answer is built here and not checked
+        against the model again: an error of that check could quote a value.
+        """
+        released = actions.release_build_access(principal, build_job_id, body)
         return JSONResponse(status_code=200, content=released.model_dump(mode="json"))
 
     @router.post(

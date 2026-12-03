@@ -1367,7 +1367,13 @@ def test_a_destination_not_found_on_an_id_keyed_update_stops_the_resume_and_name
 # --- the `resume` stage of the service worker -----------------------------------------------
 
 
-def _instance(configuration: Any, *, directory: str, resolve_source_credentials: bool = True) -> SimpleNamespace:  # noqa: ANN401
+def _instance(
+    configuration: Any,  # noqa: ANN401
+    *,
+    directory: str,
+    resolve_source_credentials: bool = True,
+    **_declarations: object,
+) -> SimpleNamespace:
     del directory
     # A resume never reads the source, so it never resolves a source credential (FR-010).
     assert resolve_source_credentials is False

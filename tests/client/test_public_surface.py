@@ -73,6 +73,7 @@ def test_schedule_models_are_public() -> None:
         "ScheduleActionRequest",
         "ScheduleResource",
         "ScheduleOpenBranchResource",
+        "ScheduleAdapterRefusalResource",
         "SchedulePage",
         "EventDetailsResource",
     } <= set(client_package.__all__)

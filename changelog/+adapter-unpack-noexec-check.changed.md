@@ -1,0 +1,1 @@
+A run of an adapter file with compiled code whose unpack directory is on a mount with the option `noexec` is refused before the worker unpacks the file, so no member is written. The message of `adapter-unpack-dir-noexec` in the worker log names `INFRAHUB_SYNC_ADAPTER_UNPACK_DIR`.

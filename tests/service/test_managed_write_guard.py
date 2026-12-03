@@ -21,6 +21,8 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
+from infrahub_sync.configuration.capabilities import PACKAGED_DECLARATIONS
+
 pytest.importorskip("prefect")
 pytest.importorskip("opsmill_prefect_extras")
 psycopg: Any = pytest.importorskip("psycopg")
@@ -60,6 +62,9 @@ from tests.service.execution_fixtures import (  # noqa: E402
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
+
+# NetBox is only the example source here; the loading step is not under test (tests/conftest.py).
+pytestmark = pytest.mark.usefixtures("netbox_runs_without_adapter_row")
 
 # The fields that the Sync API releases for each block of the registered package.
 RELEASED = {"source": {"token": "managed-netbox-canary"}, "destination": {"token": "managed-infrahub-canary"}}
@@ -198,7 +203,10 @@ def _prepare(  # noqa: PLR0913, PLR0915 - one harness knob per collaborator a ca
     stored = projection.lookup_configuration_version(binding[0], binding[1]).value
     assert stored is not None
     runtime = resolve_runtime_instance(
-        ConfigurationPackage.model_validate(stored.declared_content), directory=str(tmp_path), released=RELEASED
+        ConfigurationPackage.model_validate(stored.declared_content),
+        directory=str(tmp_path),
+        released=RELEASED,
+        declarations=PACKAGED_DECLARATIONS,
     )
     runtime._configuration_binding = binding
     authored = tmp_path / "runs" / runtime.name / run_id

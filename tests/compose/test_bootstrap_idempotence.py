@@ -65,6 +65,9 @@ print(json.dumps({"name": name, "created": created.get(name), "keys": keys}))
 
 # The object store's data volume, created empty by this project's first start.
 OBJECT_STORE_VOLUME = "object-store-data"
+# The session deployment is shared with the managed-run module, which registers the
+# smoke configuration under its default name; this case registers under its own.
+PRESERVED_NAME = "compose-suite-preserved"
 
 PREFECT = """
 import base64, json, os, httpx
@@ -205,7 +208,7 @@ def test_a_repeated_bootstrap_leaves_an_explicitly_registered_package_alone(
     with api_client(deployment, canaries["principal"]) as client:
         _config_id, registry_version = register(
             client,
-            smoke_package(destination_url),
+            smoke_package(destination_url, PRESERVED_NAME),
             "compose suite: a configuration a repeated bootstrap must preserve",
         )
     registered = probe_json(deployment, CONFIGURATIONS)
@@ -216,4 +219,4 @@ def test_a_repeated_bootstrap_leaves_an_explicitly_registered_package_alone(
     assert repeated.returncode == 0, repeated.output
     assert probe_json(deployment, CONFIGURATIONS) == registered
     assert probe_json(deployment, AUDIT) == audited
-    assert [entry[1] for entry in registered if entry[0] == "compose-suite-registered"] == [registry_version]
+    assert [entry[1] for entry in registered if entry[0] == PRESERVED_NAME] == [registry_version]

@@ -150,6 +150,12 @@ SYNC_SCRATCH_ROOTS = (
     "/tmp/infrahub-sync",  # noqa: S108 -- the image's own fixed scratch root, not a shared /tmp path
 )
 SCRATCH_OPTIONS = "uid=10001,gid=10001,mode=0700"
+# Spec 031, FR-030a: the one more tmpfs of the worker, where a run unpacks its adapter file. It
+# allows loading compiled code (`exec`; a tmpfs mount is `noexec` by default) and has a size
+# limit. No other service has it.
+ADAPTER_UNPACK_ROOT = "/var/lib/infrahub-sync-unpack"
+ADAPTER_UNPACK_OPTIONS = f"{SCRATCH_OPTIONS},exec,size=512m"
+ADAPTER_UNPACK_SETTING = "INFRAHUB_SYNC_ADAPTER_UNPACK_DIR"
 
 # Non-secret stand-ins for every operator input the file requires. They only
 # have to be well formed: the contract suite never starts a container, so no

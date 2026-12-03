@@ -4,11 +4,15 @@
 
 from __future__ import annotations
 
+import json
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Annotated, Any, Generic, Literal, TypeAlias, TypeVar
 from uuid import UUID
 
+from packaging.specifiers import InvalidSpecifier, SpecifierSet
+from packaging.version import InvalidVersion, Version
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, StrictStr, field_validator, model_validator
 
 from infrahub_sync.configuration.capabilities import (
@@ -539,7 +543,17 @@ class MutationReceipt(BaseModel):
     target_run_id: str | None = Field(default=None, pattern=_IDENTIFIER_PATTERN)
     request_fingerprint: str = Field(pattern=r"^[0-9a-f]{64}$")
     reason: str | None = Field(min_length=1)
-    resource_kind: Literal["run", "configuration", "configuration-registry", "schedule", "credential"] = "run"
+    resource_kind: Literal[
+        "run",
+        "configuration",
+        "configuration-registry",
+        "schedule",
+        "credential",
+        "adapter_version",
+        "adapter_install",
+        "adapter_activation",
+        "adapter_source",
+    ] = "run"
     resource_id: str = Field(min_length=1)
     run_id: str | None = Field(default=None, pattern=_IDENTIFIER_PATTERN)
     prefect_key: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
@@ -564,13 +578,17 @@ class MutationReceipt(BaseModel):
         if self.resource_kind == "run" and (self.run_id is None or self.prefect_key is None):
             msg = "a run mutation receipt requires its run and Prefect identifiers"
             raise ValueError(msg)
-        # A receipt of a configuration, schedule or credential route names no run: a schedule
+        # A receipt of a configuration, schedule, credential or adapter route names no run: a schedule
         # request creates none, and a scheduled run's own receipt has the resource kind ``run``.
         if self.resource_kind != "run" and any(
             value is not None for value in (self.run_id, self.prefect_key, self.flow_run_id, self.target_run_id)
         ):
             resource = self.resource_kind if self.resource_kind in {"schedule", "credential"} else "configuration"
             msg = f"a {resource} mutation receipt cannot carry run or Prefect identifiers"
+            if self.resource_kind in {"adapter_version", "adapter_install", "adapter_activation"}:
+                msg = "an adapter version mutation receipt cannot carry run or Prefect identifiers"
+            if self.resource_kind == "adapter_source":
+                msg = "an adapter source mutation receipt cannot carry run or Prefect identifiers"
             raise ValueError(msg)
         if self.state == "accepted" and (self.response_status is None or self.response_body is None):
             msg = "an accepted mutation receipt requires its stored status and response"
@@ -599,6 +617,15 @@ class MutationReceipt(BaseModel):
         return self
 
 
+class AdapterVersionRef(BaseModel):
+    """The name and the version of one registered adapter version (spec 031)."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    name: str = Field(min_length=1)
+    version: str = Field(min_length=1)
+
+
 class ConfigurationSummary(BaseModel):
     """Registry identity for one configuration's version lineage."""
 
@@ -612,6 +639,10 @@ class ConfigurationSummary(BaseModel):
     # The highest registered ``registry_version``. ``None`` only for a summary built without
     # reading the versions.
     latest_version: int | None = Field(default=None, ge=1)
+    # The active version of the adapter that the source of the latest version names (spec 031,
+    # FR-022). ``None`` when the source is the Infrahub adapter, when the adapter has no active
+    # version, and for a latest version that was never validated with a version of its adapter.
+    adapter: AdapterVersionRef | None = None
 
     @field_validator("created_at")
     @classmethod
@@ -675,6 +706,8 @@ class ConfigurationVersionSummary(BaseModel):
     registration_reason: str | None = None
     # ``True`` when the registration request said the package was not validated (spec 025).
     registered_without_validation: bool = False
+    # Each adapter version that this configuration version was validated with (spec 031, FR-022a).
+    validated_with: tuple[AdapterVersionRef, ...] = ()
     latest_run: RunReference | None = None
     latest_applied_run: RunReference | None = None
 
@@ -703,6 +736,8 @@ class ConfigurationVersion(BaseModel):
     created_at: datetime
     # ``True`` when the registration request said the package was not validated (spec 025).
     registered_without_validation: bool = False
+    # Each adapter version that this configuration version was validated with (spec 031, FR-022a).
+    validated_with: tuple[AdapterVersionRef, ...] = ()
 
     @field_validator("created_at")
     @classmethod
@@ -751,10 +786,30 @@ class RunFilters(BaseModel):
 RunPage: TypeAlias = StorePage[ProductRun]
 
 
+# The name of an adapter, as its declaration states it (``adapter_files/declaration.py``), with a
+# bound on its length: the name is part of an object key.
+ADAPTER_NAME_PATTERN = r"^[a-z][a-z0-9_-]{0,127}$"
+ADAPTER_VERSION_MAX_LENGTH = 64
+SHA256_PATTERN = r"^[0-9a-f]{64}$"
+# How an adapter version reached the store: an install through the Sync API, or a start.
+AdapterOrigin: TypeAlias = Literal["api", "image"]
+AdapterVersionState: TypeAlias = Literal["registered", "removed"]
+
+
 # An event's dotted type, ``infrahub_sync.<resource>.<action>`` (spec 012, FR-012).
-EVENT_TYPE_PATTERN = r"^infrahub_sync\.(run|config|schedule|account|credential)\.[a-z_]+$"
+EVENT_TYPE_PATTERN = r"^infrahub_sync\.(run|config|schedule|account|credential|adapter)\.[a-z_]+$"
 # The kinds of resource an event names besides its primary resource, in the order an event lists them.
-RelatedResourceKind: TypeAlias = Literal["account", "config", "config_version", "schedule", "branch", "credential"]
+# An ``adapter_version`` is named ``<adapter name>@<adapter version>``, as a ``config_version`` is.
+RelatedResourceKind: TypeAlias = Literal[
+    "account",
+    "config",
+    "config_version",
+    "schedule",
+    "branch",
+    "credential",
+    "adapter_version",
+    "adapter_source",
+]
 _RELATED_KIND_ORDER: dict[str, int] = {
     "account": 0,
     "config": 1,
@@ -762,14 +817,18 @@ _RELATED_KIND_ORDER: dict[str, int] = {
     "schedule": 3,
     "branch": 4,
     "credential": 5,
+    "adapter_version": 6,
+    "adapter_source": 7,
 }
 
 
 class RelatedResource(BaseModel):
     """One resource an event names besides its primary resource.
 
-    The resource is the actor's account, a configuration, a version, a schedule, a branch or a
-    stored credential, which an event names by its name.
+    The resource is the actor's account, a configuration, a version, a schedule, a branch, a
+    stored credential, which an event names by its name, an adapter version, which an event
+    names by the adapter name and the version, or an adapter source, which an event names by its
+    name. A related resource never holds an access token.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -849,6 +908,24 @@ class EventDetails(BaseModel):
     start_after: int | None = Field(default=None, ge=0)
     operations_not_checked: int | None = Field(default=None, ge=0)
     resume_flow_run_id: str | None = Field(default=None, min_length=1)
+    # The events of an adapter version (spec 031): the version and the checksum of the adapter
+    # file. The administrator's reason for an action is the ``reason`` of the event, and the code
+    # of a refusal is ``cause``.
+    adapter_version: str | None = Field(default=None, min_length=1, max_length=ADAPTER_VERSION_MAX_LENGTH)
+    sha256: str | None = Field(default=None, pattern=SHA256_PATTERN)
+    from_adapter_version: str | None = Field(default=None, min_length=1, max_length=ADAPTER_VERSION_MAX_LENGTH)
+    # The events of an install, an activation and an activation by a start (spec 031, phase 11):
+    # the kind of source of the file, the commit SHA that a build read, the build job, and the
+    # number of configurations that the warning of the action listed. ``from_adapter_version`` is
+    # then the version that was active before. No key holds a token or a password.
+    source_kind: Literal["archive", "adapter-source", "file", "image"] | None = None
+    git_commit: str | None = Field(default=None, pattern=r"^[0-9a-f]{40}([0-9a-f]{24})?$")
+    build_job_id: str | None = Field(default=None, min_length=1)
+    invalid_configurations: int | None = Field(default=None, ge=0)
+    # True on the event of an install of a prebuilt file under a reserved name with the option
+    # ``allow_reserved_name``, and of an activation of such a version (decision of 2026-12-01);
+    # ``None`` on every other event.
+    reserved_name_override: Literal[True] | None = None
 
     @field_validator("start_at", "first_start_at", "last_start_at")
     @classmethod
@@ -1146,6 +1223,111 @@ class CredentialUse(BaseModel):
 StoredCredentialPage: TypeAlias = StorePage[StoredCredential]
 
 
+def normalized_adapter_version(value: str) -> str:
+    """Return the form in which the store holds an adapter version: ``str(Version(value))``.
+
+    Raises:
+        ValueError: the text is not a version that can be ordered, or its normal form is longer
+            than 64 characters.
+    """
+    try:
+        normalized = str(Version(value))
+    except InvalidVersion:
+        msg = "an adapter version must be a version that can be ordered"
+        raise ValueError(msg) from None
+    if len(normalized) > ADAPTER_VERSION_MAX_LENGTH:
+        msg = f"an adapter version must hold at most {ADAPTER_VERSION_MAX_LENGTH} characters"
+        raise ValueError(msg)
+    return normalized
+
+
+class NewAdapterVersion(BaseModel):
+    """What a registration records of one adapter file (spec 031, data-model.md).
+
+    ``adapter_version`` is held normalized. ``declaration`` is the document of the file.
+    ``libraries`` is the JSON text of ``adapter_files.libraries.stored_libraries``. The record
+    holds no byte of the file: the object store holds the file under a key that names
+    ``sha256``.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    adapter_name: str = Field(pattern=ADAPTER_NAME_PATTERN)
+    adapter_version: str
+    sha256: str = Field(pattern=SHA256_PATTERN)
+    size_bytes: int = Field(ge=1)
+    python_tag: str = Field(min_length=1)
+    platform: str = Field(min_length=1)
+    declaration: dict[str, Any]
+    sync_versions: str = Field(min_length=1)
+    libraries: str = Field(min_length=1)
+    origin: AdapterOrigin
+
+    @field_validator("adapter_version")
+    @classmethod
+    def _normalize_version(cls, value: str) -> str:
+        return normalized_adapter_version(value)
+
+    @field_validator("sync_versions")
+    @classmethod
+    def _require_specifier(cls, value: str) -> str:
+        try:
+            SpecifierSet(value)
+        except InvalidSpecifier:
+            msg = "sync_versions must be a version specifier"
+            raise ValueError(msg) from None
+        return value
+
+    @field_validator("libraries")
+    @classmethod
+    def _require_json_object(cls, value: str) -> str:
+        try:
+            document = json.loads(value)
+        except ValueError:
+            document = None
+        if not isinstance(document, dict):
+            msg = "libraries must be the text of a JSON object"
+            raise ValueError(msg)  # noqa: TRY004 - Pydantic turns a ValueError into a validation error.
+        return value
+
+    def supports_sync_version(self, sync_version: str) -> bool:
+        """Return whether ``sync_versions`` includes one Sync version; a pre-release counts as a version.
+
+        The rule is the one of ``adapter_files.libraries.check_sync_versions``.
+        """
+        try:
+            return SpecifierSet(self.sync_versions).contains(Version(sync_version), prereleases=True)
+        except (InvalidSpecifier, InvalidVersion):
+            return False
+
+
+class AdapterVersion(NewAdapterVersion):
+    """One registered version of an adapter. The row is never deleted (spec 031, research R7).
+
+    ``state`` moves ``registered`` → ``removed`` → ``registered``. ``sha256`` never changes.
+    ``registered_by`` and ``removed_by`` are account identifiers, or the reserved actor of
+    bootstrap.
+    """
+
+    state: AdapterVersionState
+    registered_by: str = Field(min_length=1)
+    registered_at: datetime
+    removed_by: str | None = Field(default=None, min_length=1)
+    removed_at: datetime | None = None
+
+    @field_validator("registered_at", "removed_at")
+    @classmethod
+    def _require_adapter_timezone(cls, value: datetime | None) -> datetime | None:
+        if value is not None and value.utcoffset() is None:
+            msg = "adapter version timestamps must include a timezone"
+            raise ValueError(msg)
+        return value
+
+
+# One page of adapter versions, by adapter name and then by the text of the version.
+AdapterVersionPage: TypeAlias = StorePage[AdapterVersion]
+
+
 ScheduleWriteTarget: TypeAlias = Literal["branch-review", "default-branch"]
 ScheduleOverlapPolicy: TypeAlias = Literal["reject", "queue"]
 ScheduleState: TypeAlias = Literal["active", "paused", "stopped", "deleted"]
@@ -1329,6 +1511,29 @@ SchedulePage: TypeAlias = StorePage[ScheduleRecord]
 
 # The count of failed runs in a row at which a schedule stops (spec 021, FR-032).
 MAX_CONSECUTIVE_FAILURES = 5
+# The failure type of a run that could not load the registered adapter version of its
+# configuration (spec 031). Such a run does not count toward ``MAX_CONSECUTIVE_FAILURES``.
+ADAPTER_REFUSAL_FAILURE_TYPE = "adapter_unavailable"
+
+
+def sync_adapter_refusal(results: Mapping[str, Any], flow_run_id: str | None = None) -> Mapping[str, Any] | None:
+    """Return the ``sync_failure`` record of a run whose ``sync`` was refused for its adapter, or ``None``.
+
+    A scheduled run executes the stage ``sync``, and that stage loads the adapter before any
+    read (spec 031, research R14). Its failure record holds the failure type
+    ``adapter_unavailable``. With ``flow_run_id``, the record must name that execution: the
+    results of a run are merged over its earlier results, so a record of an earlier execution
+    stays in them. Only the ``sync`` stage is read: a refused automatic resume of an interrupted
+    write is not this case, and the interruption still counts.
+    """
+    record = results.get("sync_failure")
+    if not isinstance(record, Mapping) or record.get("failure_type") != ADAPTER_REFUSAL_FAILURE_TYPE:
+        return None
+    if flow_run_id is not None and record.get("flow_run_id") != flow_run_id:
+        return None
+    return record
+
+
 # The event that records a schedule moving to the state ``stopped``, and the operation of an
 # event of a scheduled start. The store writes this event itself when the fifth failed run in a
 # row ends, so the two names live here; ``infrahub_sync.service.events`` uses the same values.

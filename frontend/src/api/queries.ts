@@ -6,6 +6,9 @@ import { DEFAULT_HISTORY_EVENT_TYPES, untilAfter } from "#/domain/schedule-event
 import { $api, fetchClient } from "./client";
 import { isEnvelope, isHealthReport, isTimeout, SyncApiUnavailable } from "./errors";
 import type {
+  Adapter,
+  AdapterSource,
+  BuildJob,
   ConfigurationSummary,
   ConfigurationVersion,
   Credential,
@@ -500,6 +503,72 @@ export const credentialQuery = (name: string) =>
     { refetchInterval: poll(LIST_REFRESH_MS) }
   );
 
+/* ---------- adapters ---------- */
+
+/** A build job is re-read on this interval until it is `built` or `failed`. */
+export const BUILD_REFRESH_MS = 2_000;
+
+/**
+ * Every adapter, sorted by name, with its active version. Every signed-in account can read it.
+ * `GET /adapters` serves pages by cursor; this reads them all.
+ */
+export const adaptersQuery = () =>
+  queryOptions({
+    queryKey: ["get", "/adapters"] as const,
+    queryFn: async ({ signal }): Promise<Adapter[]> => {
+      const items: Adapter[] = [];
+      for (let cursor: string | null | undefined; ; ) {
+        const page = await fetchClient.GET("/adapters", {
+          params: { query: { limit: PAGE_LIMIT, ...(cursor ? { cursor } : {}) } },
+          signal,
+        });
+        if (page.error || !page.data) throw page.error;
+        items.push(...page.data.items);
+        cursor = page.data.next_cursor;
+        if (!cursor) break;
+      }
+      return items;
+    },
+    refetchInterval: poll(LIST_REFRESH_MS),
+  });
+
+/**
+ * Every saved adapter source, with whether a token is set and never the token. Only an
+ * administrator may read it: a page enables it for an administrator only (FR-090).
+ */
+export const adapterSourcesQuery = () =>
+  queryOptions({
+    queryKey: ["get", "/adapter-sources"] as const,
+    queryFn: async ({ signal }): Promise<AdapterSource[]> => {
+      const { data, error } = await fetchClient.GET("/adapter-sources", { signal });
+      if (error || !data) throw error;
+      return data.items;
+    },
+    refetchInterval: poll(LIST_REFRESH_MS),
+  });
+
+/** True once a build job is `built` or `failed`: it changes no more. */
+export const buildEnded = (job: BuildJob | undefined): boolean =>
+  job?.state === "built" || job?.state === "failed";
+
+/** One build job, re-read until it is `built` or `failed`. Every signed-in account can read it. */
+export const adapterBuildQuery = (buildJobId: string) =>
+  queryOptions({
+    queryKey: ["get", "/adapter-builds/{build_job_id}", buildJobId] as const,
+    queryFn: async ({ signal }): Promise<BuildJob> => {
+      const { data, error } = await fetchClient.GET("/adapter-builds/{build_job_id}", {
+        params: { path: { build_job_id: buildJobId } },
+        signal,
+      });
+      if (error || !data) throw error;
+      return data;
+    },
+    refetchInterval: (query) =>
+      failedFirstRead(query) || buildEnded(query.state.data) ? false : BUILD_REFRESH_MS,
+    // An ended job does not change: a later visit reads it from the cache.
+    staleTime: (query) => (buildEnded(query.state.data) ? Number.POSITIVE_INFINITY : 0),
+  });
+
 /** The newest run of each configuration, from one page of `GET /runs`. */
 export function latestRunByConfig(runs: Run[]): Map<string, Run> {
   const latest = new Map<string, Run>();
@@ -876,6 +945,72 @@ export function describeCredentialError(error: unknown): DescribedError {
   if (!Object.hasOwn(CREDENTIAL_ERRORS, code)) return described;
   const words = CREDENTIAL_ERRORS[code];
   return { ...described, title: words.title, detail: words.detail, notFound: false };
+}
+
+/* ---------- adapters: errors ---------- */
+
+/**
+ * Refusals of the adapter routes, in words. The message of the Sync API is a fixed text that names
+ * what to do, so it stays the detail unless the entry gives one.
+ */
+const ADAPTER_ERRORS: Record<string, { title: string; detail?: string }> = {
+  forbidden: {
+    title: "Only an administrator can install adapters or add adapter sources",
+    detail: "Ask an administrator to install the adapter version.",
+  },
+  "adapter-version-exists": {
+    title: "This version is already known with another checksum",
+    detail:
+      "A version number names one file. Build the change as a new version, for example with a higher patch number, and install that.",
+  },
+  "adapter-name-reserved": { title: "This adapter name is reserved" },
+  "adapter-source-exists": {
+    title: "An adapter source with this name exists",
+    detail: "Choose another name. The name of an adapter source cannot be changed later.",
+  },
+  "adapter-source-address-invalid": { title: "The Sync API refused this address" },
+  "adapter-source-not-found": {
+    title: "This adapter source is not saved any more",
+    detail:
+      "Another administrator may have deleted it. Choose an adapter source in the side column.",
+  },
+  "adapter-source-builds-disabled": {
+    title: "The package index setting refuses every source build",
+  },
+  "idempotency-conflict": {
+    title: "This request was already sent with other values",
+    detail: "Close the form and open it again.",
+  },
+  "secret-parameter-refused": {
+    title: "The reason looks like a token or a secret",
+    detail: "Change the reason, then try again.",
+  },
+  "request-invalid": { title: "The Sync API refused the values in this form" },
+};
+
+/**
+ * `describeError`, with the refusals of the adapter routes said for the Adapters page. `adapter`
+ * names the version the request was about, for a refusal whose title names it.
+ */
+export function describeAdapterError(
+  error: unknown,
+  adapter?: { name: string; version: string }
+): DescribedError {
+  const described = describeError(error);
+  if (described.kind !== "envelope" || !isEnvelope(error) || described.status === 401) {
+    return described;
+  }
+  const code = described.code ?? "";
+  const message = capitalize(error.error.message);
+  if (!Object.hasOwn(ADAPTER_ERRORS, code)) {
+    return { ...described, title: "The Sync API refused the request", detail: message };
+  }
+  const words = ADAPTER_ERRORS[code];
+  const title =
+    code === "adapter-version-exists" && adapter
+      ? `${adapter.name} ${adapter.version} is already known with another checksum`
+      : words.title;
+  return { ...described, title, detail: words.detail ?? message, notFound: false };
 }
 
 const strings = (value: unknown): string[] =>

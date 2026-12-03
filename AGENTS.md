@@ -82,6 +82,7 @@ uv run invoke docs.docusaurus
 ```text
 infrahub-sync/
 ├─ infrahub_sync/                # Source
+├─ adapters/                     # One project for each maintained source adapter
 ├─ examples/                     # Example sync configs and templates
 ├─ tasks/                        # Invoke task definitions
 ├─ docs/                         # Docusaurus (npm project)
@@ -93,23 +94,33 @@ infrahub-sync/
 [`development/knowledge/repository-tour.md`](docs/docs/development/knowledge/repository-tour.md) is the
 canonical inventory of `infrahub_sync/`. It maps every current package — the CLI and its HTTP
 client, configuration admission, the service and worker, runtime schema, execution, plans,
-product storage, adapters, cache, generator, orchestration, the Potenda engine, plugin loading
+product storage, adapters, registered adapter files and the adapter projects, cache, generator, orchestration, the Potenda engine, plugin loading
 and dependency graphs — and separates registered V3 execution from development-only and
 historical material. Read it rather than inferring the layout from the tree above.
 
-Available adapters (`infrahub_sync/adapters/`): `infrahub`, `netbox`, `nautobot`, `aci`, `prometheus`, `peeringmanager`, `ipfabricsync`, `slurpitsync`, `genericrestapi`.
+Available adapters:
+
+- `infrahub` and `genericrestapi` are part of the Sync package (`infrahub_sync/adapters/`), and have no adapter version. `infrahub` is the only destination; `genericrestapi` is a source that `peeringmanager` and `webex` subclass.
+- The other maintained source adapters are projects under `adapters/<name>/`: `aci`, `ipfabricsync`, `msgraphsync`, `nautobot`, `netbox`, `peeringmanager`, `prometheus`, `slurpitsync` and `webex`. Each project has its own `pyproject.toml`, `uv.lock`, declaration (`infrahub-sync-adapter.json`) and tests. `infrahub-sync adapters build` turns a project into an adapter file, an administrator registers the file through the Sync API, and a run loads the registered adapter version that its configuration uses. [`adapters/README.md`](adapters/README.md) is the recipe for a project.
+- A package names its source adapter by `source.name` only. A source whose adapter has no registered version is refused with the finding `missing-adapter`, and a package that sets `source.adapter` with `adapter-override-not-supported`.
 
 ## CLI Commands
 
 - `infrahub-sync configs` — register and inspect configuration packages (safe).
 - `infrahub-sync runs list` — list runs, newest first, optionally for one configuration or version (safe).
 - `infrahub-sync runs show` / `runs plan` / `runs results` / `runs artifacts` — inspect one run, its saved plan, its results and its artifacts (safe).
-- `infrahub-sync whoami` — check which account the API token or the saved session belongs to, whether it is an administrator, and whether the Sync API requires an approved plan (`approval_required`) (safe).
+- `infrahub-sync whoami` — check which account the API token or the saved session belongs to, whether it is an administrator, whether the Sync API requires an approved plan (`approval_required`), and whether it allows source builds (`source_builds`) (safe).
 - `infrahub-sync login` / `logout` — sign in with an account name and a password read from a prompt or `--password-stdin`, and save the session for the Sync API address; sign out and remove the saved session. For every other command, `INFRAHUB_SYNC_API_TOKEN`, when set and not empty, takes precedence over the saved session (safe).
 - `infrahub-sync password` — change the password of your own account; your other sessions end and your API tokens stay.
 - `infrahub-sync tokens list` / `create` / `delete` — manage the API tokens of your own account; `create` prints the value once, and a deleted token is refused afterwards.
 - `infrahub-sync accounts` — manage local accounts (`list`, `create`, `set-password`, `unlock`, `disable`, `enable`, `set-level`, `delete`, `tokens`, `delete-token`); every command needs an administrator, and the `admin` account defined by the environment cannot be changed, except by `accounts unlock`. `accounts delete` cannot be reversed (human approval required).
 - `infrahub-sync credentials` — list and view stored credentials (`list`, `show`; safe), create or change one (`create`, `set`, `describe`), and delete one (`delete`); creating, changing and deleting need an administrator, the value is read from a prompt or from `--token-stdin` / `--password-stdin`, and no command prints a value. `credentials delete` is refused while the latest version of a configuration or a schedule that is not deleted names the credential, and it cannot be reversed (human approval required).
+- `infrahub-sync adapters list` / `show` / `history` / `build-status` — list the adapters with their active versions; view one adapter with its versions and the configurations that are not valid, where `show --declaration` prints the declaration of a version; view the history of its installs and activations; view the state of a build job and the result of its install (safe).
+- `infrahub-sync adapters build` — build the adapter file of an adapter project with the build code of a worker, on this computer, for a site with no network; reads the project with the rules of a source archive, installs the wheels of the project's `uv.lock` checked against their SHA-256 for the target of `--platform` and `--python-tag`, from `--index` (default the public Python Package Index) and each `--additional-index`; runs no code of the project and imports nothing; needs the program `uv` and no Sync API (safe).
+- `infrahub-sync adapters install DIRECTORY` / `--file FILE` / `--source NAME --ref REFERENCE [--directory PATH]` — install an adapter version and make it active for every configuration; needs an administrator. `DIRECTORY` sends an adapter project that a worker builds, `--file` sends a prebuilt adapter file, and `--source` has a worker build the project of an adapter source at a tag or a full commit SHA, from the root of the repository or from `--directory`. `infrahub` and `genericrestapi` are refused. The name of an adapter that the Sync image carries is refused, except from an adapter source of the OpsMill repository at a release tag, or from a prebuilt file with `--file FILE --allow-reserved-name`, which takes the origin of the file on trust and is recorded in the history. Sync verifies no signature of an adapter file (Sync API and human approval required). With `--check`, it validates the configurations against the version, builds nothing and changes nothing (safe).
+- `infrahub-sync adapters activate NAME VERSION` — make a kept version of an adapter active for every configuration; needs an administrator (Sync API and human approval required). With `--check`, it validates the configurations against the version and changes nothing (safe).
+- `infrahub-sync adapters remove` — remove the file of a kept adapter version that is not active; needs an administrator, and cannot be reversed without the file or the adapter source (Sync API and human approval required).
+- `infrahub-sync adapters sources list` / `show` — list the adapter sources, and view one with its address and whether a token is set; no command prints a token (safe). `adapters sources create`, `set-token` and `delete` — create an adapter source, change or remove its token, and delete it; need an administrator, and the token is read from a prompt or from `--token-stdin` (Sync API and human approval required).
 - `infrahub-sync demo prepare netbox` — prepare a Sync service and an Infrahub for the NetBox demo import (the `from-netbox` configuration of `examples/netbox_to_infrahub/`): load the destination schema into Infrahub, create the import branch with `--branch`, and register the configuration with the addresses the worker uses. Needs the stored credentials `netbox-token` and `infrahub-token` (an administrator creates them), an Infrahub that holds no other schema, and `INFRAHUB_API_TOKEN`. Safe to run again; never plans or applies. `invoke dev.demo` runs it against the development stack.
 - `infrahub-sync plan` — create a plan run and review its summary (Sync API required). `diff` is a hidden, deprecated alias.
 - `infrahub-sync verify` — run every pre-write check of `apply` against the destination without writing; needs to reach the destination and does not approve the plan (Sync API required).
@@ -158,7 +169,7 @@ Available adapters (`infrahub_sync/adapters/`): `infrahub`, `netbox`, `nautobot`
 
 Add targeted tests for new features or bug fixes:
 
-- Unit tests for `utils` and adapter edge cases (timeouts, 401/403, empty pages).
+- Unit tests for `utils` and adapter edge cases (timeouts, 401/403, empty pages). The unit tests of a source adapter live in its project, under `adapters/<name>/tests/`; run them with `uv run --locked pytest` from the project directory. The unit tier of the root does not collect them.
 - Parametrized tests for config parsing; prefer parametrization over loops.
 - Mark network/integration tests opt-in (e.g. `-m integration`).
 - Keep tests atomic and single-purpose.
@@ -169,6 +180,19 @@ uv run invoke tests.tests-unit
 
 This runs the offline unit tier. The live tiers and their settings are in
 [`development/guidelines/testing-tiers.md`](docs/docs/development/guidelines/testing-tiers.md).
+
+A bare `pytest` command runs only the offline tests: `addopts` in `pyproject.toml` holds the marker
+expression of `invoke tests.tests-unit`. A `-m` on the command line replaces that expression. So
+`uv run pytest -m integration`, `invoke tests.tests-integration` and `invoke tests.all` send
+requests, including write requests, to whichever development stack answers on the default ports.
+The smoke tests skip, and `invoke dev.smoke` stops before it seeds, when the container that publishes
+the Sync API port belongs to another Compose project than the one that `dev.smoke` names. The default
+Compose project name is the same in every checkout (`infrahub-sync-dev`), so that check does not tell
+a stack started from another checkout apart. Before a command that can select a live test:
+
+- check which checkout started the running stack:
+  `docker ps --format '{{.Names}} {{.Label "com.docker.compose.project.working_dir"}}'`;
+- run the smoke suite only through `uv run invoke dev.smoke`.
 
 ## Documentation
 
@@ -216,10 +240,11 @@ The container image is published to `registry.opsmill.io/opsmill/infrahub-sync` 
 - `tests.tests-unit`, `tests.tests-integration`, `tests.all`, `tests.check-310` (the Python 3.10 legs).
 - `dev.start` (presets `sync`, `infrahub`, `preview`, `demo`; shortcuts `dev.infrahub`, `dev.preview` and `dev.demo`, which also prepares the NetBox demo), `dev.restart`, `dev.smoke`, `dev.destroy` and the rest of the `dev` namespace — the local development stack (`development/docker-compose.yml`).
 - `netbox.start`, `netbox.seed`, `netbox.destroy` — the disposable local NetBox.
+- `adapters.provided-libraries` — write `infrahub_sync/provided_libraries.json` from `uv.lock`; run it after a change of `uv.lock`. `adapters.lock` — run `uv lock` in each project under `adapters/`, with each library that Sync provides held at the version that `infrahub_sync/provided_libraries.json` states; run it after `adapters.provided-libraries` and after a change of the version or the requirements in `pyproject.toml`, because each adapter lock records them, and the build of an adapter file and of the Sync image refuses a lock that does not agree. Each adapter project declares Python 3.11 to 3.13. `adapters.build-all` — build the adapter file of each project under `adapters/`. `adapters.publish-local` — build the wheel of each project under `adapters/` into the package index of the development stack (`development/package-index/`, served by the `package-index` Compose profile), and create its development certificate authority when it is missing; `dev.preview` and `dev.demo` run it first.
+- A Dependabot pull request of the `pip` ecosystem changes `pyproject.toml`, `uv.lock` or both, and no workflow refreshes the files that depend on them. Check out its branch, run `uv lock`, `uv run invoke adapters.provided-libraries` and `uv run invoke adapters.lock`, in this order, and commit the changed files to the branch. Do it last, before the merge: a rebase or a recreation of the pull request by Dependabot replaces the commits on its branch. `trigger-push-stable.yml` and `update-infrahub-sdk.yml` run both tasks themselves.
 
 ## Known Issues and Limitations
 
-- Optional dependencies (e.g. `pynetbox`, `pynautobot`) may be missing, producing import warnings.
 - `plan`, `sync`, and `apply` require a running Sync API and its destination servers. `verify` requires the Sync API and connects to the destination.
 - Docs npm audit may flag dev-only vulnerabilities; they do not affect the Python package.
 
@@ -262,8 +287,8 @@ A platform file that copies text instead must include the "Required Development 
 
 ## Adding a New Adapter
 
-See [`development/guides/adding-an-adapter.md`](docs/docs/development/guides/adding-an-adapter.md) for the full
-step-by-step procedure. Supporting developer reference lives under `docs/docs/development/`:
+A new source adapter is a project of its own under `adapters/<name>/`, never a module of the Sync package ([ADR 0058](dev/adr/0058-a-maintained-adapter-is-a-registered-file.md)). Only the Infrahub adapter and the generic REST API adapter live in `infrahub_sync/adapters/`. See [`development/guides/adding-an-adapter.md`](docs/docs/development/guides/adding-an-adapter.md) for the full
+step-by-step procedure, and [`adapters/README.md`](adapters/README.md) for the files of a project. Supporting developer reference lives under `docs/docs/development/`:
 
 - [Adapter knowledge](docs/docs/development/knowledge/index.md) — how the sync engine, the adapter contract, schema mapping, and the incremental cache work.
 - [Adapter guidelines](docs/docs/development/guidelines/index.md) — the rules for writing and testing an adapter.
@@ -276,10 +301,11 @@ Core rule unchanged: provide a read-only `diff` pathway and validate it before e
 `docs/docs/development/` is not adapter-only. When the work is not an adapter, start here:
 
 - [The shared execution surface](docs/docs/development/knowledge/execution-surface.md) — the typed entry point
-  used by the service worker and the direct Prefect flow. The CLI submits runs through the Sync HTTP API;
-  the direct Prefect flow calls the execution module through `run_remote_request`.
-- [Prefect orchestration](docs/docs/development/knowledge/orchestration-prefect.md) — the optional
-  orchestration integration and its import boundary.
+  used by the service worker. The CLI submits runs through the Sync HTTP API. The direct Prefect flow is
+  retired in 3.0: it refuses every request, and a plan through Prefect is a registered run that the Sync
+  API starts. `run_remote_request`, its former entry point, has no caller in a deployment.
+- [Prefect orchestration](docs/docs/development/knowledge/orchestration-prefect.md) — the service
+  integration, the retired direct integration and the import boundary.
 - [Quality gates](docs/docs/development/knowledge/quality-gates.md) — what the lint and format aggregates
   really do, and the Pylint gate.
 - [Testing](docs/docs/development/guidelines/testing.md) — repository-wide test rules.

@@ -9,7 +9,7 @@ can reach the conversion, and every output is scanned for it.
 - ``url: ${NETBOX_TOKEN}`` names a credential variable in an address placeholder.
 - An address holds the canary as its password, with or without a scheme, in the value v2
   used or in the value that lost to it.
-- A setting the bundled adapter does not accept holds the canary, whatever its name.
+- A setting the adapter does not accept holds the canary, whatever its name.
 - A V3 package, a list and a scalar that hold the canary are given to the command.
 
 The outputs scanned are the written package, standard output, standard error and the logs
@@ -31,7 +31,7 @@ from typer.testing import CliRunner
 
 from infrahub_sync import cli
 from infrahub_sync.cli import app
-from infrahub_sync.configuration.capabilities import get_adapter_capabilities
+from infrahub_sync.configuration.capabilities import PACKAGED_DECLARATIONS, get_adapter_capabilities
 from infrahub_sync.configuration.conversion import (
     V2_ENVIRONMENT_FIRST,
     V2_NON_CREDENTIAL_VARIABLES,
@@ -39,6 +39,7 @@ from infrahub_sync.configuration.conversion import (
     convert_v2_configuration,
     visible_v2_variables,
 )
+from infrahub_sync.configuration.conversion_declarations import ConversionDeclarations
 from infrahub_sync.configuration.conversion_report import next_step_lines, refusal_lines, report_lines
 
 if TYPE_CHECKING:
@@ -96,7 +97,9 @@ def _with_literal_credentials(data: dict[str, Any]) -> dict[str, Any]:
         adapter = planted[side]
         settings = adapter.setdefault("settings", {}) or {}
         adapter["settings"] = settings
-        for setting in get_adapter_capabilities(adapter["name"]).credential_setting_paths:
+        for setting in get_adapter_capabilities(
+            adapter["name"], declarations=PACKAGED_DECLARATIONS
+        ).credential_setting_paths:
             settings[setting] = CANARY
     return planted
 
@@ -165,10 +168,16 @@ def _environment(example: str | None = None) -> dict[str, str]:
 
 @pytest.fixture(autouse=True)
 def _clean_environment(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Start from no v2 variable and no terminal; each test sets what it plants."""
+    """Start from no v2 variable and no terminal; each test sets what it plants.
+
+    The command reads the declarations of the test session's Sync package, which holds the moved
+    adapters (`tests/conftest.py`), in place of the Sync API: these tests are about the output,
+    and `tests/cli/test_convert_command.py` covers where the declaration comes from.
+    """
     for name in (*V2_NON_CREDENTIAL_VARIABLES, *CREDENTIAL_VARIABLES):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setattr(cli, "_stdin_is_terminal", lambda: False)
+    monkeypatch.setattr(cli, "_conversion_declarations", lambda *_: ConversionDeclarations())
 
 
 def _result_text(result: ConversionResult) -> str:
@@ -188,7 +197,9 @@ def _result_text(result: ConversionResult) -> str:
 def _convert_with_function(
     data: dict[str, Any], environment: dict[str, str], source_url: str | None = None
 ) -> ConversionResult:
-    return convert_v2_configuration(data, visible_v2_variables(environment), source_url=source_url)
+    return convert_v2_configuration(
+        data, visible_v2_variables(environment), source_url=source_url, declarations=PACKAGED_DECLARATIONS
+    )
 
 
 def _convert_with_command(

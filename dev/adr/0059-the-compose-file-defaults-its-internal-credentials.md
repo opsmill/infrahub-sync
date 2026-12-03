@@ -41,7 +41,7 @@ possible. An operator who runs a deployment with real data can set every value i
   `INFRAHUB_SYNC_ENCRYPTION_KEY` stay required, for the reasons in the context.
 - The credentials of sources and destinations are not in `.env`: an administrator stores them in
   the Sync API, which encrypts them with `INFRAHUB_SYNC_ENCRYPTION_KEY`.
-- The constitution (version 1.5.0) allows this as a named exception to Principle VI.
+- The constitution (version 2.1.0) allows this as a named exception to Principle VI.
 - The file's header comment and the operator documentation state each default and say to replace
   it for a deployment that holds real data.
 

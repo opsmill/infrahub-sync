@@ -1,4 +1,6 @@
-from infrahub_sync.adapters.nautobot import NautobotAdapter
+from __future__ import annotations
+
+from infrahub_sync.plugin_loader import PluginLoader
 
 from .sync_models import (
     BuiltinTag,
@@ -25,11 +27,15 @@ from .sync_models import (
     StatusGeneric,
 )
 
+# Load adapter class dynamically at runtime
+
+_AdapterBaseClass = PluginLoader().resolve("nautobot")
+
 
 # -------------------------------------------------------
 # Generated file - do not edit.
 # -------------------------------------------------------
-class NautobotSync(NautobotAdapter):
+class NautobotSync(_AdapterBaseClass):
     CoreStandardGroup = CoreStandardGroup
     BuiltinTag = BuiltinTag
     InfraAutonomousSystem = InfraAutonomousSystem

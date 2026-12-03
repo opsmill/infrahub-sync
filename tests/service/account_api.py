@@ -39,6 +39,7 @@ if TYPE_CHECKING:
     from httpx import Response
 
     from infrahub_sync.product_store import Account, AuditEvent, ProductProjection
+    from infrahub_sync.service.adapter_actions import AdapterRegistrationSettings
 
 PASSWORD = "correct-horse-battery"  # noqa: S105 - a test value, not a secret.
 NEW_PASSWORD = "another-horse-battery"  # noqa: S105 - a test value, not a secret.
@@ -241,11 +242,17 @@ def bearer(value: str) -> dict[str, str]:
 
 
 def build_account_api(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, credential_key: bytes | None = None
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    credential_key: bytes | None = None,
+    adapter_settings: AdapterRegistrationSettings | None = None,
 ) -> AccountApi:
     """Return the API with ``admin``, ``root`` and ``alice``, under the text gate and a clock at ``T0``.
 
     With ``credential_key``, the credential routes encrypt with it; without, they answer ``503``.
+    With ``adapter_settings``, the adapter routes check a file against them; without, against the
+    settings of the process.
     """
     monkeypatch.setenv(SESSION_IDLE_SECONDS_ENV, str(IDLE_SECONDS))
     gate = TextGate()
@@ -275,7 +282,7 @@ def build_account_api(
         from infrahub_sync.service.credential_crypto import CredentialCipher
 
         cipher = CredentialCipher(credential_key)
-    application = create_app(service, resolver, routes, credential_cipher=cipher)
+    application = create_app(service, resolver, routes, credential_cipher=cipher, adapter_settings=adapter_settings)
     api = AccountApi(client=TestClient(application), store=store, service=service, clock=clock, gate=gate)
     api.add("root", administrator=True)
     api.add("alice")

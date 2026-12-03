@@ -3,7 +3,7 @@ import { useState } from "react";
 
 import { $api, fetchClient } from "./client";
 import { scheduleQuery } from "./queries";
-import type { Schedule } from "./types";
+import type { AdapterAnswer, BuildJob, Schedule } from "./types";
 
 /**
  * One idempotency key per intent. A dialog keeps its key while it is open, so pressing the
@@ -281,6 +281,132 @@ export const setCredentialValue = (
     fetchClient.PUT("/credentials/{name}/value", {
       params: { path: { name }, header: { "Idempotency-Key": idempotencyKey } },
       body: fields,
+    })
+  );
+
+/* ---------- adapters ---------- */
+
+/** After an install or a new adapter source, every list is read again, whatever the answer. */
+export function useInvalidateAdapters() {
+  return useInvalidate();
+}
+
+/**
+ * The answer of an install request: the answer of a check or an install (`200`, `201`), the build
+ * job that a worker runs (`202`), or the refusal to describe.
+ */
+export type InstallResult =
+  | { kind: "answer"; answer: AdapterAnswer }
+  | { kind: "job"; job: BuildJob }
+  | { kind: "refused"; error: unknown };
+
+async function sendInstall(
+  request: () => Promise<{ data?: unknown; error?: unknown; response: Response }>
+): Promise<InstallResult> {
+  try {
+    const { data, error, response } = await request();
+    if (!response.ok) return { kind: "refused", error };
+    if (response.status === 202) return { kind: "job", job: data as BuildJob };
+    return { kind: "answer", answer: data as AdapterAnswer };
+  } catch (error) {
+    // A network failure, or an answer without a Sync API envelope.
+    return { kind: "refused", error };
+  }
+}
+
+/** What an install of a `.zip` asks for, besides its bytes. */
+export interface ZipInstallOptions {
+  reason: string;
+  check: boolean;
+  /** For a prebuilt file only: accept a name of the list of the image (FR-020, T181). */
+  allowReservedName?: boolean;
+}
+
+/**
+ * `POST /adapters/install/file` (a prebuilt file) or `POST /adapters/install/source` (a source
+ * archive), for an administrator. The body is the bytes of the `.zip` the page read, sent as they
+ * are with `Content-Type: application/zip`. The fetch client is called directly, so the bytes do not
+ * stay in the cache of mutations. A new `idempotencyKey` for each intent: a new check, an install,
+ * and the resend with `allowReservedName`.
+ */
+export function installAdapterZip(
+  kind: "file" | "archive",
+  bytes: Uint8Array,
+  { reason, check, allowReservedName = false }: ZipInstallOptions,
+  idempotencyKey: string
+): Promise<InstallResult> {
+  const common = {
+    // The generated type of a raw body is a string; the bytes are sent unchanged.
+    body: bytes as unknown as string,
+    bodySerializer: (body: unknown) => body as BodyInit,
+    headers: { "Content-Type": "application/zip" },
+  };
+  const header = { "Idempotency-Key": idempotencyKey };
+  if (kind === "file") {
+    return sendInstall(() =>
+      fetchClient.POST("/adapters/install/file", {
+        ...common,
+        params: {
+          query: { reason, check, ...(allowReservedName ? { allow_reserved_name: true } : {}) },
+          header,
+        },
+      })
+    );
+  }
+  return sendInstall(() =>
+    fetchClient.POST("/adapters/install/source", {
+      ...common,
+      params: { query: { reason, check }, header },
+    })
+  );
+}
+
+/** What an install from an adapter source asks for: the body of the route. */
+export interface SourceInstallRequest {
+  adapterSource: string;
+  reference: string;
+  directory: string;
+  reason: string;
+  check: boolean;
+}
+
+/**
+ * `POST /adapters/install/adapter-source`, for an administrator. It answers a build job, also for
+ * a check, which runs on a worker. An empty directory is left out: the project is at the root.
+ */
+export function installFromAdapterSource(
+  { adapterSource, reference, directory, reason, check }: SourceInstallRequest,
+  idempotencyKey: string
+): Promise<InstallResult> {
+  return sendInstall(() =>
+    fetchClient.POST("/adapters/install/adapter-source", {
+      params: { header: { "Idempotency-Key": idempotencyKey } },
+      body: {
+        adapter_source: adapterSource,
+        reference: reference.trim(),
+        ...(directory.trim() ? { directory: directory.trim() } : {}),
+        reason: reason.trim(),
+        check,
+      },
+    })
+  );
+}
+
+/**
+ * `POST /adapter-sources`, for an administrator. It carries the token of a private repository, so
+ * it calls the fetch client directly, as the requests that carry a password do; the caller clears
+ * the token after any answer. The answer holds whether a token is set, never the token.
+ */
+export const createAdapterSource = (
+  name: string,
+  address: string,
+  token: string | null,
+  idempotencyKey: string
+) =>
+  sendSecret(() =>
+    fetchClient.POST("/adapter-sources", {
+      params: { header: { "Idempotency-Key": idempotencyKey } },
+      body: { name: name.trim(), address: address.trim(), token },
     })
   );
 

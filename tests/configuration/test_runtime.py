@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from infrahub_sync.configuration import ConfigurationPackage
+from infrahub_sync.configuration.capabilities import PACKAGED_DECLARATIONS
 
 
 def test_runtime_instance_resolves_declared_credentials_without_ambient_lookup(monkeypatch) -> None:
@@ -36,7 +37,9 @@ def test_runtime_instance_resolves_declared_credentials_without_ambient_lookup(m
 
     # The Sync API releases the fields of the named credential for each block.
     released = {"source": {"token": registered}, "destination": {"token": registered}}
-    instance = resolve_runtime_instance(package, directory="/registered", released=released)
+    instance = resolve_runtime_instance(
+        package, directory="/registered", released=released, declarations=PACKAGED_DECLARATIONS
+    )
     assert instance.source.settings is not None
     assert instance.destination.settings is not None
     assert instance.source.settings["token"] == registered
@@ -65,7 +68,7 @@ def test_null_adapter_settings_still_carry_the_registered_context(monkeypatch) -
         }
     )
 
-    instance = resolve_runtime_instance(package, directory="/registered")
+    instance = resolve_runtime_instance(package, directory="/registered", declarations=PACKAGED_DECLARATIONS)
     for adapter in (instance.source, instance.destination):
         assert adapter.settings is not None
         assert is_registered_context(adapter.settings)

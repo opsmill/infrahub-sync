@@ -18,7 +18,8 @@ from hashlib import blake2b
 from typing import TYPE_CHECKING, Any, Literal, cast
 from urllib.parse import urlsplit
 
-from .capabilities import BUILTIN_ADAPTER_CAPABILITIES, UnknownCredentialMethodError, credential_field_map
+from .capabilities import UnknownCredentialMethodError, adapter_capabilities, adapter_validator, credential_field_map
+from .credential_admission import StoredCredentialFinding, stored_credential_findings
 from .credentials import (
     _TRUNCATION_MARKER,
     CredentialConfigurationError,
@@ -38,9 +39,16 @@ from .storage import UNSUPPORTED_STORE_MESSAGE, UNSUPPORTED_STORE_REASON
 from .warnings import accumulate_intentional_omissions, accumulate_unqualified_optional_features
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable
+    from collections.abc import Callable, Collection, Iterable
 
-    from .capabilities import AdapterConfigurationCapabilities, AdapterRole
+    from infrahub_sync.adapter_files.declaration import AdapterDeclaration
+
+    from .capabilities import (
+        AdapterConfigurationCapabilities,
+        AdapterRole,
+        ConfigurationValidator,
+        DeclarationSource,
+    )
 
 # Absolute settings name where to connect; relative ones name a path beneath it. Applying one
 # rule to both would refuse every legitimate relative endpoint.
@@ -53,6 +61,7 @@ _ALLOWED_URL_SCHEMES = frozenset({"http", "https"})
 # order the defects were declared in.
 _MAX_REPORTED_FINDINGS = 256
 
+_CODE_ADAPTER_OVERRIDE_NOT_SUPPORTED = "adapter-override-not-supported"
 _CODE_ADAPTER_ROLE_MISMATCH = "adapter-role-mismatch"
 _CODE_ADAPTER_VALIDATOR_FINDING = "adapter-validator-finding"
 _CODE_CREDENTIAL_NOT_USED = "credential-not-used"
@@ -65,6 +74,9 @@ _CODE_UNSUPPORTED_SYNC_STORE = UNSUPPORTED_STORE_REASON
 _CODE_SETTING_CONTAINS_CREDENTIAL_MATERIAL = "setting-contains-credential-material"
 _CODE_SETTING_NOT_A_STRING = "setting-not-a-string"
 _CODE_UNDECLARED_SETTING = "undeclared-setting"
+
+ADAPTER_OVERRIDE_NOT_SUPPORTED = _CODE_ADAPTER_OVERRIDE_NOT_SUPPORTED
+"""The code of the finding for a package that sets ``source.adapter`` or ``destination.adapter``."""
 
 # "~2" marks a truncated diagnostic pointer, and the finding pointer grammar refuses it: a "~"
 # there must introduce "~0" or "~1". This marker is legal and, in a finding as the core emits
@@ -90,7 +102,8 @@ _CHECK_OPTIONAL_FEATURES = "features"
 
 # Where an adapter-owned validator has standing to report. Its own role's subtree, plus the
 # package content that belongs to no role: a schema mapping is declared once for the package
-# and the shipped genericrestapi validator legitimately reports at it under either role.
+# and the rule `relative-mapping-endpoints` of the REST adapter declarations legitimately reports
+# at it under either role.
 _ROLE_INDEPENDENT_VALIDATOR_PREFIXES = ("/configuration/schema_mapping",)
 
 
@@ -394,12 +407,12 @@ def _contained_validator_failure(
 def _accumulate_adapter_validator(
     package: ConfigurationPackage,
     capabilities: AdapterConfigurationCapabilities,
+    validator: ConfigurationValidator | None,
     *,
     role: AdapterRole,
     secrets: Sequence[str],
 ) -> list[_AccumulatedFinding]:
-    """Run one adapter-owned validator, keeping its own codes and locations."""
-    validator = capabilities.validator
+    """Run the validator of one adapter, keeping its own codes and locations."""
     if validator is None:
         return []
     # Everything the validator can influence stays inside one contained block. Its shape check
@@ -440,6 +453,7 @@ def _accumulate_adapter_validator(
 def _accumulate_adapter(
     package: ConfigurationPackage,
     capabilities: AdapterConfigurationCapabilities,
+    validator: ConfigurationValidator | None,
     *,
     role: AdapterRole,
     settings: Mapping[str, object],
@@ -478,7 +492,7 @@ def _accumulate_adapter(
             continue
         location = _settings_pointer(prefix, setting_name, secrets)
         accumulated.extend(_accumulate_url_setting(value, setting_name=setting_name, location=location))
-    accumulated.extend(_accumulate_adapter_validator(package, capabilities, role=role, secrets=secrets))
+    accumulated.extend(_accumulate_adapter_validator(package, capabilities, validator, role=role, secrets=secrets))
     paths = capabilities.credential_setting_paths
     accumulated.extend(_accumulate_credential_paths(settings, paths, prefix, secrets=secrets))
     return accumulated
@@ -503,7 +517,7 @@ def _is_within(location: str, prefixes: tuple[str, ...]) -> bool:
 
 
 def _accumulate_unused_credential(
-    adapter: Any, *, role: AdapterRole, secrets: Sequence[str]
+    adapter: Any, *, role: AdapterRole, secrets: Sequence[str], declarations: DeclarationSource
 ) -> list[_AccumulatedFinding]:
     """Refuse a named credential the block's adapter and ``auth_method`` never use.
 
@@ -515,7 +529,7 @@ def _accumulate_unused_credential(
     if name is None:
         return []
     try:
-        field_map = credential_field_map(adapter.name, adapter.settings or {})
+        field_map = credential_field_map(adapter.name, adapter.settings or {}, declarations=declarations)
     except UnknownCredentialMethodError:
         return []
     if field_map.needs_credential:
@@ -532,20 +546,45 @@ def _accumulate_unused_credential(
     ]
 
 
-def _accumulate(package: ConfigurationPackage, secrets: Sequence[str] = ()) -> tuple[_AccumulatedFinding, ...]:
-    """Run every check in the shipped execution order, never raising for a declared defect."""
+def _accumulate_adapter_override(adapter: Any, *, role: AdapterRole) -> list[_AccumulatedFinding]:
+    """Report a block that names the code of its adapter with the ``adapter`` setting (spec 031, FR-024).
+
+    Sync loads a source adapter from the registered version of the adapter that ``name`` names,
+    so a package cannot name other code. The message names the setting and never its value. A
+    version that was stored with the setting still parses, and reports this finding.
+    """
+    if getattr(adapter, "adapter", None) is None:
+        return []
+    return [
+        _accumulated(
+            code=ADAPTER_OVERRIDE_NOT_SUPPORTED,
+            location=f"/configuration/{role}/adapter",
+            message=(
+                f"{role}.adapter is not supported: Sync loads the adapter that {role}.name names from its "
+                f"registered version; register a configuration version without {role}.adapter"
+            ),
+        )
+    ]
+
+
+def _accumulate(
+    package: ConfigurationPackage, secrets: Sequence[str] = (), *, declarations: DeclarationSource
+) -> tuple[_AccumulatedFinding, ...]:
+    """Run every check in the shipped execution order, never raising for a declared defect.
+
+    Each adapter is judged with its declaration from ``declarations``.
+    """
     accumulated: list[_AccumulatedFinding] = []
     accumulated.extend(_from_check(_CHECK_STORE, _accumulate_store(package)))
     source = package.configuration.source
     destination = package.configuration.destination
-    source_capabilities = BUILTIN_ADAPTER_CAPABILITIES.get(source.name)
-    destination_capabilities = BUILTIN_ADAPTER_CAPABILITIES.get(destination.name)
-    roles: tuple[tuple[AdapterRole, Any, AdapterConfigurationCapabilities | None], ...] = (
-        ("source", source, source_capabilities),
-        ("destination", destination, destination_capabilities),
+    roles: tuple[tuple[AdapterRole, Any, AdapterDeclaration | None], ...] = (
+        ("source", source, declarations.get(source.name)),
+        ("destination", destination, declarations.get(destination.name)),
     )
-    for role, adapter, capabilities in roles:
-        if capabilities is None:
+    for role, adapter, declaration in roles:
+        accumulated.extend(_from_check(role, _accumulate_adapter_override(adapter, role=role)))
+        if declaration is None:
             # Settings cannot be judged against a surface that does not exist, so this role
             # reports exactly one finding and the rest of the package is unaffected.
             accumulated.extend(
@@ -569,20 +608,29 @@ def _accumulate(package: ConfigurationPackage, secrets: Sequence[str] = ()) -> t
                 role,
                 _accumulate_adapter(
                     package,
-                    capabilities,
+                    adapter_capabilities(declaration),
+                    adapter_validator(declaration),
                     role=role,
                     settings=adapter.settings or {},
                     secrets=secrets,
                 ),
             )
         )
-        accumulated.extend(_from_check(role, _accumulate_unused_credential(adapter, role=role, secrets=secrets)))
+        accumulated.extend(
+            _from_check(
+                role, _accumulate_unused_credential(adapter, role=role, secrets=secrets, declarations=declarations)
+            )
+        )
     # The warning families run last, appended after the shipped execution order, so a
     # package carrying any legacy defect keeps its shipped first-error message at the
     # wrapper. Warnings before an error here are what the wrapper's first-*error* rule
     # exists for.
     accumulated.extend(_from_module(_CHECK_OMISSIONS, accumulate_intentional_omissions(package, secrets)))
-    accumulated.extend(_from_module(_CHECK_OPTIONAL_FEATURES, accumulate_unqualified_optional_features(package)))
+    accumulated.extend(
+        _from_module(
+            _CHECK_OPTIONAL_FEATURES, accumulate_unqualified_optional_features(package, declarations=declarations)
+        )
+    )
     return tuple(accumulated)
 
 
@@ -607,8 +655,14 @@ def _one_check_per_location(accumulated: tuple[_AccumulatedFinding, ...]) -> lis
     return kept
 
 
-def collect_findings(package: ConfigurationPackage, secrets: Sequence[str] = ()) -> tuple[ValidationFinding, ...]:
+def collect_findings(
+    package: ConfigurationPackage, secrets: Sequence[str] = (), *, declarations: DeclarationSource
+) -> tuple[ValidationFinding, ...]:
     """Return every declared defect as a finding, in the stable cross-interface order.
+
+    ``declarations`` gives the declaration of the source adapter and of the destination adapter.
+    The caller chooses the source: the declarations of the Sync package, or the declaration of
+    the active version of the adapter that the source names.
 
     ``secrets`` are the collected values a caller-declared key must not disclose. They are
     read here and never stored: a key carrying one is replaced whole before the length
@@ -624,7 +678,7 @@ def collect_findings(package: ConfigurationPackage, secrets: Sequence[str] = ())
     # sort_findings orders by (location, severity, code), and _one_check_per_location has
     # already made (code, location) unique, so no two findings can tie there. Uniqueness is
     # structural, which is why nothing breaks a tie before the cut below.
-    findings = sort_findings(_one_check_per_location(_accumulate(package, secrets)))
+    findings = sort_findings(_one_check_per_location(_accumulate(package, secrets, declarations=declarations)))
     if len(findings) <= _MAX_REPORTED_FINDINGS:
         return findings
     suppressed = findings[_MAX_REPORTED_FINDINGS:]
@@ -643,9 +697,12 @@ def collect_findings(package: ConfigurationPackage, secrets: Sequence[str] = ())
     return sort_findings([limit_reached, *findings[:_MAX_REPORTED_FINDINGS]])
 
 
-def validate_package_credentials(package: ConfigurationPackage) -> None:
-    """Prove that the declared package holds no credential value and no other declared defect."""
-    accumulated = _accumulate(package)
+def validate_package_credentials(package: ConfigurationPackage, *, declarations: DeclarationSource) -> None:
+    """Prove that the declared package holds no credential value and no other declared defect.
+
+    Each adapter is judged with its declaration from ``declarations``.
+    """
+    accumulated = _accumulate(package, declarations=declarations)
     for item in accumulated:
         # The first *error* of the untruncated, execution-ordered accumulation: the defect
         # the raise-first code reported, so the message is the one it produced. Errors
@@ -653,3 +710,77 @@ def validate_package_credentials(package: ConfigurationPackage) -> None:
         # warning-only package passes.
         if item.finding.severity == "error":
             raise CredentialConfigurationError(item.legacy_message)
+
+
+class _WithSourceDeclaration:
+    """The declarations of a caller, with one declaration in place of the one of the source adapter."""
+
+    def __init__(self, source_name: str, declaration: AdapterDeclaration | None, others: DeclarationSource) -> None:
+        self._source_name = source_name
+        self._declaration = declaration
+        self._others = others
+
+    def get(self, name: str) -> AdapterDeclaration | None:
+        """Return the given declaration for the source adapter, and the caller's one for any other name."""
+        return self._declaration if name == self._source_name else self._others.get(name)
+
+
+@dataclass(frozen=True, slots=True)
+class AdapterValidation:
+    """What the validation of one package with one adapter declaration found.
+
+    ``findings`` holds every finding, in the stable cross-interface order: the findings of
+    :func:`collect_findings` and one for each stored credential that cannot serve its block.
+    ``stored_credentials`` holds the second group with the details that a refusal names.
+    """
+
+    findings: tuple[ValidationFinding, ...]
+    stored_credentials: tuple[StoredCredentialFinding, ...] = ()
+
+    @property
+    def errors(self) -> tuple[ValidationFinding, ...]:
+        """Return the findings with the severity ``error``."""
+        return tuple(finding for finding in self.findings if finding.severity == "error")
+
+    @property
+    def valid(self) -> bool:
+        """Return whether the package has no error finding: a run may use it with this adapter."""
+        return not self.errors
+
+
+def validate_for_adapter(
+    package: ConfigurationPackage,
+    declaration: AdapterDeclaration | None,
+    *,
+    declarations: DeclarationSource,
+    stored_fields: Callable[[str], Collection[str] | None],
+    secrets: Sequence[str] = (),
+) -> AdapterValidation:
+    """Validate a package with the declaration of one adapter version (spec 031, research R12).
+
+    This function defines what "validated" means for a configuration version and an adapter
+    version. The registration of a configuration version, an install, an activation, the check
+    for a schedule and the run all call it, so that a recorded validation means the same thing everywhere:
+
+    - the findings of :func:`collect_findings`, with ``declaration`` as the declaration of the
+      source adapter;
+    - the stored-credential check: each block whose named stored credential does not exist, or
+      does not hold a field that the adapter and its ``auth_method`` need.
+
+    It does not read the destination schema, and it reads no store and no network.
+
+    ``declaration`` is the declaration of the adapter that the source names: the one of the
+    active version, or of the version that an install or an activation makes active. ``None`` gives the finding
+    ``missing-adapter``. ``declarations`` gives the declaration of the destination adapter, which
+    is part of Sync. ``stored_fields`` answers the field names that a stored credential holds, or
+    ``None`` when no credential has the name; a caller that records the result passes a function
+    that reads inside its own transaction, with the credentials locked. ``secrets`` are redacted
+    from the declared keys that a finding names.
+    """
+    source = _WithSourceDeclaration(package.configuration.source.name, declaration, declarations)
+    stored = stored_credential_findings(package, stored_fields, declarations=source)
+    declared = collect_findings(package, secrets, declarations=source)
+    return AdapterValidation(
+        findings=sort_findings((*declared, *(item.finding for item in stored))),
+        stored_credentials=stored,
+    )

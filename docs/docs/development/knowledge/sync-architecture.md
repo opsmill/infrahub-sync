@@ -97,7 +97,7 @@ records why it works this way.
   a read ends, such as `Load: source read succeeded (full): 5 nodes; DcimDevice 3, LocationSite 2`
   or `Load: destination read failed (ConnectionError)`.
 - **The caller chooses the observer.** `execute_run` takes the private keyword `_read_observer`
-  and sets `Potenda.read_observer` after it built the engine. The direct Prefect flow passes none.
+  and sets `Potenda.read_observer` after it built the engine. `run_remote_request` passes none.
 - **The worker stores.** For a `plan` or `sync` stage, the worker first stores both sides as
   `waiting` in one write (`record_waiting`), then passes a `StoreSideReadObserver`
   (`infrahub_sync/service/read_progress.py`). The observer writes one JSON document for each side
@@ -328,7 +328,7 @@ a registered package cannot declare one. See [local adapters](../../adapters/loc
 ### See also
 
 - [Repository tour](repository-tour.md) — locate the module responsible for each stage or record.
-- [Prefect orchestration](orchestration-prefect.md) — distinguish service execution from the direct Prefect integration.
+- [Prefect orchestration](orchestration-prefect.md) — distinguish service execution from the direct Prefect integration, which is retired in 3.0.
 - [Incremental extraction and cache](incremental-and-cache.md) — understand retained extraction data and cache behavior.
 - [The saved plan artifact](plan-artifact.md) — inspect the plan's manifest and operations.
 - [Adding an adapter](../guides/adding-an-adapter.md) — implement and test a connector.

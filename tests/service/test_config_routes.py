@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import ast
 import json
-from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from hashlib import sha256
 from pathlib import Path
@@ -14,13 +13,15 @@ from typing import TYPE_CHECKING, cast
 import pytest
 import yaml
 
+from infrahub_sync.configuration.capabilities import PACKAGED_DECLARATIONS
+from tests.declaration_sources import use_adapter_code
+
 pytest.importorskip("fastapi")
 
 from fastapi.testclient import TestClient
 
 from infrahub_sync.client import RegisteredConfigurationResource, RegisteredVersionResource
-from infrahub_sync.configuration import schema_validation
-from infrahub_sync.configuration.capabilities import BUILTIN_ADAPTER_CAPABILITIES, DestinationSchemaReadError
+from infrahub_sync.configuration.capabilities import DestinationSchemaReadError
 from infrahub_sync.configuration.models import ValidationFinding
 from infrahub_sync.configuration.validation import collect_findings
 from infrahub_sync.plan.canonical import canonical_json_bytes
@@ -1698,11 +1699,7 @@ def _spied_schema_reads(monkeypatch: pytest.MonkeyPatch) -> list[str]:
         branches.append(branch)
         return _BRANCH_SNAPSHOT
 
-    table = dict(BUILTIN_ADAPTER_CAPABILITIES)
-    table["infrahub"] = replace(
-        table["infrahub"], destination_schema_accessor=accessor, destination_access_accessor=None
-    )
-    monkeypatch.setattr(schema_validation, "BUILTIN_ADAPTER_CAPABILITIES", table)
+    use_adapter_code(monkeypatch, "infrahub", destination_schema_accessor=accessor, destination_access_accessor=None)
     return branches
 
 
@@ -1789,7 +1786,10 @@ def test_validate_without_a_branch_reads_no_schema_and_is_unchanged(
     assert branches == []
     body = response.json()
     assert body["destination_schema_fingerprint"] is None
-    assert body["findings"] == [finding.model_dump(mode="json") for finding in collect_findings(package(data))]
+    assert body["findings"] == [
+        finding.model_dump(mode="json")
+        for finding in collect_findings(package(data), declarations=PACKAGED_DECLARATIONS)
+    ]
 
 
 def _without_content(body: object) -> bool:
@@ -1879,7 +1879,9 @@ def test_an_administrator_checks_a_package_and_registers_nothing(tmp_path: Path)
     assert body["name"] == "from-netbox"
     assert body["destination_read"] == "not_requested"
     assert body["destination_schema_fingerprint"] is None
-    assert body["findings"] == [finding.model_dump(mode="json") for finding in collect_findings(checked)]
+    assert body["findings"] == [
+        finding.model_dump(mode="json") for finding in collect_findings(checked, declarations=PACKAGED_DECLARATIONS)
+    ]
     assert body["offset"] == 0
     assert body["total_findings"] == len(body["findings"])
     assert body["next_offset"] is None
@@ -2086,11 +2088,7 @@ def _failing_schema_reads(monkeypatch: pytest.MonkeyPatch, reason: str, detail: 
         msg = "the destination schema could not be read"
         raise DestinationSchemaReadError(msg, reason=reason, detail=detail)
 
-    table = dict(BUILTIN_ADAPTER_CAPABILITIES)
-    table["infrahub"] = replace(
-        table["infrahub"], destination_schema_accessor=accessor, destination_access_accessor=None
-    )
-    monkeypatch.setattr(schema_validation, "BUILTIN_ADAPTER_CAPABILITIES", table)
+    use_adapter_code(monkeypatch, "infrahub", destination_schema_accessor=accessor, destination_access_accessor=None)
 
 
 @pytest.mark.parametrize("reason", _READ_FAILURE_REASONS)

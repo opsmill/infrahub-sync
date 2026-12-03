@@ -1,0 +1,101 @@
+---
+# from-webex: read locations, workspaces and devices from Webex and write
+# them to Infrahub. The `webex` adapter is a source only: it sends GET
+# requests to Webex and never changes data in Webex.
+#
+# This file is the `configuration` of a configuration package. The example has no
+# package.yml yet: the adapter must first be registered with the Sync service as an
+# adapter file, built from adapters/webex/ (see README.md in this directory).
+#
+# Load schema.yml into Infrahub first: infrahubctl schema load schema.yml
+#
+# This file holds no secret. The source block names the stored credential
+# `webex-token`, whose field `token` holds a Webex access token. The Sync API
+# releases it to the worker for a run, and the adapter receives it as the
+# setting `token`. An administrator creates the two credentials before
+# registering the package:
+#   infrahub-sync credentials create webex-token
+#   infrahub-sync credentials create infrahub-token
+#
+# The token needs administrator access with the scopes
+# spark-admin:locations_read, spark-admin:workspaces_read and
+# spark-admin:devices_read.
+# HTTP 401 from Webex means the token was rejected or has expired; HTTP 403
+# means a scope is missing. The adapter does not renew the token: store a new
+# one in the credential `webex-token` when it expires.
+name: from-webex
+
+source:
+  name: webex
+  credential: webex-token
+  settings:
+    resources:
+      # `page_size` is the value of the query parameter `max` of the first
+      # request. It never limits the number of records that are loaded.
+      WebexLocation:
+        page_size: 100
+      WebexWorkspace:
+        page_size: 1000
+      WebexDevice:
+        page_size: 100
+
+destination:
+  name: infrahub
+  credential: infrahub-token
+  settings:
+    url: "http://localhost:8000"
+
+# Locations load before workspaces, and workspaces before devices, so that
+# each peer exists when the node that references it is created.
+order:
+  - WebexLocation
+  - WebexWorkspace
+  - WebexDevice
+
+schema_mapping:
+  # `mapping` is the path of the GET request, with no query. State a query
+  # parameter in `resources.<kind>.params` of the source settings.
+  - name: WebexLocation
+    mapping: /v1/locations
+    identifiers: ["webex_id"]
+    fields:
+      - name: webex_id
+        mapping: id
+      - name: name
+        mapping: name
+
+  - name: WebexWorkspace
+    mapping: /v1/workspaces
+    identifiers: ["webex_id"]
+    fields:
+      - name: webex_id
+        mapping: id
+      - name: name
+        mapping: displayName
+      # `locationId` holds the Webex ID of the location, which is the
+      # identifier of WebexLocation.
+      - name: location
+        mapping: locationId
+        reference: WebexLocation
+
+  - name: WebexDevice
+    mapping: /v1/devices
+    identifiers: ["webex_id"]
+    fields:
+      - name: webex_id
+        mapping: id
+      - name: name
+        mapping: displayName
+      - name: serial_number
+        mapping: serial
+      - name: model
+        mapping: product
+      - name: software
+        mapping: software
+      - name: ip_address
+        mapping: ip
+      - name: connection_status
+        mapping: connectionStatus
+      - name: workspace
+        mapping: workspaceId
+        reference: WebexWorkspace
