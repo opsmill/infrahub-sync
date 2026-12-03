@@ -1,0 +1,96 @@
+infrahub_sync/service/adapter_access_routes.py
+  s_c2272bc91f3b25::t_f56328f43c23a0 113
+frontend/src/features/adapters/SourceForms.tsx
+  s_c2272bc91f3b25::t_8a4968c46693cd 77,82,89-90,193,229,233,247
+  s_c2272bc91f3b25::t_f09bf96c1a254d 248-251,257
+frontend/src/features/adapters/AdaptersPage.test.tsx
+  s_c2272bc91f3b25::t_8a4968c46693cd 384,386-393,399-400
+  s_c2272bc91f3b25::t_9f9512bae14bda 385,394-398
+  s_c2272bc91f3b25::t_f56328f43c23a0 401,408-411,415-419
+  s_c2272bc91f3b25::t_949a49e7a6b663 321,359,428-436,438-442,625,648,745,876,888,891-892,896,1006
+  s_c2272bc91f3b25::t_7162388f169112 211,402-407,412-414
+infrahub_sync/client/models.py
+  s_c2272bc91f3b25::t_3121a838e71af7 2100,2141
+tests/product_store/test_adapter_installs.py
+  s_c2272bc91f3b25::t_c20df5f2b72d71 442-445,453-456
+  s_c2272bc91f3b25::t_dd55e15b591bfa 27
+infrahub_sync/product_store/store.py
+  s_c2272bc91f3b25::t_f56328f43c23a0 9656
+frontend/src/api/actions.ts
+  s_c2272bc91f3b25::t_3121a838e71af7 396,433
+  s_c2272bc91f3b25::t_e57d0491dd9b69 350-352,354,363
+  s_c2272bc91f3b25::t_bd7edbd6d2f883 353
+frontend/src/features/adapters/parts.tsx
+  s_c2272bc91f3b25::t_e57d0491dd9b69 90
+docs/docs/adapters/managing-adapters.mdx
+  s_c2272bc91f3b25::t_8a4968c46693cd 622-623
+  s_c2272bc91f3b25::t_f75a2050da27f9 621
+  s_c2272bc91f3b25::t_c20df5f2b72d71 73,76,156,391
+frontend/src/features/adapters/search.ts
+  s_c2272bc91f3b25::t_f56328f43c23a0 13
+infrahub_sync/product_store/adapter_sources.py
+  s_c2272bc91f3b25::t_f56328f43c23a0 113,226,235
+  s_c2272bc91f3b25::t_b371e31c36732c 83-85,90
+  s_c2272bc91f3b25::t_3121a838e71af7 24,80-82,86-89,91-92,115,118-119,246-255
+tests/service/test_adapter_install_adapter_source.py
+  s_c2272bc91f3b25::t_c20df5f2b72d71 532-538,541,553-556
+  s_c2272bc91f3b25::t_1a8faef1c47422 539-540
+frontend/src/features/adapters/ZipParts.tsx
+  s_c2272bc91f3b25::t_e57d0491dd9b69 14,197,308
+infrahub_sync/service/adapter_access_actions.py
+  s_c2272bc91f3b25::t_3121a838e71af7 460-470
+tests/client/test_adapters.py
+  s_c2272bc91f3b25::t_949a49e7a6b663 243,355
+infrahub_sync/service/adapter_routes.py
+  s_c2272bc91f3b25::t_949a49e7a6b663 102-104,209,250
+  s_c2272bc91f3b25::t_e57d0491dd9b69 232,266
+frontend/src/features/adapters/AdaptersPage.tsx
+  s_c2272bc91f3b25::t_f75a2050da27f9 439,443
+  s_c2272bc91f3b25::t_949a49e7a6b663 10,272-282,297-298,313,331-332,336,350,396-424
+  s_c2272bc91f3b25::t_f56328f43c23a0 283-288,541
+  s_c2272bc91f3b25::t_8a4968c46693cd 36,440-442,445-449
+  s_c2272bc91f3b25::t_b2411e7b65b8b9 425,450-454,460-462,527-540,542-546,580,584,594-595,622,653
+changelog/+adapter-source-deletion.fixed.md
+  s_c2272bc91f3b25::t_c20df5f2b72d71 1
+infrahub_sync/service/adapter_actions.py
+  s_c2272bc91f3b25::t_3121a838e71af7 803-804,818,823,857
+infrahub_sync/client/client.py
+  s_c2272bc91f3b25::t_3121a838e71af7 1212
+  s_c2272bc91f3b25::t_f56328f43c23a0 1336
+  s_c2272bc91f3b25::t_e57d0491dd9b69 1087,1155
+  s_c2272bc91f3b25::t_b371e31c36732c 1237
+infrahub_sync/cli_adapter_access.py
+  s_c2272bc91f3b25::t_f56328f43c23a0 275
+infrahub_sync/cli_adapters.py
+  s_c2272bc91f3b25::t_e57d0491dd9b69 459,741
+tests/cli/test_adapters_command.py
+  s_c2272bc91f3b25::t_949a49e7a6b663 451,453-454,457,460
+docs/docs/reference/cli.mdx
+  s_0973522b67dc0c::t_b366a5c8acdc94 1684,1928
+frontend/src/api/types.generated.ts
+  s_c2272bc91f3b25::t_fa516b623978bc 1333,1694-1695,8671-8672,8765-8766
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "dd7988ebcbcf4a09fe5138721c968d671fb0ce48",
+  "prompts": {},
+  "sessions": {
+    "s_0973522b67dc0c": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23c55-8cfb-7001-abd9-891ab850f651",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    },
+    "s_c2272bc91f3b25": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23667-6886-7780-bdf5-e8f547ed9a43",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
