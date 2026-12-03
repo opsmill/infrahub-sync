@@ -70,11 +70,12 @@ class FakeAttrSchema:
 
 @dataclass
 class FakeRelSchema:
-    """Stand-in for a relationship schema — ``name``, ``peer`` kind and ``cardinality`` are read."""
+    """Stand-in for a relationship schema — ``name``, ``peer`` kind, ``cardinality`` and ``optional`` are read."""
 
     name: str
     peer: str
     cardinality: str = "one"
+    optional: bool = True
 
 
 @dataclass

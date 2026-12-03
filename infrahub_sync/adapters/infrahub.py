@@ -43,13 +43,24 @@ if TYPE_CHECKING:
     from infrahub_sdk.store import NodeStoreSync
 
 
-def _node_has_complete_attributes(node: InfrahubNodeSync, node_schema: MainSchemaTypesAPI) -> bool:
-    """Check if a node has all its non-optional attributes populated."""
+def _node_is_complete(node: InfrahubNodeSync, node_schema: MainSchemaTypesAPI) -> bool:
+    """Check if a node has all its non-optional attributes and cardinality-one relationships populated.
+
+    A peer the SDK built from another node's relationship data (for example through a generic
+    such as LocationHosting) lacks the relationships the generic does not declare, and it
+    replaces the fully loaded node in the store.
+    """
     for attr_schema in node_schema.attributes:
         if attr_schema.optional:
             continue
         attr = getattr(node, attr_schema.name, None)
         if attr is None or attr.value is None:
+            return False
+    for rel_schema in node_schema.relationships:
+        if rel_schema.optional or rel_schema.cardinality != "one":
+            continue
+        rel = getattr(node, rel_schema.name, None)
+        if rel is None or not rel.id:
             return False
     return True
 
@@ -70,7 +81,7 @@ def resolve_peer_node(
       - If peer_schema is not a GenericSchemaAPI, try fetching the node from the store using rel_schema.peer.
       - If it is a GenericSchemaAPI, iterate over its `used_by` list and return the first matching node.
       - If not found and fallback is enabled, use the client to fetch the node.
-      - If node is found but has incomplete attributes, re-fetch from Infrahub.
+      - If node is found but misses a required attribute or relationship, re-fetch from Infrahub.
 
     `schemas` is the caller's already-loaded kind-to-schema mapping and is the only schema
     source this function uses. Completeness is judged against it alone: a kind absent from
@@ -90,7 +101,7 @@ def resolve_peer_node(
     # Check if the node from store has incomplete attributes and needs re-fetching
     if peer_node and fallback and client and schemas is not None:
         peer_node_schema = schemas.get(peer_node.get_kind())
-        if peer_node_schema is not None and not _node_has_complete_attributes(peer_node, peer_node_schema):
+        if peer_node_schema is not None and not _node_is_complete(peer_node, peer_node_schema):
             peer_node = client.get(id=key, kind=peer_node.get_kind(), populate_store=True)
 
     if not peer_node and fallback and client is not None:
