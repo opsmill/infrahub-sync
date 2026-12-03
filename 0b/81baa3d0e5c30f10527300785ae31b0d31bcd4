@@ -1,0 +1,76 @@
+infrahub_sync/service/adapter_build_flow.py
+  s_37efd1a9421801::t_408c62810ffc15 102,739,755
+tests/configuration/test_removed_credential_format.py
+  s_37efd1a9421801::t_116625e20deafa 401-403,407-408
+  s_37efd1a9421801::t_d5ae69ad209bde 409
+infrahub_sync/service/credential_routes.py
+  s_37efd1a9421801::t_408c62810ffc15 37,39,42,183,202
+  s_37efd1a9421801::t_1d484dbd3b0e93 73-79,176,195
+  s_37efd1a9421801::t_3f9cf8e010de3f 16,199
+tests/service/test_worker_credentials_route.py
+  s_37efd1a9421801::t_7717a42b9664a5 28,30
+  s_37efd1a9421801::t_116625e20deafa 117-119,148,187,195-204,259-260,263-267,275
+  s_37efd1a9421801::t_b1f536bd55dd67 29,40-41,46,238-246,250,258,262
+  s_37efd1a9421801::t_62a9ca69658e01 205-237,247-249,251-257,261,565
+tests/service/test_schedule_admission.py
+  s_37efd1a9421801::t_b1f536bd55dd67 31,152-172
+  s_37efd1a9421801::t_1c4e0e17126357 173-174
+tests/service/test_resume_run.py
+  s_37efd1a9421801::t_7f9d5cc1117f97 57,1019-1021,1033-1034,1082,1085,1410,1412-1414,1453-1456
+tests/service/adapter_access_api.py
+  s_37efd1a9421801::t_116625e20deafa 63
+tests/service/test_adapter_build_release.py
+  s_37efd1a9421801::t_116625e20deafa 87-96,109-111,119,136,144-154,164-172,303-305,322-324,333-335,368-370,385
+  s_37efd1a9421801::t_62a9ca69658e01 22-23,155-163,217
+  s_37efd1a9421801::t_89266d44bc64cc 86,173-174
+tests/runtime_schema/test_stored_credential_execution.py
+  s_37efd1a9421801::t_116625e20deafa 129,198-200
+  s_37efd1a9421801::t_50b1e1bdb699bf 47
+tests/service/test_adapter_source_builds_setting.py
+  s_37efd1a9421801::t_116625e20deafa 297-299,310,324
+infrahub_sync/service/credential_actions.py
+  s_37efd1a9421801::t_b1f536bd55dd67 43-44,91,456
+  s_37efd1a9421801::t_9fdb901a6cfd88 483,571
+  s_37efd1a9421801::t_62a9ca69658e01 454
+  s_37efd1a9421801::t_408c62810ffc15 129-130,450-453,455,458-460,481-482,484-485,526,540-544,572,601-603
+  s_37efd1a9421801::t_116625e20deafa 126
+  s_37efd1a9421801::t_69b521118010fa 457,545
+infrahub_sync/service/credential_client.py
+  s_37efd1a9421801::t_b1f536bd55dd67 51,59-60,280,490
+  s_37efd1a9421801::t_408c62810ffc15 188,211,250,270,391,433-437,441
+tests/test_stored_credential_marker.py
+  s_37efd1a9421801::t_116625e20deafa 199,314-316
+  s_37efd1a9421801::t_2fca6df2a393f1 70
+tests/service/account_api.py
+  s_37efd1a9421801::t_b1f536bd55dd67 41
+  s_37efd1a9421801::t_116625e20deafa 155-165
+  s_37efd1a9421801::t_b9a9df12441277 25,166
+infrahub_sync/service/flow.py
+  s_37efd1a9421801::t_b1f536bd55dd67 2434
+  s_37efd1a9421801::t_408c62810ffc15 127,639
+tests/service/test_credential_deletion.py
+  s_37efd1a9421801::t_116625e20deafa 172-174,180-181
+  s_37efd1a9421801::t_1c76c1a7fe8073 182
+tests/service/test_credential_revisions_on_runs.py
+  s_37efd1a9421801::t_116625e20deafa 115-117,124-125
+  s_37efd1a9421801::t_39dce69f5acb2d 126
+infrahub_sync/service/schedule_admission.py
+  s_37efd1a9421801::t_408c62810ffc15 224
+  s_37efd1a9421801::t_cc8884177a5f80 36
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "0b81baa3d0e5c30f10527300785ae31b0d31bcd4",
+  "prompts": {},
+  "sessions": {
+    "s_37efd1a9421801": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23c33-cbef-7b51-8743-5747deb09279",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
