@@ -1,0 +1,36 @@
+infrahub_sync/product_store/claim_proof.py
+  s_37efd1a9421801::t_0dcdfea53d66bd 1-4,7-9,11-13,18-23,43-55,57
+  s_37efd1a9421801::t_9fdb901a6cfd88 56
+  s_37efd1a9421801::t_408c62810ffc15 5-6,24-42
+  s_37efd1a9421801::t_b1f536bd55dd67 10,14-17
+tests/product_store/test_adapter_builds.py
+  s_37efd1a9421801::t_8c971160a3478e 31,82-91
+  s_37efd1a9421801::t_2dc4bbf3c61c7e 92-93
+tests/product_store/test_contract.py
+  s_37efd1a9421801::t_62a9ca69658e01 1439-1449,1451
+  s_37efd1a9421801::t_3f9cf8e010de3f 1450,1452-1455
+  s_37efd1a9421801::t_91c2d5ebd21d0e 61,1456-1457
+infrahub_sync/product_store/store.py
+  s_37efd1a9421801::t_0dcdfea53d66bd 24,82,220-224,421-423,1421,1670,1833,1840,2666,2681-2694,5416,5453,5463-5465,6231,6238-6241,6247-6253,6261-6269,6271-6275,7165,7763,7777,8512,8544,8989,8997-8998,9442,9457-9460
+  s_37efd1a9421801::t_62a9ca69658e01 1834-1838,1980,6232-6236,6242-6246,6254-6260,6270,7154,8990-8995,8999-9001,9461
+  s_37efd1a9421801::t_738f671ea8e217 1839,1841,6237,6276,8996,9002
+infrahub_sync/product_store/adapter_builds.py
+  s_37efd1a9421801::t_0dcdfea53d66bd 438-439,441
+  s_37efd1a9421801::t_62a9ca69658e01 48-49,413,436-437,440,445-451
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "3536cf0743e1f6f904e4a5825ddd3595439f4281",
+  "prompts": {},
+  "sessions": {
+    "s_37efd1a9421801": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23c33-cbef-7b51-8743-5747deb09279",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
