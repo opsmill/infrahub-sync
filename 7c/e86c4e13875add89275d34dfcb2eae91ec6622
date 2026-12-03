@@ -1,0 +1,27 @@
+tests/image/test_build_proxy.py
+  s_c2272bc91f3b25::t_1f5882da0f9508 5,7,9-11,27
+.github/workflows/ci-docker-image.yml
+  s_c2272bc91f3b25::t_1f5882da0f9508 192
+docs/docs/development/guidelines/testing-tiers.md
+  s_c2272bc91f3b25::t_1f5882da0f9508 82,660
+docs/docs/development/knowledge/image-publishing.md
+  s_c2272bc91f3b25::t_1f5882da0f9508 34
+tests/cli/test_client_commands.py
+  s_c2272bc91f3b25::t_1f5882da0f9508 357
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "7ce86c4e13875add89275d34dfcb2eae91ec6622",
+  "prompts": {},
+  "sessions": {
+    "s_c2272bc91f3b25": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23667-6886-7780-bdf5-e8f547ed9a43",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
