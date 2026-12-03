@@ -259,9 +259,11 @@ the CLI removes the entry, but only while it still holds the refused token, so a
 
 ### The web interface
 
-The web interface sets no cookie. `api/token.ts` keeps the session token in `sessionStorage`
-under the key `infrahub-sync.session-token`, so it ends when the browser tab closes. The
-interface has no field for an API token.
+The web interface sets no cookie. `api/token.ts` keeps the session token in `localStorage`
+under the key `infrahub-sync.session-token`. Tabs and windows at the same origin share it and
+follow changes through storage events. Ending or replacing a session clears the previous
+session’s cached answers and plan downloads. If storage is unavailable, a new sign-in lasts
+until the page reloads.
 
 - While the tab holds no session, every page shows the sign-in form of `sign-in.tsx`. It shows
   one message for every refused sign-in, and other messages for `503 sign-in-busy` and for a

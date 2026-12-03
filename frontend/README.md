@@ -49,15 +49,15 @@ import { Button } from "@infrahub/ui";
 The browser sends API requests to `/api` on the page's own origin, where the Sync service serves
 the Sync API. While the tab holds no session, the page shows only the sign-in form
 (`src/components/sign-in.tsx`). The form sends the account name and the password to
-`POST /api/auth/sign-in` and keeps the session token of the answer in `sessionStorage`, for the
-browser tab only (`src/api/token.ts`); the password is not kept. The page sends the session token
+`POST /api/auth/sign-in` and keeps the returned session token in `localStorage` (`src/api/token.ts`).
+Tabs and windows in the same browser profile share the session at this origin. The page sends the session token
 as a bearer token with every request. No cookie is used.
 
 A `401` for a request that carried the held session token, for example after the session was
 unused for the idle period, removes the token and shows the sign-in form again. The header names
 the signed-in account from `GET /api/me`; its menu opens **My account** and offers **Sign out**.
 **Sign out** calls `POST /api/auth/sign-out` with the session token, then removes the token from
-the tab whatever the answer.
+all tabs at this origin even if the request fails.
 
 In development, the Vite server forwards every request under `/api` to the Sync service without
 changing the path and without adding an `Authorization` header, so you sign in on the page as in a

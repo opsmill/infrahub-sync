@@ -61,8 +61,8 @@ export function SignIn() {
             Sign in to Infrahub Sync
           </h1>
           <p className="text-pretty text-foreground-muted">
-            Sign in with the name and the password of your account. The session is kept for this
-            browser tab only.
+            Your tabs and windows share this sign-in. On a shared computer, sign out when you
+            finish.
           </p>
         </div>
         <section className="w-full rounded-xl border bg-content p-6 shadow-sm">

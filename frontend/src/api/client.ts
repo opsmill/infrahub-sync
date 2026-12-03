@@ -48,8 +48,9 @@ onTokenCleared(() => queryClient.clear());
  * earlier token and a 403 change nothing.
  */
 function handleUnauthorized(request: Request, response: Response) {
-  if (!refusesHeldToken(response.status, request.headers.get("Authorization"), getToken())) return;
-  clearToken();
+  const token = getToken();
+  if (!refusesHeldToken(response.status, request.headers.get("Authorization"), token)) return;
+  clearToken(token);
 }
 
 /**
@@ -124,7 +125,7 @@ export const $api = createQueryHooks(fetchClient);
 export type SignInResult = "signed-in" | "refused" | "busy" | "no-answer";
 
 /**
- * Signs in with an account name and a password, and keeps the session token for this tab when the
+ * Signs in with an account name and a password, and keeps the session token for this browser when the
  * Sync API accepts them. The password is sent once and is not kept.
  */
 export async function signIn(name: string, password: string): Promise<SignInResult> {
@@ -151,17 +152,20 @@ export async function signIn(name: string, password: string): Promise<SignInResu
 }
 
 /**
- * Ends the session with the Sync API, then removes the token from this tab whatever the answer:
- * a refused or unanswered sign-out, or an API token (`422 not-a-session`), still signs out here.
+ * Ends the session with the Sync API, then clears that session in this browser.
+ * A refused or unanswered sign-out still signs out locally.
  */
 export async function signOut(): Promise<void> {
+  const token = getToken();
+  if (!token) return;
   try {
-    if (getToken()) {
-      await fetchClient.POST("/auth/sign-out", { signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
-    }
+    await fetchClient.POST("/auth/sign-out", {
+      headers: { Authorization: bearer(token) },
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    });
   } catch {
     // The token is removed below.
   } finally {
-    clearToken();
+    clearToken(token);
   }
 }
