@@ -1,0 +1,31 @@
+docs/docs/development/knowledge/adapter-anatomy.md
+  s_c2272bc91f3b25::t_a936af86b56c7a 206
+docs/docs/development-stack.mdx
+  s_c2272bc91f3b25::t_a936af86b56c7a 733
+infrahub_sync/cli.py
+  s_c2272bc91f3b25::t_e0d1ed5ba4a8f0 1289
+  s_c2272bc91f3b25::t_a936af86b56c7a 1232-1233
+infrahub_sync/cli_adapter_access.py
+  s_c2272bc91f3b25::t_a936af86b56c7a 39-40
+docs/docs/development/knowledge/configuration-foundation.md
+  s_c2272bc91f3b25::t_a936af86b56c7a 161-163
+docs/docs/reference/cli.mdx
+  s_c2272bc91f3b25::t_f3e72c8cf850c0 453-454,1888
+  s_c2272bc91f3b25::t_6bd585a0797589 510
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "ca6281b505813a7a5b022ad11e2cb8b9de3e4685",
+  "prompts": {},
+  "sessions": {
+    "s_c2272bc91f3b25": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23667-6886-7780-bdf5-e8f547ed9a43",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
