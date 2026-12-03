@@ -1,0 +1,19 @@
+dev/specs/033-record-resume-transition/tasks.md
+  s_543a1283beee71::t_8813b29f319206 1-56
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "bc71ca411c38bb92440ab6c109623219a186e6ad",
+  "prompts": {},
+  "sessions": {
+    "s_543a1283beee71": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23d94-bc2c-7f62-b11a-0f1ce6d1f933",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
