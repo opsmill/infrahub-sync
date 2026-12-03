@@ -224,6 +224,7 @@ class _Harness(InfrahubAdapter):
         node: object,
         *,
         mapped: dict[str, Any] | None = None,  # noqa: ARG002 — matches the production signature
+        identifiers: tuple[str, ...] | None = None,  # noqa: ARG002
     ) -> dict[str, Any]:
         # Return whatever fake data the test attached to the node.
         return dict(node._fake_diffsync_data)  # ty: ignore[unresolved-attribute]

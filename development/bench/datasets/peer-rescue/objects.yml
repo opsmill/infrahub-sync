@@ -1,0 +1,25 @@
+---
+apiVersion: infrahub.app/v1
+kind: Object
+spec:
+  kind: BenchDevice
+  data:
+    - {name: leaf-a, serial: LAB-A}
+    - {name: leaf-b, serial: LAB-B}
+---
+apiVersion: infrahub.app/v1
+kind: Object
+spec:
+  kind: BenchBundle
+  data:
+    - {name: Po1, device: leaf-a}
+    - {name: Po1, device: leaf-b}
+---
+apiVersion: infrahub.app/v1
+kind: Object
+spec:
+  kind: BenchMember
+  data:
+    - {name: a-eth4, bundle: [leaf-a, Po1]}
+    - {name: a-eth5, bundle: [leaf-a, Po1]}
+    - {name: b-eth4, bundle: [leaf-b, Po1]}

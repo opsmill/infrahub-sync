@@ -224,7 +224,13 @@ class FixtureDestination(InfrahubAdapter):
         """Read no metadata: the stand-in nodes record no last change."""
         self.metadata_read = False
 
-    def infrahub_node_to_diffsync(self, node: Any, *, mapped: Any = None) -> dict[str, Any]:  # noqa: ANN401, ARG002 - overrides the adapter method
+    def infrahub_node_to_diffsync(
+        self,
+        node: Any,  # noqa: ANN401 -- stand-in SDK node
+        *,
+        mapped: Any = None,  # noqa: ANN401, ARG002 -- stand-in converter
+        identifiers: tuple[str, ...] | None = None,  # noqa: ARG002 -- stand-in converter
+    ) -> dict[str, Any]:
         """A stand-in node already holds model data.
 
         The stand-in reads no metadata (`metadata_read` is false), so the adapter's read loop

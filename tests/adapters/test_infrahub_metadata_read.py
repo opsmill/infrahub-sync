@@ -337,7 +337,7 @@ def test_on_1_7_0_or_later_the_existing_reads_ask_for_metadata_and_no_read_is_ad
     assert all(kwargs["include_metadata"] is True for _, kwargs in reads)
     # The cardinality-many relationship comes back in the same read: it is in `include`.
     (device_read,) = [kwargs for _, kwargs in reads if kwargs["kind"] == DEVICE_KIND]
-    assert device_read["include"] == ["name", "description", "site", "tags"]
+    assert device_read.get("only", device_read.get("include")) == ["name", "description", "site", "tags"]
 
     assert [name for name, _ in with_metadata.calls] == [name for name, _ in without_metadata.calls], (
         "metadata adds no request"

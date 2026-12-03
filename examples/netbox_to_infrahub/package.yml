@@ -44,6 +44,7 @@ configuration:
     credential: infrahub-token
     settings:
       url: "http://localhost:8000"
+      parallel_read_kinds: [InterfacePhysical]
 
   # Each block names a stored credential. The Sync API stores the value and
   # releases it to the worker for a run; this file holds no value. The worker

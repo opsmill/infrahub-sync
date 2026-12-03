@@ -27,6 +27,8 @@ This adapter uses the [Infrahub SDK](https://pypi.org/project/infrahub-sdk), whi
 
 A single package moves data one way, from its source to its destination.
 
+When reading concrete destination kinds with SDK 1.24 or later, Sync requests the mapped attributes, relationships and identifiers, including mapped components. It reads related objects missing from the SDK store in batches by kind. If a stored peer lacks an identifier, Sync fetches it by object ID and reuses the result for subsequent references during the run. A peer whose identity still cannot be resolved raises a planning error.
+
 ## Configuration
 
 <Tabs>
@@ -92,6 +94,9 @@ A single package moves data one way, from its source to its destination.
 | `source` | `{kind, name}` mapping | No | The import account | Node recorded as the source of every value the import writes. See [Lineage tracking](#lineage-tracking) |
 | `owner` | `{kind, name}` mapping | No | No owner | Node set as the owner of the values the import creates. See [Lineage tracking](#lineage-tracking) |
 | `protect` | boolean | No | false | Mark the values the import creates or changes as protected |
+| `parallel_read_kinds` | list of mapped kind names | No | `[]` | Read pages concurrently for these concrete destination kinds during a full read with SDK 1.24 or later |
+
+The NetBox demo sets `parallel_read_kinds: [InterfacePhysical]`. Each plan uses up to four SDK page readers for that kind. A lower worker setting for `INFRAHUB_MAX_CONCURRENT_EXECUTION` takes precedence. A limit of one keeps reads sequential. Parallel reads add one count request per selected kind.
 
 For the destination, a declared `branch` takes precedence over the `--branch` option of `plan`, `sync`, and `apply`. The option is used only when the package declares no branch, and `main` is used when neither is set. `INFRAHUB_DEFAULT_BRANCH` and `INFRAHUB_DEFAULT_BRANCH_FROM_GIT` do not change this choice. The completed `plan`, `sync`, and `apply` commands print `destination_branch`; `runs plan` also shows the branch saved with a plan.
 
@@ -275,7 +280,7 @@ The import account needs these Infrahub permissions. They were measured on Infra
 | Object `update` on each kind the import writes | Required, decision `allow_default` | Required, decision `allow_other` | Every create and update, for the same reason |
 | Object `view` on the kind of a named `source` or `owner` | Required, decision `allow_default` | Required, decision `allow_other` | The lookup of the named node, only when the package names one |
 
-The plan's read of a kind also returns every cardinality-one relationship of that kind, including the ones the package does not map. So the import account needs `view` on those peer kinds too. When a peer kind is a generic, it also needs `view` on each kind that uses the generic. For example, with the `examples/netbox_to_infrahub` package and the schema library, the peer `DcimGenericDevice` needs `view` on `DcimDevice`, `ComputePhysicalServer` and `VirtualizationVirtualMachine`. When a permission is missing, the run names the permissions Infrahub asked for, so you can add them one refusal at a time.
+SDK 1.24 and later can restrict a plan's read of a concrete destination kind to its mapped fields and identifiers. Reads that use the SDK's default field selection can also request unmapped cardinality-one relationships, including during a lookup after a store miss. The import account needs `view` on the peer kinds those requests reach. When a peer kind is a generic, it also needs `view` on each kind that uses the generic. For example, with the `examples/netbox_to_infrahub` package and the schema library, the peer `DcimGenericDevice` needs `view` on `DcimDevice`, `ComputePhysicalServer` and `VirtualizationVirtualMachine`. When a permission is missing, the run names the permissions Infrahub asked for, so you can add them one refusal at a time.
 
 The import reads only the name of a named node, so it needs `view` on that kind only:
 
