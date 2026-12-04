@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from infrahub_sync.configuration import ConfigurationPackage, parse_configuration_package
-from infrahub_sync.configuration.capabilities import DestinationSchemaReadError
+from infrahub_sync.configuration.capabilities import PACKAGED_DECLARATIONS, DestinationSchemaReadError
 from infrahub_sync.configuration.runtime import resolve_runtime_instance
 from infrahub_sync.runtime_schema import DestinationSchemaUnavailableError, build_runtime_model_plan
 from infrahub_sync.runtime_schema import worker as worker_module
@@ -18,6 +18,10 @@ from tests.configuration.validation_packages import credential_package_data
 if TYPE_CHECKING:
     from collections.abc import Callable
     from pathlib import Path
+
+# The NetBox source of the package has no registered adapter file in these tests: the fixture
+# gives the run the classes of the NetBox project (spec 031, T073).
+pytestmark = pytest.mark.usefixtures("netbox_runs_without_adapter_row")
 
 _MAPPING = [
     {
@@ -39,7 +43,7 @@ def _package() -> ConfigurationPackage:
 
 
 def _refuse_with(reason: str, detail: str | None = None) -> Callable[[ConfigurationPackage, str], dict[str, Any]]:
-    def _refuse(package: ConfigurationPackage, branch: str) -> dict[str, Any]:
+    def _refuse(package: ConfigurationPackage, branch: str, **_declarations: object) -> dict[str, Any]:
         del package, branch
         msg = "third-party text with infrahub-branch-canary inside"
         raise DestinationSchemaReadError(msg, reason=reason, detail=detail)
@@ -51,9 +55,12 @@ def _plan_on(branch: str, tmp_path: Path) -> None:
     package = _package()
     build_runtime_model_plan(
         package=package,
-        instance=resolve_runtime_instance(package, directory=str(tmp_path), released=_RELEASED),
+        instance=resolve_runtime_instance(
+            package, directory=str(tmp_path), released=_RELEASED, declarations=PACKAGED_DECLARATIONS
+        ),
         run_branch=branch,
         scope="both",
+        declarations=PACKAGED_DECLARATIONS,
     )
 
 

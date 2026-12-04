@@ -49,12 +49,14 @@ from infrahub_sync.client.models import (
     PublicRunResource,
     ResultsResource,
     ResumeRunRequest,
+    RunAdapterResource,
     RunApprovalResource,
     RunLogLine,
     RunLogPage,
     RunPage,
     RunResource,
     ScheduleActionRequest,
+    ScheduleAdapterRefusalResource,
     ScheduleNextStarts,
     ScheduleNextStartsRequest,
     ScheduleOpenBranchResource,
@@ -69,7 +71,7 @@ from infrahub_sync.client.models import (
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
 
-    from infrahub_sync.product_store import AuditEvent, PrefectExecutionLink, ProductRun
+    from infrahub_sync.product_store import AuditEvent, PrefectExecutionLink, ProductRun, RunAdapterUse
 
 __all__ = [
     "ApplyRunRequest",
@@ -110,6 +112,7 @@ __all__ = [
     "RunPage",
     "RunResource",
     "ScheduleActionRequest",
+    "ScheduleAdapterRefusalResource",
     "ScheduleNextStarts",
     "ScheduleNextStartsRequest",
     "ScheduleOpenBranchResource",
@@ -236,15 +239,25 @@ def public_execution_link(
     )
 
 
+def run_adapter_resource(used: RunAdapterUse) -> RunAdapterResource:
+    """Project what a run loaded into the adapter of the run resource."""
+    return RunAdapterResource(name=used.adapter_name, version=used.adapter_version, sha256=used.sha256)
+
+
 def public_run_resource(
-    run: ProductRun, model: type[PublicRunResource] = EmittedRunResource, *, automatic_resume_count: int = 0
+    run: ProductRun,
+    model: type[PublicRunResource] = EmittedRunResource,
+    *,
+    automatic_resume_count: int = 0,
+    adapter: RunAdapterUse | None = None,
 ) -> PublicRunResource:
     """Project a store run into the self-contained public wire resource.
 
     The projection copies the record's fields wholesale, so the strict variant is what
     keeps a future internal field from reaching an operator without anyone choosing to
     publish it. ``automatic_resume_count`` is read from the run's automatic resume records,
-    which the run record does not hold (spec 030).
+    which the run record does not hold (spec 030). ``adapter`` is what the run recorded when it
+    loaded the adapter of its source (spec 031), which the run record does not hold either.
     """
     link_model = _execution_link_class(model)
     return model.model_validate(
@@ -252,12 +265,17 @@ def public_run_resource(
             **run.model_dump(exclude={"prefect_executions"}),
             "prefect_executions": tuple(public_execution_link(link, link_model) for link in run.prefect_executions),
             "automatic_resume_count": automatic_resume_count,
+            # As plain values: the bounded variant of the model builds its own nested class.
+            "adapter": None if adapter is None else run_adapter_resource(adapter).model_dump(),
         }
     )
 
 
 def public_run_page(
-    runs: Iterable[ProductRun], next_cursor: str | None, automatic_resume_counts: Mapping[str, int] | None = None
+    runs: Iterable[ProductRun],
+    next_cursor: str | None,
+    automatic_resume_counts: Mapping[str, int] | None = None,
+    adapters: Mapping[str, RunAdapterUse] | None = None,
 ) -> RunPage:
     """Project one page of store runs into the bounded public run list.
 
@@ -266,12 +284,19 @@ def public_run_page(
     `prefect_executions` empty. Each item is validated once, as the page's own bounded item
     class, and the page then checks only its own fields. ``automatic_resume_counts`` holds the
     count of each run that received an automatic resume; a run it does not name received none.
+    ``adapters`` holds what each run loaded for its source; a run it does not name loaded none.
     """
     counts = automatic_resume_counts or {}
+    loaded = adapters or {}
     return EmittedRunPage.model_validate(
         {
             "items": tuple(
-                public_run_resource(run, _EmittedRunPageItem, automatic_resume_count=counts.get(run.run_id, 0))
+                public_run_resource(
+                    run,
+                    _EmittedRunPageItem,
+                    automatic_resume_count=counts.get(run.run_id, 0),
+                    adapter=loaded.get(run.run_id),
+                )
                 for run in runs
             ),
             "next_cursor": next_cursor,

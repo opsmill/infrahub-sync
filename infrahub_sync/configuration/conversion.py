@@ -27,13 +27,14 @@ import copy
 import re
 from dataclasses import dataclass, field, replace
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Any, Literal, NamedTuple
+from typing import TYPE_CHECKING, Any, Literal, NamedTuple, cast
 from urllib.parse import urlsplit
 
 from .capabilities import (
-    BUILTIN_ADAPTER_CAPABILITIES,
     UnknownCredentialMethodError,
     credential_field_map,
+    find_adapter_capabilities,
+    get_adapter_capabilities,
 )
 from .conversion_authentication import UnknownAuthenticationMethodError, used_credentials
 from .conversion_credentials import (
@@ -50,7 +51,7 @@ from .validation import collect_findings
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
 
-    from .capabilities import AdapterConfigurationCapabilities, CredentialField
+    from .capabilities import AdapterConfigurationCapabilities, CredentialField, ListedDeclarationSource
     from .models import ValidationFinding
 
 SettingOrigin = Literal["config.yml", "variable", "--source-url", "--destination-url"]
@@ -124,7 +125,7 @@ V2_ENVIRONMENT_FIRST: Mapping[str, tuple[EnvironmentSetting, ...]] = MappingProx
         "slurpitsync": (),
     }
 )
-"""The v2 settings each bundled adapter read from the environment (research R2).
+"""The v2 settings each adapter of the v2 package read from the environment (research R2).
 
 For ``genericrestapi`` and ``peeringmanager`` the names are v2's defaults; a file's
 ``*_env_vars`` settings never extend this table (spec FR-030).
@@ -247,9 +248,9 @@ class RefusalEntry:
     """One reason the configuration cannot be converted.
 
     ``value`` is the refused value, or ``None`` when it is not reported: for a credential
-    setting, a setting the bundled adapter does not accept (its value could be a credential),
+    setting, a setting the adapter does not accept (its value could be a credential),
     an address with a user name or password, and a value that is a mapping or a list. For a
-    name that is not bundled, ``reason`` lists the bundled names.
+    name that is not a registered adapter, ``reason`` lists the known names.
     """
 
     location: str
@@ -299,6 +300,22 @@ _ENV_VARS_SUFFIX = "_env_vars"
 # The v2 adapters that read ``<setting>_env_vars`` from the file: the generic REST adapter
 # and Peering Manager, which is built on it and only changes the default names.
 _ENV_VARS_ADAPTERS = frozenset({"genericrestapi", "peeringmanager"})
+# The source adapters that the v2 Sync package bundled. A v2 configuration names them, so the
+# conversion knows each of them as an adapter even when its declaration is not available here.
+_V2_BUNDLED_ADAPTERS = frozenset(
+    {
+        "aci",
+        "genericrestapi",
+        "ipfabricsync",
+        "msgraphsync",
+        "nautobot",
+        "netbox",
+        "peeringmanager",
+        "prometheus",
+        "slurpitsync",
+        "webex",
+    }
+)
 _ADAPTER_BLOCK_KEYS = frozenset({"name", "adapter", "settings"})
 _CREDENTIAL_KEY = "credential"
 _ONLY_DESTINATION = "infrahub"
@@ -313,7 +330,7 @@ _ROLE_ORDER: Mapping[str, int] = MappingProxyType({"source": 0, "destination": 1
 _DROP_REASONS: Mapping[str, str] = MappingProxyType(
     {
         "store": "V3 keeps sync data in memory during a run",
-        "adapters_path": "V3 runs only its bundled adapters; custom adapters are planned for 3.0 (INFP-654)",
+        "adapters_path": "V3 runs only registered adapters; custom adapters are planned for 3.0 (INFP-654)",
     }
 )
 _ENV_VARS_REASON = (
@@ -330,8 +347,9 @@ _FLAGS: Mapping[AdapterRole, _FlagName] = MappingProxyType(
 
 @dataclass(slots=True)
 class _Report:
-    """The report entries gathered while the input is converted."""
+    """The report entries gathered while the input is converted, and the declarations the conversion reads."""
 
+    declarations: ListedDeclarationSource
     refusals: list[RefusalEntry] = field(default_factory=list)
     credentials: list[CredentialEntry] = field(default_factory=list)
     setting_origins: list[SettingOriginEntry] = field(default_factory=list)
@@ -384,6 +402,7 @@ def convert_v2_configuration(
     *,
     source_url: str | None = None,
     destination_url: str | None = None,
+    declarations: ListedDeclarationSource,
 ) -> ConversionResult:
     """Convert a parsed v1 or v2 ``config.yml`` into a V3 configuration package.
 
@@ -391,12 +410,13 @@ def convert_v2_configuration(
     returned by ``visible_v2_variables``; only the names of ``V2_ENVIRONMENT_FIRST`` are looked
     up in it. ``source_url`` and ``destination_url`` are the address flags, which override the
     file and the variables. The conversion reads no file and no environment and prints nothing.
+    ``declarations`` gives the declarations of the adapters that a converted package can name.
 
     Raises:
         ConversionInputError: ``data`` is a V3 package or not a v1 or v2 configuration.
     """
     _check_shape(data)
-    report = _Report()
+    report = _Report(declarations)
     flags = _Flags(source_url, destination_url)
     configuration: dict[str, Any] = {}
     for key, value in data.items():
@@ -413,6 +433,18 @@ def convert_v2_configuration(
     names = tuple(name for name in V2_NON_CREDENTIAL_VARIABLES if visible.get(name))
     looked_up = _non_credential_variables((data["source"]["name"], data["destination"]["name"]))
     return report.result(package, VisibleVariablesEntry(names, looked_up))
+
+
+def v2_source_name(data: object) -> str:
+    """Return the source adapter name of a parsed v1 or v2 ``config.yml``.
+
+    The command reads the declaration of this adapter before the conversion.
+
+    Raises:
+        ConversionInputError: ``data`` is a V3 package or not a v1 or v2 configuration.
+    """
+    _check_shape(cast("Mapping[str, Any]", data))
+    return cast("str", cast("Mapping[str, Any]", data)["source"]["name"])
 
 
 def _check_shape(data: Mapping[str, Any]) -> None:
@@ -447,7 +479,7 @@ def _convert_top_level(
         report.dropped.append(DroppedEntry(key, _DROP_REASONS[key]))
     elif key == "incremental":
         source_name = data["source"]["name"]
-        capabilities = BUILTIN_ADAPTER_CAPABILITIES.get(source_name)
+        capabilities = find_adapter_capabilities(source_name, declarations=report.declarations)
         if capabilities is not None and capabilities.incremental_extraction:
             configuration[key] = copy.deepcopy(value)
         else:
@@ -463,16 +495,23 @@ def _convert_adapter(
     """Convert one ``source`` or ``destination`` block."""
     name: str = block["name"]
     converted: dict[str, Any] = {"name": name}
-    capabilities = BUILTIN_ADAPTER_CAPABILITIES.get(name)
-    if capabilities is None:
-        report.refusals.append(RefusalEntry(f"{role}.name", _not_bundled_reason(name), name))
-    elif role == "destination" and name != _ONLY_DESTINATION:
+    capabilities = find_adapter_capabilities(name, declarations=report.declarations)
+    # The conversion reads the declaration of the source adapter only (research R18). A maintained
+    # adapter that left the Sync package has no declaration here as a destination, and is refused for
+    # its role, as it was while the Sync package held it.
+    known = capabilities is not None or name in _V2_BUNDLED_ADAPTERS
+    if role == "destination" and name != _ONLY_DESTINATION and known:
         report.refusals.append(RefusalEntry(f"{role}.name", _destination_reason(name), name))
+    elif capabilities is None:
+        reason = _not_registered_reason(name, report.declarations.names())
+        report.refusals.append(RefusalEntry(f"{role}.name", reason, name))
     adapter = block.get("adapter")
     if adapter is not None:
-        if _is_bundled_module(adapter, name):
+        if capabilities is not None and _is_bundled_module(adapter, name):
             report.notes.append(
-                NoteEntry(f"{role}.adapter names the module of the bundled {name} adapter; V3 uses its bundled adapter")
+                NoteEntry(
+                    f"{role}.adapter names the module of the v2 {name} adapter; V3 uses the registered {name} adapter"
+                )
             )
         else:
             report.refusals.append(RefusalEntry(f"{role}.adapter", _CUSTOM_ADAPTER_REASON, _printable(adapter)))
@@ -484,7 +523,7 @@ def _convert_adapter(
         if key not in _ADAPTER_BLOCK_KEYS and key != _CREDENTIAL_KEY
     )
     if capabilities is None:
-        # The settings of an adapter V3 does not bundle are not read: any of them could hold
+        # The settings of an adapter that is not registered are not read: any of them could hold
         # a credential, and the name is already refused.
         if _CREDENTIAL_KEY in block:
             report.dropped.append(DroppedEntry(f"{role}.{_CREDENTIAL_KEY}", _UNREAD_KEY_REASON))
@@ -499,17 +538,15 @@ def _convert_adapter(
 
 
 def _is_bundled_module(adapter: object, name: str) -> bool:
-    """Return whether ``adapter`` names the bundled module of adapter ``name`` (research R7)."""
-    if not isinstance(adapter, str) or name not in BUILTIN_ADAPTER_CAPABILITIES:
+    """Return whether ``adapter`` names the v2 module of the declared adapter ``name`` (research R7)."""
+    if not isinstance(adapter, str):
         return False
     module = adapter.split(":", 1)[0]
     return module == f"{_BUNDLED_MODULE_PREFIX}{name}"
 
 
-def _not_bundled_reason(name: str) -> str:
-    return (
-        f"{name} is not a bundled adapter; the bundled adapters are {', '.join(sorted(BUILTIN_ADAPTER_CAPABILITIES))}"
-    )
+def _not_registered_reason(name: str, known: Iterable[str]) -> str:
+    return f"{name} is not a registered adapter; the known adapters are {', '.join(sorted(known))}"
 
 
 def _destination_reason(name: str) -> str:
@@ -535,14 +572,14 @@ def _holds_placeholder(value: object) -> bool:
 
 
 def _refuse_other_setting(name: str, key: str, value: object, location: str, report: _Report) -> bool:
-    """Refuse a setting the bundled adapter does not accept, or that holds a placeholder v2 did not read.
+    """Refuse a setting the adapter does not accept, or that holds a placeholder v2 did not read.
 
     The value of a setting not accepted is never reported: such a setting is not declared as a
     credential, and its value could still be one whatever its name.
     """
-    capabilities = BUILTIN_ADAPTER_CAPABILITIES[name]
+    capabilities = get_adapter_capabilities(name, declarations=report.declarations)
     if key not in capabilities.allowed_settings:
-        report.refusals.append(RefusalEntry(location, f"the bundled {name} adapter does not accept this setting"))
+        report.refusals.append(RefusalEntry(location, f"the {name} adapter does not accept this setting"))
         return True
     if _holds_placeholder(value):
         report.refusals.append(RefusalEntry(location, _PLACEHOLDER_REASON, _printable(value)))
@@ -593,7 +630,7 @@ def _convert_settings(  # pylint: disable=too-many-arguments,too-many-positional
     flags: _Flags,
     report: _Report,
 ) -> dict[str, Any]:
-    """Convert the settings of one bundled adapter, keeping the order of the file.
+    """Convert the settings of one declared adapter, keeping the order of the file.
 
     No credential setting is written: the block's stored credential fills them
     (``_convert_block_credential``).
@@ -650,7 +687,7 @@ def _filled_settings(
 ) -> tuple[Mapping[str, CredentialField], str] | None:
     """Return the settings a stored credential fills in this block, and why it fills no other.
 
-    The settings and their fields come from ``credential_field_map``, the table registration
+    The settings and their fields come from ``credential_field_map``, the map registration
     checks a named credential against, so the package asks for the fields the report lists.
     The reason comes from the v2 authentication method (spec 006 FR-006).
 
@@ -661,10 +698,10 @@ def _filled_settings(
     method = settings.get("auth_method")
     if _holds_placeholder(method):
         return None
-    declared = BUILTIN_ADAPTER_CAPABILITIES[name].credential_setting_paths
+    declared = get_adapter_capabilities(name, declarations=report.declarations).credential_setting_paths
     try:
         reason = used_credentials(name, declared, settings).reason
-        return credential_field_map(name, settings).settings, reason
+        return credential_field_map(name, settings, declarations=report.declarations).settings, reason
     except (UnknownAuthenticationMethodError, UnknownCredentialMethodError) as exc:
         report.refusals.append(RefusalEntry(f"{role}.settings.auth_method", str(exc), _printable(method)))
         return None
@@ -686,7 +723,7 @@ def _convert_block_credential(
         return None
     fills, reason = filled
     replaced = _replaced_variables(name, settings)
-    for setting in BUILTIN_ADAPTER_CAPABILITIES[name].credential_setting_paths:
+    for setting in get_adapter_capabilities(name, declarations=report.declarations).credential_setting_paths:
         if setting not in fills:
             left_out = "" if _is_empty(settings.get(setting)) else "; its value in config.yml is left out"
             report.notes.append(NoteEntry(f"not referenced: {role}.settings.{setting} ({reason}){left_out}"))
@@ -731,11 +768,11 @@ def _block_credential_name(
     value that can be a credential name is kept. Any other value is dropped and reported.
     """
     if _CREDENTIAL_KEY not in block:
-        return credential_name(name, filled)
+        return credential_name(name, filled, declarations=report.declarations)
     given = block[_CREDENTIAL_KEY]
     if isinstance(given, str) and _CREDENTIAL_NAME.fullmatch(given) is not None:
         return given
-    built = credential_name(name, filled)
+    built = credential_name(name, filled, declarations=report.declarations)
     report.dropped.append(DroppedEntry(location, f"the value is not a credential name; the package names {built}"))
     return built
 
@@ -953,7 +990,7 @@ def _check_package(package: dict[str, Any], report: _Report) -> None:
     except ConfigurationPackageParseError as exc:
         report.refusals.append(RefusalEntry("package", f"the converted package does not register: {exc}"))
         return
-    for finding in collect_findings(parsed):
+    for finding in collect_findings(parsed, declarations=report.declarations):
         if finding.severity == "error":
             report.refusals.append(RefusalEntry(finding.location or "/", f"{finding.code}: {finding.message}"))
         else:

@@ -27,8 +27,8 @@ from .sync_models import (
 )
 
 # Load adapter class dynamically at runtime
-
-_AdapterBaseClass = PluginLoader().resolve("netbox")
+_loader = PluginLoader.from_env_and_args(adapter_paths=[])
+_AdapterBaseClass = _loader.resolve("netbox")
 
 
 # -------------------------------------------------------

@@ -28,6 +28,7 @@ from infrahub_sync.product_store import (
     RunFilters,
     ScheduleRecord,
 )
+from infrahub_sync.product_store.claim_proof import ReleaseClaim, current_claim_proof, verifier
 from infrahub_sync.service import flow as service_flow
 from infrahub_sync.service import schedule_admission
 from infrahub_sync.service.events import ACCOUNT_DELETED, account_event
@@ -146,6 +147,29 @@ def _completed(state: object) -> bool:
 
 def _failed_state(state: object) -> bool:
     return isinstance(state, State) and state.is_failed()
+
+
+def test_scheduled_admission_binds_the_secret_of_its_worker_invocation(
+    monkeypatch: pytest.MonkeyPatch, api: ScheduleApi
+) -> None:
+    flow_id = str(uuid4())
+    claims: list[ReleaseClaim] = []
+
+    def execute(
+        run_id: str, stage: str, *args: object, **kwargs: object
+    ) -> tuple[dict[str, Any], ExecutionFinishWriteback]:
+        proof = current_claim_proof()
+        assert proof is not None
+        claim = ReleaseClaim(run_id, WORKER_ID, verifier(proof), flow_id)
+        assert api.projection.authorize_credential_release(claim)
+        claims.append(claim)
+        return _succeeded()(run_id, stage, *args, **kwargs)
+
+    result = _start(monkeypatch, api, _schedule(api), T0, flow_run_id=flow_id, execute=execute)
+
+    assert isinstance(result, dict)
+    (claim,) = claims
+    assert not api.projection.authorize_credential_release(claim)
 
 
 def test_a_scheduled_flow_run_creates_one_run_of_the_owner_for_the_version(

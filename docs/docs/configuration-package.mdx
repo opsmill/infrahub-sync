@@ -163,7 +163,7 @@ file, so it does not name the defect either. Compare the file
 with [Sync instance configuration](./reference/config.mdx) and the adapter page. Check
 these causes first:
 
-- An adapter name that is not bundled. See [Choose an adapter](./adapters/choosing-an-adapter.mdx).
+- An adapter name that has no registered version in the Sync API. See [Choose an adapter](./adapters/choosing-an-adapter.mdx).
 - A setting that the adapter does not accept.
 - A literal credential value in `settings`, instead of `credential: <name>` in the block.
 - A `credentials` block or a `$credential` reference, which are removed.
@@ -344,7 +344,9 @@ Several examples in the repository are `config.yml` files, not packages. Registr
 refuses them as they are.
 
 `infrahub-sync configs convert config.yml` converts a v1 or v2 `config.yml` into a package. It
-prints each change it makes, asks before it writes `package.yml`, and needs no Sync API. See
+prints each change it makes and asks before it writes `package.yml`. It reads the declaration
+of the source adapter from the Sync API, or from an adapter file that you give with
+`--adapter-file`. See
 [Move a V2 configuration to V3](./v2-to-v3.mdx#move-a-v2-configuration-to-v3) for the report,
 the keys it drops, and the configurations it refuses.
 
@@ -361,8 +363,9 @@ To convert a file by hand instead:
 6. Write a destination `source` or `owner` group name as
    `{kind: CoreAccountGroup, name: <name>}`. A registered package refuses a bare name.
 
-A `config.yml` file is used directly only by the
-[Prefect remote run](./reference/prefect-remote-run.mdx). In that use, the adapters read
+A `config.yml` file was used directly only by the
+[Prefect remote run](./reference/prefect-remote-run.mdx), which is retired in 3.0 and refuses
+every request. In that use, the adapters read
 environment variables of the serving process, such as `NETBOX_URL` and `NETBOX_TOKEN`, before
-the declared settings, and no stored credential is used. The Sync API and its worker read no
+the declared settings, and no stored credential was used. The Sync API and its worker read no
 such variable for a registered package.

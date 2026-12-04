@@ -4,7 +4,9 @@ Plugin loader for InfraHub Sync adapters.
 This module is responsible for loading adapter (and optional model) classes
 from various sources:
 
-- Built-ins: infrahub_sync.adapters.<name>
+- Adapter modules of the Sync package: infrahub_sync.adapters.<name>. Since spec 031 (T073,
+  T147) they are `infrahub` and `genericrestapi`; every other source adapter is a registered
+  adapter file.
 - Dotted paths: myproj.adapters.foo:MyAdapter
 - Filesystem paths: ./adapters/foo.py:MyAdapter or a package dir
 - Python entry points: group infrahub_sync.adapters
@@ -35,11 +37,11 @@ class PluginLoadError(Exception):
     """Exception raised when a plugin cannot be loaded."""
 
 
-# This distribution's own package. Its bundled adapters ship with the product, so they
-# are admitted whatever the install style reports — an editable or source checkout has no
+# This distribution's own package. Its modules, among them the Infrahub adapter, ship with the
+# product, so they are admitted whatever the install style reports — an editable or source checkout has no
 # distribution metadata mapping `infrahub_sync` to a distribution at all.
 BUNDLED_PACKAGE = "infrahub_sync"
-# Where the bundled package really lives, taken from this module's own location rather
+# Where this package really lives, taken from this module's own location rather
 # than from `sys.modules`, so a replaced `infrahub_sync` entry cannot move it.
 BUNDLED_ROOT = Path(__file__).resolve().parent
 
@@ -73,13 +75,13 @@ def _normalized_module_origin(module: object) -> Path | None:
 
 
 def module_origin_is_admitted(module: object, spec_path: str) -> bool:
-    """Whether the module actually loaded is one registered execution may read.
+    """Whether the module actually loaded is one installed-only resolution may read.
 
     Predicting an origin from ``sys.path`` does not cover a name already in
     ``sys.modules`` — ``import_module`` returns that entry without consulting a finder —
     nor a submodule reached through a parent package's manipulated ``__path__``. This
-    answers the same provenance question about the module object itself: bundled modules
-    must come from inside the installed bundled package, and everything else must be a
+    answers the same provenance question about the module object itself: a module of this
+    distribution's own package must come from inside that package, and everything else must be a
     file some installed distribution ships. A module reporting no usable origin is
     refused.
     """
@@ -158,14 +160,14 @@ def effective_module_origin(spec_path: str) -> Path | None:
 def is_installed_distribution_module(spec_path: str) -> bool:
     """Whether a dotted target is the module an installed distribution actually ships.
 
-    The provenance rule registered resolution admits by. A dotted spec is admitted when
+    The provenance rule installed-only resolution admits by. A dotted spec is admitted when
     its top-level package is this distribution's own, or when the file an import would
     load is exactly a file some installed distribution ships. Owning the top-level name
     is not enough: a checkout module that shadows an installed package answers the name
     from a different file, and is refused.
 
     Deliberately conservative at one edge: a third-party adapter installed in editable
-    mode ships no module files in its metadata either, so it sits outside the registered
+    mode ships no module files in its metadata either, so it sits outside the installed-only
     profile until it is installed normally. Answered from distribution metadata and the
     filesystem, so the verdict is reached without importing the candidate.
     """
@@ -205,7 +207,7 @@ class PluginLoader:
     Generic plugin loader responsible for resolving adapter classes.
 
     The loader can resolve classes from:
-    - Built-ins: infrahub_sync.adapters.<name>
+    - Adapter modules of the Sync package: infrahub_sync.adapters.<name> (`infrahub` and `genericrestapi`)
     - Dotted paths: myproj.adapters.foo:MyAdapter
     - Filesystem paths: ./adapters/foo.py:MyAdapter or a package dir
     - Python entry points: group infrahub_sync.adapters
@@ -229,12 +231,13 @@ class PluginLoader:
     def installed_only_loader(cls) -> PluginLoader:
         """Return a loader that resolves installed code and nothing else.
 
-        Entry points with installed module targets, bundled adapter modules, and dotted
+        Entry points with installed module targets, modules of the Sync package, and dotted
         targets an installed distribution owns: no configured adapter paths, no
         ``INFRAHUB_SYNC_ADAPTER_PATHS``, no working directory, and no module that is
-        importable only because a checkout is on ``sys.path``. This is the loader
-        registered execution resolves through, so an adapter that is not installed in
-        the worker's environment cannot enter a registered run.
+        importable only because a checkout is on ``sys.path``. Registered execution no
+        longer resolves through it: since spec 031 (T073) a run takes its source classes
+        from its registered adapter file, and the Infrahub classes from the Sync package by
+        name (``infrahub_sync.runtime_schema.worker``).
         """
         return cls(adapter_paths=None, installed_only=True)
 
@@ -258,8 +261,8 @@ class PluginLoader:
         # Add paths from environment variable
         env_paths_str = os.environ.get("INFRAHUB_SYNC_ADAPTER_PATHS", "")
         if env_paths_str:
-            # Split by either colon (Unix) or semicolon (Windows)
-            separator = ";" if ";" in env_paths_str else ":"
+            # Semicolon lists are accepted on every platform.
+            separator = ";" if ";" in env_paths_str else os.pathsep
             paths.extend([p.strip() for p in env_paths_str.split(separator) if p.strip()])
 
         # Add paths from arguments
@@ -301,7 +304,7 @@ class PluginLoader:
         2. Explicit dotted pkg.mod[:Class]
         3. Filesystem path.py[:Class] or dir[:Class]
         4. Entry point (group infrahub_sync.adapters, by name)
-        5. Built-in infrahub_sync.adapters.<name>
+        5. Adapter module of the Sync package, infrahub_sync.adapters.<name> (`infrahub` or `genericrestapi`)
 
         Args:
             spec: The specification to resolve.
@@ -354,7 +357,7 @@ class PluginLoader:
                 self._cache[spec] = cls
                 return cls
 
-        # 4. Try as a built-in adapter
+        # 4. Try as an adapter module of the Sync package
         if cls is None:
             cls = self._resolve_from_builtin(spec_path, class_name, default_class_candidates)
             if cls:
@@ -552,10 +555,12 @@ class PluginLoader:
         self, name: str, class_name: str | None, default_class_candidates: tuple[str, ...]
     ) -> type[Any] | None:
         """
-        Resolve a class from a built-in adapter.
+        Resolve a class from an adapter module of the Sync package, infrahub_sync.adapters.<name>.
+
+        Since spec 031 (T073, T147) the adapter modules of the package are `infrahub` and `genericrestapi`.
 
         Args:
-            name: The name of the built-in adapter.
+            name: The name of the adapter module.
             class_name: The name of the class, if specified.
             default_class_candidates: Default class name candidates if not specified.
 
@@ -701,11 +706,10 @@ class PluginLoader:
 def resolve_installed_adapter_class(adapter: SyncAdapter) -> type[Any]:
     """Resolve one side's adapter class from installed code only.
 
-    The registered worker's resolution seam. It resolves through
+    No run calls it since spec 031 (T073). It resolves through
     :meth:`PluginLoader.installed_only_loader`, so neither generated Python in the configuration
     directory nor any filesystem plugin — a configured adapter path, the
-    ``INFRAHUB_SYNC_ADAPTER_PATHS`` environment, or the working directory — can enter a
-    registered run.
+    ``INFRAHUB_SYNC_ADAPTER_PATHS`` environment, or the working directory — is reached.
 
     Raises:
         PluginLoadError: no installed class answers the declared adapter.

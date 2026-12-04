@@ -404,10 +404,19 @@ const PlainLink = createLink(PlainAnchor);
 
 function sectionOf(
   pathname: string
-): "configs" | "runs" | "schedules" | "credentials" | "accounts" | "account" | undefined {
+):
+  | "configs"
+  | "runs"
+  | "schedules"
+  | "adapters"
+  | "credentials"
+  | "accounts"
+  | "account"
+  | undefined {
   if (pathname === "/" || pathname.startsWith("/configs/")) return "configs";
   if (pathname === "/runs" || pathname.startsWith("/runs/")) return "runs";
   if (pathname === "/schedules" || pathname.startsWith("/schedules/")) return "schedules";
+  if (pathname === "/adapters") return "adapters";
   if (pathname === "/credentials") return "credentials";
   if (pathname === "/accounts") return "accounts";
   if (pathname === "/account") return "account";
@@ -536,6 +545,16 @@ function RootComponent() {
               aria-current={section === "schedules" ? "true" : undefined}
             >
               Schedules
+            </Link>
+            {/* Every signed-in account views the adapters; only an administrator installs them. */}
+            <Link
+              to="/adapters"
+              activeOptions={{ exact: true, includeSearch: false }}
+              className={NAV}
+              data-current={section === "adapters" ? "" : undefined}
+              aria-current={section === "adapters" ? "true" : undefined}
+            >
+              Adapters
             </Link>
             {/* Every signed-in account views the credentials; only an administrator changes them. */}
             <Link

@@ -10,11 +10,13 @@ from __future__ import annotations
 
 import copy
 import importlib
+import json
 import logging
 import re
 import sys
 import types
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
@@ -22,20 +24,32 @@ import pytest
 from infrahub_sdk import InfrahubClientSync
 from infrahub_sdk.exceptions import NodeNotFoundError
 
+from infrahub_sync.adapter_files.loading import AdapterLoadSettings, load_registered_adapter, release_loaded_adapters
 from infrahub_sync.configuration import ConfigurationPackage, parse_configuration_package
+from infrahub_sync.configuration.capabilities import PACKAGED_DECLARATIONS
 from infrahub_sync.configuration.runtime import resolve_runtime_instance
 from infrahub_sync.execution import execute_run
 from infrahub_sync.plan.review import SavedPlan
-from infrahub_sync.plugin_loader import PluginLoadError
-from infrahub_sync.runtime_schema import build_runtime_model_plan
+from infrahub_sync.product_store import ProductRun, local_product_projection
+from infrahub_sync.product_store.adapter_versions import declarations_of_configuration
+from infrahub_sync.runtime_schema import RegisteredSourceClasses, build_runtime_model_plan
 from infrahub_sync.runtime_schema import worker as worker_module
 from infrahub_sync.utils import PlanApplier, get_potenda_from_instance
-from tests.configuration.validation_packages import credential_package_data
+from tests.configuration.validation_packages import DESTINATION_CREDENTIAL, credential_package_data
+from tests.helpers.stored_credentials import create_stored_credential_names
+from tests.product_store.sample_adapters import ADMIN, SAMPLE, install_adapter_file
+from tests.runtime_schema.override_refusals import (
+    assert_registration_refuses_the_override,
+    assert_run_start_refuses_the_override,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
     from infrahub_sync import SyncInstance
+
+# NetBox is only the example source here; the loading step is not under test (tests/conftest.py).
+pytestmark = pytest.mark.usefixtures("netbox_runs_without_adapter_row")
 
 TAG_ATTRIBUTES = {
     "name": {"kind": "Text", "optional": False, "default_value": None, "unique": True},
@@ -173,13 +187,14 @@ class _NetboxEndpoint:
 
 
 def _forget_netbox_adapter() -> None:
-    """Drop the NetBox adapter so the next import binds the current pynetbox stub.
+    """Drop the NetBox adapter of its project so the next import binds the current pynetbox stub.
 
     Only NetBox needs this: it imports its driver at module load, so a module another
     suite imported against a different stub keeps that stub. The Infrahub adapter's
     client is patched by attribute on the live module, which needs no reimport.
     """
-    sys.modules.pop("infrahub_sync.adapters.netbox", None)
+    for name in [name for name in sys.modules if name.split(".")[0] == "infrahub_sync_netbox"]:
+        del sys.modules[name]
 
 
 @pytest.fixture(name="providers", autouse=True)
@@ -205,7 +220,7 @@ def _providers(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[dict
     monkeypatch.setattr("infrahub_sync.adapters.infrahub.InfrahubClientSync", _infrahub_client)
     schema_branches: list[str] = []
 
-    def _read_schema(_package: ConfigurationPackage, branch: str) -> dict[str, Any]:
+    def _read_schema(_package: ConfigurationPackage, branch: str, **_declarations: object) -> dict[str, Any]:
         schema_branches.append(branch)
         return SNAPSHOT
 
@@ -231,10 +246,12 @@ def _registered_instance(
     if source_adapter is not None:
         content["configuration"]["source"]["adapter"] = source_adapter
     package: ConfigurationPackage = parse_configuration_package(content)
-    instance = resolve_runtime_instance(package, directory=str(tmp_path / "config"), released=RELEASED)
+    instance = resolve_runtime_instance(
+        package, directory=str(tmp_path / "config"), released=RELEASED, declarations=PACKAGED_DECLARATIONS
+    )
     (tmp_path / "config").mkdir(exist_ok=True)
     instance._runtime_models = build_runtime_model_plan(
-        package=package, instance=instance, run_branch=run_branch, scope="both"
+        package=package, instance=instance, run_branch=run_branch, scope="both", declarations=PACKAGED_DECLARATIONS
     )
     return instance
 
@@ -307,7 +324,9 @@ def test_registered_engine_and_saved_plan_apply_use_snapshot_generic_peers(
         "attributes": {},
         "relationships": {},
     }
-    monkeypatch.setattr(worker_module, "read_destination_schema_snapshot", lambda _package, _branch: snapshot)
+    monkeypatch.setattr(
+        worker_module, "read_destination_schema_snapshot", lambda _package, _branch, **_declarations: snapshot
+    )
     content = credential_package_data()
     content["configuration"]["schema_mapping"] = [
         {"name": "LocationSite", "mapping": "dcim.sites", "fields": [{"name": "name", "mapping": "name"}]},
@@ -321,10 +340,12 @@ def test_registered_engine_and_saved_plan_apply_use_snapshot_generic_peers(
         },
     ]
     package = parse_configuration_package(content)
-    instance = resolve_runtime_instance(package, directory=str(tmp_path / "config"), released=RELEASED)
+    instance = resolve_runtime_instance(
+        package, directory=str(tmp_path / "config"), released=RELEASED, declarations=PACKAGED_DECLARATIONS
+    )
     (tmp_path / "config").mkdir()
     instance._runtime_models = build_runtime_model_plan(
-        package=package, instance=instance, run_branch=None, scope="both"
+        package=package, instance=instance, run_branch=None, scope="both", declarations=PACKAGED_DECLARATIONS
     )
     assert instance._runtime_models.generic_peers == {"LocationHosting": ("LocationSite", "UnmappedKind")}
 
@@ -333,7 +354,7 @@ def test_registered_engine_and_saved_plan_apply_use_snapshot_generic_peers(
     assert engine.tiers == [{"LocationSite"}, {"InfraDevice"}]
 
     instance._runtime_models = build_runtime_model_plan(
-        package=package, instance=instance, run_branch=None, scope="destination"
+        package=package, instance=instance, run_branch=None, scope="destination", declarations=PACKAGED_DECLARATIONS
     )
     applier = PlanApplier.open_existing(instance, run_id="generic-engine")
     assert applier.engine.top_level == ["LocationSite", "InfraDevice"]
@@ -450,140 +471,102 @@ def test_the_constructed_destination_receives_the_effective_branch(
     assert client_branches == [expected, expected]
 
 
-# --- R2: the declared class is the class the engine runs ---------------------------------
+# --- Spec 031: the class the engine runs is the class of the registered adapter file ---------
+#
+# Earlier releases let a registered package name an installed class in `source.adapter`: a
+# dotted module, a namespace distribution or an entry point, with an optional `:ClassName`.
+# A run now loads the adapter file that is registered for its configuration, and a package
+# that sets `source.adapter` is refused.
 
 
-class _EntryPoint:
-    def __init__(self, name: str, target: object, module: str) -> None:
-        self.name = name
-        self._target = target
-        self.module = module
-
-    def load(self) -> object:
-        return self._target
-
-
-class _EntryPoints:
-    """The packaging metadata one installed plugin distribution publishes."""
-
-    def __init__(self, entry_point: _EntryPoint) -> None:
-        self._entry_point = entry_point
-
-    def select(self, *, group: str, name: str) -> tuple[_EntryPoint, ...]:
-        if group == "infrahub_sync.adapters" and name == self._entry_point.name:
-            return (self._entry_point,)
-        return ()
-
-
-def _publish_entry_point(monkeypatch: pytest.MonkeyPatch, target: object) -> str:
-    module_name = cast("type[Any]", target).__module__
-    module = sys.modules[module_name]
-    monkeypatch.setattr(
-        "infrahub_sync.plugin_loader.entry_points",
-        lambda: _EntryPoints(_EntryPoint("plugin_source", target, module_name)),
-    )
-    monkeypatch.setattr(
-        "infrahub_sync.plugin_loader.is_installed_distribution_module", lambda name: name == module_name
-    )
-    monkeypatch.setattr(
-        "infrahub_sync.plugin_loader.module_origin_is_admitted",
-        lambda loaded, name: loaded is module and name == module_name,
-    )
-    return "plugin_source"
-
-
-def _plugin_source_module() -> types.ModuleType:
-    """An installed plugin's adapter module, with a second adapter to name wrongly."""
-    module = types.ModuleType("declared_identity_plugin")
-    source = """
-from diffsync import Adapter, DiffSyncModel
-
-from infrahub_sync import DiffSyncMixin, DiffSyncModelMixin
-
-
-class PluginModel(DiffSyncModelMixin, DiffSyncModel):
-    pass
-
-
-class _Base(DiffSyncMixin, Adapter):
-    def __init__(self, target, adapter, config, **kwargs):
-        super().__init__(**kwargs)
-        self.target = target
-        self.config = config
-
-    def model_loader(self, model_name, model):
-        return None
-
-
-class PluginAdapter(_Base):
-    type = "Plugin"
-
-
-class OtherAdapter(_Base):
-    type = "Other"
-"""
-    exec(compile(source, module.__name__, "exec"), module.__dict__)  # noqa: S102
-    for name in ("PluginModel", "_Base", "PluginAdapter", "OtherAdapter"):
-        getattr(module, name).__module__ = module.__name__
-    return module
-
-
-def test_the_declared_source_class_is_the_class_the_engine_constructs(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+def test_the_classes_of_a_registered_adapter_file_reach_engine_assembly(
+    tmp_path: Path, sample_adapter_files: dict[str, Path]
 ) -> None:
-    # The declared `:ClassName` is inside the package checksum, so the engine must run
-    # that class and not whichever one the entry point happens to load.
-    module = _plugin_source_module()
-    monkeypatch.setitem(sys.modules, module.__name__, module)
-    entry_point = _publish_entry_point(monkeypatch, module.OtherAdapter)
-    instance = _registered_instance(tmp_path, source_adapter=f"{entry_point}:PluginAdapter")
-
-    engine = get_potenda_from_instance(sync_instance=instance, run_id="declared-identity")
-
-    assert type(engine.source) is module.PluginAdapter
-    assert type(engine.source) is not module.OtherAdapter
-    plan = instance._runtime_models
-    assert plan is not None
-    assert plan.source is not None
-    assert issubclass(plan.source.models["BuiltinTag"], module.PluginModel)
-    assert cast("Any", engine.source).BuiltinTag is plan.source.models["BuiltinTag"]
-
-
-def test_a_declared_source_class_the_plugin_does_not_provide_refuses_before_assembly(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    module = _plugin_source_module()
-    monkeypatch.setitem(sys.modules, module.__name__, module)
-    entry_point = _publish_entry_point(monkeypatch, module.OtherAdapter)
-
-    with pytest.raises(PluginLoadError, match="MissingAdapter"):
-        _registered_instance(tmp_path, source_adapter=f"{entry_point}:MissingAdapter")
-
-
-def test_a_namespace_installed_source_reaches_engine_assembly(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    # A PEP 420 namespace distribution is an ordinary way to ship an adapter, so one has
-    # to reach real engine assembly, not merely pass admission.
-    from tests.runtime_schema.installed_distribution import (
-        ADAPTER_SOURCE,
-        install_namespace_distribution,
+    """The adapter class and the model base that `entry` names are the ones the engine constructs with."""
+    records = tmp_path / "records.json"
+    records.write_text(json.dumps({"extras.tags": NETBOX_TAGS}), encoding="utf-8")
+    projection = local_product_projection(tmp_path / "store")
+    row = install_adapter_file(projection, sample_adapter_files["1.0.0"]).version
+    assert row is not None
+    create_stored_credential_names(projection, DESTINATION_CREDENTIAL)
+    content = credential_package_data("sample-prod")
+    content["configuration"]["source"] = {"name": SAMPLE, "settings": {"records_path": str(records)}}
+    content["configuration"]["schema_mapping"] = MAPPING
+    package: ConfigurationPackage = parse_configuration_package(content)
+    version = projection.create_configuration(package, registered_by=ADMIN)
+    projection.create_run(
+        ProductRun(
+            run_id="registered-file",
+            operation="plan",
+            configuration_reference=f"{version.config_id}@1",
+            actor=ADMIN,
+            started_at=datetime(2026, 11, 25, 9, 0, tzinfo=timezone.utc),
+            phase="accepted",
+        )
     )
+    (tmp_path / "scratch").mkdir()
+    try:
+        loaded = load_registered_adapter(
+            projection,
+            run_id="registered-file",
+            config_id=version.config_id,
+            registry_version=version.registry_version,
+            package=package,
+            scratch=tmp_path / "scratch",
+            settings=AdapterLoadSettings(cache_directory=None),
+        )
+        assert loaded is not None
+        declarations = declarations_of_configuration(
+            projection, SAMPLE, run_id="registered-file", fallback=PACKAGED_DECLARATIONS
+        )
+        instance = resolve_runtime_instance(
+            package,
+            directory=str(tmp_path / "config"),
+            released={"destination": RELEASED["destination"]},
+            declarations=declarations,
+        )
+        instance._runtime_models = build_runtime_model_plan(
+            package=package,
+            instance=instance,
+            run_branch=None,
+            scope="both",
+            declarations=declarations,
+            registered_source=RegisteredSourceClasses(adapter_class=loaded.adapter_class, model_base=loaded.model_base),
+        )
 
-    installed = tmp_path / "site-packages"
-    dotted = install_namespace_distribution(
-        monkeypatch,
-        portions={installed: {"adapter": ADAPTER_SOURCE}},
-        dotted="vendor_ns.sync_plugins.adapter",
-        installed_root=installed,
-    )
-    assert not (installed / "vendor_ns" / "__init__.py").exists()
-    instance = _registered_instance(tmp_path, source_adapter=dotted)
+        engine = get_potenda_from_instance(sync_instance=instance, run_id="registered-file")
 
-    engine = get_potenda_from_instance(sync_instance=instance, run_id="namespace-source")
+        plan = instance._runtime_models
+        assert plan is not None
+        assert plan.source is not None
+        assert (loaded.version, loaded.sha256) == ("1.0.0", row.sha256)
+        assert type(engine.source) is loaded.adapter_class
+        origin = sys.modules[loaded.adapter_class.__module__].__file__
+        assert origin is not None
+        assert Path(origin).resolve().is_relative_to(loaded.directory)
+        assert issubclass(plan.source.models["BuiltinTag"], loaded.model_base)
+        assert cast("Any", engine.source).BuiltinTag is plan.source.models["BuiltinTag"]
+        # The destination class of such a run is the Infrahub adapter of Sync, imported by name.
+        live = importlib.import_module("infrahub_sync.adapters.infrahub")
+        assert type(engine.destination) is live.InfrahubAdapter
+    finally:
+        release_loaded_adapters()
 
-    module = importlib.import_module(dotted)
-    plan = instance._runtime_models
-    assert plan is not None
-    assert plan.source is not None
-    assert type(engine.source) is module.WheelAdapter
-    assert cast("Any", engine.source).BuiltinTag is plan.source.models["BuiltinTag"]
-    assert issubclass(plan.source.models["BuiltinTag"], module.WheelModel)
+
+@pytest.mark.parametrize(
+    "source_adapter",
+    [
+        pytest.param("plugin_source:PluginAdapter", id="entry-point-and-class"),
+        pytest.param("plugin_source:MissingAdapter", id="entry-point-and-a-class-it-does-not-provide"),
+        pytest.param("vendor_ns.sync_plugins.adapter", id="namespace-distribution"),
+    ],
+)
+def test_a_package_that_names_an_installed_source_class_is_refused(tmp_path: Path, source_adapter: str) -> None:
+    """The three installed-source cases of earlier releases: none reaches engine assembly (FR-024a)."""
+    content = credential_package_data()
+    content["configuration"]["schema_mapping"] = MAPPING
+    content["configuration"]["source"]["adapter"] = source_adapter
+    package: ConfigurationPackage = parse_configuration_package(content)
+
+    assert_registration_refuses_the_override(package)
+    assert_run_start_refuses_the_override(package, tmp_path)

@@ -105,6 +105,22 @@ docker run --rm --read-only \
 A named volume or host bind takes the same treatment: the mounted directory has to be
 owned by `10001:10001` before the container starts.
 
+## Adapter files and the programs that build them
+
+The image carries the adapter file of each maintained source adapter in
+`/opt/infrahub-sync/adapters/`, and the list of their names, versions and checksums in
+`/opt/infrahub-sync/image_adapters.json`. The first start of a deployment installs these versions.
+
+The image also holds two programs, each at a fixed version, that the dedicated build worker runs when an
+administrator installs an adapter from its source:
+
+- `git`, the Debian package `1:2.39.5-0+deb12u3`, reads an adapter source over HTTPS.
+- `uv` 0.9.7 downloads the libraries of the adapter project from the package index.
+
+Sync uses the Git executable to read repositories. The image also includes the Python library `dulwich`
+through `infrahub-sdk`. Only the repository read and the dependency download reach the network during
+a build. See [The network of a build](./adapters/managing-adapters.mdx#network-of-a-build).
+
 ## Image labels
 
 Each published image carries the standard OCI labels that trace it back to its

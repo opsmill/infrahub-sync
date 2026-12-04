@@ -1,0 +1,450 @@
+"""The download step of the one build code: install the wheels of the lock with ``uv`` (FR-065, FR-068, FR-073).
+
+``dev/specs/031-registered-adapters/contracts/adapter-file.md`` ("The build", "The download step")
+states the rules. The step reaches the network and runs no code of the project:
+
+- Each library of the lock comes as a wheel of the version that the lock records, which the target
+  can load, and whose SHA-256 the lock records. A library with no such wheel in the lock is refused
+  before ``uv`` runs (``adapter-library-no-wheel``, ``adapter-library-no-hash``).
+- ``uv pip install --target`` installs the wheels into a new directory, with ``--no-config``,
+  ``--no-deps``, ``--only-binary :all:``, ``--require-hashes`` and one ``--hash`` for each wheel of the
+  version that the target can load, so ``uv`` refuses any other file. The target is given as
+  ``--python-version`` and ``--python-platform`` (``<machine>-manylinux_<glibc>``, the C library of
+  the image). Installing a wheel runs no code; ``uv`` writes the console scripts of a wheel into
+  ``bin/`` and copies a ``.pth`` file, and the build process removes both.
+- The package index of each library (FR-068, research R25, fifth session): the index that its
+  ``uv.lock`` entry names, when that address is the main index or an additional index of the setting;
+  otherwise the main index, and when the main index does not hold the locked file, each additional
+  index in its order. The step does not rely on the order in which ``uv`` reads indexes: each run of
+  ``uv`` names one index only, as its default index, so ``uv`` reads no other. The libraries of one
+  index are installed by one run; when that run finds a library missing, each library of the run is
+  installed by a run of its own to learn which one the index does not hold.
+- The user name and the password of an index reach ``uv`` through the variables that ``uv`` reads for
+  a named index (``UV_INDEX_BUILD_USERNAME``, ``UV_INDEX_BUILD_PASSWORD``), never in the address, the
+  command line or a file (critique E6). ``uv`` sends them to the host of that index only, not to the
+  file host that the pages of the index name.
+- The environment of ``uv`` is built here from nothing, and holds only: the certificates to trust
+  (``SSL_CERT_FILE``, the bundle that holds the certificates of ``INFRAHUB_SYNC_CA_CERTIFICATES`` in a
+  worker), the proxy variables that the caller passes (``HTTPS_PROXY``, ``HTTP_PROXY``, ``NO_PROXY``
+  and their lower-case forms, copied from the caller's environment, FR-073a), and the user name and
+  the password of the one index of the run. No other variable of the caller is copied: no
+  ``ALL_PROXY``, no setting and no credential of the worker. ``uv`` reads no ``netrc`` and no
+  keyring: a worker reads the netrc file of the deployment itself and gives one index its values.
+- The output of ``uv`` is kept only redacted with the user names and the passwords of the setting and
+  the proxy addresses and their passwords. An error of the step carries a fixed message with the
+  name and the version of a library, or the address of an index, and the redacted output apart, for
+  a log line; it never names the proxy.
+- Each run of ``uv`` starts in a process group of its own, which the time limit of the build ends
+  (:mod:`infrahub_sync.adapter_files.process_group`).
+"""
+
+from __future__ import annotations
+
+import shutil
+import sys
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Final, Literal
+from urllib.parse import quote
+
+from infrahub_sync.adapter_files.build_network import PROXY_VARIABLES, index_address_key, proxy_secret_values
+from infrahub_sync.adapter_files.process_group import (
+    ProgramNotStartedError,
+    TimeLimitPassedError,
+    run_in_process_group,
+)
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable, Mapping, Sequence
+    from pathlib import Path
+
+    from infrahub_sync.adapter_files.libraries import Target
+    from infrahub_sync.adapter_files.lock import LockedPackage
+    from infrahub_sync.adapter_files.process_group import Deadline
+
+__all__ = [
+    "DownloadError",
+    "PackageIndex",
+    "PackageIndexSetting",
+    "download_libraries",
+    "python_platform",
+    "uv_environment",
+]
+
+DownloadErrorCode = Literal[
+    "adapter-library-no-wheel",
+    "adapter-library-no-hash",
+    "adapter-library-hash-mismatch",
+    "adapter-package-index-unavailable",
+    "adapter-build-timeout",
+    "adapter-build-failed",
+]
+
+# The causes of the step (contracts/http-api.md, "Build job causes").
+NO_WHEEL: Final = "adapter-library-no-wheel"
+NO_HASH: Final = "adapter-library-no-hash"
+HASH_MISMATCH: Final = "adapter-library-hash-mismatch"
+INDEX_UNAVAILABLE: Final = "adapter-package-index-unavailable"
+BUILD_TIMEOUT: Final = "adapter-build-timeout"
+BUILD_FAILED: Final = "adapter-build-failed"
+# The name of the one index of each run of `uv`, and the variables that `uv` reads for its credentials.
+_INDEX_NAME: Final = "build"
+USERNAME_VARIABLE: Final = "UV_INDEX_BUILD_USERNAME"
+PASSWORD_VARIABLE: Final = "UV_INDEX_BUILD_PASSWORD"
+CERTIFICATES_VARIABLE: Final = "SSL_CERT_FILE"
+_REDACTED: Final = "***"
+# What `uv` 0.9 writes, lower case, for each kind of failure. The first kind that matches decides.
+_HASH_MISMATCH: Final = ("hash mismatch",)
+_UNAVAILABLE: Final = (
+    "401 unauthorized",
+    "403 forbidden",
+    "authentication",
+    "failed to fetch",
+    "error sending request",
+    "client error (connect)",
+    "tcp connect error",
+    "dns error",
+    "invalid peer certificate",
+    "certificate",
+    "timed out",
+)
+_NOT_HELD: Final = (
+    "was not found in the package registry",
+    "was not found in the provided package locations",
+    "there is no version of",
+    "there are no versions of",
+    "no matching distribution",
+    "has no usable wheels",
+    "no wheels with a matching",
+    "only has source distribution",
+)
+
+
+class DownloadError(Exception):
+    """The download step did not install the libraries of the lock.
+
+    ``code`` is a cause of a build job (contracts/http-api.md, "Build job causes"). The message is a
+    fixed text with the name and the version of a library (``library``, ``version``) or the address
+    of an index (``address``), never a value of the setting or output of a process. ``detail`` is the
+    output of ``uv``, redacted with the user names and the passwords of the setting, for a log line.
+    """
+
+    def __init__(  # pylint: disable=too-many-arguments
+        self,
+        code: DownloadErrorCode,
+        message: str,
+        *,
+        library: str | None = None,
+        version: str | None = None,
+        address: str | None = None,
+        detail: str = "",
+    ) -> None:
+        super().__init__(message)
+        self.code: DownloadErrorCode = code
+        self.library = library
+        self.version = version
+        self.address = address
+        self.detail = detail
+
+
+@dataclass(frozen=True)
+class PackageIndex:
+    """One package index of the setting: an HTTPS address with no user and no password, and its own values.
+
+    ``username`` and ``password`` go to this address only. Neither appears in the text of the object.
+    """
+
+    address: str
+    username: str | None = field(default=None, repr=False)
+    password: str | None = field(default=None, repr=False)
+
+    @property
+    def key(self) -> str:
+        """Return the address in a form that compares equal for ``.../simple`` and ``.../simple/``."""
+        return _address_key(self.address)
+
+
+@dataclass(frozen=True)
+class PackageIndexSetting:
+    """The package index setting of a build: a main index and the additional indexes in their order.
+
+    A build worker reads it from its build network settings when it starts (FR-068); ``adapters
+    build``, the image stage and CI name theirs.
+    """
+
+    main: PackageIndex
+    additional: tuple[PackageIndex, ...] = ()
+
+    @property
+    def indexes(self) -> tuple[PackageIndex, ...]:
+        """Return the main index, then the additional indexes in their order."""
+        return (self.main, *self.additional)
+
+    @property
+    def secret_values(self) -> tuple[str, ...]:
+        """Return the user names and the passwords of the setting, the values that the output of ``uv`` loses."""
+        values: set[str] = set()
+        for index in self.indexes:
+            values.update(value for value in (index.username, index.password) if value is not None and value)
+        return tuple(sorted(values, key=lambda value: (len(value), value), reverse=True))
+
+
+def _address_key(address: str) -> str:
+    return index_address_key(address)
+
+
+def python_platform(target: Target) -> str:
+    """Return the value of ``--python-platform`` for the target: ``<machine>-manylinux_<major>_<minor>``."""
+    major, _, minor = target.glibc_version.partition(".")
+    return f"{target.machine}-manylinux_{major}_{minor}"
+
+
+def uv_environment(
+    index: PackageIndex, ca_bundle: Path | None, *, proxy: Mapping[str, str] | None = None
+) -> dict[str, str]:
+    """Return the whole environment of one run of ``uv``: the certificates, the proxy, and the values of ``index``.
+
+    The environment is built from nothing. ``proxy`` holds the proxy variables of the caller
+    (:func:`~infrahub_sync.adapter_files.build_network.proxy_environment`); only the six standard
+    names are copied from it, with their values unchanged. Nothing else of the environment of this
+    process is copied.
+    """
+    environment: dict[str, str] = {name: value for name, value in (proxy or {}).items() if name in PROXY_VARIABLES}
+    if ca_bundle is not None:
+        environment[CERTIFICATES_VARIABLE] = str(ca_bundle)
+    if index.username is not None:
+        environment[USERNAME_VARIABLE] = index.username
+    if index.password is not None:
+        environment[PASSWORD_VARIABLE] = index.password
+    return environment
+
+
+def _redacted(text: str, secrets: Sequence[str]) -> str:
+    """Replace each secret value, and its form in an address, with ``***``, longest first."""
+    forms: set[str] = set()
+    for value in secrets:
+        forms.update((value, quote(value, safe="")))
+    redacted: str = text
+    for form in sorted(forms, key=lambda value: (len(value), value), reverse=True):
+        redacted = redacted.replace(form, _REDACTED)
+    return redacted
+
+
+def _requirement_line(package: LockedPackage, target: Target) -> str:
+    """Return the line of ``uv`` for one library: its one version and the SHA-256 of each wheel for the target.
+
+    Raises:
+        DownloadError: ``adapter-library-no-wheel`` when the lock records no wheel that the target
+            can load, ``adapter-library-no-hash`` when such a wheel has no SHA-256 in the lock.
+    """
+    wheels = package.wheels_for(target)
+    if not wheels:
+        msg = (
+            f"the lock records no wheel of {package.name} {package.version} for {target.python_tag} on "
+            f"{target.platform}; a build installs wheels only, and runs no build backend"
+        )
+        raise DownloadError(NO_WHEEL, msg, library=package.name, version=package.version)
+    if any(wheel.sha256 is None for wheel in wheels):
+        msg = f"the lock records a wheel of {package.name} {package.version} with no SHA-256; run `uv lock` again"
+        raise DownloadError(NO_HASH, msg, library=package.name, version=package.version)
+    hashes = " ".join(f"--hash=sha256:{wheel.sha256}" for wheel in wheels)
+    return f"{package.name}=={package.version} {hashes}"
+
+
+def _candidates(package: LockedPackage, setting: PackageIndexSetting) -> tuple[PackageIndex, ...]:
+    """Return the indexes to read for one library, in order (module docstring)."""
+    locked = package.index
+    if locked is not None:
+        named = next((index for index in setting.indexes if index.key == _address_key(locked)), None)
+        if named is not None:
+            return (named,)
+    return setting.indexes
+
+
+def _classify(output: str) -> Literal["hash-mismatch", "unavailable", "not-held", "other"]:
+    text = output.lower()
+    for kind, texts in (("hash-mismatch", _HASH_MISMATCH), ("unavailable", _UNAVAILABLE), ("not-held", _NOT_HELD)):
+        if any(item in text for item in texts):
+            return kind  # type: ignore[return-value]
+    return "other"
+
+
+@dataclass
+class _Run:
+    """What every run of ``uv`` of one download step shares."""
+
+    uv: str
+    python: str
+    target: Target
+    directory: Path
+    ca_bundle: Path | None
+    deadline: Deadline
+    secrets: tuple[str, ...]
+    proxy: Mapping[str, str] = field(default_factory=dict)
+    count: int = 0
+
+    def install(self, index: PackageIndex, packages: Sequence[LockedPackage]) -> bool:
+        """Install ``packages`` from ``index`` alone. Return ``False`` when the index does not hold one of them.
+
+        Raises:
+            DownloadError: a wheel with another SHA-256, an index that cannot be reached or refuses
+                the values, the time limit, or another failure of ``uv``.
+        """
+        self.count += 1
+        requirements = self.directory / f"requirements-{self.count}.txt"
+        requirements.write_text("".join(f"{_requirement_line(p, self.target)}\n" for p in packages), encoding="utf-8")
+        arguments = [
+            self.uv,
+            "pip",
+            "install",
+            "--no-config",
+            "--no-progress",
+            "--quiet",
+            "--python",
+            self.python,
+            "--target",
+            str(self.directory / "libraries"),
+            "--cache-dir",
+            str(self.directory / "cache"),
+            "--python-version",
+            self.target.python_version,
+            "--python-platform",
+            python_platform(self.target),
+            "--only-binary",
+            ":all:",
+            "--no-deps",
+            "--require-hashes",
+            "--no-compile-bytecode",
+            "--default-index",
+            f"{_INDEX_NAME}={index.address}",
+            "--requirement",
+            str(requirements),
+        ]
+        try:
+            finished = run_in_process_group(
+                arguments,
+                env=uv_environment(index, self.ca_bundle, proxy=self.proxy),
+                cwd=self.directory,
+                deadline=self.deadline,
+            )
+        except TimeLimitPassedError:
+            msg = "the build passed its time limit while uv installed the libraries; every process was ended"
+            raise DownloadError(BUILD_TIMEOUT, msg) from None
+        except ProgramNotStartedError as error:
+            raise DownloadError(BUILD_FAILED, str(error)) from None
+        if finished.returncode == 0:
+            return True
+        detail = _redacted(finished.stderr.strip(), self.secrets)
+        kind = _classify(finished.stderr)
+        if kind == "not-held":
+            return False
+        if kind == "hash-mismatch":
+            package = _named_in(detail, packages)
+            msg = (
+                f"a wheel of {package.name} {package.version} has another SHA-256 than the lock records"
+                if package is not None
+                else "a wheel has another SHA-256 than the lock records"
+            )
+            raise DownloadError(
+                HASH_MISMATCH,
+                msg,
+                library=None if package is None else package.name,
+                version=None if package is None else package.version,
+                detail=detail,
+            )
+        if kind == "unavailable":
+            msg = f"the package index {index.address} cannot be reached, or refuses the user name and password"
+            raise DownloadError(INDEX_UNAVAILABLE, msg, address=index.address, detail=detail)
+        msg = "uv could not install the libraries of the lock"
+        raise DownloadError(BUILD_FAILED, msg, detail=detail)
+
+
+def _named_in(output: str, packages: Sequence[LockedPackage]) -> LockedPackage | None:
+    """Return the library that the output of ``uv`` names as ``name==version``, or the only library."""
+    for package in packages:
+        if f"{package.name}=={package.version}" in output:
+            return package
+    return packages[0] if len(packages) == 1 else None
+
+
+def _install_from(run: _Run, index: PackageIndex, packages: Sequence[LockedPackage]) -> list[LockedPackage]:
+    """Install what ``index`` holds of ``packages``, and return the libraries that it does not hold."""
+    if run.install(index, packages):
+        return []
+    if len(packages) == 1:
+        return list(packages)
+    return [package for package in packages if not run.install(index, [package])]
+
+
+def download_libraries(  # pylint: disable=too-many-arguments
+    packages: Iterable[LockedPackage],
+    *,
+    target: Target,
+    setting: PackageIndexSetting,
+    directory: Path,
+    deadline: Deadline,
+    ca_bundle: Path | None = None,
+    uv: str | None = None,
+    python: str | None = None,
+    proxy: Mapping[str, str] | None = None,
+) -> Path:
+    """Install the wheels of ``packages`` into ``directory/libraries``, and return that directory.
+
+    ``packages`` are the libraries that the file carries (:meth:`ProjectLock.libraries`). ``directory``
+    is a new, empty directory of the step; the step also writes its requirement files and the cache
+    of ``uv`` there. ``ca_bundle`` is the file of certificates to trust, ``uv`` the program (the
+    ``uv`` on the path by default) and ``python`` the interpreter that ``uv`` reads the layout of the
+    target directory from (this interpreter by default). ``proxy`` holds the proxy variables of the
+    caller, which each run of ``uv`` takes (FR-073a).
+
+    Raises:
+        DownloadError: the cause of the failure (module docstring).
+    """
+    listed = sorted(packages, key=lambda package: (package.name, package.version or ""))
+    for package in listed:
+        _requirement_line(package, target)
+    program = uv or shutil.which("uv")
+    if program is None:
+        msg = "the build needs the program uv, and it is not on the path"
+        raise DownloadError(BUILD_FAILED, msg)
+    (directory / "libraries").mkdir(parents=True, exist_ok=True)
+    run = _Run(
+        uv=program,
+        python=python or sys.executable,
+        target=target,
+        directory=directory,
+        ca_bundle=ca_bundle,
+        deadline=deadline,
+        secrets=tuple(
+            sorted(
+                {*setting.secret_values, *proxy_secret_values(proxy or {})},
+                key=lambda value: (len(value), value),
+                reverse=True,
+            )
+        ),
+        proxy=dict(proxy or {}),
+    )
+    pending: list[tuple[LockedPackage, tuple[PackageIndex, ...]]] = [
+        (package, _candidates(package, setting)) for package in listed
+    ]
+    while pending:
+        # One run for each index that is the next candidate of a library, in the order of the setting.
+        by_index: dict[str, list[tuple[LockedPackage, tuple[PackageIndex, ...]]]] = {}
+        for item in pending:
+            by_index.setdefault(item[1][0].key, []).append(item)
+        pending = []
+        for index in setting.indexes:
+            group = by_index.get(index.key, [])
+            if not group:
+                continue
+            missing = {package.key for package in _install_from(run, index, [item[0] for item in group])}
+            for package, candidates in group:
+                if package.key not in missing:
+                    continue
+                if len(candidates) == 1:
+                    msg = (
+                        f"no package index of the setting holds a wheel of {package.name} {package.version} "
+                        f"for {target.python_tag} on {target.platform} with the SHA-256 that the lock records"
+                    )
+                    raise DownloadError(NO_WHEEL, msg, library=package.name, version=package.version)
+                pending.append((package, candidates[1:]))
+    return directory / "libraries"

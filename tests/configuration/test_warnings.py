@@ -26,13 +26,17 @@ from infrahub_sync.configuration import (
 )
 from infrahub_sync.configuration import models as configuration_models
 from infrahub_sync.configuration import warnings as configuration_warnings
+from infrahub_sync.configuration.capabilities import PACKAGED_DECLARATIONS
 from tests.configuration.validation_packages import package, package_data
 
 _MAX_FINDING_TEXT_LENGTH = 256
 
 
 def _triples(data: dict[str, Any]) -> list[tuple[str, str, str]]:
-    return [(finding.code, finding.severity, finding.location) for finding in collect_findings(package(data))]
+    return [
+        (finding.code, finding.severity, finding.location)
+        for finding in collect_findings(package(data), declarations=PACKAGED_DECLARATIONS)
+    ]
 
 
 # --- The intentional-omission family ----------------------------------------------------
@@ -56,7 +60,7 @@ def test_an_omission_reason_reaches_the_warning_message_verbatim() -> None:
     data = package_data()
     data["omissions"] = [{"kind": "InfraDevice", "reason": reason}]
 
-    findings = collect_findings(package(data))
+    findings = collect_findings(package(data), declarations=PACKAGED_DECLARATIONS)
 
     assert [finding.code for finding in findings] == ["intentional-omission"]
     assert findings[0].message.endswith(f": {reason}")
@@ -69,7 +73,7 @@ def test_a_reason_at_the_model_bound_yields_a_well_formed_finding() -> None:
     data = package_data()
     data["omissions"] = [{"kind": "InfraDevice", "reason": reason}]
 
-    findings = collect_findings(package(data))
+    findings = collect_findings(package(data), declarations=PACKAGED_DECLARATIONS)
 
     assert [finding.code for finding in findings] == ["intentional-omission"]
     assert findings[0].message.endswith(f": {reason}")
@@ -193,7 +197,9 @@ def test_a_reason_with_ordinary_spaces_stays_accepted() -> None:
     data = package_data()
     data["omissions"] = [{"kind": "InfraDevice", "reason": "serials tracked in the CMDB"}]
 
-    assert [finding.code for finding in collect_findings(package(data))] == ["intentional-omission"]
+    assert [finding.code for finding in collect_findings(package(data), declarations=PACKAGED_DECLARATIONS)] == [
+        "intentional-omission"
+    ]
 
 
 def _omission_reason_accepted(reason: str) -> bool:
@@ -248,9 +254,9 @@ def test_mixed_severity_findings_are_deterministic_across_invocations_and_presen
     data["configuration"]["schema_mapping"] = [{"name": "InfraDevice", "mapping": "dcim.devices"}]
     data["omissions"] = [{"kind": "InfraCircuit"}, {"kind": "InfraDevice"}]
 
-    first = collect_findings(package(data))
+    first = collect_findings(package(data), declarations=PACKAGED_DECLARATIONS)
 
-    assert first == collect_findings(package(data))
+    assert first == collect_findings(package(data), declarations=PACKAGED_DECLARATIONS)
     assert [(finding.code, finding.severity, finding.location) for finding in first] == [
         ("optional-feature-unqualified", "warning", "/configuration/incremental"),
         ("undeclared-setting", "error", "/configuration/source/settings/bogus"),
@@ -258,7 +264,7 @@ def test_mixed_severity_findings_are_deterministic_across_invocations_and_presen
         ("omission-contradicts-mapping", "error", "/omissions/1"),
     ]
     with pytest.raises(CredentialConfigurationError) as caught:
-        validate_package_credentials(package(data))
+        validate_package_credentials(package(data), declarations=PACKAGED_DECLARATIONS)
     assert str(caught.value) == (
         "adapter 'prometheus' contains unsupported declared settings for the source role: [\"bogus\"]"
     )
@@ -321,7 +327,7 @@ def test_every_frozen_warning_module_code_is_reachable_and_nothing_else_is_emitt
         {"kind": "InfraDevice"},
     ]
 
-    findings = collect_findings(package(data))
+    findings = collect_findings(package(data), declarations=PACKAGED_DECLARATIONS)
 
     assert {finding.code for finding in findings} == FROZEN_WARNING_MODULE_CODES
     assert {finding.code for finding in findings if finding.severity == "warning"} == FROZEN_WARNING_SEVERITY_CODES

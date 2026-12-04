@@ -1,0 +1,270 @@
+---
+# yamllint disable rule:truthy
+name: "Release one adapter"
+
+# Releases one maintained adapter, and nothing else: the Sync version and the
+# other adapters stay as they are (spec 031, FR-047, SC-009). A maintainer bumps
+# the version in `adapters/<name>/pyproject.toml` and in its declaration through
+# a pull request, then dispatches this workflow on `main` with the adapter name
+# and that version. The run:
+#
+# 1. checks the branch, the adapter, the version and that its tag is new;
+# 2. builds the prebuilt adapter files with the one build code (FR-081), for each
+#    processor type of the image and its Python, with the isolation index of
+#    `urllib3-future` as an additional index (FR-082);
+# 3. publishes the package `infrahub-sync-<name>` to PyPI through
+#    workflow-publish.yml, the one route to a package index, with the token that
+#    publishes `infrahub-sync` (FR-077);
+# 4. creates the release tag `adapters/<name>/<version>` and a GitHub release at
+#    it with the prebuilt files attached, for sites with no network.
+#
+# An administrator installs the version from an adapter source whose address is
+# https://github.com/opsmill/infrahub-sync, at that tag, with the directory
+# `adapters/<name>` (FR-020).
+#
+# Prerequisite: a PyPI administrator of OpsMill creates each project
+# `infrahub-sync-<name>` and lets the `PYPI_TOKEN` secret upload to it. Without
+# that, the PyPI step fails and no tag or GitHub release is created.
+on:
+  workflow_dispatch:
+    inputs:
+      adapter:
+        description: The adapter project under adapters/ to release.
+        required: true
+        type: choice
+        options:
+          - aci
+          - ipfabricsync
+          - msgraphsync
+          - nautobot
+          - netbox
+          - peeringmanager
+          - prometheus
+          - slurpitsync
+          - webex
+      version:
+        description: >-
+          The version to release. It must equal the version of
+          adapters/<adapter>/pyproject.toml and of its declaration.
+        required: true
+        type: string
+
+# One release of one adapter at a time; a cancelled run between the PyPI upload
+# and the tag would leave a package with no tag.
+concurrency:
+  group: adapter-release-${{ inputs.adapter }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  # The Python of the Sync image (`development/Dockerfile`), as a CPython tag.
+  PYTHON_TAG: "cp313"
+  # The lock of `ipfabricsync` takes `urllib3-future` from this index. The
+  # caller names it, never the project (FR-066, FR-082).
+  URLLIB3_FUTURE_ISOLATION_INDEX: "https://jawah.github.io/urllib3.future/isolation/simple/"
+
+jobs:
+  check:
+    name: Check the adapter and its version
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    outputs:
+      tag: ${{ steps.check.outputs.tag }}
+      prerelease: ${{ steps.check.outputs.prerelease }}
+    steps:
+      # A dispatch runs against whichever ref the dispatcher picks. An adapter
+      # release is cut from `main` only, as a release of Sync is.
+      - name: Check the branch
+        env:
+          RELEASE_BRANCH: main
+        run: |
+          set -euo pipefail
+          if [ "${GITHUB_REF_NAME}" != "${RELEASE_BRANCH}" ]; then
+            MSG="Adapters are released from '${RELEASE_BRANCH}', not"
+            MSG="${MSG} '${GITHUB_REF_NAME}'. Run this workflow again with"
+            MSG="${MSG} '${RELEASE_BRANCH}' selected as the branch."
+            echo "::error::${MSG}"
+            exit 1
+          fi
+
+      - name: Check out repository code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: false
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78  # v7.6.0
+
+      # The name is a project of adapters/, its package is `infrahub-sync-<name>`,
+      # the version equals the version of the project and of its declaration, and
+      # the tag is one that an adapter source accepts. A tag that exists is refused:
+      # a released version is never released again.
+      - name: Check the adapter, the version and the tag
+        id: check
+        env:
+          ADAPTER: ${{ inputs.adapter }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          uv sync --python 3.13 --frozen --extra dev
+          uv run --no-sync invoke release.check-adapter-release \
+            --adapter "${ADAPTER}" --version "${VERSION}" --output "${GITHUB_OUTPUT}"
+          TAG="adapters/${ADAPTER}/${VERSION}"
+          if git rev-parse -q --verify "refs/tags/${TAG}" >/dev/null; then
+            echo "::error::${TAG} exists already; release a new version of the adapter."
+            exit 1
+          fi
+
+  build_files:
+    name: Build the adapter file for ${{ matrix.platform }}
+    needs: check
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: true
+      matrix:
+        # The processor types of the Sync image: linux/amd64 and linux/arm64.
+        platform:
+          - linux_x86_64
+          - linux_aarch64
+    env:
+      ADAPTER: ${{ inputs.adapter }}
+      VERSION: ${{ inputs.version }}
+      PLATFORM: ${{ matrix.platform }}
+    steps:
+      - name: Check out repository code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78  # v7.6.0
+
+      # The build process of the one build code runs with the interpreter of Sync.
+      - name: Install Sync
+        run: uv sync --python 3.13 --frozen --extra dev --extra prefect --extra service
+
+      # The one build code of a worker (FR-081). The download step installs the
+      # locked wheels for the target that the options name, so one runner builds
+      # the files of both processor types. A file with no compiled library is the
+      # same `py3-any` file for both. The step requires the file that the command
+      # names, with the SHA-256 that it prints, and the version of the release.
+      - name: Build the adapter file
+        run: |
+          set -euo pipefail
+          OUTPUT="${RUNNER_TEMP}/adapter-files"
+          uv run --no-sync infrahub-sync adapters build "adapters/${ADAPTER}" \
+            --output "${OUTPUT}" \
+            --platform "${PLATFORM}" \
+            --python-tag "${PYTHON_TAG}" \
+            --additional-index "${URLLIB3_FUTURE_ISOLATION_INDEX}" | tee "${RUNNER_TEMP}/build.log"
+          FILE="$(sed -n 's/^file: //p' "${RUNNER_TEMP}/build.log")"
+          SHA256="$(sed -n 's/^sha256: //p' "${RUNNER_TEMP}/build.log")"
+          test -f "${FILE}"
+          echo "${SHA256}  ${FILE}" | sha256sum --check --strict
+          case "$(basename "${FILE}")" in
+            "${ADAPTER}-${VERSION}-"*.adapter.zip) ;;
+            *) echo "::error::the build wrote $(basename "${FILE}"), not a file of ${ADAPTER} ${VERSION}"; exit 1 ;;
+          esac
+
+      - name: Upload the adapter file
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7.0.1
+        with:
+          name: adapter-file-${{ matrix.platform }}
+          path: ${{ runner.temp }}/adapter-files/*.adapter.zip
+          if-no-files-found: error
+          retention-days: 1
+
+  # The package goes to PyPI through the workflow that publishes `infrahub-sync`,
+  # in its adapter mode: it builds `adapters/<name>` and uploads it with the same
+  # token, and builds no image. A called workflow can only keep or narrow this
+  # token, and GitHub refuses a run whose caller grants less than the jobs of the
+  # called workflow request, even jobs that do not run: the image jobs, skipped in
+  # adapter mode, request `id-token: write` and `contents: write`.
+  publish_package:
+    name: Publish the package to PyPI
+    needs: [check, build_files]
+    permissions:
+      contents: write
+      id-token: write
+    uses: ./.github/workflows/workflow-publish.yml
+    secrets: inherit
+    with:
+      adapter: ${{ inputs.adapter }}
+      version: ${{ inputs.version }}
+      publish: true
+
+  # The tag and the GitHub release come last, so a refused build or upload leaves
+  # no tag behind. The release never takes GitHub's `latest`: workflow-publish.yml
+  # reads `latest` to decide the `latest` tag of the image. It is created with the
+  # token of the run, so it starts no other workflow, and trigger-release.yml also
+  # ignores a release at an adapter tag.
+  release:
+    name: Create the tag and the GitHub release
+    needs: [check, build_files, publish_package]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Download the adapter files
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c  # v8.0.1
+        with:
+          pattern: adapter-file-*
+          path: ${{ runner.temp }}/downloaded
+
+      # A file with no compiled library is the same `py3-any` file for both
+      # processor types: it is attached once, and only when both builds gave the
+      # same bytes.
+      - name: Create the tag and the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ADAPTER: ${{ inputs.adapter }}
+          VERSION: ${{ inputs.version }}
+          TAG: ${{ needs.check.outputs.tag }}
+          PRERELEASE: ${{ needs.check.outputs.prerelease }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          ATTACHED="${RUNNER_TEMP}/attached"
+          mkdir -p "${ATTACHED}"
+          for file in "${RUNNER_TEMP}"/downloaded/adapter-file-*/*.adapter.zip; do
+            name="$(basename "${file}")"
+            if [ -e "${ATTACHED}/${name}" ]; then
+              if ! cmp -s "${file}" "${ATTACHED}/${name}"; then
+                echo "::error::the two builds gave different files named ${name}"
+                exit 1
+              fi
+              continue
+            fi
+            cp "${file}" "${ATTACHED}/${name}"
+          done
+          FLAGS=(--latest=false)
+          if [ "${PRERELEASE}" = "true" ]; then
+            FLAGS+=(--prerelease)
+          fi
+          # The backticks are Markdown code spans, single-quoted so the shell
+          # leaves them alone.
+          # shellcheck disable=SC2016
+          {
+            printf 'Release %s of the `%s` adapter.' "${VERSION}" "${ADAPTER}"
+            printf ' Sync and the other adapters are unchanged.\n\n'
+            printf -- '- Install it from an adapter source with the address `https://github.com/%s`, ' "${REPOSITORY}"
+            printf 'the reference `%s` and the directory `adapters/%s`.\n' "${TAG}" "${ADAPTER}"
+            printf -- '- At a site with no network, install the attached adapter file'
+            printf ' for the processor type of the image.\n'
+            printf -- '- To extend the adapter, require the package `infrahub-sync-%s==%s`' "${ADAPTER}" "${VERSION}"
+            printf ' from PyPI.\n'
+          } > "${RUNNER_TEMP}/notes.md"
+          gh release create "${TAG}" \
+            --repo "${REPOSITORY}" \
+            --target "${GITHUB_SHA}" \
+            --title "${ADAPTER} adapter ${VERSION}" \
+            --notes-file "${RUNNER_TEMP}/notes.md" \
+            "${FLAGS[@]}" \
+            "${ATTACHED}"/*.adapter.zip

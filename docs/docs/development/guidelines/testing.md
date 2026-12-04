@@ -104,7 +104,7 @@ environment of `sync-api` and of `sync-worker` to the start-up checks of
 that its check reads, such as `INFRAHUB_SYNC_ENCRYPTION_KEY`, `INFRAHUB_SYNC_WORKER_TOKEN` or
 `INFRAHUB_SYNC_API_URL`.
 
-[Handle optional dependencies and credentials](writing-an-adapter.md#handle-optional-dependencies-and-credentials)
+[Handle the vendor client and credentials](writing-an-adapter.md#handle-the-vendor-client-and-credentials)
 lists the places that change when an adapter gains a credential setting.
 
 ### Review a remediation over its own diff

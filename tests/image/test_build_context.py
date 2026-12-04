@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+from tasks import dev
 from tests.image.conftest import REPO_ROOT, docker, external_image_references
 
 pytestmark = pytest.mark.docker
@@ -17,6 +18,7 @@ DOCKERFILE = REPO_ROOT / "development" / "Dockerfile"
 ALLOWED_CONTEXT = {
     "LICENSE.txt",
     "README.md",
+    "adapters",
     "examples",
     "frontend",
     "infrahub_sync",
@@ -64,5 +66,14 @@ def test_the_build_context_holds_only_what_the_image_needs(tmp_path: Path) -> No
         found = docker(["run", "--rm", AUDIT_TAG, "find", "/context/examples", "/context/tests", "-type", "f"])
         assert found.returncode == 0, found.stderr
         assert set(found.stdout.split()) == demo_asset_files()
+        # Of each adapter project, only the files that the adapter build reads, as `tasks/dev.py` hashes them.
+        found = docker(["run", "--rm", AUDIT_TAG, "find", "/context/adapters", "-type", "f"])
+        assert found.returncode == 0, found.stderr
+        adapter_files = {Path(line).relative_to("/context/adapters") for line in found.stdout.split()}
+        assert adapter_files
+        assert {path for path in adapter_files if not dev.adapter_build_input(path)} == set()
+        assert {path.parts[0] for path in adapter_files if path.name == "pyproject.toml"} == {
+            project.name for project in (REPO_ROOT / "adapters").iterdir() if (project / "pyproject.toml").is_file()
+        }
     finally:
         docker(["image", "rm", "--force", AUDIT_TAG])

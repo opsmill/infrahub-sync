@@ -205,8 +205,8 @@ Apply never executes those deletes.
 | Webex | Webex → Infrahub |
 | Generic REST API | external system → Infrahub |
 
-The IP Fabric and Slurp'it adapters need a worker image that installs their SDKs. The
-default Sync image does not include them; see each adapter's page in the documentation.
+The default Sync image includes the IP Fabric and Slurp'it adapter files. Each file carries
+its vendor SDK, so you can use both adapters with the standard worker image.
 
 ### Choosing your adapter
 
@@ -214,8 +214,8 @@ default Sync image does not include them; see each adapter's page in the documen
 - If your source has a REST API but no dedicated adapter (ServiceNow, Infoblox, internal
   IPAM, and others), start with the Generic REST API adapter. The `examples/` directory
   includes Generic REST API configurations for LibreNMS, Observium, Device42, and PeeringDB.
-- A registered package must name an adapter bundled with Infrahub Sync. Running a custom
-  adapter from a registered package is not qualified in this release; see the
+- A package can use the built-in `infrahub` and `genericrestapi` adapters. Every other source,
+  including a custom adapter, needs an active version in the Sync API. See the
   [local adapters guide](https://feature-v3-develop.infrahub-sync.pages.dev/adapters/local-adapters)
   and the template at `examples/custom_adapter/`.
 
@@ -239,13 +239,12 @@ default Sync image does not include them; see each adapter's page in the documen
 |---|---|---|
 | CLI | Configuration registration, plan review, run admission, and reviewed-plan apply | Base installation and Sync API access |
 | Python client | Typed access to every shipped Sync API resource | Base installation and Sync API access |
-| Direct Prefect deployment | Starting and observing one read-only plan through Prefect's API | `prefect` extra and a Prefect server |
 | Sync HTTP API | Authenticated remote runs, durable records and artifacts, reviewed apply, idempotency, and cancellation | `service` extra, Prefect, a work pool, a worker, and shared durable storage |
 
-See the [Python API](https://feature-v3-develop.infrahub-sync.pages.dev/reference/python-api),
-[Prefect remote run](https://feature-v3-develop.infrahub-sync.pages.dev/reference/prefect-remote-run), and
+See the [Python API](https://feature-v3-develop.infrahub-sync.pages.dev/reference/python-api) and
 [Sync HTTP API](https://feature-v3-develop.infrahub-sync.pages.dev/reference/sync-http-api) references
-for their contracts and setup. For a live plan and apply from a checkout, follow
+for their contracts and setup. The direct Prefect deployment is retired in 3.0 and refuses every
+request; see [Prefect remote run](https://feature-v3-develop.infrahub-sync.pages.dev/reference/prefect-remote-run). For a live plan and apply from a checkout, follow
 [Run a first sync](https://feature-v3-develop.infrahub-sync.pages.dev/development-stack#run-a-first-sync),
 which imports the NetBox demo data into a local Infrahub.
 

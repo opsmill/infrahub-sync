@@ -21,7 +21,11 @@ from urllib.parse import urlsplit
 
 import pytest
 
+from infrahub_sync.adapter_files.archive import DEFAULT_ARCHIVE_LIMITS
 from tests.compose.conftest import (
+    ADAPTER_UNPACK_OPTIONS,
+    ADAPTER_UNPACK_ROOT,
+    ADAPTER_UNPACK_SETTING,
     COMPOSE_FILE,
     CONTRACT_ENVIRONMENT,
     SCRATCH_OPTIONS,
@@ -44,7 +48,7 @@ if TYPE_CHECKING:
 IMMUTABLE_REFERENCE = re.compile(r"^(?:sha256:[0-9a-f]{64}|[^\s]+@sha256:[0-9a-f]{64})$")
 # Every Sync service, the opt-in CLI included, and the one image reference form
 # they all use: the registry repository and the release version, each overridable.
-ALL_SYNC_SERVICES = ("sync-bootstrap", "sync-api", "sync-worker", "cli")
+ALL_SYNC_SERVICES = ("sync-bootstrap", "sync-api", "sync-worker", "sync-build-worker", "cli")
 SYNC_IMAGE_FORM = re.compile(
     r'^\s*image:\s*"\$\{INFRAHUB_SYNC_DOCKER_IMAGE:-registry\.opsmill\.io/opsmill/infrahub-sync\}'
     r':\$\{VERSION:-(?P<version>[0-9][0-9A-Za-z.+-]*)\}"\s*$'
@@ -90,7 +94,7 @@ PERSISTENT_SERVICES = {"postgres", "object-store-init", "object-store"}
 # volume that nothing writes.
 CA_TARGET = "/etc/infrahub-sync/ca"
 CA_VOLUME = "sync-ca-certificates"
-CA_SERVICES = {"sync-bootstrap", "sync-api", "sync-worker"}
+CA_SERVICES = {"sync-bootstrap", "sync-api", "sync-worker", "sync-build-worker"}
 
 
 def writable_mounts(definition: Mapping[str, Any]) -> list[dict[str, Any]]:
@@ -120,7 +124,7 @@ REMOVED_CREDENTIAL_PREFIX = "INFRAHUB_SYNC_CREDENTIAL_"
 ENCRYPTION_KEY = "INFRAHUB_SYNC_ENCRYPTION_KEY"
 ENCRYPTION_KEY_RECEIVERS = {"sync-api"}
 WORKER_TOKEN = "INFRAHUB_SYNC_WORKER_TOKEN"  # noqa: S105 -- a setting name, not a value
-WORKER_TOKEN_RECEIVERS = {"sync-api", "sync-worker"}
+WORKER_TOKEN_RECEIVERS = {"sync-api", "sync-worker", "sync-build-worker"}
 WORKER_API_URL = "INFRAHUB_SYNC_API_URL"
 WORKER_API_ADDRESS = "http://sync-api:8000"
 ADMIN_TOKEN = "INFRAHUB_SYNC_ADMIN_ACCOUNT_TOKEN"  # noqa: S105 -- a setting name, not a value
@@ -140,7 +144,7 @@ CLIENT_CREDENTIAL_RECEIVERS = {CLI_SERVICE}
 PREFECT_CREDENTIAL_SETTING = "INFRAHUB_SYNC_PREFECT_AUTH_STRING"
 PREFECT_SERVER_CREDENTIAL = "PREFECT_SERVER_API_AUTH_STRING"
 PREFECT_CLIENT_CREDENTIAL = "PREFECT_API_AUTH_STRING"
-PREFECT_CREDENTIAL_RECEIVERS = {"sync-bootstrap", "sync-api", "sync-worker"}
+PREFECT_CREDENTIAL_RECEIVERS = {"sync-bootstrap", "sync-api", "sync-worker", "sync-build-worker"}
 
 # The Prefect server runs from the Sync image, so it is a Sync-image service:
 # it shares the reference the other Sync services use and is exempt from the
@@ -224,12 +228,65 @@ def test_a_sync_service_runs_read_only_over_the_image_declared_scratch(model: di
 
     A tmpfs mount takes its own ownership, so without the options a container
     running as 10001 finds a root-owned directory and fails on its first write.
+    The worker has one more tmpfs, for the adapter files it unpacks (spec 031,
+    FR-030a), after the three roots and with the same owner.
     """
     definition = service(model, name)
     expected = [f"{root}:{SCRATCH_OPTIONS}" for root in SYNC_SCRATCH_ROOTS]
+    if name == "sync-worker":
+        expected.append(f"{ADAPTER_UNPACK_ROOT}:{ADAPTER_UNPACK_OPTIONS}")
 
     assert definition.get("read_only") is True, f"{name} does not run on a read-only root filesystem"
     assert definition.get("tmpfs") == expected, f"{name} declares scratch {definition.get('tmpfs')}"
+
+
+def _tmpfs_options(entry: str) -> list[str]:
+    """Return the options of one short-form tmpfs entry, `path:option,option`."""
+    _, _, options = entry.partition(":")
+    return options.split(",") if options else []
+
+
+def _size_bytes(value: str) -> int:
+    """Return the bytes of a tmpfs `size=` value with a `k`, `m` or `g` suffix."""
+    units = {"k": 1024, "m": 1024**2, "g": 1024**3}
+    return int(value[:-1]) * units[value[-1].lower()]
+
+
+def test_only_the_worker_has_a_mount_that_allows_loading_compiled_code(cli_model: dict[str, Any]) -> None:
+    """An adapter file that carries compiled code loads only from a mount without `noexec` (FR-030a).
+
+    Docker mounts a tmpfs `noexec` unless an option says otherwise. Only the worker loads
+    adapter code, so it is the only service with an `exec` mount and with the setting that
+    points the unpack there.
+    """
+    with_exec = {
+        name
+        for name, definition in services(cli_model).items()
+        if any("exec" in _tmpfs_options(entry) for entry in definition.get("tmpfs") or [])
+    }
+    with_setting = holders_of(cli_model, ADAPTER_UNPACK_SETTING)
+
+    assert with_exec == {"sync-worker"}, f"services with an exec tmpfs: {sorted(with_exec)}"
+    assert with_setting == {"sync-worker"}, f"services given {ADAPTER_UNPACK_SETTING}: {sorted(with_setting)}"
+
+
+def test_the_worker_unpacks_adapter_files_on_its_exec_mount_with_a_size_limit(model: dict[str, Any]) -> None:
+    """The setting names the exec mount, and its limit holds two files at the default unpacked limit.
+
+    The worker sets no limit on the runs it executes at once, and a copy that a run uses is never
+    removed (research R24). The copies of two files at the default limit of
+    `INFRAHUB_SYNC_ADAPTER_UNPACKED_MAX_BYTES` fit side by side.
+    """
+    definition = service(model, "sync-worker")
+    entries = [entry for entry in definition["tmpfs"] if "exec" in _tmpfs_options(entry)]
+
+    assert len(entries) == 1, f"the worker has the exec tmpfs mounts {entries}"
+    target, _, _ = entries[0].partition(":")
+    sizes = [option.removeprefix("size=") for option in _tmpfs_options(entries[0]) if option.startswith("size=")]
+    assert definition["environment"][ADAPTER_UNPACK_SETTING] == target
+    assert target not in SYNC_SCRATCH_ROOTS
+    assert len(sizes) == 1, f"the exec tmpfs states no single size limit: {entries[0]}"
+    assert _size_bytes(sizes[0]) >= 2 * DEFAULT_ARCHIVE_LIMITS.max_unpacked_bytes
 
 
 def test_only_postgresql_and_the_object_store_keep_a_named_volume(model: dict[str, Any]) -> None:
@@ -349,11 +406,11 @@ def test_the_bootstrap_script_binds_every_value_as_a_variable(model: dict[str, A
     assert content.count("\\gexec") == 4, "every role and database creation is a guarded statement"
 
 
-def test_the_file_declares_no_secret_file(cli_model: dict[str, Any]) -> None:
-    """Credentials arrive through the environment, never as a file beside the deployment."""
-    assert not cli_model.get("secrets"), f"the file declares secrets {sorted(cli_model.get('secrets') or {})}"
+def test_only_the_build_worker_mounts_the_optional_netrc_secret(cli_model: dict[str, Any]) -> None:
+    """Package index access is mounted on the build worker and never on a sync process."""
+    assert set(cli_model.get("secrets") or {}) == {"build-netrc"}
     users = sorted(name for name, definition in services(cli_model).items() if definition.get("secrets"))
-    assert users == [], f"these services read a secret file: {users}"
+    assert users == ["sync-build-worker"], f"these services read a secret file: {users}"
 
 
 # ---------------------------------------------------------------------------

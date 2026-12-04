@@ -27,7 +27,7 @@ class _RecordingReconciler:
 
     cadence_seconds = 0.01
 
-    def __init__(self, *_args: object, submitter: object = None) -> None:
+    def __init__(self, *_args: object, submitter: object = None, **_kwargs: object) -> None:
         self.iterated = threading.Event()
         self.submitter = submitter
 
@@ -44,8 +44,8 @@ def test_build_service_serves_the_api_under_api_and_runs_the_liveness_loop(
     monkeypatch.delenv("INFRAHUB_SYNC_REQUIRE_APPROVAL", raising=False)
     reconcilers: list[_RecordingReconciler] = []
 
-    def _reconciler(*args: object, submitter: object = None) -> _RecordingReconciler:
-        reconciler = _RecordingReconciler(*args, submitter=submitter)
+    def _reconciler(*args: object, submitter: object = None, **kwargs: object) -> _RecordingReconciler:
+        reconciler = _RecordingReconciler(*args, submitter=submitter, **kwargs)
         reconcilers.append(reconciler)
         return reconciler
 

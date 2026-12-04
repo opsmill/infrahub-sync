@@ -1,0 +1,1 @@
+The Peering Manager adapter has a standalone project under `adapters/peeringmanager/`, from which `infrahub-sync adapters build` builds its adapter file. The project subclasses the generic REST API adapter of the Sync package and requires `infrahub-sync` alone.

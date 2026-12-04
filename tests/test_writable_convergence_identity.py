@@ -2,14 +2,12 @@
 
 from __future__ import annotations
 
-from dataclasses import replace
 from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
-from infrahub_sync.configuration import schema_validation
-from infrahub_sync.configuration.capabilities import BUILTIN_ADAPTER_CAPABILITIES
+from infrahub_sync.configuration.capabilities import PACKAGED_DECLARATIONS
 from infrahub_sync.configuration.schema_validation import collect_destination_schema_findings
 from infrahub_sync.plan.derive import warn_missing_convergence_key
 from infrahub_sync.plan.errors import UnkeyedCreateRefusedError
@@ -18,6 +16,7 @@ from infrahub_sync.plan.keying import unkeyed_create_reason, writable_convergenc
 from infrahub_sync.plan.models import PlannedOperation
 from infrahub_sync.runtime_schema import normalize_destination_schema
 from tests.configuration.validation_packages import package, package_data
+from tests.declaration_sources import use_adapter_code
 
 
 def _node(*, constraint: list[str] | None = None) -> SimpleNamespace:
@@ -287,13 +286,12 @@ def _validation_refuses_the_kind(
     monkeypatch: pytest.MonkeyPatch, snapshot: dict[str, Any], identifiers: list[str], fields: list[str]
 ) -> bool:
     """Whether destination validation reports that the kind has no usable identity."""
-    table = dict(BUILTIN_ADAPTER_CAPABILITIES)
-    table["infrahub"] = replace(
-        table["infrahub"],
+    use_adapter_code(
+        monkeypatch,
+        "infrahub",
         destination_schema_accessor=lambda _package, _branch: snapshot,
         destination_access_accessor=None,
     )
-    monkeypatch.setattr(schema_validation, "BUILTIN_ADAPTER_CAPABILITIES", table)
     content = package_data()
     content["configuration"]["schema_mapping"] = [
         {
@@ -303,7 +301,7 @@ def _validation_refuses_the_kind(
             "fields": [{"name": field, "mapping": field} for field in fields],
         }
     ]
-    findings = collect_destination_schema_findings(package(content)).findings
+    findings = collect_destination_schema_findings(package(content), declarations=PACKAGED_DECLARATIONS).findings
     assert "destination-schema-read-failed" not in {finding.code for finding in findings}
     return any(finding.location == "/configuration/schema_mapping/0/identifiers" for finding in findings)
 

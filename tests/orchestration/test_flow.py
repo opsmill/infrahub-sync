@@ -1,10 +1,10 @@
-"""Unit tests for the packaged Prefect flow, its log bridge, and serve-start validation.
+"""Unit tests for the retired direct Prefect flow, the log bridge, and serve-start validation.
 
-Covers the flow's parameter contract (DBR-003), the run-scoped log bridge
-including its level ownership (DBR-012 / E4), the asdict-shaped return value,
-and the serve entrypoint's configuration-directory refusal (DBA-002). The final
-two sections cover the canary-redaction scan (DBA-008, SC-005) and the
-flow-level refusals and execution faults (DBA-006, DBA-010; SC-004, SC-008).
+The direct flow is retired in 3.0 (spec 031, decision of 2026-11-29): it refuses every
+request. Covers the flow's parameter contract (DBR-003), which stays so that a caller of the
+earlier contract reads the refusal, the refusal itself, the run-scoped log bridge including
+its level ownership (DBR-012 / E4), which the Sync service worker still uses, and the serve
+entrypoint's configuration-directory refusal (DBA-002).
 
 Tests that actually EXECUTE the flow run inside `prefect_test_harness()`, so
 they never write to the developer's real `~/.prefect` and never contact a real
@@ -13,18 +13,15 @@ Prefect server. Pure contract assertions stay harness-free.
 
 from __future__ import annotations
 
-import dataclasses
-import functools
 import inspect
 import json
 import logging
 import os
 import subprocess  # noqa: S404 - fixed argv probe, the point of the test
 import sys
-import traceback
 from contextlib import ExitStack
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Literal
 
 import pytest
 
@@ -34,28 +31,24 @@ from prefect.client.orchestration import get_client
 from prefect.exceptions import ParameterTypeError
 from prefect.testing.utilities import prefect_test_harness
 
-from infrahub_sync.cache.parquet_io import write_plan
-from infrahub_sync.execution import (
-    REDACTED,
-    RunExecutionError,
-    RunResult,
-    RunValidationError,
-    run_remote_request,
-)
+from infrahub_sync.execution import REDACTED, RunValidationError
 from infrahub_sync.orchestration import serve
 from infrahub_sync.orchestration.flow import (
     BRIDGED_LEVEL,
     CONFIG_DIR_ENV,
     DEPLOYMENT_NAME,
+    DIRECT_FLOW_RETIRED,
     FLOW_NAME,
     SOURCE_LOGGER_NAME,
+    DirectFlowRetiredError,
     RunLoggerBridge,
     infrahub_sync_run,
+    remote_log_bridge,
 )
 from tests.logging_registry_fixtures import logging_registry_snapshot  # noqa: F401 - fixture, used by name
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator
+    from collections.abc import Iterator
 
     from prefect.client.schemas.objects import FlowRun
     from prefect.states import State
@@ -65,22 +58,13 @@ RUN_ID = "20260731T1200-abcdef12"
 ARTIFACT_PATH = f"/tmp/cache/{SYNC_NAME}/{RUN_ID}"  # noqa: S108 - never touched on disk
 CHILD_LOGGER_NAME = f"{SOURCE_LOGGER_NAME}.potenda"
 
-# Canary fixture for the DBA-008 scan. Deliberately unmistakable strings, so an
-# assertion can only pass through real redaction, never by coincidence — and one
-# canary per collection rule the redaction contract names.
-CANARY_SYNC_NAME = "canary-flow-example"
-CANARY_RUN_ID = "20260731T1300-beefcafe"
+# Canaries for the redaction of the bridge. Deliberately unmistakable strings, so an
+# assertion can only pass through real redaction, never by coincidence.
 ENV_TOKEN_CANARY = "ZZ-FLOW-ENV-INFRAHUB-TOKEN-0001"  # noqa: S105 - a canary, not a credential
 ENV_PATTERN_CANARY = "ZZ-FLOW-ENV-NETBOX-TOKEN-0002"
 SOURCE_TOKEN_CANARY = "ZZ-FLOW-SETTINGS-SOURCE-TOKEN-0003"  # noqa: S105 - a canary, not a credential
 DEST_PASSWORD_CANARY = "ZZ-FLOW-SETTINGS-DEST-PASSWORD-0004"  # noqa: S105 - a canary, not a credential
 CANARIES = (ENV_TOKEN_CANARY, ENV_PATTERN_CANARY, SOURCE_TOKEN_CANARY, DEST_PASSWORD_CANARY)
-
-# Three DISTINCT non-zero counts, so each field position of the contractual
-# summary line is individually observable: with `update` and `delete` both zero
-# (or both equal), swapping them leaves the emitted line byte-identical.
-FIXTURE_SUMMARY = {"create": 5, "update": 3, "delete": 1}
-EXPECTED_SUMMARY_FIELD = "summary=create:5,update:3,delete:1"
 
 # The shipped request body the example README posts to demonstrate the refusal.
 INVALID_OPERATION_REQUEST = (
@@ -151,52 +135,6 @@ class _StubRunLogger:
     def origin_logger_names(self) -> list[object]:
         """First substitution of every bridged line — the origin logger name."""
         return [args[0] for _level, _msg, args in self.calls if args]
-
-
-def _result(**overrides: Any) -> RunResult:  # noqa: ANN401 - heterogeneous RunResult field values
-    payload: dict[str, Any] = {
-        "sync_name": SYNC_NAME,
-        "operation": "plan",
-        "run_id": RUN_ID,
-        "status": "planned",
-        "changed": True,
-        "summary": dict(FIXTURE_SUMMARY),
-        "artifact_path": ARTIFACT_PATH,
-    }
-    payload.update(overrides)
-    return RunResult(**payload)
-
-
-class _FakeRemoteRequest:
-    """Records the surface call the flow makes, then returns or raises."""
-
-    def __init__(self, *, result: RunResult | None = None, error: BaseException | None = None) -> None:
-        self.calls: list[dict[str, object]] = []
-        self.result = result
-        self.error = error
-
-    def __call__(
-        self,
-        sync_name: str,
-        operation: str = "plan",
-        confirm_writes: bool = False,  # noqa: FBT001, FBT002 - mirrors run_remote_request's real shape
-        branch: str | None = None,
-        *,
-        config_directory: str,
-    ) -> RunResult:
-        self.calls.append(
-            {
-                "sync_name": sync_name,
-                "operation": operation,
-                "confirm_writes": confirm_writes,
-                "branch": branch,
-                "config_directory": config_directory,
-            }
-        )
-        if self.error is not None:
-            raise self.error
-        assert self.result is not None
-        return self.result
 
 
 # --------------------------------------------------------------------------- #
@@ -572,35 +510,6 @@ def test_bridge_keeps_forwarding_later_records_after_a_run_logger_failure(
     assert run_logger.rendered == [f"{CHILD_LOGGER_NAME} | second record, run logger accepts it"]
 
 
-@pytest.mark.usefixtures("prefect_harness")
-def test_a_bad_format_record_does_not_fail_the_run(
-    monkeypatch: pytest.MonkeyPatch,
-    source_logger: logging.Logger,
-    tmp_path: Path,
-) -> None:
-    """The lifecycle logs AFTER writing to the destination: a bad record must not fail it."""
-    monkeypatch.setattr(source_logger, "propagate", False)
-    run_logger = _StubRunLogger()
-    monkeypatch.setattr("infrahub_sync.orchestration.flow.get_run_logger", lambda: run_logger)
-    monkeypatch.setenv(CONFIG_DIR_ENV, str(tmp_path))
-
-    def _log_badly_then_return(*_args: object, **_kwargs: object) -> RunResult:
-
-        logging.getLogger(CHILD_LOGGER_NAME).info(  # noqa: PLE1205
-            "Sync: Completed in %s sec",
-            1.5,
-            "one argument too many",
-        )
-        return _result(operation="sync", status="applied")
-
-    monkeypatch.setattr("infrahub_sync.orchestration.flow.run_remote_request", _log_badly_then_return)
-
-    out = infrahub_sync_run(SYNC_NAME, "sync", confirm_writes=True)
-
-    assert out["status"] == "applied"
-    assert any("finished: status=applied" in line for line in run_logger.rendered)
-
-
 def test_bridge_ignores_records_from_outside_the_infrahub_sync_hierarchy(
     source_logger: logging.Logger,
 ) -> None:
@@ -614,75 +523,14 @@ def test_bridge_ignores_records_from_outside_the_infrahub_sync_hierarchy(
 
 
 # --------------------------------------------------------------------------- #
-# Flow execution (isolated Prefect state)
+# The bridge block, as the Sync service worker enters it (harness-free)
 # --------------------------------------------------------------------------- #
 
 
-@pytest.mark.usefixtures("prefect_harness")
-def test_flow_run_returns_the_asdict_shaped_seven_key_dict(
-    monkeypatch: pytest.MonkeyPatch,
+def test_bridge_block_makes_info_effective_regardless_of_ambient_logging_configuration(
     source_logger: logging.Logger,
-    tmp_path: Path,
 ) -> None:
-    """`summary` is a plain dict — a mappingproxy would make `asdict` fail at return time."""
-    fake = _FakeRemoteRequest(result=_result())
-    monkeypatch.setattr("infrahub_sync.orchestration.flow.run_remote_request", fake)
-    monkeypatch.setenv(CONFIG_DIR_ENV, str(tmp_path))
-
-    out = infrahub_sync_run(SYNC_NAME, "plan")
-
-    assert set(out) == {field.name for field in dataclasses.fields(RunResult)}
-    assert len(out) == 7
-    assert type(out["summary"]) is dict
-    assert out["summary"] == FIXTURE_SUMMARY
-    assert out["status"] == "planned"
-    assert fake.calls == [
-        {
-            "sync_name": SYNC_NAME,
-            "operation": "plan",
-            "confirm_writes": False,
-            "branch": None,
-            "config_directory": str(tmp_path),
-        }
-    ]
-    # The bridge is gone and the captured level is restored once the body returns.
-    assert not any(isinstance(handler, RunLoggerBridge) for handler in source_logger.handlers)
-
-
-@pytest.mark.usefixtures("prefect_harness")
-@pytest.mark.parametrize("branch", [None, "feature-x"])
-def test_flow_forwards_the_branch_parameter_to_the_remote_surface(
-    monkeypatch: pytest.MonkeyPatch,
-    source_logger: logging.Logger,  # noqa: ARG001 - restores the bridged logger's handlers and level
-    tmp_path: Path,
-    branch: str | None,
-) -> None:
-    """A non-default `branch` must reach the surface: dropping it writes to `main`."""
-    fake = _FakeRemoteRequest(result=_result())
-    monkeypatch.setattr("infrahub_sync.orchestration.flow.run_remote_request", fake)
-    monkeypatch.setenv(CONFIG_DIR_ENV, str(tmp_path))
-
-    out = infrahub_sync_run(SYNC_NAME, "plan", branch=branch)
-
-    assert out["status"] == "planned"
-    assert fake.calls == [
-        {
-            "sync_name": SYNC_NAME,
-            "operation": "plan",
-            "confirm_writes": False,
-            "branch": branch,
-            "config_directory": str(tmp_path),
-        }
-    ]
-
-
-@pytest.mark.usefixtures("prefect_harness")
-def test_flow_makes_info_effective_regardless_of_ambient_logging_configuration(
-    monkeypatch: pytest.MonkeyPatch,
-    source_logger: logging.Logger,
-    tmp_path: Path,
-) -> None:
-    """E4: the flow owns the source logger's LEVEL, not just the handler.
+    """E4: the block owns the source logger's LEVEL, not just the handler.
 
     With the root logger at WARNING and `infrahub_sync` left NOTSET, a handler
     alone would never see an INFO record — `isEnabledFor` would reject it first.
@@ -691,47 +539,172 @@ def test_flow_makes_info_effective_regardless_of_ambient_logging_configuration(
     previous_root_level = root.level
     root.setLevel(logging.WARNING)
     source_logger.setLevel(logging.NOTSET)
-
     run_logger = _StubRunLogger()
-    monkeypatch.setattr("infrahub_sync.orchestration.flow.get_run_logger", lambda: run_logger)
-    monkeypatch.setenv(CONFIG_DIR_ENV, str(tmp_path))
-
-    def _log_then_return(*_args: object, **_kwargs: object) -> RunResult:
-        logging.getLogger(CHILD_LOGGER_NAME).info("bridged INFO line")
-        return _result()
-
-    monkeypatch.setattr("infrahub_sync.orchestration.flow.run_remote_request", _log_then_return)
 
     try:
-        infrahub_sync_run(SYNC_NAME, "plan")
+        with remote_log_bridge(run_logger):
+            logging.getLogger(CHILD_LOGGER_NAME).info("bridged INFO line")
     finally:
         root.setLevel(previous_root_level)
 
     assert f"{CHILD_LOGGER_NAME} | bridged INFO line" in run_logger.rendered
-    # The contractual summary line is the supported remote observation surface, and
-    # a remote consumer parses it by field position — so it is asserted verbatim,
-    # with three distinct counts, rather than by prefix alone.
-    assert (
-        f"run {RUN_ID} finished: status=planned changed=True {EXPECTED_SUMMARY_FIELD} artifact={ARTIFACT_PATH}"
-        in run_logger.rendered
-    )
     assert source_logger.level == logging.NOTSET
 
 
-@pytest.mark.usefixtures("prefect_harness")
-def test_flow_restores_logging_state_and_reports_a_missing_config_directory(
-    monkeypatch: pytest.MonkeyPatch,
-    source_logger: logging.Logger,
-) -> None:
-    """The failure path restores the bridge and the level in the same `finally`."""
-    monkeypatch.delenv(CONFIG_DIR_ENV, raising=False)
+def test_bridge_block_restores_logging_state_when_the_block_raises(source_logger: logging.Logger) -> None:
+    """The failure path removes the bridge and restores the level in the same `finally`."""
     source_logger.setLevel(logging.CRITICAL)
+    failure_message = "the block failed"
 
-    with pytest.raises(RunExecutionError, match=CONFIG_DIR_ENV):
-        infrahub_sync_run(SYNC_NAME, "plan")
+    with pytest.raises(RuntimeError, match=failure_message), remote_log_bridge(_StubRunLogger()):
+        raise RuntimeError(failure_message)
 
     assert not any(isinstance(handler, RunLoggerBridge) for handler in source_logger.handlers)
     assert source_logger.level == logging.CRITICAL
+
+
+@pytest.mark.parametrize("fails", [pytest.param(False, id="success"), pytest.param(True, id="failure")])
+def test_bridge_block_redacts_source_logs_and_owns_propagation(
+    monkeypatch: pytest.MonkeyPatch,
+    source_logger: logging.Logger,
+    fails: bool,  # noqa: FBT001 - one parametrized flag
+) -> None:
+    """The block is the sole, sanitized owner of source-log forwarding while it is open."""
+
+    class AmbientHandler(logging.Handler):
+        def __init__(self) -> None:
+            super().__init__()
+            self.messages: list[str] = []
+
+        def emit(self, record: logging.LogRecord) -> None:
+            if record.name.startswith(SOURCE_LOGGER_NAME):
+                self.messages.append(record.getMessage())
+
+    source_log_message = (
+        f"credentials env={ENV_TOKEN_CANARY}/{ENV_PATTERN_CANARY} settings={SOURCE_TOKEN_CANARY}/{DEST_PASSWORD_CANARY}"
+    )
+    failure_message = "injected failure"
+    run_logger = _StubRunLogger()
+    ambient = AmbientHandler()
+    root_logger = logging.getLogger()
+    original_handlers = list(source_logger.handlers)
+    source_logger.setLevel(logging.CRITICAL)
+    monkeypatch.setattr(source_logger, "propagate", True)
+    root_logger.addHandler(ambient)
+    raised: list[BaseException] = []
+
+    def log_then_fail_when_asked() -> None:
+        logging.getLogger(CHILD_LOGGER_NAME).warning(source_log_message)
+        if fails:
+            raise RuntimeError(failure_message)
+
+    try:
+        with remote_log_bridge(run_logger, secrets=list(CANARIES)):
+            log_then_fail_when_asked()
+    except RuntimeError as exc:
+        raised.append(exc)
+    finally:
+        root_logger.removeHandler(ambient)
+
+    assert [str(exc) for exc in raised] == ([failure_message] if fails else [])
+    forwarded = "\n".join(run_logger.rendered)
+    assert f"{CHILD_LOGGER_NAME} | credentials env={REDACTED}/{REDACTED} settings={REDACTED}/{REDACTED}" in forwarded
+    for canary in CANARIES:
+        assert canary not in forwarded
+    assert ambient.messages == []
+    assert source_logger.handlers == original_handlers
+    assert source_logger.level == logging.CRITICAL
+    assert source_logger.propagate is True
+
+
+# --------------------------------------------------------------------------- #
+# The refusal of the retired flow
+# --------------------------------------------------------------------------- #
+
+
+def _read_flow_run(state: State) -> FlowRun:
+    """Read the persisted flow run — the state message is what a remote caller views."""
+    flow_run_id = state.state_details.flow_run_id
+    assert flow_run_id is not None
+    with get_client(sync_client=True) as client:
+        return client.read_flow_run(flow_run_id)
+
+
+def test_the_retirement_message_names_the_route_that_replaces_the_flow() -> None:
+    """One line that says the flow is retired and names the registered run through the Sync API."""
+    assert "retired" in DIRECT_FLOW_RETIRED
+    assert "Sync API" in DIRECT_FLOW_RETIRED
+    assert "`infrahub-sync plan`" in DIRECT_FLOW_RETIRED
+    assert "\n" not in DIRECT_FLOW_RETIRED
+
+
+def test_the_flow_body_refuses_with_an_exception_of_its_own() -> None:
+    """A `RunValidationError`, as every other refused request was, with the retirement message."""
+    with pytest.raises(DirectFlowRetiredError) as raised:
+        infrahub_sync_run.fn(SYNC_NAME)
+
+    assert isinstance(raised.value, RunValidationError)
+    assert str(raised.value) == DIRECT_FLOW_RETIRED
+
+
+@pytest.mark.usefixtures("prefect_harness")
+@pytest.mark.parametrize(
+    ("operation", "confirm_writes", "branch"),
+    [
+        pytest.param("plan", False, None, id="plan"),
+        pytest.param("plan", False, "feature-x", id="plan-on-a-branch"),
+        pytest.param("sync", True, None, id="confirmed-sync"),
+    ],
+)
+def test_flow_refuses_every_request_before_a_configuration_or_an_adapter_is_looked_for(
+    monkeypatch: pytest.MonkeyPatch,
+    source_logger: logging.Logger,
+    operation: Literal["plan", "sync"],
+    confirm_writes: bool,  # noqa: FBT001 - one parametrized flag
+    branch: str | None,
+) -> None:
+    """Prefect records FAILED with the retirement message, and nothing was resolved.
+
+    The configuration directory is not set: before the flow was retired that alone failed the
+    run with another message, so the retirement message shows that no configuration was read.
+    The spies show that no surface that resolves a configuration or an adapter was reached.
+    """
+    reached: list[str] = []
+
+    def forbid(name: str) -> object:
+        def call(*_args: object, **_kwargs: object) -> None:
+            reached.append(name)
+            msg = f"{name} was reached by a request to the retired direct flow"
+            raise AssertionError(msg)
+
+        return call
+
+    for target in (
+        "infrahub_sync.execution.run_remote_request",
+        "infrahub_sync.execution.resolve_sync_instance",
+        "infrahub_sync.execution.get_potenda_from_instance",
+        "infrahub_sync.utils.import_adapter",
+    ):
+        monkeypatch.setattr(target, forbid(target))
+    monkeypatch.delenv(CONFIG_DIR_ENV, raising=False)
+    handlers = list(source_logger.handlers)
+    level = source_logger.level
+
+    state = infrahub_sync_run(  # ty: ignore[no-matching-overload] - TODO: ty cannot select prefect's ParamSpec return_state overload
+        SYNC_NAME, operation, confirm_writes=confirm_writes, branch=branch, return_state=True
+    )
+    error = state.result(raise_on_failure=False)
+    flow_run = _read_flow_run(state)
+
+    assert state.is_failed()
+    assert isinstance(error, DirectFlowRetiredError)
+    assert str(error) == DIRECT_FLOW_RETIRED
+    # The state message is all that a caller of the Prefect API views.
+    assert DIRECT_FLOW_RETIRED in str(state.message)
+    assert DIRECT_FLOW_RETIRED in str(flow_run.state and flow_run.state.message)
+    assert reached == []
+    assert source_logger.handlers == handlers
+    assert source_logger.level == level
 
 
 # --------------------------------------------------------------------------- #
@@ -781,6 +754,24 @@ def test_serve_accepts_an_existing_directory(monkeypatch: pytest.MonkeyPatch, tm
     monkeypatch.setenv(CONFIG_DIR_ENV, str(tmp_path))
 
     assert serve.resolve_config_directory() == str(tmp_path)
+
+
+def test_serve_warns_at_start_that_every_request_is_refused(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    tmp_path: Path,
+) -> None:
+    """The deployment is still served, and the operator reads at start that it only refuses."""
+    served: list[dict[str, object]] = []
+    monkeypatch.setenv(CONFIG_DIR_ENV, str(tmp_path))
+    monkeypatch.setattr(serve.infrahub_sync_run, "serve", lambda **kwargs: served.append(kwargs))
+    caplog.set_level(logging.WARNING, logger=SOURCE_LOGGER_NAME)
+
+    assert serve.main() == 0
+
+    assert served == [{"name": DEPLOYMENT_NAME}]
+    warnings = [record.getMessage() for record in caplog.records if record.levelno == logging.WARNING]
+    assert any(DIRECT_FLOW_RETIRED in message and "is refused" in message for message in warnings)
 
 
 def test_serve_reports_the_missing_extra_without_a_traceback() -> None:
@@ -835,425 +826,3 @@ def test_serve_reraises_a_first_party_import_failure_instead_of_blaming_the_extr
     assert "RERAISED infrahub_sync.execution" in completed.stdout, completed.stdout + completed.stderr
     assert "SWALLOWED-AS-MISSING-EXTRA" not in completed.stdout
     assert serve.MISSING_EXTRA_MESSAGE not in completed.stdout + completed.stderr
-
-
-# --------------------------------------------------------------------------- #
-# The real surface behind the flow — injected engine, real redaction
-# --------------------------------------------------------------------------- #
-#
-# The tests below drive `infrahub_sync_run` over the REAL composition
-# (`run_remote_request` -> `resolve_sync_instance` -> `execute_run` -> the
-# redaction path). Only two things are substituted: the engine, through
-# `run_remote_request`'s sanctioned private `_potenda_factory` seam, and the
-# configuration directory. Substituting a stub for `run_remote_request` itself
-# would take the boundary under test out of the test.
-#
-# The flow never sets the seams (they are not part of the remote contract), so
-# the seam is pre-bound onto the real function at the flow module's own
-# `run_remote_request` reference.
-
-
-def _canary_config() -> str:
-    """A valid configuration whose adapter settings carry secret-keyed canaries."""
-    return f"""
-name: {CANARY_SYNC_NAME}
-source:
-  name: mockdb
-  settings:
-    url: http://localhost:9999
-    token: {SOURCE_TOKEN_CANARY}
-destination:
-  name: infrahub
-  settings:
-    url: http://localhost:8000
-    password: {DEST_PASSWORD_CANARY}
-schema_mapping:
-  - name: InfraDevice
-    mapping: device
-    identifiers: [name]
-    fields:
-      - name: name
-        mapping: name
-"""
-
-
-@pytest.fixture
-def canary_environment(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> str:
-    """Seed every secret-value source the redaction contract collects from.
-
-    Both environment rules (the exact `INFRAHUB_API_TOKEN` name and the
-    `*_TOKEN` name pattern) and both resolved-settings keys (`token` on the
-    source, `password` on the destination). The cache root — and therefore the
-    pipeline lock — is redirected into `tmp_path`.
-
-    Returns the configuration directory, already exported for the flow.
-    """
-    monkeypatch.setenv("INFRAHUB_API_TOKEN", ENV_TOKEN_CANARY)
-    monkeypatch.setenv("NETBOX_TOKEN", ENV_PATTERN_CANARY)
-    monkeypatch.setenv("INFRAHUB_SYNC_CACHE_DIR", str(tmp_path / "cache"))
-    config_root = tmp_path / "configs"
-    (config_root / "canary").mkdir(parents=True)
-    (config_root / "canary" / "config.yml").write_text(_canary_config(), encoding="utf-8")
-    monkeypatch.setenv(CONFIG_DIR_ENV, str(config_root))
-    return str(config_root)
-
-
-PLAN_ROW_DEFAULTS = {
-    "dest_id": None,
-    "attribute": None,
-    "old_value": None,
-    "new_value": None,
-    "owner": None,
-    "skip_reason": None,
-    "conflict_class": None,
-}
-
-
-def _plan_row(source_id: str) -> dict[str, Any]:
-    return {"action": "create", "resource": "InfraDevice", "source_id": source_id, **PLAN_ROW_DEFAULTS}
-
-
-class _InjectedDiff:
-    def __init__(self, rows: list[dict[str, Any]]) -> None:  # ty: ignore[invalid-type-form]
-        self.rows = rows
-
-    def has_diffs(self) -> bool:
-        return bool(self.rows)
-
-    def str(self) -> str:  # ty: ignore[invalid-type-form]
-        return f"injected-diff({len(self.rows)} rows)"
-
-
-class _InjectedEngine:
-    """The engine surface `execute_run` touches — nothing more.
-
-    Logs through the `infrahub_sync` hierarchy exactly as the real engine does,
-    so the bridged-record scan has real records to scan.
-    """
-
-    def __init__(
-        self,
-        *,
-        run_dir: Path,
-        rows: list[dict[str, Any]],
-        fault: BaseException | None,
-        source_log_message: str | None = None,
-    ) -> None:
-        self.run_dir = run_dir
-        self.run_id = run_dir.name
-        self.top_level = ["InfraDevice"]
-        self.force_full_extract = False
-        self.rows = rows
-        self.fault = fault
-        self.source_log_message = source_log_message
-
-    def load_both_sides(self) -> None:
-        """Log a lifecycle line, then raise the injected fault if there is one."""
-        logging.getLogger(CHILD_LOGGER_NAME).info("Load: Importing data from MockDB")
-        if self.source_log_message is not None:
-            logging.getLogger(CHILD_LOGGER_NAME).warning(self.source_log_message)
-        if self.fault is not None:
-            raise self.fault
-
-    def diff(self) -> _InjectedDiff:
-        return _InjectedDiff(list(self.rows))
-
-    def _diff_to_rows(self, diff: _InjectedDiff) -> list[dict[str, Any]]:  # noqa: PLR6301 - mirrors Potenda's API
-        return list(diff.rows)
-
-    def write_plan(self, diff: _InjectedDiff) -> None:
-        write_plan(run_dir=self.run_dir, rows=self._diff_to_rows(diff))
-
-
-class _InjectedFactory:
-    """Records every factory call and builds an `_InjectedEngine`.
-
-    `fault_factory` is a callable rather than a prebuilt exception so the fault's
-    cause chain is constructed at raise time, the way a real one is.
-    """
-
-    def __init__(
-        self,
-        *,
-        cache_root: Path,
-        rows: list[dict[str, Any]] | None = None,
-        fault_factory: Any = None,  # noqa: ANN401 - Callable[[], BaseException] | None
-        source_log_message: str | None = None,
-    ) -> None:
-        self.calls: list[dict[str, object]] = []
-        self.cache_root = cache_root
-        self.rows = rows if rows is not None else []
-        self.fault_factory = fault_factory
-        self.source_log_message = source_log_message
-
-    def __call__(self, **kwargs: object) -> Any:  # noqa: ANN401 - a fake engine, not a real Potenda
-        self.calls.append(kwargs)
-        run_dir = self.cache_root / CANARY_RUN_ID
-        run_dir.mkdir(parents=True, exist_ok=True)
-        fault = self.fault_factory() if self.fault_factory is not None else None
-        return _InjectedEngine(
-            run_dir=run_dir,
-            rows=list(self.rows),
-            fault=fault,
-            source_log_message=self.source_log_message,
-        )
-
-
-def _bind_seam(monkeypatch: pytest.MonkeyPatch, factory: _InjectedFactory) -> None:
-    """Pre-bind the `_potenda_factory` seam onto the flow's `run_remote_request`."""
-    monkeypatch.setattr(
-        "infrahub_sync.orchestration.flow.run_remote_request",
-        functools.partial(run_remote_request, _potenda_factory=factory),
-    )
-
-
-def _canary_fault() -> BaseException:
-    """A two-link fault chain with a canary in EVERY link (E5).
-
-    Redacting only the wrapper message would leave the inner link's canary
-    visible in a traceback rendering, which is exactly what this fault detects.
-    """
-    cause = RuntimeError(f"upstream auth rejected token {ENV_PATTERN_CANARY}")
-    fault = ConnectionError(
-        f"failed to reach https://netbox.internal - env token {ENV_TOKEN_CANARY}, "
-        f"source setting {SOURCE_TOKEN_CANARY}, destination setting {DEST_PASSWORD_CANARY}"
-    )
-    fault.__cause__ = cause
-    return fault
-
-
-def _read_flow_run(state: State) -> FlowRun:
-    """Read the persisted flow run — Prefect-visible parameters and state message."""
-    flow_run_id = state.state_details.flow_run_id
-    assert flow_run_id is not None
-    with get_client(sync_client=True) as client:
-        return client.read_flow_run(flow_run_id)
-
-
-def _assert_canary_free(surfaces: dict[str, str]) -> None:
-    """Assert no canary value appears in any named Prefect-visible surface."""
-    for label, text in surfaces.items():
-        for canary in CANARIES:
-            assert canary not in text, f"canary {canary} leaked into {label}: {text}"
-
-
-# --------------------------------------------------------------------------- #
-# T022 — canary redaction scan (DBA-008, SC-005)
-# --------------------------------------------------------------------------- #
-
-
-@pytest.mark.usefixtures("prefect_harness", "canary_environment")
-@pytest.mark.parametrize(
-    "fault_factory",
-    [
-        pytest.param(None, id="success"),
-        pytest.param(lambda: RuntimeError("injected failure"), id="failure"),
-    ],
-)
-def test_direct_flow_redacts_source_logs_and_owns_propagation(
-    monkeypatch: pytest.MonkeyPatch,
-    source_logger: logging.Logger,
-    tmp_path: Path,
-    fault_factory: Callable[[], BaseException] | None,
-) -> None:
-    """The direct flow is the sole, sanitized owner of source-log forwarding."""
-
-    class AmbientHandler(logging.Handler):
-        def __init__(self) -> None:
-            super().__init__()
-            self.messages: list[str] = []
-
-        def emit(self, record: logging.LogRecord) -> None:
-            if record.name.startswith(SOURCE_LOGGER_NAME):
-                self.messages.append(record.getMessage())
-
-    source_log_message = (
-        f"credentials env={ENV_TOKEN_CANARY}/{ENV_PATTERN_CANARY} settings={SOURCE_TOKEN_CANARY}/{DEST_PASSWORD_CANARY}"
-    )
-    factory = _InjectedFactory(
-        cache_root=tmp_path / "cache" / CANARY_SYNC_NAME,
-        rows=[_plan_row("dev01")],
-        fault_factory=fault_factory,
-        source_log_message=source_log_message,
-    )
-    run_logger = _StubRunLogger()
-    monkeypatch.setattr("infrahub_sync.orchestration.flow.get_run_logger", lambda: run_logger)
-    _bind_seam(monkeypatch, factory)
-
-    ambient = AmbientHandler()
-    root_logger = logging.getLogger()
-    original_handlers = list(source_logger.handlers)
-    source_logger.setLevel(logging.CRITICAL)
-    monkeypatch.setattr(source_logger, "propagate", True)
-    root_logger.addHandler(ambient)
-    try:
-        state = infrahub_sync_run(CANARY_SYNC_NAME, "plan", return_state=True)  # ty: ignore[no-matching-overload] - TODO: ty cannot select prefect's ParamSpec return_state overload
-    finally:
-        root_logger.removeHandler(ambient)
-
-    assert state.is_failed() if fault_factory is not None else state.is_completed()
-    forwarded = "\n".join(run_logger.rendered)
-    assert f"{CHILD_LOGGER_NAME} | credentials env={REDACTED}/{REDACTED} settings={REDACTED}/{REDACTED}" in forwarded
-    _assert_canary_free({"forwarded log records": forwarded})
-    assert ambient.messages == []
-    assert source_logger.handlers == original_handlers
-    assert source_logger.level == logging.CRITICAL
-    assert source_logger.propagate is True
-
-
-@pytest.mark.usefixtures("prefect_harness", "canary_environment")
-def test_no_canary_reaches_prefect_visible_state_on_a_successful_run(
-    monkeypatch: pytest.MonkeyPatch,
-    source_logger: logging.Logger,  # noqa: ARG001 - restores the bridged logger's handlers and level
-    caplog: pytest.LogCaptureFixture,
-    tmp_path: Path,
-) -> None:
-    """A run whose configuration and environment are full of secrets leaks none of them."""
-    factory = _InjectedFactory(
-        cache_root=tmp_path / "cache" / CANARY_SYNC_NAME,
-        rows=[_plan_row(f"dev0{index}") for index in range(1, 6)],
-    )
-    run_logger = _StubRunLogger()
-    monkeypatch.setattr("infrahub_sync.orchestration.flow.get_run_logger", lambda: run_logger)
-    _bind_seam(monkeypatch, factory)
-    caplog.set_level(logging.DEBUG, logger=SOURCE_LOGGER_NAME)
-
-    state = infrahub_sync_run(CANARY_SYNC_NAME, "plan", return_state=True)  # ty: ignore[no-matching-overload] - TODO: ty cannot select prefect's ParamSpec return_state overload
-    out = state.result()
-    flow_run = _read_flow_run(state)
-
-    # The run really did go through the whole surface: the seam was used once,
-    # and the plan lifecycle produced a real five-create result.
-    assert state.is_completed()
-    assert len(factory.calls) == 1
-    assert out["status"] == "planned"
-    assert out["summary"] == {"create": 5, "update": 0, "delete": 0}
-    assert any("Load: Importing data from MockDB" in line for line in run_logger.rendered)
-
-    _assert_canary_free(
-        {
-            "flow parameters": repr(flow_run.parameters),
-            "returned result dict": repr(out),
-            "forwarded log records": "\n".join(run_logger.rendered),
-            "emitted infrahub_sync log records": "\n".join(record.getMessage() for record in caplog.records),
-            "flow-run state message": str(flow_run.state and flow_run.state.message),
-        }
-    )
-
-
-@pytest.mark.usefixtures("prefect_harness", "canary_environment")
-def test_no_canary_reaches_prefect_visible_state_on_a_failing_run(
-    monkeypatch: pytest.MonkeyPatch,
-    source_logger: logging.Logger,  # noqa: ARG001 - restores the bridged logger's handlers and level
-    caplog: pytest.LogCaptureFixture,
-    tmp_path: Path,
-) -> None:
-    """Every link of the fault's cause chain is redacted, traceback rendering included (E5)."""
-    factory = _InjectedFactory(cache_root=tmp_path / "cache" / CANARY_SYNC_NAME, fault_factory=_canary_fault)
-    run_logger = _StubRunLogger()
-    monkeypatch.setattr("infrahub_sync.orchestration.flow.get_run_logger", lambda: run_logger)
-    _bind_seam(monkeypatch, factory)
-    caplog.set_level(logging.DEBUG, logger=SOURCE_LOGGER_NAME)
-
-    state = infrahub_sync_run(CANARY_SYNC_NAME, "plan", return_state=True)  # ty: ignore[no-matching-overload] - TODO: ty cannot select prefect's ParamSpec return_state overload
-    error = state.result(raise_on_failure=False)
-    flow_run = _read_flow_run(state)
-
-    assert state.is_failed()
-    assert isinstance(error, RunExecutionError)
-    # Redaction happened rather than the canaries never having been there: the
-    # wrapper message names the fault and carries the redaction marker.
-    assert REDACTED in str(error)
-    assert "ConnectionError" in str(error)
-    # No successful result exists for a failed run — the summary line is absent.
-    assert not any("finished: status=" in line for line in run_logger.rendered)
-
-    rendered_chain = "".join(traceback.format_exception(type(error), error, error.__traceback__))
-    # Both directions of the "whole chain" property. Asserting only that no canary
-    # leaks would also hold for a walk that discarded the deeper links; asserting
-    # only that "RuntimeError" appears is satisfied by the outermost rebuilt link,
-    # since every rebuilt link IS a RuntimeError. So: chain depth, plus the inner
-    # link's own type name and redacted text.
-    assert rendered_chain.count("direct cause") == 2
-    assert f"RuntimeError: RuntimeError: upstream auth rejected token {REDACTED}" in rendered_chain
-    _assert_canary_free(
-        {
-            "flow parameters": repr(flow_run.parameters),
-            "raised exception message": str(error),
-            "traceback rendering of the whole cause chain": rendered_chain,
-            "forwarded log records": "\n".join(run_logger.rendered),
-            "emitted infrahub_sync log records": "\n".join(record.getMessage() for record in caplog.records),
-            "flow-run state message": str(flow_run.state and flow_run.state.message),
-        }
-    )
-
-
-# --------------------------------------------------------------------------- #
-# T023 — flow-level refusals and execution faults (DBA-006, DBA-010)
-# --------------------------------------------------------------------------- #
-
-
-@pytest.mark.usefixtures("prefect_harness", "canary_environment")
-def test_flow_refuses_the_composed_sync_writer_before_any_engine_is_built(
-    monkeypatch: pytest.MonkeyPatch,
-    source_logger: logging.Logger,  # noqa: ARG001 - restores the bridged logger's handlers and level
-    tmp_path: Path,
-) -> None:
-    """Prefect records FAILED, and the spy factory proves no adapter was constructed."""
-    factory = _InjectedFactory(cache_root=tmp_path / "cache" / CANARY_SYNC_NAME, rows=[_plan_row("dev01")])
-    _bind_seam(monkeypatch, factory)
-
-    state = infrahub_sync_run(CANARY_SYNC_NAME, "sync", return_state=True)  # ty: ignore[no-matching-overload] - TODO: ty cannot select prefect's ParamSpec return_state overload
-    error = state.result(raise_on_failure=False)
-
-    assert state.is_failed()
-    assert isinstance(error, RunValidationError)
-    assert "operation=sync is not supported here" in str(error)
-    assert "operation=sync is not supported here" in str(state.message)
-    assert factory.calls == []
-
-
-@pytest.mark.usefixtures("prefect_harness", "canary_environment")
-def test_flow_refuses_an_unknown_sync_name(
-    monkeypatch: pytest.MonkeyPatch,
-    source_logger: logging.Logger,  # noqa: ARG001 - restores the bridged logger's handlers and level
-    tmp_path: Path,
-) -> None:
-    """Resolution fails by logical name; no engine is built and the value is never a path."""
-    factory = _InjectedFactory(cache_root=tmp_path / "cache" / CANARY_SYNC_NAME, rows=[_plan_row("dev01")])
-    _bind_seam(monkeypatch, factory)
-
-    with pytest.raises(RunValidationError) as raised:
-        infrahub_sync_run("no-such-configuration", "plan")
-
-    assert "'no-such-configuration'" in str(raised.value)
-    assert factory.calls == []
-
-
-@pytest.mark.usefixtures("prefect_harness", "canary_environment")
-def test_flow_wraps_an_execution_fault_at_the_remote_boundary(
-    monkeypatch: pytest.MonkeyPatch,
-    source_logger: logging.Logger,  # noqa: ARG001 - restores the bridged logger's handlers and level
-    tmp_path: Path,
-) -> None:
-    """An unreachable system arrives as `RunExecutionError`, not the original type (D009)."""
-    factory = _InjectedFactory(
-        cache_root=tmp_path / "cache" / CANARY_SYNC_NAME,
-        fault_factory=lambda: ConnectionError("destination https://infrahub.internal is unreachable"),
-    )
-    run_logger = _StubRunLogger()
-    monkeypatch.setattr("infrahub_sync.orchestration.flow.get_run_logger", lambda: run_logger)
-    _bind_seam(monkeypatch, factory)
-
-    with pytest.raises(RunExecutionError) as raised:
-        infrahub_sync_run(CANARY_SYNC_NAME, "plan")
-
-    message = str(raised.value)
-    assert f"Sync '{CANARY_SYNC_NAME}' failed during operation=plan" in message
-    assert "ConnectionError: destination https://infrahub.internal is unreachable" in message
-    assert len(factory.calls) == 1
-    # No successful result was produced: no summary line, and the run sidecar the
-    # lifecycle created is left marked failed.
-    assert not any("finished: status=" in line for line in run_logger.rendered)
-    run_json = tmp_path / "cache" / CANARY_SYNC_NAME / CANARY_RUN_ID / "run.json"
-    assert json.loads(run_json.read_text(encoding="utf-8"))["status"] == "failed"

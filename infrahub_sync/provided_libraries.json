@@ -1,0 +1,1311 @@
+{
+  "sync_version": "3.0.0a6",
+  "python_tag": "cp313",
+  "python_version": "3.13",
+  "glibc_version": "2.36",
+  "libraries": [
+    {
+      "name": "aiosqlite",
+      "version": "0.22.1",
+      "modules": [
+        {
+          "name": "aiosqlite",
+          "namespace": false
+        }
+      ]
+    },
+    {
+      "name": "alembic",
+      "version": "1.20.1",
+      "modules": [
+        {
+          "name": "alembic",
+          "namespace": false
+        }
+      ]
+    },
+    {
+      "name": "amplitude-analytics",
+      "version": "1.3.0",
+      "modules": [
+        {
+          "name": "amplitude",
+          "namespace": false
+        }
+      ]
+    },
+    {
+      "name": "annotated-doc",
+      "version": "0.0.5",
+      "modules": [
+        {
+          "name": "annotated_doc",
+          "namespace": false
+        }
+      ]
+    },
+    {
+      "name": "annotated-types",
+      "version": "0.8.0",
+      "modules": [
+        {
+          "name": "annotated_types",
+          "namespace": false
+        }
+      ]
+    },
+    {
+      "name": "anyio",
+      "version": "4.15.1",
+      "modules": [
+        {
+          "name": "anyio",
+          "namespace": false
+        }
+      ]
+    },
+    {
+      "name": "apprise",
+      "version": "1.13.1",
+      "modules": [
+        {
+          "name": "apprise",
+          "namespace": false
+        }
+      ]
+    },
+    {
+      "name": "asgi-lifespan",
+      "version": "2.1.0",
+      "modules": [
+        {
+          "name": "asgi_lifespan",
+          "namespace": false
+        }
+      ]
+    },
+    {
+      "name": "asyncpg",
+      "version": "0.32.0",
+      "modules": [
+        {
+          "name": "asyncpg",
+          "namespace": false
+        }
+      ]
+    },
+    {
+      "name": "attrs",
+      "version": "26.1.0",
+      "modules": [
+        {
+          "name": "attr",
+          "namespace": false
+        },
+        {
+          "name": "attrs",
+          "namespace": false
+        }
+      ]
+    },
+    {
+      "name": "beartype",
+      "version": "0.23.1",
+      "modules": [
+        {
+          "name": "beartype",
+          "namespace": false
+        }
+      ]
+    },
+    {
+      "name": "boto3",
+      "version": "1.43.118",
+      "modules": [
+        {
+          "name": "boto3",
+          "namespace": false
+        }
+      ]
+    },
+    {
+      "name": "botocore",
+      "version": "1.43.118",
+      "modules": [
+        {
+          "name": "botocore",
+          "namespace": false
+        }
+      ]
+    },
+    {
+      "name": "burner-redis",
+      "version": "0.1.7",
+      "modules": [
+        {
+          "name": "burner_redis",
+          "namespace": false
+        }
+      ]
+    },
+    {
+      "name": "cachetools",
+      "version": "7.2.4",
+      "modules": [
+        {
+          "name": "cachetools",
+          "namespace": false
+        }
+      ]
+    },
+    {
+      "name": "certifi",
+      "version": "2026.10.19",
+      "modules": [
+        {
+          "name": "certifi",
+          "namespace": false
+        }
+      ]
+    },
+    {
+      "name": "cffi",
+      "version": "2.1.1",
+      "modules": [
+        {
+          "name": "_cffi_backend",
+          "namespace": false
+        },
+        {
+          "name": "cffi",
+          "namespace": false
+        }
+      ]
+    },
+    {
+      "name": "charset-normalizer",
+      "version": "3.5.2",
+      "modules": [
+        {
+          "name": "charset_normalizer",
+          "namespace": false
+        }
+      ]
+    },
+    {
+      "name": "click",
+      "version": "8.5.0",
+      "modules": [
+        {
+          "name": "click",
+          "namespace": false
+        }
+      ]
+    },
+    {
+      "name": "cloudpickle",
+      "version": "3.1.2",
+      "modules": [
+        {
+          "name": "cloudpickle",
+          "namespace": false
+        }
+      ]
+    },
+    {
+      "name": "colorama",
+      "version": "0.4.6",
+      "modules": [
+        {
+          "name": "colorama",
+          "namespace": false
+        }
+      ]
+    },
+    {
+      "name": "coolname",
+      "version": "5.0.0",
+      "modules": [
+        {
+          "name": "coolname",
+          "namespace": false
+        }
+      ]
+    },
+    {
+      "name": "cronsim",
+      "version": "2.7",
+      "modules": [
+        {
+          "name": "cronsim",
+          "namespace": false
+        }
+      ]
+    },
+    {
+      "name": "cryptography",
+      "version": "50.0.2",
+      "modules": [
+        {
+          "name": "cryptography",
+          "namespace": false
+        }
+      ]
+    },
+    {
+      "name": "cyclopts",
+      "version": "5.3.0",
+      "modules": [
+        {
+          "name": "cyclopts",
+          "namespace": false
+        }
+      ]
+    },
+    {
+      "name": "dateparser",
+      "version": "1.4.3",
+      "modules": [
+        {
+          "name": "dateparser",
+          "namespace": false
+        },
+        {
+          "name": "dateparser_cli",
+          "namespace": false
+        },
+        {
+          "name": "dateparser_data",
+          "namespace": false
+        },
+        {
+          "name": "dateparser_scripts",
+          "namespace": false
+        }
+      ]
+    },
+    {
+      "name": "diffsync",
+      "version": "2.2.3",
+      "modules": [
+        {
+          "name": "diffsync",
+          "namespace": false
+        }
+      ]
+    },
+    {
+      "name": "docker",
+      "version": "7.2.0",
+      "modules": [
+        {
+          "name": "docker",
+          "namespace": false
+        }
+      ]
+    },
+    {
+      "name": "docstring-parser",
+      "version": "0.18.0",
+      "modules": [
+        {
+          "name": "docstring_parser",
+          "namespace": false
+        }
+      ]
+    },
+    {
+      "name": "dulwich",
+      "version": "1.2.19",
+      "modules": [
+        {
+          "name": "dulwich",
+          "namespace": false
+        }
+      ]
+    },
+    {
+      "name": "exceptiongroup",
+      "version": "1.3.1",
+      "modules": [
+        {
+          "name": "exceptiongroup",
+          "namespace": false
+        }
+      ]
+    },
+    {
+      "name": "fastapi",
+      "version": "0.141.1",
+      "modules": [
+        {
+          "name": "fastapi",
+          "namespace": false
+        }
+      ]
+    },
+    {
+      "name": "filelock",
+      "version": "4.2.4",
+      "modules": [
+        {
+          "name": "filelock",
+          "namespace": false
+        }
+      ]
+    },
+    {
+      "name": "fsspec",
+      "version": "2026.9.0",
+      "modules": [
+        {
+          "name": "fsspec",
+          "namespace": false
+        }
+      ]
+    },
+    {
+      "name": "graphql-core",
+      "version": "3.2.13",
+      "modules": [
+        {
+          "name": "graphql",
+          "namespace": false
+        }
+      ]
+    },
+    {
+      "name": "graphviz",
+      "version": "0.21",
+      "modules": [
+        {
+          "name": "graphviz",
+          "namespace": false
+        }
+      ]
+    },
+    {
+      "name": "greenlet",
+      "version": "3.5.6",
+      "modules": [
+        {
+          "name": "greenlet",
+          "namespace": false
+        }
+      ]
+    },
+    {
+      "name": "griffe",
+      "version": "2.4.1",
+      "modules": []
+    },
+    {
+      "name": "griffecli",
+      "version": "2.4.1",
+      "modules": [
+        {
+          "name": "griffecli",
+          "namespace": false
+        }
+      ]
+    },
+    {
+      "name": "griffelib",
+      "version": "2.4.1",
+      "modules": [
+        {
+          "name": "griffe",
+          "namespace": false
+        }
+      ]
+    },
+    {
+      "name": "h11",
+      "version": "0.16.0",
+      "modules": [
+        {
+          "name": "h11",
+          "namespace": false
+        }
+      ]
+    },
+    {
+      "name": "h2",
+      "version": "4.4.1",
+      "modules": [
+        {
+          "name": "h2",
+          "namespace": false
+        }
+      ]
+    },
+    {
+      "name": "hpack",
+      "version": "4.2.0",
+      "modules": [
+        {
+          "name": "hpack",
+          "namespace": false
+        }
+      ]
+    },
+    {
+      "name": "httpcore",
+      "version": "1.0.9",
+      "modules": [
+        {
+          "name": "httpcore",
+          "namespace": false
+        }
+      ]
+    },
+    {
+      "name": "httpx",
+      "version": "0.28.1",
+      "modules": [
+        {
+          "name": "httpx",
+          "namespace": false
+        }
+      ]
+    },
+    {
+      "name": "humanize",
+      "version": "4.16.0",
+      "modules": [
+        {
+          "name": "humanize",
+          "namespace": false
+        }
+      ]
+    },
+    {
+      "name": "hyperframe",
+      "version": "6.1.0",
+      "modules": [
+        {
+          "name": "hyperframe",
+          "namespace": false
+        }
+      ]
+    },
+    {
+      "name": "idna",
+      "version": "3.20",
+      "modules": [
+        {
+          "name": "idna",
+          "namespace": false
+        }
+      ]
+    },
+    {
+      "name": "infrahub-sdk",
+      "version": "1.24.0",
+      "modules": [
+        {
+          "name": "infrahub_sdk",
+          "namespace": false
+        }
+      ]
+    },
+    {
+      "name": "jinja2",
+      "version": "3.1.6",
+      "modules": [
+        {
+          "name": "jinja2",
+          "namespace": false
+        }
+      ]
+    },
+    {
+      "name": "jinja2-humanize-extension",
+      "version": "0.4.0",
+      "modules": [
+        {
+          "name": "jinja2_humanize_extension",
+          "namespace": false
+        }
+      ]
+    },
+    {
+      "name": "jmespath",
+      "version": "1.1.0",
+      "modules": [
+        {
+          "name": "jmespath",
+          "namespace": false
+        }
+      ]
+    },
+    {
+      "name": "jsonpatch",
+      "version": "1.36",
+      "modules": [
+        {
+          "name": "jsonpatch",
+          "namespace": false
+        },
+        {
+          "name": "jsonpatch_cli",
+          "namespace": false
+        }
+      ]
+    },
+    {
+      "name": "jsonpointer",
+      "version": "3.4",
+      "modules": [
+        {
+          "name": "jsonpointer",
+          "namespace": false
+        }
+      ]
+    },
+    {
+      "name": "jsonschema",
+      "version": "4.26.0",
+      "modules": [
+        {
+          "name": "jsonschema",
+          "namespace": false
+        }
+      ]
+    },
+    {
+      "name": "jsonschema-specifications",
+      "version": "2025.9.1",
+      "modules": [
+        {
+          "name": "jsonschema_specifications",
+          "namespace": false
+        }
+      ]
+    },
+    {
+      "name": "mako",
+      "version": "1.4.3",
+      "modules": [
+        {
+          "name": "mako",
+          "namespace": false
+        }
+      ]
+    },
+    {
+      "name": "markdown",
+      "version": "3.11.2",
+      "modules": [
+        {
+          "name": "markdown",
+          "namespace": false
+        }
+      ]
+    },
+    {
+      "name": "markdown-it-py",
+      "version": "4.2.0",
+      "modules": [
+        {
+          "name": "markdown_it",
+          "namespace": false
+        }
+      ]
+    },
+    {
+      "name": "markupsafe",
+      "version": "3.0.4",
+      "modules": [
+        {
+          "name": "markupsafe",
+          "namespace": false
+        }
+      ]
+    },
+    {
+      "name": "mdurl",
+      "version": "0.1.2",
+      "modules": [
+        {
+          "name": "mdurl",
+          "namespace": false
+        }
+      ]
+    },
+    {
+      "name": "netutils",
+      "version": "1.19.2",
+      "modules": [
+        {
+          "name": "netutils",
+          "namespace": false
+        }
+      ]
+    },
+    {
+      "name": "oauthlib",
+      "version": "4.0.0",
+      "modules": [
+        {
+          "name": "oauthlib",
+          "namespace": false
+        }
+      ]
+    },
+    {
+      "name": "opentelemetry-api",
+      "version": "1.45.1",
+      "modules": [
+        {
+          "name": "opentelemetry",
+          "namespace": true,
+          "paths": [
+            "opentelemetry/_logs/__init__.py",
+            "opentelemetry/_logs/_internal/__init__.py",
+            "opentelemetry/_logs/py.typed",
+            "opentelemetry/_logs/severity/__init__.py",
+            "opentelemetry/attributes/__init__.py",
+            "opentelemetry/attributes/py.typed",
+            "opentelemetry/baggage/__init__.py",
+            "opentelemetry/baggage/propagation/__init__.py",
+            "opentelemetry/baggage/py.typed",
+            "opentelemetry/context/__init__.py",
+            "opentelemetry/context/context.py",
+            "opentelemetry/context/contextvars_context.py",
+            "opentelemetry/context/py.typed",
+            "opentelemetry/environment_variables/__init__.py",
+            "opentelemetry/environment_variables/py.typed",
+            "opentelemetry/metrics/__init__.py",
+            "opentelemetry/metrics/_internal/__init__.py",
+            "opentelemetry/metrics/_internal/instrument.py",
+            "opentelemetry/metrics/_internal/observation.py",
+            "opentelemetry/metrics/py.typed",
+            "opentelemetry/propagate/__init__.py",
+            "opentelemetry/propagate/py.typed",
+            "opentelemetry/propagators/_envcarrier.py",
+            "opentelemetry/propagators/composite.py",
+            "opentelemetry/propagators/py.typed",
+            "opentelemetry/propagators/textmap.py",
+            "opentelemetry/py.typed",
+            "opentelemetry/trace/__init__.py",
+            "opentelemetry/trace/propagation/__init__.py",
+            "opentelemetry/trace/propagation/tracecontext.py",
+            "opentelemetry/trace/py.typed",
+            "opentelemetry/trace/span.py",
+            "opentelemetry/trace/status.py",
+            "opentelemetry/util/_decorator.py",
+            "opentelemetry/util/_importlib_metadata.py",
+            "opentelemetry/util/_once.py",
+            "opentelemetry/util/_providers.py",
+            "opentelemetry/util/py.typed",
+            "opentelemetry/util/re.py",
+            "opentelemetry/util/types.py",
+            "opentelemetry/version/__init__.py",
+            "opentelemetry/version/py.typed"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "orjson",
+      "version": "3.13.0",
+      "modules": [
+        {
+          "name": "orjson",
+          "namespace": false
+        }
+      ]
+    },
+    {
+      "name": "packaging",
+      "version": "26.3",
+      "modules": [
+        {
+          "name": "packaging",
+          "namespace": false
+        }
+      ]
+    },
+    {
+      "name": "pathspec",
+      "version": "1.1.1",
+      "modules": [
+        {
+          "name": "pathspec",
+          "namespace": false
+        }
+      ]
+    },
+    {
+      "name": "pluggy",
+      "version": "1.7.0",
+      "modules": [
+        {
+          "name": "pluggy",
+          "namespace": false
+        }
+      ]
+    },
+    {
+      "name": "prefect",
+      "version": "3.8.6",
+      "modules": [
+        {
+          "name": "prefect",
+          "namespace": false
+        }
+      ]
+    },
+    {
+      "name": "prometheus-client",
+      "version": "0.26.0",
+      "modules": [
+        {
+          "name": "prometheus_client",
+          "namespace": false
+        }
+      ]
+    },
+    {
+      "name": "psycopg",
+      "version": "3.3.6",
+      "modules": [
+        {
+          "name": "psycopg",
+          "namespace": false
+        }
+      ]
+    },
+    {
+      "name": "psycopg-binary",
+      "version": "3.3.6",
+      "modules": [
+        {
+          "name": "psycopg_binary",
+          "namespace": false
+        }
+      ]
+    },
+    {
+      "name": "py-key-value-aio",
+      "version": "0.4.6",
+      "modules": [
+        {
+          "name": "key_value",
+          "namespace": false
+        }
+      ]
+    },
+    {
+      "name": "pyarrow",
+      "version": "23.0.1",
+      "modules": [
+        {
+          "name": "pyarrow",
+          "namespace": false
+        }
+      ]
+    },
+    {
+      "name": "pycparser",
+      "version": "3.12",
+      "modules": [
+        {
+          "name": "pycparser",
+          "namespace": false
+        }
+      ]
+    },
+    {
+      "name": "pydantic",
+      "version": "2.12.5",
+      "modules": [
+        {
+          "name": "pydantic",
+          "namespace": false
+        }
+      ]
+    },
+    {
+      "name": "pydantic-core",
+      "version": "2.41.5",
+      "modules": [
+        {
+          "name": "pydantic_core",
+          "namespace": false
+        }
+      ]
+    },
+    {
+      "name": "pydantic-extra-types",
+      "version": "2.11.1",
+      "modules": [
+        {
+          "name": "pydantic_extra_types",
+          "namespace": false
+        }
+      ]
+    },
+    {
+      "name": "pydantic-settings",
+      "version": "2.16.1",
+      "modules": [
+        {
+          "name": "pydantic_settings",
+          "namespace": false
+        }
+      ]
+    },
+    {
+      "name": "pydocket",
+      "version": "0.27.0",
+      "modules": [
+        {
+          "name": "docket",
+          "namespace": false
+        }
+      ]
+    },
+    {
+      "name": "pygments",
+      "version": "2.21.0",
+      "modules": [
+        {
+          "name": "pygments",
+          "namespace": false
+        }
+      ]
+    },
+    {
+      "name": "python-dateutil",
+      "version": "2.9.0.post0",
+      "modules": [
+        {
+          "name": "dateutil",
+          "namespace": false
+        }
+      ]
+    },
+    {
+      "name": "python-dotenv",
+      "version": "1.2.4",
+      "modules": [
+        {
+          "name": "dotenv",
+          "namespace": false
+        }
+      ]
+    },
+    {
+      "name": "python-json-logger",
+      "version": "4.2.0",
+      "modules": [
+        {
+          "name": "pythonjsonlogger",
+          "namespace": false
+        }
+      ]
+    },
+    {
+      "name": "python-slugify",
+      "version": "8.0.4",
+      "modules": [
+        {
+          "name": "slugify",
+          "namespace": false
+        }
+      ]
+    },
+    {
+      "name": "pytz",
+      "version": "2026.5",
+      "modules": [
+        {
+          "name": "pytz",
+          "namespace": false
+        }
+      ]
+    },
+    {
+      "name": "pyyaml",
+      "version": "6.0.3",
+      "modules": [
+        {
+          "name": "_yaml",
+          "namespace": false
+        },
+        {
+          "name": "yaml",
+          "namespace": false
+        }
+      ]
+    },
+    {
+      "name": "readchar",
+      "version": "4.2.2",
+      "modules": [
+        {
+          "name": "readchar",
+          "namespace": false
+        }
+      ]
+    },
+    {
+      "name": "redis",
+      "version": "8.1.0",
+      "modules": [
+        {
+          "name": "redis",
+          "namespace": false
+        }
+      ]
+    },
+    {
+      "name": "referencing",
+      "version": "0.37.0",
+      "modules": [
+        {
+          "name": "referencing",
+          "namespace": false
+        }
+      ]
+    },
+    {
+      "name": "regex",
+      "version": "2026.9.29",
+      "modules": [
+        {
+          "name": "regex",
+          "namespace": false
+        }
+      ]
+    },
+    {
+      "name": "requests",
+      "version": "2.34.2",
+      "modules": [
+        {
+          "name": "requests",
+          "namespace": false
+        }
+      ]
+    },
+    {
+      "name": "requests-oauthlib",
+      "version": "2.0.0",
+      "modules": [
+        {
+          "name": "requests_oauthlib",
+          "namespace": false
+        }
+      ]
+    },
+    {
+      "name": "rfc3339-validator",
+      "version": "0.1.4",
+      "modules": [
+        {
+          "name": "rfc3339_validator",
+          "namespace": false
+        }
+      ]
+    },
+    {
+      "name": "rich",
+      "version": "15.0.0",
+      "modules": [
+        {
+          "name": "rich",
+          "namespace": false
+        }
+      ]
+    },
+    {
+      "name": "rich-rst",
+      "version": "2.2.0",
+      "modules": [
+        {
+          "name": "rich_rst",
+          "namespace": false
+        }
+      ]
+    },
+    {
+      "name": "rpds-py",
+      "version": "2026.9.1",
+      "modules": [
+        {
+          "name": "rpds",
+          "namespace": false
+        }
+      ]
+    },
+    {
+      "name": "ruamel-yaml",
+      "version": "0.19.1",
+      "modules": [
+        {
+          "name": "ruamel",
+          "namespace": true,
+          "paths": [
+            "ruamel/yaml/__init__.py",
+            "ruamel/yaml/anchor.py",
+            "ruamel/yaml/clibz/__init__.py",
+            "ruamel/yaml/clibz/setup.py",
+            "ruamel/yaml/comments.py",
+            "ruamel/yaml/compat.py",
+            "ruamel/yaml/composer.py",
+            "ruamel/yaml/configobjwalker.py",
+            "ruamel/yaml/constructor.py",
+            "ruamel/yaml/cyaml.py",
+            "ruamel/yaml/docinfo.py",
+            "ruamel/yaml/dumper.py",
+            "ruamel/yaml/emitter.py",
+            "ruamel/yaml/error.py",
+            "ruamel/yaml/events.py",
+            "ruamel/yaml/loader.py",
+            "ruamel/yaml/main.py",
+            "ruamel/yaml/mergevalue.py",
+            "ruamel/yaml/nodes.py",
+            "ruamel/yaml/parser.py",
+            "ruamel/yaml/py.typed",
+            "ruamel/yaml/reader.py",
+            "ruamel/yaml/representer.py",
+            "ruamel/yaml/resolver.py",
+            "ruamel/yaml/scalarbool.py",
+            "ruamel/yaml/scalarfloat.py",
+            "ruamel/yaml/scalarint.py",
+            "ruamel/yaml/scalarstring.py",
+            "ruamel/yaml/scanner.py",
+            "ruamel/yaml/serializer.py",
+            "ruamel/yaml/tag.py",
+            "ruamel/yaml/timestamp.py",
+            "ruamel/yaml/tokens.py",
+            "ruamel/yaml/util.py"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "ruamel-yaml-clib",
+      "version": "0.2.15",
+      "modules": [
+        {
+          "name": "_ruamel_yaml",
+          "namespace": false
+        }
+      ]
+    },
+    {
+      "name": "ruff",
+      "version": "0.15.5",
+      "modules": [
+        {
+          "name": "ruff",
+          "namespace": false
+        }
+      ]
+    },
+    {
+      "name": "s3transfer",
+      "version": "0.19.3",
+      "modules": [
+        {
+          "name": "s3transfer",
+          "namespace": false
+        }
+      ]
+    },
+    {
+      "name": "semver",
+      "version": "3.1.0",
+      "modules": [
+        {
+          "name": "semver",
+          "namespace": false
+        }
+      ]
+    },
+    {
+      "name": "shellingham",
+      "version": "1.5.4",
+      "modules": [
+        {
+          "name": "shellingham",
+          "namespace": false
+        }
+      ]
+    },
+    {
+      "name": "six",
+      "version": "1.17.0",
+      "modules": [
+        {
+          "name": "six",
+          "namespace": false
+        }
+      ]
+    },
+    {
+      "name": "sniffio",
+      "version": "1.3.1",
+      "modules": [
+        {
+          "name": "sniffio",
+          "namespace": false
+        }
+      ]
+    },
+    {
+      "name": "sqlalchemy",
+      "version": "2.0.55",
+      "modules": [
+        {
+          "name": "sqlalchemy",
+          "namespace": false
+        }
+      ]
+    },
+    {
+      "name": "starlette",
+      "version": "1.9.0",
+      "modules": [
+        {
+          "name": "starlette",
+          "namespace": false
+        }
+      ]
+    },
+    {
+      "name": "structlog",
+      "version": "26.1.0",
+      "modules": [
+        {
+          "name": "structlog",
+          "namespace": false
+        }
+      ]
+    },
+    {
+      "name": "text-unidecode",
+      "version": "1.3",
+      "modules": [
+        {
+          "name": "text_unidecode",
+          "namespace": false
+        }
+      ]
+    },
+    {
+      "name": "toml",
+      "version": "0.10.2",
+      "modules": [
+        {
+          "name": "toml",
+          "namespace": false
+        }
+      ]
+    },
+    {
+      "name": "typer",
+      "version": "0.27.3",
+      "modules": [
+        {
+          "name": "typer",
+          "namespace": false
+        }
+      ]
+    },
+    {
+      "name": "typing-extensions",
+      "version": "4.16.0",
+      "modules": [
+        {
+          "name": "typing_extensions",
+          "namespace": false
+        }
+      ]
+    },
+    {
+      "name": "typing-inspection",
+      "version": "0.4.4",
+      "modules": [
+        {
+          "name": "typing_inspection",
+          "namespace": false
+        }
+      ]
+    },
+    {
+      "name": "tzlocal",
+      "version": "5.4.5",
+      "modules": [
+        {
+          "name": "tzlocal",
+          "namespace": false
+        }
+      ]
+    },
+    {
+      "name": "ujson",
+      "version": "5.13.0",
+      "modules": [
+        {
+          "name": "ujson",
+          "namespace": false
+        }
+      ]
+    },
+    {
+      "name": "uncalled-for",
+      "version": "0.4.1",
+      "modules": [
+        {
+          "name": "uncalled_for",
+          "namespace": false
+        }
+      ]
+    },
+    {
+      "name": "urllib3",
+      "version": "2.8.0",
+      "modules": [
+        {
+          "name": "urllib3",
+          "namespace": false
+        }
+      ]
+    },
+    {
+      "name": "uvicorn",
+      "version": "0.54.0",
+      "modules": [
+        {
+          "name": "uvicorn",
+          "namespace": false
+        }
+      ]
+    },
+    {
+      "name": "websockets",
+      "version": "16.1.1",
+      "modules": [
+        {
+          "name": "websockets",
+          "namespace": false
+        }
+      ]
+    },
+    {
+      "name": "whenever",
+      "version": "0.9.5",
+      "modules": [
+        {
+          "name": "whenever",
+          "namespace": false
+        }
+      ]
+    }
+  ]
+}

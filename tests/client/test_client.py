@@ -34,6 +34,7 @@ from infrahub_sync.client import (
     PlanReportPageResource,
     PrincipalResource,
     ProtocolError,
+    RefusedFinding,
     RunLogLine,
     RunLogPage,
     RunPage,
@@ -438,6 +439,97 @@ def test_register_config_403_retains_machine_fields_and_discards_secrets() -> No
     assert "server-secret" not in repr(raised.value)
     assert TOKEN not in repr(raised.value)
     assert raised.value.__cause__ is None
+
+
+_OVERRIDE_FINDING = {
+    "code": "adapter-override-not-supported",
+    "severity": "error",
+    "location": "/configuration/source/adapter",
+    "message": "source.adapter is not supported",
+}
+
+
+def _refused_package_handler(details: object) -> Callable[[httpx.Request], httpx.Response]:
+    """Answer every configuration request with a 422 validation refusal that carries ``details``."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/api/version":
+            return httpx.Response(200, json=_version())
+        return httpx.Response(
+            422,
+            json={
+                "error": {
+                    "code": "configs-validation",
+                    "message": "server message",
+                    "status": 422,
+                    "family": "validation",
+                    "reason": None,
+                    "details": details,
+                }
+            },
+        )
+
+    return handler
+
+
+@pytest.mark.parametrize(
+    "send",
+    [
+        pytest.param(
+            lambda client: client.register_config(ConfigMutationRequest(package={"format_version": 1}), "key-1"),
+            id="register",
+        ),
+        pytest.param(lambda client: client.check_package(PackageCheckRequest(document="{}")), id="check"),
+    ],
+)
+def test_refused_package_keeps_its_findings(send: Callable[[SyncClient], object]) -> None:
+    """A package that validation refuses keeps each finding of `details.findings`, in order (spec 031)."""
+    other = {"code": "missing-adapter", "severity": "error", "location": "", "message": "no adapter"}
+    details = {"findings": [_OVERRIDE_FINDING, other]}
+    client = SyncClient("https://example.test", TOKEN, transport=httpx.MockTransport(_refused_package_handler(details)))
+
+    with pytest.raises(ConfigsAPIError) as raised:
+        send(client)
+
+    assert raised.value.findings == (
+        RefusedFinding(
+            "adapter-override-not-supported",
+            "error",
+            "/configuration/source/adapter",
+            "source.adapter is not supported",
+        ),
+        RefusedFinding("missing-adapter", "error", "", "no adapter"),
+    )
+    assert raised.value.credentials == ()
+
+
+@pytest.mark.parametrize("details", [None, {}, {"credentials": []}])
+def test_refused_package_without_findings_has_none(details: object) -> None:
+    client = SyncClient("https://example.test", TOKEN, transport=httpx.MockTransport(_refused_package_handler(details)))
+
+    with pytest.raises(ConfigsAPIError) as raised:
+        client.register_config(ConfigMutationRequest(package={"format_version": 1}), "key-1")
+
+    assert raised.value.findings == ()
+
+
+@pytest.mark.parametrize(
+    "findings",
+    [
+        pytest.param("not a list", id="not-a-list"),
+        pytest.param([{"code": "x", "severity": "error", "location": ""}], id="no-message"),
+        pytest.param([{**_OVERRIDE_FINDING, "severity": "fatal"}], id="unknown-severity"),
+    ],
+)
+def test_refused_package_with_malformed_findings_is_a_protocol_error(findings: object) -> None:
+    client = SyncClient(
+        "https://example.test",
+        TOKEN,
+        transport=httpx.MockTransport(_refused_package_handler({"findings": findings})),
+    )
+
+    with pytest.raises(ProtocolError):
+        client.register_config(ConfigMutationRequest(package={"format_version": 1}), "key-1")
 
 
 def test_register_config_name_in_use_keeps_the_configuration_that_has_the_name() -> None:

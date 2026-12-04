@@ -4,7 +4,8 @@
 services under the `sync` profile, and the Infrahub services, included from
 `docker-compose.infrahub.yml`, under the `infrahub` profile. A developer who runs the
 Sync API and the worker on the host leaves `sync` off; one who syncs into another
-Infrahub leaves `infrahub` off.
+Infrahub leaves `infrahub` off. The `package-index` profile adds the package index of
+this computer, which the `preview` and `demo` presets select (spec 031, FR-083).
 
 Every case reads the model Compose resolves, which needs the Compose CLI but no daemon.
 """
@@ -60,8 +61,12 @@ def _services(profiles: tuple[str, ...]) -> dict[str, dict[str, Any]]:
     return json.loads(_compose(*arguments, "config", "--format", "json"))["services"]
 
 
-def test_the_file_declares_the_sync_and_infrahub_profiles() -> None:
-    assert set(_compose("config", "--profiles").split()) == {"infrahub", "sync"}
+def test_the_file_declares_the_sync_infrahub_and_package_index_profiles() -> None:
+    assert set(_compose("config", "--profiles").split()) == {"infrahub", "package-index", "sync"}
+
+
+def test_the_package_index_profile_adds_the_package_index_service_only() -> None:
+    assert set(_services(("package-index",))) - CORE_SERVICES == {"package-index"}
 
 
 def test_without_profiles_only_the_core_services_resolve() -> None:
@@ -69,7 +74,12 @@ def test_without_profiles_only_the_core_services_resolve() -> None:
 
 
 def test_the_sync_profile_adds_the_sync_services_only() -> None:
-    assert set(_services(("sync",))) - CORE_SERVICES == {"sync-bootstrap", "sync-api", "sync-worker"}
+    assert set(_services(("sync",))) - CORE_SERVICES == {
+        "sync-bootstrap",
+        "sync-api",
+        "sync-build-worker",
+        "sync-worker",
+    }
 
 
 def test_the_infrahub_profile_adds_the_included_infrahub_services() -> None:
@@ -118,10 +128,18 @@ def _sync_image_services() -> list[str]:
 
 
 def test_the_sync_image_services_are_the_prefect_server_and_the_sync_services() -> None:
-    assert _sync_image_services() == ["prefect-server", "sync-api", "sync-bootstrap", "sync-worker"]
+    assert _sync_image_services() == [
+        "prefect-server",
+        "sync-api",
+        "sync-bootstrap",
+        "sync-build-worker",
+        "sync-worker",
+    ]
 
 
-@pytest.mark.parametrize("service", ["prefect-server", "sync-api", "sync-bootstrap", "sync-worker"])
+@pytest.mark.parametrize(
+    "service", ["prefect-server", "sync-api", "sync-bootstrap", "sync-build-worker", "sync-worker"]
+)
 @pytest.mark.parametrize("package", MOUNTED_PACKAGES)
 def test_every_sync_image_service_mounts_the_checkout_read_only(service: str, package: str) -> None:
     """A code change reaches a restarted container without an image rebuild (FR-019)."""

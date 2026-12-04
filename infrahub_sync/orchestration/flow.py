@@ -1,12 +1,19 @@
-"""Packaged Prefect flow that runs one read-only Infrahub Sync plan; it refuses `sync`.
+"""The retired direct Prefect flow, and the log bridge that the Sync service worker uses.
+
+The direct flow is retired in 3.0: `infrahub_sync_run` refuses every request with
+`DirectFlowRetiredError` before it reads a configuration or looks for an adapter. It found
+its adapters by name and loaded no registered adapter file. A plan through Prefect is now a
+registered run that the Sync API starts (`infrahub-sync plan`). The flow, its deployment name
+and its four parameters stay, so that a caller of the earlier contract reads the refusal.
+
+`RunLogger`, `RunLoggerBridge` and `remote_log_bridge` are not retired: the Sync service worker
+forwards its run log through them (`infrahub_sync/service/flow.py`).
 
 Requires the optional `prefect` extra — from the repository checkout,
 `pip install -e '.[prefect]'` (or `uv pip install -e '.[prefect]'`). A
 programmatic importer without the extra gets `ImportError` on the `prefect`
 import below; `infrahub_sync.orchestration.serve` turns that into one actionable
 line instead of a traceback.
-
-The flow calls the shared execution surface IN-PROCESS; it never spawns the CLI.
 """
 
 # NO `from __future__ import annotations` in this module, deliberately, against
@@ -24,25 +31,16 @@ The flow calls the shared execution surface IN-PROCESS; it never spawns the CLI.
 # ::test_flow_refuses_an_invalid_operation_at_parameter_validation.
 
 import contextlib
-import dataclasses
 import logging
-import os
 import sys
 from collections.abc import Iterator, Sequence
 from threading import Lock
-from typing import Any, Literal, Protocol
+from typing import Literal, NoReturn, Protocol
 
 import structlog
 from prefect import flow
-from prefect.logging import get_run_logger
 
-from infrahub_sync.execution import (
-    RunExecutionError,
-    _bind_remote_secret_values,
-    collect_secret_values,
-    redact,
-    run_remote_request,
-)
+from infrahub_sync.execution import RunValidationError, redact
 
 logger = structlog.get_logger(__name__)
 
@@ -61,11 +59,21 @@ SOURCE_LOGGER_NAME = "infrahub_sync"
 BRIDGED_LEVEL = logging.INFO
 _REMOTE_LOGGER_OWNERSHIP_LOCK = Lock()
 
-# Contractual format of the one summary line a remote caller may parse. Carries
-# five RunResult fields (run_id, status, changed, summary, artifact_path);
-# sync_name and operation deliberately do not appear. Changing it is a breaking
-# change for consumers of this deployment contract.
-SUMMARY_LINE_FORMAT = "run %s finished: status=%s changed=%s summary=create:%d,update:%d,delete:%d artifact=%s"
+# What every request to the direct flow is answered with. A remote caller reads it in the
+# state message of the failed flow run, so it names the route that replaces the flow.
+DIRECT_FLOW_RETIRED = (
+    "The direct Prefect flow of infrahub-sync is retired in 3.0 and runs nothing. "
+    "Register the configuration with the Sync API (`infrahub-sync configs register`) "
+    "and plan it as a registered run (`infrahub-sync plan`)."
+)
+
+
+class DirectFlowRetiredError(RunValidationError):
+    """A request reached the retired direct Prefect flow.
+
+    A `RunValidationError`, as every other refusal of a request by this flow was, so a caller
+    that handles a refused request handles this one too.
+    """
 
 
 class RunLogger(Protocol):
@@ -112,7 +120,36 @@ class RunLoggerBridge(logging.Handler):
     def emit(self, record: logging.LogRecord) -> None:
         """Re-log the record through the run logger, preserving level and origin name."""
         try:
-            self._run_logger.log(record.levelno, "%s | %s", record.name, redact(record.getMessage(), self._secrets))
+            message = redact(record.getMessage(), self._secrets)
+            if isinstance(self._run_logger, logging.LoggerAdapter) and isinstance(
+                self._run_logger.logger, logging.Logger
+            ):
+                # Python 3.13 suppresses a nested Logger.log call while this handler
+                # is processing the source record. Dispatch the already-redacted
+                # record through the run logger's filters and handlers instead.
+                target = self._run_logger.logger
+                if (
+                    target.disabled
+                    or target.manager.disable >= record.levelno
+                    or record.levelno < target.getEffectiveLevel()
+                ):
+                    return
+                format_string, kwargs = self._run_logger.process("%s | %s", {"extra": {}})
+                forwarded = target.makeRecord(
+                    target.name,
+                    record.levelno,
+                    record.pathname,
+                    record.lineno,
+                    format_string,
+                    (record.name, message),
+                    None,
+                    extra=kwargs.get("extra"),
+                )
+                filtered = target.filter(forwarded)
+                if filtered:
+                    target.callHandlers(filtered if isinstance(filtered, logging.LogRecord) else forwarded)
+            else:
+                self._run_logger.log(record.levelno, "%s | %s", record.name, message)
         except Exception as exc:  # noqa: BLE001  # pylint: disable=broad-exception-caught
             # `logging.Handler.emit` must never propagate: `Handler.handle` does not
             # shield it, so anything raised here escapes at the unrelated logging
@@ -155,8 +192,8 @@ def remote_log_bridge(run_logger: RunLogger, *, secrets: Sequence[str] = ()) -> 
     """Forward the `infrahub_sync` logger hierarchy to `run_logger` for the duration of the block.
 
     One process-wide lock covers the whole block, because the level, the handler and
-    `propagate` are settings of one process-global logger. The direct flow and the Sync
-    service worker both enter through here.
+    `propagate` are settings of one process-global logger. The Sync service worker enters
+    through here; the direct flow did too before it was retired.
     """
     with _REMOTE_LOGGER_OWNERSHIP_LOCK:
         source_logger = logging.getLogger(SOURCE_LOGGER_NAME)
@@ -181,62 +218,21 @@ def remote_log_bridge(run_logger: RunLogger, *, secrets: Sequence[str] = ()) -> 
 
 @flow(name=FLOW_NAME)
 def infrahub_sync_run(
-    sync_name: str,
-    operation: Literal["plan", "sync"] = "plan",
-    confirm_writes: bool = False,
-    branch: str | None = None,
-) -> dict[str, Any]:
-    """Run one read-only Infrahub Sync plan via the shared surface; `operation="sync"` is refused.
+    sync_name: str,  # noqa: ARG001 - the four parameters stay, see the docstring
+    operation: Literal["plan", "sync"] = "plan",  # noqa: ARG001
+    confirm_writes: bool = False,  # noqa: ARG001
+    branch: str | None = None,  # noqa: ARG001
+) -> NoReturn:
+    """Refuse the request: the direct Prefect flow is retired in 3.0.
 
-    EXACTLY these four parameters; none accepts paths, CLI fragments,
-    credentials, or environment overrides. The configuration directory comes
-    from `INFRAHUB_SYNC_CONFIG_DIRECTORY`, validated once at serve start.
-
-    Returns:
-        An asdict-shaped seven-key dict of the `RunResult` (`summary` a plain
-        `dict`), built explicitly — see the construction comment below.
+    The refusal is the first statement, so no configuration is read and no adapter code is
+    looked for. EXACTLY the four parameters of the earlier contract stay, although none is
+    read: without them Prefect would refuse an existing request at parameter validation, and
+    the caller would never read why. An operation outside `plan` and `sync` is still refused
+    by that validation, before this body runs.
 
     Raises:
-        RunValidationError: request or configuration refusal.
-        RunExecutionError: `INFRAHUB_SYNC_CONFIG_DIRECTORY` missing from the
-            serving environment, or any adapter/engine failure (sanitized).
+        DirectFlowRetiredError: always. Its message names the registered run through the
+            Sync API, which replaces this flow.
     """
-    run_logger = get_run_logger()
-    secrets = list(collect_secret_values())
-    try:
-        with remote_log_bridge(run_logger, secrets=secrets), _bind_remote_secret_values(secrets):
-            config_directory = os.environ.get(CONFIG_DIR_ENV)
-            if not config_directory:
-                # Validated at serve start; checked again here so a flow run started
-                # some other way fails with the actionable reason.
-                msg = f"{CONFIG_DIR_ENV} is not set in the serving process environment"
-                raise RunExecutionError(msg)
-
-            result = run_remote_request(
-                sync_name,
-                operation,
-                confirm_writes,
-                branch,
-                config_directory=config_directory,
-            )
-            run_logger.info(
-                SUMMARY_LINE_FORMAT,
-                result.run_id,
-                result.status,
-                result.changed,
-                result.summary["create"],
-                result.summary["update"],
-                result.summary["delete"],
-                result.artifact_path,
-            )
-            # NOT `dataclasses.asdict(result)`: asdict() deep-copies field values, and
-            # `RunResult.summary` is a `types.MappingProxyType`, which is not
-            # deep-copyable — it raises `TypeError: cannot pickle 'mappingproxy'
-            # object`, so every successful run would fail at return time. Do not
-            # "simplify" this back to asdict().
-            out = {field.name: getattr(result, field.name) for field in dataclasses.fields(result)}
-            out["summary"] = dict(result.summary)
-            return out
-    finally:
-        # After the bridge is detached: a line forwarded while the list is empty would not be redacted.
-        secrets.clear()
+    raise DirectFlowRetiredError(DIRECT_FLOW_RETIRED)

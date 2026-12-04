@@ -531,6 +531,9 @@ def test_v2_gate_plans_the_converted_package_and_keeps_the_result(
     assert convert[-2:] == ("--live-schema", "--yes")
     assert convert_env["NETBOX_ADDRESS"] == CONTEXT["netbox_address"]
     assert convert_env["INFRAHUB_ADDRESS"] == CONTEXT["infrahub_address"]
+    # The NetBox declaration comes from the Sync API that the package is registered with (spec 031, R18).
+    assert "--adapter-file" not in convert
+    assert convert_env["INFRAHUB_SYNC_API_URL"] == GATE_ENV["INFRAHUB_SYNC_API_URL"]
     settings = cli.read["registered"]["configuration"]
     assert settings["source"]["settings"]["url"] == "http://netbox:8080"
     assert settings["destination"]["settings"]["url"] == "http://infrahub-server:8000"

@@ -10,11 +10,14 @@ how the system works, see [Knowledge](../knowledge/index.md).
 
 ### Adapters
 
-- [Adding an adapter](adding-an-adapter.md) — the end-to-end procedure for connecting a new
-  source or destination system: the connector, its capability declaration, the conformance
-  tests, and the register-to-apply flow.
+- [Adding an adapter](adding-an-adapter.md) — the procedure for adding a maintained source
+  adapter to this repository: the project under `adapters/`, its declaration, its tests, its
+  adapter file and a plan in a development deployment.
 - [Testing an adapter](testing-an-adapter.md) — how to write and run an adapter's unit and
   integration tests.
+- [Write an adapter](../../adapters/authoring-adapters.mdx) — the public guide for an author outside
+  OpsMill: the files of an adapter project, the build from a source, the install, and what a build
+  refuses.
 
 ### The development environment
 

@@ -81,12 +81,12 @@ records that it wrote nothing. See [Run a sync](./running-a-sync.mdx) for recove
 |---|---|---|
 | CLI | Configuration and run operations through the Sync API | Installed from PyPI from version 3.0.0 (see [Install the CLI](./installation.mdx#install-the-cli)); also included in the Compose image and installed by a source checkout |
 | Python client | Typed access to every Sync API resource | A compatible V3 Python package and Sync API access |
-| Direct Prefect deployment | Starting and observing one read-only plan through Prefect's API | `prefect` extra and a Prefect server |
 | Sync HTTP API | Authenticated remote runs, durable records and artifacts, reviewed apply, idempotency, and cancellation | `service` extra, Prefect, a work pool, a worker, and shared durable storage |
 
-Use the [Python API](./reference/python-api.mdx),
-[Prefect remote run](./reference/prefect-remote-run.mdx), or
-[Sync HTTP API](./reference/sync-http-api.mdx) reference for setup and contracts.
+Use the [Python API](./reference/python-api.mdx) or
+[Sync HTTP API](./reference/sync-http-api.mdx) reference for setup and contracts. The direct
+Prefect deployment is retired in 3.0 and refuses every request; see
+[Prefect remote run](./reference/prefect-remote-run.mdx).
 
 ## What's included
 
@@ -104,8 +104,8 @@ Use the [Python API](./reference/python-api.mdx),
 - **Custom CA certificates** — trust an internal CA for the CLI's connection to the Sync API. A
   Compose worker cannot trust a custom CA yet; see [Use custom CA certificates](./custom-certificates.mdx).
 
-A registered package must name an adapter bundled with Infrahub Sync. Running a custom
-adapter from a registered package is not qualified in this release; see
+A package can use the built-in `infrahub` and `genericrestapi` adapters. Every other source,
+including a custom adapter, needs an active version in the Sync API. See
 [Local adapters](./adapters/local-adapters.mdx).
 
 ### Adapter reference
@@ -122,7 +122,8 @@ adapter from a registered package is not qualified in this release; see
 | Slurp’it | Slurp’it → Infrahub |
 | Generic REST API | external system → Infrahub |
 
-The IP Fabric and Slurp’it adapters need a worker image that installs their client libraries; see
+The default Sync image includes the IP Fabric and Slurp’it adapter files with their client
+libraries. Both run with the standard worker image. See
 [IP Fabric](./adapters/ipfabric.mdx) and [Slurp’it](./adapters/slurpit.mdx).
 
 ## Common questions

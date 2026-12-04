@@ -43,10 +43,10 @@ from infrahub_sync.configuration import (
     sort_findings,
     validate_package_credentials,
 )
+from infrahub_sync.configuration.capabilities import PACKAGED_DECLARATIONS, DeclarationSource
 from infrahub_sync.configuration.credential_admission import (
     StoredCredentialCheckError,
     StoredCredentialFinding,
-    stored_credential_findings,
 )
 from infrahub_sync.configuration.models import (
     _MAX_FINDING_TEXT_LENGTH,
@@ -64,8 +64,14 @@ from infrahub_sync.configuration.schema_validation import (
     collect_destination_schema_findings,
 )
 from infrahub_sync.configuration.storage import UNSUPPORTED_STORE_MESSAGE, UNSUPPORTED_STORE_REASON
-from infrahub_sync.configuration.validation import _CODE_UNSUPPORTED_SYNC_STORE, _location_digest
+from infrahub_sync.configuration.validation import (
+    _CODE_UNSUPPORTED_SYNC_STORE,
+    AdapterValidation,
+    _location_digest,
+    validate_for_adapter,
+)
 from infrahub_sync.execution import REDACTED, json_string_forms, redact, redaction_order
+from infrahub_sync.product_store.adapter_versions import ConfigurationAdapterChangedError
 from infrahub_sync.product_store.models import DEFAULT_LIMIT, MAX_REGISTRY_VERSION
 from infrahub_sync.product_store.store import (
     ConfigurationNameInUseError,
@@ -163,6 +169,38 @@ class ConfigsNameInUseError(ConfigsError):
         super().__init__(message)
         self.config_id = config_id
         self.name = name
+
+
+CONFIG_ADAPTER_CHANGED = "config-adapter-changed"
+
+
+class ConfigsAdapterVersionError(ConfigsError):
+    """A request was refused for the adapter version of its configuration, so nothing was stored.
+
+    ``code`` is ``config-adapter-changed`` (spec 031, contracts/http-api.md): an install, an
+    activation or a start changed the active version of the adapter between the validation and
+    the registration. The caller sends the request again.
+
+    The message names no value of a setting.
+    """
+
+    family: ClassVar[str] = "adapter-version"
+
+    def __init__(self, message: str, *, code: str) -> None:
+        super().__init__(message)
+        self.code = code
+
+
+def _adapter_version_refusal(_error: ConfigurationAdapterChangedError) -> ConfigsAdapterVersionError:
+    """Turn a refusal of the adapter registry into the error that both interfaces map."""
+    return ConfigsAdapterVersionError(
+        "the active version of the adapter is not the one that the package was validated with: an install, an "
+        "activation or a start changed it meanwhile; send the request again",
+        code=CONFIG_ADAPTER_CHANGED,
+    )
+
+
+_ADAPTER_VERSION_REFUSALS = (ConfigurationAdapterChangedError,)
 
 
 class ConfigsStorageError(ConfigsError):
@@ -720,13 +758,22 @@ def _parse(package: Mapping[str, Any], *, stored: bool = False) -> Configuration
         raise ConfigsRequestError(str(exc)) from None
 
 
-def _validation_refusal(exc: CredentialConfigurationError, package: ConfigurationPackage) -> ConfigsValidationError:
+def _validation_refusal(
+    exc: CredentialConfigurationError,
+    package: ConfigurationPackage,
+    declarations: DeclarationSource,
+    secrets: Sequence[str] = (),
+) -> ConfigsValidationError:
     """Turn the store's single-message refusal into the full ordered finding set.
 
     The store raises on the first defect because registration must reject before it persists.
     Collecting here is what makes the same package report N findings rather than one.
+
+    ``secrets`` reach the producer of the findings, because an interface returns them to the
+    caller (spec 031, FR-025): a declared key that holds a secret is replaced whole before the
+    length bounds cut it, which a redaction of the finished finding cannot do.
     """
-    findings = collect_findings(package)
+    findings = collect_findings(package, secrets, declarations=declarations)
     if isinstance(exc, StoredCredentialCheckError):
         # The declared content cannot show these: they come from the store, read inside the
         # registration's transaction. The reason is the code of the first one.
@@ -749,6 +796,7 @@ def register(
     reason: str | None = None,
     registered_without_validation: bool = False,
     secrets: Sequence[str] = (),
+    declarations: DeclarationSource = PACKAGED_DECLARATIONS,
 ) -> RegisteredConfiguration:
     """Register a brand-new declared configuration and return it with its first version.
 
@@ -760,8 +808,16 @@ def register(
     who registered it and why, with every value in ``secrets`` redacted.
     ``registered_without_validation`` marks the first version as registered without
     validation; only the web interface's "Register without validation" sets it.
+
+    The source is validated with the active version of its adapter, and the validation is
+    recorded (spec 031, FR-022). A source whose adapter has no active version is refused with
+    ``missing-adapter`` (FR-025). ``declarations`` gives the declaration of the destination
+    adapter. Without it, the declarations stored in the Sync package are used.
     """
     parsed = _parse(package)
+    # Built once: the validation, the findings of a refusal and the transaction of the store
+    # all read the same adapter version.
+    source = projection.new_configuration_declarations(parsed.configuration.source.name, fallback=declarations)
     try:
         version = projection.create_configuration(
             parsed,
@@ -769,9 +825,12 @@ def register(
             registration_reason=reason,
             registered_without_validation=registered_without_validation,
             secrets=secrets,
+            declarations=source,
         )
     except CredentialConfigurationError as exc:
-        raise _validation_refusal(exc, parsed) from None
+        raise _validation_refusal(exc, parsed, source, secrets) from None
+    except _ADAPTER_VERSION_REFUSALS as exc:
+        raise _adapter_version_refusal(exc) from None
     except ConfigurationNameInUseError as exc:
         raise ConfigsNameInUseError(str(exc), config_id=exc.config_id, name=exc.name) from None
     except DuplicateConfigurationError as exc:
@@ -793,6 +852,7 @@ def create_version(
     reason: str | None = None,
     registered_without_validation: bool = False,
     secrets: Sequence[str] = (),
+    declarations: DeclarationSource = PACKAGED_DECLARATIONS,
 ) -> RegisteredVersion:
     """Add one version to an existing configuration, or return the identical stored one.
 
@@ -801,10 +861,23 @@ def create_version(
     through ``projection``. ``actor`` and ``reason`` are recorded on a created version, with
     every value in ``secrets`` redacted, and ``registered_without_validation`` marks it; an
     identical stored version keeps its own values.
+
+    The source is validated with the active version of the adapter that it names, which may be
+    another adapter than the one of an earlier version (spec 031, FR-022). ``declarations`` gives the declaration of the destination
+    adapter. Without it, the declarations stored in the Sync package are used.
+
+    Raises:
+        ConfigsAdapterVersionError: one of the refusals that the class names.
     """
     _require_argument_type(config_id, name="config_id", expected=str)
     parsed = _parse(package)
+    if projection.lookup_configuration(config_id).value is None:
+        msg = f"Cannot add a version to unavailable configuration ID {config_id!r}"
+        raise ConfigsNotFoundError(msg)
     try:
+        # Built once: the validation, the findings of a refusal and the transaction of the store
+        # all read the same adapter version.
+        source = projection.configuration_declarations(parsed.configuration.source.name, fallback=declarations)
         version, created = projection.add_configuration_version(
             config_id,
             parsed,
@@ -812,9 +885,12 @@ def create_version(
             registration_reason=reason,
             registered_without_validation=registered_without_validation,
             secrets=secrets,
+            declarations=source,
         )
     except CredentialConfigurationError as exc:
-        raise _validation_refusal(exc, parsed) from None
+        raise _validation_refusal(exc, parsed, source, secrets) from None
+    except _ADAPTER_VERSION_REFUSALS as exc:
+        raise _adapter_version_refusal(exc) from None
     except ConfigurationNotFoundError as exc:
         raise ConfigsNotFoundError(str(exc)) from None
     except ConfigurationNameInUseError as exc:
@@ -907,23 +983,29 @@ def get_version(
     return stored
 
 
-def _stored_credential_items(
-    package: ConfigurationPackage, projection: ProductProjection
-) -> tuple[StoredCredentialFinding, ...]:
-    """Return each block whose named stored credential is missing or lacks a field, as the store holds it now."""
+def _validated(
+    package: ConfigurationPackage,
+    projection: ProductProjection,
+    declarations: DeclarationSource,
+    secrets: Sequence[str] = (),
+) -> AdapterValidation:
+    """Validate a package with ``declarations`` and the stored credentials as the store holds them now.
+
+    The result is the one of ``validate_for_adapter``, which defines "validated" for a
+    configuration version and an adapter version (spec 031, research R12).
+    """
 
     def stored_fields(name: str) -> tuple[str, ...] | None:
         credential = projection.lookup_stored_credential(name)
         return None if credential is None else tuple(credential.fields)
 
-    return stored_credential_findings(package, stored_fields)
-
-
-def _stored_credential_findings(
-    package: ConfigurationPackage, projection: ProductProjection
-) -> tuple[ValidationFinding, ...]:
-    """Report each block whose named stored credential is missing or lacks a field, as the store holds it now."""
-    return tuple(item.finding for item in _stored_credential_items(package, projection))
+    return validate_for_adapter(
+        package,
+        declarations.get(package.configuration.source.name),
+        declarations=declarations,
+        stored_fields=stored_fields,
+        secrets=secrets,
+    )
 
 
 # The three `destination_read` values that are not a read failure reason.
@@ -965,6 +1047,7 @@ def _check_parsed_package(
     destination_schema: DestinationSchemaOptions | None,
     secrets: Sequence[str],
     projection: ProductProjection,
+    declarations: DeclarationSource,
 ) -> _PackageChecks:
     """Run every validation check on one parsed package, registered or not.
 
@@ -973,12 +1056,12 @@ def _check_parsed_package(
     Every call reports each block whose named stored credential does not exist now, or lacks a
     field the block needs (spec 027, FR-008).
     """
-    findings = sort_findings((*collect_findings(parsed, secrets), *_stored_credential_findings(parsed, projection)))
+    findings = _validated(parsed, projection, declarations, secrets).findings
     if destination_schema is None:
         return _PackageChecks(
             findings=findings, schema_fingerprint=None, destination_read=DESTINATION_READ_NOT_REQUESTED
         )
-    schema_validation = collect_destination_schema_findings(parsed, destination_schema)
+    schema_validation = collect_destination_schema_findings(parsed, destination_schema, declarations=declarations)
     return _PackageChecks(
         findings=sort_findings((*findings, *schema_validation.findings)),
         schema_fingerprint=schema_validation.schema_fingerprint,
@@ -994,12 +1077,15 @@ def validate(
     projection: ProductProjection,
     destination_schema: DestinationSchemaOptions | None = None,
     secrets: Sequence[str] = (),
+    declarations: DeclarationSource = PACKAGED_DECLARATIONS,
 ) -> ValidationReport:
     """Report every declared defect in one registered version, in contract order.
 
     The version is re-read from the registry and validated against the *current* adapter
     declarations, which is why a package that was accepted at registration can report
-    findings later.
+    findings later. The source is validated with the active version of the adapter that it
+    names (spec 031). ``declarations`` gives the declaration of the destination adapter. Without
+    it, the declarations stored in the Sync package are used.
 
     ``secrets`` are the collected values the finding producer must not disclose. They are a
     presentation argument: passed through to the producer for this call, never persisted and
@@ -1032,6 +1118,8 @@ def validate(
         destination_schema=destination_schema,
         secrets=secrets,
         projection=projection,
+        # The active version of the adapter that the stored version names.
+        declarations=projection.configuration_declarations(parsed.configuration.source.name, fallback=declarations),
     )
     return ValidationReport(
         config_id=stored.config_id,
@@ -1068,6 +1156,7 @@ def check_package(
     projection: ProductProjection,
     destination_schema: DestinationSchemaOptions | None = None,
     secrets: Sequence[str] = (),
+    declarations: DeclarationSource = PACKAGED_DECLARATIONS,
 ) -> PackageCheck:
     """Validate a package without registering it, with the checks of :func:`validate`.
 
@@ -1076,24 +1165,29 @@ def check_package(
     goes through the checks a registered version goes through, so the findings equal those of
     validating the version the registration would create (spec 025 FR-002). Nothing is
     stored. ``destination_schema`` and ``secrets`` mean what they mean for :func:`validate`.
+    The source is validated as the registration of a new configuration validates it: with the
+    newest registered version of its adapter that supports this Sync version, or with
+    ``declarations`` when the adapter has no registered version.
     """
     if destination_schema is not None:
         _require_argument_type(destination_schema, name="destination_schema", expected=DestinationSchemaOptions)
     parsed = _parse(package)
+    source = projection.new_configuration_declarations(parsed.configuration.source.name, fallback=declarations)
     try:
-        validate_package_credentials(parsed)
+        validate_package_credentials(parsed, declarations=source)
         # Registration refuses a package whose named stored credential cannot serve its block
         # (spec 027, FR-007), so the check raises the same refusal.
-        stored_items = _stored_credential_items(parsed, projection)
+        stored_items = _validated(parsed, projection, source).stored_credentials
         if stored_items:
             raise StoredCredentialCheckError(stored_items)
     except CredentialConfigurationError as exc:
-        raise _validation_refusal(exc, parsed) from None
+        raise _validation_refusal(exc, parsed, source, secrets) from None
     checks = _check_parsed_package(
         parsed,
         destination_schema=destination_schema,
         secrets=secrets,
         projection=projection,
+        declarations=source,
     )
     return PackageCheck(
         package_checksum=parsed.checksum(),

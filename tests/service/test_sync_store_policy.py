@@ -42,7 +42,9 @@ def test_worker_refuses_a_previously_registered_store_before_external_reads(
     content["configuration"]["store"] = {"type": "redis"}
     # Model a version admitted before the V3 storage policy changed.
     with monkeypatch.context() as before_policy:
-        before_policy.setattr("infrahub_sync.product_store.store.validate_package_credentials", lambda _package: None)
+        before_policy.setattr(
+            "infrahub_sync.product_store.store.validate_package_credentials", lambda _package, **_declarations: None
+        )
         version = projection.create_configuration(credential_package(content))
     binding = (version.config_id, version.registry_version, version.package_checksum)
     projection.create_run(
@@ -108,7 +110,7 @@ def test_http_refusal_returns_the_store_message(
     else:
         with monkeypatch.context() as before_policy:
             before_policy.setattr(
-                "infrahub_sync.product_store.store.validate_package_credentials", lambda _package: None
+                "infrahub_sync.product_store.store.validate_package_credentials", lambda _package, **_declarations: None
             )
             version = projection.create_configuration(credential_package(content))
         path = "/runs"
@@ -156,7 +158,9 @@ def test_validation_reports_the_store_finding_for_a_previously_registered_versio
     content = credential_package_data()
     content["configuration"]["store"] = {"type": "redis"}
     with monkeypatch.context() as before_policy:
-        before_policy.setattr("infrahub_sync.product_store.store.validate_package_credentials", lambda _package: None)
+        before_policy.setattr(
+            "infrahub_sync.product_store.store.validate_package_credentials", lambda _package, **_declarations: None
+        )
         version = projection.create_configuration(credential_package(content))
 
     report = configs.validate(
@@ -183,7 +187,9 @@ def test_legacy_store_receipts_replay_only_completed_responses(
     content = credential_package_data()
     content["configuration"]["store"] = {"type": "redis"}
     with monkeypatch.context() as before_policy:
-        before_policy.setattr("infrahub_sync.product_store.store.validate_package_credentials", lambda _package: None)
+        before_policy.setattr(
+            "infrahub_sync.product_store.store.validate_package_credentials", lambda _package, **_declarations: None
+        )
         version = projection.create_configuration(credential_package(content))
     resolver = seed_accounts(
         projection, {"test": {"token": "store-policy-test-canary", "administrator": True}}

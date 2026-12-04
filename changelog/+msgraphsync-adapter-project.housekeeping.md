@@ -1,0 +1,1 @@
+Add the adapter project of the Microsoft Graph adapter (`adapters/msgraphsync/`) with its first declaration, its documentation page and its example; the adapter of the project takes its credentials from the settings of a registered run.

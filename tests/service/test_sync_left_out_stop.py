@@ -24,6 +24,8 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
+from infrahub_sync.configuration.capabilities import PACKAGED_DECLARATIONS
+
 pytest.importorskip("prefect")
 pytest.importorskip("opsmill_prefect_extras")
 pytest.importorskip("psycopg")
@@ -58,6 +60,9 @@ from tests.service.test_managed_write_guard import (
 
 if TYPE_CHECKING:
     from pathlib import Path
+
+# NetBox is only the example source here; the loading step is not under test (tests/conftest.py).
+pytestmark = pytest.mark.usefixtures("netbox_runs_without_adapter_row")
 
 _STOP_OUTCOME = "left-out-review-required"
 # The fields that the Sync API releases for each block of the registered package.
@@ -171,7 +176,10 @@ def _harness(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, report: PlanRep
     stored = projection.lookup_configuration_version(binding[0], binding[1]).value
     assert stored is not None
     runtime = resolve_runtime_instance(
-        ConfigurationPackage.model_validate(stored.declared_content), directory=str(tmp_path), released=RELEASED
+        ConfigurationPackage.model_validate(stored.declared_content),
+        directory=str(tmp_path),
+        released=RELEASED,
+        declarations=PACKAGED_DECLARATIONS,
     )
     runtime._configuration_binding = binding
     harness = _Harness(projection, binding, tmp_path)

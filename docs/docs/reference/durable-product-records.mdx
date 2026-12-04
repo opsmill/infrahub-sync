@@ -48,13 +48,14 @@ not.
 
 The `code` is the stable part of a finding. The message wording and the printed layout may
 change; the code will not. Four enumerations are emitted: the declared-content core's
-twelve error codes below, the three stored credential codes, the nine destination-schema codes
+thirteen error codes below, the three stored credential codes, the nine destination-schema codes
 (emitted only when `validate` is given an explicit destination-schema opt-in), and the
 three warning-channel codes. When two checks of the declared-content core reach the same
 pointer, the first to judge it is the one that reports.
 
 | Code | What it means | Where it points |
 | ---- | ------------- | --------------- |
+| `adapter-override-not-supported` | The source sets `adapter`, which named the Python code of the adapter. Sync selects the adapter by `name`, using its built-in implementation or its active adapter file. A registration and `configs check` refuse the package. A configuration version that was registered with the setting stays readable and reports this finding. Register a configuration version without `adapter`. | `/configuration/<role>/adapter` |
 | `adapter-role-mismatch` | The adapter named for this role cannot serve it — most often a source-only adapter declared as the destination. | `/configuration/source` or `/configuration/destination` |
 | `adapter-validator-finding` | The adapter's own configuration check failed, or handed back something unusable. Nothing the adapter said is carried into the message, so read the adapter's own findings for detail. | `/configuration/<role>` |
 | `credential-not-used` | The block names a stored credential with `credential`, but its adapter and `auth_method` use none, for example `auth_method: none`. Remove `credential`. | `/configuration/<role>/credential` |
@@ -309,7 +310,8 @@ the Sync API computes it each time it returns the schedule. Two partial unique i
 schedule that is not deleted for each name and for each configuration.
 
 The store saves the end of a scheduled run and the schedule's count of failed runs in one
-transaction. A run that ends as failed, interrupted or ambiguous counts as a failed run. At the
+transaction. A run that ends as failed, interrupted or ambiguous counts as a failed run, except a
+`sync` refused for its adapter (failure type `adapter_unavailable`), which leaves the count as it is. At the
 fifth failed run in a row, the same transaction stops the schedule and saves
 its `infrahub_sync.schedule.stopped` event. When the worker handles a start of a schedule that writes to the default
 branch while approval is required, the transaction that records the start also stops the schedule

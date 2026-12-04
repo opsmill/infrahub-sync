@@ -381,27 +381,32 @@ def test_the_registration_route_names_each_credential_that_fails_and_its_fields(
     error = _refused(admission.register(package), "configs-validation")
 
     assert error["reason"] == "credential-field-missing"
-    assert error["details"] == {
-        "credentials": [
-            {
-                "block": "source",
-                "name": SOURCE_CREDENTIAL,
-                "code": "credential-field-missing",
-                "fields": ["password", "username"],
-            },
-            {"block": "destination", "name": "infrahub-other", "code": "credential-not-found", "fields": ["token"]},
-        ]
-    }
+    assert error["details"]["credentials"] == [
+        {
+            "block": "source",
+            "name": SOURCE_CREDENTIAL,
+            "code": "credential-field-missing",
+            "fields": ["password", "username"],
+        },
+        {"block": "destination", "name": "infrahub-other", "code": "credential-not-found", "fields": ["token"]},
+    ]
+    # The same two refusals as findings, in the order of a validation report (spec 031, FR-025).
+    assert [(finding["code"], finding["location"]) for finding in error["details"]["findings"]] == [
+        ("credential-not-found", "/configuration/destination/credential"),
+        ("credential-field-missing", "/configuration/source/credential"),
+    ]
 
 
-def test_a_registration_refused_for_another_reason_has_no_details(admission: Admission) -> None:
+def test_a_registration_refused_for_another_reason_names_no_credential_in_its_details(admission: Admission) -> None:
     package = _package()
     package["credentials"] = {}
 
     error = _refused(admission.register(package), "configs-validation")
 
     assert error["reason"] == "credential-format-removed"
-    assert "details" not in error
+    # The details hold the finding of the refusal, and no entry for a stored credential.
+    assert set(error["details"]) == {"findings"}
+    assert [finding["code"] for finding in error["details"]["findings"]] == ["credential-format-removed"]
 
 
 def test_an_account_that_is_not_an_administrator_cannot_register_a_package_that_names_a_credential(

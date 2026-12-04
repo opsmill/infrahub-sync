@@ -29,6 +29,7 @@ from infrahub_sync.runtime_schema.errors import RuntimeSchemaError
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
+    from infrahub_sync.configuration.capabilities import DeclarationSource
     from infrahub_sync.runtime_schema.domain import DestinationSchemaSnapshot
 
 # The name Infrahub gives the IP namespace it creates on every instance.
@@ -54,8 +55,12 @@ class FilledRelationship:
     unmapped: tuple[str, ...] = ()
 
 
-def read_live_destination_schema(package: Mapping[str, Any]) -> DestinationSchemaSnapshot:
+def read_live_destination_schema(
+    package: Mapping[str, Any], *, declarations: DeclarationSource
+) -> DestinationSchemaSnapshot:
     """Read the destination schema of a converted package without a token.
+
+    ``declarations`` gives the declaration of the destination adapter.
 
     Raises:
         DestinationSchemaReadError: the read failed, including a refused anonymous read.
@@ -70,7 +75,9 @@ def read_live_destination_schema(package: Mapping[str, Any]) -> DestinationSchem
     except ConfigurationPackageParseError:
         msg = "the converted package could not be read for the schema request"
         raise DestinationSchemaReadError(msg, reason="unconfigured") from None
-    accessor = get_adapter_capabilities(parsed.configuration.destination.name).destination_schema_accessor
+    accessor = get_adapter_capabilities(
+        parsed.configuration.destination.name, declarations=declarations
+    ).destination_schema_accessor
     if accessor is None:  # pragma: no cover - the conversion refuses any destination but infrahub
         msg = "the destination declares no schema read"
         raise DestinationSchemaReadError(msg, reason="unconfigured")
@@ -166,12 +173,15 @@ def _is_ip_namespace(peer: str, snapshot: DestinationSchemaSnapshot) -> bool:
     return peer in _IP_NAMESPACE_KINDS or peer in snapshot.generic_peers.get(_IP_NAMESPACE_GENERIC, ())
 
 
-def with_live_schema(result: ConversionResult) -> ConversionResult:
-    """Return ``result`` with default IP namespaces filled from the live schema, and notes saying so."""
+def with_live_schema(result: ConversionResult, *, declarations: DeclarationSource) -> ConversionResult:
+    """Return ``result`` with default IP namespaces filled from the live schema, and notes saying so.
+
+    ``declarations`` gives the declarations of the adapters that the package names.
+    """
     if result.package is None:
         return result
     try:
-        snapshot = read_live_destination_schema(result.package)
+        snapshot = read_live_destination_schema(result.package, declarations=declarations)
     except DestinationSchemaReadError as error:
         note = NoteEntry(
             f"--live-schema: the destination schema was not read ({error.reason}); "
@@ -182,7 +192,7 @@ def with_live_schema(result: ConversionResult) -> ConversionResult:
     filled = fill_default_ip_namespaces(package["configuration"], snapshot)
     if not any(entry.skipped is None for entry in filled):
         return replace(result, notes=(*result.notes, *(_fill_note(entry) for entry in filled)))
-    refusals = _check_filled(package)
+    refusals = _check_filled(package, declarations)
     if refusals:
         return replace(result, package=None, refusals=refusals)
     notes = tuple(_fill_note(entry) for entry in filled)
@@ -207,7 +217,7 @@ def _fill_note(entry: FilledRelationship) -> NoteEntry:
     return NoteEntry(f"{filled}; identifiers are now {', '.join(entry.identifiers)}")
 
 
-def _check_filled(package: Mapping[str, Any]) -> tuple[RefusalEntry, ...]:
+def _check_filled(package: Mapping[str, Any], declarations: DeclarationSource) -> tuple[RefusalEntry, ...]:
     """Run the connection-free registration checks again on the filled package (spec FR-020)."""
     try:
         parsed = parse_configuration_package(copy.deepcopy(dict(package)))
@@ -215,6 +225,6 @@ def _check_filled(package: Mapping[str, Any]) -> tuple[RefusalEntry, ...]:
         return (RefusalEntry("package", f"the package with the filled namespace does not register: {exc}"),)
     return tuple(
         RefusalEntry(finding.location or "/", f"{finding.code}: {finding.message}")
-        for finding in collect_findings(parsed)
+        for finding in collect_findings(parsed, declarations=declarations)
         if finding.severity == "error"
     )

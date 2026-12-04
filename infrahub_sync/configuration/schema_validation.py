@@ -56,12 +56,13 @@ from infrahub_sync.runtime_schema import (
 )
 
 from .capabilities import (
-    BUILTIN_ADAPTER_CAPABILITIES,
+    DeclarationSource,
     DestinationAccessAccessor,
     DestinationSchemaReadError,
     UnknownCredentialMethodError,
     credential_field_map,
     destination_token,
+    find_adapter_capabilities,
 )
 from .models import ValidationFinding, sort_findings
 from .runtime import effective_destination_branch
@@ -362,7 +363,9 @@ def _given(token: str | None) -> AbstractContextManager[None]:
     return nullcontext() if token is None else destination_token(token)
 
 
-def _stored_destination_token(package: ConfigurationPackage, options: DestinationSchemaOptions | None) -> str | None:
+def _stored_destination_token(
+    package: ConfigurationPackage, options: DestinationSchemaOptions | None, declarations: DeclarationSource
+) -> str | None:
     """Return the token of the stored credential that the destination names, or ``None`` when it names none.
 
     The fields of the
@@ -381,7 +384,9 @@ def _stored_destination_token(package: ConfigurationPackage, options: Destinatio
         msg = "the stored credential of the destination cannot be read here"
         raise DestinationSchemaReadError(msg, reason="credentials")
     try:
-        stored_field = credential_field_map(destination.name, destination.settings or {}).settings.get("token")
+        stored_field = credential_field_map(
+            destination.name, destination.settings or {}, declarations=declarations
+        ).settings.get("token")
     except UnknownCredentialMethodError:
         stored_field = None
     token = reader(destination.credential).get(stored_field) if stored_field is not None else None
@@ -392,7 +397,10 @@ def _stored_destination_token(package: ConfigurationPackage, options: Destinatio
 
 
 def collect_destination_schema_findings(
-    package: ConfigurationPackage, options: DestinationSchemaOptions | None = None
+    package: ConfigurationPackage,
+    options: DestinationSchemaOptions | None = None,
+    *,
+    declarations: DeclarationSource,
 ) -> DestinationSchemaValidation:
     """Run every destination schema check for one explicit opt-in request.
 
@@ -403,10 +411,11 @@ def collect_destination_schema_findings(
     still report. Findings return in the stable ``sort_findings`` order.
 
     The branch read is ``options.branch`` when given (spec 007 FR-034), else the package's
-    declared destination branch.
+    declared destination branch. ``declarations`` gives the declaration of the destination
+    adapter.
     """
     destination = package.configuration.destination
-    capabilities = BUILTIN_ADAPTER_CAPABILITIES.get(destination.name)
+    capabilities = find_adapter_capabilities(destination.name, declarations=declarations)
     if capabilities is None:
         return DestinationSchemaValidation(findings=(), schema_fingerprint=None)
     findings: list[ValidationFinding] = []
@@ -442,7 +451,7 @@ def collect_destination_schema_findings(
             options.branch if options is not None and options.branch else resolve_declared_destination_branch(package)
         )
         try:
-            token = _stored_destination_token(package, options)
+            token = _stored_destination_token(package, options, declarations)
             with _given(token):
                 snapshot = accessor(package, branch)
         except DestinationSchemaReadError as exc:

@@ -12,6 +12,7 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AccountRouteImport } from './routes/account'
 import { Route as AccountsRouteImport } from './routes/accounts'
+import { Route as AdaptersRouteImport } from './routes/adapters'
 import { Route as CredentialsRouteImport } from './routes/credentials'
 import { Route as HealthRouteImport } from './routes/health'
 import { Route as ConfigsConfigIdRouteImport } from './routes/configs.$configId'
@@ -33,6 +34,11 @@ const AccountRoute = AccountRouteImport.update({
 const AccountsRoute = AccountsRouteImport.update({
   id: '/accounts',
   path: '/accounts',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AdaptersRoute = AdaptersRouteImport.update({
+  id: '/adapters',
+  path: '/adapters',
   getParentRoute: () => rootRouteImport,
 } as any)
 const CredentialsRoute = CredentialsRouteImport.update({
@@ -75,6 +81,7 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/account': typeof AccountRoute
   '/accounts': typeof AccountsRoute
+  '/adapters': typeof AdaptersRoute
   '/credentials': typeof CredentialsRoute
   '/health': typeof HealthRoute
   '/configs/$configId': typeof ConfigsConfigIdRoute
@@ -87,6 +94,7 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/account': typeof AccountRoute
   '/accounts': typeof AccountsRoute
+  '/adapters': typeof AdaptersRoute
   '/credentials': typeof CredentialsRoute
   '/health': typeof HealthRoute
   '/configs/$configId': typeof ConfigsConfigIdRoute
@@ -100,6 +108,7 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/account': typeof AccountRoute
   '/accounts': typeof AccountsRoute
+  '/adapters': typeof AdaptersRoute
   '/credentials': typeof CredentialsRoute
   '/health': typeof HealthRoute
   '/configs/$configId': typeof ConfigsConfigIdRoute
@@ -114,6 +123,7 @@ export interface FileRouteTypes {
     | '/'
     | '/account'
     | '/accounts'
+    | '/adapters'
     | '/credentials'
     | '/health'
     | '/configs/$configId'
@@ -126,6 +136,7 @@ export interface FileRouteTypes {
     | '/'
     | '/account'
     | '/accounts'
+    | '/adapters'
     | '/credentials'
     | '/health'
     | '/configs/$configId'
@@ -138,6 +149,7 @@ export interface FileRouteTypes {
     | '/'
     | '/account'
     | '/accounts'
+    | '/adapters'
     | '/credentials'
     | '/health'
     | '/configs/$configId'
@@ -151,6 +163,7 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AccountRoute: typeof AccountRoute
   AccountsRoute: typeof AccountsRoute
+  AdaptersRoute: typeof AdaptersRoute
   CredentialsRoute: typeof CredentialsRoute
   HealthRoute: typeof HealthRoute
   ConfigsConfigIdRoute: typeof ConfigsConfigIdRoute
@@ -181,6 +194,13 @@ declare module '@tanstack/react-router' {
       path: '/accounts'
       fullPath: '/accounts'
       preLoaderRoute: typeof AccountsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/adapters': {
+      id: '/adapters'
+      path: '/adapters'
+      fullPath: '/adapters'
+      preLoaderRoute: typeof AdaptersRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/credentials': {
@@ -239,6 +259,7 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AccountRoute: AccountRoute,
   AccountsRoute: AccountsRoute,
+  AdaptersRoute: AdaptersRoute,
   CredentialsRoute: CredentialsRoute,
   HealthRoute: HealthRoute,
   ConfigsConfigIdRoute: ConfigsConfigIdRoute,

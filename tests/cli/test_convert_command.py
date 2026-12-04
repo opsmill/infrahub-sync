@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import re
 import shutil
+import zipfile
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
@@ -14,6 +16,8 @@ import yaml
 from typer.testing import CliRunner
 
 from infrahub_sync import cli
+from infrahub_sync.adapter_files.declaration import DECLARATION_FILE_NAME
+from infrahub_sync.adapter_files.libraries import PURE_PLATFORM, PURE_PYTHON_TAG
 from infrahub_sync.cli import app
 from infrahub_sync.configuration.conversion import V2_NON_CREDENTIAL_VARIABLES
 
@@ -22,7 +26,100 @@ if TYPE_CHECKING:
 
 ROOT = Path(__file__).resolve().parents[2]
 NETBOX_EXAMPLE = ROOT / "tests/data/v2_examples/netbox_to_infrahub/config.yml"
+ADAPTER_PROJECTS = ROOT / "adapters"
+API_URL = "http://127.0.0.1:8001"
+API_TOKEN = "ifs_convert_test_token"  # noqa: S105 - a test token, never a real one.
+LIST_ROUTE = "GET /adapters"
 RUNNER = CliRunner()
+
+# The NetBox declaration left the Sync package (spec 031, T063): every test here reads it from the
+# fake Sync API or from an adapter file, never from the Sync package.
+pytestmark = pytest.mark.registered_declarations_only
+
+
+def _project_document(name: str, /, **changes: object) -> dict[str, Any]:
+    """The declaration of the adapter project ``adapters/<name>/``, as an adapter file holds it."""
+    document = json.loads((ADAPTER_PROJECTS / name / "infrahub-sync-adapter.json").read_text(encoding="utf-8"))
+    document.setdefault("python_tag", PURE_PYTHON_TAG)
+    document.setdefault("platform", PURE_PLATFORM)
+    document.update(changes)
+    return document
+
+
+def _netbox_document(**changes: object) -> dict[str, Any]:
+    """The declaration of the NetBox adapter project, as an adapter file holds it."""
+    return _project_document("netbox", **changes)
+
+
+def _adapter_version(name: str = "netbox", version: str = "1.0.0", *, supported: bool = True) -> dict[str, Any]:
+    """Return one adapter of the list of the Sync API, whose active version is ``version``."""
+    return {
+        "name": name,
+        "active": {
+            "version": version,
+            "sha256": "ab" * 32,
+            "origin": "image",
+            "origin_text": "from the Sync image",
+            "source": {"kind": "image"},
+            "supports_this_sync_version": supported,
+            "activated_by": "Sync (start)",
+            "activated_at": "2026-11-24T10:00:00+00:00",
+        },
+        "kept_versions": [version],
+        "newer_maintained_version": None,
+        "configurations": 0,
+    }
+
+
+def _version_detail(name: str, version: str, declaration: dict[str, Any]) -> dict[str, Any]:
+    """Return the answer of the version route for the active version of an adapter."""
+    return {
+        "name": name,
+        "version": version,
+        "state": "registered",
+        "kept": True,
+        "active": True,
+        "origin": "image",
+        "sha256": "ab" * 32,
+        "size_bytes": 1234,
+        "python_tag": PURE_PYTHON_TAG,
+        "platform": PURE_PLATFORM,
+        "sync_versions": ">=3.0.0a1,<4",
+        "supports_this_sync_version": True,
+        "registered_by": "Sync (start)",
+        "registered_at": "2026-11-24T10:00:00+00:00",
+        "declaration": declaration,
+    }
+
+
+def _register_versions(api: FakeSyncAPI, *adapters: dict[str, Any]) -> None:
+    """Answer the list of adapters, and the version route of the active version of each one.
+
+    The detail of a version carries the declaration of its adapter project, or the NetBox declaration
+    renamed for an adapter with no project.
+    """
+    api.answers[LIST_ROUTE] = httpx.Response(200, json={"items": list(adapters), "next_cursor": None})
+    for item in adapters:
+        name, version = item["name"], item["active"]["version"]
+        declaration = (
+            _project_document(name, version=version)
+            if (ADAPTER_PROJECTS / name).is_dir()
+            else _netbox_document(name=name, version=version)
+        )
+        detail = _version_detail(name, version, declaration)
+        api.answers[f"GET /adapters/{name}/versions/{version}"] = httpx.Response(200, json=detail)
+
+
+def _adapter_file(path: Path, document: dict[str, Any] | None = None) -> Path:
+    """Write an adapter file that holds only a declaration: enough for convert, which runs no code."""
+    with zipfile.ZipFile(path, "w") as archive:
+        archive.writestr(DECLARATION_FILE_NAME, json.dumps(_netbox_document() if document is None else document))
+    return path
+
+
+def _no_client(*_: object, **__: object) -> None:
+    msg = "configs convert must not build a Sync API client"
+    raise AssertionError(msg)
 
 
 @pytest.fixture(autouse=True)
@@ -31,6 +128,15 @@ def _clean_environment(monkeypatch: pytest.MonkeyPatch) -> None:
     for name in (*V2_NON_CREDENTIAL_VARIABLES, "INFRAHUB_SYNC_API_URL", "INFRAHUB_SYNC_API_TOKEN"):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setattr(cli, "_stdin_is_terminal", lambda: False)
+
+
+@pytest.fixture(autouse=True)
+def _registered_netbox(_clean_environment: None, sync_api: FakeSyncAPI, monkeypatch: pytest.MonkeyPatch) -> FakeSyncAPI:
+    """Give every test a Sync API that has registered NetBox ``1.0.0``, which supports its version."""
+    monkeypatch.setenv("INFRAHUB_SYNC_API_URL", API_URL)
+    monkeypatch.setenv("INFRAHUB_SYNC_API_TOKEN", API_TOKEN)
+    _register_versions(sync_api, _adapter_version())
+    return sync_api
 
 
 @pytest.fixture
@@ -313,18 +419,241 @@ def test_input_that_is_not_a_v2_mapping_exits_2(tmp_path: Path, content: str) ->
     assert not (tmp_path / "package.yml").exists()
 
 
-def test_no_sync_api_variable_is_needed_and_no_client_is_built(
-    config_file: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    def _no_client(*_: object, **__: object) -> None:
-        msg = "configs convert must not build a Sync API client"
-        raise AssertionError(msg)
+# --- where the declaration of the source adapter comes from (spec 031, research R18) -------
 
-    monkeypatch.setattr(cli, "SyncClient", _no_client)
+
+def test_declaration_is_read_from_the_active_version(config_file: Path, sync_api: FakeSyncAPI) -> None:
+    _register_versions(sync_api, _adapter_version(version="1.10.0"), _adapter_version(name="other", version="9.0.0"))
 
     code, _, stderr = _convert(str(config_file), "--yes")
 
     assert code == 0, stderr
+    assert sync_api.routes == [LIST_ROUTE, "GET /adapters/netbox/versions/1.10.0"]
+    assert sync_api.bearers == [f"Bearer {API_TOKEN}"] * 2
+    written = yaml.safe_load((config_file.parent / "package.yml").read_text(encoding="utf-8"))
+    assert written["configuration"]["source"]["credential"] == "netbox-token"
+
+
+def test_declaration_of_the_active_version_decides_the_accepted_settings(
+    config_file: Path, sync_api: FakeSyncAPI
+) -> None:
+    item = _adapter_version()
+    _register_versions(sync_api, item)
+    detail = _version_detail("netbox", "1.0.0", _netbox_document(allowed_settings=["token", "url"]))
+    sync_api.answers["GET /adapters/netbox/versions/1.0.0"] = httpx.Response(200, json=detail)
+    data = yaml.safe_load(config_file.read_text(encoding="utf-8"))
+    data["source"]["settings"]["verify_ssl"] = False
+    config_file.write_text(yaml.safe_dump(data), encoding="utf-8")
+
+    code, _, stderr = _convert(str(config_file), "--yes")
+
+    assert code == 1
+    assert "the netbox adapter does not accept this setting" in stderr
+
+
+def test_an_active_version_that_does_not_support_the_sync_api_is_refused_without_the_sync_package(
+    config_file: Path, sync_api: FakeSyncAPI
+) -> None:
+    _register_versions(sync_api, _adapter_version(version="2.0.0", supported=False))
+
+    code, _, stderr = _convert(str(config_file), "--yes")
+
+    assert code == 1
+    assert stderr.splitlines() == [
+        "error: the active version of the netbox adapter does not support the version of the Sync API "
+        "(active: 2.0.0); an administrator installs or activates a version that supports it; "
+        "or pass --adapter-file with an adapter file that supports it"
+    ]
+    assert sync_api.routes == [LIST_ROUTE]
+    assert not (config_file.parent / "package.yml").exists()
+
+
+def test_adapter_the_sync_api_has_not_registered_is_refused_without_infp_654(
+    config_file: Path, sync_api: FakeSyncAPI
+) -> None:
+    _register_versions(sync_api, _adapter_version(name="other", version="1.0.0"))
+
+    code, _, stderr = _convert(str(config_file), "--yes")
+
+    assert code == 1
+    assert "netbox is not a registered adapter; the known adapters are " in stderr
+    assert "other" in stderr
+    assert "INFP-654" not in stderr
+    assert not (config_file.parent / "package.yml").exists()
+
+
+def test_without_a_sync_api_address_the_error_names_both_sources(
+    config_file: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("INFRAHUB_SYNC_API_URL")
+
+    code, _, stderr = _convert(str(config_file), "--yes")
+
+    assert code == 2
+    lines = stderr.splitlines()
+    assert lines[:2] == ["error: client-input", "argument: service_url"]
+    assert any("INFRAHUB_SYNC_API_URL" in line and "--api-url" in line for line in lines)
+    assert lines[-1] == (
+        "hint: configs convert reads the declaration of the netbox adapter from the Sync API; "
+        "without the Sync API, pass --adapter-file with the adapter file of the adapter"
+    )
+    assert not (config_file.parent / "package.yml").exists()
+
+
+def test_a_sync_api_that_refuses_the_request_names_the_adapter_file_option(
+    config_file: Path, sync_api: FakeSyncAPI
+) -> None:
+    sync_api.answers[LIST_ROUTE] = sync_api.error(401, "unauthenticated")
+
+    code, _, stderr = _convert(str(config_file), "--yes")
+
+    assert code == 1
+    assert "pass --adapter-file with the adapter file of the adapter" in stderr.splitlines()[-1]
+    assert API_TOKEN not in stderr
+
+
+def test_a_sync_api_that_cannot_be_reached_names_the_adapter_file_option(
+    config_file: Path, sync_api: FakeSyncAPI, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    answer = type(sync_api).__call__
+
+    def _unreachable(api: FakeSyncAPI, request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/version"):
+            return answer(api, request)
+        refused = "connection refused"
+        raise httpx.ConnectError(refused, request=request)
+
+    monkeypatch.setattr(type(sync_api), "__call__", _unreachable)
+
+    code, _, stderr = _convert(str(config_file), "--yes")
+
+    assert code == 1
+    assert "pass --adapter-file" in stderr.splitlines()[-1]
+
+
+def test_adapter_file_is_read_offline_and_no_client_is_built(
+    config_file: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("INFRAHUB_SYNC_API_URL")
+    monkeypatch.setattr(cli, "SyncClient", _no_client)
+    adapter_file = _adapter_file(tmp_path / "netbox-1.0.0-py3-any.adapter.zip")
+
+    code, _, stderr = _convert(str(config_file), "--adapter-file", str(adapter_file), "--yes")
+
+    assert code == 0, stderr
+    written = yaml.safe_load((config_file.parent / "package.yml").read_text(encoding="utf-8"))
+    assert written["configuration"]["source"]["credential"] == "netbox-token"
+
+
+def test_adapter_file_wins_over_the_sync_api(config_file: Path, tmp_path: Path, sync_api: FakeSyncAPI) -> None:
+    adapter_file = _adapter_file(
+        tmp_path / "netbox.adapter.zip", _netbox_document(allowed_settings=["token", "url", "verify_ssl", "extra"])
+    )
+    data = yaml.safe_load(config_file.read_text(encoding="utf-8"))
+    data["source"]["settings"]["extra"] = "kept"
+    config_file.write_text(yaml.safe_dump(data), encoding="utf-8")
+
+    code, _, stderr = _convert(str(config_file), "--adapter-file", str(adapter_file), "--yes")
+
+    assert code == 0, stderr
+    assert sync_api.routes == []
+    written = yaml.safe_load((config_file.parent / "package.yml").read_text(encoding="utf-8"))
+    assert written["configuration"]["source"]["settings"]["extra"] == "kept"
+
+
+def test_adapter_file_of_another_adapter_exits_2(config_file: Path, tmp_path: Path, sync_api: FakeSyncAPI) -> None:
+    adapter_file = _adapter_file(tmp_path / "nautobot.adapter.zip", _netbox_document(name="nautobot"))
+
+    code, _, stderr = _convert(str(config_file), "--adapter-file", str(adapter_file), "--yes")
+
+    assert code == 2
+    assert stderr.splitlines() == [
+        "error: --adapter-file nautobot.adapter.zip: the adapter file declares the nautobot adapter, "
+        "and config.yml names netbox as its source"
+    ]
+    assert sync_api.routes == []
+
+
+@pytest.mark.parametrize(
+    ("content", "code"),
+    [
+        pytest.param(b"not a zip archive", "adapter-file-unreadable", id="not-a-zip"),
+        pytest.param(None, "adapter-declaration-missing", id="no-declaration"),
+    ],
+)
+def test_adapter_file_that_is_not_one_exits_2(
+    config_file: Path, tmp_path: Path, content: bytes | None, code: str
+) -> None:
+    adapter_file = tmp_path / "broken.adapter.zip"
+    if content is None:
+        with zipfile.ZipFile(adapter_file, "w") as archive:
+            archive.writestr("README.md", "no declaration")
+    else:
+        adapter_file.write_bytes(content)
+
+    exit_code, _, stderr = _convert(str(config_file), "--adapter-file", str(adapter_file), "--yes")
+
+    assert exit_code == 2
+    assert stderr.startswith(f"error: --adapter-file broken.adapter.zip cannot be read ({code}): ")
+
+
+def test_missing_adapter_file_exits_2(config_file: Path, tmp_path: Path) -> None:
+    code, _, stderr = _convert(str(config_file), "--adapter-file", str(tmp_path / "absent.zip"), "--yes")
+
+    assert code == 2
+    assert stderr.startswith("error: --adapter-file absent.zip cannot be read (adapter-file-unreadable): ")
+
+
+def test_infrahub_source_needs_neither_the_sync_api_nor_a_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("INFRAHUB_SYNC_API_URL")
+    monkeypatch.setattr(cli, "SyncClient", _no_client)
+    source = tmp_path / "config.yml"
+    source.write_text(
+        yaml.safe_dump(
+            {
+                "name": "infrahub-to-infrahub",
+                "source": {"name": "infrahub", "settings": {"url": "https://source.example.com"}},
+                "destination": {"name": "infrahub", "settings": {"url": "https://infrahub.example.com"}},
+                "schema_mapping": [],
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    code, _, stderr = _convert(str(source), "--yes")
+
+    assert "Sync API" not in stderr
+    assert "client-input" not in stderr
+    assert code == 0, stderr
+
+
+def test_adapter_file_with_an_infrahub_source_exits_2_before_reading_the_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The Infrahub declaration always comes from the Sync package (research R18, FR-022b)."""
+    monkeypatch.setattr(cli, "SyncClient", _no_client)
+    source = tmp_path / "config.yml"
+    source.write_text(
+        yaml.safe_dump(
+            {
+                "name": "infrahub-to-infrahub",
+                "source": {"name": "infrahub", "settings": {"url": "https://source.example.com"}},
+                "destination": {"name": "infrahub", "settings": {"url": "https://infrahub.example.com"}},
+                "schema_mapping": [],
+            }
+        ),
+        encoding="utf-8",
+    )
+    adapter_file = _adapter_file(tmp_path / "infrahub.adapter.zip", _netbox_document(name="infrahub"))
+
+    code, _, stderr = _convert(str(source), "--adapter-file", str(adapter_file), "--yes")
+
+    assert code == 2
+    assert stderr.splitlines() == [
+        "error: --adapter-file is refused because the source of config.yml is infrahub: the Infrahub adapter is "
+        "part of Sync and its declaration comes from the Sync package; run again without --adapter-file"
+    ]
+    assert not (tmp_path / "package.yml").exists()
 
 
 def test_visible_v2_address_variable_is_reported_and_written(
@@ -366,6 +695,8 @@ _CANARY = "canary-refused-credential-value"
 
 
 def test_refusal_prints_every_reason_to_stderr_in_the_contract_layout(tmp_path: Path) -> None:
+    # The Peering Manager adapter left the Sync package (spec 031, T066), and the conversion reads the
+    # declaration of the source adapter only: the destination is still refused for its role.
     source = tmp_path / "config.yml"
     source.write_text(
         yaml.safe_dump(
@@ -398,6 +729,28 @@ def test_refusal_prints_every_reason_to_stderr_in_the_contract_layout(tmp_path: 
     ]
     assert _CANARY not in stderr
     assert sorted(path.name for path in tmp_path.iterdir()) == ["config.yml"]
+
+
+def test_a_destination_that_no_adapter_has_is_refused_as_not_registered(tmp_path: Path) -> None:
+    """Only a maintained adapter is refused for the destination role; another name is not a registered adapter."""
+    source = tmp_path / "config.yml"
+    source.write_text(
+        yaml.safe_dump(
+            {
+                "name": "refused",
+                "source": {"name": "netbox", "settings": {"url": "https://netbox.example.com"}},
+                "destination": {"name": "mockdb", "settings": {}},
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    code, stdout, stderr = _convert(str(source), "--yes")
+
+    assert code == 1
+    assert not stdout
+    assert "mockdb is not a registered adapter; the known adapters are " in stderr
+    assert "V3 does not write to mockdb" not in stderr
 
 
 def test_refusal_without_a_printable_value_has_an_empty_value_column(tmp_path: Path) -> None:
@@ -441,11 +794,14 @@ def _holds_literal(text: str) -> bool:
 
 
 @pytest.fixture
-def account_config_file(tmp_path: Path) -> Path:
+def account_config_file(tmp_path: Path, sync_api: FakeSyncAPI) -> Path:
     """A v2 file whose source takes a username and a password, and whose destination takes a token.
 
-    The password and the token are literal values in the file, as some v2 files hold them.
+    The password and the token are literal values in the file, as some v2 files hold them. The ACI
+    adapter left the Sync package (spec 031, T068), so the Sync API registers it with the declaration
+    of its project.
     """
+    _register_versions(sync_api, _adapter_version(), _adapter_version(name="aci"))
     target = tmp_path / "config.yml"
     target.write_text(
         yaml.safe_dump(

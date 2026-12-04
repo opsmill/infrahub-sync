@@ -125,6 +125,21 @@ class RefusedCredential:
     fields: tuple[str, ...]
 
 
+@dataclass(frozen=True, slots=True)
+class RefusedFinding:
+    """One finding of a package that validation refused, as a validation report states it.
+
+    ``severity`` is ``error`` or ``warning``. ``location`` is the JSON Pointer of the field the
+    finding is about. The Sync API redacts its own secrets from each text before it answers, as
+    it does for the findings of a validation report.
+    """
+
+    code: str
+    severity: str
+    location: str
+    message: str
+
+
 class ConfigsAPIError(APIError):
     """Expose safe machine fields from a configuration API refusal."""
 
@@ -137,11 +152,15 @@ class ConfigsAPIError(APIError):
         *,
         mutation_id: str | None = None,
         credentials: tuple[RefusedCredential, ...] = (),
+        findings: tuple[RefusedFinding, ...] = (),
     ) -> None:
         self.family = family
         self.reason = reason
         # Set on a registration refused for the stored credentials it names; empty otherwise.
         self.credentials = credentials
+        # Set when validation refused the package (`details.findings`), in the order of a
+        # validation report; empty otherwise.
+        self.findings = findings
         super().__init__(status, code, mutation_id=mutation_id)
 
 

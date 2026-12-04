@@ -1176,7 +1176,8 @@ def test_public_run_resource_is_a_self_contained_projection_of_the_product_run_c
     public_run = public_run_resource(product_run)
     projected_field = "prefect_executions"
     # Read from the run's automatic resume records, not from the run record (spec 030).
-    derived_fields = {"automatic_resume_count"}
+    # `adapter` is read from what the run recorded when it loaded its adapter (spec 031).
+    derived_fields = {"automatic_resume_count", "adapter"}
     product_fields = set(ProductRun.model_fields)
 
     assert not issubclass(PublicRunResource, ProductRun)
@@ -1705,6 +1706,18 @@ def test_confirmation_schema_errors_and_openapi_contract(
         "/accounts/{name}/unlock",
         "/accounts/{name}/tokens",
         "/accounts/{name}/tokens/{token_id}",
+        "/adapters",
+        "/adapters/install/file",
+        "/adapters/install/source",
+        "/adapters/install/adapter-source",
+        "/adapter-builds/{build_job_id}",
+        "/adapter-sources",
+        "/adapter-sources/{name}",
+        "/adapter-sources/{name}/token",
+        "/adapters/{name}",
+        "/adapters/{name}/activate",
+        "/adapters/{name}/history",
+        "/adapters/{name}/versions/{version}",
         "/auth/sign-in",
         "/auth/sign-out",
         "/credentials",
@@ -1734,6 +1747,7 @@ def test_confirmation_schema_errors_and_openapi_contract(
         "/version",
         "/worker/runs/{run_id}/credentials",
         "/worker/schedules/{schedule_id}/proposed-change-states",
+        "/worker/adapter-builds/{build_job_id}/credentials",
     }
     for path, route in paths.items():
         for operation in route.values():
@@ -1744,6 +1758,14 @@ def test_confirmation_schema_errors_and_openapi_contract(
             assert "401" in operation["responses"]
             assert "422" in operation["responses"]
             assert operation["security"] == [{"BearerAuth": []}]
+    # The install of a prebuilt file takes the bytes of an adapter file, not a JSON document (spec 031).
+    assert paths["/adapters/install/file"]["post"]["requestBody"] == {
+        "required": True,
+        "description": "The bytes of the adapter file.",
+        "content": {"application/zip": {"schema": {"type": "string", "format": "binary"}}},
+    }
+    assert {"200", "201", "403", "409", "413", "503"} <= set(paths["/adapters/install/file"]["post"]["responses"])
+    assert "post" not in paths["/adapters"]
 
 
 def test_version_is_unauthenticated_and_declares_the_unstable_api_and_sdk(
@@ -2355,8 +2377,26 @@ def test_a_run_stored_without_a_branch_shows_null(
 @pytest.mark.parametrize(
     ("token", "expected"),
     [
-        (OWNER_TOKEN, {"actor": "owner", "administrator": False, "approval_required": False}),
-        (ADMIN_TOKEN, {"actor": "admin", "administrator": True, "approval_required": False}),
+        (
+            OWNER_TOKEN,
+            {
+                "actor": "owner",
+                "administrator": False,
+                "approval_required": False,
+                "source_builds": True,
+                "prebuilt_installs": True,
+            },
+        ),
+        (
+            ADMIN_TOKEN,
+            {
+                "actor": "admin",
+                "administrator": True,
+                "approval_required": False,
+                "source_builds": True,
+                "prebuilt_installs": True,
+            },
+        ),
     ],
     ids=["owner", "admin"],
 )
@@ -2365,7 +2405,7 @@ def test_the_token_check_returns_exactly_the_actor_and_administrator_flag(
     token: str,
     expected: dict[str, object],
 ) -> None:
-    """Spec US4 scenario 1: the body names the actor, the flag and the approval setting, and nothing else."""
+    """Spec US4 scenario 1: the body names the actor, the flag, the approval setting and source builds, and nothing else."""
     client, projection, orchestration = service_api
 
     response = client.get("/me", headers={"Authorization": f"Bearer {token}"})
@@ -3024,3 +3064,23 @@ def test_an_api_built_without_a_health_checker_answers_the_service_unavailable_e
 
     assert response.status_code == 503
     assert response.json()["error"]["code"] == "service-unavailable"
+
+
+def test_a_run_returns_the_adapter_version_that_it_loaded_and_keeps_it_after_other_runs(
+    service_api: tuple[TestClient, ProductProjection, _FakeOrchestration],
+) -> None:
+    """`adapter` holds what the run recorded (spec 031, FR-023); a run that loaded none returns null."""
+    client, projection, _orchestration = service_api
+    loaded = _create(client, key="adapter-run-key-0001").json()["run"]["run_id"]
+    other = _create(client, key="adapter-run-key-0002").json()["run"]["run_id"]
+    headers = {"Authorization": f"Bearer {OWNER_TOKEN}"}
+    projection.record_run_adapter_use(loaded, adapter_name="netbox", adapter_version="1.5.0", sha256_hex="c" * 64)
+
+    shown = client.get(f"/runs/{loaded}", headers=headers).json()
+    listed = {item["run_id"]: item["adapter"] for item in client.get("/runs", headers=headers).json()["items"]}
+
+    expected = {"name": "netbox", "version": "1.5.0", "sha256": "c" * 64}
+    assert shown["adapter"] == expected
+    assert shown["run"]["adapter"] == expected
+    assert listed == {loaded: expected, other: None}
+    assert client.get(f"/runs/{other}", headers=headers).json()["adapter"] is None

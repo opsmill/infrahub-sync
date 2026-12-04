@@ -14,6 +14,7 @@ pytest.importorskip("fastapi")
 
 from infrahub_sync.configuration import ConfigurationPackage
 from infrahub_sync.configuration.removed_credential_format import STORED_VERSION_FORMAT_REMOVED_MESSAGE
+from infrahub_sync.product_store import ExecutionFinishWriteback
 from infrahub_sync.service import serve
 from infrahub_sync.service.schedule_cadence import next_start
 from infrahub_sync.service.settings import REQUIRE_APPROVAL_ENV
@@ -28,6 +29,7 @@ from tests.service.schedule_fixtures import (
     ADMIN_TOKEN,
     OTHER_TOKEN,
     OWNER_TOKEN,
+    WORKER_ID,
     ScheduleApi,
     headers,
     package,
@@ -66,6 +68,8 @@ RESOURCE_FIELDS = {
     "prefect_synced",
     "consecutive_failures",
     "open_branch",
+    "waiting_for_adapter_action",
+    "refused_for_adapter",
     "created_at",
     "updated_at",
 }
@@ -947,3 +951,111 @@ def test_create_and_change_accept_a_version_stored_with_an_empty_credentials_blo
 
     assert changed.status_code == 200, changed.text
     assert changed.json()["cron"] == "30 3 * * *"
+
+
+# ---------------------------------------------------------------------------
+# A schedule whose runs are refused for their adapter (spec 031)
+# ---------------------------------------------------------------------------
+
+_START = datetime(2026, 11, 18, 1, tzinfo=timezone.utc)
+
+
+def _end_sync(api: ScheduleApi, run_id: str, failure: dict[str, Any]) -> None:
+    """End the ``sync`` of a scheduled run as failed, with its failure record, as the worker does."""
+    assert api.projection.commit_claimed_execution(
+        run_id,
+        f"flow-{run_id}",
+        worker_id=WORKER_ID,
+        terminal_at=_START,
+        terminal_state="failed",
+        terminal_outcome="failed",
+        writeback=ExecutionFinishWriteback(
+            phase="sync-failed",
+            outcome="failed",
+            finished_at=_START,
+            summary={},
+            results={"sync_failure": {**failure, "flow_run_id": f"flow-{run_id}"}},
+        ),
+    )
+
+
+_REFUSAL = {
+    "failure_type": "adapter_unavailable",
+    "reason": "adapter-version-removed",
+    "adapter": {"name": "netbox", "version": "1.0.0"},
+}
+
+
+@pytest.mark.parametrize(("reason", "version"), [("adapter-version-removed", "1.0.0"), ("adapter-not-installed", None)])
+def test_the_resource_shows_that_the_schedule_waits_for_an_adapter_action(
+    api: ScheduleApi, reason: str, version: str | None
+) -> None:
+    """A cause of the repair list: an install or an activation repairs it (FR-026c, decision 2)."""
+    schedule_id = api.create()["schedule_id"]
+    run_id = api.scheduled_run(schedule_id, _START)
+
+    _end_sync(api, run_id, {**_REFUSAL, "reason": reason, "adapter": {"name": "netbox", "version": version}})
+
+    body = api.get(schedule_id)
+    assert body["waiting_for_adapter_action"] == {
+        "run_id": run_id,
+        "config_id": api.config_id,
+        "configuration_name": "from-netbox",
+        "reason": reason,
+        "adapter_name": "netbox",
+        "adapter_version": version,
+    }
+    assert body["refused_for_adapter"] is None
+    assert (body["state"], body["consecutive_failures"], body["last_run_id"]) == ("active", 0, run_id)
+    listed = api.client.get("/schedules", headers=READ).json()["items"]
+    assert [item["waiting_for_adapter_action"] for item in listed] == [body["waiting_for_adapter_action"]]
+    assert all("waiting_for_adapter_move" not in item for item in listed)
+
+
+def test_a_paused_schedule_does_not_wait_for_an_adapter_action(api: ScheduleApi) -> None:
+    schedule_id = api.create()["schedule_id"]
+    _end_sync(api, api.scheduled_run(schedule_id, _START), _REFUSAL)
+
+    paused = api.post(schedule_id, "pause")
+
+    assert paused.status_code == 200, paused.text
+    assert (paused.json()["waiting_for_adapter_action"], paused.json()["refused_for_adapter"]) == (None, None)
+
+
+@pytest.mark.parametrize(
+    "reason", ["adapter-unpack-dir-noexec", "adapter-checksum-mismatch", "adapter-version-not-validated", None]
+)
+def test_a_refusal_that_no_adapter_action_repairs_does_not_say_that_the_schedule_waits_for_one(
+    api: ScheduleApi, reason: str | None
+) -> None:
+    schedule_id = api.create()["schedule_id"]
+    run_id = api.scheduled_run(schedule_id, _START)
+
+    _end_sync(api, run_id, {**_REFUSAL, "reason": reason})
+
+    body = api.get(schedule_id)
+    assert body["waiting_for_adapter_action"] is None
+    assert body["refused_for_adapter"] == {
+        "run_id": run_id,
+        "config_id": api.config_id,
+        "configuration_name": "from-netbox",
+        "reason": reason,
+        "adapter_name": "netbox",
+        "adapter_version": "1.0.0",
+    }
+    assert body["consecutive_failures"] == 0
+
+
+def test_a_schedule_whose_last_run_failed_for_another_cause_does_not_wait_for_an_adapter_action(
+    api: ScheduleApi,
+) -> None:
+    schedule_id = api.create()["schedule_id"]
+    _end_sync(api, api.scheduled_run(schedule_id, _START), {"failure_type": "record_load_failed"})
+
+    body = api.get(schedule_id)
+
+    assert (body["waiting_for_adapter_action"], body["refused_for_adapter"], body["consecutive_failures"]) == (
+        None,
+        None,
+        1,
+    )

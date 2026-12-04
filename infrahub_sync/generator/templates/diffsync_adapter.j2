@@ -10,12 +10,8 @@ from .sync_models import (
 )
 
 # Load adapter class dynamically at runtime
-{% if adapter.adapter %}
-_loader = PluginLoader()
-_AdapterBaseClass = _loader.resolve("{{ adapter.adapter }}")
-{% else %}
-_AdapterBaseClass = PluginLoader().resolve("{{ adapter.name }}")
-{% endif %}
+_loader = PluginLoader.from_env_and_args(adapter_paths={{ config.adapters_path or [] }})
+_AdapterBaseClass = _loader.resolve({{ (adapter.adapter or adapter.name) | tojson }})
 
 # -------------------------------------------------------
 # Generated file - do not edit.

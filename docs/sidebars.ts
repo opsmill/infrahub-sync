@@ -53,6 +53,8 @@ const sidebars: SidebarsConfig = {
       label: 'Adapters',
       items: [
         'adapters/choosing-an-adapter',
+        'adapters/managing-adapters',
+        'adapters/authoring-adapters',
         'adapters/aci',
         'adapters/device42',
         'adapters/genericrestapi',
@@ -60,6 +62,7 @@ const sidebars: SidebarsConfig = {
         'adapters/ipfabric',
         'adapters/librenms',
         'adapters/local-adapters',
+        'adapters/msgraphsync',
         'adapters/nautobot',
         'adapters/netbox',
         'adapters/observium',
@@ -67,6 +70,7 @@ const sidebars: SidebarsConfig = {
         'adapters/peeringdb',
         'adapters/prometheus',
         'adapters/slurpit',
+        'adapters/webex',
       ],
     },
     {

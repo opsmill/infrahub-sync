@@ -1,0 +1,1 @@
+Installing a prebuilt file whose adapter package contains compiled code (`.so`, `.pyd`, `.dylib`, `.dll`) fails with `adapter-compiled-code-not-supported`. Building a project with compiled code in the adapter package fails with `adapter-source-compiled-code`. Both paths accept compiled code in the adapter’s library dependencies.

@@ -21,6 +21,8 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from infrahub_sdk.schema.main import AttributeKind, NodeSchemaAPI
 
+from infrahub_sync.configuration.capabilities import PACKAGED_DECLARATIONS
+
 pytest.importorskip("prefect")
 pytest.importorskip("opsmill_prefect_extras")
 
@@ -133,7 +135,7 @@ class _SnapshotSpy:
         self.raw_schema: dict[str, Any] | None = None
         self.branches: list[str] = []
 
-    def __call__(self, package: ConfigurationPackage, branch: str) -> Mapping[str, Any]:
+    def __call__(self, package: ConfigurationPackage, branch: str, **_declarations: object) -> Mapping[str, Any]:
         del package
         self.branches.append(branch)
         if self.failure is not None:
@@ -199,7 +201,9 @@ def _harness(
         ),
     )
 
-    instance = resolve_runtime_instance(package, directory=str(tmp_path), released=RELEASED)
+    instance = resolve_runtime_instance(
+        package, directory=str(tmp_path), released=RELEASED, declarations=PACKAGED_DECLARATIONS
+    )
     instance._configuration_binding = binding
     recorded = (
         schema_fingerprint
@@ -607,7 +611,12 @@ def test_no_worker_parameter_offers_a_schema_override() -> None:
         "configuration_name",
         "confirm_left_out",
         "schedule_id",
+        # Spec 031: the identifier of a build job. A flow run that carries it runs the build job only,
+        # never a stage of a run, so it never reaches the guard and overrides nothing.
+        "build_job_id",
     )
+    # The stages of a run, which the guard decides, take no build job and no other new parameter.
+    assert "build_job_id" not in inspect.signature(service_flow._service_sync_run).parameters
 
 
 # ======================================================================================

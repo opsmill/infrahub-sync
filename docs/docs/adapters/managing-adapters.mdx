@@ -1,0 +1,641 @@
+---
+title: Manage adapter versions
+---
+
+A source adapter reaches a deployment as an adapter file: one zip archive that holds the code of one
+version of the adapter, its declaration, and the third-party libraries that Sync does not provide.
+An administrator installs a version of an adapter, and the installed version becomes the active
+version of that adapter for every configuration. A configuration names an adapter, not an adapter
+version: each run loads the version that is active when the run starts, and records the adapter
+name, version and checksum that it loaded.
+
+This page describes how an administrator installs, activates and removes adapter versions, reads the
+history of an adapter, records the adapter sources and the package indexes that a build reads, and
+which addresses a build reaches. It also lists the settings of the deployment for adapter files, and
+what happens to runs and schedules when a run cannot load its adapter.
+
+The Infrahub adapter and the generic REST API adapter (`genericrestapi`) are part of Sync. A source or
+a destination that names `infrahub`, and a source that names `genericrestapi`, uses the adapter of
+the Sync package, and no adapter version is installed or recorded for it.
+
+To write an adapter of your own, see [Write an adapter](./authoring-adapters.mdx).
+
+## Who can do what
+
+- Every signed-in account can list the adapters, view an adapter and one of its versions, read the
+  history of an adapter, and view a build job.
+- Only an administrator can install a version, make a version active, remove a kept version, and
+  view or change the adapter sources. Sync refuses these actions for
+  any other account and records the refusal in the audit record.
+
+Each install, activation and removal, and each refusal of one of them, is written to the audit
+record with the account, the adapter name, the version and the checksum. The history of the adapter
+records each install and activation with the reason that the administrator gives.
+
+## The Adapters page of the web interface
+
+The rest of this page covers the CLI. In the web interface, the "Adapters" page lists every adapter
+for every signed-in account, with its active version, where that version comes from, the account that
+activated it and when, and the number of configurations that name the adapter. A column on the side
+filters the list by where the adapters come from:
+
+- "All adapters";
+- "Sync image": the adapters that the image carries;
+- each adapter source, with its address and whether a token is set;
+- "Uploaded files": prebuilt files and source archives;
+- "Add a source", for an administrator.
+
+An administrator does each of these on the page, without the CLI:
+
+- **Install from an adapter source.** Choose the adapter source on the side, then "Install from
+  `<name>`", and type the tag or the commit and the directory. "Check" runs the check on a worker and
+  installs nothing; "Install without a check" needs the reason.
+- **Install a `.zip`.** Choose "Uploaded files" and drop the `.zip`. The page reads it before it sends
+  anything: `pyproject.toml` and `uv.lock` at its root make it a source archive, which a worker builds;
+  a `*.dist-info` directory makes it a prebuilt file, which Sync installs as it is. The page refuses a
+  `.zip` with neither, or with no `infrahub-sync-adapter.json` at its root, before any request. It
+  checks the `.zip` at once and shows the active version that the new one would replace.
+- **Update an adapter from its row.** "Update" fills in the adapter source, the directory and the tag
+  up to the version, so you type only the version. For an adapter of the Sync image, the page reads
+  the adapter source of the OpsMill repository at `adapters/<name>/`, or takes the release file of the
+  adapter release.
+- **Add an adapter source.** The page fills in the name from the address, for example `acme-repo-x`
+  for `https://github.com/Acme/repo-x.git`; change it before you save, since it cannot be changed
+  later. After the save, the new adapter source is selected with its install form open. "Add the
+  OpsMill repository" saves `https://github.com/opsmill/infrahub-sync` in one press.
+
+A prebuilt file under the name of an adapter that the image carries is refused first. The page then
+offers "Install `<name>` from this file under its reserved name", the option of
+[Reserved adapter names](#reserved-adapter-names).
+
+A build job shows as a timeline: waiting for a worker, building, installing, with the time each stage
+started, then the cause of a failure or the answer of the install with the configurations that are
+not valid with the new version. The address of the page holds the build job, so the job stays on the
+page after you choose another entry on the side or reload the page.
+
+Another account views the list and the adapter sources that the active versions name, with no install
+or update control. The page does not change the token of an adapter source, delete one, change the
+show the history, or make a kept version active: use the CLI for these.
+
+## The adapter versions of a new deployment
+
+A new deployment has one active version of each adapter that its Sync image carries when it first
+starts, with no action from the administrator and no internet access. At each start, the bootstrap job
+handles each adapter file that the Sync image holds and that the list of the image,
+`/opt/infrahub-sync/image_adapters.json`, names by its checksum. These versions have the origin `image`.
+
+- When the adapter has no active version, or when its active version cannot run under this Sync release
+  (it does not support this Sync version, or it requires a library version that this release does not
+  provide), the start installs the image's version and makes it active. It validates the configurations
+  whose source names the adapter, as an install does, and logs a warning with the number of
+  configurations that are not valid. The history of the adapter shows the action `start` by `Sync (start)`.
+- Otherwise the start adds the image's version as a kept version and does not make it active. When that
+  version is newer than the active version, the start logs that a newer maintained version is available,
+  and `infrahub-sync adapters activate` makes it active.
+- A start never adds again a version that an administrator removed, or whose file was removed
+  automatically.
+- After it adds a version, the start removes the files that are no longer kept, as an install does.
+- A start does not handle a file that a derived image or a mounted directory adds: the list of the image
+  does not name its checksum.
+
+The release notes of each Sync release name the adapter versions that its image carries, and the
+release attaches the list of the image of each processor type, `image_adapters.linux-amd64.json` and
+`image_adapters.linux-arm64.json`.
+
+## List the adapters and view one
+
+```bash
+infrahub-sync adapters list
+infrahub-sync adapters show netbox
+infrahub-sync adapters show netbox <version> --declaration
+infrahub-sync adapters history netbox
+```
+
+`adapters list` prints one row for each adapter, ordered by name, with these columns:
+
+- the name and the active version
+- the origin of the active version: `from the Sync image`, or `installed by an administrator` with
+  the kind of its source
+- whether the active version supports the Sync version of the deployment (`supported` or
+  `not-supported`)
+- the number of kept versions
+- the number of configurations whose latest version names the adapter
+- the newer version that a start added, when there is one
+
+`adapters show NAME` prints the active version with its origin and source, the newer version that a
+start added, one line for each version, kept or removed, and one line for each configuration version
+that is not valid with the active version. `adapters show NAME VERSION` prints the fields of that
+version and whether it is active and kept. `--declaration` adds the declaration of the file as JSON:
+the settings that a configuration may use, the settings that hold a credential, and the Sync versions
+that the adapter supports.
+
+`adapters history NAME` prints the installs and activations of the adapter, newest first. Each row
+holds the time, the action (`install`, `activate` or `start`), the version, the version that was
+active before, the account, the source, whether the file of the version is still kept, the number of
+configurations that were not valid, and the reason. A history entry never changes, and it stays after
+the file of its version is removed.
+
+`infrahub-sync runs show` prints the adapter name, version and checksum of a run.
+
+## What an adapter can access during a run {#adapter-runtime-access}
+
+Install or activate a version only if you trust its source and the dependencies in its lock file to
+run with the worker's privileges. During a `plan` or `sync`, the worker stage imports the registered
+Python adapter and model classes into the interpreter that runs the Sync engine. From import through
+extraction, that code shares the stage's process environment, filesystem permissions and network
+access. It can read any credentials the worker receives through that environment, including those
+for PostgreSQL, S3, Prefect and the Sync worker account. A saved-plan `apply`, `verify` or `resume`
+uses only the destination.
+
+The source constructor receives its own resolved settings and the destination settings declared in
+the configuration package. Sync omits the released destination credential from that constructor's
+arguments. The Sync API also requires proof of the active run execution or build claim before
+releasing credentials to the worker. These checks govern the constructor arguments and API requests.
+The deployment provides no operating-system isolation between the adapter and the worker stage.
+
+## Install an adapter version
+
+An install takes the adapter file from one of three places:
+
+- A prebuilt adapter file, with `--file`. No build runs. This is the way for a site whose worker
+  cannot reach a package index.
+- The directory of an adapter project on your computer. The command packs the project into a source
+  archive, and a worker builds the adapter file from it.
+- An adapter source, with `--source` and `--ref`. A worker reads the Git repository of the adapter
+  source at a tag or a commit, and builds the adapter file from it.
+
+```bash
+infrahub-sync adapters install --file netbox-acme-1.2.0-py3-any.adapter.zip --reason "first version"
+infrahub-sync adapters install ./netbox-acme --reason "fix of the site lookup"
+infrahub-sync adapters install --source acme --ref v1.2.0 --directory adapters/netbox-acme \
+  --reason "release 1.2.0"
+```
+
+`--reason` is required, and the history entry and the event record it. Without `--yes` and without
+`--check`, the command asks for confirmation.
+
+What the install does:
+
+1. The Sync API checks the file, as [Files that Sync refuses at install](#files-that-sync-refuses-at-registration)
+   describes.
+2. It validates the latest version of each configuration whose source names the adapter, and each
+   configuration version that a schedule that is not deleted names.
+3. It makes the version active, also when some configurations are not valid with it, and records the
+   install in the history of the adapter.
+
+The command prints the name, the version, the checksum, the version that was active before, one line
+for each configuration that is not valid with the versions and the schedules that name them, one
+`finding:` line for each finding, and the counts. It exits with the code 0 when the version is active,
+also with configurations that are not valid, and prints the warning on standard error too. It exits
+with the code 1 when the Sync API refuses the install or the build job fails, with the code and the
+cause.
+
+A run of a configuration version that is not valid with the active version is refused before it reads
+anything, with `adapter-version-not-validated`. Register a corrected configuration version with
+`infrahub-sync configs version`, or make another version of the adapter active.
+
+Installing a version that is installed already with the same checksum changes nothing, and makes it
+active when it is not. A version never changes: a file with the same name and version and another
+checksum is refused with `adapter-version-exists`.
+
+### Check an install before you make it
+
+`--check` validates the configurations, prints the same result, and changes nothing: no active version,
+no version, no file and no history entry.
+
+- With `--file`, the Sync API applies every check of the file.
+- With a project directory, the Sync API reads the declaration of the source archive, builds nothing,
+  and says that the libraries were not checked.
+- With `--source`, a worker reads the repository as a build job, reads the declaration, builds nothing,
+  and says that the libraries were not checked. Sync keeps the record of the job, marked as a check.
+
+Two independent settings on the Sync API control which install requests it accepts. Both default to
+`true`.
+
+- `INFRAHUB_SYNC_SOURCE_BUILDS=false` refuses installs and checks from a project directory or an adapter source.
+- `INFRAHUB_SYNC_PREBUILT_INSTALLS=false` refuses uploads of prebuilt files, including checks.
+
+With both settings disabled, a run can still use an active version, and an administrator can still
+activate a kept version. Existing versions run with the access described in
+[What an adapter can access during a run](#adapter-runtime-access).
+
+### Follow a build job
+
+An install from a project directory or from an adapter source creates a build job. The Sync API
+stores the source and never builds it: a worker of the deployment builds the adapter file and installs
+it. The command prints the identifier of the build job, then waits and prints each state of the job
+once:
+
+- `waiting`: the job waits for a worker.
+- `building`: a worker reads the source, downloads the libraries and builds the file.
+- `built`: the build passed, and the worker installed the file or the install refused it. The command
+  prints the result of the install.
+- `failed`: the build failed. The active version did not change.
+
+With `--no-wait`, the command exits after it printed the identifier. Read the job later:
+
+```bash
+infrahub-sync adapters build-status <build job> --wait
+```
+
+A failed build job names one of these causes:
+
+| Cause | What happened |
+| --- | --- |
+| `adapter-source-invalid` | The source breaks a rule of a source: a file other than `pyproject.toml`, `uv.lock`, the declaration and the package of the adapter, a `version` or `dependencies` listed in `dynamic`, or a limit on the size or the number of files. |
+| `adapter-source-lock-missing` | The project holds no `uv.lock`. |
+| `adapter-source-lock-unreadable` | `uv.lock` cannot be read, or does not agree with `pyproject.toml`. |
+| `adapter-source-local-path` | `uv.lock` takes a library from a local path, a Git repository or an address. Publish it to the package index and lock the project again. |
+| `adapter-source-installer-arguments` | The project states `installer-arguments`. Add the index to `INFRAHUB_SYNC_BUILD_EXTRA_INDEX_URLS` on the build worker instead. |
+| `adapter-source-compiled-code` | The package of the adapter holds compiled code. An adapter with compiled code of its own is not supported in Sync 3.0. |
+| `adapter-name-reserved` | The declaration names `infrahub` or `genericrestapi`, or the name of an adapter of the Sync image while the source is not a tag of the OpsMill repository and is not a prebuilt file sent with `--allow-reserved-name`. |
+| `adapter-library-no-wheel` | The package index holds no wheel of a library of the lock for the worker. |
+| `adapter-library-no-hash` | The lock records a library with no SHA-256. |
+| `adapter-library-hash-mismatch` | A wheel of the package index has another SHA-256 than the lock records. |
+| `adapter-package-index-unavailable` | A package index cannot be reached, or refuses the user name and password. The message names the address. |
+| `adapter-git-unavailable` | The repository of the adapter source cannot be read, refuses the token, or answers with a redirect. |
+| `adapter-git-reference-not-found` | The tag or the commit does not exist in the repository. |
+| `adapter-source-directory-not-found` | The directory of the request does not exist at the commit. |
+| `adapter-source-builds-disabled` | `INFRAHUB_SYNC_SOURCE_BUILDS` is `false`. Build the file with `infrahub-sync adapters build` and install it with `--file`. |
+| `adapter-build-timeout` | The build passed its time limit, `INFRAHUB_SYNC_BUILD_TIMEOUT_SECONDS`. Every process that it started was ended. |
+| `adapter-build-worker-lost` | The worker that took the job disappeared. No other worker takes the job: send the install again. |
+| `adapter-build-not-taken` | No worker took the job within three time limits of a build, or the orchestrator did not confirm the job. Send the install again. |
+| `adapter-build-worker-settings-invalid` | A setting of the adapter files or of the build on the worker that took the job, such as `INFRAHUB_SYNC_BUILD_TIMEOUT_SECONDS`, is not accepted, or the worker cannot read the list of the adapter files of its image. The log of the worker names the variable. Correct the worker, then send the install again. |
+| `adapter-build-failed` | Another error of the build. The message holds the class of the error. |
+
+When the Sync API cannot start the job, the command prints `orchestration-unavailable` and exits with
+the code 1; the job ends with `adapter-build-not-taken`.
+
+### Reserved adapter names
+
+The names of the adapters that the Sync image carries, and `infrahub` and `genericrestapi`, are
+reserved:
+
+- `infrahub` and `genericrestapi` are part of Sync and are never installed.
+- The name of an adapter that the Sync image carries is installed only from an adapter source whose
+  address is the OpsMill repository, `https://github.com/opsmill/infrahub-sync`, at a tag of that
+  repository, such as the release tag of one adapter, `adapters/netbox/1.5.0`. Sync records the commit
+  that the tag resolves to. The clone address `https://github.com/opsmill/infrahub-sync.git`, an
+  address that ends with `/`, and an upper-case scheme or host name the same repository.
+- A prebuilt file under the name of an adapter of the Sync image is installed only when you add
+  `--allow-reserved-name` to `adapters install --file`. Sync does not check where the file comes from, so
+  you take its origin on trust: the command prints a warning, and the history entry and the event record
+  the install as a prebuilt file under a reserved name.
+- A prebuilt file without that option, a project directory, another address, or a commit identifier
+  alone under a reserved name is refused with `adapter-name-reserved`. A commit identifier is refused
+  because GitHub serves the commits of a fork through the address of the parent repository.
+  `--allow-reserved-name` applies to `--file` only, and does not install `infrahub` or `genericrestapi`.
+
+An adapter that extends a maintained one carries its own name, such as `netbox-acme`.
+
+To install a fixed version of a maintained adapter before the next Sync image, create an adapter source
+for the OpsMill repository once, and install from the release tag of the adapter:
+
+```bash
+infrahub-sync adapters sources create opsmill --address https://github.com/opsmill/infrahub-sync --public
+infrahub-sync adapters install --source opsmill --ref adapters/netbox/1.5.0 --directory adapters/netbox \
+  --reason "NetBox adapter fix"
+```
+
+The GitHub release at that tag also carries the prebuilt adapter files, one for each processor type of
+the image. A site whose worker reaches neither GitHub nor a package index downloads the file for its
+processor type on a computer with network, copies it to the site, and installs it with
+`--allow-reserved-name`:
+
+```bash
+infrahub-sync adapters install --file netbox-1.5.0-py3-any.adapter.zip --allow-reserved-name \
+  --reason "NetBox adapter fix, from the release adapters/netbox/1.5.0"
+```
+
+The command prints a warning that names the reserved name and says that the origin of the file is taken
+on trust. Check that you downloaded the file from the GitHub release of
+`https://github.com/opsmill/infrahub-sync` before you install it. `adapters history netbox` then shows the
+source `file under a reserved name`, and `adapters show netbox` shows it in the origin of the active
+version. Without the option, the install is refused with `adapter-name-reserved`.
+
+### Files that Sync refuses at install {#files-that-sync-refuses-at-registration}
+
+The Sync API reads the file without running any of its code, and a worker applies the same checks to
+a file that it built. Sync refuses the file, stores nothing, and prints the code and the cause when:
+
+- the file is larger than the limits of the deployment, or is not a zip archive that follows the rules
+  of an adapter file
+- the declaration is missing or cannot be read, or has a format version that this Sync release does not
+  read
+- the adapter does not support this Sync version
+- the file needs a version of a library that this Sync release does not provide, carries a library that
+  Sync provides itself, or needs a library that neither the file nor Sync has
+- the file was built for another Python version or processor type than the Sync image
+- the file holds a module with the name of a module of Sync, of a library that Sync provides, or of the
+  Python standard library
+- the file holds a member that no carried library and no part of the adapter accounts for, or a file
+  that Python would run or import without the adapter asking for it
+- the package of the adapter holds compiled code (`adapter-compiled-code-not-supported`). An adapter
+  with compiled code of its own is not supported. Compiled code in a library that the file carries is
+  accepted
+- the declaration names a reserved name (`adapter-name-reserved`), except a prebuilt file sent with
+  `--allow-reserved-name` under the name of an adapter of the Sync image
+- the name and the version are installed already with another checksum (`adapter-version-exists`)
+
+## Make a kept version active
+
+```bash
+infrahub-sync adapters activate netbox 1.4.0 --reason "1.5.0 refuses the site filter"
+```
+
+An activation makes a kept version active for every configuration: an earlier version, a newer one,
+or one that a start added. The Sync API builds nothing and reads no address outside the deployment,
+so an activation works with no network. It validates and warns as an install does, and the command
+prints the result and exits as `adapters install` does. `--check` validates and changes nothing. There
+is no separate rollback command.
+
+When the file of the version was removed, install the same file again to store it, then make it
+active.
+
+## Kept files and their automatic removal
+
+Sync keeps the files of the five versions of each adapter that were installed or added most recently,
+including those that a start added, and the file of the active version in addition: at most six files
+for one adapter. After each install and activation, Sync removes the file of each older version, the
+oldest first. Sync keeps the record of each version after its file is removed, so earlier runs and
+history entries still show its name, version and checksum. A version whose file was removed is not
+kept, and an activation refuses it with `adapter-version-not-kept` until the same file is installed
+again.
+
+## Remove an adapter version
+
+```bash
+infrahub-sync adapters remove netbox 1.4.0 --reason "1.5.0 is active and works"
+```
+
+- Sync refuses the removal of the active version of the adapter, with `adapter-version-active`. Make
+  another version active first, then remove this one.
+- The removal keeps the record of the version with the state `removed` and deletes the adapter file.
+  Earlier runs still show the adapter name, version and checksum they used, earlier configuration
+  versions still show the adapter versions they were validated with, and the history of the adapter
+  keeps each entry that names the version.
+- Removing a version that a start added works the same way, and a later start or upgrade does not add
+  it again.
+- The removal cannot be reversed without the file: installing the same file again stores it again.
+- A run that is in progress when its version is removed ends as it would have.
+- Without `--yes`, the command asks for confirmation. When standard input is not a terminal, it sends no
+  request and exits with the code 2.
+
+## Record an adapter source
+
+An adapter source is a Git repository that a build reads: a name, an `https://` address and an
+optional access token. An install names the adapter source and never sends a token or an address.
+
+```bash
+infrahub-sync adapters sources create acme --address https://git.example.com/network/sync-adapters
+infrahub-sync adapters sources list
+infrahub-sync adapters sources show acme
+infrahub-sync adapters sources set-token acme
+infrahub-sync adapters sources delete acme
+```
+
+- `sources create` asks for the token without echo, or reads it from standard input with
+  `--token-stdin`. `--public` creates an adapter source with no token, for a public repository. The
+  token is never an argument.
+- Without a name, `sources create` computes it from the address, as the "Adapters" page of the web
+  interface does: the organization and the repository, joined with `-` in lower case, such as
+  `acme-repo-x` for `https://github.com/Acme/repo-x.git`. A name that starts with a digit gets the prefix
+  `repo-`, and a name that is taken gets `-2`, then `-3`. The command prints `name_from_address:` with the
+  name before it creates the adapter source. The name cannot be changed later.
+
+  ```bash
+  infrahub-sync adapters sources create --address https://github.com/opsmill/infrahub-sync --public
+  ```
+
+  This creates the adapter source `opsmill-infrahub-sync`.
+- The address is an `https://` address with no user name, no password, no query and no fragment. SSH is
+  not supported. The address never changes: to change it, delete the adapter source and create
+  another.
+- `sources set-token` changes the token, or removes it with `--remove`.
+- `sources delete` is refused while a build job of the adapter source is waiting or building. Build jobs
+  and history entries keep the name and the address of a deleted adapter source.
+- No command and no answer shows a token. `sources list` and `sources show` say whether a token is set.
+
+Sync encrypts the token with the key of the stored credentials, `INFRAHUB_SYNC_ENCRYPTION_KEY`. The
+Sync API gives the token only to the `worker` account, for a build job of the adapter source while the job
+is building and before its deadline. The request supplies the identity of the worker and the secret it
+bound when it took that job. The product database clock determines when the claim expires.
+Starting the install before the deadline extends the claim for the install
+period. A worker that already built the file can finish installing it after its original deadline, but its
+expired proof can no longer release the token. The worker sends the token only to the
+address stored with it. After a change of the
+encryption key, a build job of an adapter source with a token fails with `adapter-git-unavailable`:
+set the token again with `sources set-token`.
+
+## Set the package indexes of builds
+
+The build worker reads its main index from `INFRAHUB_SYNC_BUILD_INDEX_URL` (default:
+`https://pypi.org/simple/`) and additional indexes from the space-separated
+`INFRAHUB_SYNC_BUILD_EXTRA_INDEX_URLS`. Each address must use HTTPS and have no user name, password,
+query, or fragment. A project cannot name an index. Put credentials in a `netrc` file mounted only in
+the build worker, and set `INFRAHUB_SYNC_BUILD_NETRC_FILE` to its path. Restart the build worker after
+changing these settings. The Sync API stores none of the index credentials.
+
+To disable source builds on the deployment, set `INFRAHUB_SYNC_SOURCE_BUILDS=false` on the Sync API.
+This also refuses checks of project directories and adapter sources. To accept prebuilt uploads,
+keep `INFRAHUB_SYNC_PREBUILT_INSTALLS` enabled.
+
+For each library of the lock, the download step reads the index that the lock names for that library,
+when that address is the main index or an additional index of the worker. Otherwise it reads the
+main index, and when the main index does not hold the version of the lock, each additional index in its
+order. Each file must have the SHA-256 that the lock records, so an additional index cannot give a
+build another file than the one the lock names.
+
+The download step trusts the certificates of `INFRAHUB_SYNC_CA_CERTIFICATES`, so a mirror whose
+certificate an internal certificate authority signed can be the main index. The read of an adapter
+source trusts them too.
+
+### A library from another package index: `ipfabricsync`
+
+The lock of the `ipfabricsync` adapter takes the library `urllib3-future` from the isolation index of
+its project, `https://jawah.github.io/urllib3.future/isolation/simple/`, because the public Python
+Package Index holds that library only in a form that an adapter file refuses.
+
+- The `ipfabricsync` version that the Sync image carries runs with the default setting: the image was
+  built with that index.
+- To build `ipfabricsync` from source, for example to install a fixed version from its release tag, add
+  the isolation index to `INFRAHUB_SYNC_BUILD_EXTRA_INDEX_URLS` on the build worker first. Without it, the build job fails with
+  `adapter-library-no-wheel`.
+
+## The network of a build {#network-of-a-build}
+
+Only two steps of a build job reach the network, and both run in the worker:
+
+- The read of an adapter source reaches the address of the adapter source over HTTPS. `git` follows no
+  redirect, so it reaches no other host.
+- The download step reaches the main index and each additional index of the build worker, and
+  the file addresses that the pages of each index give. The public Python Package Index serves its
+  pages from `pypi.org` and its files from `files.pythonhosted.org`.
+
+The Sync API reaches none of these addresses to build: it stores the source and starts the build job.
+The build process that writes the adapter file receives no address, no credential and an empty
+environment, and refuses to open a network connection. Sync does not limit the network of the
+computer that the worker runs on. Limiting the network of the deployment is the job of the operator,
+for example with a firewall or a network policy that lets the worker reach these addresses only.
+
+A site whose build worker reaches no package index sets `INFRAHUB_SYNC_SOURCE_BUILDS=false` on the
+Sync API and installs prebuilt adapter files made on a computer with network.
+
+## Settings of the deployment for adapter files
+
+Each setting is an environment variable of the Sync services. A limit is a whole number from 1 to
+999999999999. The Sync API refuses to start when one of its settings holds a value that is empty or
+not accepted. The worker reads its settings each time a run loads an adapter, and a value that is not
+accepted makes that run fail.
+
+| Variable | Default | Read by | What it sets |
+| --- | --- | --- | --- |
+| `INFRAHUB_SYNC_ADAPTER_FILE_MAX_BYTES` | 64 MiB | Sync API, worker | The largest size of one adapter file, in bytes. |
+| `INFRAHUB_SYNC_ADAPTER_UNPACKED_MAX_BYTES` | 256 MiB | Sync API, worker | The largest size of one adapter file once unpacked, in bytes. The worker also keeps its unpacked copies within this size. |
+| `INFRAHUB_SYNC_ADAPTER_MAX_MEMBERS` | 40000 | Sync API, worker | The largest number of members in one adapter file. |
+| `INFRAHUB_SYNC_ADAPTER_CACHE_MAX_BYTES` | 256 MiB | worker | The largest total size of the adapter files that a worker keeps after it read them from the object store. |
+| `INFRAHUB_SYNC_ADAPTER_UNPACK_DIR` | the scratch directory of the run | worker | The absolute path of the directory where the worker unpacks adapter files and keeps one verified unpacked copy of each. |
+| `INFRAHUB_SYNC_ADAPTER_SOURCE_MAX_BYTES` | 16 MiB | Sync API, worker | The largest size of one source archive, in bytes. The Sync API refuses a larger archive with `adapter-source-too-large`. |
+| `INFRAHUB_SYNC_BUILD_TIMEOUT_SECONDS` | 600 | build worker, Sync API | The time limit of one build job, in seconds, and again of the install that follows the build. When it passes, every process that the build started is ended. The Sync API ends a build job that no worker took within three time limits with `adapter-build-not-taken`. |
+
+The Sync API applies the limits at registration, and the worker applies them again when it unpacks a
+file. The largest maintained adapter file, `msgraphsync`, unpacks to about 142 MiB and holds about 17,500
+members.
+
+### The unpack directory and its verified copies
+
+When `INFRAHUB_SYNC_ADAPTER_UNPACK_DIR` is set, the worker keeps one unpacked copy of each adapter file
+in that directory, named by the checksum of the file. The first run that uses a file unpacks it, and a
+later run that finds a copy does not unpack the file again.
+
+- Before each run that uses a copy, the worker compares it with the adapter file that the run has just
+  verified: the files and directories, their modes, and the size and content of each file. The code of
+  the adapter runs as the same user as the worker and could change the copy, so the worker does not
+  trust a record of an earlier run.
+- A copy that differs is removed and unpacked again, and the worker logs the kind of difference. A copy
+  that a run uses is never removed; a run that finds such a copy changed unpacks the file for its own use
+  only.
+- Before it makes a new copy, the worker removes unused copies, the one used least recently first, until
+  the copies and the new one fit within `INFRAHUB_SYNC_ADAPTER_UNPACKED_MAX_BYTES`. The copies can take
+  more space while runs use them.
+- Without the setting, each run unpacks the file into its own scratch directory, which is removed when
+  the run ends.
+
+An adapter file with compiled code, such as `ipfabricsync` and `msgraphsync`, loads only from a
+directory on a mount that allows loading compiled code. The worker checks the mount before it unpacks
+such a file. When the mount has the option `noexec`, the run is refused with
+`adapter-unpack-dir-noexec`, and the message names `INFRAHUB_SYNC_ADAPTER_UNPACK_DIR`. The
+[Compose deployment](../compose-deployment.mdx#adapter-unpack-directory) gives the worker such a
+mount. For the [Kubernetes deployment](../kubernetes-deployment.mdx#adapter-files), whether the Helm
+chart provides one is not known.
+
+The worker logs one line for each run that loads an adapter, with the time it took to read, hash, unpack
+and import the file, and whether it reused a copy. Measured on a release Compose deployment for
+`msgraphsync`, the second plan read the file from the cache of the worker in 0.004 seconds, hashed it in
+0.010 seconds, unpacked it in 0.974 seconds and imported it in 0.143 seconds. On a Linux `tmpfs` mount,
+verifying a copy took 0.356 seconds against 0.714 seconds for an unpack. The time with a verified copy on
+a release Compose deployment has not been measured.
+
+## When a run cannot load its adapter
+
+The worker checks the adapter before the run reads anything from the source, and before the run
+receives the value of a stored credential. A run that cannot load its adapter fails before any read,
+with the failure type `adapter_unavailable` and one cause code. `infrahub-sync runs list` adds the column
+`reason: <code>` to such a run, and `infrahub-sync runs show` prints the cause and the action that
+repairs it.
+
+Causes that an install or an activation repairs:
+
+- `adapter-not-installed`: the adapter that the source names has no active version. Install a version of
+  the adapter.
+- `adapter-version-removed`: the adapter version is removed.
+- `adapter-declaration-unreadable`: the stored declaration of the adapter version cannot be read.
+- `adapter-sync-version-unsupported`: the adapter version does not support the Sync version of the
+  deployment, for example after an upgrade.
+- `adapter-library-version`, `adapter-library-provided`, `adapter-library-missing`: the adapter version
+  no longer fits the libraries that this Sync release provides, for example after an upgrade.
+- `adapter-file-unreadable`, `adapter-entry-outside-file`, `adapter-load-failed`: the file cannot be
+  unpacked or its adapter classes cannot be imported from it.
+
+Causes that need a change of the deployment or of the configuration:
+
+- `adapter-unpack-dir-noexec`: the unpack directory does not allow loading compiled code.
+- `adapter-unpack-dir-error`: the directory that the worker unpacks the file into gives a disk error, for
+  example because the disk is full. The failure record holds the class of the error in `cause_type`, and
+  not its text.
+- `adapter-checksum-mismatch`: the stored file no longer has the recorded size and checksum.
+- `adapter-file-unavailable`: the worker cannot read the stored file.
+- `adapter-file-too-large`: the file passes a limit of the deployment.
+- `adapter-platform-mismatch`: the file does not fit the Python version or the processor type of the
+  worker.
+- `adapter-override-not-supported`: the stored configuration version sets `source.adapter`. Register a
+  new configuration version without that setting.
+- `adapter-version-not-validated`: the configuration version was not validated with the active version
+  of its adapter, and the validation at run start found an error. The failure record lists
+  the code and the location of each finding.
+
+A store error, a database error or an internal Sync error during the loading step is not one of these
+causes. The run fails with the failure type `internal_error`, and the failure record and the run log hold
+the class of the error, not its text.
+
+At each start, the Sync API logs a warning for each active version that a configuration runs with and
+that a run would refuse. The `adapters`
+check of `GET /api/health` reports the same facts; see
+[`GET /health`](../reference/sync-http-api.mdx#get-health). The check does not change the status of
+the answer.
+
+### Schedules whose runs are refused for their adapter
+
+A scheduled run refused for its adapter does not count toward the five failed runs in a row that stop a
+schedule. It still appears in the run list with its cause.
+
+While the latest run of an active schedule was refused for its adapter, and the version that the run could
+not load is still the active version of the adapter, `infrahub-sync schedules show` and `schedules list`
+warn about it and name the configuration and the cause code:
+
+- For a cause that an install or an activation repairs, `schedules show` prints
+  `waiting_for_adapter_action` with the name of the configuration, and the hint names
+  `infrahub-sync runs show <run>`, `infrahub-sync adapters install` and `infrahub-sync adapters activate`.
+- For any other cause, `schedules show` prints `refused_for_adapter`, and the hint names
+  `infrahub-sync runs show <run>`. For `adapter-version-not-validated`, the hint also names
+  `infrahub-sync configs version` and `infrahub-sync schedules change`.
+
+No run refused for its adapter counts toward stopping a schedule, whatever its cause. An install or an
+activation does not start a stopped schedule again. [A stopped
+schedule](../orchestration.mdx#a-stopped-schedule) describes the other reasons a schedule stops.
+
+## Upgrade an alpha deployment {#upgrade-an-alpha-deployment}
+
+An alpha release of Sync 3.0 ran the source adapters from the Sync package. From this release, each
+source adapter other than `genericrestapi` is an adapter file. The first start after the upgrade finds
+no active version of any adapter, so it installs the version of each adapter that the image carries and
+makes it active, with no action from the administrator and no network. Run
+`infrahub-sync adapters list` after the upgrade to view the active versions, and
+`infrahub-sync adapters history <name>` to view the entry `start` of each.
+
+The build worker uses the public Python Package Index by default, and reads it only when an
+administrator installs from a source. The build worker reaches a package index and an adapter
+source only for a build, as [The network of a build](#network-of-a-build) describes.
+
+A configuration registered with an alpha release of Sync 3.0 holds no adapter version of its own, and
+none is needed. After the upgrade, each run loads the active version of the adapter that its source
+names:
+
+- When the adapter has no active version, the run is refused with `adapter-not-installed`.
+- When the configuration version has no recorded validation with the active version, the run validates
+  it first. A version with an error finding is refused with `adapter-version-not-validated`, and the
+  failure record lists the code and the location of each finding. Register a corrected configuration
+  version with `infrahub-sync configs version`, and change its schedule to that version with
+  `infrahub-sync schedules change`.
+- A stored configuration version that sets `source.adapter` is refused with
+  `adapter-override-not-supported`. Register a new configuration version without that setting.
+
+Scheduled runs that are refused for their adapter appear in the run list and do not stop their
+schedule.
+
+## Related pages
+
+- [Choose an adapter](./choosing-an-adapter.mdx)
+- [Local adapters](./local-adapters.mdx): adapter code during development
+- [Registered adapters in the Sync HTTP API](../reference/sync-http-api.mdx#registered-adapters)
+- [The `infrahub-sync adapters` commands](../reference/cli.mdx#infrahub-sync-adapters)

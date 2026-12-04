@@ -33,6 +33,7 @@ from infrahub_sync.product_store import (
     ScheduledStartNotRun,
     ScheduledStartRun,
 )
+from infrahub_sync.product_store.claim_proof import current_claim_proof
 
 from . import schedule_cadence
 from .events import (
@@ -220,6 +221,7 @@ def admit_scheduled_start(  # pylint: disable=too-many-arguments
                 now,
                 decision,
                 receipt_age_limit=receipt_age_limit,
+                proof=current_claim_proof(),
             )
         except (ScheduleChangedError, ConfigurationNotFoundError):
             # Another start, a person, a run admitted since the decision, or a removed version

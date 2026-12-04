@@ -236,6 +236,8 @@ class SyncInstance(SyncConfig):
     directory: str
     # Worker-only state, deliberately absent from serialized configuration data.
     _configuration_binding: tuple[str, int, str] | None = pydantic.PrivateAttr(default=None)
+    # The declared destination before the API releases its credential to this run.
+    _declared_destination: SyncAdapter | None = pydantic.PrivateAttr(default=None)
     # The registered run's runtime model plan, when one was built. Its presence is what
     # tells engine assembly to use installed resolution and bind in-memory classes rather
     # than the legacy generated-wrapper path.
@@ -244,6 +246,12 @@ class SyncInstance(SyncConfig):
     # run, which has no `_runtime_models`. Plan derivation uses it so it expands a generic
     # reference the same way ordering does.
     _direct_generic_peers: Mapping[str, tuple[str, ...]] | None = pydantic.PrivateAttr(default=None)
+
+    def source_adapter_config(self) -> SyncInstance:
+        """Give a registered source the declared destination settings and its own resolved settings."""
+        if self._declared_destination is None:
+            return self
+        return self.model_copy(update={"destination": self._declared_destination.model_copy(deep=True)})
 
 
 def resolve_effective_diffsync_flags(

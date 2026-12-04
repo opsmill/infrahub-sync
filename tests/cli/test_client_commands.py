@@ -53,9 +53,11 @@ from infrahub_sync.client import (
     ProtocolError,
     PublicExecutionLink,
     PublicRunResource,
+    RefusedFinding,
     RegisteredConfigurationResource,
     RegisteredVersionResource,
     ResultsResource,
+    RunAdapterResource,
     RunApprovalResource,
     RunLogLine,
     RunLogPage,
@@ -72,6 +74,7 @@ from infrahub_sync.client import (
     ValidationReportResource,
     VerifyRunRequest,
 )
+from infrahub_sync.client.models import AdapterVersionRefResource
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
@@ -341,6 +344,18 @@ def test_configs_version_generates_and_discloses_retry_key(client: MagicMock, tm
     assert re.fullmatch(r"[0-9a-f]{32}", key)
     assert f"idempotency_key: {key}" in result.output
     assert "created: true" in result.output
+
+
+def test_configs_version_has_no_adapter_version_option(client: MagicMock, tmp_path: Path) -> None:
+    """A configuration version names no adapter version (spec 031, T138): the option is refused, nothing is sent."""
+    package = tmp_path / "package.json"
+    package.write_text('{"name": "edge-sync"}', encoding="utf-8")
+
+    result = _invoke(client, "configs", "version", "edge-sync", str(package), "--adapter-version", "1.4.0")
+
+    assert result.exit_code == 2
+    assert any("No such option: --adapter-version" in line for line in _error_lines(result.stderr))
+    client.create_config_version.assert_not_called()
 
 
 def test_configs_version_prints_the_unvalidated_mark_and_never_sets_it(client: MagicMock, tmp_path: Path) -> None:
@@ -1907,6 +1922,60 @@ def test_closed_client_errors_map_to_cli_exits(
     assert f"error: {label}" in result.output
 
 
+@pytest.mark.parametrize(
+    ("command", "method"),
+    [
+        pytest.param(("configs", "register", "{package}"), "register_config", id="register"),
+        pytest.param(("configs", "version", "edge-sync", "{package}"), "create_config_version", id="version"),
+        pytest.param(("configs", "check", "{package}"), "check_package", id="check"),
+    ],
+)
+def test_refused_package_prints_each_finding(
+    tmp_path: Path, client: MagicMock, command: tuple[str, ...], method: str
+) -> None:
+    """A refused package prints its findings in the form of `configs check` (spec 031, contracts/cli.md)."""
+    package_path = tmp_path / "package.json"
+    package_path.write_text("{}", encoding="utf-8")
+    getattr(client, method).side_effect = ConfigsAPIError(
+        422,
+        "configs-validation",
+        "validation",
+        findings=(
+            RefusedFinding(
+                "adapter-override-not-supported",
+                "error",
+                "/configuration/source/adapter",
+                "source.adapter is not supported",
+            ),
+            RefusedFinding("missing-adapter", "error", "", "no adapter"),
+        ),
+    )
+
+    result = _invoke(client, *(part.format(package=package_path) for part in command))
+
+    assert result.exit_code == 1
+    assert "code: configs-validation" in result.stderr
+    lines = [line for line in result.stderr.splitlines() if line.startswith("finding: ")]
+    assert lines == [
+        "finding: code=adapter-override-not-supported severity=error location=/configuration/source/adapter "
+        "message=source.adapter is not supported",
+        "finding: code=missing-adapter severity=error location= message=no adapter",
+    ]
+
+
+def test_refused_package_finding_is_escaped(tmp_path: Path, client: MagicMock) -> None:
+    """A control character in a finding message is escaped as in every other error field."""
+    package_path = tmp_path / "package.json"
+    package_path.write_text("{}", encoding="utf-8")
+    client.register_config.side_effect = ConfigsAPIError(
+        422, "configs-validation", "validation", findings=(RefusedFinding("bad", "error", "", "line\nbreak"),)
+    )
+
+    result = _invoke(client, "configs", "register", str(package_path))
+
+    assert "finding: code=bad severity=error location= message=line\\nbreak" in result.stderr
+
+
 @pytest.mark.parametrize("operation", ["register", "plan"])
 def test_store_refusal_explains_how_to_keep_data_in_memory(tmp_path: Path, client: MagicMock, operation: str) -> None:
     """A 422 unsupported-sync-store response prints guidance to remove the store block."""
@@ -2322,6 +2391,42 @@ def test_runs_list_without_filters_prints_one_row_per_run(client: MagicMock) -> 
     assert "more runs" not in result.output
 
 
+def test_runs_list_prints_the_reason_of_a_run_refused_for_its_adapter(client: MagicMock) -> None:
+    """A run refused because it could not load its adapter is listed with its cause code (FR-026c)."""
+    refused = _public_run("run-3", outcome="failed").model_copy(
+        update={
+            "results": {
+                "sync_failure": {
+                    "stage": "sync",
+                    "error_type": "AdapterLoadError",
+                    "failure_type": "adapter_unavailable",
+                    "reason": "adapter-not-installed",
+                }
+            }
+        }
+    )
+    other = _public_run("run-2", outcome="failed").model_copy(
+        update={
+            "results": {
+                "plan_failure": {"stage": "plan", "failure_type": "internal_error", "reason": "other"},
+                # Only a plan and a sync load the source adapter.
+                "verify_failure": {"stage": "verify", "failure_type": "adapter_unavailable", "reason": "stale"},
+            }
+        }
+    )
+    client.list_runs.return_value = RunPage(items=(refused, other, _public_run("run-1")), next_cursor=None)
+
+    result = _invoke(client, "runs", "list")
+
+    assert result.exit_code == 0, result.output
+    assert result.stdout.splitlines() == [
+        f"run-3  edge-sync@1  review  manual  planned  failed  operator  {NOW.isoformat()}  "
+        "reason: adapter-not-installed",
+        f"run-2  edge-sync@1  review  manual  planned  failed  operator  {NOW.isoformat()}",
+        f"run-1  edge-sync@1  review  manual  planned  -  operator  {NOW.isoformat()}",
+    ]
+
+
 def test_runs_list_filters_by_configuration_and_version_and_limit(client: MagicMock) -> None:
     client.list_runs.return_value = RunPage(items=(_public_run("run-1"),), next_cursor=None)
 
@@ -2451,11 +2556,12 @@ def test_runs_cancel_prints_phase_cancelled_after_a_withdrawal(client: MagicMock
 
 
 @pytest.mark.parametrize(("approval_required", "rendered"), [(True, "true"), (False, "false")])
-def test_whoami_prints_actor_administrator_and_approval_required(
-    client: MagicMock, *, approval_required: bool, rendered: str
+@pytest.mark.parametrize(("source_builds", "builds_rendered"), [(True, "true"), (False, "false")])
+def test_whoami_prints_actor_administrator_approval_required_and_source_builds(
+    client: MagicMock, *, approval_required: bool, rendered: str, source_builds: bool, builds_rendered: str
 ) -> None:
     client.me.return_value = PrincipalResource(
-        actor="operator", administrator=False, approval_required=approval_required
+        actor="operator", administrator=False, approval_required=approval_required, source_builds=source_builds
     )
 
     result = _invoke(client, "whoami")
@@ -2466,7 +2572,12 @@ def test_whoami_prints_actor_administrator_and_approval_required(
         "actor: operator",
         "administrator: false",
         f"approval_required: {rendered}",
+        f"source_builds: {builds_rendered}",
     ]
+
+
+def test_a_sync_api_that_predates_the_setting_builds_from_source() -> None:
+    assert PrincipalResource(actor="operator", administrator=False).source_builds is True
 
 
 def test_configs_list_filters_by_name_and_prints_the_name(client: MagicMock) -> None:
@@ -3439,3 +3550,72 @@ def test_runs_plan_detail_shows_where_each_identity_value_of_a_peer_starts_and_e
     lines = result.output.split("\n")
     assert f"op-update update InterfacePhysical device={printed} name=et-0/0/1" in lines
     assert f"  lag -> InterfaceLag[{printed}]" in lines
+
+
+# --- The adapter version of a configuration and of a run (spec 031, T047) -----------------------
+
+
+def test_runs_show_prints_the_adapter_that_the_run_loaded(client: MagicMock) -> None:
+    adapter = RunAdapterResource(name="netbox", version="1.5.0", sha256="c" * 64)
+    client.get_run.return_value = _run(operation="plan", phase="planned").model_copy(update={"adapter": adapter})
+
+    result = _invoke(client, "runs", "show", "service-run-1")
+
+    assert result.exit_code == 0, result.output
+    assert f"adapter: netbox 1.5.0 sha256={'c' * 64}" in result.stdout.splitlines()
+
+
+def test_runs_show_prints_no_adapter_line_for_a_run_that_loaded_none(client: MagicMock) -> None:
+    client.get_run.return_value = _run(operation="plan", phase="planned")
+
+    result = _invoke(client, "runs", "show", "service-run-1")
+
+    assert result.exit_code == 0, result.output
+    assert not [line for line in result.stdout.splitlines() if line.startswith("adapter:")]
+
+
+def test_configs_list_and_show_print_the_adapter_version_of_a_configuration(client: MagicMock) -> None:
+    uses = ConfigurationSummaryResource(
+        config_id="edge-sync",
+        created_at=NOW,
+        name="from-netbox",
+        latest_version=3,
+        adapter=AdapterVersionRefResource(name="netbox", version="1.5.0"),
+    )
+    uses_none = ConfigurationSummaryResource(config_id="lab-sync", created_at=NOW, name="lab", latest_version=1)
+    client.list_configs.return_value = ConfigurationPage(items=(uses, uses_none), next_cursor=None)
+    client.get_config.side_effect = None
+    client.get_config.return_value = uses
+
+    listed = _invoke(client, "configs", "list")
+    shown = _invoke(client, "configs", "show", "edge-sync")
+
+    assert listed.exit_code == 0, listed.output
+    assert [line for line in listed.stdout.splitlines() if line.startswith("adapter:")] == [
+        "adapter: netbox 1.5.0",
+        "adapter: <none>",
+    ]
+    assert shown.exit_code == 0, shown.output
+    assert "adapter: netbox 1.5.0" in shown.stdout.splitlines()
+
+
+def test_configs_versions_prints_the_adapter_versions_that_each_version_was_validated_with(client: MagicMock) -> None:
+    validated = _version_summary(2).model_copy(
+        update={
+            "validated_with": (
+                AdapterVersionRefResource(name="netbox", version="1.4.0"),
+                AdapterVersionRefResource(name="netbox", version="1.5.0"),
+            )
+        }
+    )
+    client.list_config_versions.return_value = ConfigurationVersionPage(
+        items=(validated, _version_summary(1)), next_cursor=None
+    )
+
+    result = _invoke(client, "configs", "versions", "edge-sync")
+
+    assert result.exit_code == 0, result.output
+    assert [line for line in result.stdout.splitlines() if line.startswith("validated_with:")] == [
+        "validated_with: netbox 1.4.0, netbox 1.5.0",
+        "validated_with: <none>",
+    ]

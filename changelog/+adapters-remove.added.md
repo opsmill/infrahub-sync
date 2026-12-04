@@ -1,0 +1,1 @@
+An administrator can remove a kept adapter version that is not active, with `infrahub-sync adapters remove` or `DELETE /api/adapters/{name}/versions/{version}`. Sync refuses the removal of the active version with `409 adapter-version-active`. The record of the version and its history stay, so earlier runs, configuration versions and the history still show its name and version.

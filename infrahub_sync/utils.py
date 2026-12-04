@@ -115,9 +115,12 @@ def _adapter_classes(
 ) -> tuple[type[Any], type[Any]]:
     """Resolve both sides' adapter classes for one run.
 
-    A registered run resolved them from installed code when it built its model plan, so
-    nothing here reads the configuration directory. Every other run keeps the legacy
-    generated-wrapper-first resolution.
+    A registered run took them from its runtime model plan: the source classes of its
+    adapter file, or the Infrahub classes of the Sync package. Nothing here reads the
+    configuration directory for it. A run with no runtime model plan keeps the
+    generated-wrapper-first resolution of :func:`import_adapter`. No route of a deployment
+    starts such a run: the direct Prefect flow, which did, is retired, and what remains is a
+    run that a test or a development script builds without the Sync API.
 
     Raises:
         ImportError: either side's adapter class could not be loaded.
@@ -163,7 +166,7 @@ def get_potenda_from_instance(  # pylint: disable=too-many-positional-arguments 
     destination_store = _in_memory_store(sync_instance)
 
     source_kwargs = {
-        "config": sync_instance,
+        "config": sync_instance.source_adapter_config(),
         "target": "source",
         "adapter": sync_instance.source,
         "internal_storage_engine": source_store,

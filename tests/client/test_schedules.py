@@ -113,6 +113,42 @@ def test_create_schedule_refusal_is_a_typed_api_error() -> None:
     assert (raised.value.status, raised.value.code) == (409, "schedule-name-in-use")
 
 
+_ADAPTER_FINDING = {
+    "severity": "error",
+    "code": "undeclared-setting",
+    "location": "/configuration/source/settings/encoding",
+    "message": "the adapter declares no setting encoding",
+}
+
+
+@pytest.mark.parametrize("method", ["create", "change"])
+def test_a_version_not_valid_for_the_adapter_is_an_api_error_with_its_findings(method: str) -> None:
+    """``schedule-version-not-valid-for-adapter`` keeps ``details.findings`` for the CLI (spec 031)."""
+    requests: list[httpx.Request] = []
+    details = {"findings": [_ADAPTER_FINDING]}
+    refusal = {
+        "error": {"status": 422, "code": "schedule-version-not-valid-for-adapter", "message": "m", "details": details}
+    }
+    client = _client(requests, _fixed(422, refusal))
+
+    create = CreateScheduleRequest(name="n", config_id="c", registry_version=1, cron="* * * * *")
+    change = ChangeScheduleRequest(registry_version=2)
+    send = (
+        (lambda: client.create_schedule(create, "key-1"))
+        if method == "create"
+        else (lambda: client.change_schedule(SCHEDULE_ID, change, "key-1"))
+    )
+
+    with pytest.raises(APIError) as raised:
+        send()
+
+    assert (raised.value.status, raised.value.code, raised.value.details) == (
+        422,
+        "schedule-version-not-valid-for-adapter",
+        details,
+    )
+
+
 def test_list_schedules_sends_the_filters_and_parses_the_page() -> None:
     requests: list[httpx.Request] = []
     client = _client(requests, _fixed(200, {"items": [_schedule()], "next_cursor": "c2"}))

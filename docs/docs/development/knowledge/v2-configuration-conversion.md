@@ -21,15 +21,35 @@ and
 | `infrahub_sync/configuration/conversion_authentication.py` | `V2_AUTHENTICATION_METHODS` and `V2_FIXED_CREDENTIALS`: which credential settings each v2 authentication method used |
 | `infrahub_sync/configuration/conversion_live_schema.py` | `with_live_schema`: the schema read without a token and the IP namespace fill |
 | `infrahub_sync/configuration/conversion_report.py` | The lines of the report, of the refusals and of the next steps |
-| `infrahub_sync/cli.py` (`configs convert`) | Reading the file, the visible variables, the confirmation and the write |
+| `infrahub_sync/configuration/conversion_declarations.py` | Source declarations from the Sync package, an adapter file or the Sync API |
+| `infrahub_sync/cli.py` (`configs convert`) | Reading the file, the visible variables, the declarations, the confirmation and the write |
 
-`configs convert` does not call the Sync API, so the client matrix of
-`tests/cli/test_parity_and_closure.py` has no row for it.
+### Where the source adapter's declaration comes from
+
+The conversion and `with_live_schema` share a `ConversionDeclarations` instance.
+It uses the declarations of `infrahub` and `genericrestapi` from the Sync package. For
+either built-in source, conversion needs no Sync API and refuses `--adapter-file` with exit status 2.
+
+For any other source, the declaration comes from a file or the API.
+
+- With `--adapter-file FILE`, it calls `read_archive` and `parse_declaration` without running
+  adapter code or contacting the Sync API. If the declared name differs from `source.name`,
+  the command exits with status 2.
+- Without a file, `declarations_from_api` lists the adapters with `iter_adapters` and looks
+  for the active version of the named source. If that version supports the Sync API version,
+  it reads the declaration with `get_adapter_version`. An unsupported active version stops
+  the command with status 1, even if a kept version would be compatible. Without an active
+  version the conversion refuses the source as an unregistered adapter and lists the known
+  names. Registration also requires an active version for these sources.
+
+When a declaration requires an API lookup, a missing address, an unreachable Sync API or a
+refused request produces a client error with a hint about `--adapter-file`.
+`tests/cli/test_parity_and_closure.py` covers the list and version-detail requests.
 
 ### The conversion is a pure function
 
-`convert_v2_configuration` takes the parsed file, the visible v2 variables and the two address
-flags. It reads no file and no environment, and prints nothing. It returns a `ConversionResult`
+`convert_v2_configuration` takes the parsed file, the visible v2 variables, the two address
+flags and the declarations. It reads no file and no environment, and prints nothing. It returns a `ConversionResult`
 that holds either a package mapping or one or more refusals, never both, and the report
 entries.
 

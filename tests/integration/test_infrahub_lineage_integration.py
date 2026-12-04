@@ -86,6 +86,7 @@ from infrahub_sync.cache.cursors import CursorTier
 from infrahub_sync.cache.paths import cache_root_for
 from infrahub_sync.cli import NOT_RECORDED, app
 from infrahub_sync.configuration import CredentialConfigurationError, validate_package_credentials
+from infrahub_sync.configuration.capabilities import PACKAGED_DECLARATIONS
 from infrahub_sync.infrahub_errors import classify_infrahub_error
 from infrahub_sync.plan.errors import ImportAccountMismatchError, OperationApplyFailedError
 from infrahub_sync.plan.review import read_saved_plan
@@ -1609,7 +1610,7 @@ def test_registration_refuses_an_owner_given_as_a_bare_name() -> None:
     data["configuration"]["destination"]["settings"]["owner"] = "network-team"
 
     with pytest.raises(CredentialConfigurationError) as raised:
-        validate_package_credentials(package(data))
+        validate_package_credentials(package(data), declarations=PACKAGED_DECLARATIONS)
 
     message = str(raised.value)
     assert "/configuration/destination/settings/owner" in message

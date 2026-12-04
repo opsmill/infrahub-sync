@@ -11,6 +11,7 @@ import textwrap
 import typing
 from collections.abc import Callable, ItemsView, Iterator, Mapping
 from datetime import datetime, timezone
+from pathlib import Path
 from types import UnionType
 from typing import Any, ClassVar, Literal, cast
 
@@ -31,7 +32,6 @@ from infrahub_sync import (
     SyncStore,
 )
 from infrahub_sync.configuration import (
-    BUILTIN_ADAPTER_CAPABILITIES,
     AdapterConfigurationCapabilities,
     ConfigurationPackage,
     ConfigurationPackageParseError,
@@ -44,8 +44,10 @@ from infrahub_sync.configuration import (
     validate_package_credentials,
 )
 from infrahub_sync.configuration import models as configuration_models
+from infrahub_sync.configuration.capabilities import PACKAGED_DECLARATIONS, PackagedDeclarationSource
 from infrahub_sync.configuration.models import safe_pointer_component
 from infrahub_sync.configuration.storage import UNSUPPORTED_STORE_MESSAGE
+from tests.declaration_sources import PACKAGED_CAPABILITIES
 
 
 def _credential_package(**updates: object) -> ConfigurationPackage:
@@ -612,7 +614,7 @@ def test_declared_configuration_cannot_mutate_after_validation(
     content = _credential_package_with_nested_declared_content().model_dump(mode="json")
     del content["configuration"]["store"]
     package = ConfigurationPackage.model_validate(content)
-    validate_package_credentials(package)
+    validate_package_credentials(package, declarations=PACKAGED_DECLARATIONS)
     declared_content = package.declared_content()
     checksum = package.checksum()
 
@@ -621,7 +623,7 @@ def test_declared_configuration_cannot_mutate_after_validation(
 
     assert package.declared_content() == declared_content
     assert package.checksum() == checksum
-    validate_package_credentials(package)
+    validate_package_credentials(package, declarations=PACKAGED_DECLARATIONS)
 
 
 def test_a_previously_declared_store_stays_immutable_when_validation_refuses_it() -> None:
@@ -630,7 +632,7 @@ def test_a_previously_declared_store_stays_immutable_when_validation_refuses_it(
     content = package.declared_content()
     checksum = package.checksum()
     with pytest.raises(CredentialConfigurationError) as caught:
-        validate_package_credentials(package)
+        validate_package_credentials(package, declarations=PACKAGED_DECLARATIONS)
     assert str(caught.value) == UNSUPPORTED_STORE_MESSAGE
 
     with pytest.raises(TypeError):
@@ -662,8 +664,9 @@ def test_package_rejects_machine_local_directory() -> None:
 
 def test_always_null_legacy_fields_stay_out_of_package_identity() -> None:
     # Refused when non-null, or absent, so hashing a constant only makes removal a rehash
-    # later. A source adapter that IS declared is serialized and hashed; see
-    # tests/runtime_schema/test_registered_source_declaration.py.
+    # later. A source adapter that IS declared is serialized and hashed, so that a version stored by
+    # an earlier release keeps its checksum; validation and the start of a run refuse it (spec 031).
+    # See tests/runtime_schema/test_registered_source_declaration.py.
     declared_content = _credential_package().declared_content()
 
     assert "adapters_path" not in declared_content["configuration"]
@@ -1246,7 +1249,7 @@ def test_inline_credential_is_refused_without_echoing_value() -> None:
     package = ConfigurationPackage.model_validate(data)
 
     with pytest.raises(CredentialConfigurationError) as caught:
-        validate_package_credentials(package)
+        validate_package_credentials(package, declarations=PACKAGED_DECLARATIONS)
 
     assert "inline credential" in str(caught.value)
     assert canary not in str(caught.value)
@@ -1265,7 +1268,7 @@ def test_prometheus_custom_headers_are_refused_without_echoing_values() -> None:
     package = ConfigurationPackage.model_validate(data)
 
     with pytest.raises(CredentialConfigurationError) as caught:
-        validate_package_credentials(package)
+        validate_package_credentials(package, declarations=PACKAGED_DECLARATIONS)
 
     assert "unsupported declared settings" in str(caught.value)
     assert canary not in str(caught.value)
@@ -1284,7 +1287,7 @@ def test_generic_rest_api_custom_headers_are_refused_without_echoing_values() ->
     package = ConfigurationPackage.model_validate(data)
 
     with pytest.raises(CredentialConfigurationError) as caught:
-        validate_package_credentials(package)
+        validate_package_credentials(package, declarations=PACKAGED_DECLARATIONS)
 
     assert "unsupported declared settings" in str(caught.value)
     assert canary not in str(caught.value)
@@ -1370,7 +1373,7 @@ def test_unproved_adapter_settings_are_refused_without_echoing_values(
     package = ConfigurationPackage.model_validate(data)
 
     with pytest.raises(CredentialConfigurationError) as caught:
-        validate_package_credentials(package)
+        validate_package_credentials(package, declarations=PACKAGED_DECLARATIONS)
 
     assert "unsupported declared settings" in str(caught.value)
     assert canary not in str(caught.value)
@@ -1390,7 +1393,7 @@ def test_unsupported_adapter_settings_name_fields_in_stable_order_without_echoin
     package = ConfigurationPackage.model_validate(data)
 
     with pytest.raises(CredentialConfigurationError) as caught:
-        validate_package_credentials(package)
+        validate_package_credentials(package, declarations=PACKAGED_DECLARATIONS)
 
     message = str(caught.value)
     assert message == (
@@ -1415,7 +1418,7 @@ def test_unsupported_adapter_settings_render_hostile_names_safely_without_echoin
     package = ConfigurationPackage.model_validate(data)
 
     with pytest.raises(CredentialConfigurationError) as caught:
-        validate_package_credentials(package)
+        validate_package_credentials(package, declarations=PACKAGED_DECLARATIONS)
 
     message = str(caught.value)
     expected_names = json.dumps(
@@ -1435,7 +1438,7 @@ def _unsupported_adapter_settings_message(settings: Mapping[str, object]) -> str
     package = ConfigurationPackage.model_validate(data)
 
     with pytest.raises(CredentialConfigurationError) as caught:
-        validate_package_credentials(package)
+        validate_package_credentials(package, declarations=PACKAGED_DECLARATIONS)
 
     return str(caught.value)
 
@@ -1505,7 +1508,7 @@ def test_generic_rest_schema_mapping_endpoints_are_secret_safe(
     package = ConfigurationPackage.model_validate(data)
 
     with pytest.raises(CredentialConfigurationError) as caught:
-        validate_package_credentials(package)
+        validate_package_credentials(package, declarations=PACKAGED_DECLARATIONS)
 
     assert "/configuration/schema_mapping/0/mapping" in str(caught.value)
     assert "relative request path" in str(caught.value)
@@ -1524,7 +1527,7 @@ def test_generic_rest_schema_mapping_accepts_relative_resource_paths(adapter_nam
         {"name": "Interface", "mapping": "/api/v1/interfaces"},
     ]
 
-    validate_package_credentials(ConfigurationPackage.model_validate(data))
+    validate_package_credentials(ConfigurationPackage.model_validate(data), declarations=PACKAGED_DECLARATIONS)
 
 
 def test_closed_registered_settings_do_not_change_legacy_sync_config() -> None:
@@ -1610,31 +1613,47 @@ def test_url_settings_refuse_credential_bearing_forms_without_echo(
     package = ConfigurationPackage.model_validate(data)
 
     with pytest.raises(CredentialConfigurationError) as caught:
-        validate_package_credentials(package)
+        validate_package_credentials(package, declarations=PACKAGED_DECLARATIONS)
 
     assert "cannot contain user information, query parameters, or fragments" in str(caught.value)
     assert canary not in str(caught.value)
 
 
 def test_multiple_invalid_url_settings_choose_the_same_first_error_across_hash_seeds() -> None:
+    """Two settings of one block hold an invalid address; every hash seed reports the same one first.
+
+    The generic REST API adapter has two address settings (`url` and `api_endpoint`); its declaration
+    is part of the Sync package again since T147 (FR-076), so the script reads it from there.
+    """
     canaries = ("api-endpoint-query-canary", "url-query-canary")
+    repository = str(Path(__file__).resolve().parents[2])
     script = textwrap.dedent(
         f"""
+        import sys
+
+        sys.path.insert(0, {repository!r})
+
         from infrahub_sync.configuration import (
             ConfigurationPackage,
             CredentialConfigurationError,
             validate_package_credentials,
         )
+        from infrahub_sync.configuration.capabilities import PACKAGED_DECLARATIONS
+        from tests.declaration_sources import InMemoryDeclarationSource
+
+        infrahub = PACKAGED_DECLARATIONS.get("infrahub")
+        generic_rest = PACKAGED_DECLARATIONS.get("genericrestapi")
+        declarations = InMemoryDeclarationSource([generic_rest, infrahub])
 
         package = ConfigurationPackage.model_validate(
             {{
                 "format_version": 1,
                 "configuration": {{
-                    "name": "from-aci",
+                    "name": "from-genericrestapi",
                     "source": {{
-                        "name": "aci",
+                        "name": "genericrestapi",
                         "settings": {{
-                            "url": "https://aci.example?token={canaries[1]}",
+                            "url": "https://api.example?token={canaries[1]}",
                             "api_endpoint": "/api?token={canaries[0]}",
                         }},
                     }},
@@ -1643,7 +1662,7 @@ def test_multiple_invalid_url_settings_choose_the_same_first_error_across_hash_s
             }}
         )
         try:
-            validate_package_credentials(package)
+            validate_package_credentials(package, declarations=declarations)
         except CredentialConfigurationError as exc:
             print(exc)
         """
@@ -1673,7 +1692,7 @@ def test_non_string_url_setting_gets_type_diagnostic_without_echoing_value() -> 
     package = ConfigurationPackage.model_validate(data)
 
     with pytest.raises(CredentialConfigurationError) as caught:
-        validate_package_credentials(package)
+        validate_package_credentials(package, declarations=PACKAGED_DECLARATIONS)
 
     message = str(caught.value)
     assert message == "/configuration/source/settings/url must be declared as a string"
@@ -1691,7 +1710,7 @@ def test_store_inline_credential_is_refused_without_echoing_value() -> None:
     package = ConfigurationPackage.model_validate(data)
 
     with pytest.raises(CredentialConfigurationError) as caught:
-        validate_package_credentials(package)
+        validate_package_credentials(package, declarations=PACKAGED_DECLARATIONS)
 
     assert str(caught.value) == UNSUPPORTED_STORE_MESSAGE
     assert canary not in str(caught.value)
@@ -1709,7 +1728,7 @@ def test_redis_store_rejects_undeclared_credential_settings(setting: str) -> Non
     package = ConfigurationPackage.model_validate(data)
 
     with pytest.raises(CredentialConfigurationError) as caught:
-        validate_package_credentials(package)
+        validate_package_credentials(package, declarations=PACKAGED_DECLARATIONS)
 
     assert str(caught.value) == UNSUPPORTED_STORE_MESSAGE
     assert canary not in str(caught.value)
@@ -1726,7 +1745,7 @@ def test_redis_store_refusal_omits_control_names_and_values() -> None:
     package = ConfigurationPackage.model_validate(data)
 
     with pytest.raises(CredentialConfigurationError) as caught:
-        validate_package_credentials(package)
+        validate_package_credentials(package, declarations=PACKAGED_DECLARATIONS)
 
     message = str(caught.value)
     assert message == UNSUPPORTED_STORE_MESSAGE
@@ -1737,36 +1756,26 @@ def test_redis_store_refusal_omits_control_names_and_values() -> None:
 def test_declared_references_validate_without_resolving_environment() -> None:
     package = _credential_package()
 
-    validate_package_credentials(package)
+    validate_package_credentials(package, declarations=PACKAGED_DECLARATIONS)
 
 
 def test_all_bundled_adapter_modules_have_static_declarations() -> None:
-    expected = {
-        "aci",
-        "genericrestapi",
-        "infrahub",
-        "ipfabricsync",
-        "nautobot",
-        "netbox",
-        "peeringmanager",
-        "prometheus",
-        "slurpitsync",
-    }
+    expected = {"genericrestapi", "infrahub"}
 
-    assert set(BUILTIN_ADAPTER_CAPABILITIES) == expected
-    assert all(capability.contract_version == 1 for capability in BUILTIN_ADAPTER_CAPABILITIES.values())
+    assert set(PackagedDeclarationSource().names()) == expected
+    assert set(PACKAGED_CAPABILITIES) == expected
+    assert all(capability.contract_version == 1 for capability in PACKAGED_CAPABILITIES.values())
 
 
 def test_bundled_destination_writes_only_advertise_remote_operations() -> None:
     assert {
         name: capability.supported_destination_write_operations
-        for name, capability in BUILTIN_ADAPTER_CAPABILITIES.items()
+        for name, capability in PACKAGED_CAPABILITIES.items()
         if capability.supported_destination_write_operations
     } == {"infrahub": frozenset({"create", "update"})}
-    assert BUILTIN_ADAPTER_CAPABILITIES["peeringmanager"].supported_destination_write_operations == frozenset()
 
 
-@pytest.mark.parametrize("capability", BUILTIN_ADAPTER_CAPABILITIES.values(), ids=lambda item: item.adapter_name)
+@pytest.mark.parametrize("capability", PACKAGED_CAPABILITIES.values(), ids=lambda item: item.adapter_name)
 def test_all_bundled_supported_setting_shapes_validate(capability: AdapterConfigurationCapabilities) -> None:
     # Each source names one stored credential, so no credential setting is declared.
     generic_rest_settings: dict[str, object] = {
@@ -1816,14 +1825,14 @@ def test_all_bundled_supported_setting_shapes_validate(capability: AdapterConfig
         "settings": settings_by_adapter[capability.adapter_name],
     }
 
-    validate_package_credentials(ConfigurationPackage.model_validate(data))
+    validate_package_credentials(ConfigurationPackage.model_validate(data), declarations=PACKAGED_DECLARATIONS)
 
 
 def test_capability_lookup_is_exact_and_unknown_is_refused() -> None:
-    assert get_adapter_capabilities("netbox").adapter_name == "netbox"
+    assert get_adapter_capabilities("netbox", declarations=PACKAGED_DECLARATIONS).adapter_name == "netbox"
     for unregistered in ("NetBox", "NETBOX", "netbox ", "custom"):
         with pytest.raises(UnknownAdapterCapabilitiesError, match="no configuration capability declaration"):
-            get_adapter_capabilities(unregistered)
+            get_adapter_capabilities(unregistered, declarations=PACKAGED_DECLARATIONS)
 
 
 def test_case_variant_adapter_name_cannot_split_package_identity() -> None:
@@ -1836,7 +1845,7 @@ def test_case_variant_adapter_name_cannot_split_package_identity() -> None:
     # OES-15: every validation refusal is one exception type now. The narrow type still exists
     # where it belongs, pinned by test_capability_lookup_is_exact_and_unknown_is_refused.
     with pytest.raises(CredentialConfigurationError, match="no configuration capability declaration"):
-        validate_package_credentials(package)
+        validate_package_credentials(package, declarations=PACKAGED_DECLARATIONS)
 
 
 def test_source_only_capability_cannot_claim_destination_writes() -> None:
@@ -1908,7 +1917,7 @@ def test_wrong_adapter_role_is_refused() -> None:
     package = ConfigurationPackage.model_validate(data)
 
     with pytest.raises(CredentialConfigurationError, match="does not support the destination role"):
-        validate_package_credentials(package)
+        validate_package_credentials(package, declarations=PACKAGED_DECLARATIONS)
 
 
 def test_peering_manager_destination_is_refused() -> None:
@@ -1917,7 +1926,7 @@ def test_peering_manager_destination_is_refused() -> None:
     package = ConfigurationPackage.model_validate(data)
 
     with pytest.raises(CredentialConfigurationError, match="does not support the destination role"):
-        validate_package_credentials(package)
+        validate_package_credentials(package, declarations=PACKAGED_DECLARATIONS)
 
 
 def test_findings_use_deterministic_interface_order() -> None:
@@ -2023,7 +2032,7 @@ def test_endpoint_settings_separate_absolute_bases_from_relative_paths(
     package = ConfigurationPackage.model_validate(data)
 
     with pytest.raises(CredentialConfigurationError) as caught:
-        validate_package_credentials(package)
+        validate_package_credentials(package, declarations=PACKAGED_DECLARATIONS)
 
     assert str(caught.value) == f"/configuration/source/settings/{setting_name} {expected}"
 
@@ -2037,7 +2046,7 @@ def test_relative_endpoint_forms_remain_accepted(endpoint: str) -> None:
         "settings": {"url": "https://api.example", "api_endpoint": endpoint},
     }
 
-    validate_package_credentials(ConfigurationPackage.model_validate(data))
+    validate_package_credentials(ConfigurationPackage.model_validate(data), declarations=PACKAGED_DECLARATIONS)
 
 
 def test_unknown_store_type_with_settings_is_refused_not_a_key_error() -> None:
@@ -2047,7 +2056,7 @@ def test_unknown_store_type_with_settings_is_refused_not_a_key_error() -> None:
     package = ConfigurationPackage.model_validate(data)
 
     with pytest.raises(CredentialConfigurationError) as caught:
-        validate_package_credentials(package)
+        validate_package_credentials(package, declarations=PACKAGED_DECLARATIONS)
 
     assert str(caught.value) == UNSUPPORTED_STORE_MESSAGE
 
@@ -2085,7 +2094,7 @@ def test_credential_validation_diagnostics_are_bounded_like_the_parse_boundary()
     package = ConfigurationPackage.model_validate(data)
 
     with pytest.raises(CredentialConfigurationError) as caught:
-        validate_package_credentials(package)
+        validate_package_credentials(package, declarations=PACKAGED_DECLARATIONS)
 
     message = str(caught.value)
     assert len(message) < 512
@@ -2099,7 +2108,7 @@ def test_bounded_setting_name_list_reports_what_it_omitted() -> None:
     package = ConfigurationPackage.model_validate(data)
 
     with pytest.raises(CredentialConfigurationError) as caught:
-        validate_package_credentials(package)
+        validate_package_credentials(package, declarations=PACKAGED_DECLARATIONS)
 
     message = str(caught.value)
     assert message.endswith("and 24 more")

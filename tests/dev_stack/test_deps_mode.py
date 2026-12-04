@@ -77,12 +77,24 @@ def _resolved(*, infrahub: bool) -> dict[str, Any]:
             "volumes": [SOURCE_MOUNT, CA_VOLUME],
         },
     }
+    services["sync-build-worker"] = {
+        "environment": {
+            **services["sync-worker"]["environment"],
+            "INFRAHUB_SYNC_BUILD_WORK_POOL": "custom-build",
+            "INFRAHUB_SYNC_BUILD_EXTRA_INDEX_URLS": "https://package-index/simple/ https://extra.example/simple/",
+        },
+    }
+    services["package-index"] = {"ports": _port(443, "9443")}
     if infrahub:
         services["infrahub-server"] = {
             "ports": _port(8000, "8000"),
             "environment": {"INFRAHUB_INITIAL_ADMIN_TOKEN": ADMIN_TOKEN},
         }
-    return {"name": "infrahub-sync-dev", "services": services}
+    return {
+        "name": "infrahub-sync-dev",
+        "services": services,
+        "secrets": {"build-netrc": {"file": "/host/build.netrc"}},
+    }
 
 
 class _Result:
@@ -276,10 +288,12 @@ def test_dev_worker_runs_in_the_foreground_against_the_loopback_publications(
     context: Context, fake: FakeDocker, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("INFRAHUB_SYNC_BUILD_INDEX_URL", "https://build.example/simple/")
 
     _body(dev.dev_worker)(context)
 
     command, kwargs = fake.calls[-1]
+    assert not kwargs["env"]["INFRAHUB_SYNC_BUILD_INDEX_URL"]
     assert command == f"{sys.executable} -m infrahub_sync.service.worker --pool infrahub-sync"
     assert kwargs["pty"] is True
     assert not kwargs.get("asynchronous")
@@ -296,6 +310,22 @@ def test_dev_worker_runs_in_the_foreground_against_the_loopback_publications(
     assert environment["INFRAHUB_SYNC_WORKER_TOKEN"] == WORKER_TOKEN
     assert "INFRAHUB_SYNC_ENCRYPTION_KEY" not in environment
     assert list(tmp_path.iterdir()) == []
+
+
+def test_host_build_worker_uses_the_build_pool_and_host_addresses(context: Context, fake: FakeDocker) -> None:
+    _body(dev.dev_build_worker)(context, preset="preview")
+
+    command, kwargs = fake.calls[-1]
+    assert command.endswith(" -m infrahub_sync.service.worker --pool custom-build --role build")
+    assert kwargs["pty"] is True
+    environment = kwargs["env"]
+    assert environment["INFRAHUB_SYNC_API_URL"] == "http://127.0.0.1:8001"
+    assert environment["PREFECT_API_URL"] == "http://127.0.0.1:4230/api"
+    assert environment["INFRAHUB_SYNC_BUILD_NETRC_FILE"] == "/host/build.netrc"
+    assert (
+        environment["INFRAHUB_SYNC_BUILD_EXTRA_INDEX_URLS"]
+        == "https://localhost:9443/simple/ https://extra.example/simple/"
+    )
 
 
 def test_the_host_worker_is_given_no_credential_the_shell_exports(
@@ -559,7 +589,7 @@ def test_dev_smoke_with_the_sync_containers_skips_the_host_process_check(
 
 
 def test_the_dev_namespace_holds_the_dependencies_mode_tasks() -> None:
-    assert {"deps", "api", "worker"} <= set(dev.ns.task_names)
+    assert {"deps", "api", "worker", "build-worker"} <= set(dev.ns.task_names)
 
 
 def test_dev_deps_with_the_sync_preset_starts_the_core_services_only(context: Context, fake: FakeDocker) -> None:
@@ -575,23 +605,25 @@ def test_dev_deps_with_the_preview_preset_starts_netbox_and_seeds_infrahub(
     context: Context, fake: FakeDocker, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     events: list[str] = []
+    monkeypatch.setattr(dev, "_publish_local", lambda *_args: events.append("publish"))
     monkeypatch.setattr(dev, "ensure_netbox", lambda *_args: events.append("netbox"))
     monkeypatch.setattr(dev, "load_smoke_dataset", lambda *_args: events.append("seed"))
 
     _body(dev.dev_deps)(context, preset="preview")
 
-    assert events == ["netbox", "seed"]
-    assert fake.compose_commands()[0].startswith("docker compose --profile infrahub ")
+    assert events == ["netbox", "publish", "seed"]
+    assert fake.compose_commands()[0].startswith("docker compose --profile infrahub --profile package-index ")
 
 
 def test_dev_deps_with_the_demo_preset_starts_netbox_and_seeds_nothing(
     context: Context, fake: FakeDocker, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     events: list[str] = []
+    monkeypatch.setattr(dev, "_publish_local", lambda *_args: events.append("publish"))
     monkeypatch.setattr(dev, "ensure_netbox", lambda *_args: events.append("netbox"))
     monkeypatch.setattr(dev, "load_smoke_dataset", lambda *_args: events.append("seed"))
 
     _body(dev.dev_deps)(context, preset="demo")
 
-    assert events == ["netbox"]
-    assert fake.compose_commands()[0].startswith("docker compose --profile infrahub ")
+    assert events == ["netbox", "publish"]
+    assert fake.compose_commands()[0].startswith("docker compose --profile infrahub --profile package-index ")

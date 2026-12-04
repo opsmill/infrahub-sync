@@ -487,10 +487,14 @@ def container_reachable_host() -> str:
 SMOKE_FIELDS = ("name", "type")
 # The stored credential both blocks of the smoke package name.
 SMOKE_CREDENTIAL = "infrahub-token"
+# The name of the smoke configuration. A deployment refuses a second configuration with the
+# name of another (`409 configuration-name-in-use`), so each case that registers on a
+# deployment that another case registered on already passes a name of its own.
+SMOKE_NAME = "compose-suite-registered"
 
 
-def smoke_package(destination_url: str) -> dict[str, Any]:
-    """The declared package this suite registers.
+def smoke_package(destination_url: str, name: str = SMOKE_NAME) -> dict[str, Any]:
+    """The declared package this suite registers, under the configuration name ``name``.
 
     Infrahub to Infrahub against the fixture's own instance: `main` as the
     source, the disposable smoke branch as the destination. Both blocks name the
@@ -500,7 +504,7 @@ def smoke_package(destination_url: str) -> dict[str, Any]:
     return {
         "format_version": 1,
         "configuration": {
-            "name": "compose-suite-registered",
+            "name": name,
             "source": {
                 "name": "infrahub",
                 "credential": SMOKE_CREDENTIAL,

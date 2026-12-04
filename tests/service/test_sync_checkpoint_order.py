@@ -18,6 +18,8 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
+from infrahub_sync.configuration.capabilities import PACKAGED_DECLARATIONS
+
 pytest.importorskip("prefect")
 pytest.importorskip("opsmill_prefect_extras")
 
@@ -51,6 +53,9 @@ from tests.service.execution_fixtures import (
 
 if TYPE_CHECKING:
     from infrahub_sync.product_store import ProductProjection
+
+# NetBox is only the example source here; the loading step is not under test (tests/conftest.py).
+pytestmark = pytest.mark.usefixtures("netbox_runs_without_adapter_row")
 
 # The fields that the Sync API releases for each block of the registered package.
 RELEASED = {"source": {"token": "sync-source-canary"}, "destination": {"token": "sync-destination-canary"}}
@@ -164,7 +169,10 @@ def stage(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> _SyncStage:
     stored = inner.lookup_configuration_version(binding[0], binding[1]).value
     assert stored is not None
     runtime = resolve_runtime_instance(
-        ConfigurationPackage.model_validate(stored.declared_content), directory=str(tmp_path), released=RELEASED
+        ConfigurationPackage.model_validate(stored.declared_content),
+        directory=str(tmp_path),
+        released=RELEASED,
+        declarations=PACKAGED_DECLARATIONS,
     )
     runtime._configuration_binding = binding
 

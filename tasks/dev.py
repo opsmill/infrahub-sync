@@ -12,11 +12,20 @@ The `dev` namespace (`dev.build`, `dev.start`, `dev.restart`, `dev.stop`, `dev.d
   worker syncs into an Infrahub that runs elsewhere, by default one on this host at
   `http://host.docker.internal:8000` (`INFRAHUB_SYNC_DEV_INFRAHUB_URL` changes it).
 - `infrahub`: `sync` plus a local Infrahub (`infrahub` profile).
-- `preview`: `infrahub` plus the local NetBox from the `netbox` tasks, and the smoke
-  dataset seeded into the local Infrahub: one command from a fresh clone to a stack to try.
-- `demo`: `infrahub` plus the local NetBox, and nothing written into Infrahub. `dev.demo`
-  starts it, then loads the NetBox demo's schema and registers its configuration with
-  `infrahub-sync demo prepare netbox`, run on the host.
+- `preview`: `infrahub` plus the local NetBox from the `netbox` tasks, the package index of
+  this computer (`package-index` profile), and the smoke dataset seeded into the local
+  Infrahub: one command from a fresh clone to a stack to try.
+- `demo`: `infrahub` plus the local NetBox and the package index, and nothing written into
+  Infrahub. `dev.demo` starts it, then loads the NetBox demo's schema and registers its
+  configuration with `infrahub-sync demo prepare netbox`, run on the host. The build
+  worker reads the local package index as an additional index.
+
+A preset with the package index runs `adapters.publish-local` before it starts the
+containers: it builds the adapter packages under `adapters/` into `development/package-index/`
+and creates the development certificate authority. Once that folder holds the authority, and
+the shell does not set INFRAHUB_SYNC_CA_CERTIFICATES, every Compose command of these tasks
+sets it to `development/package-index/ca-certificates/`, so the Sync services of every preset
+trust the package index and a restart keeps the same mount.
 
 `dev.start --preset NAME` and `dev.deps --preset NAME` select one, `dev.infrahub` and
 `dev.preview` are `dev.start` with that preset, and `INFRAHUB_SYNC_DEV_PRESET` selects one
@@ -28,9 +37,9 @@ local NetBox runs, the stored `netbox-token` credential defaults to its token wh
 With `--infrahub-network NAME`, or `INFRAHUB_SYNC_DEV_INFRAHUB_NETWORK`, the preset is
 `sync` and the worker joins that network.
 
-`dev.deps` starts the core services, and the preset's Infrahub and NetBox, and returns; `dev.api` and
-`dev.worker` then run the Sync API and the worker on the host, each in the foreground,
-against those containers' loopback publications. No task writes a PID file or keeps a
+`dev.deps` starts the dependencies selected by the preset. Run `dev.api` and `dev.worker` on
+the host, and `dev.build-worker` for source builds. Each runs in the foreground against
+the containers' loopback publications. No task writes a PID file or keeps a
 process in the background. `dev.smoke` notices this mode from the running containers
 (the Prefect server runs, no `sync-api` container does) and first checks both host
 processes through the Sync API's `GET /api/health`.
@@ -48,8 +57,9 @@ variable that changes the stack changes the tasks too.
 matches the checkout: the image carries the hash of the files that shape it as a label,
 and a change to the Python source alone never changes that hash, because the stack mounts
 the source over the installed copy. A change to the web interface's build inputs under
-`frontend/` changes it, because the image carries the built web interface. After a change
-there, `dev.start` or `dev.build` rebuilds the image; `dev.restart` does not.
+`frontend/`, or to an adapter project under `adapters/`, changes it, because the image
+carries the built web interface and the built adapter files. After a change there,
+`dev.start` or `dev.build` rebuilds the image; `dev.restart` does not.
 
 To use an Infrahub started from Infrahub's own Compose file (`docker compose -p infrahub`),
 run `dev.start --infrahub-network infrahub_default`: the stack runs the Sync services only and
@@ -62,14 +72,18 @@ import hashlib
 import ipaddress
 import json
 import os
+import re
 import shlex
 import sys
+import tempfile
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, Literal
 from urllib.parse import urlsplit, urlunsplit
 
 from invoke import Collection, Context, task
 
+from .adapters import CA_CERTIFICATES_VARIABLE, development_ca_directory
+from .adapters import publish_local as publish_local_task
 from .netbox import (
     DEMO_DATASET,
     DEV_STACK_PROJECT,
@@ -98,16 +112,22 @@ NAMESPACE = "INFRAHUB-SYNC-DEV"
 API_URL = "http://127.0.0.1:8001"
 # The development stack's Compose file, relative to the repository root.
 DEV_COMPOSE_FILE = "development/docker-compose.yml"
+# The `.env` file that Compose reads from the project directory of the development file.
+DEV_ENV_FILE = REPO_BASE / "development" / ".env"
 # The Infrahub services' own file, which the development file includes.
 INFRAHUB_COMPOSE_FILE = REPO_BASE / "development" / "docker-compose.infrahub.yml"
 # The default profile of the Compose commands, which the benchmark runner's start and build
 # use: the Sync services. The core services (PostgreSQL, the object store, the Prefect
 # server) have no profile and always start.
 START_PROFILES = ("sync",)
+# The profiles of a preset with a local Infrahub.
+INFRAHUB_PROFILES = ("sync", "infrahub")
+# The profile of the package index of this computer (spec 031, FR-083).
+PACKAGE_INDEX_PROFILE = "package-index"
 # Every profile of the development file, so `dev.destroy` removes every service it started.
-ALL_PROFILES = ("sync", "infrahub")
+ALL_PROFILES = (*INFRAHUB_PROFILES, PACKAGE_INDEX_PROFILE)
 # The services `dev.restart` recreates so they import the mounted source again.
-SYNC_SERVICES = ("sync-bootstrap", "sync-api", "sync-worker")
+SYNC_SERVICES = ("sync-bootstrap", "sync-api", "sync-worker", "sync-build-worker")
 # The API token of the dev stack's `admin` account, the value docker-compose.yml defaults to.
 API_TOKEN = "infrahub-sync-dev-token"  # noqa: S105 -- a local-only development credential
 ADMIN_PASSWORD = "infrahub-sync-dev-password"  # noqa: S105 -- the public default of development/docker-compose.yml
@@ -156,8 +176,21 @@ BUILD_INPUT_FRONTEND_PATHS = (
     "frontend/src",
     "frontend/vendor/infrahub/frontend/packages/ui",
 )
+# The adapter projects, which the Dockerfile's `adapter-files` stage builds into the adapter
+# files of the image. A change to a project must rebuild the image, because the stack registers
+# the adapter files that the image holds. Hashed like the paths above, but only what
+# `.dockerignore` lets into the build context of each project `adapters/<project>/`: the three
+# files below, and each entry whose name starts with the package prefix and does not end with a
+# skipped suffix. `uv.lock` is one of the three: the adapter build installs the versions that
+# the lock of the project records.
+BUILD_INPUT_ADAPTER_PATHS = ("adapters",)
+BUILD_INPUT_ADAPTER_PROJECT_FILES = ("pyproject.toml", "uv.lock", "infrahub-sync-adapter.json")
+BUILD_INPUT_ADAPTER_PACKAGE_PREFIX = "infrahub_sync_"
+BUILD_INPUT_ADAPTER_SKIPPED_SUFFIXES = (".egg-info",)
 # Directories that a local install or build creates and the image build never copies.
-BUILD_INPUT_SKIPPED_DIRECTORIES = frozenset({"node_modules", "dist", "__pycache__"})
+BUILD_INPUT_SKIPPED_DIRECTORIES = frozenset(
+    {"node_modules", "dist", "__pycache__", ".venv", ".pytest_cache", ".ruff_cache"}
+)
 # Files `.dockerignore` keeps out of the build context: hashing them would ask for a rebuild
 # that changes nothing in the image, for example after Finder writes a `.DS_Store`.
 BUILD_INPUT_SKIPPED_FILES = frozenset({".DS_Store"})
@@ -181,6 +214,8 @@ PUBLIC_INFRAHUB_ADMIN_TOKEN = "06438eb2-8019-4776-878c-0941b1f1d1ec"  # noqa: S1
 # What `dev.smoke` sets so the smoke suite reads the development stack's settings.
 SMOKE_STACK_VARIABLE = "INFRAHUB_SYNC_SMOKE_STACK"
 SMOKE_COMMAND = "uv run pytest -m smoke tests/dev_stack/smoke -q"
+# The label that Compose puts on each container of a project, with the name of the project.
+COMPOSE_PROJECT_LABEL = "com.docker.compose.project"
 # The value `dev.smoke` sets in dependencies mode, where the worker runs on the host and a
 # package therefore names Infrahub by its host publication.
 DEPS_SMOKE_STACK = "dev-deps"
@@ -211,6 +246,8 @@ INFRAHUB_TOKEN_VARIABLE = "INFRAHUB_API_TOKEN"  # noqa: S105 -- a variable name
 SYNC_URL_VARIABLE = "INFRAHUB_SYNC_API_URL"
 SYNC_TOKEN_VARIABLE = "INFRAHUB_SYNC_API_TOKEN"  # noqa: S105 -- a variable name
 DEMO_BRANCH = "netbox-demo-1"
+# The package index of the stack, as the build worker reaches it on the stack's network.
+DEMO_PACKAGE_INDEX = "https://package-index/simple/"
 
 
 class DevStackError(RuntimeError):
@@ -229,16 +266,20 @@ class Preset:
     netbox: bool = False
     # The smoke dataset, loaded into the local Infrahub once the stack runs.
     smoke_dataset: bool = False
+    # The package index of this computer, the `package-index` profile; `adapters.publish-local` runs first.
+    package_index: bool = False
 
     @property
     def profiles(self) -> tuple[str, ...]:
         """The profiles `dev.start` selects."""
-        return ALL_PROFILES if self.local_infrahub else START_PROFILES
+        profiles = INFRAHUB_PROFILES if self.local_infrahub else START_PROFILES
+        return (*profiles, PACKAGE_INDEX_PROFILE) if self.package_index else profiles
 
     @property
     def deps_profiles(self) -> tuple[str, ...]:
-        """The profiles `dev.deps` selects: the core services, which have none, and the preset's Infrahub."""
-        return DEPS_PROFILES if self.local_infrahub else ()
+        """Start the preset dependencies, including its local index when selected."""
+        profiles = DEPS_PROFILES if self.local_infrahub else ()
+        return (*profiles, PACKAGE_INDEX_PROFILE) if self.package_index else profiles
 
 
 PRESETS: dict[str, Preset] = {
@@ -248,16 +289,19 @@ PRESETS: dict[str, Preset] = {
         Preset("infrahub", "the `sync` preset and a local Infrahub", local_infrahub=True),
         Preset(
             "preview",
-            "the `infrahub` preset, the local NetBox and the smoke dataset in Infrahub",
+            "the `infrahub` preset, the local NetBox, the package index and the smoke dataset in Infrahub",
             local_infrahub=True,
             netbox=True,
             smoke_dataset=True,
+            package_index=True,
         ),
         Preset(
             "demo",
-            "the `infrahub` preset and the local NetBox with the `demo` dataset, ready for the NetBox demo",
+            "the `infrahub` preset, the local NetBox with the `demo` dataset and the package index, "
+            "ready for the NetBox demo",
             local_infrahub=True,
             netbox=True,
+            package_index=True,
         ),
     )
 }
@@ -335,9 +379,13 @@ class DevSettings:
     # `host_environment()` moves onto the loopback publications.
     api_environment: Mapping[str, str] = field(default_factory=dict)
     worker_environment: Mapping[str, str] = field(default_factory=dict)
+    build_environment: Mapping[str, str] = field(default_factory=dict)
+    build_netrc: str = "/dev/null"
+    package_index_publication: Publication | None = None
     # The host directories bound into each container, by container path.
     api_binds: Mapping[str, str] = field(default_factory=dict)
     worker_binds: Mapping[str, str] = field(default_factory=dict)
+    build_binds: Mapping[str, str] = field(default_factory=dict)
     # The preset the settings were resolved for; `infrahub` is None unless it runs a local Infrahub.
     preset: Preset = PRESETS["infrahub"]
     # Whether the local NetBox runs, read by `dev_settings()`; the `preview` and `demo` presets imply it.
@@ -508,8 +556,12 @@ def parse_dev_settings(
         object_store=_bundled_store_publication(services),
         api_environment=_environment(services, "sync-api"),
         worker_environment=_environment(services, "sync-worker"),
+        build_environment=_environment(services, "sync-build-worker"),
+        build_netrc=(resolved.get("secrets") or {}).get("build-netrc", {}).get("file", "/dev/null"),
+        package_index_publication=_optional_publication(services, "package-index", 443),
         api_binds=_binds(services, "sync-api"),
         worker_binds=_binds(services, "sync-worker"),
+        build_binds=_binds(services, "sync-build-worker"),
         preset=preset,
     )
 
@@ -620,8 +672,9 @@ def resolved_compose(context: Context | None = None, target: ComposeTarget | Non
     target = target or ComposeTarget()
     command = f"{_compose_command(target.project, target.profiles)} config --format json"
     options: dict[str, Any] = {"hide": True, "warn": True, "pty": False}
-    if target.env:
-        options["env"] = dict(target.env)
+    environment = _compose_environment(runner, target)
+    if environment:
+        options["env"] = environment
     with runner.cd(ESCAPED_REPO_PATH):
         result = runner.run(command, **options)
     if result is None or not result.ok:
@@ -636,15 +689,30 @@ def resolved_compose(context: Context | None = None, target: ComposeTarget | Non
     return resolved
 
 
-def _frontend_build_inputs(root: Path) -> list[Path]:
-    """Return the files of `BUILD_INPUT_FRONTEND_PATHS` that exist, in hashing order.
+def adapter_build_input(relative: Path) -> bool:
+    """Whether a file of an adapter directory, by its path relative to `adapters/`, reaches the build context."""
+    parts = relative.parts
+    if len(parts) < 2:  # noqa: PLR2004 -- `<project>/<entry>`
+        return False
+    entry = parts[1]
+    if len(parts) == 2 and entry in BUILD_INPUT_ADAPTER_PROJECT_FILES:  # noqa: PLR2004 -- `<project>/<file>`
+        return True
+    return entry.startswith(BUILD_INPUT_ADAPTER_PACKAGE_PREFIX) and not entry.endswith(
+        BUILD_INPUT_ADAPTER_SKIPPED_SUFFIXES
+    )
+
+
+def _tree_build_inputs(root: Path) -> list[Path]:
+    """Return the files of `BUILD_INPUT_FRONTEND_PATHS` and `BUILD_INPUT_ADAPTER_PATHS` that exist, in hashing order.
 
     A directory's files are sorted by relative path, without what `.dockerignore` excludes:
-    `node_modules`, `dist` and `__pycache__` directories, `.DS_Store` and `*.pyc` files.
+    the directories of `BUILD_INPUT_SKIPPED_DIRECTORIES`, `.DS_Store` and `*.pyc` files, and,
+    in an adapter directory, every file that `adapter_build_input` leaves out.
     """
     files: list[Path] = []
-    for name in BUILD_INPUT_FRONTEND_PATHS:
+    for name in (*BUILD_INPUT_FRONTEND_PATHS, *BUILD_INPUT_ADAPTER_PATHS):
         path = root / name
+        adapters = name in BUILD_INPUT_ADAPTER_PATHS
         if path.is_file():
             files.append(path)
         elif path.is_dir():
@@ -655,6 +723,7 @@ def _frontend_build_inputs(root: Path) -> list[Path]:
                 and candidate.name not in BUILD_INPUT_SKIPPED_FILES
                 and not candidate.name.endswith(BUILD_INPUT_SKIPPED_SUFFIXES)
                 and not BUILD_INPUT_SKIPPED_DIRECTORIES.intersection(candidate.relative_to(path).parts)
+                and (not adapters or adapter_build_input(candidate.relative_to(path)))
             )
             files.extend(sorted(found, key=lambda candidate: candidate.relative_to(root).as_posix()))
     return files
@@ -663,16 +732,17 @@ def _frontend_build_inputs(root: Path) -> list[Path]:
 def build_inputs_hash(root: Path = REPO_BASE) -> str:
     """Return the SHA-256 of the image's build inputs.
 
-    The hash covers the bytes of `development/Dockerfile`, `pyproject.toml` and `uv.lock`, in that
-    order, then, for every file of the web interface's build inputs, its relative path
-    and its bytes. A checkout without the frontend submodule still yields a hash.
+    The hash covers the bytes of `development/Dockerfile`, `pyproject.toml` and `uv.lock`, in
+    that order, then, for every file of the web interface's build inputs and of the adapter
+    projects, its relative path and its bytes. A checkout without the frontend submodule
+    or without an adapter project still yields a hash.
     """
     # The demo assets are not hashed on purpose: the dev stack mounts the source tree, and
     # `dev.demo` runs `demo prepare netbox` on the host.
     digest = hashlib.sha256()
     for name in BUILD_INPUT_FILES:
         digest.update((root / name).read_bytes())
-    for path in _frontend_build_inputs(root):
+    for path in _tree_build_inputs(root):
         content = path.read_bytes()
         digest.update(path.relative_to(root).as_posix().encode())
         digest.update(b"\0")
@@ -735,6 +805,49 @@ class ComposeTarget:
     env: Mapping[str, str] | None = None
 
 
+def _env_file_sets(variable: str, env_file: Path) -> bool:
+    """Whether the `.env` file that Compose reads beside the development file sets `variable`."""
+    try:
+        lines = env_file.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return False
+    for line in lines:
+        name, separator, _ = line.strip().removeprefix("export ").partition("=")
+        if separator and name.strip() == variable:
+            return True
+    return False
+
+
+def ca_certificates_environment(env_file: Path | None = None) -> dict[str, str]:
+    """INFRAHUB_SYNC_CA_CERTIFICATES for a Compose command: the development authority's folder, or nothing.
+
+    The folder is set when `adapters.publish-local` has written the development certificate
+    authority, and neither the shell nor `development/.env` sets the variable, so the Sync
+    services trust the package index of the stack (FR-073, FR-083). A folder the developer
+    names is kept as it is: a value in the environment of the command would win over the file.
+    """
+    if os.environ.get(CA_CERTIFICATES_VARIABLE) or _env_file_sets(CA_CERTIFICATES_VARIABLE, env_file or DEV_ENV_FILE):
+        return {}
+    directory = development_ca_directory()
+    return {} if directory is None else {CA_CERTIFICATES_VARIABLE: str(directory)}
+
+
+def _compose_environment(context: Context, target: ComposeTarget) -> dict[str, str] | None:
+    """The `env` of one Compose command, or None to leave the caller's `config.run.env` in place.
+
+    `target.env` alone is passed as it is. With the development authority's folder, the values
+    are added to `config.run.env`, which an `env` argument would otherwise replace.
+    """
+    authority = ca_certificates_environment()
+    build_index = (
+        {"INFRAHUB_SYNC_BUILD_EXTRA_INDEX_URLS": DEMO_PACKAGE_INDEX} if PACKAGE_INDEX_PROFILE in target.profiles else {}
+    )
+    additions = {**authority, **build_index, **dict(target.env or {})}
+    if not additions:
+        return None
+    return {**dict(context.config.run.env or {}), **additions}
+
+
 def compose(context: Context, arguments: str, target: ComposeTarget | None = None, *, pty: bool = False) -> None:
     """Run one Compose command against the development file from the repository root.
 
@@ -743,9 +856,10 @@ def compose(context: Context, arguments: str, target: ComposeTarget | None = Non
     """
     target = target or ComposeTarget()
     command = f"{_compose_command(target.project, target.profiles)} {arguments}"
+    environment = _compose_environment(context, target)
     with context.cd(ESCAPED_REPO_PATH):
-        if target.env:
-            context.run(command, env=dict(target.env), pty=pty)
+        if environment:
+            context.run(command, env=environment, pty=pty)
         else:
             context.run(command, pty=pty)
 
@@ -953,6 +1067,22 @@ def _start_netbox(context: Context, settings: DevSettings) -> None:
         ensure_netbox(context, load_netbox_env(), settings.project)
 
 
+def _publish_local(context: Context) -> None:
+    """Run `adapters.publish-local`: the wheels, the simple index and the certificates of the package index."""
+    publish_local_task(context)
+
+
+def _publish_package_index(context: Context, settings: DevSettings) -> None:
+    """Write the package index before the containers start, when the preset includes it: `preview` and `demo`.
+
+    The `package-index` service refuses to start without the folder, and the Sync services
+    trust the development certificate authority only once it exists.
+    """
+    if settings.preset.package_index:
+        print(f" - [{NAMESPACE}] Building the adapter packages into the package index (adapters.publish-local)")
+        _publish_local(context)
+
+
 def _seed_preview(context: Context, settings: DevSettings) -> None:
     """Load the smoke dataset into the local Infrahub when the preset includes it: `preview`, never `demo`."""
     if settings.preset.smoke_dataset and settings.infrahub is not None:
@@ -1016,10 +1146,12 @@ def host_object_store_url(settings: DevSettings, endpoint: str) -> str:
     return _on_loopback(endpoint, settings.object_store)
 
 
-def host_environment(settings: DevSettings, service: Literal["sync-api", "sync-worker"]) -> dict[str, str]:
-    """The environment of `dev.api` or `dev.worker`: the container's, moved onto the host.
+def host_environment(
+    settings: DevSettings, service: Literal["sync-api", "sync-worker", "sync-build-worker"]
+) -> dict[str, str]:
+    """Use the corresponding container environment for a host API or worker process.
 
-    The settings are the ones the `sync-api` or `sync-worker` container would get, so a
+    The settings are the ones the selected Compose service would get, so a
     shell variable that changes the containers changes the host processes too. Only the
     addresses and paths differ: PostgreSQL, the bundled object store and the Prefect
     server are reached on their loopback publications instead of their service names, an
@@ -1030,8 +1162,11 @@ def host_environment(settings: DevSettings, service: Literal["sync-api", "sync-w
     if settings.postgres is None:
         msg = f"{DEV_COMPOSE_FILE} must publish postgres for the host processes"
         raise DevStackError(msg)
-    source = settings.api_environment if service == "sync-api" else settings.worker_environment
-    binds = settings.api_binds if service == "sync-api" else settings.worker_binds
+    source, binds = {
+        "sync-api": (settings.api_environment, settings.api_binds),
+        "sync-worker": (settings.worker_environment, settings.worker_binds),
+        "sync-build-worker": (settings.build_environment, settings.build_binds),
+    }[service]
     environment = {key: value for key, value in source.items() if value}
     if DATABASE_URL_VARIABLE not in environment:
         msg = f"{service} has no {DATABASE_URL_VARIABLE} in {DEV_COMPOSE_FILE}"
@@ -1052,6 +1187,24 @@ def host_environment(settings: DevSettings, service: Literal["sync-api", "sync-w
         # The container reaches the Sync API by its service name; the host process reaches the
         # loopback publication, where `dev.api` or the `sync-api` container listens.
         environment[WORKER_API_URL_VARIABLE] = settings.sync_api_url
+    if service == "sync-build-worker":
+        environment["INFRAHUB_SYNC_BUILD_NETRC_FILE"] = settings.build_netrc
+        index = settings.package_index_publication
+        if index is not None:
+            variable = "INFRAHUB_SYNC_BUILD_EXTRA_INDEX_URLS"
+            environment[variable] = " ".join(
+                f"https://localhost:{index.port}/simple/" if url == DEMO_PACKAGE_INDEX else url
+                for url in environment.get(variable, "").split()
+            )
+    elif service == "sync-worker":
+        # Invoke inherits the launching shell, which can also configure the build worker.
+        for key in (
+            "INFRAHUB_SYNC_BUILD_NETRC_FILE",
+            "INFRAHUB_SYNC_BUILD_EXTRA_INDEX_URLS",
+            "INFRAHUB_SYNC_BUILD_INDEX_URL",
+        ):
+            if key in os.environ:
+                environment[key] = ""
     return environment
 
 
@@ -1125,6 +1278,66 @@ def check_host_processes(settings: DevSettings) -> None:
         raise DevStackError(msg)
 
 
+def api_port_projects(context: Context, settings: DevSettings) -> list[str] | None:
+    """Return the Compose project of each container that publishes the Sync API port on the host.
+
+    A container that no Compose project started gives an empty name. The list is empty when no
+    container publishes the port, as in dependencies mode, where `dev.api` listens on the host.
+    `None` means that Docker did not list the containers.
+
+    The `publish` filter of `docker ps` matches the port inside the container, not the host port,
+    so the command lists every running container with its publications and the host side is read
+    here.
+    """
+    port = int(settings.sync_api.port)
+    row_format = shlex.quote(f'{{{{.Label "{COMPOSE_PROJECT_LABEL}"}}}}\t{{{{.Ports}}}}')
+    result = context.run(f"docker ps --format {row_format}", hide=True, warn=True, pty=False)
+    if result is None or not result.ok:
+        return None
+    projects = []
+    for row in result.stdout.splitlines():
+        project, _, ports = row.partition("\t")
+        if publishes_host_port(ports, port):
+            projects.append(project.strip())
+    return projects
+
+
+# One publication in the `Ports` column of `docker ps`: `0.0.0.0:8001->8000/tcp`,
+# `[::]:8001->8000/tcp`, or a range such as `127.0.0.1:7000-7001->7000-7001/tcp`.
+_HOST_PUBLICATION = re.compile(r":(?P<first>\d+)(?:-(?P<last>\d+))?->")
+
+
+def publishes_host_port(ports: str, port: int) -> bool:
+    """Return whether the `Ports` column of `docker ps` publishes `port` on the host."""
+    for match in _HOST_PUBLICATION.finditer(ports):
+        first = int(match["first"])
+        last = int(match["last"] or first)
+        if first <= port <= last:
+            return True
+    return False
+
+
+def smoke_stack_mismatch(context: Context, settings: DevSettings) -> str | None:
+    """Return why the smoke suite must not run against the Sync API port, or `None` when it may.
+
+    The smoke suite writes to the stack that answers at the Sync API port. It runs only when no
+    container publishes that port (dependencies mode) or when each container that does belongs to
+    `settings.project`, the Compose project that `dev.smoke` names (spec 031, FR-070). When Docker
+    does not list the containers, the owner of the port is not known, and the suite does not run.
+    """
+    port = settings.sync_api.port
+    projects = api_port_projects(context, settings)
+    if projects is None:
+        return f"Docker did not list the containers, so the Compose project that publishes port {port} is not known"
+    others = sorted({project or "(no Compose project)" for project in projects if project != settings.project})
+    if not others:
+        return None
+    return (
+        f"the container that publishes port {port} belongs to the Compose project {', '.join(others)}, "
+        f"not to {settings.project}, which `invoke dev.smoke` names"
+    )
+
+
 # ----- The `dev` namespace -----------------------------------------------------------------
 
 
@@ -1155,6 +1368,7 @@ def _run_stack(context: Context, settings: DevSettings) -> None:
     """
     _rebuild_when_stale(context, settings)
     _start_netbox(context, settings)
+    _publish_package_index(context, settings)
     compose(
         context,
         f"up --detach --wait --wait-timeout {WAIT_TIMEOUT_SECONDS}",
@@ -1192,10 +1406,11 @@ def dev_infrahub(context: Context) -> None:
 
 @task(name="preview")
 def dev_preview(context: Context) -> None:
-    """Start the `preview` preset: a local Infrahub, the local NetBox and the smoke dataset (`dev.start --preset preview`).
+    """Start the `preview` preset: a local Infrahub, the local NetBox, the package index and the smoke dataset.
 
-    A NetBox that does not exist yet gets the `demo` dataset; an existing NetBox keeps its
-    data. The smoke dataset is written to the local Infrahub, as `dev.seed` does.
+    The same as `dev.start --preset preview`. Runs `adapters.publish-local` first. A NetBox that
+    does not exist yet gets the `demo` dataset; an existing NetBox keeps its data. The smoke
+    dataset is written to the local Infrahub, as `dev.seed` does.
     """
     _start_stack(context, preset="preview")
 
@@ -1263,6 +1478,11 @@ def dev_seed(context: Context) -> None:
 def dev_smoke(context: Context) -> None:
     """Seed the smoke dataset, then run the smoke suite against the running stack."""
     settings = _seed_settings(context)
+    # The seed and the suite write; neither may reach a stack of another Compose project.
+    mismatch = smoke_stack_mismatch(context, settings)
+    if mismatch is not None:
+        msg = f"{mismatch}; the smoke dataset and the smoke suite write only to the stack that dev.smoke names"
+        raise DevStackError(msg)
     stack = "dev"
     if in_dependencies_mode(context, settings):
         print(
@@ -1287,9 +1507,9 @@ def dev_deps(context: Context, preset: str = "", infrahub_network: str = "") -> 
     """Start the core services, and the preset's Infrahub and NetBox, for a Sync API and worker run on the host.
 
     Rebuilds the image when its inputs changed, starts the containers, converges the
-    database, the bucket, the work pool and the deployment with a one-off `sync-bootstrap`
-    container, prints the URLs and returns. Run `dev.api` and `dev.worker` next, each in
-    its own terminal. The preset is chosen as `dev.start` chooses it. Without a local
+    database, the bucket, the work pools and their deployments with a one-off `sync-bootstrap`
+    container, prints the URLs and returns. Run `dev.api` and `dev.worker` in separate
+    terminals. For source builds, also run `dev.build-worker` with the same preset. The preset is chosen as `dev.start` chooses it. Without a local
     Infrahub (the `sync` preset, or --infrahub-network NAME), the host worker reaches the
     Infrahub at INFRAHUB_SYNC_DEV_INFRAHUB_URL, which must be an address the host can
     resolve. Refuses to start when INFRAHUB_BIND_ADDRESS publishes Infrahub beyond
@@ -1300,6 +1520,7 @@ def dev_deps(context: Context, preset: str = "", infrahub_network: str = "") -> 
     object_store = host_object_store_url(settings, settings.worker_environment.get(S3_ENDPOINT_VARIABLE, ""))
     _rebuild_when_stale(context, settings)
     _start_netbox(context, settings)
+    _publish_package_index(context, settings)
     profiles = settings.preset.deps_profiles
     compose(
         context,
@@ -1318,7 +1539,10 @@ def dev_deps(context: Context, preset: str = "", infrahub_network: str = "") -> 
     _print_urls(settings, host_worker=True)
     print(f" - [{NAMESPACE}] PostgreSQL  {_publication_address(settings.postgres)}")
     print(f" - [{NAMESPACE}] Object store {object_store or 'not set'}")
-    print(f" - [{NAMESPACE}] Next: `uv run invoke dev.api` and `uv run invoke dev.worker`, each in its own terminal")
+    print(f" - [{NAMESPACE}] Next: run `uv run invoke dev.api` and `uv run invoke dev.worker` in separate terminals")
+    print(
+        f" - [{NAMESPACE}] For source builds, also run `uv run invoke dev.build-worker --preset {settings.preset.name}`"
+    )
     print(
         f" - [{NAMESPACE}] No Sync API runs yet, so no credential is stored; once `dev.api` runs, create the "
         f"credentials a package names with `uv run infrahub-sync credentials create`, for example {INFRAHUB_CREDENTIAL}"
@@ -1343,6 +1567,18 @@ def dev_worker(context: Context) -> None:
     print(f" - [{NAMESPACE}] Worker on work pool {settings.work_pool}; Ctrl-C stops it")
     with context.cd(ESCAPED_REPO_PATH):
         context.run(worker_command(settings), env=environment, pty=True)
+
+
+@task(name="build-worker")
+def dev_build_worker(context: Context, preset: str = "") -> None:
+    """Run the dedicated adapter build worker on the host against the dev.deps services."""
+    settings = dev_settings(context, preset=preset)
+    environment = host_environment(settings, "sync-build-worker")
+    pool = environment["INFRAHUB_SYNC_BUILD_WORK_POOL"]
+    command = f"{shlex.quote(sys.executable)} -m infrahub_sync.service.worker --pool {shlex.quote(pool)} --role build"
+    # Each worker writes its own heartbeat file under TMPDIR.
+    with tempfile.TemporaryDirectory(prefix="infrahub-sync-build-") as directory, context.cd(ESCAPED_REPO_PATH):
+        context.run(command, env={**environment, "TMPDIR": directory}, pty=True)
 
 
 def _frontend_submodule_present() -> bool:
@@ -1497,13 +1733,15 @@ def _print_demo_next_steps(settings: DevSettings, prepared: Mapping[str, Any]) -
 def dev_demo(context: Context) -> None:
     """Start the `demo` preset and prepare it for the NetBox demo; then print the first plan's commands.
 
-    Starts the core and Sync services, a local Infrahub and the local NetBox. A NetBox that
-    does not exist yet gets the `demo` dataset; an existing NetBox keeps its data, and the
-    task prints the command that reloads the `demo` dataset. Then runs `infrahub-sync demo
-    prepare` on the host, from this checkout: it loads the demo schema into the local
-    Infrahub and registers the NetBox configuration with the addresses the worker uses. The
-    tokens pass in that command's environment, never as arguments. Running it again changes
-    nothing and says so. It never plans, applies or approves.
+    Starts the core and Sync services, a local Infrahub, the local NetBox and the package index,
+    after `adapters.publish-local`. A NetBox that does not exist yet gets the `demo` dataset; an
+    existing NetBox keeps its data, and the task prints the command that reloads the `demo`
+    dataset. The build worker reads https://package-index/simple/ as an additional index. Then
+    runs `infrahub-sync demo prepare` on the
+    host, from this checkout: it loads the demo schema into the local Infrahub and registers the
+    NetBox configuration with the addresses the worker uses. The tokens pass in that command's
+    environment, never as arguments. Running it again changes nothing and says so. It never
+    plans, applies or approves.
     """
     settings = _start_settings(context, "", "demo")
     environment = _demo_environment(settings)
@@ -1535,6 +1773,7 @@ ns = Collection(
     dev_deps,
     dev_api,
     dev_worker,
+    dev_build_worker,
     dev_frontend,
     dev_demo,
 )

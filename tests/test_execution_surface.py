@@ -678,8 +678,8 @@ def test_url_userinfo_is_collected_from_an_environment_endpoint_variable() -> No
     """The endpoint variables are the PRIMARY credential channel for every adapter.
 
     `NETBOX_ADDRESS` / `PROM_URL` / `CISCO_APIC_URL` are how each adapter learns
-    where to connect (`adapters/netbox.py:42`, `adapters/prometheus.py:388`,
-    `adapters/aci.py:208`) and their names are not credential-shaped, so a password
+    where to connect (the NetBox, Prometheus and ACI adapter files) and their
+    names are not credential-shaped, so a password
     embedded in one is only reachable through a name-blind userinfo scan.
     """
     secrets = collect_secret_values(

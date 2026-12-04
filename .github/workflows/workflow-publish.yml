@@ -9,6 +9,13 @@ name: Publish Infrahub Sync Package
 # Image tags: the version on every release, plus `latest` only for a stable
 # release that GitHub also reports as its latest one, so a backport for an older
 # line never drags `latest` back.
+#
+# The same release publishes the package `infrahub-sync-<name>` of each adapter
+# project under adapters/ whose version PyPI does not hold yet (spec 031,
+# FR-077), and names the adapter versions of the image in the release notes
+# (decision K). With `adapter` set, the run publishes that one adapter package
+# and nothing else: trigger-adapter-release.yml calls it so, and the image jobs
+# do not run.
 
 on:
   workflow_dispatch:
@@ -33,6 +40,13 @@ on:
         description: Whether the release is a pre-release (never tags the image `latest`)
         required: false
         default: false
+      adapter:
+        type: string
+        required: false
+        description: >-
+          An adapter project under adapters/. When set, publish only its package
+          infrahub-sync-<adapter>, whose version must equal `version`.
+        default: ''
   workflow_call:
     inputs:
       runs-on:
@@ -55,6 +69,13 @@ on:
         description: Whether the release is a pre-release (never tags the image `latest`)
         required: false
         default: false
+      adapter:
+        type: string
+        required: false
+        description: >-
+          An adapter project under adapters/. When set, publish only its package
+          infrahub-sync-<adapter>, whose version must equal `version`.
+        default: ''
 
 permissions:
   contents: read
@@ -63,6 +84,9 @@ jobs:
   publish_to_pypi:
     name: "Publish Infrahub Sync to PyPI"
     runs-on: "ubuntu-22.04"
+    # A release of one adapter publishes neither Sync nor its image. The image
+    # jobs below need this one, so they are skipped with it.
+    if: inputs.adapter == ''
     steps:
       - name: "Check out repository code"
         uses: "actions/checkout@v7"
@@ -113,6 +137,90 @@ jobs:
         run: uv publish
         env:
           UV_PUBLISH_TOKEN: ${{ secrets.PYPI_TOKEN }}
+
+  # The package of each adapter project, by the mechanism that publishes
+  # `infrahub-sync` above: `uv build`, then `uv publish` with the same token. A
+  # version that PyPI already holds is left as it is: a release of the adapter
+  # published it, or an earlier Sync release did. `--check-url` makes a second
+  # run skip the files that the first one uploaded. In a Sync release it runs
+  # after the Sync package; in a release of one adapter, `publish_to_pypi` is
+  # skipped and it runs alone.
+  #
+  # Prerequisite: a PyPI administrator of OpsMill creates each project
+  # `infrahub-sync-<name>` and lets the `PYPI_TOKEN` secret upload to it.
+  publish_adapter_packages:
+    name: "Publish the adapter packages to PyPI"
+    runs-on: "ubuntu-22.04"
+    needs: publish_to_pypi
+    if: ${{ !cancelled() && !failure() }}
+    permissions:
+      contents: read
+    steps:
+      - name: "Check out repository code"
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: "Install uv"
+        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78  # v7.6.0
+
+      - name: "Set up Python"
+        run: uv python install 3.13
+
+      # `--no-sources`: the `[tool.uv.sources]` table of a project points
+      # `infrahub-sync` at this repository for development; the package states
+      # the range of its `dependencies` only.
+      - name: "Build the adapter packages that PyPI does not hold"
+        env:
+          ADAPTER: ${{ inputs.adapter }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          if [ -n "${ADAPTER}" ]; then
+            PROJECTS=("adapters/${ADAPTER}")
+          else
+            PROJECTS=(adapters/*/)
+          fi
+          OUTPUT="${RUNNER_TEMP}/adapter-dist"
+          mkdir -p "${OUTPUT}"
+          for project in "${PROJECTS[@]}"; do
+            project="${project%/}"
+            if [ ! -f "${project}/pyproject.toml" ]; then
+              echo "::error::${project} is not an adapter project"
+              exit 1
+            fi
+            read -r NAME DECLARED < <(uv run --no-project --python 3.13 python -c '
+          import sys, tomllib
+          with open(sys.argv[1], "rb") as handle:
+              project = tomllib.load(handle)["project"]
+          print(project["name"], project["version"])
+          ' "${project}/pyproject.toml")
+            if [ -n "${ADAPTER}" ] && [ "${DECLARED}" != "${VERSION}" ]; then
+              echo "::error::${project} states the version ${DECLARED}, not ${VERSION}"
+              exit 1
+            fi
+            STATUS="$(curl -sS -o /dev/null -w '%{http_code}' "https://pypi.org/pypi/${NAME}/${DECLARED}/json")"
+            case "${STATUS}" in
+              200) echo "::notice::PyPI holds ${NAME} ${DECLARED} already; it is not published again." ;;
+              404) uv build --no-sources "${project}" --out-dir "${OUTPUT}" ;;
+              *) echo "::error::PyPI answered ${STATUS} for ${NAME} ${DECLARED}"; exit 1 ;;
+            esac
+          done
+          ls -la "${OUTPUT}"
+
+      - name: "Publish the adapter packages to PyPI"
+        if: inputs.publish
+        env:
+          UV_PUBLISH_TOKEN: ${{ secrets.PYPI_TOKEN }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          FILES=("${RUNNER_TEMP}"/adapter-dist/*)
+          if [ ${#FILES[@]} -eq 0 ]; then
+            echo "PyPI holds every adapter package of this release."
+            exit 0
+          fi
+          uv publish --check-url https://pypi.org/simple/ "${FILES[@]}"
 
   docker_meta:
     name: Compute docker image metadata
@@ -243,3 +351,93 @@ jobs:
             printf '```\n'
           } >> release-body.md
           gh release edit "${VERSION}" --repo "${REPOSITORY}" --notes-file release-body.md
+
+  # The release notes name the adapter versions that the image carries, as the
+  # `image_adapters.json` of the image of each processor type lists them, and
+  # the released adapter versions that this release no longer runs (decision K).
+  # ci-docker-image.yml uploads each list; the files of the released versions are
+  # those attached to the GitHub release at each adapter tag, checked with the
+  # rule of a run against the provided libraries of this release. It runs after
+  # `record_image`, so the two jobs never edit the notes at the same time.
+  record_adapters:
+    name: Name the adapter versions in the release notes
+    needs: record_image
+    if: inputs.publish && inputs.version != '' && inputs.adapter == '' && startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    steps:
+      - name: Check out repository code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: false
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78  # v7.6.0
+
+      - name: Download the adapter lists of the image
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c  # v8.0.1
+        with:
+          pattern: image-adapters-*
+          path: ${{ runner.temp }}/image-adapters
+
+      # The file of each processor type carries the same library versions, from
+      # the same lock, so the linux/amd64 or `py3-any` file is checked.
+      - name: Download the files of the released adapter versions
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          while read -r tag; do
+            [ -n "${tag}" ] || continue
+            gh release download "${tag}" --repo "${REPOSITORY}" \
+              --dir "${RUNNER_TEMP}/released/${tag}" \
+              --pattern '*-py3-any.adapter.zip' --pattern '*-linux_x86_64.adapter.zip'
+          done < <(git tag --list 'adapters/*/*')
+          mkdir -p "${RUNNER_TEMP}/released"
+
+      - name: Append the adapter section to the GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          uv sync --python 3.13 --frozen --extra dev
+          uv run --no-sync invoke release.adapter-notes-section \
+            --image-list "linux/amd64=${RUNNER_TEMP}/image-adapters/image-adapters-amd64/image_adapters.json" \
+            --image-list "linux/arm64=${RUNNER_TEMP}/image-adapters/image-adapters-arm64/image_adapters.json" \
+            --released "${RUNNER_TEMP}/released" \
+            --output "${RUNNER_TEMP}/adapters-section.md"
+          gh release view "${VERSION}" --repo "${REPOSITORY}" --json body --jq .body > release-body.md
+          if grep -q '^## Maintained adapters$' release-body.md; then
+            echo "the release notes already name the adapter versions"
+            exit 0
+          fi
+          { printf '\n'; cat "${RUNNER_TEMP}/adapters-section.md"; } >> release-body.md
+          gh release edit "${VERSION}" --repo "${REPOSITORY}" --notes-file release-body.md
+
+      # The adapter lists of the image are attached to the release beside
+      # `provided_libraries.json` (contracts/adapter-file.md): one for each
+      # processor type, because a file with compiled libraries has another
+      # checksum, and so another version, on each. They come from the image build
+      # of this run, and the step above refused a list whose adapters or versions
+      # are not those of the adapter projects at this tag. `--clobber` lets a run
+      # that is started again replace the files of its first attempt.
+      - name: Attach the adapter lists of the image to the GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          ATTACHED=()
+          for arch in amd64 arm64; do
+            cp "${RUNNER_TEMP}/image-adapters/image-adapters-${arch}/image_adapters.json" \
+              "${RUNNER_TEMP}/image_adapters.linux-${arch}.json"
+            ATTACHED+=("${RUNNER_TEMP}/image_adapters.linux-${arch}.json")
+          done
+          gh release upload "${VERSION}" --repo "${REPOSITORY}" --clobber "${ATTACHED[@]}"

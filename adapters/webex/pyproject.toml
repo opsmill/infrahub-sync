@@ -1,0 +1,86 @@
+[project]
+name = "infrahub-sync-webex"
+version = "1.0.0"
+description = "Webex source adapter of infrahub-sync."
+requires-python = ">=3.11,<3.14"
+# The adapter has no vendor client. It subclasses the classes of the generic REST API adapter, which is
+# part of the Sync package (`infrahub_sync.adapters.genericrestapi`, spec 031 FR-076), so the adapter file
+# does not carry it. Sync provides `infrahub-sync` and every library that the two adapters import: the
+# build leaves them out of the file.
+# The range of `infrahub-sync` must agree with `sync_versions` in `infrahub-sync-adapter.json`.
+dependencies = [
+    "infrahub-sync>=3.0.0a1,<4",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.0.2,<10",
+    "ruff==0.15.5",
+    "ty==0.0.32",
+]
+
+# Development and tests use the Sync of this repository. This table is read by `uv` only: the adapter
+# file states the range above and no path.
+[tool.uv.sources]
+infrahub-sync = { path = "../..", editable = true }
+
+[build-system]
+requires = ["hatchling==1.33.0"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["infrahub_sync_webex"]
+
+# Without this table pytest would take the configuration of the repository root.
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+strict_markers = true
+
+# The type check of the repository root leaves `adapters/` out; `uv run ty check` here checks the project.
+[tool.ty.src]
+include = ["infrahub_sync_webex", "tests"]
+
+[tool.ty.environment]
+python-version = "3.11"
+# The tests are no package: a test imports a helper of its directory by its plain name.
+extra-paths = ["tests"]
+
+# The rules of the repository root, and the exceptions that the root grants to
+# `infrahub_sync/adapters/**.py` and `tests/**.py`, whose patterns do not match the paths of this project.
+[tool.ruff]
+extend = "../../pyproject.toml"
+
+[tool.ruff.lint.isort]
+known-first-party = ["infrahub_sync", "infrahub_sync_webex"]
+
+[tool.ruff.lint.extend-per-file-ignores]
+# The two modules were copies of `infrahub_sync/adapters/webex.py` and `webex_client.py` until those
+# modules left the Sync package (spec 031, T069); they keep the exceptions of `infrahub_sync/**.py` that
+# the copies needed.
+"infrahub_sync_webex/**.py" = [
+    "ANN401",   # Dynamically typed expressions (typing.Any) are disallowed
+    "PLR0914",  # Too many local variables
+    "PLR2004",  # Magic value used in comparison
+    "PLR6301",  # Method could be a function, class method, or static method
+    "S105",     # Possible hardcoded password: the names of settings and of environment variables
+    "SLF001",   # Private member accessed
+]
+
+# The exceptions of `tests/**.py` at the root, and `INP001`: the tests are no package, so that their
+# names cannot be taken for the package `tests` of the repository root.
+"tests/**.py" = [
+    "ANN001",   # Missing type annotation for function argument
+    "ANN202",   # Missing return type annotation for private function
+    "ANN204",   # Missing return type annotation for special method
+    "B903",     # Class could be dataclass
+    "B905",     # zip() without strict=
+    "INP001",   # File is part of an implicit namespace package
+    "PGH003",   # Use specific rule codes when ignoring type issues
+    "PLC0415",  # `import` should be at the top-level of a file
+    "PLR2004",  # Magic value used in comparison
+    "PT011",    # pytest.raises match
+    "S101",     # Use of `assert` detected
+    "SLF001",   # Private member accessed
+    "TC003",    # Path used only in annotations
+]

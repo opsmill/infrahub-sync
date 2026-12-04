@@ -44,7 +44,7 @@ jobs:
     needs: ["files-changed"]
     if: needs.files-changed.outputs.sync == 'true'
     runs-on: "ubuntu-22.04"
-    timeout-minutes: 15
+    timeout-minutes: 25
     strategy:
       matrix:
         python-version:
@@ -171,5 +171,105 @@ jobs:
             exit 1
           fi
 
+      # Spec 031 SC-007: no vendor client of a moved source adapter is installed, and the Sync
+      # package imports no moved source adapter. The image suite runs the same file with Docker.
+      - name: "Assert no vendor client of a moved source adapter is installed or imported"
+        run: uv run --no-sync pytest tests/image/test_no_vendor_client.py -m "not docker" -p no:cacheprovider
+
       - name: "pytest: unit tests"
         run: uv run --no-sync invoke tests.tests-unit
+
+  # One leg for each adapter project under `adapters/`. A leg installs the project
+  # from its own lock, runs its unit tests, builds its adapter file, and runs the
+  # parity tests that build the file (marker `network`; they read the public
+  # package index, and `ipfabricsync` also reads the isolation index of
+  # `urllib3-future`). The matrix lists every project:
+  # `tests/test_workflow_contracts.py` fails when a directory under `adapters/`
+  # with a `pyproject.toml` is missing from it.
+  adapters:
+    name: "Adapter project (${{ matrix.project }})"
+    needs: ["files-changed"]
+    if: needs.files-changed.outputs.sync == 'true'
+    runs-on: "ubuntu-22.04"
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        project:
+          - "aci"
+          - "ipfabricsync"
+          - "msgraphsync"
+          - "nautobot"
+          - "netbox"
+          - "peeringmanager"
+          - "prometheus"
+          - "slurpitsync"
+          - "webex"
+    env:
+      PROJECT: ${{ matrix.project }}
+      # The Sync image runs Python 3.13: the tests of the project run with it,
+      # and the build runs the build process of the one build code with it.
+      UV_PYTHON: "3.13"
+      # The lock of `ipfabricsync` takes `urllib3-future` from this index. The
+      # caller names it, never the project (FR-066, FR-082).
+      URLLIB3_FUTURE_ISOLATION_INDEX: "https://jawah.github.io/urllib3.future/isolation/simple/"
+    steps:
+      - name: "Check out repository code"
+        uses: "actions/checkout@v7"
+
+      - name: "Install uv"
+        uses: "astral-sh/setup-uv@v7"
+        with:
+          version: "latest"
+
+      - name: "Set up Python 3.13"
+        run: uv python install 3.13
+
+      # The lock records the version and the requirements of `infrahub-sync`,
+      # read from the repository root, so a change of either there makes it stale.
+      - name: "Install the adapter project"
+        working-directory: adapters/${{ matrix.project }}
+        run: |
+          set -euo pipefail
+          if ! uv sync --locked; then
+            MSG="uv sync --locked failed in adapters/${PROJECT}. If the output"
+            MSG="${MSG} above says the lockfile needs to be updated, run"
+            MSG="${MSG} 'uv run invoke adapters.lock' and commit the adapter locks."
+            echo "::error::${MSG}"
+            exit 1
+          fi
+
+      # A project with no `tests/` directory has no unit tests: pytest would
+      # exit 5, or read the root `pyproject.toml` when the project has no
+      # `[tool.pytest.ini_options]`. When the directory appears, the tests run.
+      - name: "pytest: unit tests of the adapter project"
+        working-directory: adapters/${{ matrix.project }}
+        run: |
+          set -euo pipefail
+          if [ -d tests ]; then
+            uv run --locked pytest
+          else
+            echo "::notice::adapters/${PROJECT} has no tests directory, so it has no unit tests to run"
+          fi
+
+      # The build process of the one build code runs with the interpreter of Sync.
+      - name: "Install Sync"
+        run: uv sync --python 3.13 --locked --extra dev --extra prefect --extra service
+
+      # The one build code of a worker (FR-081): the rules of a source, the
+      # download step of the locked wheels and the build process. It imports
+      # nothing (FR-046); the tests of the project above import the adapter. The
+      # step requires the file that the command names, with the SHA-256 it prints.
+      - name: "Build the adapter file"
+        run: |
+          set -euo pipefail
+          uv run --no-sync infrahub-sync adapters build "adapters/${PROJECT}" \
+            --output "${RUNNER_TEMP}/adapter-files" \
+            --additional-index "${URLLIB3_FUTURE_ISOLATION_INDEX}" | tee "${RUNNER_TEMP}/build.log"
+          FILE="$(sed -n 's/^file: //p' "${RUNNER_TEMP}/build.log")"
+          SHA256="$(sed -n 's/^sha256: //p' "${RUNNER_TEMP}/build.log")"
+          test -f "${FILE}"
+          echo "${SHA256}  ${FILE}" | sha256sum --check --strict
+
+      - name: "pytest: parity tests that build the adapter file"
+        run: uv run --no-sync pytest -m network "tests/adapters_parity/test_${PROJECT}_project.py"

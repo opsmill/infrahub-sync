@@ -34,6 +34,9 @@ export interface paths {
         /**
          * Get Health
          * @description Return the health of the components and workers, without authentication (spec 029).
+         *
+         *     The check ``adapters`` names the adapters, their versions and the cause codes only for a
+         *     signed-in caller; any other caller gets its status and its counts (spec 031, FR-034a).
          */
         get: operations["get_health_health_get"];
         put?: never;
@@ -53,7 +56,7 @@ export interface paths {
         };
         /**
          * Get Me
-         * @description Return the caller's actor name, administrator flag and the approval setting; performs no other action.
+         * @description Return the caller's actor name, administrator flag, the approval setting and whether source builds are on; performs no other action.
          */
         get: operations["get_me_me_get"];
         put?: never;
@@ -975,6 +978,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/worker/adapter-builds/{build_job_id}/credentials": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Release Build Access
+         * @description Return the access values of one build job, each with the address it goes to (FR-069).
+         *
+         *     The worker sends its identity and the secret it bound when it took the job. The answer is built here and not checked
+         *     against the model again: an error of that check could quote a value.
+         */
+        post: operations["release_build_access_worker_adapter_builds__build_job_id__credentials_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/worker/schedules/{schedule_id}/proposed-change-states": {
         parameters: {
             query?: never;
@@ -992,6 +1018,314 @@ export interface paths {
          *     token or the proposed changes that are read. The answer holds the states only.
          */
         post: operations["read_proposed_change_states_worker_schedules__schedule_id__proposed_change_states_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/adapters": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Adapters
+         * @description Return one page of adapters, one item for each adapter, by name.
+         *
+         *     Each item holds the active version with its origin and source, the kept versions, the
+         *     newer version that a start added, and the number of configurations whose latest version
+         *     names the adapter.
+         */
+        get: operations["list_adapters_adapters_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/adapters/install/file": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Install Adapter File
+         * @description Install a prebuilt adapter file and make its version active: the body is the bytes of the file.
+         *
+         *     ``201`` when a new version became active, or when a removed version was stored again with
+         *     the same checksum. ``200`` when the version is known with the same checksum, and for a
+         *     check. The answer lists each configuration that is not valid with the new version: the
+         *     version becomes active anyway. With ``check``, nothing is stored. The Sync API reads the
+         *     declaration and the metadata of the file; it does not run the adapter.
+         *
+         *     A file whose declaration names an adapter of the Sync image is refused with
+         *     ``adapter-name-reserved`` unless ``allow_reserved_name`` is true. With it, the administrator
+         *     takes the origin of the file on trust: the history entry, the event and the answer record
+         *     ``reserved_name_override``. ``infrahub`` and ``genericrestapi`` are refused with it too.
+         */
+        post: operations["install_adapter_file_adapters_install_file_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/adapters/install/source": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Install Adapter Source
+         * @description Install an adapter from a source archive: the body is the bytes of the archive of an adapter project.
+         *
+         *     The Sync API reads the archive as data and refuses it before it stores anything when it
+         *     breaks a rule of a source archive. It never builds: it stores the archive and a build job
+         *     in the state `waiting`, starts the job, and answers `202` with the job. A worker builds the
+         *     adapter file and installs it; `GET /adapter-builds/{build_job_id}` shows the state and the
+         *     result of the install. With `check`, the Sync API validates the configurations with the
+         *     declaration only, answers `200` with `libraries_checked: false`, and stores nothing.
+         *     When `INFRAHUB_SYNC_SOURCE_BUILDS` is `false`, the install and check are refused with
+         *     `adapter-source-builds-disabled`.
+         */
+        post: operations["install_adapter_source_adapters_install_source_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/adapters/install/adapter-source": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Install Adapter From Adapter Source
+         * @description Install an adapter from an adapter source, at a tag or a commit, below an optional directory.
+         *
+         *     The request names the adapter source and never a token or an address. The Sync API records
+         *     a build job in the state `waiting`, starts it, and answers `202` with the job; it reads no
+         *     repository. A worker reads the repository at the address stored with the adapter source,
+         *     builds the adapter file and installs it; `GET /adapter-builds/{build_job_id}` shows the state
+         *     and the result of the install. A reserved name is installed only from the OpsMill repository
+         *     at one of its tags; otherwise the job ends `failed` with `adapter-name-reserved`. With
+         *     `check`, the job reads the declaration and validates the configurations, builds nothing, and
+         *     its `install` holds the answer with `libraries_checked: false`; no version, no file and no
+         *     history entry is stored. When `INFRAHUB_SYNC_SOURCE_BUILDS` is `false`, the install and
+         *     check are refused with `adapter-source-builds-disabled`.
+         */
+        post: operations["install_adapter_from_adapter_source_adapters_install_adapter_source_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/adapter-builds/{build_job_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Adapter Build
+         * @description Return the state of one build job and, once the install that followed the build ended, its result.
+         *
+         *     `install` holds the answer of the install, or its refusal as an error envelope. A failed
+         *     job names its cause and a fixed message.
+         */
+        get: operations["read_adapter_build_adapter_builds__build_job_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/adapters/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Adapter
+         * @description Return one adapter, with each version, kept and removed, and the configurations that are not valid.
+         */
+        get: operations["read_adapter_adapters__name__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/adapters/{name}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Adapter History
+         * @description Return one page of the history of an adapter, newest first: each install and activation.
+         */
+        get: operations["read_adapter_history_adapters__name__history_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/adapters/{name}/versions/{version}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Adapter Version
+         * @description Return one adapter version, also a removed one, with the declaration of its file.
+         */
+        get: operations["read_adapter_version_adapters__name__versions__version__get"];
+        put?: never;
+        post?: never;
+        /**
+         * Remove Adapter Version
+         * @description Remove a kept adapter version that is not active, and answer it with the state `removed`.
+         *
+         *     The active version is refused with `409 adapter-version-active`, and nothing changes: make
+         *     another version active first. The record of the version and its history entries stay, so
+         *     earlier runs, configuration versions and the history still show its name and version. The
+         *     file is deleted: installing the same file again returns the version to `registered`.
+         *     Removing a removed version answers `200` and changes nothing.
+         */
+        delete: operations["remove_adapter_version_adapters__name__versions__version__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/adapters/{name}/activate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Activate Adapter
+         * @description Make a kept version of the adapter active: an earlier one, a newer one, or one that a start added.
+         *
+         *     The Sync API checks the stored version against this Sync release, validates the
+         *     configurations whose source names the adapter, and answers the warning, as an install
+         *     does. It reads no file and no address outside the deployment. With ``check``, nothing
+         *     changes.
+         */
+        post: operations["activate_adapter_adapters__name__activate_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/adapter-sources": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Sources
+         * @description Return every adapter source by name: its address and whether a token is set, never the token.
+         */
+        get: operations["list_sources_adapter_sources_get"];
+        put?: never;
+        /**
+         * Create Source
+         * @description Create an adapter source: a name, an https:// address and an optional access token.
+         *
+         *     The token is encrypted with the key of stored credentials and released only to the worker of
+         *     a build job of this adapter source, for this address. The address never changes: to change
+         *     it, delete the adapter source and create another.
+         */
+        post: operations["create_source_adapter_sources_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/adapter-sources/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Source
+         * @description Return one adapter source: its address and whether a token is set, never the token.
+         */
+        get: operations["read_source_adapter_sources__name__get"];
+        put?: never;
+        post?: never;
+        /**
+         * Delete Source
+         * @description Delete an adapter source and its token.
+         *
+         *     Refused with `409 adapter-source-in-use` while a build job of the adapter source is `waiting`
+         *     or `building`. The build jobs and the history keep its name and its address.
+         */
+        delete: operations["delete_source_adapter_sources__name__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/adapter-sources/{name}/token": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Set Source Token
+         * @description Replace the token of an adapter source, or remove it with `{"token": null}`. The address does not change.
+         */
+        post: operations["set_source_token_adapter_sources__name__token_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1022,6 +1356,549 @@ export interface components {
             created_at: string;
             /** Sign In Refused Until */
             sign_in_refused_until?: string | null;
+        };
+        /**
+         * ActiveAdapterVersionResource
+         * @description The active version of an adapter, its origin and source, and who made it active and when.
+         *
+         *     ``origin_text`` is ``from the Sync image`` or ``installed by an administrator``.
+         *     ``activated_by`` holds an account identifier here, or the reserved actor of a start; the
+         *     answer shows its name. ``reserved_name_override`` is true when the history entry that made the
+         *     version active records a prebuilt file installed under a reserved name with the option
+         *     ``allow_reserved_name`` (decision of 2026-12-01).
+         */
+        ActiveAdapterVersionResource: {
+            /** Version */
+            version: string;
+            /** Sha256 */
+            sha256: string;
+            /**
+             * Origin
+             * @enum {string}
+             */
+            origin: "api" | "image";
+            /** Origin Text */
+            origin_text: string;
+            source: components["schemas"]["AdapterSourceResource"] | null;
+            /** Supports This Sync Version */
+            supports_this_sync_version: boolean;
+            /** Activated By */
+            activated_by: string | null;
+            /** Activated At */
+            activated_at: string | null;
+            /**
+             * Reserved Name Override
+             * @default false
+             */
+            reserved_name_override: boolean;
+        };
+        /**
+         * AdapterActionAnswer
+         * @description The answer of an install and of an activation (contracts/http-api.md).
+         *
+         *     With ``check``, ``history_id`` is ``None`` and nothing changed. ``history_id`` is also
+         *     ``None`` for an install of the version that is active already. ``reserved_name_override`` is
+         *     true when the install of a prebuilt file was accepted under a reserved name because of the
+         *     option ``allow_reserved_name``, and for an activation of such a version (decision of 2026-12-01).
+         */
+        AdapterActionAnswer: {
+            adapter: components["schemas"]["AdapterActionTarget"];
+            /** Previous Version */
+            previous_version: string | null;
+            /** Check */
+            check: boolean;
+            /** History Id */
+            history_id: string | null;
+            /** Configurations Not Valid */
+            configurations_not_valid: components["schemas"]["AdapterActionConfiguration"][];
+            summary: components["schemas"]["AdapterActionSummary"];
+            /** Libraries Checked */
+            libraries_checked: boolean;
+            /**
+             * Reserved Name Override
+             * @default false
+             */
+            reserved_name_override: boolean;
+        };
+        /**
+         * AdapterActionConfiguration
+         * @description One configuration of the warning of FR-053, with its versions that are not valid, the highest first.
+         */
+        AdapterActionConfiguration: {
+            /** Config Id */
+            config_id: string;
+            /** Name */
+            name: string | null;
+            /** Versions */
+            versions: components["schemas"]["AdapterActionVersion"][];
+            /** Findings */
+            findings: components["schemas"]["AdapterActionFinding"][];
+        };
+        /**
+         * AdapterActionFinding
+         * @description One finding of the warning: no message and no value of a setting.
+         */
+        AdapterActionFinding: {
+            /** Registry Version */
+            registry_version: number;
+            /**
+             * Severity
+             * @enum {string}
+             */
+            severity: "error" | "warning";
+            /** Code */
+            code: string;
+            /** Location */
+            location: string;
+        };
+        /**
+         * AdapterActionSummary
+         * @description The number of configurations that the action validated, and of those that are not valid.
+         */
+        AdapterActionSummary: {
+            /** Validated */
+            validated: number;
+            /** Not Valid */
+            not_valid: number;
+        };
+        /**
+         * AdapterActionTarget
+         * @description The adapter version of an install or an activation. ``sha256`` is ``None`` for a check of a source.
+         */
+        AdapterActionTarget: {
+            /** Name */
+            name: string;
+            /** Version */
+            version: string;
+            /** Sha256 */
+            sha256: string | null;
+        };
+        /**
+         * AdapterActionVersion
+         * @description One configuration version that the action validated and that has an error finding.
+         */
+        AdapterActionVersion: {
+            /** Registry Version */
+            registry_version: number;
+            /** Latest */
+            latest: boolean;
+            /** Schedules */
+            schedules?: components["schemas"]["AdapterScheduleUse"][];
+        };
+        /**
+         * AdapterActivateRequest
+         * @description Make a kept version of an adapter active (spec 031, FR-056).
+         *
+         *     ``reason`` is required: the history entry and the event record it. With ``check``, the Sync
+         *     API validates and answers the warning, and changes nothing (FR-055).
+         */
+        AdapterActivateRequest: {
+            /** Version */
+            version: string;
+            /** Reason */
+            reason: string;
+            /**
+             * Check
+             * @default false
+             */
+            check: boolean;
+        };
+        /**
+         * AdapterDetail
+         * @description One adapter with each of its versions, kept and removed, and the configurations that are not valid.
+         */
+        AdapterDetail: {
+            /** Name */
+            name: string;
+            active: components["schemas"]["ActiveAdapterVersionResource"] | null;
+            /** Kept Versions */
+            kept_versions: string[];
+            /** Newer Maintained Version */
+            newer_maintained_version: string | null;
+            /** Configurations */
+            configurations: number;
+            /** Versions */
+            versions: components["schemas"]["AdapterVersionResource"][];
+            /** Configurations Not Valid */
+            configurations_not_valid: components["schemas"]["AdapterNotValidConfiguration"][];
+        };
+        /**
+         * AdapterHistoryItem
+         * @description One install, activation or activation by a start. ``actor`` is shown as the name of the account.
+         *
+         *     ``reserved_name_override`` is true for a prebuilt file installed under a reserved name with the
+         *     option ``allow_reserved_name``, and for an activation of such a version (decision of 2026-12-01).
+         */
+        AdapterHistoryItem: {
+            /** History Id */
+            history_id: string;
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "install" | "activate" | "start";
+            /** Version */
+            version: string;
+            /** Previous Version */
+            previous_version: string | null;
+            /** Sha256 */
+            sha256: string;
+            /** Actor */
+            actor: string;
+            /**
+             * Recorded At
+             * Format: date-time
+             */
+            recorded_at: string;
+            /** Reason */
+            reason: string;
+            source: components["schemas"]["AdapterSourceResource"];
+            /** Build Job Id */
+            build_job_id: string | null;
+            /** Invalid Configurations */
+            invalid_configurations: number;
+            /** File Kept */
+            file_kept: boolean;
+            /**
+             * Reserved Name Override
+             * @default false
+             */
+            reserved_name_override: boolean;
+        };
+        /**
+         * AdapterHistoryPage
+         * @description One page of the history of an adapter, newest first.
+         */
+        AdapterHistoryPage: {
+            /** Items */
+            items: components["schemas"]["AdapterHistoryItem"][];
+            /** Next Cursor */
+            next_cursor?: string | null;
+        };
+        /**
+         * AdapterNewerVersionHealthResource
+         * @description Report one adapter whose kept version that a start added is ordered after its active version (decision E).
+         *
+         *     ``available`` is the highest such version; ``infrahub-sync adapters activate`` makes it active.
+         */
+        AdapterNewerVersionHealthResource: {
+            /** Name */
+            name: string;
+            /** Active */
+            active: string;
+            /** Available */
+            available: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /**
+         * AdapterNotValidConfiguration
+         * @description One configuration version that the history entry of the active version listed, not validated since.
+         */
+        AdapterNotValidConfiguration: {
+            /** Config Id */
+            config_id: string;
+            /** Name */
+            name: string | null;
+            /** Registry Version */
+            registry_version: number;
+        };
+        /**
+         * AdapterPage
+         * @description One page of adapters, by name. ``next_cursor`` is ``None`` on the last page.
+         */
+        AdapterPage: {
+            /** Items */
+            items: components["schemas"]["AdapterResource"][];
+            /** Next Cursor */
+            next_cursor?: string | null;
+        };
+        /**
+         * AdapterResource
+         * @description One adapter of the list: its active version, its kept versions, and its configurations.
+         *
+         *     ``kept_versions`` holds each version whose file is kept, in the order of versions.
+         *     ``newer_maintained_version`` is the version that a start added and that is ordered after the
+         *     active version, or ``None``. ``configurations`` counts the configurations whose latest
+         *     configuration version names the adapter.
+         */
+        AdapterResource: {
+            /** Name */
+            name: string;
+            active: components["schemas"]["ActiveAdapterVersionResource"] | null;
+            /** Kept Versions */
+            kept_versions: string[];
+            /** Newer Maintained Version */
+            newer_maintained_version: string | null;
+            /** Configurations */
+            configurations: number;
+        };
+        /**
+         * AdapterScheduleUse
+         * @description One schedule, not deleted, that names a configuration version.
+         */
+        AdapterScheduleUse: {
+            /** Schedule Id */
+            schedule_id: string;
+            /** Name */
+            name: string;
+        };
+        /**
+         * AdapterSourceInstallRequest
+         * @description Install from an adapter source at a tag or a commit, below an optional directory (spec 031, FR-061).
+         *
+         *     The request names the adapter source and never a token or an address: the worker reads the
+         *     address stored with the adapter source, and the Sync API releases its token to that worker for
+         *     the build job only (FR-069). ``reference`` is a tag name or a full commit SHA; ``directory`` is a
+         *     relative path of the repository, or ``None`` for its root. With ``check``, the worker reads the
+         *     declaration and validates the configurations, builds nothing, and stores no version, no file and
+         *     no history entry (FR-055).
+         */
+        AdapterSourceInstallRequest: {
+            /** Adapter Source */
+            adapter_source: string;
+            /** Reference */
+            reference: string;
+            /** Directory */
+            directory?: string | null;
+            /** Reason */
+            reason: string;
+            /**
+             * Check
+             * @default false
+             */
+            check: boolean;
+        };
+        /**
+         * AdapterSourceItem
+         * @description An adapter source as the routes return it: its name, its address and whether a token is set; never the token.
+         *
+         *     ``created_by`` and ``updated_by`` hold account identifiers here; the answer shows names.
+         */
+        AdapterSourceItem: {
+            /** Name */
+            name: string;
+            /** Address */
+            address: string;
+            /** Token Set */
+            token_set: boolean;
+            /** Created By */
+            created_by: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Updated By */
+            updated_by: string | null;
+            /** Updated At */
+            updated_at: string | null;
+        };
+        /**
+         * AdapterSourceList
+         * @description Every adapter source, sorted by name.
+         */
+        AdapterSourceList: {
+            /** Items */
+            items: components["schemas"]["AdapterSourceItem"][];
+        };
+        /**
+         * AdapterSourceResource
+         * @description Where the file of a version came from, as the history entry copied it. Never a token.
+         *
+         *     ``kind`` is ``archive``, ``adapter-source``, ``file`` or ``image``. ``sha256`` is the checksum
+         *     of a source archive. The other fields are set for an adapter source only.
+         */
+        AdapterSourceResource: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "archive" | "adapter-source" | "file" | "image";
+            /** Sha256 */
+            sha256?: string | null;
+            /** Adapter Source */
+            adapter_source?: string | null;
+            /** Address */
+            address?: string | null;
+            /** Reference */
+            reference?: string | null;
+            /** Directory */
+            directory?: string | null;
+            /** Commit */
+            commit?: string | null;
+        };
+        /**
+         * AdapterSourceTokenRequest
+         * @description The new token of an adapter source, or ``None`` to remove it: ``POST /adapter-sources/{name}/token``.
+         */
+        AdapterSourceTokenRequest: {
+            /** Token */
+            token: string | null;
+        };
+        /**
+         * AdapterVersionDetail
+         * @description One version of an adapter with the declaration of its file, as Sync read it.
+         */
+        AdapterVersionDetail: {
+            /** Name */
+            name: string;
+            /** Version */
+            version: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "registered" | "removed";
+            /** Kept */
+            kept: boolean;
+            /** Active */
+            active: boolean;
+            /**
+             * Origin
+             * @enum {string}
+             */
+            origin: "api" | "image";
+            /** Sha256 */
+            sha256: string;
+            /** Size Bytes */
+            size_bytes: number;
+            /** Python Tag */
+            python_tag: string;
+            /** Platform */
+            platform: string;
+            /** Sync Versions */
+            sync_versions: string;
+            /** Supports This Sync Version */
+            supports_this_sync_version: boolean;
+            /** Registered By */
+            registered_by: string;
+            /**
+             * Registered At
+             * Format: date-time
+             */
+            registered_at: string;
+            /** Declaration */
+            declaration: {
+                [key: string]: unknown;
+            };
+        };
+        /**
+         * AdapterVersionHealthResource
+         * @description Report one active adapter version that cannot run under this Sync release (FR-034).
+         *
+         *     ``causes`` holds the code of each reason, which is also the cause of the refusal of a run:
+         *     ``adapter-sync-version-unsupported``, ``adapter-library-version``, ``adapter-library-provided``
+         *     or ``adapter-library-missing``. ``configurations`` is the number of configurations whose source
+         *     names the adapter; it can be zero.
+         */
+        AdapterVersionHealthResource: {
+            /** Name */
+            name: string;
+            /** Version */
+            version: string;
+            /** Causes */
+            causes: string[];
+            /** Configurations */
+            configurations: number;
+        } & {
+            [key: string]: unknown;
+        };
+        /**
+         * AdapterVersionRefResource
+         * @description The name and the version of one registered adapter version (spec 031).
+         */
+        AdapterVersionRefResource: {
+            /** Name */
+            name: string;
+            /** Version */
+            version: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /**
+         * AdapterVersionResource
+         * @description One version of an adapter as the routes return it (contracts/http-api.md).
+         *
+         *     ``registered_by`` holds an account identifier here; the answer shows the name of the account.
+         *     ``kept`` is true while the file is in the object store (``state`` is ``registered``).
+         *     ``active`` says whether it is the active version of its adapter. ``supports_this_sync_version``
+         *     says whether ``sync_versions`` includes the version of the Sync API that answers.
+         */
+        AdapterVersionResource: {
+            /** Name */
+            name: string;
+            /** Version */
+            version: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "registered" | "removed";
+            /** Kept */
+            kept: boolean;
+            /** Active */
+            active: boolean;
+            /**
+             * Origin
+             * @enum {string}
+             */
+            origin: "api" | "image";
+            /** Sha256 */
+            sha256: string;
+            /** Size Bytes */
+            size_bytes: number;
+            /** Python Tag */
+            python_tag: string;
+            /** Platform */
+            platform: string;
+            /** Sync Versions */
+            sync_versions: string;
+            /** Supports This Sync Version */
+            supports_this_sync_version: boolean;
+            /** Registered By */
+            registered_by: string;
+            /**
+             * Registered At
+             * Format: date-time
+             */
+            registered_at: string;
+        };
+        /**
+         * AdaptersHealthResource
+         * @description Report the facts of FR-034 on the adapter versions, as the check ``adapters`` of ``GET /api/health``.
+         *
+         *     The three counts are those of every answer: ``versions_that_cannot_run``, the active versions
+         *     that a run would refuse under this Sync release; ``newer_maintained_versions``, the adapters
+         *     whose kept version that a start added is newer than the active version; and
+         *     ``configurations_not_valid``, the configurations that are not valid with the active version of
+         *     their adapter. ``versions`` and ``newer_versions`` name them, and only an answer to a signed-in
+         *     caller holds them (decision 5); they are ``None`` otherwise. No field names a configuration.
+         *
+         *     ``degraded`` when ``versions_that_cannot_run`` or ``configurations_not_valid`` is above zero: a
+         *     newer maintained version alone does not degrade the check. ``unknown`` when the product
+         *     database could not be read; the counts are then ``None`` and the lists empty. This check does
+         *     not change the ``status`` of the report: an install or an activation by an administrator
+         *     repairs it, a restart does not.
+         */
+        AdaptersHealthResource: {
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "ok" | "degraded" | "unknown";
+            /** Versions That Cannot Run */
+            versions_that_cannot_run?: number | null;
+            /** Newer Maintained Versions */
+            newer_maintained_versions?: number | null;
+            /** Configurations Not Valid */
+            configurations_not_valid?: number | null;
+            /** Versions */
+            versions?: components["schemas"]["AdapterVersionHealthResource"][] | null;
+            /** Newer Versions */
+            newer_versions?: components["schemas"]["AdapterNewerVersionHealthResource"][] | null;
+        } & {
+            [key: string]: unknown;
         };
         /**
          * ApplyProgressKindResource
@@ -1149,6 +2026,7 @@ export interface components {
              * @default 0
              */
             automatic_resume_count: number;
+            adapter?: components["schemas"]["RunAdapterResource"] | null;
             plan_summary: components["schemas"]["ApprovedPlanSummaryResource"];
         } & {
             [key: string]: unknown;
@@ -1244,6 +2122,63 @@ export interface components {
             updated_at: string;
         } & {
             [key: string]: unknown;
+        };
+        /**
+         * BuildJobAdapter
+         * @description The adapter that a build job builds, once its declaration was read.
+         *
+         *     ``sha256`` is the checksum of the adapter file, set once the job built it.
+         */
+        BuildJobAdapter: {
+            /** Name */
+            name: string;
+            /** Version */
+            version: string;
+            /** Sha256 */
+            sha256?: string | null;
+        };
+        /**
+         * BuildJobResource
+         * @description One build job (contracts/http-api.md, ``GET /api/adapter-builds/{build_job_id}``).
+         *
+         *     ``cause`` and ``message`` are set for ``failed``; ``message`` is a fixed text of Sync for the
+         *     cause, with the name and the version of a library or the address of a package index when the
+         *     cause names one, and never output of a process or a credential. ``install`` is ``None`` until
+         *     the install that follows the build ends; it then holds the answer of the install, or its
+         *     refusal as an error envelope. ``requested_by`` holds an account identifier here; the answer
+         *     shows the name of the account.
+         */
+        BuildJobResource: {
+            /** Build Job Id */
+            build_job_id: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "waiting" | "building" | "built" | "failed";
+            /** Cause */
+            cause: string | null;
+            /** Message */
+            message: string | null;
+            adapter: components["schemas"]["BuildJobAdapter"] | null;
+            source: components["schemas"]["AdapterSourceResource"];
+            /** Check */
+            check: boolean;
+            /** Requested By */
+            requested_by: string;
+            /**
+             * Requested At
+             * Format: date-time
+             */
+            requested_at: string;
+            /** Started At */
+            started_at: string | null;
+            /** Ended At */
+            ended_at: string | null;
+            /** Install */
+            install: {
+                [key: string]: unknown;
+            } | null;
         };
         /**
          * CancelRunRequest
@@ -1381,6 +2316,7 @@ export interface components {
             name?: string | null;
             /** Latest Version */
             latest_version?: number | null;
+            adapter?: components["schemas"]["AdapterVersionRefResource"] | null;
         } & {
             [key: string]: unknown;
         };
@@ -1423,6 +2359,11 @@ export interface components {
              * @default false
              */
             registered_without_validation: boolean;
+            /**
+             * Validated With
+             * @default []
+             */
+            validated_with: components["schemas"]["AdapterVersionRefResource"][];
             latest_run?: components["schemas"]["RunReference"] | null;
             latest_applied_run?: components["schemas"]["RunReference"] | null;
         } & {
@@ -1446,6 +2387,18 @@ export interface components {
             administrator: boolean;
             /** Reason */
             reason?: string | null;
+        };
+        /**
+         * CreateAdapterSourceRequest
+         * @description A new adapter source: ``POST /adapter-sources``.
+         */
+        CreateAdapterSourceRequest: {
+            /** Name */
+            name: string;
+            /** Address */
+            address: string;
+            /** Token */
+            token?: string | null;
         };
         /**
          * CreateCredentialRequest
@@ -1755,6 +2708,22 @@ export interface components {
             operations_not_checked?: number | null;
             /** Resume Flow Run Id */
             resume_flow_run_id?: string | null;
+            /** Adapter Version */
+            adapter_version?: string | null;
+            /** Sha256 */
+            sha256?: string | null;
+            /** From Adapter Version */
+            from_adapter_version?: string | null;
+            /** Source Kind */
+            source_kind?: string | null;
+            /** Git Commit */
+            git_commit?: string | null;
+            /** Build Job Id */
+            build_job_id?: string | null;
+            /** Invalid Configurations */
+            invalid_configurations?: number | null;
+            /** Reserved Name Override */
+            reserved_name_override?: boolean | null;
         } & {
             [key: string]: unknown;
         };
@@ -1842,7 +2811,9 @@ export interface components {
          * @description Report the health of the Sync API's components and of its workers.
          *
          *     The model does not fix the number or the order of the components: it requires at least one,
-         *     each named once, and a ``status`` that matches the components and the workers.
+         *     each named once, and a ``status`` that matches the components and the workers. ``adapters``
+         *     is the check on the adapter versions (spec 031); it is null for a Sync API that does not
+         *     report it, and it does not change ``status``.
          */
         HealthResource: {
             /**
@@ -1858,6 +2829,7 @@ export interface components {
              * Format: date-time
              */
             timestamp: string;
+            adapters?: components["schemas"]["AdaptersHealthResource"] | null;
         } & {
             [key: string]: unknown;
         };
@@ -2223,10 +3195,12 @@ export interface components {
         };
         /**
          * PrincipalResource
-         * @description Name the authenticated caller, whether it is an administrator, and whether the site requires approval.
+         * @description Name the authenticated caller, whether it is an administrator, whether the site requires approval, and whether it builds from source.
          *
          *     ``approval_required`` defaults to ``False`` for a Sync API that predates the setting, since such a
-         *     service never requires approval.
+         *     service never requires approval. ``source_builds`` is the value of ``INFRAHUB_SYNC_SOURCE_BUILDS``
+         *     that the Sync API read when it started (spec 031, FR-068b); it defaults to ``True`` for a Sync API
+         *     that predates the setting, since such a service has no prebuilt-only mode.
          */
         PrincipalResource: {
             /** Actor */
@@ -2238,6 +3212,16 @@ export interface components {
              * @default false
              */
             approval_required: boolean;
+            /**
+             * Source Builds
+             * @default true
+             */
+            source_builds: boolean;
+            /**
+             * Prebuilt Installs
+             * @default true
+             */
+            prebuilt_installs: boolean;
         } & {
             [key: string]: unknown;
         };
@@ -2352,8 +3336,17 @@ export interface components {
              * @default 0
              */
             automatic_resume_count: number;
+            adapter?: components["schemas"]["RunAdapterResource"] | null;
         } & {
             [key: string]: unknown;
+        };
+        /**
+         * ReleaseBuildAccessRequest
+         * @description The worker that asks for the access values of its build job: ``POST /worker/adapter-builds/{id}/credentials``.
+         */
+        ReleaseBuildAccessRequest: {
+            /** Worker Identity */
+            worker_identity: string;
         };
         /**
          * ReleaseCredentialsRequest
@@ -2378,6 +3371,15 @@ export interface components {
             };
         };
         /**
+         * ReleasedBuildAccess
+         * @description The adapter source token released to a build worker, or none for a source archive.
+         */
+        ReleasedBuildAccess: {
+            /** Build Job Id */
+            build_job_id: string;
+            adapter_source: components["schemas"]["ReleasedSource"] | null;
+        };
+        /**
          * ReleasedCredentials
          * @description The answer of the worker route: the blocks the stage needs that name a credential.
          */
@@ -2388,6 +3390,18 @@ export interface components {
             blocks: {
                 [key: string]: components["schemas"]["ReleasedBlock"];
             };
+        };
+        /**
+         * ReleasedSource
+         * @description The adapter source of a build job with its token: it goes to ``address`` only (FR-069).
+         */
+        ReleasedSource: {
+            /** Name */
+            name: string;
+            /** Address */
+            address: string;
+            /** Token */
+            token?: string | null;
         };
         /**
          * ResultsResource
@@ -2454,6 +3468,23 @@ export interface components {
             confirm_left_out: boolean;
             /** Reason */
             reason?: string | null;
+        };
+        /**
+         * RunAdapterResource
+         * @description The adapter version that a run loaded for its source, with the checksum that the run verified (spec 031).
+         *
+         *     The values are copies that the run recorded, so they stay as they are after the adapter
+         *     version is removed.
+         */
+        RunAdapterResource: {
+            /** Name */
+            name: string;
+            /** Version */
+            version: string;
+            /** Sha256 */
+            sha256: string;
+        } & {
+            [key: string]: unknown;
         };
         /**
          * RunApprovalResource
@@ -2568,7 +3599,10 @@ export interface components {
          *     that no decision concerns, and for a Sync API that predates spec 030, `automatic_resumes` is
          *     empty and `automatic_resume_count` is 0. `credentials_used` holds one entry for each block
          *     whose stored credential values a stage execution received, oldest first; it is empty for a
-         *     run whose stages received none, and for a Sync API that predates spec 027.
+         *     run whose stages received none, and for a Sync API that predates spec 027. `adapter` is the
+         *     adapter version that the run loaded for its source, with the checksum that the run verified;
+         *     it is `None` for a run that loaded no source adapter, and for a Sync API that predates
+         *     spec 031. `run.adapter` holds the same value.
          */
         RunResource: {
             run: components["schemas"]["PublicRunResource"];
@@ -2595,6 +3629,7 @@ export interface components {
              * @default 0
              */
             automatic_resume_count: number;
+            adapter?: components["schemas"]["RunAdapterResource"] | null;
         } & {
             [key: string]: unknown;
         };
@@ -2605,6 +3640,32 @@ export interface components {
         ScheduleActionRequest: {
             /** Reason */
             reason?: string | null;
+        };
+        /**
+         * ScheduleAdapterRefusalResource
+         * @description The latest run of an active schedule was refused because it could not load its adapter (spec 031).
+         *
+         *     Such a run does not count toward the failed runs that stop the schedule. ``reason`` is the
+         *     cause code of the refusal, such as ``adapter-not-installed``. ``adapter_name`` and
+         *     ``adapter_version`` name the adapter the run could not load; ``adapter_version`` is ``None``
+         *     when the adapter has no active version. ``configuration_name`` is ``None`` when the
+         *     configuration package declares no name.
+         */
+        ScheduleAdapterRefusalResource: {
+            /** Run Id */
+            run_id: string;
+            /** Config Id */
+            config_id: string;
+            /** Configuration Name */
+            configuration_name?: string | null;
+            /** Reason */
+            reason?: string | null;
+            /** Adapter Name */
+            adapter_name?: string | null;
+            /** Adapter Version */
+            adapter_version?: string | null;
+        } & {
+            [key: string]: unknown;
         };
         /**
          * ScheduleNextStarts
@@ -2728,6 +3789,8 @@ export interface components {
             /** Consecutive Failures */
             consecutive_failures: number;
             open_branch?: components["schemas"]["ScheduleOpenBranchResource"] | null;
+            waiting_for_adapter_action?: components["schemas"]["ScheduleAdapterRefusalResource"] | null;
+            refused_for_adapter?: components["schemas"]["ScheduleAdapterRefusalResource"] | null;
             /**
              * Created At
              * Format: date-time
@@ -3094,7 +4157,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description Unprocessable Entity */
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -3184,7 +4247,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description Unprocessable Entity */
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -3273,7 +4336,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description Unprocessable Entity */
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -3358,7 +4421,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description Unprocessable Entity */
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -3443,7 +4506,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description Unprocessable Entity */
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -3528,7 +4591,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description Unprocessable Entity */
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -3614,7 +4677,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description Unprocessable Entity */
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -3705,7 +4768,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description Unprocessable Entity */
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -3796,7 +4859,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description Unprocessable Entity */
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -3887,7 +4950,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description Unprocessable Entity */
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -3987,7 +5050,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description Unprocessable Entity */
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -4413,7 +5476,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description Unprocessable Entity */
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -4493,7 +5556,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description Unprocessable Entity */
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -4571,7 +5634,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description Unprocessable Entity */
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -4647,7 +5710,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description Unprocessable Entity */
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -4729,7 +5792,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description Unprocessable Entity */
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -4811,7 +5874,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description Unprocessable Entity */
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -4893,7 +5956,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description Unprocessable Entity */
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -4975,7 +6038,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description Unprocessable Entity */
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -5057,7 +6120,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description Unprocessable Entity */
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -5148,7 +6211,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description Unprocessable Entity */
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -5241,7 +6304,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description Unprocessable Entity */
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -5330,7 +6393,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description Unprocessable Entity */
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -5415,7 +6478,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description Unprocessable Entity */
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -5506,7 +6569,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description Unprocessable Entity */
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -5596,7 +6659,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description Unprocessable Entity */
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -5686,7 +6749,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description Unprocessable Entity */
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -5737,7 +6800,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description Unprocessable Entity */
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -5782,7 +6845,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description Unprocessable Entity */
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -5858,7 +6921,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description Unprocessable Entity */
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -5936,7 +6999,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description Unprocessable Entity */
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -6012,7 +7075,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description Unprocessable Entity */
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -6090,7 +7153,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description Unprocessable Entity */
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -6170,7 +7233,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description Unprocessable Entity */
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -6248,7 +7311,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description Unprocessable Entity */
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -6326,7 +7389,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description Unprocessable Entity */
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -6402,7 +7465,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description Unprocessable Entity */
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -6479,7 +7542,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description Unprocessable Entity */
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -6555,7 +7618,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description Unprocessable Entity */
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -6629,7 +7692,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description Unprocessable Entity */
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -6707,7 +7770,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description Unprocessable Entity */
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -6783,7 +7846,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description Unprocessable Entity */
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -6851,7 +7914,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description Unprocessable Entity */
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -6922,7 +7985,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description Unprocessable Entity */
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -6989,7 +8052,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description Unprocessable Entity */
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -7056,7 +8119,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description Unprocessable Entity */
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -7138,7 +8201,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description Unprocessable Entity */
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -7220,7 +8283,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description Unprocessable Entity */
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -7243,7 +8306,10 @@ export interface operations {
     release_credentials_worker_runs__run_id__credentials_post: {
         parameters: {
             query?: never;
-            header?: never;
+            header: {
+                /** @description The secret bound by the trusted worker when it claimed this execution or build. */
+                "X-Sync-Claim-Proof": string;
+            };
             path: {
                 run_id: string;
             };
@@ -7300,7 +8366,99 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description Unprocessable Entity */
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    release_build_access_worker_adapter_builds__build_job_id__credentials_post: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The secret bound by the trusted worker when it claimed this execution or build. */
+                "X-Sync-Claim-Proof": string;
+            };
+            path: {
+                build_job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReleaseBuildAccessRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReleasedBuildAccess"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -7376,7 +8534,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description Unprocessable Entity */
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -7396,6 +8554,1066 @@ export interface operations {
             };
             /** @description Internal Server Error */
             500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    list_adapters_adapters_get: {
+        parameters: {
+            query?: {
+                name?: string | null;
+                limit?: number;
+                cursor?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdapterPage"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    install_adapter_file_adapters_install_file_post: {
+        parameters: {
+            query: {
+                reason: string;
+                check?: boolean;
+                allow_reserved_name?: boolean;
+            };
+            header?: {
+                "Idempotency-Key"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The bytes of the adapter file. */
+        requestBody: {
+            content: {
+                "application/zip": string;
+            };
+        };
+        responses: {
+            /** @description The version is known with the same checksum, or the request is a check: no object was stored. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdapterActionAnswer"];
+                };
+            };
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdapterActionAnswer"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Content Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    install_adapter_source_adapters_install_source_post: {
+        parameters: {
+            query: {
+                reason: string;
+                check?: boolean;
+            };
+            header?: {
+                "Idempotency-Key"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The bytes of the source archive of an adapter project. */
+        requestBody: {
+            content: {
+                "application/zip": string;
+            };
+        };
+        responses: {
+            /** @description The request is a check: nothing was stored and nothing built. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdapterActionAnswer"];
+                };
+            };
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BuildJobResource"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Content Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    install_adapter_from_adapter_source_adapters_install_adapter_source_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "Idempotency-Key"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdapterSourceInstallRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BuildJobResource"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    read_adapter_build_adapter_builds__build_job_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                build_job_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BuildJobResource"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    read_adapter_adapters__name__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdapterDetail"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    read_adapter_history_adapters__name__history_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+                cursor?: string | null;
+            };
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdapterHistoryPage"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    read_adapter_version_adapters__name__versions__version__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+                version: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdapterVersionDetail"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    remove_adapter_version_adapters__name__versions__version__delete: {
+        parameters: {
+            query: {
+                reason: string;
+            };
+            header?: {
+                "Idempotency-Key"?: string | null;
+            };
+            path: {
+                name: string;
+                version: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdapterVersionResource"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    activate_adapter_adapters__name__activate_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "Idempotency-Key"?: string | null;
+            };
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdapterActivateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdapterActionAnswer"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    list_sources_adapter_sources_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdapterSourceList"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    create_source_adapter_sources_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "Idempotency-Key"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateAdapterSourceRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdapterSourceItem"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    read_source_adapter_sources__name__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdapterSourceItem"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    delete_source_adapter_sources__name__delete: {
+        parameters: {
+            query?: never;
+            header?: {
+                "Idempotency-Key"?: string | null;
+            };
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    set_source_token_adapter_sources__name__token_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "Idempotency-Key"?: string | null;
+            };
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdapterSourceTokenRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdapterSourceItem"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

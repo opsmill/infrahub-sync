@@ -23,6 +23,7 @@ this page use that release name, in the namespace `infrahub-sync`.
 | --- | --- | --- |
 | `infrahub-sync-api` | Deployment, Service | The Sync API. The CLI sends its requests here. |
 | `infrahub-sync-worker` | Deployment | The Sync worker, which runs plans and applies. |
+| `infrahub-sync-build-worker` | Deployment to add to the chart | A separate worker for adapter builds. See [Build worker deployment](#build-worker-deployment). |
 | `infrahub-sync-prefect-server` | Deployment, Service | The Prefect API, from the Sync image. It hands runs to the worker and serves no UI. |
 | `infrahub-sync-bootstrap-<hash>` | Job | Creates the bucket, the Prefect work pool, the Prefect deployment and the product schema, then writes the bootstrap record: the Sync version and the work pool name it set up. |
 | `infrahub-sync-postgresql` | StatefulSet, Service | PostgreSQL, with the product database and the Prefect database. |
@@ -418,6 +419,117 @@ kubectl -n infrahub-sync rollout restart deployment/infrahub-sync-api deployment
 The Prefect server runs with its UI off. `prefectServer.uiEnabled` turns the UI on, but the
 chart creates no route to it.
 
+### Settings for adapter files {#adapter-files}
+
+The chart has no `settings` value for the settings of adapter files, so the Sync API and the worker
+run with their defaults. To change one, set it through `api.extraEnv` and `worker.extraEnv`, on each
+process that reads it:
+
+| Variable | Default | Read by |
+| --- | --- | --- |
+| `INFRAHUB_SYNC_ADAPTER_FILE_MAX_BYTES` | 64 MiB | Sync API, worker |
+| `INFRAHUB_SYNC_ADAPTER_UNPACKED_MAX_BYTES` | 256 MiB | Sync API, worker |
+| `INFRAHUB_SYNC_ADAPTER_MAX_MEMBERS` | 40000 | Sync API, worker |
+| `INFRAHUB_SYNC_ADAPTER_CACHE_MAX_BYTES` | 256 MiB | worker |
+| `INFRAHUB_SYNC_ADAPTER_UNPACK_DIR` | unset: the scratch directory of each run | worker |
+| `INFRAHUB_SYNC_ADAPTER_SOURCE_MAX_BYTES` | 16 MiB | Sync API, worker |
+| `INFRAHUB_SYNC_BUILD_TIMEOUT_SECONDS` | 600 seconds | worker, Sync API |
+
+```yaml
+api:
+  extraEnv:
+    - name: INFRAHUB_SYNC_ADAPTER_UNPACKED_MAX_BYTES
+      value: "402653184"
+worker:
+  extraEnv:
+    - name: INFRAHUB_SYNC_ADAPTER_UNPACKED_MAX_BYTES
+      value: "402653184"
+```
+
+[Manage adapter versions](./adapters/managing-adapters.mdx#settings-of-the-deployment-for-adapter-files)
+describes each setting. Set a limit to the same value on both processes: the Sync API applies it at
+registration, and the worker applies it again when it unpacks a file.
+
+An adapter file with compiled code, such as `ipfabricsync` and `msgraphsync`, loads only from a
+directory on a mount that allows loading compiled code. The worker checks the mount before it unpacks
+such a file, and refuses the run with `adapter-unpack-dir-noexec` when the mount does not allow it.
+The chart source that this page was checked against mounts the three scratch directories of the worker
+as `emptyDir` volumes in memory, with no size limit, and does not set
+`INFRAHUB_SYNC_ADAPTER_UNPACK_DIR`. Whether these volumes allow loading compiled code on a cluster is
+not known. One `emptyDir` volume with a size limit for this directory is planned for the chart; the
+chart version that will contain it is not known.
+
+### The network of an adapter build {#adapter-build-network}
+
+When an administrator installs an adapter from its source, the dedicated build worker uses the
+`git` and `uv` programs of the image. It reaches the HTTPS address of the adapter source and the
+package indexes configured in its environment, including file addresses that index pages give.
+The Sync API reaches none of them for a build. Limit the build worker pod's network with a policy
+that permits those hosts. Both steps trust the certificates of [a private certificate
+authority](#trust-a-private-certificate-authority).
+
+The adapter versions that the image carries need no build and no network, and the `ipfabricsync`
+version of the image runs with the default package index. To build `ipfabricsync` from source, set
+`INFRAHUB_SYNC_BUILD_EXTRA_INDEX_URLS` on the build worker to include
+`https://jawah.github.io/urllib3.future/isolation/simple/`.
+
+### Build worker deployment {#build-worker-deployment}
+
+The chart in `opsmill/infrahub-helm` must add a second worker Deployment. Run the same image as
+the Sync worker with `python -m infrahub_sync.service.worker --pool infrahub-sync-build --role build`.
+Set `INFRAHUB_SYNC_BUILD_WORK_POOL` to that pool for the bootstrap and Sync API. Give the build
+worker the worker token, API address, object store settings, and CA directory. Give only the build
+worker `INFRAHUB_SYNC_BUILD_INDEX_URL`, `INFRAHUB_SYNC_BUILD_EXTRA_INDEX_URLS`, and
+`INFRAHUB_SYNC_BUILD_NETRC_FILE`; mount a Secret with the `netrc` file at that path. The Sync worker
+must not receive these three settings or the Secret. Set `INFRAHUB_SYNC_SOURCE_BUILDS=false` on
+the Sync API when the deployment accepts only prebuilt adapter files.
+
+Pass `HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY` and their lower-case forms to both workers when a proxy
+is needed. Include the Sync API, object store, Prefect, and directly reached sync sources and
+destinations in `NO_PROXY`. A sync run inherits the Sync worker's environment. Restart the build
+worker after changing its index, `netrc` Secret, proxy, or CA ConfigMap; no image rebuild is needed.
+For OpenShift, a CA ConfigMap can use the label `config.openshift.io/inject-trusted-cabundle: "true"`;
+mount its files at `INFRAHUB_SYNC_CA_DIRECTORY` on the build worker.
+
+For example, the build worker template can mount a Secret and a CA ConfigMap, alongside its
+existing worker token, API, Prefect, and object store settings:
+
+```yaml
+containers:
+  - name: build-worker
+    command: ["python", "-m", "infrahub_sync.service.worker", "--pool", "infrahub-sync-build", "--role", "build"]
+    env:
+      - name: INFRAHUB_SYNC_BUILD_INDEX_URL
+        value: https://pypi.internal.example.com/simple/
+      - name: INFRAHUB_SYNC_BUILD_NETRC_FILE
+        value: /run/secrets/build-netrc
+      - name: INFRAHUB_SYNC_CA_DIRECTORY
+        value: /etc/infrahub-sync/ca
+      - name: HTTPS_PROXY
+        value: http://proxy.internal.example.com:3128
+      - name: NO_PROXY
+        value: sync-api,object-store,prefect-server,infrahub-server
+    volumeMounts:
+      - name: build-netrc
+        mountPath: /run/secrets/build-netrc
+        subPath: build.netrc
+        readOnly: true
+      - name: ca
+        mountPath: /etc/infrahub-sync/ca
+        readOnly: true
+volumes:
+  - name: build-netrc
+    secret:
+      secretName: infrahub-sync-build-netrc
+  - name: ca
+    configMap:
+      name: infrahub-sync-ca
+```
+
+Add `INFRAHUB_SYNC_BUILD_EXTRA_INDEX_URLS` to the build worker's `env` when another index is
+needed. Create the Secret with a `build.netrc` key and a `machine` entry for each private index
+host. The Secret and the build settings are absent from the Sync worker Deployment.
+
 ## Use your own PostgreSQL
 
 To use a PostgreSQL server you already run, set `postgresql.enabled: false`. The chart then
@@ -641,6 +753,13 @@ it defined are refused. To upgrade:
    [Manage accounts](./guides/accounts.mdx) describes.
 
 Records of earlier runs keep the caller names that the old key defined.
+
+### Configurations registered with an earlier alpha
+
+A configuration registered with an earlier alpha release holds no adapter version of its own: each
+run loads the active version of the adapter that its source names. Read
+[Upgrade an alpha deployment](./adapters/managing-adapters.mdx#upgrade-an-alpha-deployment) before
+the schedules run.
 
 ### Stored records across Sync releases
 

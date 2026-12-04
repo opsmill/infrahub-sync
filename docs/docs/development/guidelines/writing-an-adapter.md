@@ -46,8 +46,9 @@ On a source read, the base-class `model_loader` applies each mapping entry's fil
 build in `load_report`. A destination read applies neither. Filtering,
 transforming or catching errors in an adapter means filters and transforms behave differently
 per system, and the plan does not list the records the adapter skipped. For a
-REST source, subclass `GenericrestapiAdapter` instead of writing HTTP handling from scratch —
-override only the settings defaults you need (see `infrahub_sync/adapters/peeringmanager.py`).
+REST source, subclass `GenericrestapiAdapter` of `infrahub_sync.adapters.genericrestapi`, which
+Sync provides, instead of writing HTTP handling from scratch, and override only the settings defaults you
+need (see `adapters/peeringmanager/infrahub_sync_peeringmanager/adapter.py`).
 
 ### Type and document the public surface
 
@@ -97,41 +98,46 @@ arguments is also accepted.
 Include useful context — endpoint, model name, object counts — but never tokens, passwords,
 or full auth headers. The same rule applies to exception messages and tracebacks.
 
-> Some example adapters under `examples/` use `print` for illustration. Production adapters in
-> `infrahub_sync/adapters/` use structured logging.
+> Some example adapters under `examples/` use `print` for illustration. The adapters under
+> `adapters/` and the Infrahub adapter in `infrahub_sync/adapters/` use structured logging.
 
-### Handle optional dependencies and credentials
+### Handle the vendor client and credentials
 
-**Always treat the upstream SDK as an optional dependency and read secrets from the
-environment:**
+**Always make the vendor client a dependency of the project, and read each credential through
+`select_runtime_credential`:**
 
 ```python
-import pynetbox  # ty: ignore[unresolved-import]  # optional dep, see pyproject extras
+import pynetbox
 
-url = os.environ.get("NETBOX_ADDRESS") or settings.get("url")
-token = os.environ.get("NETBOX_TOKEN") or settings.get("token")
+from infrahub_sync.configuration.credentials import select_runtime_credential
+
+url = select_runtime_credential(settings, "url", ("NETBOX_ADDRESS", "NETBOX_URL"))
+token = select_runtime_credential(settings, "token", ("NETBOX_TOKEN",))
 ```
 
-- The SDK (`pynetbox`, `pynautobot`, …) is not a core dependency. Import it at module top with
-  the `# ty: ignore[unresolved-import]` comment, and document the install extra.
+- The vendor client (`pynetbox`, `pynautobot`, …) is a dependency in the `pyproject.toml` of the
+  adapter project, not of the Sync package. Import it at the top of the module. The build carries it
+  in the adapter file, unless Sync provides it.
 - Read each credential setting through `select_runtime_credential` in
-  `infrahub_sync/configuration/credentials.py`, as the bundled `netbox`, `nautobot`, `infrahub`,
-  `aci`, `prometheus` and `genericrestapi` adapters do. For a registered package it returns the setting
-  only: the worker filled it with the value that the Sync API released for the run, and no
-  environment variable is read. Outside a registered package, which is the direct Prefect flow
-  and direct adapter use, it reads the adapter's environment variables first and falls back to
-  `settings`. Never hardcode, print, commit, or log a secret. Keep example configs sanitized.
+  `infrahub_sync/configuration/credentials.py`, as the `aci`, `genericrestapi`, `nautobot`,
+  `netbox` and `prometheus` adapters and the Infrahub adapter do. For a registered package it
+  returns the setting only: the worker filled it with the value that the Sync API released for the
+  run, and no environment variable is read. Outside a registered package, which is the direct
+  Prefect flow and direct adapter use, it reads the environment variables that the adapter names
+  first and falls back to `settings`. Never hardcode, print, commit, or log a secret. Keep example
+  configs sanitized.
 - A registered package names a stored credential in the block (`credential: <name>`) and holds
   no credential setting ([ADR 0057](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/dev/adr/0057-the-sync-api-stores-credentials-and-releases-them-to-the-worker-account.md)). An adapter that gains a credential setting changes these places
   in one commit:
-    - `credential_setting_paths` of the adapter's declaration in
-      `infrahub_sync/configuration/capabilities.py`, so that a value in `settings` is refused;
-    - the map of stored fields in the same file: `_FIXED_CREDENTIAL_FIELDS` for an adapter that
-      always needs the same fields, or `V2_AUTHENTICATION_METHODS` in
-      `conversion_authentication.py` for an adapter with an `auth_method`. A stored credential
-      holds only `token`, `username` and `password`, so the map says which of them fills the
-      setting. `tests/configuration/test_credential_field_map.py` fails when a bundled adapter
-      with credential settings has no map;
+    - `credential_setting_paths` in `infrahub-sync-adapter.json` of the project, so that a value in
+      `settings` is refused;
+    - `credential_fields` in the same declaration: `fixed` for an adapter that always needs the same
+      fields, or `by_setting` for an adapter whose fields depend on a setting such as
+      `auth_method`. A stored credential holds only `token`, `username` and `password`, so the map
+      says which of them fills the setting. Without a map, a credential that a block names reads
+      as not used;
+    - `credential_environment_hints` in the same declaration, when the adapter reads new
+      environment variables;
     - the adapter's documentation page, with the fields that its block needs.
 
   No Compose file changes: no service receives a source or destination credential as a
@@ -142,7 +148,8 @@ token = os.environ.get("NETBOX_TOKEN") or settings.get("token")
 
 ### Implement the planned-write surface as a whole, or not at all
 
-Applies to the Infrahub destination only in v1: both members are typed with Infrahub's concrete
+Applies to the Infrahub destination only. An adapter file states the role `source` only, so the
+Infrahub adapter of the Sync package is the only destination. Both members are typed with Infrahub's concrete
 `PeerResolver`, so another destination cannot conform statically without importing the Infrahub
 adapter. An adapter-neutral resolver type is a tracked follow-up — raise it rather than working
 around the import.
@@ -194,10 +201,11 @@ If a destination does not implement both methods, the pre-write gate refuses `sy
 | Silently dropping an unresolvable peer on the apply path | Raise, naming the peer and the next action |
 | Implementing model `create` / `update` / `delete` for V3 writes | Implement the planned-write surface on the adapter |
 | Inline filtering / transforming in the adapter, or an adapter-own `model_loader` | `list_records` and `record_to_data`, with the base-class read loop |
-| Hand-rolled HTTP for a REST source | Subclass `GenericrestapiAdapter` |
+| Hand-rolled HTTP for a REST source | Subclass `GenericrestapiAdapter` of `infrahub_sync.adapters.genericrestapi`, which Sync provides |
 | `except Exception: pass` | Catch the specific error; surface the rest |
 | `print()` for diagnostics | `structlog` with context |
-| Hardcoded URL or token | Environment variable, then `settings` |
+| Hardcoded URL or token | `select_runtime_credential` with the setting and the adapter's environment variables |
+| A vendor client added to the root `pyproject.toml` | A dependency of the adapter project |
 | Declaring `cursor_tier_for` without `list_changed_since` | Implement both, or leave the tier `NONE` |
 
 ### See also

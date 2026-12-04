@@ -25,6 +25,7 @@ from pydantic import BaseModel, TypeAdapter, ValidationError
 
 from infrahub_sync import product_store
 from infrahub_sync.configuration import ConfigurationPackage, CredentialConfigurationError
+from infrahub_sync.configuration.capabilities import PACKAGED_DECLARATIONS
 from infrahub_sync.product_store import (
     ArtifactReference,
     ArtifactUnavailableError,
@@ -57,6 +58,7 @@ from infrahub_sync.product_store import (
     local_product_projection,
 )
 from infrahub_sync.product_store import store as product_store_store
+from infrahub_sync.product_store.claim_proof import ReleaseClaim, new_claim_proof, verifier
 from infrahub_sync.product_store.store import (
     FileArtifactStore,
     PostgreSQLRunStore,
@@ -75,6 +77,8 @@ EXPECTED_PUBLIC_NAMES = {
     "PLAN_ARTIFACT_ID",
     "SCHEDULE_START_OPERATION",
     "SCHEDULE_STOPPED_EVENT_TYPE",
+    "NOT_TAKEN_CAUSE",
+    "WORKER_LOST_CAUSE",
     "WRITE_PURPOSES",
     "Account",
     "AccountIdentifierAllocationError",
@@ -82,7 +86,28 @@ EXPECTED_PUBLIC_NAMES = {
     "AccountNotActiveError",
     "AccountSession",
     "AccountToken",
+    # The install, the activation and the history of an adapter version (spec 031, T131).
+    "ActiveVersion",
+    "AdapterAction",
+    "AdapterVersionActiveError",
+    "AdapterVersionNotKeptError",
+    "HistoryEntry",
+    "HistoryFinding",
+    "HistoryPage",
+    "InstallSource",
+    "InvalidConfiguration",
+    "InvalidVersion",
     "AccountTokenNameTakenError",
+    "AdapterFileChecksumError",
+    "AdapterFileKeyError",
+    "AdapterFileStoreError",
+    "AdapterFileTooLargeError",
+    "AdapterFileUnavailableError",
+    "AdapterVersion",
+    "AdapterVersionChange",
+    "AdapterVersionExistsError",
+    "AdapterVersionNotFoundError",
+    "AdapterVersionPage",
     "ApplyProgress",
     "ApplyProgressSave",
     "ArtifactReference",
@@ -104,6 +129,10 @@ EXPECTED_PUBLIC_NAMES = {
     "ConfigurationVersionAllocationError",
     "ConfigurationVersionPage",
     "ConfigurationVersionSummary",
+    "BuildJob",
+    "BuildJobExistsError",
+    "BuildJobNotFoundError",
+    "BuildJobStateError",
     "CredentialIdentifierAllocationError",
     "CredentialInUseError",
     "CredentialNameTakenError",
@@ -126,6 +155,13 @@ EXPECTED_PUBLIC_NAMES = {
     "ExecutionWriteback",
     "LookupResult",
     "MutationReceipt",
+    "NewAdapterVersion",
+    "NewBuildJob",
+    "AdapterSource",
+    "AdapterSourceExistsError",
+    "AdapterSourceInUseError",
+    "AdapterSourceNotFoundError",
+    "EncryptedValue",
     "PrefectExecutionLink",
     "PrimaryResource",
     "ProductProjection",
@@ -133,6 +169,7 @@ EXPECTED_PUBLIC_NAMES = {
     "ProductRun",
     "RelatedResource",
     "ResolvedCredential",
+    "RunAdapterUse",
     "RunFilters",
     "RunNotFoundError",
     "RunPage",
@@ -149,6 +186,7 @@ EXPECTED_PUBLIC_NAMES = {
     "ScheduleRecord",
     "ScheduleSettingChange",
     "ScheduleTransitionError",
+    "ScheduleVersionNotValidForAdapterError",
     "ScheduledStartAlreadyRecordedError",
     "ScheduledStartDecision",
     "ScheduledStartNotRun",
@@ -257,6 +295,7 @@ class _CursorAdapter:
 class _ConnectionAdapter:
     def __init__(self, path: Path) -> None:
         self._connection = sqlite3.connect(path)
+        self._connection.create_function("clock_timestamp", 0, lambda: datetime.now(timezone.utc).isoformat())
         self._connection.execute("PRAGMA foreign_keys = ON")
         self._connection.create_function(
             "infrahub_sync_execution_timestamp_microseconds",
@@ -366,6 +405,18 @@ class _CountingArtifactStore:
 
     def read_bounded(self, reference: ArtifactReference, *, limit: int) -> product_store.LookupResult[bytes]:
         return self._store.read_bounded(reference, limit=limit)
+
+    def put_object_if_absent(self, key: str, data: bytes) -> None:
+        self._store.put_object_if_absent(key, data)
+
+    def object_size(self, key: str) -> int | None:
+        return self._store.object_size(key)
+
+    def read_object_bounded(self, key: str, *, limit: int) -> bytes | None:
+        return self._store.read_object_bounded(key, limit=limit)
+
+    def delete_object(self, key: str) -> None:
+        self._store.delete_object(key)
 
 
 class _PositionConflictOnceSQLiteStore(SQLiteRunStore):
@@ -1125,7 +1176,9 @@ def test_configuration_version_foreign_key_is_enforced(tmp_path: Path) -> None:
 
     with pytest.raises(sqlite3.IntegrityError, match="FOREIGN KEY constraint failed"):
         # The raw store holds no stored credential, so the package names none.
-        store.add_configuration_version("missing-configuration", _configuration_package(credentials=False))
+        store.add_configuration_version(
+            "missing-configuration", _configuration_package(credentials=False), declarations=PACKAGED_DECLARATIONS
+        )
 
 
 def test_child_insert_uniqueness_is_not_misreported_as_a_duplicate_run(tmp_path: Path) -> None:
@@ -1382,6 +1435,23 @@ def test_every_product_admission_refuses_embedded_execution_without_submitted_at
 
     assert provider.lookup_run("run-001").reason == "run-not-found"
     assert provider.lookup_run("run-reserved").reason == "run-not-found"
+
+
+def test_release_verifier_tracks_the_claim_on_each_provider(listing_provider: ProductProjection) -> None:
+    now = datetime.now(timezone.utc)
+    worker = "8c1da53d-0e6b-4d3d-a0f1-97b6a9ccebf0"
+    store = listing_provider
+    store.create_run(_run())
+    _append_execution(
+        store, "run-001", PrefectExecutionLink(flow_run_id="flow-001", purpose="plan", attempt=1, submitted_at=now)
+    )
+    proof = new_claim_proof()
+    claim = ReleaseClaim("run-001", worker, verifier(proof), "flow-001")
+    assert store.claim_execution("run-001", "flow-001", worker_id=worker, claimed_at=now, proof=proof)
+    assert store.authorize_credential_release(claim, event=_audit_event("release-ok", reason=None))
+    assert store.interrupt_execution("run-001", "flow-001", terminal_at=now)
+    assert not store.authorize_credential_release(claim, event=_audit_event("release-ended", reason=None))
+    assert [event.event_id for event in store.audit_events("run-001")] == ["release-ok"]
 
 
 def test_execution_claim_stall_and_terminal_cas_contract(provider: ProductProjection) -> None:
@@ -3653,7 +3723,7 @@ def test_production_factories_share_exact_configuration_run_and_artifact_state(t
 
     api_projection = _with_named_credentials(build())
     worker_projection = build()
-    version = api_projection.create_configuration(_configuration_package())
+    version = api_projection.create_configuration(_configuration_package(), declarations=PACKAGED_DECLARATIONS)
     expected_run = ProductRun(
         run_id="run-shared-production-state",
         operation="plan",
@@ -3748,6 +3818,9 @@ _ALLOWED_STORE_CONFIGURATION_METHODS = frozenset(
         "list_configuration_page",
         "list_configuration_version_page",
         "lookup_configuration_baseline",
+        # The configuration versions that the history entry of the active version of an adapter
+        # listed as not valid (spec 031, phase 11). A read.
+        "read_not_valid_configurations",
     }
 )
 _ALLOWED_PROJECTION_CONFIGURATION_METHODS = frozenset(
@@ -3762,6 +3835,12 @@ _ALLOWED_PROJECTION_CONFIGURATION_METHODS = frozenset(
         "list_configuration_page",
         "list_configuration_version_page",
         "lookup_configuration_baseline",
+        # Build the declarations that a package is validated with (spec 031). Neither writes.
+        "new_configuration_declarations",
+        "configuration_declarations",
+        # The configuration versions that the history entry of the active version of an adapter
+        # listed as not valid (spec 031, phase 11). A read.
+        "read_not_valid_configurations",
     }
 )
 
@@ -3795,7 +3874,7 @@ def test_no_public_configuration_method_deletes_or_updates_a_version() -> None:
 def test_created_configuration_round_trips_its_first_version(provider: ProductProjection) -> None:
     package = _configuration_package()
 
-    version = provider.create_configuration(package)
+    version = provider.create_configuration(package, declarations=PACKAGED_DECLARATIONS)
 
     assert version.registry_version == 1
     assert version.package_checksum == package.checksum()
@@ -3814,7 +3893,7 @@ def test_insert_configuration_version_row_rejects_a_checksum_content_mismatch(tm
     table gets no later chance to catch drift between the two."""
     store = SQLiteRunStore(tmp_path / "records.sqlite3")
     # The raw store holds no stored credential, so the packages of this test name none.
-    first = store.create_configuration(_configuration_package(credentials=False))
+    first = store.create_configuration(_configuration_package(credentials=False), declarations=PACKAGED_DECLARATIONS)
     mismatched = ConfigurationVersion(
         config_id=first.config_id,
         registry_version=2,
@@ -3845,8 +3924,10 @@ def test_configuration_registry_survives_store_reconstruction(profile: str, tmp_
         )
 
     before_restart = _with_named_credentials(build())
-    first = before_restart.create_configuration(_configuration_package())
-    second, _ = before_restart.add_configuration_version(first.config_id, _configuration_package(verify_ssl=False))
+    first = before_restart.create_configuration(_configuration_package(), declarations=PACKAGED_DECLARATIONS)
+    second, _ = before_restart.add_configuration_version(
+        first.config_id, _configuration_package(verify_ssl=False), declarations=PACKAGED_DECLARATIONS
+    )
 
     after_restart = build()
 
@@ -3877,7 +3958,7 @@ def test_list_configurations_orders_by_created_at_then_config_id_on_sqlite_and_e
     monkeypatch.setattr(product_store_store, "_generate_config_id", lambda: next(ids))
     monkeypatch.setattr(product_store_store, "datetime", SimpleNamespace(now=lambda tz: next(clock)))  # noqa: ARG005
     for config_id, _ in registrations:
-        provider.create_configuration(_named_configuration_package(config_id))
+        provider.create_configuration(_named_configuration_package(config_id), declarations=PACKAGED_DECLARATIONS)
 
     listed = provider.list_configurations()
 
@@ -3909,8 +3990,8 @@ def test_distinct_configurations_without_a_name_may_share_identical_package_cont
 ) -> None:
     package = _named_configuration_package("")
 
-    first = name_provider.create_configuration(package)
-    second = name_provider.create_configuration(package)
+    first = name_provider.create_configuration(package, declarations=PACKAGED_DECLARATIONS)
+    second = name_provider.create_configuration(package, declarations=PACKAGED_DECLARATIONS)
 
     assert first.config_id != second.config_id
     assert first.package_checksum == second.package_checksum
@@ -3922,10 +4003,10 @@ def test_distinct_configurations_without_a_name_may_share_identical_package_cont
 def test_registering_a_name_another_configuration_has_is_refused_and_stores_nothing(
     name_provider: ProductProjection,
 ) -> None:
-    first = name_provider.create_configuration(_configuration_package())
+    first = name_provider.create_configuration(_configuration_package(), declarations=PACKAGED_DECLARATIONS)
 
     with pytest.raises(ConfigurationNameInUseError) as refusal:
-        name_provider.create_configuration(_configuration_package(verify_ssl=False))
+        name_provider.create_configuration(_configuration_package(verify_ssl=False), declarations=PACKAGED_DECLARATIONS)
 
     assert (refusal.value.config_id, refusal.value.name) == (first.config_id, "from-netbox")
     assert [summary.config_id for summary in name_provider.list_configurations()] == [first.config_id]
@@ -3934,11 +4015,15 @@ def test_registering_a_name_another_configuration_has_is_refused_and_stores_noth
 def test_a_new_version_with_the_name_of_another_configuration_is_refused_and_stores_nothing(
     name_provider: ProductProjection,
 ) -> None:
-    first = name_provider.create_configuration(_configuration_package())
-    other = name_provider.create_configuration(_named_configuration_package("other-inventory"))
+    first = name_provider.create_configuration(_configuration_package(), declarations=PACKAGED_DECLARATIONS)
+    other = name_provider.create_configuration(
+        _named_configuration_package("other-inventory"), declarations=PACKAGED_DECLARATIONS
+    )
 
     with pytest.raises(ConfigurationNameInUseError) as refusal:
-        name_provider.add_configuration_version(other.config_id, _configuration_package(verify_ssl=False))
+        name_provider.add_configuration_version(
+            other.config_id, _configuration_package(verify_ssl=False), declarations=PACKAGED_DECLARATIONS
+        )
 
     assert (refusal.value.config_id, refusal.value.name) == (first.config_id, "from-netbox")
     assert name_provider.list_configuration_versions(other.config_id) == (other,)
@@ -3946,14 +4031,20 @@ def test_a_new_version_with_the_name_of_another_configuration_is_refused_and_sto
 
 
 def test_a_new_version_may_keep_its_name_or_take_a_free_one(name_provider: ProductProjection) -> None:
-    first = name_provider.create_configuration(_configuration_package())
+    first = name_provider.create_configuration(_configuration_package(), declarations=PACKAGED_DECLARATIONS)
 
-    kept, _ = name_provider.add_configuration_version(first.config_id, _configuration_package(verify_ssl=False))
+    kept, _ = name_provider.add_configuration_version(
+        first.config_id, _configuration_package(verify_ssl=False), declarations=PACKAGED_DECLARATIONS
+    )
     renamed, _ = name_provider.add_configuration_version(
-        first.config_id, _named_configuration_package("renamed-inventory", verify_ssl=False)
+        first.config_id,
+        _named_configuration_package("renamed-inventory", verify_ssl=False),
+        declarations=PACKAGED_DECLARATIONS,
     )
     # The name the configuration gave up is free for another configuration.
-    second = name_provider.create_configuration(_configuration_package(url="https://second.netbox.test"))
+    second = name_provider.create_configuration(
+        _configuration_package(url="https://second.netbox.test"), declarations=PACKAGED_DECLARATIONS
+    )
 
     assert (kept.registry_version, renamed.registry_version) == (2, 3)
     assert _configuration_name(name_provider, first.config_id) == "renamed-inventory"
@@ -3963,11 +4054,17 @@ def test_a_new_version_may_keep_its_name_or_take_a_free_one(name_provider: Produ
 def test_a_known_checksum_returns_its_version_even_when_another_configuration_has_its_name(
     name_provider: ProductProjection,
 ) -> None:
-    first = name_provider.create_configuration(_configuration_package())
-    name_provider.add_configuration_version(first.config_id, _named_configuration_package("renamed-inventory"))
-    name_provider.create_configuration(_configuration_package(url="https://second.netbox.test"))
+    first = name_provider.create_configuration(_configuration_package(), declarations=PACKAGED_DECLARATIONS)
+    name_provider.add_configuration_version(
+        first.config_id, _named_configuration_package("renamed-inventory"), declarations=PACKAGED_DECLARATIONS
+    )
+    name_provider.create_configuration(
+        _configuration_package(url="https://second.netbox.test"), declarations=PACKAGED_DECLARATIONS
+    )
 
-    replay, created = name_provider.add_configuration_version(first.config_id, _configuration_package())
+    replay, created = name_provider.add_configuration_version(
+        first.config_id, _configuration_package(), declarations=PACKAGED_DECLARATIONS
+    )
 
     assert (replay, created) == (first, False)
     assert _configuration_name(name_provider, first.config_id) == "renamed-inventory"
@@ -3979,8 +4076,10 @@ def test_the_unique_index_refuses_a_name_that_passed_the_check_and_names_the_con
 ) -> None:
     """Two registrations can both pass the check; the index refuses the second with the same error."""
     store = SQLiteRunStore(tmp_path / "records.sqlite3")
-    first = store.create_configuration(_configuration_package(credentials=False))
-    other = store.create_configuration(_named_configuration_package("other-inventory"))
+    first = store.create_configuration(_configuration_package(credentials=False), declarations=PACKAGED_DECLARATIONS)
+    other = store.create_configuration(
+        _named_configuration_package("other-inventory"), declarations=PACKAGED_DECLARATIONS
+    )
     checks: list[str] = []
     original = SQLiteRunStore._refuse_configuration_name_in_use
 
@@ -3993,9 +4092,13 @@ def test_the_unique_index_refuses_a_name_that_passed_the_check_and_names_the_con
 
     def write() -> object:
         if operation == "register":
-            return store.create_configuration(_configuration_package(credentials=False, verify_ssl=False))
+            return store.create_configuration(
+                _configuration_package(credentials=False, verify_ssl=False), declarations=PACKAGED_DECLARATIONS
+            )
         return store.add_configuration_version(
-            other.config_id, _configuration_package(credentials=False, verify_ssl=False)
+            other.config_id,
+            _configuration_package(credentials=False, verify_ssl=False),
+            declarations=PACKAGED_DECLARATIONS,
         )
 
     with pytest.raises(ConfigurationNameInUseError) as refusal:
@@ -4008,10 +4111,12 @@ def test_the_unique_index_refuses_a_name_that_passed_the_check_and_names_the_con
 def test_start_up_refuses_a_database_where_configurations_share_a_name(tmp_path: Path) -> None:
     database = tmp_path / "records.sqlite3"
     store = SQLiteRunStore(database)
-    first = store.create_configuration(_configuration_package(credentials=False))
-    second = store.create_configuration(_named_configuration_package("second-inventory"))
-    store.create_configuration(_named_configuration_package(""))
-    store.create_configuration(_named_configuration_package(""))
+    first = store.create_configuration(_configuration_package(credentials=False), declarations=PACKAGED_DECLARATIONS)
+    second = store.create_configuration(
+        _named_configuration_package("second-inventory"), declarations=PACKAGED_DECLARATIONS
+    )
+    store.create_configuration(_named_configuration_package(""), declarations=PACKAGED_DECLARATIONS)
+    store.create_configuration(_named_configuration_package(""), declarations=PACKAGED_DECLARATIONS)
     with sqlite3.connect(database) as connection:
         # The database of an earlier build: the plain index, two configurations with one name,
         # and no table of a later build.
@@ -4063,15 +4168,17 @@ def test_configuration_reads_are_scoped_to_their_own_configuration_with_two_in_o
     # Without a name, so the two configurations can hold the same package: a name is unique.
     package_a = _named_configuration_package("")
     package_b = _named_configuration_package("", url="https://demo.netbox.dev/tenant-b")
-    config_a = provider.create_configuration(package_a)
-    config_b = provider.create_configuration(package_b)
+    config_a = provider.create_configuration(package_a, declarations=PACKAGED_DECLARATIONS)
+    config_b = provider.create_configuration(package_b, declarations=PACKAGED_DECLARATIONS)
     config_a_v2, _ = provider.add_configuration_version(
-        config_a.config_id, _named_configuration_package("", verify_ssl=False)
+        config_a.config_id, _named_configuration_package("", verify_ssl=False), declarations=PACKAGED_DECLARATIONS
     )
     # config_b's second version shares its checksum with config_a's first version -- a checksum
     # that has never been registered under config_b before, so this is a plain new-checksum
     # insert, not yet the dedup path exercised below.
-    config_b_v2, created = provider.add_configuration_version(config_b.config_id, package_a)
+    config_b_v2, created = provider.add_configuration_version(
+        config_b.config_id, package_a, declarations=PACKAGED_DECLARATIONS
+    )
     assert created is True
     assert config_b_v2.config_id == config_b.config_id
 
@@ -4095,15 +4202,19 @@ def test_configuration_reads_are_scoped_to_their_own_configuration_with_two_in_o
     # The checksum-dedup path: config_b now already has a version with config_a's checksum
     # (config_b_v2, above). Registering that same content again must resolve to config_b's own
     # row, not config_a's, even though config_a also has a version with that checksum.
-    replay, replay_created = provider.add_configuration_version(config_b.config_id, package_a)
+    replay, replay_created = provider.add_configuration_version(
+        config_b.config_id, package_a, declarations=PACKAGED_DECLARATIONS
+    )
     assert replay_created is False
     assert replay == config_b_v2
 
 
 def test_adding_a_version_with_a_new_checksum_allocates_the_next_integer(provider: ProductProjection) -> None:
-    first = provider.create_configuration(_configuration_package())
+    first = provider.create_configuration(_configuration_package(), declarations=PACKAGED_DECLARATIONS)
 
-    version, created = provider.add_configuration_version(first.config_id, _configuration_package(verify_ssl=False))
+    version, created = provider.add_configuration_version(
+        first.config_id, _configuration_package(verify_ssl=False), declarations=PACKAGED_DECLARATIONS
+    )
 
     assert created is True
     assert version.registry_version == 2
@@ -4114,9 +4225,9 @@ def test_adding_a_version_with_a_known_checksum_returns_the_existing_version_and
     provider: ProductProjection,
 ) -> None:
     package = _configuration_package()
-    first = provider.create_configuration(package)
+    first = provider.create_configuration(package, declarations=PACKAGED_DECLARATIONS)
 
-    replay, created = provider.add_configuration_version(first.config_id, package)
+    replay, created = provider.add_configuration_version(first.config_id, package, declarations=PACKAGED_DECLARATIONS)
 
     assert created is False
     assert replay == first
@@ -4131,16 +4242,20 @@ def test_create_configuration_raises_a_typed_error_on_a_config_id_collision(
     ``DuplicateArtifactError``, ``DuplicatePrefectExecutionError``)."""
     store = SQLiteRunStore(tmp_path / "records.sqlite3")
     # The raw store holds no stored credential, so the packages of this test name none.
-    first = store.create_configuration(_configuration_package(credentials=False))
+    first = store.create_configuration(_configuration_package(credentials=False), declarations=PACKAGED_DECLARATIONS)
     monkeypatch.setattr(product_store_store, "_generate_config_id", lambda: first.config_id)
 
     with pytest.raises(DuplicateConfigurationError, match=re.escape(first.config_id)):
-        store.create_configuration(_configuration_package(credentials=False, verify_ssl=False))
+        store.create_configuration(
+            _configuration_package(credentials=False, verify_ssl=False), declarations=PACKAGED_DECLARATIONS
+        )
 
 
 def test_add_configuration_version_on_unknown_configuration_is_refused(provider: ProductProjection) -> None:
     with pytest.raises(ConfigurationNotFoundError, match="unavailable"):
-        provider.add_configuration_version("missing-configuration", _configuration_package())
+        provider.add_configuration_version(
+            "missing-configuration", _configuration_package(), declarations=PACKAGED_DECLARATIONS
+        )
 
 
 def test_unknown_configuration_lookup_and_list_are_explicit(provider: ProductProjection) -> None:
@@ -4161,7 +4276,7 @@ def test_registration_rejects_an_inline_credential_value_before_any_persistence(
     hostile = ConfigurationPackage.model_validate(_configuration_declaration(token=canary))
 
     with pytest.raises(CredentialConfigurationError):
-        projection.create_configuration(hostile)
+        projection.create_configuration(hostile, declarations=PACKAGED_DECLARATIONS)
 
     assert canary.encode() not in database.read_bytes()
     with sqlite3.connect(database) as connection:
@@ -4171,12 +4286,12 @@ def test_registration_rejects_an_inline_credential_value_before_any_persistence(
 def test_registration_rejects_an_inline_credential_value_on_an_existing_configuration(
     provider: ProductProjection,
 ) -> None:
-    first = provider.create_configuration(_configuration_package())
+    first = provider.create_configuration(_configuration_package(), declarations=PACKAGED_DECLARATIONS)
     canary = "inline-credential-canary-existing-649"
     hostile = ConfigurationPackage.model_validate(_configuration_declaration(token=canary))
 
     with pytest.raises(CredentialConfigurationError):
-        provider.add_configuration_version(first.config_id, hostile)
+        provider.add_configuration_version(first.config_id, hostile, declarations=PACKAGED_DECLARATIONS)
 
     assert provider.list_configuration_versions(first.config_id) == (first,)
 
@@ -4184,11 +4299,13 @@ def test_registration_rejects_an_inline_credential_value_on_an_existing_configur
 def test_concurrent_new_checksums_allocate_distinct_sequential_versions_on_sqlite_and_emulated_postgresql(
     provider: ProductProjection,
 ) -> None:
-    first = provider.create_configuration(_configuration_package())
+    first = provider.create_configuration(_configuration_package(), declarations=PACKAGED_DECLARATIONS)
 
     def add(position: int) -> ConfigurationVersion:
         version, _ = provider.add_configuration_version(
-            first.config_id, _configuration_package(url=f"https://demo.netbox.dev/{position}")
+            first.config_id,
+            _configuration_package(url=f"https://demo.netbox.dev/{position}"),
+            declarations=PACKAGED_DECLARATIONS,
         )
         return version
 
@@ -4210,11 +4327,13 @@ def test_concurrent_new_checksums_allocate_distinct_versions_at_eight_writers_on
     concurrent distinct-checksum callers (see the comment on
     ``_CONFIGURATION_VERSION_ATTEMPTS``). Runs reliably; not flaky across repeated runs.
     """
-    first = provider.create_configuration(_configuration_package())
+    first = provider.create_configuration(_configuration_package(), declarations=PACKAGED_DECLARATIONS)
 
     def add(position: int) -> ConfigurationVersion:
         version, _ = provider.add_configuration_version(
-            first.config_id, _configuration_package(url=f"https://demo.netbox.dev/{position}")
+            first.config_id,
+            _configuration_package(url=f"https://demo.netbox.dev/{position}"),
+            declarations=PACKAGED_DECLARATIONS,
         )
         return version
 
@@ -4233,21 +4352,30 @@ def test_configuration_version_allocation_exhaustion_raises_a_typed_error(tmp_pa
     ``RuntimeError`` that a caller catching ``ValueError`` would not see."""
     database = tmp_path / "records.sqlite3"
     # The raw store holds no stored credential, so the packages of this test name none.
-    first = SQLiteRunStore(database).create_configuration(_configuration_package(credentials=False))
+    first = SQLiteRunStore(database).create_configuration(
+        _configuration_package(credentials=False), declarations=PACKAGED_DECLARATIONS
+    )
     store = _AlwaysConflictingConfigurationVersionStore(database)
 
     with pytest.raises(ConfigurationVersionAllocationError):
-        store.add_configuration_version(first.config_id, _configuration_package(credentials=False, verify_ssl=False))
+        store.add_configuration_version(
+            first.config_id,
+            _configuration_package(credentials=False, verify_ssl=False),
+            declarations=PACKAGED_DECLARATIONS,
+        )
 
 
 @pytest.mark.parametrize("profile", ["local", "postgresql-emulated"])
 def test_concurrent_identical_checksums_deduplicate_to_exactly_one_row_on_sqlite_and_emulated_postgresql(
     profile: str, tmp_path: Path
 ) -> None:
-    """Every caller -- winner and losers alike -- must resolve in exactly one
-    unique-violation round. A mutant that retries the insert loop before re-querying by
-    checksum reaches the same outcome (one row, correct dedup) at three times the
-    database work; only the round count distinguishes it, so that is what this asserts.
+    """Every caller -- winner and losers alike -- must resolve in at most one insert round.
+
+    The transaction reads the checksum under the lock of the configuration before it inserts
+    (spec 031), so a caller that runs after the winner inserts nothing, and a caller that lost a
+    race inserts once. A mutant that retries the insert loop without reading the checksum
+    reaches the same outcome (one row, correct dedup) at three times the database work; only
+    the round count distinguishes it, so that is what this asserts.
     """
     if profile == "local":
         records: _RoundCountingSQLiteStore | _RoundCountingPostgreSQLRunStore = _RoundCountingSQLiteStore(
@@ -4258,12 +4386,14 @@ def test_concurrent_identical_checksums_deduplicate_to_exactly_one_row_on_sqlite
         records = _RoundCountingPostgreSQLRunStore(_connect(tmp_path / "postgres-emulator.sqlite3"))
         artifacts = S3ArtifactStore(_FakeS3(), bucket="artifacts")
     provider = _with_named_credentials(ProductProjection(records, artifacts))
-    first = provider.create_configuration(_configuration_package())
+    first = provider.create_configuration(_configuration_package(), declarations=PACKAGED_DECLARATIONS)
     package = _configuration_package(verify_ssl=False)
 
     def add(_: int) -> tuple[ConfigurationVersion, bool, int]:
         records.version_insert_rounds.count = 0
-        version, created = provider.add_configuration_version(first.config_id, package)
+        version, created = provider.add_configuration_version(
+            first.config_id, package, declarations=PACKAGED_DECLARATIONS
+        )
         return version, created, records.version_insert_rounds.count
 
     with ThreadPoolExecutor(max_workers=8) as pool:
@@ -4275,7 +4405,8 @@ def test_concurrent_identical_checksums_deduplicate_to_exactly_one_row_on_sqlite
     assert versions == {2}
     assert len(provider.list_configuration_versions(first.config_id)) == 2
     rounds = [rounds for _, _, rounds in results]
-    assert rounds == [1] * 8, f"expected every caller to resolve in exactly one round, got {rounds}"
+    assert max(rounds) == 1, f"expected the winner to insert once, got {rounds}"
+    assert sum(rounds) <= 8, f"expected every caller to resolve in at most one round, got {rounds}"
 
 
 # --- Run-to-configuration binding columns (deliberately inert so far) -------------------------
@@ -5276,11 +5407,17 @@ def _phased_run(run_id: str, minutes: int, config_id: str, registry_version: int
 def test_version_page_reads_each_versions_latest_run_and_latest_applied_run(
     listing_provider: ProductProjection,
 ) -> None:
-    first = listing_provider.create_configuration(_configuration_package(), registered_by="admin", secrets=())
+    first = listing_provider.create_configuration(
+        _configuration_package(), registered_by="admin", secrets=(), declarations=PACKAGED_DECLARATIONS
+    )
     config_id = first.config_id
     for url in ("https://second.netbox.test", "https://third.netbox.test"):
-        listing_provider.add_configuration_version(config_id, _configuration_package(url=url))
-    other = listing_provider.create_configuration(_named_configuration_package("other-inventory"))
+        listing_provider.add_configuration_version(
+            config_id, _configuration_package(url=url), declarations=PACKAGED_DECLARATIONS
+        )
+    other = listing_provider.create_configuration(
+        _named_configuration_package("other-inventory"), declarations=PACKAGED_DECLARATIONS
+    )
     for run in (
         # Version 1: applied, then planned again later; equal start times break on run_id.
         _phased_run("run-v1-plan", 0, config_id, 1, "planned"),
@@ -5317,7 +5454,9 @@ def test_version_page_reads_each_versions_latest_run_and_latest_applied_run(
 def test_version_page_reports_the_most_recently_applied_run_not_the_most_recently_planned(
     listing_provider: ProductProjection,
 ) -> None:
-    config_id = listing_provider.create_configuration(_configuration_package()).config_id
+    config_id = listing_provider.create_configuration(
+        _configuration_package(), declarations=PACKAGED_DECLARATIONS
+    ).config_id
     # P1 planned at t1, P2 planned at t2; P2 applied at t3, then P1 applied at t4. An apply
     # advances the plan run in place, so P1 keeps the older start time but was applied last.
     listing_provider.create_run(_listed_run("run-p1", 1, config_id=config_id, registry_version=1))
@@ -5343,7 +5482,9 @@ def test_version_page_reports_the_most_recently_applied_run_not_the_most_recentl
 def test_most_recently_applied_run_is_ranked_by_utc_instant_under_a_non_utc_clock(
     listing_provider: ProductProjection,
 ) -> None:
-    config_id = listing_provider.create_configuration(_configuration_package()).config_id
+    config_id = listing_provider.create_configuration(
+        _configuration_package(), declarations=PACKAGED_DECLARATIONS
+    ).config_id
     listing_provider.create_run(_listed_run("run-p1", 1, config_id=config_id, registry_version=1))
     listing_provider.create_run(_listed_run("run-p2", 2, config_id=config_id, registry_version=1))
     # P2's apply finished first, on a UTC+05:00 clock whose local-time text sorts after P1's
@@ -5364,9 +5505,13 @@ def test_most_recently_applied_run_is_ranked_by_utc_instant_under_a_non_utc_cloc
 
 
 def test_version_page_respects_the_limit_and_continues_after_a_version(listing_provider: ProductProjection) -> None:
-    config_id = listing_provider.create_configuration(_configuration_package()).config_id
+    config_id = listing_provider.create_configuration(
+        _configuration_package(), declarations=PACKAGED_DECLARATIONS
+    ).config_id
     for url in ("https://second.netbox.test", "https://third.netbox.test"):
-        listing_provider.add_configuration_version(config_id, _configuration_package(url=url))
+        listing_provider.add_configuration_version(
+            config_id, _configuration_package(url=url), declarations=PACKAGED_DECLARATIONS
+        )
 
     first = listing_provider.list_configuration_version_page(config_id, limit=2)
     rest = listing_provider.list_configuration_version_page(config_id, after=2, limit=2)
@@ -5389,7 +5534,7 @@ def test_configuration_page_is_newest_first_filters_by_name_and_continues_after_
     monkeypatch.setattr(product_store_store, "datetime", SimpleNamespace(now=lambda tz: next(clock)))  # noqa: ARG005
     for config_id, _ in registrations:
         name = "another-name" if config_id == "config-a" else config_id
-        listing_provider.create_configuration(_named_configuration_package(name))
+        listing_provider.create_configuration(_named_configuration_package(name), declarations=PACKAGED_DECLARATIONS)
     monkeypatch.undo()
 
     first = listing_provider.list_configuration_page(limit=2)
@@ -5690,6 +5835,54 @@ def test_sqlite_receipt_triggers_accept_only_a_schedule_receipt_without_a_run(
 def test_the_postgresql_receipt_check_names_the_schedule_kind() -> None:
     assert "'schedule'" in product_store_store._MUTATION_RECEIPT_RESOURCE_CHECK
     assert "'schedule'" in product_store_store._SQLITE_MUTATION_RECEIPT_RESOURCE_CHECK
+
+
+@pytest.mark.parametrize(
+    ("resource_kind", "resource_id"),
+    [("adapter_install", "netbox@1.5.0"), ("adapter_activation", "netbox@1.4.0")],
+)
+def test_an_adapter_install_or_activation_receipt_is_reserved_and_replayed(
+    listing_provider: ProductProjection, resource_kind: str, resource_id: str
+) -> None:
+    """The receipt check of both databases accepts the two kinds of spec 031, phase 11 (T130)."""
+    receipt = _schedule_receipt(
+        resource_kind=resource_kind, resource_id=resource_id, operation=resource_kind.replace("_", "-")
+    )
+
+    reserved, created = listing_provider.reserve_mutation(receipt, run=None)
+    replayed, created_again = listing_provider.reserve_mutation(receipt, run=None)
+
+    assert (created, created_again) == (True, False)
+    assert reserved.resource_kind == replayed.resource_kind == resource_kind
+    assert reserved.resource_id == resource_id
+
+
+@pytest.mark.parametrize("resource_kind", ["adapter_install", "adapter_activation"])
+def test_an_adapter_install_or_activation_receipt_cannot_carry_a_run(resource_kind: str) -> None:
+    with pytest.raises(ValidationError, match="an adapter version mutation receipt cannot carry run"):
+        _schedule_receipt(resource_kind=resource_kind, resource_id="netbox@1.5.0", run_id="run-001")
+
+
+@pytest.mark.parametrize("resource_kind", ["adapter_install", "adapter_activation"])
+@pytest.mark.parametrize("run_id", [None, "run-001"])
+def test_sqlite_receipt_triggers_accept_an_adapter_install_or_activation_receipt_only_without_a_run(
+    tmp_path: Path, resource_kind: str, run_id: str | None
+) -> None:
+    database = tmp_path / "records.sqlite3"
+    SQLiteRunStore(database)
+    statement = (
+        "INSERT INTO mutation_receipts (receipt_id, actor, key_digest, operation, request_fingerprint, "
+        "resource_kind, resource_id, run_id, state, created_at, updated_at) "
+        "VALUES ('m-1', 'operator', 'digest', 'adapter-install', 'fingerprint', ?, 'netbox@1.5.0', ?, "
+        "'reserved', 'now', 'now')"
+    )
+
+    with sqlite3.connect(database) as connection:
+        if run_id is None:
+            connection.execute(statement, (resource_kind, run_id))
+        else:
+            with pytest.raises(sqlite3.IntegrityError, match="mutation receipt resource identity is inconsistent"):
+                connection.execute(statement, (resource_kind, run_id))
 
 
 def _schedule_event(**overrides: object) -> AuditEvent:

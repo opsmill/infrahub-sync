@@ -44,3 +44,6 @@ development/netbox/netbox.local.env
 # The operator deployment's credentials live in a `.env` beside the root
 # `docker-compose.yml`; the `*.env` rule above already ignores it.
 .diagnostics/
+# The package index of the development stack: the wheels, the simple index, the development
+# certificate authority and its keys that `invoke adapters.publish-local` writes (spec 031, FR-083).
+development/package-index/

@@ -1,14 +1,17 @@
-"""Serve the packaged Infrahub Sync deployment: `python -m infrahub_sync.orchestration.serve`.
+"""Serve the deployment of the retired direct Prefect flow: `python -m infrahub_sync.orchestration.serve`.
+
+The direct flow is retired in 3.0 (`infrahub_sync/orchestration/flow.py`). This entry point
+still serves the deployment, so that a caller of the earlier contract finds it and reads the
+refusal with its reason. Every request is refused, and this process logs a warning that says
+so when it starts. A plan through Prefect is a registered run that the Sync API starts
+(`infrahub-sync plan`).
 
 A locally served deployment — no work pool and no separate worker process. The
 Prefect server itself is a prerequisite (`prefect server start`, with
-`PREFECT_API_URL` pointing at it), as is starting this process from the
-REPOSITORY ROOT: a configuration's relative paths and the run cache resolve
-against this process's working directory.
+`PREFECT_API_URL` pointing at it).
 
-`INFRAHUB_SYNC_CONFIG_DIRECTORY` is validated once here, before any deployment is
-served. Configuration CONTENT under that directory is re-resolved per run, so
-editing or adding a configuration needs no restart.
+`INFRAHUB_SYNC_CONFIG_DIRECTORY` is still validated once here, as before the flow was
+retired. No request reads a configuration under that directory any more.
 """
 
 from __future__ import annotations
@@ -25,6 +28,7 @@ try:
     from infrahub_sync.orchestration.flow import (
         CONFIG_DIR_ENV,
         DEPLOYMENT_NAME,
+        DIRECT_FLOW_RETIRED,
         FLOW_NAME,
         infrahub_sync_run,
     )
@@ -79,6 +83,9 @@ def main() -> int:
         DEPLOYMENT_NAME,
         config_directory,
     )
+    # The deployment is still served so that a caller of the earlier contract gets the refusal
+    # with its reason, instead of a deployment that cannot be found.
+    logger.warning("%s Every request to deployment %s/%s is refused.", DIRECT_FLOW_RETIRED, FLOW_NAME, DEPLOYMENT_NAME)
     infrahub_sync_run.serve(name=DEPLOYMENT_NAME)
     return 0
 

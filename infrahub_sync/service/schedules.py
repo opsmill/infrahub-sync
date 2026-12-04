@@ -47,12 +47,20 @@ from infrahub_sync.product_store import (
     ScheduleNotFoundError,
     ScheduleRecord,
     ScheduleSettingChange,
+    ScheduleVersionNotValidForAdapterError,
     VersionCredentialsMissingError,
+    configs,
 )
-from infrahub_sync.product_store.models import DEFAULT_START_LATE_SECONDS, SCHEDULE_ID_PATTERN, ScheduleSettingName
+from infrahub_sync.product_store.models import (
+    DEFAULT_START_LATE_SECONDS,
+    SCHEDULE_ID_PATTERN,
+    ScheduleSettingName,
+    sync_adapter_refusal,
+)
 
 from . import schedule_cadence
 from .events import SCHEDULE_START, SCHEDULE_STOPPED, schedule_decision_type, schedule_event
+from .failure_cause import ADAPTER_CAUSES_AN_ADAPTER_ACTION_REPAIRS
 from .models import EmittedSchedulePage, EmittedScheduleResource, ScheduleNextStarts
 from .orchestration import (
     DeploymentSchedule,
@@ -66,6 +74,9 @@ from .settings import REQUIRE_APPROVAL_ENV, approval_required
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Collection, Sequence
+
+    from infrahub_sync.configuration.validation import AdapterValidation
+    from infrahub_sync.product_store import ConfigurationSummary, ProductRun
 
     from .auth import Principal, PrincipalResolver
     from .models import (
@@ -90,6 +101,9 @@ _SCHEDULE_ID = re.compile(SCHEDULE_ID_PATTERN)
 _SCHEDULE_STATES: Final = frozenset({"active", "paused", "stopped", "deleted"})
 # How many times a request reads the schedule again when another writer changed it in between.
 _SAVE_ATTEMPTS: Final = 3
+# The refusal of a schedule that names a configuration version with an error finding for the
+# active version of its adapter (spec 031, FR-026b).
+SCHEDULE_VERSION_NOT_VALID_FOR_ADAPTER: Final = "schedule-version-not-valid-for-adapter"
 # How many times the start of the API process runs its stop step when the store fails, and the
 # wait in seconds between two attempts.
 _STOP_ATTEMPTS: Final = 3
@@ -350,6 +364,63 @@ class _Request:
         )
 
 
+def _newer_version(schedule: ScheduleRecord, summary: ConfigurationSummary | None) -> int | None:
+    """Return the highest registered version of the configuration when it is higher than the schedule's (FR-007)."""
+    latest = None if summary is None else summary.latest_version
+    return latest if latest is not None and latest > schedule.registry_version else None
+
+
+def adapter_refusal(
+    schedule: ScheduleRecord, latest_run: ProductRun | None, summary: ConfigurationSummary | None
+) -> dict[str, Any] | None:
+    """Say that the runs of an active schedule are refused for their adapter, from its latest run (spec 031).
+
+    Returns the facts of the refusal while the latest run was refused for its adapter
+    (``adapter_unavailable``) and the version that the run could not load is still the active
+    version of the adapter of the configuration (``summary.adapter``). After an install or an
+    activation, another version is active, and ``None`` is returned, although the latest run is
+    still the refused one until the next start. A schedule
+    that is paused, stopped or deleted does not run, so ``None`` is returned: an install or an
+    activation does not start it again (FR-041a). `adapter_action_fields` splits the result by
+    whether an install or an activation repairs the cause.
+    """
+    if schedule.state != "active" or latest_run is None:
+        return None
+    record = sync_adapter_refusal(latest_run.results)
+    if record is None:
+        return None
+    refused = record.get("adapter")
+    name = refused.get("name") if isinstance(refused, dict) else None
+    version = refused.get("version") if isinstance(refused, dict) else None
+    used = None if summary is None else summary.adapter
+    if used is not None and (used.name, used.version) != (name, version):
+        return None
+    reason = record.get("reason")
+    return {
+        "run_id": latest_run.run_id,
+        "config_id": schedule.config_id,
+        "configuration_name": None if summary is None else summary.name,
+        "reason": reason if isinstance(reason, str) else None,
+        "adapter_name": name if isinstance(name, str) else None,
+        "adapter_version": version if isinstance(version, str) else None,
+    }
+
+
+def adapter_action_fields(refusal: dict[str, Any] | None) -> dict[str, dict[str, Any] | None]:
+    """Return ``waiting_for_adapter_action`` and ``refused_for_adapter`` of the schedule resource.
+
+    A refusal whose cause an install or an activation repairs
+    (``ADAPTER_CAUSES_AN_ADAPTER_ACTION_REPAIRS``) is ``waiting_for_adapter_action``; any other
+    cause, ``adapter-version-not-validated`` included, or a refusal with no cause code, is
+    ``refused_for_adapter`` (FR-026c). At most one of the two is set.
+    """
+    repaired = refusal is not None and refusal["reason"] in ADAPTER_CAUSES_AN_ADAPTER_ACTION_REPAIRS
+    return {
+        "waiting_for_adapter_action": refusal if repaired else None,
+        "refused_for_adapter": None if repaired else refusal,
+    }
+
+
 class ScheduleService:  # pylint: disable=too-many-instance-attributes
     """Application service of the schedule routes.
 
@@ -494,6 +565,7 @@ class ScheduleService:  # pylint: disable=too-many-instance-attributes
             write_when_left_out=request.write_when_left_out,
             declared_branch=declared_branch,
         )
+        self._require_valid_for_adapter(context, request.config_id, request.registry_version)
         reserved = self._reserve(receipt, context)
         schedule = ScheduleRecord(
             schedule_id=reserved.resource_id,
@@ -536,6 +608,11 @@ class ScheduleService:  # pylint: disable=too-many-instance-attributes
                 f"the configuration {request.config_id!r} already has the schedule {error.name!r} "
                 f"({error.schedule_id}); a configuration has one schedule",
             ) from None
+        except ScheduleVersionNotValidForAdapterError as error:
+            # An install or an activation committed after the check above: the transaction of the
+            # insert validated the version with the version that is active now.
+            self._projection.release_mutation(reserved.receipt_id, secrets=self._secrets)
+            raise self._not_valid_for_adapter(context, request.registry_version, error.validation) from None
         except VersionCredentialsMissingError as error:
             self._projection.release_mutation(reserved.receipt_id, secrets=self._secrets)
             raise self._credentials_missing(context, error) from None
@@ -576,6 +653,8 @@ class ScheduleService:  # pylint: disable=too-many-instance-attributes
                 declared_branch=declared_branch,
             )
             self._require_delivered(target, write_target=request.write_target)
+            if request.registry_version is not None:
+                self._require_valid_for_adapter(target, schedule.config_id, request.registry_version)
             if merged["write_when_left_out"] and not schedule.write_when_left_out:
                 merged.update(left_out_set_by=principal.actor, left_out_set_at=now)
             elif not merged["write_when_left_out"]:
@@ -928,6 +1007,9 @@ class ScheduleService:  # pylint: disable=too-many-instance-attributes
             wanted = wanted.model_copy(update={"prefect_synced": False, "updated_at": now})
             try:
                 self._projection.update_schedule(wanted, expected_updated_at=schedule.updated_at, secrets=self._secrets)
+            except ScheduleVersionNotValidForAdapterError as error:
+                refusal = self._not_valid_for_adapter(context, wanted.registry_version, error.validation)
+                raise self._released(reserved, refusal) from None
             except VersionCredentialsMissingError as error:
                 raise self._released(reserved, self._credentials_missing(context, error)) from None
             except (ScheduleChangedError, ScheduleDeletedError):
@@ -1201,6 +1283,50 @@ class ScheduleService:  # pylint: disable=too-many-instance-attributes
         declared = (package.configuration.destination.settings or {}).get("branch")
         return declared if isinstance(declared, str) and declared else None
 
+    def _require_valid_for_adapter(self, context: _Request, config_id: str, registry_version: int) -> None:
+        """Validate a configuration version with the active version of its adapter (spec 031, FR-026b).
+
+        The store validates the stored version and records the validation when it has no error
+        finding, in one transaction. A version whose adapter has no active version is not
+        validated here: nothing is refused for it, and its runs are refused with
+        ``adapter-not-installed``. The caller read the version before, so it exists and it is a
+        package.
+
+        The transaction that writes the schedule checks again, under the lock of the active
+        version (``ScheduleVersionNotValidForAdapterError``), because an install or an activation
+        can commit between this check and that write.
+
+        Raises:
+            ServiceAPIError: ``422 schedule-version-not-valid-for-adapter`` when the version has
+                an error finding. ``details.findings`` holds every finding, redacted with the
+                secrets of this server, and no value of a setting.
+        """
+        validation = self._projection.validate_version_for_adapter(
+            config_id, registry_version, secrets=self._secrets, now=self._clock()
+        )
+        if validation is None or validation.valid:
+            return
+        raise self._not_valid_for_adapter(context, registry_version, validation)
+
+    def _not_valid_for_adapter(
+        self, context: _Request, registry_version: int, validation: AdapterValidation
+    ) -> ServiceAPIError:
+        """Record and return the refusal ``422 schedule-version-not-valid-for-adapter`` with its findings."""
+        self._audit(context, f"refused-{SCHEDULE_VERSION_NOT_VALID_FOR_ADAPTER}")
+        return ServiceAPIError(
+            422,
+            SCHEDULE_VERSION_NOT_VALID_FOR_ADAPTER,
+            f"configuration version {registry_version} has an error finding with the active version of its "
+            "adapter; `details.findings` lists each finding",
+            details={
+                "findings": [
+                    configs.redact_finding(finding, self._secrets).model_dump(mode="json")
+                    for finding in validation.findings
+                ]
+            },
+            secrets=self._secrets,
+        )
+
     def _require_cadence(self, context: _Request, cron: str, timezone_name: str) -> None:
         try:
             schedule_cadence.validate(cron, timezone_name)
@@ -1260,6 +1386,7 @@ class ScheduleService:  # pylint: disable=too-many-instance-attributes
             except schedule_cadence.InvalidCadenceError:
                 next_start_at = None
         runs = self._projection.list_runs(RunFilters(schedule_id=schedule.schedule_id), limit=1).items
+        summary = self._projection.lookup_configuration(schedule.config_id).value
         open_branches = self._projection.schedule_branches(schedule.schedule_id, states=("open",))
         open_branch = None
         if open_branches:
@@ -1296,17 +1423,12 @@ class ScheduleService:  # pylint: disable=too-many-instance-attributes
                     }
                 ),
                 "next_start_at": next_start_at,
-                "newer_version": self._newer_version(schedule),
+                "newer_version": _newer_version(schedule, summary),
                 "last_run_id": runs[0].run_id if runs else None,
                 "open_branch": open_branch,
+                **adapter_action_fields(adapter_refusal(schedule, runs[0] if runs else None, summary)),
             }
         )
-
-    def _newer_version(self, schedule: ScheduleRecord) -> int | None:
-        """Return the highest registered version of the configuration when it is higher than the schedule's (FR-007)."""
-        summary = self._projection.lookup_configuration(schedule.config_id).value
-        latest = None if summary is None else summary.latest_version
-        return latest if latest is not None and latest > schedule.registry_version else None
 
     def _resource(self, schedule: ScheduleRecord) -> dict[str, Any]:
         """Return the schedule resource as the API answers it."""

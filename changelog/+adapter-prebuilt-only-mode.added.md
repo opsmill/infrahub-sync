@@ -1,0 +1,1 @@
+Deployments can set `INFRAHUB_SYNC_SOURCE_BUILDS=false` to accept prebuilt adapter files while refusing source installs and checks. `whoami` and the Adapters page read the `source_builds` capability from the Sync API.

@@ -1,0 +1,1 @@
+The NetBox adapter file carries `pynetbox`. Sync no longer provides it, because the NetBox module left the Sync package. The tests of the NetBox adapter that the Sync repository held, and the NetBox cases of its shared static-value and reference tests, are now tests of this project.

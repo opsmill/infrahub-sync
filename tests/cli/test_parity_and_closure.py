@@ -29,20 +29,28 @@ _CLI_INVOCATION = (
 # below are exempt from the removed-option rule.
 _CONFIGS_LIST = r"configs\s+list(?![\w-])"
 _SCHEDULES_CREATE = r"schedules\s+create(?![\w-])"
+# `adapters list --name` keeps the versions of one adapter (spec 031) and is a current option.
+_ADAPTERS_LIST = r"adapters\s+list(?![\w-])"
+# The adapter commands that spec 031 removed: `adapters register` (replaced by `adapters install
+# --file`, T137), `adapters move` and `configs move-adapter` (the move, T138).
+_REMOVED_ADAPTER_COMMAND = (
+    r"(?<![\w.-])(?:uv\s+run\s+)?infrahub-sync\s+(?:adapters\s+(?:register|move)|configs\s+move-adapter)(?![\w-])"
+)
 # `diff` is a hidden, deprecated alias of `plan`; live docs teach `plan`.
 REMOVED_COMMAND = re.compile(
     rf"{_CLI_INVOCATION}(?:generate|list|diff)(?![\w-])"
+    rf"|{_REMOVED_ADAPTER_COMMAND}"
     rf"|(?<![\w-]){_RETIRED_OPTION}(?![\w-])"
     rf"|{_CLI_INVOCATION}(?!{_CONFIGS_LIST})(?:(?!infrahub-sync|```|\n\s*\n)[\s\S])*?(?<![\w-])--(?:name|diff)(?![\w-])"
 )
 # `login --name` names the account to sign in as (spec 022) and is a current option too.
 _LOGIN = r"(?<![\w.-])infrahub-sync\s+login(?![\w-])"
 _VALID_NAME_OPTION = re.compile(
-    # A `configs list ... --name`, `schedules create ... --name` or `login ... --name` invocation
+    # A `configs list ... --name`, `schedules create ... --name`, `adapters list ... --name` or `login ... --name` invocation
     # on one line, or the section of one of these commands in the generated CLI reference, which
     # lists `--name` as an option bullet.
-    rf"(?:{_CONFIGS_LIST}|{_SCHEDULES_CREATE}|{_LOGIN})[^\n]*?(?<![\w-])--name(?![\w-])"
-    r"|^#+ `infrahub-sync (?:configs list|schedules create|login)`\n(?:(?!#)[^\n]*\n)*",
+    rf"(?:{_CONFIGS_LIST}|{_SCHEDULES_CREATE}|{_ADAPTERS_LIST}|{_LOGIN})[^\n]*?(?<![\w-])--name(?![\w-])"
+    r"|^#+ `infrahub-sync (?:configs list|schedules create|adapters list|login)`\n(?:(?!#)[^\n]*\n)*",
     re.MULTILINE,
 )
 # `events --run-id` filters events by run (spec 012) and is a current option. The retired
@@ -53,9 +61,28 @@ _VALID_RUN_ID_OPTION = re.compile(
 )
 
 
+# `adapters install --source NAME --ref REFERENCE --directory PATH` names the directory of the
+# repository of an adapter source (spec 031, T163) and is a current option. Only the token
+# `--directory` is removed, and only on a line that invokes `adapters install` or inside the section
+# of that command in the generated CLI reference: every other retired option on those lines and in
+# that section stays refused, and so does the retired `--directory` everywhere else.
+_DIRECTORY_TOKEN = re.compile(r"(?<![\w-])--directory(?![\w-])")
+_ADAPTERS_INSTALL_LINE = re.compile(r"^[^\n]*(?<![\w-])adapters\s+install\s[^\n]*$", re.MULTILINE)
+_ADAPTERS_INSTALL_SECTION = re.compile(r"^#+ `infrahub-sync adapters install`\n(?:(?!#)[^\n]*\n)*", re.MULTILINE)
+
+
+def _without_install_directory(text: str) -> str:
+    """Remove the token `--directory` from `adapters install` lines and from the section of that command."""
+
+    def strip(match: re.Match[str]) -> str:
+        return _DIRECTORY_TOKEN.sub("", match.group(0))
+
+    return _ADAPTERS_INSTALL_LINE.sub(strip, _ADAPTERS_INSTALL_SECTION.sub(strip, text))
+
+
 def _without_current_options(text: str) -> str:
-    """Remove the current `configs list --name`, `login --name` and `events --run-id` usages before the check."""
-    return _VALID_RUN_ID_OPTION.sub("", _VALID_NAME_OPTION.sub("", text))
+    """Remove the current `configs list --name`, `login --name`, `events --run-id` and `adapters install --directory`."""
+    return _without_install_directory(_VALID_RUN_ID_OPTION.sub("", _VALID_NAME_OPTION.sub("", text)))
 
 
 # One row for every CLI consumer in envelope section 12. The HTTP details stay owned by
@@ -114,6 +141,20 @@ CLI_CLIENT_PARITY = (
     ("credentials set NAME", "set_credential_value", "PUT /credentials/{name}/value"),
     ("credentials describe NAME TEXT", "set_credential_description", "PATCH /credentials/{name}"),
     ("credentials delete NAME", "delete_credential", "DELETE /credentials/{name}"),
+    ("adapters list", "list_adapters", "GET /adapters"),
+    ("adapters show NAME", "get_adapter", "GET /adapters/{name}"),
+    ("adapters show NAME VERSION", "get_adapter_version", "GET /adapters/{name}/versions/{version}"),
+    ("adapters history NAME", "adapter_history", "GET /adapters/{name}/history"),
+    ("adapters install --file FILE", "install_adapter_file", "POST /adapters/install/file"),
+    ("adapters install DIRECTORY", "install_adapter_source", "POST /adapters/install/source"),
+    ("adapters install DIRECTORY", "get_adapter_build", "GET /adapter-builds/{build_job_id}"),
+    ("adapters install --source NAME", "install_from_adapter_source", "POST /adapters/install/adapter-source"),
+    ("adapters install --source NAME", "get_adapter_build", "GET /adapter-builds/{build_job_id}"),
+    ("adapters build-status BUILD_JOB_ID", "get_adapter_build", "GET /adapter-builds/{build_job_id}"),
+    ("adapters activate NAME VERSION", "activate_adapter", "POST /adapters/{name}/activate"),
+    ("adapters remove NAME VERSION", "remove_adapter_version", "DELETE /adapters/{name}/versions/{version}"),
+    ("configs convert PATH", "iter_adapters", "GET /adapters"),
+    ("configs convert PATH", "get_adapter_version", "GET /adapters/{name}/versions/{version}"),
 )
 
 
@@ -183,6 +224,20 @@ def test_parity_matrix_is_exactly_the_accepted_cli_surface() -> None:
         "set_credential_value",
         "set_credential_description",
         "delete_credential",
+        "list_adapters",
+        "get_adapter",
+        "get_adapter_version",
+        "adapter_history",
+        "install_adapter_file",
+        "install_adapter_source",
+        "get_adapter_build",
+        "install_from_adapter_source",
+        "get_adapter_build",
+        "get_adapter_build",
+        "activate_adapter",
+        "remove_adapter_version",
+        "iter_adapters",
+        "get_adapter_version",
     ]
     assert all(callable(getattr(SyncClient, row[1])) for row in CLI_CLIENT_PARITY)
 
@@ -196,7 +251,7 @@ def test_root_help_closes_removed_commands_and_adds_resource_groups() -> None:
     assert "plan" in help_text
     assert "verify" in help_text
     assert "whoami" in help_text
-    for command in ("login", "logout", "password", "tokens", "accounts", "credentials"):
+    for command in ("login", "logout", "password", "tokens", "accounts", "credentials", "adapters"):
         assert command in help_text
     # `diff` is a hidden, deprecated alias of `plan`.
     assert "diff" not in help_text
@@ -266,13 +321,12 @@ def test_only_shared_client_constructs_sync_api_http_requests() -> None:
         if "httpx.Client(" in source or "httpx.AsyncClient(" in source:
             constructors.append(path.relative_to(ROOT))
 
-    # The Microsoft Graph adapter reads its own source API, not the Sync API. The health checks
-    # call the Prefect server's `/health` and `/ready`, not the Sync API. The shared client serves
+    # The Microsoft Graph adapter, which built its own client, left the Sync package (spec 031,
+    # T071). The health checks call the Prefect server's `/health` and `/ready`, not the Sync API. The shared client serves
     # every route for accounts. The worker's credential client calls the one worker route, with
     # the worker token and its own retry and redaction rules (spec 027, research R6); its answer
     # holds values, so it does not pass through the shared client.
     assert sorted(constructors) == [
-        Path("infrahub_sync/adapters/msgraphsync.py"),
         Path("infrahub_sync/client/client.py"),
         Path("infrahub_sync/service/credential_client.py"),
         Path("infrahub_sync/service/health.py"),
@@ -315,6 +369,27 @@ def test_live_docs_and_examples_close_removed_cli_paths() -> None:
 
 
 @pytest.mark.parametrize(
+    ("snippet", "command_rejected"),
+    [
+        ("infrahub-sync adapters register netbox-1.5.0-py3-any.adapter.zip", True),
+        ("an administrator registers one with `infrahub-sync adapters register <file>`", True),
+        ("uv run infrahub-sync adapters register ./dist/netbox.adapter.zip", True),
+        ("| `infrahub-sync adapters register FILE` | `POST /adapters` |", True),
+        ("infrahub-sync adapters move netbox 1.5.0", True),
+        ("infrahub-sync configs move-adapter CONFIG_ID 1.5.0", True),
+        ("infrahub-sync adapters install --file netbox-1.5.0-py3-any.adapter.zip --reason fix", False),
+        ("infrahub-sync adapters install ./netbox-acme --reason fix", False),
+        ("infrahub-sync adapters activate netbox 1.4.0 --reason back", False),
+        ("infrahub-sync adapters remove netbox 1.4.0 --reason old", False),
+        ("`adapters register` is removed", False),
+        ("infrahub-sync adapters registered-list", False),
+    ],
+)
+def test_removed_command_rule_refuses_the_removed_adapter_commands(snippet: str, *, command_rejected: bool) -> None:
+    assert (REMOVED_COMMAND.search(snippet) is not None) is command_rejected
+
+
+@pytest.mark.parametrize(
     ("snippet", "command_rejected", "name_token_remains"),
     [
         ("uv run infrahub-sync configs list --name from-netbox", False, False),
@@ -334,6 +409,10 @@ def test_live_docs_and_examples_close_removed_cli_paths() -> None:
         ("docker login registry.example.net --name builder", False, True),
         ("### `infrahub-sync login`\n\n* `--name <str>`: Account name.\n", False, False),
         ("### `infrahub-sync logout`\n\n* `--name <str>`: Not an option.\n", False, True),
+        ("infrahub-sync adapters list --name netbox --all", False, False),
+        ("### `infrahub-sync adapters list`\n\n* `--name <str>`: One adapter.\n", False, False),
+        ("infrahub-sync adapters show --name netbox", False, True),
+        ("### `infrahub-sync adapters register`\n\n* `--name <str>`: Not an option.\n", True, True),
     ],
 )
 def test_removed_command_rule_exempts_only_configs_list_and_login_name(
@@ -360,7 +439,12 @@ def test_active_sources_do_not_teach_removed_commands() -> None:
     offenders = {
         str(path.relative_to(ROOT)): match.group(0)
         for path in files
-        if (match := REMOVED_COMMAND.search(_VALID_RUN_ID_OPTION.sub("", path.read_text(encoding="utf-8")))) is not None
+        if (
+            match := REMOVED_COMMAND.search(
+                _without_install_directory(_VALID_RUN_ID_OPTION.sub("", path.read_text(encoding="utf-8")))
+            )
+        )
+        is not None
     }
 
     assert offenders == {}
@@ -390,7 +474,7 @@ def test_workflows_tasks_and_unreleased_changelog_do_not_invoke_removed_commands
     offenders = {
         str(path.relative_to(ROOT)): match.group(0)
         for path in files
-        if (match := REMOVED_COMMAND.search(path.read_text(encoding="utf-8"))) is not None
+        if (match := REMOVED_COMMAND.search(_without_install_directory(path.read_text(encoding="utf-8")))) is not None
     }
 
     assert offenders == {}
@@ -506,3 +590,57 @@ def test_the_web_interface_sends_each_credential_operation_and_the_page_uses_it(
 def test_the_web_interface_never_asks_for_a_credential_value() -> None:
     """Only the `worker` account reads values, on the worker routes; no page calls them."""
     assert '"/worker/' not in _frontend_sources()
+
+
+@pytest.mark.parametrize(
+    ("snippet", "directory_remains"),
+    [
+        ("infrahub-sync adapters install --source acme --ref v1.0.0 --directory adapters/acme --reason x", False),
+        ("## `infrahub-sync adapters install`\n\n* `--directory <str>`: With --source: the directory.\n", False),
+        ("infrahub-sync sync --directory examples/", True),
+        ("infrahub-sync plan --name x --directory examples/", True),
+        ("infrahub-sync adapters show netbox\ninfrahub-sync sync --directory examples/", True),
+    ],
+)
+def test_only_adapters_install_keeps_the_directory_option(snippet: str, directory_remains: bool) -> None:  # noqa: FBT001
+    assert ("--directory" in _without_current_options(snippet)) is directory_remains
+
+
+_INSTALL_SECTION = (
+    "### `infrahub-sync adapters install`\n\n"
+    "**Options**:\n\n"
+    "* `--directory <str>`: With --source: the directory of the repository.\n"
+    "* `{option} <str>`: an option that an earlier release removed.\n"
+    "* `--json`: Print the answer of the Sync API as JSON.\n"
+)
+
+
+@pytest.mark.parametrize(
+    "option",
+    [
+        "--config-file",
+        "--adapter-path",
+        "--product-cache-location",
+        "--from-plan",
+        "--concurrent-load",
+        "--full-extract",
+        "--parallel",
+        "--allow-rowcount-drop",
+        "--continue-on-error",
+        "--show-progress",
+        "--allow-destination-change",
+        "--run-id",
+    ],
+)
+def test_another_retired_option_in_the_adapters_install_section_stays_refused(option: str) -> None:
+    section = _INSTALL_SECTION.format(option=option)
+    invocation = f"infrahub-sync adapters install --source acme --ref v1.0.0 --directory adapters/acme {option} x"
+
+    for text in (section, invocation):
+        kept = _without_current_options(text)
+        # `--directory` is the one token that the exemption removes.
+        assert "--directory" not in kept
+        found = REMOVED_COMMAND.search(kept)
+        assert found is not None
+        assert found.group(0) == option
+        assert REMOVED_COMMAND.search(_without_install_directory(text)) is not None

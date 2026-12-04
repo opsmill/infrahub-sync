@@ -1,0 +1,1 @@
+The Sync image builds its adapter files in a separate build stage, with the build code of a worker, which runs no code of an adapter project. The image takes only the adapter files and their checksum list from that stage, so the build cannot change the Python environment that the image ships.

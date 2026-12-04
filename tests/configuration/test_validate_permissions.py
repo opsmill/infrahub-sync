@@ -28,6 +28,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from infrahub_sdk import exceptions as sdk_exceptions
 
+from infrahub_sync.configuration.capabilities import PACKAGED_DECLARATIONS
 from infrahub_sync.configuration.schema_validation import (
     DestinationSchemaOptions,
     collect_destination_schema_findings,
@@ -188,7 +189,9 @@ def _validate(
     ]
     # The destination names a stored credential; the caller reads its fields for the validation.
     options = DestinationSchemaOptions(credential_values=lambda _name: {"token": _TOKEN})
-    findings = collect_destination_schema_findings(credential_package(data), options).findings
+    findings = collect_destination_schema_findings(
+        credential_package(data), options, declarations=PACKAGED_DECLARATIONS
+    ).findings
     # The stand-in schema read succeeds, so no finding here comes from a failed read.
     assert "destination-schema-read-failed" not in {finding.code for finding in findings}
     assert set(client.schema.branches) == {branch}

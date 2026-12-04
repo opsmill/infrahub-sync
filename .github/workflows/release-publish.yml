@@ -195,6 +195,12 @@ jobs:
           print("newest=" + str(not stable or v >= max(stable)).lower())
           ' | tee -a "$GITHUB_OUTPUT"
 
+      # The release publishes the list of the libraries that Sync provides and
+      # their versions (spec 031, FR-006): `infrahub_sync/provided_libraries.json`
+      # is attached to it. The release pull request wrote that file for this
+      # version; a file that states another version is refused. workflow-publish.yml
+      # adds the adapter versions of the image to the notes once the image exists
+      # (decision K).
       - name: Create the tag and the GitHub Release
         if: steps.decide.outputs.publish == 'true'
         env:
@@ -202,8 +208,14 @@ jobs:
           VERSION: ${{ steps.decide.outputs.version }}
           PRERELEASE: ${{ steps.prerelease.outputs.prerelease }}
           NEWEST: ${{ steps.newest.outputs.newest }}
+          PROVIDED_LIBRARIES: infrahub_sync/provided_libraries.json
         run: |
           set -euo pipefail
+          STATED="$(jq -r .sync_version "${PROVIDED_LIBRARIES}")"
+          if [ "${STATED}" != "${VERSION}" ]; then
+            echo "::error::${PROVIDED_LIBRARIES} states the version ${STATED}, not ${VERSION}."
+            exit 1
+          fi
           if [ "${PRERELEASE}" = "true" ]; then
             FLAGS=(--prerelease --latest=false)
           elif [ "${NEWEST}" = "true" ]; then
@@ -215,4 +227,5 @@ jobs:
             --target "${GITHUB_SHA}" \
             --title "${VERSION}" \
             --notes-file /tmp/release-body.md \
-            "${FLAGS[@]}"
+            "${FLAGS[@]}" \
+            "${PROVIDED_LIBRARIES}"

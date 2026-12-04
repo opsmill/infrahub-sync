@@ -26,7 +26,15 @@ from infrahub_sync.product_store.models import (  # noqa: TC001 - runtime annota
     AutomaticResumeState,
 )
 
-from .events import RUN_CANCELLED, RUN_FAILED, automatic_resume_event, run_event
+from .events import (
+    ADAPTER_BUILD_FAILED,
+    RUN_CANCELLED,
+    RUN_FAILED,
+    SYNC_BUILD_ACTOR,
+    adapter_event,
+    automatic_resume_event,
+    run_event,
+)
 from .orchestration import (
     Observation,
     PoolStatus,
@@ -36,7 +44,7 @@ from .orchestration import (
     worker_is_live,
 )
 from .resume_view import AUTOMATIC_RESUME_ACTOR, run_has_saved_plan
-from .settings import approval_required, automatic_resume_enabled
+from .settings import approval_required, automatic_resume_enabled, build_waiting_limit_seconds
 
 RUN_ADMISSION_TTL_ENV = "INFRAHUB_SYNC_RUN_ADMISSION_TTL_SECONDS"
 # How many automatic resumes one run receives at most (FR-010).
@@ -318,8 +326,17 @@ class RunLivenessReconciler:
         *,
         clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
         submitter: AutomaticResumeSubmitter | None = None,
+        build_waiting_limit: float | None = None,
+        build_work_pool_name: str | None = None,
     ) -> None:
         self._projection = projection
+        # The pool whose workers run build jobs (spec 031, FR-068c, FR-074); without one, the
+        # build jobs are judged by the workers of the service pool.
+        self._build_work_pool_name = build_work_pool_name
+        # How long a build job waits for a worker (spec 031): three time limits of a build.
+        self._build_waiting_limit = (
+            build_waiting_limit_seconds() if build_waiting_limit is None else build_waiting_limit
+        )
         self._orchestration = orchestration
         self._policy = policy
         self._work_pool_name = work_pool_name
@@ -338,9 +355,53 @@ class RunLivenessReconciler:
         pool = await self._orchestration.pool_status(self._work_pool_name, now)
         for run_id, link in self._projection.pending_executions():
             await self.reconcile_execution(run_id, link, pool, now)
+        build_pool_name = self._build_work_pool_name
+        build_pool = (
+            pool
+            if build_pool_name is None or build_pool_name == self._work_pool_name
+            else await self._orchestration.pool_status(build_pool_name, now)
+        )
+        self.reconcile_build_jobs(build_pool, now)
         # Only the background loop steps the records: a request that renders a run
         # (`reconcile_run`) never submits a flow run (critique E4).
         await self.step_automatic_resumes(pool, now)
+
+    def reconcile_build_jobs(self, pool: PoolStatus, now: datetime) -> None:
+        """End the build jobs that no worker will end (spec 031, FR-074), with ``adapter.build_failed``.
+
+        ``pool`` is the snapshot of the build work pool, whose workers run build jobs (FR-068c).
+        A ``building`` job whose worker is not among the live workers of ``pool`` ends with
+        ``adapter-build-worker-lost`` after the grace period of a claimed run. A snapshot without
+        worker detail names no lost worker, but a job whose deadline passed by the grace period
+        ends whatever the snapshot says. A ``waiting`` job that no worker took within the waiting
+        limit ends with ``adapter-build-not-taken``. No job is ever submitted again.
+        """
+        snapshot = normalized_pool_status(pool)
+        live = (
+            None if not snapshot.detail_available else tuple(worker.worker_id for worker in live_workers(snapshot, now))
+        )
+        ended = (
+            *self._projection.end_lost_build_jobs(
+                live_workers=live, grace_seconds=self._policy.stall_threshold_seconds
+            ),
+            *self._projection.end_waiting_build_jobs(limit_seconds=self._build_waiting_limit, now=now),
+        )
+        for job in ended:
+            logger.warning("adapter build job ended", build_job_id=job.build_job_id, cause=job.cause)
+            self._projection.record_audit(
+                adapter_event(
+                    ADAPTER_BUILD_FAILED,
+                    actor=SYNC_BUILD_ACTOR,
+                    operation="adapter-build",
+                    name=job.adapter_name,
+                    version=job.adapter_version,
+                    outcome="failed",
+                    cause=job.cause,
+                    reason=job.reason,
+                    build_job_id=job.build_job_id,
+                    created_at=now,
+                )
+            )
 
     async def step_automatic_resumes(self, pool: PoolStatus, now: datetime) -> None:
         """Move every automatic resume record that is not ``ended`` one step, when it can move (research R3).

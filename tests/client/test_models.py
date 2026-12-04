@@ -17,6 +17,7 @@ from infrahub_sync.client.models import (
     CancelRunRequest,
     ChangeScheduleRequest,
     ConfigMutationRequest,
+    ConfigurationSummaryResource,
     CreateRunRequest,
     CreateScheduleRequest,
     EventDetailsResource,
@@ -205,6 +206,29 @@ def test_a_valid_configuration_reason_is_kept_unchanged() -> None:
     request = ConfigMutationRequest(package={"format_version": 1}, reason="register inventory")
 
     assert request.reason == "register inventory"
+
+
+def test_a_configuration_request_does_not_take_an_adapter_version() -> None:
+    """A configuration version names no adapter version (spec 031, T138): the request refuses the field."""
+    with pytest.raises(ValidationError):
+        ConfigMutationRequest(package={"format_version": 1}, adapter_version="1.4.0")  # ty: ignore[unknown-argument]
+
+
+def test_a_configuration_resource_of_an_earlier_server_has_no_adapter() -> None:
+    resource = ConfigurationSummaryResource.model_validate(
+        {"config_id": "cfg-1", "created_at": "2026-11-25T09:00:00+00:00", "name": "edge"}
+    )
+    with_adapter = ConfigurationSummaryResource.model_validate(
+        {
+            "config_id": "cfg-1",
+            "created_at": "2026-11-25T09:00:00+00:00",
+            "adapter": {"name": "netbox", "version": "1.4.0"},
+        }
+    )
+
+    assert resource.adapter is None
+    assert with_adapter.adapter is not None
+    assert (with_adapter.adapter.name, with_adapter.adapter.version) == ("netbox", "1.4.0")
 
 
 def test_a_configuration_request_carries_the_unvalidated_mark_and_defaults_it_to_false() -> None:
@@ -489,6 +513,17 @@ def test_the_details_of_an_event_declare_only_the_closed_keys() -> None:
         "start_after",
         "operations_not_checked",
         "resume_flow_run_id",
+        # The events of a registered adapter (spec 031).
+        "adapter_version",
+        "sha256",
+        "from_adapter_version",
+        # The events of an install and of an activation (spec 031, phase 11).
+        "source_kind",
+        "git_commit",
+        "build_job_id",
+        "invalid_configurations",
+        # A prebuilt file installed under a reserved name with the option (spec 031, T181).
+        "reserved_name_override",
     }
     assert EventDetailsResource().model_dump() == dict.fromkeys(EventDetailsResource.model_fields)
 
@@ -780,9 +815,17 @@ def test_a_schedule_resource_declares_the_fields_of_the_contract() -> None:
         "prefect_synced",
         "consecutive_failures",
         "open_branch",
+        "waiting_for_adapter_action",
+        "refused_for_adapter",
         "created_at",
         "updated_at",
     }
+
+
+def test_a_schedule_resource_reads_an_older_sync_api_without_the_adapter_action_wait() -> None:
+    schedule = ScheduleResource.model_validate(_schedule())
+
+    assert (schedule.waiting_for_adapter_action, schedule.refused_for_adapter) == (None, None)
 
 
 def test_a_schedule_resource_reads_a_newer_sync_api() -> None:

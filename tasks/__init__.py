@@ -2,7 +2,7 @@
 
 from invoke import Collection, Context, task
 
-from . import bench, dev, docs, linter, netbox, release, tests
+from . import adapters, bench, dev, docs, linter, netbox, release, tests
 
 ns = Collection("infrahub_sync")
 ns.configure(
@@ -20,6 +20,7 @@ ns.add_collection(Collection.from_module(tests))
 ns.add_collection(Collection.from_module(netbox))
 ns.add_collection(Collection.from_module(bench))
 ns.add_collection(Collection.from_module(release))
+ns.add_collection(Collection.from_module(adapters))
 ns.add_collection(dev.ns)
 
 

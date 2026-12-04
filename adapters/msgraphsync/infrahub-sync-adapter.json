@@ -1,0 +1,42 @@
+{
+  "format_version": 1,
+  "name": "msgraphsync",
+  "version": "1.0.0",
+  "sync_versions": ">=3.0.0a1,<4",
+  "roles": [
+    "source"
+  ],
+  "allowed_settings": [
+    "client_id",
+    "client_secret",
+    "collections",
+    "graph_url",
+    "max_retries",
+    "membership",
+    "page_size",
+    "select",
+    "tenant_id",
+    "timeout"
+  ],
+  "credential_setting_paths": [
+    "client_secret"
+  ],
+  "credential_fields": {
+    "fixed": {
+      "client_secret": "token"
+    },
+    "by_setting": null
+  },
+  "incremental_extraction": false,
+  "rules": [],
+  "entry": {
+    "adapter": "infrahub_sync_msgraphsync.adapter:MsgraphsyncAdapter",
+    "model": "infrahub_sync_msgraphsync.adapter:MsgraphsyncModel"
+  },
+  "credential_environment_hints": [
+    "MSGRAPH_TENANT_ID",
+    "MSGRAPH_CLIENT_ID",
+    "MSGRAPH_CLIENT_SECRET"
+  ],
+  "request_error_modules": []
+}

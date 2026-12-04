@@ -25,7 +25,7 @@ from the route you are changing:
 | Registered CLI `plan`, `sync`, `apply` | The CLI calls `SyncClient` over HTTP. The client replaces transport failures with fixed errors and suppresses their causes. It constructs API errors from classification fields rather than returning the response's message text. Preserve those choices when adding client errors. |
 | Sync HTTP API | `service/app.py` formats error responses and handles unhandled request failures. `RunService` redacts provider observation text before returning run resources. Keep response and observation handling safe independently of worker exception handling. A route that returns text read from Prefect, such as the lines of `GET /runs/{run_id}/logs`, redacts each message with the Sync API's secrets, removes control characters other than line breaks and tabs, and caps the length after the redaction, so a cut cannot leave the start of a secret. |
 | Registered service worker | `service_sync_run` calls `execute_run` for its stages. Its failure path records available evidence. A recognized failure then ends the flow run with a returned `Failed` state whose message is the redacted ERROR line; any other failure raises a sanitized exception to Prefect. A refused execution claim also returns a `Failed` state; its message is fixed text and the run ID, and a run ID that is not of the product run ID form is replaced by the fixed placeholder `<run-id>`. Extend this worker boundary when adding stage failures. Build a worker log line or a Prefect artifact only from named run record fields and fixed templates, never from an exception's text, and pass the finished text through `redact`. Write every line of the service flow through `SyncFlowLines`, which redacts the line and starts it with the logger name `infrahub_sync.service.flow`, then a vertical bar between two spaces; `GET /runs/{run_id}/logs` leaves out a line that does not start this way. The one exception is the ERROR line of a recognized failure, which repeats the `cause` that `operator_cause` recorded: redacted, stripped of control characters and capped. Any other failure's ERROR line, including a failure that was not recorded, holds only the exception's class name. The Prefect artifact never reads a failure's `cause`. A settings check that rejects a value names the setting and never repeats the value. |
-| Direct Prefect | `execute_run` preserves lifecycle exceptions; a caller must sanitize them before exposing them remotely. The direct Prefect flow calls `run_remote_request`, which resolves a local configuration and wraps execution failures. This integration executes plans only. |
+| Direct Prefect (retired in 3.0) | The direct Prefect flow refuses every request with a fixed message that holds no value of the request. `execute_run` preserves lifecycle exceptions; a caller must sanitize them before exposing them remotely. `run_remote_request`, which the flow called before, resolves a local configuration and wraps execution failures; it has no caller in a deployment. |
 | Compose start-up (`sync-bootstrap`, the CA trust store, the Compose file) | Keep credentials out of text by construction, not by masking. Pass each credential variable in `docker-compose.yml` only to the services that read it; a new credential goes to the service that reads it and to no other. `bootstrap.py` reports each failure as one fixed name (`refused: <name>`), and a settings check logs a fixed message that names the setting or the error class and never the value; add a new failure as a new fixed name, never as a provider message, an endpoint or a key. A trust store error names the file, and for a file it cannot read the error class, never the file's content. Documentation tells operators to run `docker compose config --quiet`, never a command that prints interpolated values; `tests/compose/test_documentation.py` fails on such a command in an operator page. |
 
 See the [CLI][cli-source], [HTTP client][client-source], [API handlers][api-source],
@@ -131,8 +131,8 @@ be safe when raised. The service worker uses its own boundary, not `run_remote_r
 
 Logs need separate handling. `RunLoggerBridge` redacts the formatted message from the
 `infrahub_sync` logger hierarchy before forwarding it to the Prefect run logger. The
-direct flow installs this bridge; the service worker installs it when a Prefect run
-context exists. This is not a filter for every logger, return value or artifact.
+service worker installs this bridge when a Prefect run
+context exists; the retired direct flow no longer installs it. This is not a filter for every logger, return value or artifact.
 
 A `structlog` event reaches the bridge because `infrahub_sync/log.py` delivers it through the
 standard `logging` logger of the same name, with each key-value pair written into the message
@@ -356,7 +356,7 @@ Follow the [testing guidelines](testing.md) when changing those contracts.
 ### See also
 
 - [The shared execution surface](../knowledge/execution-surface.md) — callers, operations and failure types.
-- [Prefect orchestration](../knowledge/orchestration-prefect.md) — registered and direct flows, including log forwarding.
+- [Prefect orchestration](../knowledge/orchestration-prefect.md) — the registered flow, the retired direct flow, and log forwarding.
 - [Writing an adapter](writing-an-adapter.md) — credential handling inside an adapter.
 
 [execution-source]: https://github.com/opsmill/infrahub-sync/blob/f98a845986d1f03503d321ce5561b65a3946bf74/infrahub_sync/execution.py#L243-L486

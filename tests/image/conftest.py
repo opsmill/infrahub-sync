@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess  # noqa: S404 -- fixed argv container probes for the image gate
 import time
 from pathlib import Path
@@ -49,6 +50,7 @@ READ_ONLY_ROOTS = (
     "/opt/infrahub-sync",
     "/opt/infrahub-sync/venv",
     "/opt/infrahub-sync/venv/bin",
+    "/opt/infrahub-sync/adapters",
     "/opt/infrahub-sync/web",
     "/usr/local/lib",
 )
@@ -58,16 +60,61 @@ READ_ONLY_ROOTS = (
 # `python -m ruff format` to keep regenerated code byte-stable, so the project
 # declares it as a runtime dependency and the image has to carry a working one.
 SERVICE_RUNTIMES = ("boto3", "fastapi", "prefect", "psycopg", "uvicorn")
-# The bundled source adapters whose SDK the service profile installs. The
-# adapter modules, not the SDKs: `import pynetbox` succeeding says the wheel is
-# present, while importing the adapter is what a registered run actually does
-# and is what fails when the adapter and the installed SDK disagree.
-BUNDLED_SOURCE_ADAPTERS = (
+# The source adapters that left the Sync package (spec 031, T063 to T072), and the SDKs that left
+# with them. The generic REST API adapter left with T065 and came back with T147 (FR-076), so it is
+# not listed. The image never installed `slurpit` or `ipfabric`, which were each in an extra of their
+# own, nor the Microsoft Graph and Azure clients, which no extra named; they stay out.
+# A run loads each adapter from its registered adapter file, which carries the SDK. Prefect
+# still requires `prometheus-client`, so the image still ships it, and the Prometheus adapter
+# file does not carry it.
+MOVED_ADAPTER_PACKAGE_MODULES = (
     "infrahub_sync.adapters.netbox",
     "infrahub_sync.adapters.nautobot",
+    "infrahub_sync.adapters.prometheus",
+    "infrahub_sync.adapters.aci",
+    "infrahub_sync.adapters.slurpitsync",
+    "infrahub_sync.adapters.msgraphsync",
+    "infrahub_sync.adapters.peeringmanager",
+    "infrahub_sync.adapters.webex",
+    "infrahub_sync.adapters.webex_client",
+    "infrahub_sync.adapters.ipfabricsync",
 )
+# Each vendor client of a moved source adapter, by distribution name, with the module it installs.
+VENDOR_CLIENTS = {
+    "pynetbox": "pynetbox",
+    "pynautobot": "pynautobot",
+    "slurpit-sdk": "slurpit",
+    "ipfabric": "ipfabric",
+    "msgraph-sdk": "msgraph",
+    "msgraph-core": "msgraph_core",
+    "microsoft-kiota-abstractions": "kiota_abstractions",
+    "azure-identity": "azure.identity",
+}
+# `prometheus-client` is the one vendor client of a moved source adapter that Sync still installs:
+# Prefect, a dependency of Sync, requires it, and the Prometheus adapter file uses the copy that
+# Sync provides (product owner decision of 2026-11-26, spec 031 T075). It is not checked.
+ALLOWED_VENDOR_CLIENTS = {"prometheus-client": "prometheus_client"}
+MOVED_SOURCE_ADAPTER_MODULES = (*MOVED_ADAPTER_PACKAGE_MODULES, *VENDOR_CLIENTS.values())
 RUNTIME_TOOLS = ("ruff",)
+# FR-079: the programs that the runtime image holds, each at a fixed version. The version is the
+# one that the program reports; the Dockerfile pins the Debian release of `git` and the digest of
+# the `uv` image, and `tests/image/test_version_policy.py` checks those pins without a build.
+RUNTIME_PROGRAMS = {"git": "2.39.5", "uv": "0.9.7"}
 EXCLUDED_MODULES = ("pytest", "invoke", "pylint")
+
+# The first line that `<program> --version` prints: `git version 2.39.5`, `uv 0.9.7 (<commit> <date>)`.
+_PROGRAM_VERSION_LINES = {
+    "git": re.compile(r"^git version (\d+\.\d+\.\d+)(?:\s|$)"),
+    "uv": re.compile(r"^uv (\d+\.\d+\.\d+)(?:\s|$)"),
+}
+
+
+def program_version(program: str, output: str) -> str | None:
+    """Return the version that ``<program> --version`` printed, or ``None`` when the output has none."""
+    lines = output.strip().splitlines()
+    found = _PROGRAM_VERSION_LINES[program].match(lines[0]) if lines else None
+    return None if found is None else found.group(1)
+
 
 CONTAINER_TIMEOUT_SECONDS = 180
 

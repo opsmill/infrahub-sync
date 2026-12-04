@@ -10,6 +10,12 @@ In a [configuration package](../configuration-package.mdx), name `genericrestapi
 
 The worker gets the values of the stored credential that the block names from the Sync API for each run. For a registered package, it reads no token, username or password from its environment, and address variables do not replace the declared URLs. The environment variables on this page apply only to direct adapter use. See [Credentials](./choosing-an-adapter.mdx#credentials).
 
+## Requirements
+
+The `genericrestapi` adapter is part of the Sync package, next to the Infrahub adapter, in `infrahub_sync/adapters/genericrestapi.py`. It has no adapter file and no adapter version: an administrator installs nothing, and a run uses the version of the Sync release that runs it. The adapter has no vendor client: it sends its requests with the shared REST client of the Sync package and with `requests`, which Sync provides. The Device42, LibreNMS, Observium and PeeringDB pages use this adapter.
+
+The name `genericrestapi` is reserved: an install of an adapter file, a source archive or an adapter source under this name is refused with `adapter-name-reserved`. The [Peering Manager](./peering-manager.mdx) and [Webex](./webex.mdx) adapters subclass the classes of this adapter, and their adapter files do not carry it.
+
 ## Sync directions supported
 
 - REST API source → Infrahub
@@ -176,4 +182,4 @@ The [LibreNMS](./librenms.mdx), [Observium](./observium.mdx), [Device42](./devic
 
 ## For adapter developers
 
-The Peering Manager adapter extends this adapter's classes. To write an adapter for the repository, see [Adding an adapter](../development/guides/adding-an-adapter.md). A registered package must name a bundled adapter; see [Local adapters](./local-adapters.mdx).
+The Peering Manager adapter extends this adapter's classes. To write an adapter for the repository, see [Adding an adapter](../development/guides/adding-an-adapter.md). Sync provides `genericrestapi` and `infrahub`. Every other source needs an active adapter version in the Sync API. See [Local adapters](./local-adapters.mdx).
