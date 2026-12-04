@@ -1,0 +1,22 @@
+docs/docs/development/guidelines/testing-adapters.md
+  s_91860208b0255e::t_2ae9f76bc02eea 79-81
+tests/adapters_parity/test_netbox_project.py
+  s_91860208b0255e::t_4dc9b19a3351f4 501-511,513-514
+  s_91860208b0255e::t_2ae9f76bc02eea 314-317,474,512
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "d9f71cce497c95255e7f75ffb357ce37c070c573",
+  "prompts": {},
+  "sessions": {
+    "s_91860208b0255e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23d9a-e9ec-7290-86f5-f86054984e94",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
