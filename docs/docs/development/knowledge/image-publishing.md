@@ -22,7 +22,8 @@ ADR 15 and ADR 16 (see [Decision records](../adr-index.mdx)).
 Both addresses reach the same Harbor project. Pushes must use the `HARBOR_HOST` name, because
 `docker/login-action` authenticates only that host, so a push addressed to
 `registry.opsmill.io` gets `401 Unauthorized`. The credentials are the repository secrets
-`HARBOR_USERNAME` and `HARBOR_PASSWORD`. The project is private until 3.0.0.
+`HARBOR_USERNAME` and `HARBOR_PASSWORD`. Anyone can pull the published image and verify its
+signature and attestations without signing in.
 
 ### The reusable workflow
 

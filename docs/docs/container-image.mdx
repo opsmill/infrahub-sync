@@ -145,8 +145,8 @@ cosign verify-attestation --type cyclonedx \
 
 Each command exits non-zero when the signature or attestation is missing or was not
 issued to this repository's image workflow at a release tag. The release notes of each release
-name the image by its digest and repeat these commands for it. Until 3.0.0, run `docker login
-registry.opsmill.io` first, because cosign reads the same private registry.
+name the image by its digest and repeat these commands for it. Cosign can read the signature
+and attestations from the public registry without signing in.
 
 ## Build the image locally
 
