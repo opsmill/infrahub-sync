@@ -1,0 +1,25 @@
+docker-compose.yml
+  s_0e12eac9d3e158::t_1b615e081bf65f 183,240,259,323,395
+infrahub_sync/testcontainers/docker-compose.yml
+  s_0e12eac9d3e158::t_8583b2c537413c 183,240,259,323,395
+pyproject.toml
+  s_0e12eac9d3e158::t_b8e8ff0a8a4cab 3
+uv.lock
+  s_0e12eac9d3e158::t_bfc1f504a887c7 1326
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "3e65efe1de8eaa4958b7e2c2ec978db753ed5c23",
+  "prompts": {},
+  "sessions": {
+    "s_0e12eac9d3e158": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2417b-a8f6-7330-b5bb-df20b36ee610",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
