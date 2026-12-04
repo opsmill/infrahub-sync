@@ -1,0 +1,114 @@
+infrahub_sync/service/schedule_admission.py
+  s_71f40d299ffc40::t_49d81a02042f7c 18,41,144,156-158,209,304-306,365,388,413
+tests/product_store/test_schedules.py
+  s_71f40d299ffc40::t_6f4f9fced2b9ef 72,106-109,117,587-592,601,608,1258,1260
+  s_71f40d299ffc40::t_51c4f152be3ae5 26
+tests/client/test_models.py
+  s_71f40d299ffc40::t_359ca587d91914 575,797
+dev/specs/034-delegate-account-roles/tasks.md
+  s_71f40d299ffc40::t_a122239db793bc 58-62
+infrahub_sync/service/schedule_routes.py
+  s_71f40d299ffc40::t_98f5a5d61d9f94 3,58,61,68-72,78,80
+  s_71f40d299ffc40::t_5c8cae607ade9b 133
+  s_71f40d299ffc40::t_229930403f7c3f 57
+  s_71f40d299ffc40::t_a3701ae331f14b 73
+infrahub_sync/service/flow.py
+  s_71f40d299ffc40::t_49d81a02042f7c 774,903-904,906,2468-2469
+tests/service/test_schedule_takeover.py
+  s_71f40d299ffc40::t_6f4f9fced2b9ef 173-174,177-178
+  s_71f40d299ffc40::t_5d47230c55ab89 20
+tests/service/test_schedule_routes.py
+  s_71f40d299ffc40::t_6f4f9fced2b9ef 658-659,677,684
+  s_71f40d299ffc40::t_d581bb015eea62 50,792
+  s_71f40d299ffc40::t_be95560957b069 15
+tests/product_store/test_account_roles.py
+  s_71f40d299ffc40::t_ffc5fa7a393eb6 14,59-64
+  s_71f40d299ffc40::t_0cdf8cdb3f46d5 65-66
+infrahub_sync/service/service.py
+  s_71f40d299ffc40::t_98f5a5d61d9f94 2224-2234
+  s_71f40d299ffc40::t_cf95e89bcbef75 892,2223
+tests/service/test_resume_roles.py
+  s_71f40d299ffc40::t_f324a2a886fdd2 71-90
+  s_71f40d299ffc40::t_cf95e89bcbef75 18-19,29,48-65,68-70
+  s_71f40d299ffc40::t_d7a3e938a0f9aa 1-17,20-28,30-47
+  s_71f40d299ffc40::t_f97016af443775 66-67
+tests/service/test_schedule_roles.py
+  s_71f40d299ffc40::t_04f5377c8a789f 1-4,6-10,16-19,21,23,25,27-29,31-33,37-45,49-56,59-62,64-65,68,70-71,73-78,89-90,96-112
+  s_71f40d299ffc40::t_f324a2a886fdd2 12-13,15,115-117,134,138,140,142
+  s_71f40d299ffc40::t_42f4b0b7a6312f 20,22,24,26,133,135-137,139,141,143-147,149-156
+  s_71f40d299ffc40::t_ffc5fa7a393eb6 5,57-58,66-67,69,113-114,118-132
+  s_71f40d299ffc40::t_98f5a5d61d9f94 46-48
+  s_71f40d299ffc40::t_d581bb015eea62 11,14,72,79-82,84-88,91-95
+  s_71f40d299ffc40::t_83abdb582e29f1 34-36,63
+  s_71f40d299ffc40::t_cf95e89bcbef75 30
+  s_71f40d299ffc40::t_229930403f7c3f 148
+  s_71f40d299ffc40::t_5c8cae607ade9b 83
+tests/client/test_schedules.py
+  s_71f40d299ffc40::t_359ca587d91914 227
+infrahub_sync/service/route_permissions.py
+  s_71f40d299ffc40::t_98f5a5d61d9f94 101,103-114,119-120
+  s_71f40d299ffc40::t_119064104e7ad5 102
+infrahub_sync/account_roles.py
+  s_71f40d299ffc40::t_98f5a5d61d9f94 147-151
+infrahub_sync/service/liveness.py
+  s_71f40d299ffc40::t_49d81a02042f7c 473-474
+  s_71f40d299ffc40::t_cf95e89bcbef75 505,537,543-548
+  s_71f40d299ffc40::t_6262c03df32089 549
+infrahub_sync/product_store/models.py
+  s_71f40d299ffc40::t_98f5a5d61d9f94 18,1087-1088,1090-1096
+  s_71f40d299ffc40::t_1cd9a504c2e93a 1550
+  s_71f40d299ffc40::t_359ca587d91914 859
+  s_71f40d299ffc40::t_7c4107e262bc67 866,1369,1398-1399,1434-1436,1439-1440,1443,1552,1591,1654,1663
+  s_71f40d299ffc40::t_d581bb015eea62 1437-1438,1441-1442
+  s_71f40d299ffc40::t_7166b69bc35b6a 1089,1097
+tests/service/test_role_surface.py
+  s_71f40d299ffc40::t_6f4f9fced2b9ef 201
+tests/service/test_automatic_resume.py
+  s_71f40d299ffc40::t_cf95e89bcbef75 524,530
+infrahub_sync/product_store/store.py
+  s_71f40d299ffc40::t_6f4f9fced2b9ef 139
+  s_71f40d299ffc40::t_49d81a02042f7c 5823,5827,5830
+  s_71f40d299ffc40::t_d581bb015eea62 5232-5233,5235-5236
+  s_71f40d299ffc40::t_cf95e89bcbef75 8267-8271
+  s_71f40d299ffc40::t_229930403f7c3f 5729,5798-5810
+  s_71f40d299ffc40::t_7c4107e262bc67 339,1036,1041,1058,2275-2279,5335-5337,5421-5422,5848,5870-5874,5877,11003-11004,11028-11030,11114
+  s_71f40d299ffc40::t_2d0daec02be5d3 5795-5797
+  s_71f40d299ffc40::t_359ca587d91914 1072
+  s_71f40d299ffc40::t_1cd9a504c2e93a 26,1653,1669,5180,5206-5207,5228-5231,5234,5237,5332-5334,5354,5391-5392,8886,8908,8928,8950
+  s_71f40d299ffc40::t_52de3b1083b2a5 2274,5811-5812,8272
+infrahub_sync/service/schedules.py
+  s_71f40d299ffc40::t_1cd9a504c2e93a 24,453,462,465-470,472-478,482-483,498,501-503,506-509,511,575-582,591-592,597,608,611,627-629,678,680-688,690,711,713-716,770,827,829,873-877,1053-1057,1150-1155,1160,1392,1404,1465
+  s_71f40d299ffc40::t_5c8cae607ade9b 670,736,763,793,804,810-811,814,817
+  s_71f40d299ffc40::t_229930403f7c3f 1016,1038-1039,1065-1066,1138-1147
+  s_71f40d299ffc40::t_d581bb015eea62 1224-1226
+  s_71f40d299ffc40::t_2d0daec02be5d3 1135-1137
+  s_71f40d299ffc40::t_ffc5fa7a393eb6 679,1049-1050
+  s_71f40d299ffc40::t_6f4f9fced2b9ef 778
+  s_71f40d299ffc40::t_6fb2bdb498067a 471,510,689,878
+tests/product_store/old_accounts.sql
+  s_71f40d299ffc40::t_ffc5fa7a393eb6 41-56
+tests/product_store/test_contract.py
+  s_71f40d299ffc40::t_359ca587d91914 4687,4689-4690,5577,5661
+infrahub_sync/client/models.py
+  s_71f40d299ffc40::t_7c4107e262bc67 50,364,391,1068-1069,1204-1205
+infrahub_sync/service/resume_view.py
+  s_71f40d299ffc40::t_98f5a5d61d9f94 351-352
+infrahub_sync/service/app.py
+  s_71f40d299ffc40::t_98f5a5d61d9f94 433-436,585-586
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "6bb359a59360e296f209433f5f8ec2c87b610f69",
+  "prompts": {},
+  "sessions": {
+    "s_71f40d299ffc40": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24099-c1b7-7841-b52d-a73c4716f1fd",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
