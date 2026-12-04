@@ -41,7 +41,7 @@ For per-adapter details — connection parameters, supported models, known limit
 
 A package holds no token and no password. Each source or destination block names a stored credential with `credential: <name>`, and an administrator creates that credential in the Sync API with `infrahub-sync credentials create <name>`. The worker gets the values from the Sync API for each run, so it needs no credential variable in its environment, on a Compose deployment and on the development stack alike. [Manage stored credentials](../guides/credentials.mdx) lists the fields that each adapter needs.
 
-The Sync image does not include the IP Fabric and Slurp’it client libraries; their adapter files carry them. See their pages.
+The default Sync image includes the [IP Fabric](./ipfabric.mdx) and [Slurp’it](./slurpit.mdx) adapter files. Each file carries its client libraries.
 
 ## When to use the Generic REST API adapter
 

@@ -205,8 +205,8 @@ Apply never executes those deletes.
 | Webex | Webex → Infrahub |
 | Generic REST API | external system → Infrahub |
 
-The IP Fabric and Slurp'it adapters need a worker image that installs their SDKs. The
-default Sync image does not include them; see each adapter's page in the documentation.
+The default Sync image includes the IP Fabric and Slurp'it adapter files. Each file carries
+its vendor SDK, so you can use both adapters with the standard worker image.
 
 ### Choosing your adapter
 
