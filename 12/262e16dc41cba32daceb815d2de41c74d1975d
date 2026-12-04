@@ -1,0 +1,41 @@
+tests/service/test_role_accounts.py
+  s_71f40d299ffc40::t_08c447fe5bfb55 1-4,7-10,13,16-36
+  s_71f40d299ffc40::t_8bd21e04807562 5-6,11-12,14-15
+dev/specs/034-delegate-account-roles/tasks.md
+  s_71f40d299ffc40::t_d9c69d19d949dc 7-8
+tests/product_store/conftest.py
+  s_71f40d299ffc40::t_08c447fe5bfb55 1-6,8,10-39
+  s_71f40d299ffc40::t_8bd21e04807562 7,9,40-45
+tests/service/test_role_surface.py
+  s_71f40d299ffc40::t_441300cba3766c 26-31
+  s_71f40d299ffc40::t_19834929b07910 21,23,58-72,124,148-153,162
+  s_71f40d299ffc40::t_8e9a3e6c6cc695 1-4,7-8,10-20,24-25,32-57,73-123,125-147,154-156,158-161,163,168-171,174-178
+  s_71f40d299ffc40::t_d11e802a8373b3 5-6,9,22,164-167,172-173,179-196
+  s_71f40d299ffc40::t_32095d0cac7d69 157
+tests/product_store/old_accounts.sql
+  s_71f40d299ffc40::t_08c447fe5bfb55 1-40
+tests/product_store/test_legacy_account_fixture.py
+  s_71f40d299ffc40::t_08c447fe5bfb55 1-28,30-32,36-39
+  s_71f40d299ffc40::t_8bd21e04807562 33-35
+  s_71f40d299ffc40::t_b0aac104f9f398 29
+tests/service/role_fixtures.py
+  s_71f40d299ffc40::t_8bd21e04807562 27-28
+  s_71f40d299ffc40::t_d11e802a8373b3 44
+  s_71f40d299ffc40::t_08c447fe5bfb55 1-26,29-43,45
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "12262e16dc41cba32daceb815d2de41c74d1975d",
+  "prompts": {},
+  "sessions": {
+    "s_71f40d299ffc40": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24099-c1b7-7841-b52d-a73c4716f1fd",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
