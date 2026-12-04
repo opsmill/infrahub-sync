@@ -653,6 +653,8 @@ checking the image's signature.
 If the image cannot be pulled, `up` stops with a pull error that names the image
 reference, for example `registry.opsmill.io/opsmill/infrahub-sync:<version>`.
 Check registry reachability, `VERSION`, and `INFRAHUB_SYNC_DOCKER_IMAGE`.
+If your private mirror requires authentication, sign in to its host before retrying,
+for example with `docker login registry.example.net` for the mirror above.
 
 A file from a newer release can expect services, settings, or a schema that an
 older image does not have. Prefer fetching the `docker-compose.yml` of the release
