@@ -1,0 +1,19 @@
+examples/ipfabric_to_infrahub/ipfabricsync/sync_models.py
+  s_91860208b0255e::t_c647252ae53d99 12,22-38,41,43,47,52,55,62,65,68-70,74,81,84,87-88,92,95,98,106,109,111,116,122,126,134,137,140,143
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "b76c11c29fbd0aa7b5f746ffc36926a572a84ffe",
+  "prompts": {},
+  "sessions": {
+    "s_91860208b0255e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23d9a-e9ec-7290-86f5-f86054984e94",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
