@@ -1,5 +1,6 @@
 """Regression coverage for updating the web interface guide images."""
 
+import os
 from pathlib import Path
 from unittest.mock import Mock
 
@@ -33,3 +34,16 @@ def test_unmodeled_request_preserves_published_screenshots(tmp_path: Path, monke
 
     assert list(tmp_path.iterdir()) == [published]
     assert published.read_bytes() == b"previous image"
+
+
+@pytest.mark.skipif(os.name != "posix", reason="the Vite test executable uses a POSIX shebang")
+def test_capture_reports_vite_startup_output(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A failed frontend process reports its output from both streams and its exit status."""
+    vite = tmp_path / "node_modules/.bin/vite"
+    vite.parent.mkdir(parents=True)
+    vite.write_text("#!/bin/sh\necho 'Loading frontend'\necho 'Cannot load Vite config' >&2\nexit 3\n")
+    vite.chmod(0o700)
+    monkeypatch.setattr(capture_ui_screenshots, "FRONTEND", tmp_path)
+
+    with pytest.raises(RuntimeError, match=r"Vite exited with status 3\nLoading frontend\nCannot load Vite config"):
+        capture_ui_screenshots.capture()

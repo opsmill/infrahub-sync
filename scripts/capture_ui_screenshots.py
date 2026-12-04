@@ -12,10 +12,11 @@ import os
 import socket
 import subprocess  # noqa: S404 - launches the checked-in Vite executable without a shell
 import sys
+import tempfile
 import time
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, BinaryIO
 from urllib.error import URLError
 from urllib.parse import parse_qs, urlsplit
 from urllib.request import urlopen
@@ -219,12 +220,21 @@ def _unused_port() -> int:
         return int(sock.getsockname()[1])
 
 
-def _wait_for_vite(base_url: str, process: subprocess.Popen[bytes]) -> None:
+def _vite_startup_message(message: str, output: BinaryIO) -> str:
+    """Include the last 4 KiB of Vite's output in a startup error."""
+    limit = 4096
+    size = output.seek(0, os.SEEK_END)
+    output.seek(max(0, size - limit))
+    tail = output.read(limit).decode(errors="replace").strip()
+    return f"{message}\n{tail}" if tail else message
+
+
+def _wait_for_vite(base_url: str, process: subprocess.Popen[bytes], output: BinaryIO) -> None:
     """Wait until Vite answers, or report a useful startup error."""
     deadline = time.monotonic() + 30
     while time.monotonic() < deadline:
         if process.poll() is not None:
-            message = f"Vite exited with status {process.returncode}"
+            message = _vite_startup_message(f"Vite exited with status {process.returncode}", output)
             raise RuntimeError(message)
         try:
             with urlopen(base_url, timeout=1) as response:  # noqa: S310 - local Vite only
@@ -232,7 +242,7 @@ def _wait_for_vite(base_url: str, process: subprocess.Popen[bytes]) -> None:
                     return
         except (URLError, TimeoutError):
             time.sleep(0.2)
-    message = "Vite did not start within 30 seconds"
+    message = _vite_startup_message("Vite did not start within 30 seconds", output)
     raise TimeoutError(message)
 
 
@@ -313,14 +323,17 @@ def capture(*, update: bool = False, channel: str | None = None) -> None:
         raise RuntimeError(message)
     port = _unused_port()
     base_url = f"http://127.0.0.1:{port}"
-    with subprocess.Popen(  # noqa: S603 - fixed local executable and explicit arguments
-        [str(vite), "dev", "--host", "127.0.0.1", "--port", str(port), "--strictPort"],
-        cwd=FRONTEND,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-    ) as process:
+    with (
+        tempfile.TemporaryFile(mode="a+b") as output,
+        subprocess.Popen(  # noqa: S603 - fixed local executable and explicit arguments
+            [str(vite), "dev", "--host", "127.0.0.1", "--port", str(port), "--strictPort"],
+            cwd=FRONTEND,
+            stdout=output,
+            stderr=subprocess.STDOUT,
+        ) as process,
+    ):
         try:
-            _wait_for_vite(base_url, process)
+            _wait_for_vite(base_url, process, output)
             with sync_playwright() as playwright:
                 browser = playwright.chromium.launch(channel=channel, headless=True)
                 try:
