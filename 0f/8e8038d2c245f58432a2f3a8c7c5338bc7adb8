@@ -1,0 +1,23 @@
+scripts/capture_ui_screenshots.py
+  s_5d7eee652d40e2::t_661d55980b5e5b 4,239-240,243-244,256,263,267,271,275,279,283,287-304,334
+  s_5d7eee652d40e2::t_74f82623f8639e 305
+tests/test_capture_ui_screenshots.py
+  s_5d7eee652d40e2::t_104140c1c07282 8-10
+  s_5d7eee652d40e2::t_4a439d3ba0cad3 1-7,11-35
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "0f8e8038d2c245f58432a2f3a8c7c5338bc7adb8",
+  "prompts": {},
+  "sessions": {
+    "s_5d7eee652d40e2": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24154-7f07-73c0-9a9e-c11a8e554716",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
