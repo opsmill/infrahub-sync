@@ -756,6 +756,66 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/role-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Role Requests
+         * @description Return the role requests the caller can review or has submitted.
+         */
+        get: operations["role_requests_role_requests_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/role-requests/{request_id}/decision": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Decide Role Request
+         * @description Approve or decline a request for a delegated role change.
+         */
+        post: operations["decide_role_request_role_requests__request_id__decision_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/accounts/{name}/handoff": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Handoff Account
+         * @description Replace the password and revoke every prior token and session under independent custody.
+         */
+        post: operations["handoff_account_accounts__name__handoff_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/accounts/{name}/password": {
         parameters: {
             query?: never;
@@ -1088,7 +1148,7 @@ export interface paths {
          *     declaration and the metadata of the file; it does not run the adapter.
          *
          *     A file whose declaration names an adapter of the Sync image is refused with
-         *     ``adapter-name-reserved`` unless ``allow_reserved_name`` is true. With it, the administrator
+         *     ``adapter-name-reserved`` unless ``allow_reserved_name`` is true. With it, the installer
          *     takes the origin of the file on trust: the history entry, the event and the answer record
          *     ``reserved_name_override``. ``infrahub`` and ``genericrestapi`` are refused with it too.
          */
@@ -1368,6 +1428,11 @@ export interface components {
              * @default []
              */
             roles: components["schemas"]["Role"][];
+            /**
+             * Handoff Required For
+             * @default []
+             */
+            handoff_required_for: string[];
             /** Administrator */
             administrator: boolean;
             /** Disabled */
@@ -1386,7 +1451,7 @@ export interface components {
          * ActiveAdapterVersionResource
          * @description The active version of an adapter, its origin and source, and who made it active and when.
          *
-         *     ``origin_text`` is ``from the Sync image`` or ``installed by an administrator``.
+         *     ``origin_text`` is ``from the Sync image`` or ``installed through the Sync API``.
          *     ``activated_by`` holds an account identifier here, or the reserved actor of a start; the
          *     answer shows its name. ``reserved_name_override`` is true when the history entry that made the
          *     version active records a prebuilt file installed under a reserved name with the option
@@ -3239,6 +3304,11 @@ export interface components {
             /** Administrator */
             administrator: boolean;
             /**
+             * Handoff Required For
+             * @default []
+             */
+            handoff_required_for: string[];
+            /**
              * Roles
              * @default []
              */
@@ -3544,9 +3614,68 @@ export interface components {
             /**
              * State
              * @default applied
-             * @constant
+             * @enum {string}
              */
-            state: "applied";
+            state: "applied" | "pending";
+            /** Request Id */
+            request_id?: string | null;
+        } & {
+            [key: string]: unknown;
+        };
+        /**
+         * RoleDecisionRequest
+         * @description The administrator's decision about one pending role change.
+         */
+        RoleDecisionRequest: {
+            /**
+             * Decision
+             * @enum {string}
+             */
+            decision: "approve" | "decline";
+        };
+        /**
+         * RoleRequestPage
+         * @description One cursor page of the caller's visible role requests.
+         */
+        RoleRequestPage: {
+            /** Items */
+            items: components["schemas"]["RoleRequestResource"][];
+            /** Next Cursor */
+            next_cursor?: string | null;
+        } & {
+            [key: string]: unknown;
+        };
+        /**
+         * RoleRequestResource
+         * @description A role request with its participants' public display names.
+         */
+        RoleRequestResource: {
+            /** Request Id */
+            request_id: string;
+            /** Requester */
+            requester: string;
+            /** Name */
+            name: string;
+            role: components["schemas"]["Role"];
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "grant" | "revoke";
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "pending" | "approved" | "declined";
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Decider */
+            decider?: string | null;
+            /** Decided At */
+            decided_at?: string | null;
         } & {
             [key: string]: unknown;
         };
@@ -7359,6 +7488,252 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["RoleChangeResource"];
                 };
+            };
+            /** @description Accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RoleChangeResource"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    role_requests_role_requests_get: {
+        parameters: {
+            query?: {
+                cursor?: string | null;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RoleRequestPage"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    decide_role_request_role_requests__request_id__decision_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "Idempotency-Key"?: string | null;
+            };
+            path: {
+                request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RoleDecisionRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RoleRequestResource"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    handoff_account_accounts__name__handoff_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetPasswordRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Unauthorized */
             401: {

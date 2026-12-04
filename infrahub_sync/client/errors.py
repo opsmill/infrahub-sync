@@ -99,6 +99,7 @@ class APIError(SyncClientError):
     ) -> None:
         self.status = status
         self.code = code
+        self.operation: str | None = None
         self.run_id = run_id
         self.mutation_id = mutation_id
         # Set on a `left-out-confirmation-required` refusal: the count the plan leaves out.

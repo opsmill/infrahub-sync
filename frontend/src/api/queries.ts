@@ -457,7 +457,7 @@ export type AccountState = "active" | "disabled" | "all";
 export const myTokensQuery = () =>
   $api.queryOptions("get", "/me/tokens", {}, { refetchInterval: poll(LIST_REFRESH_MS) });
 
-/** Every account in a state, by name. Only an administrator can read it. */
+/** Every account in a state, by name, for an Account Manager or administrator. */
 export const accountsQuery = (state: AccountState) =>
   $api.queryOptions(
     "get",
@@ -466,7 +466,27 @@ export const accountsQuery = (state: AccountState) =>
     { refetchInterval: poll(LIST_REFRESH_MS) }
   );
 
-/** The API tokens of another account, oldest first. Only an administrator can read them. */
+/** Request pages are scoped to the current account and its review permission. */
+export const roleRequestsQuery = (actor: string, canDecide: boolean) =>
+  queryOptions({
+    queryKey: ["get", "/role-requests", actor, canDecide] as const,
+    queryFn: async ({ signal }) => {
+      const items: components["schemas"]["RoleRequestResource"][] = [];
+      for (let cursor: string | null | undefined; ; ) {
+        const { data, error } = await fetchClient.GET("/role-requests", {
+          params: { query: { cursor } },
+          signal,
+        });
+        if (!data) throw error;
+        items.push(...data.items);
+        cursor = data.next_cursor;
+        if (!cursor) return items;
+      }
+    },
+    refetchInterval: poll(LIST_REFRESH_MS),
+  });
+
+/** The API tokens of an eligible target account, oldest first. */
 export const accountTokensQuery = (name: string) =>
   $api.queryOptions(
     "get",
@@ -776,8 +796,8 @@ export const PASSWORD_MAX = 1024;
 /** Refusals of an account or token action, in words. The keys are the Sync API error codes. */
 const ACCOUNT_ERRORS: Record<string, { title: string; detail?: string }> = {
   forbidden: {
-    title: "Only an administrator can manage accounts",
-    detail: "Ask an administrator to make this change.",
+    title: "Your account cannot perform this action",
+    detail: "Ask an independent administrator to review this change.",
   },
   "current-password-refused": {
     title: "The current password is not accepted",
@@ -804,6 +824,23 @@ const ACCOUNT_ERRORS: Record<string, { title: string; detail?: string }> = {
     title: "The deployment's environment defines the admin account",
     detail:
       "The environment of the Sync service defines this account, which is always an active administrator. Change its password or its token there.",
+  },
+  "role-request-conflict": {
+    title: "This role request has changed",
+    detail: "Review its current state before submitting a new change.",
+  },
+  "role-request-not-found": { title: "The role request could not be found" },
+  "handoff-password-unchanged": {
+    title: "Choose a new password",
+    detail: "Give the new password only to the recipient.",
+  },
+  "handoff-password-changed": {
+    title: "The password changed during handoff",
+    detail: "Retry the handoff with a new recipient-only password.",
+  },
+  "idempotency-conflict": {
+    title: "This submission key already identifies a different action",
+    detail: "Review the current state and start a new action.",
   },
   "account-handoff-required": {
     title: "Independent credential handoff is required",

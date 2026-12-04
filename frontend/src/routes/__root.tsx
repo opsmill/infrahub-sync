@@ -453,9 +453,7 @@ const TITLE_WATCH_MS = 3_000;
 function RootComponent() {
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const section = sectionOf(pathname);
-  // Only an administrator is offered the Accounts page; the Sync API refuses it to the others.
   const me = useQuery(meQuery()).data;
-  const administrator = me?.administrator === true;
 
   const headerRef = useHeaderHeight();
   const mainRef = useRef<HTMLElement>(null);
@@ -571,7 +569,7 @@ function RootComponent() {
                 Credentials
               </Link>
             )}
-            {administrator && (
+            {hasPermission(me, "manage-accounts") && (
               <Link
                 to="/accounts"
                 activeOptions={{ exact: true, includeSearch: false }}

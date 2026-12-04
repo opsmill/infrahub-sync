@@ -42,6 +42,7 @@ function schedule(over: Partial<Schedule> = {}): Schedule {
 const ADMIN: Principal = {
   actor: "admin",
   administrator: true,
+  handoff_required_for: [],
   roles: [],
   permissions: [],
   approval_required: false,
@@ -51,6 +52,7 @@ const ADMIN: Principal = {
 const OWNER: Principal = {
   actor: "alice",
   administrator: false,
+  handoff_required_for: [],
   roles: [],
   permissions: [],
   approval_required: false,
@@ -60,6 +62,7 @@ const OWNER: Principal = {
 const OTHER: Principal = {
   actor: "bob",
   administrator: false,
+  handoff_required_for: [],
   roles: [],
   permissions: [],
   approval_required: false,

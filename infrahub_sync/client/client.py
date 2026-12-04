@@ -95,6 +95,9 @@ from .models import (
     ResumeRunRequest,
     RoleChangeRequest,
     RoleChangeResource,
+    RoleDecisionRequest,
+    RoleRequestPage,
+    RoleRequestResource,
     RunLogPage,
     RunPage,
     RunResource,
@@ -116,6 +119,9 @@ if TYPE_CHECKING:
 _Model = TypeVar("_Model", bound=BaseModel)
 _Item = TypeVar("_Item")
 
+_ROLE_REQUEST_ID = re.compile(r"req-[0-9a-f]{32}")
+_ROLE_REQUEST_LIMIT = 100
+_REQUEST_ID_ARG = "request_id"
 _IDENTIFIER = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 _DIGEST = re.compile(r"sha-256=(?P<digest>[0-9a-f]{64})")
 # 413 is the answer of the adapter registration to a file above the limit of the deployment.
@@ -1421,7 +1427,7 @@ class SyncClient:  # pylint: disable=too-many-public-methods
         )
 
     def list_accounts(self, state: str = "all") -> tuple[AccountResource, ...]:
-        """Return the accounts in one state: ``active``, ``disabled`` or ``all``. Administrator only."""
+        """Return the accounts in one state: ``active``, ``disabled`` or ``all``."""
 
         if not isinstance(state, str) or state not in _ACCOUNT_STATES:
             raise ClientInputError(_STATE_ARG)
@@ -1430,7 +1436,7 @@ class SyncClient:  # pylint: disable=too-many-public-methods
     def create_account(
         self, name: str, password: str, *, administrator: bool = False, reason: str | None = None
     ) -> AccountResource:
-        """Create an account with its first password. Administrator only.
+        """Create an account with its first password.
 
         The password is sent in the request body only.
         """
@@ -1452,7 +1458,7 @@ class SyncClient:  # pylint: disable=too-many-public-methods
         )
 
     def get_account(self, name: str) -> AccountResource:
-        """Return one account by its name. Administrator only."""
+        """Return one account by its name."""
 
         name = self._account_name(name)
         return self._request_model("get_account", "GET", f"/accounts/{name}", model=AccountResource, success={200})
@@ -1467,13 +1473,53 @@ class SyncClient:  # pylint: disable=too-many-public-methods
             "POST",
             f"/accounts/{name}/role-changes",
             model=RoleChangeResource,
-            success={200},
+            success={200, 202},
             body=request,
             idempotency_key=self._new_key(idempotency_key),
         )
 
+    def list_role_requests(self, *, cursor: str | None = None, limit: int | None = None) -> RoleRequestPage:
+        """Read one page of role requests visible to the authenticated account."""
+        params = self._page_params(limit, cursor)
+        if limit is not None and limit > _ROLE_REQUEST_LIMIT:
+            raise ClientInputError(_LIMIT_ARG)
+        if cursor is not None and not _ROLE_REQUEST_ID.fullmatch(cursor):
+            raise ClientInputError(_CURSOR_ARG)
+        return self._request_model(
+            "list_role_requests",
+            "GET",
+            "/role-requests",
+            model=RoleRequestPage,
+            success={200},
+            params=params,
+        )
+
+    def decide_role_request(
+        self, request_id: str, decision: RoleDecisionRequest, *, idempotency_key: str | None = None
+    ) -> RoleRequestResource:
+        """Record an independent administrator's decision about one request."""
+        if not isinstance(request_id, str) or not _ROLE_REQUEST_ID.fullmatch(request_id):
+            raise ClientInputError(_REQUEST_ID_ARG)
+        return self._request_model(
+            "decide_role_request",
+            "POST",
+            f"/role-requests/{request_id}/decision",
+            model=RoleRequestResource,
+            success={200},
+            body=decision,
+            idempotency_key=self._new_key(idempotency_key),
+        )
+
+    def handoff_account(self, name: str, new_password: str, *, reason: str | None = None) -> None:
+        """Complete independent credential handoff, invalidating earlier sessions and tokens."""
+        name = self._account_name(name)
+        body = {"new_password": self._text(new_password, _NEW_PASSWORD_ARG)}
+        self._request_empty(
+            "handoff_account", "POST", f"/accounts/{name}/handoff", body=self._with_reason(body, reason)
+        )
+
     def set_account_disabled(self, name: str, disabled: bool, *, reason: str | None = None) -> AccountResource:
-        """Disable an account, which deletes its tokens and its sessions, or enable it again. Administrator only."""
+        """Disable an account, which deletes its tokens and its sessions, or enable it again."""
 
         name = self._account_name(name)
         if not isinstance(disabled, bool):
@@ -1488,7 +1534,7 @@ class SyncClient:  # pylint: disable=too-many-public-methods
         )
 
     def set_account_password(self, name: str, new_password: str, *, reason: str | None = None) -> None:
-        """Replace the password of an account. Administrator only.
+        """Replace the password of an account.
 
         The password is sent in the request body only.
         """
@@ -1500,7 +1546,7 @@ class SyncClient:  # pylint: disable=too-many-public-methods
         )
 
     def unlock_account(self, name: str, *, reason: str | None = None) -> None:
-        """End the refusal of an account's sign-ins that follows repeated failures. Administrator only."""
+        """End the refusal of an account's sign-ins that follows repeated failures."""
 
         name = self._account_name(name)
         body = self._with_reason({}, reason)
@@ -1525,7 +1571,7 @@ class SyncClient:  # pylint: disable=too-many-public-methods
         )
 
     def delete_account(self, name: str, *, reason: str | None = None) -> str:
-        """Delete an account and return what its records display from now on. Administrator only.
+        """Delete an account and return what its records display from now on.
 
         The deletion cannot be reversed. The answer is ``Deleted account`` and a short identifier.
         """
@@ -1543,13 +1589,13 @@ class SyncClient:  # pylint: disable=too-many-public-methods
         return deleted.placeholder
 
     def list_account_tokens(self, name: str) -> tuple[TokenResource, ...]:
-        """Return the API tokens of an account, without any value. Administrator only."""
+        """Return the API tokens of an account, without any value."""
 
         name = self._account_name(name)
         return self._request_list("list_account_tokens", f"/accounts/{name}/tokens", TokenResource)
 
     def delete_account_token(self, name: str, token_id: str, *, reason: str | None = None) -> None:
-        """Delete one API token of an account. Administrator only."""
+        """Delete one API token of an account."""
 
         name = self._account_name(name)
         token_id = self._identifier(token_id, _TOKEN_ID_ARG)
@@ -2140,6 +2186,7 @@ class SyncClient:  # pylint: disable=too-many-public-methods
             error = self._parse_api_error(payload, response.status_code, config_route=config_route)
         except (ValidationError, KeyError, TypeError, ValueError):
             raise ProtocolError(operation, response.status_code) from None
+        error.operation = operation
         raise error
 
     @staticmethod

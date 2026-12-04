@@ -49,7 +49,7 @@
 - [X] T020 [US4] Persist requests and implement pending/approved/declined transitions, participant locks, receipt binding and audit events in `infrahub_sync/product_store/accounts.py`, `models.py` and `store.py`. Revalidate all parties on decision and apply role and event exactly once.
 - [X] T021 [US4] Implement held-role grants/removals, self-change requests, administrator decision and paginated request listing in `infrahub_sync/service/account_actions.py` and `account_routes.py`. Enforce zero-role creation and protect legacy set-level, disable/delete, password and token actions according to target rights.
 - [X] T022 [US4] Implement trusted password handoff for manager-provisioned/reset accounts, invalidate all prior sessions and tokens, and serialize against sign-in/issuance in `infrahub_sync/product_store/accounts.py` and `service/account_actions.py`. Exercise 409 handoff-needed and retry through every promotion/grant entry point in `tests/service/`.
-- [ ] T023 [US4] Implement role-request list, grant/revoke, decision and protected handoff commands in `infrahub_sync/client/` and `cli_accounts.py`, plus pending/effective state in `frontend/src/features/accounts/`. Show account names and fixed refusal reasons; protect password input. Test requester/decider visibility and duplicate submissions.
+- [X] T023 [US4] Implement role-request list, grant/revoke, decision and protected handoff commands in `infrahub_sync/client/` and `cli_accounts.py`, plus pending/effective state in `frontend/src/features/accounts/`. Show account names and fixed refusal reasons; protect password input. Test requester/decider visibility and duplicate submissions.
 
 ## Phase 7 — US5, schedules and resumed work (P2)
 

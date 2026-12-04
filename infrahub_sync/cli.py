@@ -491,9 +491,7 @@ def _account_message(error: SyncClientError) -> tuple[tuple[str, object], ...]:
             return (("message", "this action requires the Credential Manager role or an administrator"),)
         if permission == "manage-adapters":
             return (("message", "this action requires the Adapter Manager role or an administrator"),)
-    message = cli_accounts.ACCOUNT_ERROR_MESSAGES.get(error.code) or cli_credentials.error_message(
-        error.status, error.code
-    )
+    message = cli_accounts.error_message(error) or cli_credentials.error_message(error.status, error.code)
     return () if message is None else (("message", message),)
 
 
@@ -2428,6 +2426,7 @@ def whoami_cmd(ctx: typer.Context) -> None:
                 ("administrator", principal.administrator),
                 ("roles", ", ".join(role.value for role in principal.roles) or "none"),
                 ("permissions", ", ".join(permission.value for permission in principal.permissions) or "none"),
+                *cli_accounts.handoff_fields(principal.handoff_required_for),
                 ("approval_required", principal.approval_required),
                 ("source_builds", principal.source_builds),
             )
