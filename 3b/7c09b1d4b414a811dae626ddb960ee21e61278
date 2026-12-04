@@ -1,0 +1,19 @@
+dev/specs/034-delegate-account-roles/tasks.md
+  s_71f40d299ffc40::t_5621daa85fbbd1 1-75
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "3b7c09b1d4b414a811dae626ddb960ee21e61278",
+  "prompts": {},
+  "sessions": {
+    "s_71f40d299ffc40": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24099-c1b7-7841-b52d-a73c4716f1fd",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
