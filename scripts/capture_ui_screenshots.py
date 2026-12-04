@@ -1,7 +1,7 @@
 """Check and optionally regenerate the web interface documentation screenshots.
 
 The browser uses the real Vite frontend with deterministic, illustrative API replies.
-Set UPDATE_DOCS_SCREENSHOTS=1 to write the images after checking each page.
+Set UPDATE_DOCS_SCREENSHOTS=1 to write the images after all pages pass.
 """
 
 from __future__ import annotations
@@ -236,14 +236,12 @@ def _wait_for_vite(base_url: str, process: subprocess.Popen[bytes]) -> None:
     raise TimeoutError(message)
 
 
-def _capture(page: Page, filename: str, *, update: bool, full_page: bool = True) -> None:
-    """Wait for paint and write an image when screenshot mode is enabled."""
+def _capture(page: Page, filename: str, images: dict[str, bytes] | None, *, full_page: bool = True) -> None:
+    """Wait for paint and collect the image when screenshot mode is enabled."""
     page.wait_for_timeout(300)
     page.evaluate("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
-    if update:
-        OUTPUT.mkdir(parents=True, exist_ok=True)
-        page.screenshot(
-            path=str(OUTPUT / filename),
+    if images is not None:
+        images[filename] = page.screenshot(
             full_page=full_page,
             animations="disabled",
             style=SCREENSHOT_STYLE,
@@ -255,38 +253,56 @@ def _visit(page: Page, base_url: str, path: str) -> None:
     page.goto(f"{base_url}{path}", wait_until="domcontentloaded")
 
 
-def _check_pages(page: Page, base_url: str, *, update: bool) -> None:
+def _check_pages(page: Page, base_url: str, images: dict[str, bytes] | None) -> None:
     """Check seven UI states and optionally capture their images."""
     _visit(page, base_url, "/")
     page.get_by_label("Account name").fill("Benito")
     page.get_by_label("Password").fill("illustrative-password")
     page.get_by_role("button", name="Sign in").click()
     expect(page.get_by_text("NetBox inventory").first).to_be_visible()
-    _capture(page, "configurations.png", update=update)
+    _capture(page, "configurations.png", images)
 
     _visit(page, base_url, "/configs/netbox-inventory")
     expect(page.get_by_text("NetBox inventory").first).to_be_visible()
-    _capture(page, "configuration-detail.png", update=update)
+    _capture(page, "configuration-detail.png", images)
 
     _visit(page, base_url, "/runs")
     expect(page.get_by_text("run-0108").first).to_be_visible()
-    _capture(page, "runs.png", update=update)
+    _capture(page, "runs.png", images)
 
     _visit(page, base_url, "/runs/run-0108")
     expect(page.get_by_text("run-0108").first).to_be_visible()
-    _capture(page, "run-plan-ready.png", update=update)
+    _capture(page, "run-plan-ready.png", images)
 
     _visit(page, base_url, "/runs/run-0108?changes=true&action=create")
     expect(page.get_by_text("create-device-01").first).to_be_visible()
-    _capture(page, "plan-review.png", update=update, full_page=False)
+    _capture(page, "plan-review.png", images, full_page=False)
 
     _visit(page, base_url, "/credentials")
     expect(page.get_by_text("infrahub-token").first).to_be_visible()
-    _capture(page, "credentials.png", update=update)
+    _capture(page, "credentials.png", images)
 
     _visit(page, base_url, "/accounts")
     expect(page.get_by_text("demo-viewer").first).to_be_visible()
-    _capture(page, "accounts.png", update=update)
+    _capture(page, "accounts.png", images)
+
+
+def _check_and_save(page: Page, base_url: str, *, update: bool) -> None:
+    """Publish the captured images only after every page and API request passes."""
+    sample_api = SampleAPI()
+    page.route("**/api/**", sample_api.respond)
+    images: dict[str, bytes] | None = {} if update else None
+    _check_pages(page, base_url, images)
+    if sample_api.unhandled:
+        message = f"Unmodeled sample API requests: {', '.join(sorted(set(sample_api.unhandled)))}"
+        raise RuntimeError(message)
+    if images is not None:
+        OUTPUT.mkdir(parents=True, exist_ok=True)
+        for filename, image in images.items():
+            (OUTPUT / filename).write_bytes(image)
+        sys.stdout.write(f"Updated seven screenshots in {OUTPUT}\n")
+    else:
+        sys.stdout.write("Checked seven screenshot pages; set UPDATE_DOCS_SCREENSHOTS=1 to update PNGs\n")
 
 
 def capture(*, update: bool = False, channel: str | None = None) -> None:
@@ -315,18 +331,7 @@ def capture(*, update: bool = False, channel: str | None = None) -> None:
                         timezone_id="Europe/Paris",
                     )
                     page.clock.install(time=FROZEN_TIME)
-                    sample_api = SampleAPI()
-                    page.route("**/api/**", sample_api.respond)
-                    _check_pages(page, base_url, update=update)
-                    if sample_api.unhandled:
-                        message = f"Unmodeled sample API requests: {', '.join(sorted(set(sample_api.unhandled)))}"
-                        raise RuntimeError(message)
-                    if update:
-                        sys.stdout.write(f"Updated seven screenshots in {OUTPUT}\n")
-                    else:
-                        sys.stdout.write(
-                            "Checked seven screenshot pages; set UPDATE_DOCS_SCREENSHOTS=1 to update PNGs\n"
-                        )
+                    _check_and_save(page, base_url, update=update)
                 finally:
                     browser.close()
         finally:
