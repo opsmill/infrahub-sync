@@ -252,6 +252,7 @@ class InfraVLAN(_ModelBaseClass):
     name: str
     description: str | None = None
     vlan_id: int
+    location: str | None = None
     organization: str | None = None
     role: str | None = None
     vlan_group: str | None = None

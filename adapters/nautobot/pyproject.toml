@@ -12,6 +12,9 @@ dependencies = [
     "pynautobot>=2.5,<3",
 ]
 
+[project.entry-points."infrahub_sync.adapters"]
+nautobot = "infrahub_sync_nautobot.adapter"
+
 [dependency-groups]
 dev = [
     "pytest>=9.0.2,<10",

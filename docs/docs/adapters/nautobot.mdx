@@ -26,6 +26,10 @@ A run loads the active version of the Nautobot adapter. The Sync image carries a
 
 A run of a Nautobot configuration loads the active version of the adapter. While the adapter has no active version, its runs are refused with `adapter-not-installed`.
 
+Developers can import the generated Python examples from a repository checkout with
+`uv run --project adapters/nautobot python -c "from importlib import import_module; import_module('examples.nautobot-v1_to_infrahub.nautobot.sync_adapter')"`.
+Use `nautobot-v2_to_infrahub` for the v2 example. The adapter project installs `pynautobot` and provides the `nautobot` entry point for local Python code.
+
 ## Sync directions supported
 
 - Nautobot → Infrahub
