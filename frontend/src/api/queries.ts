@@ -561,7 +561,7 @@ export const adapterBuildQuery = (buildJobId: string) =>
         signal,
       });
       if (error || !data) throw error;
-      return data;
+      return { ...data, install: data.install as BuildJob["install"] };
     },
     refetchInterval: (query) =>
       failedFirstRead(query) || buildEnded(query.state.data) ? false : BUILD_REFRESH_MS,

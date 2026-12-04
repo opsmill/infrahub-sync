@@ -655,6 +655,25 @@ describe("AdaptersPage, a .zip", () => {
 });
 
 describe("AdaptersPage, build jobs", () => {
+  it("shows the install refusal after a successful build", async () => {
+    const api = mockApi();
+    api.builds.set("job-r", [
+      job("job-r", "built", {
+        install: envelope(
+          "adapter-version-exists",
+          409,
+          "This version exists with another checksum."
+        ),
+      }),
+    ]);
+    await show("/adapters?build=job-r");
+
+    const alert = await screen.findByRole("alert");
+    expect(
+      within(alert).getByText("acme-racktables 2.1.0 is already known with another checksum")
+    ).toBeTruthy();
+  });
+
   it("shows a failed build with its cause, and offers to change the tag", async () => {
     const api = mockApi();
     api.builds.set("job-f", [

@@ -53,7 +53,9 @@ export type AdapterNotValid = Schemas["AdapterActionConfiguration"];
  * One build job of `GET /adapter-builds/{build_job_id}`. `install` is the answer of the install
  * that followed the build (`AdapterAnswer`), or its refusal as an error envelope (`ApiErrorBody`).
  */
-export type BuildJob = Schemas["BuildJobResource"];
+export interface BuildJob extends Omit<Schemas["BuildJobResource"], "install"> {
+  install: AdapterAnswer | ApiErrorBody | null;
+}
 
 /** A source or destination as a registered package declares it. */
 export interface DeclaredAdapter {

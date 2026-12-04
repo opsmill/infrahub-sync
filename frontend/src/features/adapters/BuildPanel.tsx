@@ -201,15 +201,15 @@ export function BuildPanel({
     );
   } else {
     const install = job.install;
-    const refusal = install && isEnvelope(install) ? install : undefined;
-    const answer = install && !refusal ? (install as unknown as AdapterAnswer) : undefined;
+    const refused = isEnvelope(install);
+    const answer = refused ? null : install;
     const followUp =
       canBuild && answer?.check && job.state === "built" && job.source.kind === "adapter-source";
     body = (
       <>
         <BuildTimeline job={job} />
         <JobFailure job={job} />
-        {refusal && <AdapterRefusal error={refusal} adapter={job.adapter} />}
+        {refused && <AdapterRefusal error={install} adapter={job.adapter} />}
         {answer && <AnswerSummary answer={answer} />}
         {followUp && answer ? (
           <InstallAfterCheck job={job} answer={answer} onStarted={onStarted} onClose={onClose} />
