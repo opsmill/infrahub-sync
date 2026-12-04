@@ -43,6 +43,7 @@ from infrahub_sync.product_store import (
     ProductRun,
 )
 from infrahub_sync.product_store.store import FileArtifactStore, PostgreSQLRunStore, SQLiteRunStore
+from tests.helpers.write_account import write_account
 from tests.product_store.postgresql_isolation import postgresql_schema_fixture
 
 if TYPE_CHECKING:
@@ -96,10 +97,10 @@ def _run(run_id: str, *, operation: str, config_id: str = "config-001") -> Produ
     )
 
 
-def _receipt(receipt_id: str, *, run_id: str, operation: str) -> MutationReceipt:
+def _receipt(projection: ProductProjection, receipt_id: str, *, run_id: str, operation: str) -> MutationReceipt:
     return MutationReceipt(
         receipt_id=f"{receipt_id}.{run_id}",
-        actor="operator@example.com",
+        actor=write_account(projection),
         key_digest=sha256(f"{receipt_id}:{run_id}".encode()).hexdigest(),
         operation=operation,
         target_run_id=run_id,
@@ -140,7 +141,7 @@ def _submit(projection: ProductProjection, run_id: str, receipt: MutationReceipt
 
 def _claimed_sync(projection: ProductProjection, run_id: str, *, config_id: str = "config-001") -> str:
     """Create a `sync` run with its write admission, as `RunService.create_run` does, and claim its stage."""
-    receipt = _receipt("m-sync", run_id=run_id, operation="sync")
+    receipt = _receipt(projection, "m-sync", run_id=run_id, operation="sync")
     reserved, created = projection.reserve_mutation(
         receipt, run=_run(run_id, operation="sync", config_id=config_id), admit_write=True
     )
@@ -192,7 +193,9 @@ def _commit(  # noqa: PLR0913 - the store's own verdict arguments, each varied b
 
 def _apply(projection: ProductProjection, run_id: str, name: str) -> MutationReceipt:
     """Request an apply on an existing run through the normal write reservation."""
-    reserved, _created = projection.reserve_mutation(_receipt(name, run_id=run_id, operation="apply"), admit_write=True)
+    reserved, _created = projection.reserve_mutation(
+        _receipt(projection, name, run_id=run_id, operation="apply"), admit_write=True
+    )
     return reserved
 
 
@@ -334,7 +337,7 @@ def test_a_stop_without_the_release_keeps_the_admission(projection: ProductProje
 def test_the_release_never_gives_back_an_apply_admission(projection: ProductProjection) -> None:
     """Only the admission a `sync` reserved at creation can be given back."""
     run_id = _rid("apply-release")
-    receipt = _receipt("m-plan", run_id=run_id, operation="plan")
+    receipt = _receipt(projection, "m-plan", run_id=run_id, operation="plan")
     projection.reserve_mutation(receipt, run=_run(run_id, operation="plan"))
     plan_flow = _submit(projection, run_id, receipt, purpose="plan")
     _commit(

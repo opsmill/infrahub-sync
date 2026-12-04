@@ -315,7 +315,9 @@ def flow_calls(monkeypatch: pytest.MonkeyPatch) -> list[tuple[Any, ...]]:
     logger = _RecordingLogger(calls)
     monkeypatch.setattr(service_flow, "_run_logger", lambda: (logger, False))
     monkeypatch.setattr(service_flow, "_runtime", object)
-    monkeypatch.setattr(service_flow, "_claim_current_execution", lambda _projection, _run_id: ("flow", _WORKER_ID))
+    monkeypatch.setattr(
+        service_flow, "_claim_current_execution", lambda _projection, _run_id, _stage: ("flow", _WORKER_ID)
+    )
 
     def commit(*_args: object, **_kwargs: object) -> None:
         calls.append(("commit",))
@@ -607,7 +609,7 @@ def test_a_refused_claim_publishes_nothing(
 ) -> None:
     calls, created = published
 
-    def refuse(_projection: object, run_id: str) -> tuple[str, str]:
+    def refuse(_projection: object, run_id: str, _stage: str) -> tuple[str, str]:
         raise service_flow.ExecutionClaimRefusedError(run_id)
 
     monkeypatch.setattr(service_flow, "_claim_current_execution", refuse)
@@ -694,7 +696,7 @@ def test_the_failure_line_carries_the_sync_prefix(
 def test_the_refused_claim_line_carries_the_sync_prefix(
     monkeypatch: pytest.MonkeyPatch, flow_calls: list[tuple[Any, ...]]
 ) -> None:
-    def refuse(_projection: object, run_id: str) -> tuple[str, str]:
+    def refuse(_projection: object, run_id: str, _stage: str) -> tuple[str, str]:
         raise service_flow.ExecutionClaimRefusedError(run_id)
 
     monkeypatch.setattr(service_flow, "_claim_current_execution", refuse)
@@ -729,7 +731,7 @@ def test_the_unpersisted_evidence_warning_carries_the_sync_prefix(
 
     monkeypatch.setattr(service_flow, "_runtime", _FailingCommit)
     monkeypatch.setattr(
-        service_flow, "_claim_current_execution", lambda _projection, _run_id: (flow_run_id, _WORKER_ID)
+        service_flow, "_claim_current_execution", lambda _projection, _run_id, _stage: (flow_run_id, _WORKER_ID)
     )
     _stage_raises(monkeypatch)
 

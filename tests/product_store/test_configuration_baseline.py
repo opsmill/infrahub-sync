@@ -29,6 +29,7 @@ from infrahub_sync.product_store import (
     ProductRun,
 )
 from infrahub_sync.product_store.store import FileArtifactStore, PostgreSQLRunStore, SQLiteRunStore
+from tests.helpers.write_account import write_account
 from tests.product_store.postgresql_isolation import postgresql_schema_fixture
 
 if TYPE_CHECKING:
@@ -86,10 +87,10 @@ def _run(run_id: str, *, config_id: str) -> ProductRun:
     )
 
 
-def _receipt(receipt_id: str, *, run_id: str) -> MutationReceipt:
+def _receipt(projection: ProductProjection, receipt_id: str, *, run_id: str) -> MutationReceipt:
     return MutationReceipt(
         receipt_id=f"{receipt_id}.{run_id}",
-        actor="operator@example.com",
+        actor=write_account(projection),
         key_digest=sha256(f"{receipt_id}:{run_id}".encode()).hexdigest(),
         operation="sync",
         target_run_id=run_id,
@@ -106,7 +107,7 @@ def _receipt(receipt_id: str, *, run_id: str) -> MutationReceipt:
 def _claimed(projection: ProductProjection, run_id: str, *, config_id: str, flow_run_id: str) -> None:
     """Create a run whose one admitted sync execution is claimed and awaiting its verdict."""
     projection.create_run(_run(run_id, config_id=config_id))
-    receipt, _created = projection.reserve_mutation(_receipt("m-sync", run_id=run_id), admit_write=True)
+    receipt, _created = projection.reserve_mutation(_receipt(projection, "m-sync", run_id=run_id), admit_write=True)
     projection.add_prefect_execution(
         run_id,
         PrefectExecutionLink(
@@ -367,7 +368,7 @@ def test_an_unbound_run_records_no_baseline(projection: ProductProjection) -> No
             phase="accepted",
         )
     )
-    receipt, _created = projection.reserve_mutation(_receipt("m-sync", run_id=run_id), admit_write=True)
+    receipt, _created = projection.reserve_mutation(_receipt(projection, "m-sync", run_id=run_id), admit_write=True)
     projection.add_prefect_execution(
         run_id,
         PrefectExecutionLink(

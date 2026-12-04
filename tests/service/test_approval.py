@@ -124,7 +124,7 @@ def _api_fixture(tmp_path: Path) -> _Api:
             },
             "other": {
                 "token": OTHER_TOKEN,
-                "roles": (Role.PLANNER, Role.APPROVER, Role.APPLIER),
+                "roles": (Role.VIEWER,),
             },
             "admin": {"token": ADMIN_TOKEN, "administrator": True},
         },
@@ -378,7 +378,7 @@ def test_an_administrator_may_approve_another_actors_run(api: _Api) -> None:
     assert response.json()["run"]["approval"]["approved_by"] == "admin"
 
 
-def test_another_non_admin_actor_is_refused(api: _Api) -> None:
+def test_an_account_without_approver_is_refused(api: _Api) -> None:
     client, projection, _orchestration, version = api
     _stored_run(projection, version)
 

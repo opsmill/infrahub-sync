@@ -427,13 +427,17 @@ def _authenticator(service: RunService, resolver: PrincipalResolver) -> Callable
             raise ServiceAPIError(403, "forbidden", WORKER_ONLY_MESSAGE)
         route = _route_operation(request)
         if permission := policy.ROUTE_PERMISSIONS.get(route):
+            if route.startswith("POST /runs/{run_id}/") and permission not in principal.permissions:
+                service.refuse_run_permission(request.path_params["run_id"], principal, permission.value)
             require_permission(service, principal, permission)
         elif route == policy.RUN_CREATION:
             if not principal.permissions.intersection({Permission.PLAN, Permission.SYNC}):
                 require_permission(service, principal, Permission.PLAN)
         elif route == policy.RUN_CANCELLATION:
-            for permission in (Permission.CANCEL_PLAN, Permission.CANCEL_VERIFY, Permission.CANCEL_WRITE):
-                require_permission(service, principal, permission)
+            if not principal.permissions.intersection(
+                {Permission.CANCEL_PLAN, Permission.CANCEL_VERIFY, Permission.CANCEL_WRITE}
+            ):
+                service.refuse_run_permission(request.path_params["run_id"], principal, "cancel")
         elif route not in policy.PERSONAL_ROUTES and route not in policy.INDEPENDENTLY_AUTHORIZED:
             _deny_undeclared(service, principal)
         return principal

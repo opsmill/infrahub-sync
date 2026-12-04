@@ -623,7 +623,7 @@ def _prefect_flow_run_id() -> str:
     return flow_run_id
 
 
-def _claim_current_execution(projection: ProductProjection, run_id: str) -> tuple[str, str]:
+def _claim_current_execution(projection: ProductProjection, run_id: str, stage: ServiceStage) -> tuple[str, str]:
     """Claim this Prefect execution before any configuration or adapter work begins."""
     worker_id = _canonical_uuid(os.environ.get("PREFECT__WORKER_ID"))
     flow_run_id = _prefect_flow_run_id()
@@ -636,6 +636,7 @@ def _claim_current_execution(projection: ProductProjection, run_id: str) -> tupl
         flow_run_id,
         worker_id=worker_id,
         admission_ttl_seconds=admission_ttl_seconds,
+        expected_stage=stage,
         proof=current_claim_proof(),
     ):
         raise ExecutionClaimRefusedError(run_id)
@@ -2465,7 +2466,7 @@ def _service_sync_run(  # pylint: disable=too-many-positional-arguments,too-many
     else:
         assert run_id is not None
         try:
-            flow_run_id, worker_id = _claim_current_execution(projection, run_id)
+            flow_run_id, worker_id = _claim_current_execution(projection, run_id, stage)
         except ExecutionClaimRefusedError as refused:
             # Put the recovery guidance in the flow run log, where an operator who
             # pressed Retry looks for it, then fail the flow run with a returned state,

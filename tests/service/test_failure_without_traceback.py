@@ -104,7 +104,7 @@ def _stage_raises(
     projection, flow_run_id = _claimed_run(tmp_path, run_id)
     monkeypatch.setattr(service_flow, "_runtime", lambda: projection)
     monkeypatch.setattr(
-        service_flow, "_claim_current_execution", lambda _projection, _run_id: (flow_run_id, _WORKER_ID)
+        service_flow, "_claim_current_execution", lambda _projection, _run_id, _stage: (flow_run_id, _WORKER_ID)
     )
 
     def fail(*_args: object, **_kwargs: object) -> None:

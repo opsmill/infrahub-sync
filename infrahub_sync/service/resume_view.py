@@ -20,15 +20,13 @@ from infrahub_sync.client.models import (
     ResumeResource,
 )
 from infrahub_sync.product_store import PLAN_ARTIFACT_ID, WRITE_PURPOSES, run_apply_progress
+from infrahub_sync.product_store.models import AUTOMATIC_RESUME_ACTOR
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
 
     from infrahub_sync.product_store import AutomaticResume, MutationReceipt, PrefectExecutionLink, ProductRun
 
-# The actor of the check and the resume that Sync submits by itself; never an account (research R5).
-# The account name middleware shows it as `Sync (automatic resume)` in every answer.
-AUTOMATIC_RESUME_ACTOR = "sync:automatic-resume"
 # How many commits after the saved position may have reached the destination when the failing
 # operation is unknown and the last save succeeded: the worker saves at least every 500 commits
 # (R3). Recorded deletes are never dispatched, so they are not commits and are not counted.

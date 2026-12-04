@@ -58,6 +58,7 @@ from infrahub_sync.product_store import (
 )
 from infrahub_sync.product_store.models import ADAPTER_REFUSAL_FAILURE_TYPE
 from infrahub_sync.product_store.store import FileArtifactStore, PostgreSQLRunStore, SQLiteRunStore
+from tests.helpers.write_account import write_account
 from tests.product_store.postgresql_isolation import isolated_schema_fixture
 from tests.product_store.test_contract import _named_configuration_package, _with_named_credentials
 
@@ -597,17 +598,17 @@ def test_an_admitted_start_writes_the_run_its_receipt_its_admission_and_its_clai
     assert projection.lookup_mutation(_OWNER, receipt.key_digest).value == receipt
     assert [item.event_id for item in _schedule_events(projection, schedule)] == [missed.event_id]
     # The run holds its one write admission: an apply of a person on it is refused.
-    refused, _created_now = projection.reserve_mutation(_apply_receipt(run.run_id), admit_write=True)
+    refused, _created_now = projection.reserve_mutation(_apply_receipt(projection, run.run_id), admit_write=True)
     assert refused.response_body is not None
     assert refused.response_body["error"]["code"] == "run-execution-conflict"
     # The worker that admitted the start owns the execution, and commits its verdict.
     _end(projection, run.run_id, state="completed", outcome="succeeded", phase="applied", run_outcome="applied")
 
 
-def _apply_receipt(run_id: str) -> MutationReceipt:
+def _apply_receipt(projection: ProductProjection, run_id: str) -> MutationReceipt:
     return MutationReceipt(
         receipt_id=f"apply.{run_id}",
-        actor=_OWNER,
+        actor=write_account(projection),
         key_digest=sha256(f"apply:{run_id}".encode()).hexdigest(),
         operation="apply",
         target_run_id=run_id,
@@ -1461,9 +1462,13 @@ def _run_with_automatic_resumes(projection: ProductProjection, schedule: Schedul
             for attempt in range(1, resumes + 1)
         ),
     )
-    stored = run.model_copy(update={"prefect_executions": links})
+    # These historical executions already crossed their claim boundary. The
+    # schedule counter tests below exercise their terminal transitions.
+    claimed = tuple(
+        link.model_copy(update={"claimed_at": submitted_at, "claiming_worker_id": _WORKER_ID}) for link in links
+    )
+    stored = run.model_copy(update={"prefect_executions": claimed})
     projection.create_run(stored)
-    assert projection.claim_execution(run.run_id, sync, worker_id=_WORKER_ID)
     return stored
 
 
@@ -1511,7 +1516,6 @@ def _move_to_resuming(projection: ProductProjection, run_id: str, flow_run_id: s
 
 def _end_resume(projection: ProductProjection, run_id: str, resume: str, *, applied: bool, at: datetime) -> None:
     """End the automatic resume ``resume`` as its worker does: applied, or failed."""
-    assert projection.claim_execution(run_id, resume, worker_id=_WORKER_ID)
     assert projection.commit_claimed_execution(
         run_id,
         resume,
@@ -1619,7 +1623,6 @@ def test_a_chain_of_automatic_resumes_counts_once_when_the_last_one_ends(project
     first, second = f"{sync}-resume-1", f"{sync}-resume-2"
     _interrupt_with_row(projection, run.run_id, sync, _INTERRUPTED_AT)
     _move_to_resuming(projection, run.run_id, sync, first, _INTERRUPTED_AT)
-    assert projection.claim_execution(run.run_id, first, worker_id=_WORKER_ID)
 
     _interrupt_with_row(projection, run.run_id, first, _INTERRUPTED_AT + timedelta(minutes=5))
     while_waiting = _failures_of(projection, schedule)
@@ -1638,7 +1641,6 @@ def test_a_chain_left_interrupted_counts_one_failed_run(projection: ProductProje
     sync, first = f"flow-{run.run_id}", f"flow-{run.run_id}-resume-1"
     _interrupt_with_row(projection, run.run_id, sync, _INTERRUPTED_AT)
     _move_to_resuming(projection, run.run_id, sync, first, _INTERRUPTED_AT)
-    assert projection.claim_execution(run.run_id, first, worker_id=_WORKER_ID)
     at = _INTERRUPTED_AT + timedelta(minutes=5)
 
     if ends == "inserted-ended":
@@ -1672,7 +1674,7 @@ def test_a_scheduled_run_that_a_person_cancelled_does_not_change_the_count(proje
     flow_run_id = f"flow-{run_id}"
     at = _FIRST_START + 5 * _DAY + timedelta(minutes=1)
     cancel = MutationReceipt.model_validate(
-        {**_apply_receipt(run_id).model_dump(), "receipt_id": f"cancel.{run_id}", "operation": "cancel"}
+        {**_apply_receipt(projection, run_id).model_dump(), "receipt_id": f"cancel.{run_id}", "operation": "cancel"}
     )
     projection.reserve_mutation(cancel)
     assert projection.claim_mutation(cancel.receipt_id)
@@ -1730,7 +1732,7 @@ def test_a_stage_that_a_person_starts_on_a_scheduled_run_does_not_change_the_cou
         run_outcome="left-out-review-required",
         release_write_admission=True,
     )
-    apply = _apply_receipt(run_id)
+    apply = _apply_receipt(projection, run_id)
     reserved, _created_now = projection.reserve_mutation(apply, admit_write=True)
     assert reserved.state != "accepted"
     link = PrefectExecutionLink(flow_run_id="flow-apply", purpose="apply", attempt=1, submitted_at=_FIRST_START + _DAY)
@@ -1776,7 +1778,7 @@ def _manual_run(
         }
     )
     receipt = MutationReceipt.model_validate(
-        {**_apply_receipt(run.run_id).model_dump(), "receipt_id": f"plan.{run.run_id}", "operation": "plan"}
+        {**_apply_receipt(projection, run.run_id).model_dump(), "receipt_id": f"plan.{run.run_id}", "operation": "plan"}
     )
     reserved, created = projection.reserve_mutation(receipt, run=run)
     assert created
@@ -1857,7 +1859,11 @@ def test_an_unresolved_receipt_that_starts_no_stage_does_not_count(projection: P
     assert projection.claim_execution(run.run_id, flow_run_id, worker_id=_WORKER_ID, claimed_at=_FIRST_START)
     _end_plan(projection, run.run_id, flow_run_id)
     approve = MutationReceipt.model_validate(
-        {**_apply_receipt(run.run_id).model_dump(), "receipt_id": f"approve.{run.run_id}", "operation": "approve"}
+        {
+            **_apply_receipt(projection, run.run_id).model_dump(),
+            "receipt_id": f"approve.{run.run_id}",
+            "operation": "approve",
+        }
     )
     projection.reserve_mutation(approve)
 

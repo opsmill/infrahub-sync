@@ -129,7 +129,7 @@ def _api_fixture(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> _Api:
             },
             "other": {
                 "token": OTHER_TOKEN,
-                "roles": (Role.PLANNER, Role.APPROVER, Role.APPLIER),
+                "roles": (Role.VIEWER,),
             },
             "admin": {"token": ADMIN_TOKEN, "administrator": True},
         },
@@ -414,7 +414,7 @@ def test_a_withdrawal_retried_with_the_same_key_replays_the_stored_response(api:
     assert _outcomes(projection, "cancel") == ["accepted-withdrawn", "replayed"]
 
 
-def test_another_non_admin_actor_cannot_withdraw_the_run(api: _Api) -> None:
+def test_an_account_without_planner_cannot_withdraw_the_run(api: _Api) -> None:
     client, projection, _orchestration, version = api
     _stored_run(projection, version)
 

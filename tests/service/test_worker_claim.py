@@ -136,7 +136,7 @@ def test_worker_claims_canonical_prefect_execution_before_runtime_work(
     monkeypatch.setenv("PREFECT__WORKER_ID", WORKER_ID)
     monkeypatch.setattr(service_flow, "_prefect_flow_run_id", lambda: FLOW_ID)
 
-    service_flow._claim_current_execution(projection, "run-worker-claim")
+    service_flow._claim_current_execution(projection, "run-worker-claim", "plan")
 
     link = projection.lookup_run("run-worker-claim").value.prefect_executions[0]  # type: ignore[union-attr]
     assert link.claiming_worker_id == WORKER_ID
@@ -159,7 +159,7 @@ def test_worker_registry_failure_is_value_free_and_does_not_claim(
     monkeypatch.setattr(service_flow, "_prefect_flow_run_id", lambda: FLOW_ID)
 
     with pytest.raises(RuntimeError) as caught:
-        service_flow._claim_current_execution(projection, "run-worker-claim")
+        service_flow._claim_current_execution(projection, "run-worker-claim", "plan")
 
     assert str(caught.value) == "service worker execution identity is unavailable"
     assert canary not in repr(caught.value)
@@ -313,7 +313,7 @@ def test_worker_identity_rejects_noncanonical_values(
     monkeypatch.setattr(service_flow, "_prefect_flow_run_id", lambda: FLOW_ID)
 
     with pytest.raises(RuntimeError, match="service worker execution identity is invalid"):
-        service_flow._claim_current_execution(projection, "run-worker-claim")
+        service_flow._claim_current_execution(projection, "run-worker-claim", "plan")
     assert projection.lookup_run("run-worker-claim").value.prefect_executions[0].claimed_at is None  # type: ignore[union-attr]
 
 

@@ -102,7 +102,7 @@ def _binding(projection: Any, run_id: str) -> tuple[str, int, str]:  # noqa: ANN
 def claimed(monkeypatch: pytest.MonkeyPatch) -> None:
     """Give the flow one real durable claim without a Prefect runtime."""
 
-    def claim(projection: Any, run_id: str) -> tuple[str, str]:  # noqa: ANN401
+    def claim(projection: Any, run_id: str, _stage: str) -> tuple[str, str]:  # noqa: ANN401
         flow_run_id = str(uuid5(NAMESPACE_URL, run_id))
         run = projection.lookup_run(run_id).value
         if run is not None and not any(link.flow_run_id == flow_run_id for link in run.prefect_executions):

@@ -136,7 +136,7 @@ def _scheduled_sync(
     assert run_id is not None
     monkeypatch.setattr(service_flow, "_runtime", lambda: api.store)
     monkeypatch.setattr(
-        service_flow, "_claim_current_execution", lambda _projection, _run_id: (f"flow-{run_id}", _WORKER_ID)
+        service_flow, "_claim_current_execution", lambda _projection, _run_id, _stage: (f"flow-{run_id}", _WORKER_ID)
     )
     monkeypatch.setattr(service_flow, "create_markdown_artifact", lambda **_kwargs: None)
     state = service_sync_run(  # ty: ignore[no-matching-overload] - TODO: ty cannot select prefect's ParamSpec return_state overload

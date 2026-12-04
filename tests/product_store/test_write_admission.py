@@ -37,6 +37,7 @@ from infrahub_sync.product_store import (
 )
 from infrahub_sync.product_store.models import RunApproval
 from infrahub_sync.product_store.store import FileArtifactStore, HolderState, PostgreSQLRunStore, SQLiteRunStore
+from tests.helpers.write_account import write_account
 from tests.product_store.postgresql_isolation import postgresql_schema_fixture
 
 if TYPE_CHECKING:
@@ -92,11 +93,13 @@ def _run(run_id: str, *, operation: str = "plan") -> ProductRun:
     )
 
 
-def _receipt(receipt_id: str, *, run_id: str, operation: str, client_key: str | None = None) -> MutationReceipt:
+def _receipt(
+    projection: ProductProjection, receipt_id: str, *, run_id: str, operation: str, client_key: str | None = None
+) -> MutationReceipt:
     key = client_key if client_key is not None else receipt_id
     return MutationReceipt(
         receipt_id=f"{receipt_id}.{run_id}",
-        actor="operator@example.com",
+        actor=write_account(projection),
         key_digest=sha256(f"{key}:{run_id}".encode()).hexdigest(),
         operation=operation,
         target_run_id=run_id,
@@ -133,14 +136,16 @@ def _refusal_code(receipt: MutationReceipt) -> str | None:
 def _admit_write(projection: ProductProjection, run_id: str, receipt_id: str, *, operation: str) -> MutationReceipt:
     """Reserve one write admission on an existing run and return the stored receipt."""
     reserved, _created = projection.reserve_mutation(
-        _receipt(receipt_id, run_id=run_id, operation=operation),
+        _receipt(projection, receipt_id, run_id=run_id, operation=operation),
         admit_write=True,
     )
     return reserved
 
 
 def _reserve_read(projection: ProductProjection, run_id: str, receipt_id: str, *, operation: str) -> MutationReceipt:
-    reserved, _created = projection.reserve_mutation(_receipt(receipt_id, run_id=run_id, operation=operation))
+    reserved, _created = projection.reserve_mutation(
+        _receipt(projection, receipt_id, run_id=run_id, operation=operation)
+    )
     return reserved
 
 
@@ -159,7 +164,7 @@ def test_exactly_one_of_two_concurrent_applies_wins_the_run_write_reservation(
     def reserve(receipt_id: str) -> MutationReceipt:
         barrier.wait(timeout=30)
         reserved, _created = projection.reserve_mutation(
-            _receipt(receipt_id, run_id=_rid("race-apply-apply"), operation="apply"),
+            _receipt(projection, receipt_id, run_id=_rid("race-apply-apply"), operation="apply"),
             admit_write=True,
         )
         return reserved
@@ -200,7 +205,9 @@ def test_an_unresolved_approve_receipt_does_not_block_an_apply(projection: Produ
     """
     run_id = _rid("apply-after-stranded-approve")
     projection.create_run(_run(run_id))
-    stranded, _created = projection.reserve_mutation(_receipt("m-approve", run_id=run_id, operation="approve"))
+    stranded, _created = projection.reserve_mutation(
+        _receipt(projection, "m-approve", run_id=run_id, operation="approve")
+    )
     assert stranded.state == "reserved"
 
     admitted = _admit_write(projection, run_id, "m-apply", operation="apply")
@@ -274,7 +281,7 @@ def test_every_later_reservation_refuses_once_a_write_is_admitted(
     assert admitted.state == "reserved"
 
     refused, _created = projection.reserve_mutation(
-        _receipt(f"m-later-{operation}", run_id=run_id, operation=operation),
+        _receipt(projection, f"m-later-{operation}", run_id=run_id, operation=operation),
         admit_write=operation in {"apply", "sync"},
     )
 
@@ -316,7 +323,7 @@ def test_a_terminal_write_still_refuses_a_later_reservation(projection: ProductP
     )
 
     refused, _created = projection.reserve_mutation(
-        _receipt("m-second-apply", run_id=_rid("terminal-write"), operation="apply"),
+        _receipt(projection, "m-second-apply", run_id=_rid("terminal-write"), operation="apply"),
         admit_write=True,
     )
 
@@ -334,7 +341,7 @@ def test_only_the_admitted_receipt_may_append_the_write_execution(projection: Pr
     projection.create_run(_run(_rid("owned-append")))
     admitted = _admit_write(projection, _rid("owned-append"), "m-apply", operation="apply")
     stranger, _created = projection.reserve_mutation(
-        _receipt("m-stranger", run_id=_rid("owned-append"), operation="cancel")
+        _receipt(projection, "m-stranger", run_id=_rid("owned-append"), operation="cancel")
     )
     assert stranger.state == "reserved"
 
@@ -398,7 +405,7 @@ def test_a_read_reservation_cannot_append_after_a_write_admission(projection: Pr
     admitted = _admit_write(projection, _rid("late-read-append"), "m-apply", operation="apply")
     assert admitted.state == "reserved"
     late, _created = projection.reserve_mutation(
-        _receipt("m-late-verify", run_id=_rid("late-read-append"), operation="cancel")
+        _receipt(projection, "m-late-verify", run_id=_rid("late-read-append"), operation="cancel")
     )
 
     with pytest.raises(ValueError, match="write admission"):
@@ -434,7 +441,7 @@ def test_the_same_client_key_resumes_one_reservation_and_one_prefect_key(project
     first = _admit_write(projection, _rid("same-key-resume"), "m-apply", operation="apply")
 
     resumed, created = projection.reserve_mutation(
-        _receipt("m-apply-second", run_id=_rid("same-key-resume"), operation="apply", client_key="m-apply"),
+        _receipt(projection, "m-apply-second", run_id=_rid("same-key-resume"), operation="apply", client_key="m-apply"),
         admit_write=True,
     )
 
@@ -450,7 +457,7 @@ def test_a_different_client_key_cannot_resume_another_actors_reservation(project
     _admit_write(projection, _rid("different-key"), "m-apply", operation="apply")
 
     refused, created = projection.reserve_mutation(
-        _receipt("m-apply-other", run_id=_rid("different-key"), operation="apply", client_key="other-key"),
+        _receipt(projection, "m-apply-other", run_id=_rid("different-key"), operation="apply", client_key="other-key"),
         admit_write=True,
     )
 
@@ -465,7 +472,7 @@ def test_a_new_run_reservation_is_never_arbitrated_against_another_run(projectio
     _admit_write(projection, _rid("existing-run"), "m-existing-apply", operation="apply")
 
     created_receipt, created = projection.reserve_mutation(
-        _receipt("m-new-sync", run_id=_rid("new-sync-run"), operation="sync"),
+        _receipt(projection, "m-new-sync", run_id=_rid("new-sync-run"), operation="sync"),
         run=_run(_rid("new-sync-run"), operation="sync"),
         admit_write=True,
     )
@@ -479,7 +486,9 @@ def test_cancellation_is_outside_the_stage_arbitration(projection: ProductProjec
     projection.create_run(_run(_rid("cancellable")))
     _admit_write(projection, _rid("cancellable"), "m-apply", operation="apply")
 
-    cancel, created = projection.reserve_mutation(_receipt("m-cancel", run_id=_rid("cancellable"), operation="cancel"))
+    cancel, created = projection.reserve_mutation(
+        _receipt(projection, "m-cancel", run_id=_rid("cancellable"), operation="cancel")
+    )
 
     assert created is True
     assert cancel.state == "reserved"
@@ -615,7 +624,7 @@ def test_cancelling_a_claimed_write_is_conservative_ambiguity(projection: Produc
     """
     run_id = _rid(f"cancel-claimed-{purpose}")
     flow_run_id = _claimed_write_run(projection, run_id, purpose=purpose)
-    cancel, _created = projection.reserve_mutation(_receipt("m-cancel", run_id=run_id, operation="cancel"))
+    cancel, _created = projection.reserve_mutation(_receipt(projection, "m-cancel", run_id=run_id, operation="cancel"))
     projection.claim_mutation(cancel.receipt_id)
     _cancellation_intent(projection, run_id, flow_run_id, receipt_id=cancel.receipt_id)
 
@@ -650,7 +659,7 @@ def test_cancelling_a_claimed_read_stage_is_still_a_clean_acknowledgement(projec
         flow_run_id="flow-verify",
     )
     projection.claim_execution(run_id, "flow-verify", worker_id=_WORKER_ID)
-    cancel, _created = projection.reserve_mutation(_receipt("m-cancel", run_id=run_id, operation="cancel"))
+    cancel, _created = projection.reserve_mutation(_receipt(projection, "m-cancel", run_id=run_id, operation="cancel"))
     projection.claim_mutation(cancel.receipt_id)
     _cancellation_intent(projection, run_id, "flow-verify", receipt_id=cancel.receipt_id)
 
@@ -672,7 +681,7 @@ def test_an_expired_cancellation_of_a_claimed_write_records_reconciliation(proje
     """Recovery that ran out of time on a claimed write is ambiguity, not abandonment."""
     run_id = _rid("cancel-expired-apply")
     flow_run_id = _claimed_write_run(projection, run_id, purpose="apply")
-    cancel, _created = projection.reserve_mutation(_receipt("m-cancel", run_id=run_id, operation="cancel"))
+    cancel, _created = projection.reserve_mutation(_receipt(projection, "m-cancel", run_id=run_id, operation="cancel"))
     projection.claim_mutation(cancel.receipt_id)
     deadline = _cancellation_intent(projection, run_id, flow_run_id, receipt_id=cancel.receipt_id)
 
@@ -713,7 +722,7 @@ def _planned_run(projection: ProductProjection, run_id: str) -> None:
 
 
 def _cancel_receipt(projection: ProductProjection, run_id: str, name: str = "m-withdraw") -> MutationReceipt:
-    reserved, _created = projection.reserve_mutation(_receipt(name, run_id=run_id, operation="cancel"))
+    reserved, _created = projection.reserve_mutation(_receipt(projection, name, run_id=run_id, operation="cancel"))
     return reserved
 
 
@@ -726,7 +735,9 @@ def _stored_receipt(projection: ProductProjection, receipt: MutationReceipt) -> 
 def test_cancelling_a_planned_run_withdraws_it_and_keeps_its_approval(projection: ProductProjection) -> None:
     run_id = _rid("withdraw-approved")
     _planned_run(projection, run_id)
-    approve, _created = projection.reserve_mutation(_receipt("m-approve", run_id=run_id, operation="approve"))
+    approve, _created = projection.reserve_mutation(
+        _receipt(projection, "m-approve", run_id=run_id, operation="approve")
+    )
     approval = RunApproval(approved_by="operator@example.com", approved_at=_STARTED_AT, plan_checksum="c" * 64)
     assert projection.record_approval(run_id, approval, approve, {"run": {"run_id": run_id}})
     cancel = _cancel_receipt(projection, run_id)

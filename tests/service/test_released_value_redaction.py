@@ -465,7 +465,7 @@ def test_a_value_released_to_a_run_is_redacted_in_the_run_log_and_the_failure_ca
     projection, flow_run_id = _claimed_run(tmp_path, run_id)
     monkeypatch.setattr(service_flow, "_runtime", lambda: projection)
     monkeypatch.setattr(
-        service_flow, "_claim_current_execution", lambda _projection, _run_id: (flow_run_id, _WORKER_ID)
+        service_flow, "_claim_current_execution", lambda _projection, _run_id, _stage: (flow_run_id, _WORKER_ID)
     )
     monkeypatch.setattr(service_flow, "create_markdown_artifact", lambda **_kwargs: None)
     seen: dict[str, bool] = {}

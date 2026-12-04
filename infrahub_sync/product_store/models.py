@@ -132,6 +132,9 @@ class ApplyProgress(BaseModel):
 ApplyProgressSave: TypeAlias = Literal["saved", "ended", "unknown"]
 
 
+AUTOMATIC_RESUME_ACTOR = "sync:automatic-resume"
+
+
 class PrefectExecutionLink(BaseModel):
     """Historical correlation to one purpose-labelled Prefect flow execution."""
 

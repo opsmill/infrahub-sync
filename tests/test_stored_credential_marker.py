@@ -310,7 +310,7 @@ class Product:
         assert stored is not None
         flow_run_id = stored.prefect_executions[-1].flow_run_id
 
-        def claim(projection: ProductProjection, claimed_run_id: str) -> tuple[str, str]:
+        def claim(projection: ProductProjection, claimed_run_id: str, _stage: str) -> tuple[str, str]:
             assert projection.claim_execution(
                 claimed_run_id, flow_run_id, worker_id=worker_id, proof=current_claim_proof()
             )

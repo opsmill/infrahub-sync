@@ -64,8 +64,7 @@ INDEPENDENTLY_AUTHORIZED = {
     "PUT /credentials/{name}/value",
 }
 
-# Creating a run also checks its exact operation before replay. Until cancellation
-# checks the persisted stage atomically, require authority to cancel every stage.
+# The service resolves these two operations from the request mode or the persisted stage.
 RUN_CREATION = "POST /runs"
 RUN_CANCELLATION = "POST /runs/{run_id}/cancel"
 ROUTE_PERMISSIONS = {

@@ -213,7 +213,11 @@ class _FakeOrchestration(NoDeploymentSchedules):
 
 @pytest.fixture
 def service_api(tmp_path: Path) -> tuple[TestClient, ProductProjection, _FakeOrchestration]:
-    projection = local_product_projection(tmp_path.resolve())
+    return build_run_api(local_product_projection(tmp_path.resolve()))
+
+
+def build_run_api(projection: ProductProjection) -> tuple[TestClient, ProductProjection, _FakeOrchestration]:
+    """Build the HTTP run fixture on the specified product database."""
     resolver = seed_accounts(
         projection,
         {
@@ -223,7 +227,7 @@ def service_api(tmp_path: Path) -> tuple[TestClient, ProductProjection, _FakeOrc
             },
             "other": {
                 "token": OTHER_TOKEN,
-                "roles": (Role.VIEWER, Role.PLANNER, Role.APPROVER, Role.APPLIER),
+                "roles": (Role.VIEWER,),
             },
             "admin": {"token": ADMIN_TOKEN, "administrator": True},
         },
@@ -1346,7 +1350,7 @@ def test_cancel_treats_expired_and_terminal_links_as_non_cancellable(
     assert orchestration.cancelled == []
 
 
-def test_owner_admin_authorization_apply_verify_and_cancel(  # noqa: PLR0914 - one end-to-end matrix.
+def test_run_authorization_apply_verify_and_cancel(  # noqa: PLR0914 - one end-to-end matrix.
     service_api: tuple[TestClient, ProductProjection, _FakeOrchestration],
 ) -> None:
     client, projection, orchestration = service_api
@@ -1357,7 +1361,7 @@ def test_owner_admin_authorization_apply_verify_and_cancel(  # noqa: PLR0914 - o
     other_headers = {"Authorization": f"Bearer {OTHER_TOKEN}", "Idempotency-Key": "other-key"}
     admin_headers = {"Authorization": f"Bearer {ADMIN_TOKEN}", "Idempotency-Key": "admin-key"}
 
-    refused = client.post(f"/runs/{run_id}/verify", headers=other_headers, json={"reason": "not my run"})
+    refused = client.post(f"/runs/{run_id}/verify", headers=other_headers, json={"reason": "viewer review"})
     verified = client.post(f"/runs/{run_id}/verify", headers=admin_headers, json={"reason": "admin review"})
     verified_replay = client.post(f"/runs/{run_id}/verify", headers=admin_headers, json={"reason": "admin review"})
     _settle_open_executions(projection, run_id)
@@ -1532,7 +1536,7 @@ def test_confirmed_sync_reserves_its_write_admission_and_replays(
     ],
 )
 @pytest.mark.parametrize("operation", ["verify", "apply", "cancel"])
-def test_owner_and_administrator_mutation_matrix(
+def test_viewer_operator_and_administrator_mutation_matrix(
     service_api: tuple[TestClient, ProductProjection, _FakeOrchestration],
     actor: str,
     token: str,
@@ -2554,7 +2558,7 @@ def test_every_refusal_except_authentication_records_a_run_refused_event(
     other = {"Authorization": f"Bearer {OTHER_TOKEN}", "Idempotency-Key": "other-verify"}
     owner = {"Authorization": f"Bearer {OWNER_TOKEN}", "Idempotency-Key": "owner-apply"}
 
-    assert client.post(f"/runs/{run_id}/verify", headers=other, json={"reason": "not mine"}).status_code == 403
+    assert client.post(f"/runs/{run_id}/verify", headers=other, json={"reason": "viewer review"}).status_code == 403
     apply_body = {"expected_checksum": "a" * 64, "reason": "no confirmation"}
     assert client.post(f"/runs/{run_id}/apply", headers=owner, json=apply_body).status_code == 409
     assert _create(client, reason="same key, different content").status_code == 409

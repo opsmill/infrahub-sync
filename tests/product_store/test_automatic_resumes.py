@@ -28,6 +28,7 @@ from infrahub_sync.product_store import (
     ProductRun,
 )
 from infrahub_sync.product_store.store import FileArtifactStore, PostgreSQLRunStore, SQLiteRunStore
+from tests.helpers.write_account import write_account
 from tests.product_store.postgresql_isolation import postgresql_schema_fixture
 
 if TYPE_CHECKING:
@@ -105,7 +106,7 @@ def _claimed_apply(projection: ProductProjection, name: str) -> tuple[str, str]:
     receipt, _created = projection.reserve_mutation(
         MutationReceipt(
             receipt_id=f"m-apply.{run_id}",
-            actor="operator@example.com",
+            actor=write_account(projection),
             key_digest=sha256(f"apply:{run_id}".encode()).hexdigest(),
             operation="apply",
             target_run_id=run_id,

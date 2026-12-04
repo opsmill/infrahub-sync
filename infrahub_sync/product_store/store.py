@@ -23,6 +23,7 @@ import structlog
 from packaging.version import Version
 from pydantic import SecretStr, TypeAdapter, ValidationError
 
+from infrahub_sync.account_roles import Permission, effective_permissions
 from infrahub_sync.adapter_files.declaration import SYNC_ADAPTER_NAMES
 from infrahub_sync.cache.paths import generate_run_id
 from infrahub_sync.configuration import (
@@ -82,6 +83,7 @@ from infrahub_sync.product_store.bundle import (
 from infrahub_sync.product_store.claim_proof import ReleaseClaim, new_claim_proof, verifier
 from infrahub_sync.product_store.models import (
     ADAPTER_NAME_PATTERN,
+    AUTOMATIC_RESUME_ACTOR,
     DEFAULT_LIMIT,
     MAX_CONSECUTIVE_FAILURES,
     RUN_ALREADY_CANCELLED_MESSAGE,
@@ -1436,7 +1438,10 @@ class _RunStore(Protocol):  # pylint: disable=too-many-public-methods
         claimed_at: datetime,
         admission_deadline_at: datetime,
         claim_verifier: str,
+        expected_stage: str | None,
     ) -> bool: ...
+
+    def last_write_actor(self, run_id: str) -> str | None: ...
 
     def mark_execution_stalled(self, run_id: str, flow_run_id: str, *, stalled_at: datetime) -> bool: ...
 
@@ -2715,6 +2720,7 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
         claimed_at: datetime,
         admission_deadline_at: datetime,
         claim_verifier: str,
+        expected_stage: str | None,
     ) -> bool:
         """Atomically assign an unclaimed, non-terminal execution to one worker."""
         statement = (
@@ -2736,8 +2742,75 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
             )
             if cursor.rowcount != 1:
                 return False
+            # The CAS above and the authorizer's account lock are in this transaction.
+            # A role change therefore commits either before the actual claim or after it.
+            cursor.execute(
+                self._sql(
+                    "SELECT e.purpose, r.actor FROM prefect_executions e LEFT JOIN mutation_receipts r "
+                    "ON r.receipt_id = e.mutation_receipt_id AND r.run_id = e.run_id AND r.operation = e.purpose "
+                    "WHERE e.run_id = ? AND e.flow_run_id = ?"
+                ),
+                (run_id, flow_run_id),
+            )
+            row = cursor.fetchone()
+            assert row is not None
+            purpose, actor = row
+            if (expected_stage is not None and purpose != expected_stage) or not self._claim_authorized(
+                cursor, run_id, purpose, actor
+            ):
+                # A refused claim can never be retried after a later grant. No worker acquired
+                # a proof or dispatched writes. An interrupted run stays available for recovery.
+                cursor.execute(
+                    self._sql(
+                        "UPDATE prefect_executions SET claimed_at = NULL, claiming_worker_id = NULL, terminal_at = ?, "
+                        "terminal_state = 'abandoned', terminal_outcome = 'abandoned' WHERE run_id = ? AND flow_run_id = ?"
+                    ),
+                    (_utc_iso(claimed_at), run_id, flow_run_id),
+                )
+                cursor.execute(
+                    self._sql(_UPDATE_LATEST_EXECUTION_TERMINAL),
+                    ("abandoned", "abandoned", _utc_iso(claimed_at), run_id, flow_run_id),
+                )
+                self._keep_interrupted_run_resumable(cursor, run_id)
+                return False
             self._bind_execution_verifier(cursor, run_id, flow_run_id, claim_verifier)
             return True
+
+    def _claim_authorized(self, cursor: _Cursor, run_id: str, purpose: str, actor: str | None) -> bool:
+        if purpose not in WRITE_PURPOSES and actor != AUTOMATIC_RESUME_ACTOR:
+            return True
+        if actor == AUTOMATIC_RESUME_ACTOR:
+            actor = self._last_write_actor(cursor, run_id)
+        if actor is None:
+            return False
+        try:
+            account = account_statements.lock_active_account(cursor, self._sql, actor)
+        except account_statements.AccountNotActiveError:
+            return False
+        return Permission.APPLY in effective_permissions(
+            account.roles,
+            administrator=account.administrator,
+            worker=account.environment_managed and account.name == "worker",
+        )
+
+    def _last_write_actor(self, cursor: _Cursor, run_id: str) -> str | None:
+        # Automatic continuations use the last claimed human write, including a manual
+        # takeover. A missing historical receipt makes the identity unprovable.
+        cursor.execute(
+            self._sql(
+                "SELECT r.actor FROM prefect_executions e LEFT JOIN mutation_receipts r "
+                "ON r.receipt_id = e.mutation_receipt_id AND r.run_id = e.run_id AND r.operation = e.purpose "
+                "WHERE e.run_id = ? AND e.claimed_at IS NOT NULL AND e.purpose IN ('apply', 'sync', 'resume') "
+                "AND (r.actor IS NULL OR r.actor <> ?) ORDER BY e.position DESC LIMIT 1"
+            ),
+            (run_id, AUTOMATIC_RESUME_ACTOR),
+        )
+        row = cursor.fetchone()
+        return None if row is None else row[0]
+
+    def last_write_actor(self, run_id: str) -> str | None:
+        with self._reading() as cursor:
+            return self._last_write_actor(cursor, run_id)
 
     def _bind_execution_verifier(self, cursor: _Cursor, run_id: str, flow_run_id: str, claim_verifier: str) -> None:
         cursor.execute(
@@ -7857,6 +7930,10 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
             observed_at=datetime.now(timezone.utc),
         )
 
+    def last_write_actor(self, run_id: str) -> str | None:
+        """Return the authorizer of the last claimed human write when its receipt proves the identity."""
+        return self._records.last_write_actor(run_id)
+
     def claim_execution(
         self,
         run_id: str,
@@ -7865,6 +7942,7 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
         worker_id: str,
         claimed_at: datetime | None = None,
         admission_ttl_seconds: int = 300,
+        expected_stage: str | None = None,
         proof: SecretStr | None = None,
     ) -> bool:
         """Claim one pending execution; only a canonical Prefect worker UUID is accepted."""
@@ -7879,6 +7957,7 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
             worker_id=worker_id,
             claimed_at=effective_claimed_at,
             admission_deadline_at=admission_deadline_at,
+            expected_stage=expected_stage,
             claim_verifier=verifier(proof or new_claim_proof()),
         )
 
