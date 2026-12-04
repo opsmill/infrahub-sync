@@ -470,6 +470,8 @@ class RunLivenessReconciler:
                 status=outcome.status,
             )
             return
+        # A writer who lost authority leaves the run interrupted. Only the automatic
+        # attempt ends, so a current Applier can submit a manual verification and resume.
         self._end(row, "refused", now, reason_detail={"code": str(outcome.refusal)})
 
     def _log_lost_take_over(self, row: AutomaticResume, flow_run_id: str) -> None:
@@ -500,7 +502,7 @@ class RunLivenessReconciler:
         if link.terminal_at is None:
             return
         if link.terminal_state == "abandoned":
-            self._end(row, "not-picked-up", now)
+            self._end_abandoned(row, now)
             return
         if link.terminal_state != "completed":
             self._end(row, "check-failed", now, reason_detail={"cause": _check_failure_cause(run, link)})
@@ -532,11 +534,18 @@ class RunLivenessReconciler:
         if run is not None and link is not None and link.terminal_at is None:
             return
         if link is not None and link.terminal_state == "abandoned":
-            self._end(row, "not-picked-up", now)
+            self._end_abandoned(row, now)
             return
         # Any other verdict ends the record with its decision `resume`. A resume that ended
         # `interrupted` under rule 6 or rule 8 already has the next record (data-model.md).
         self._move(row, "ended", now)
+
+    def _end_abandoned(self, row: AutomaticResume, now: datetime) -> None:
+        """Explain a refused claim and leave its interrupted write available to a current Applier."""
+        if self._projection.writer_can_resume(row.run_id):
+            self._end(row, "not-picked-up", now)
+        else:
+            self._end(row, "refused", now, reason_detail={"code": "write-permission-lost"})
 
     def _execution(self, run_id: str, flow_run_id: str | None) -> tuple[ProductRun | None, PrefectExecutionLink | None]:
         """The run and its execution ``flow_run_id``, each ``None`` when the store has none."""

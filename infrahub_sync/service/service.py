@@ -889,7 +889,7 @@ class RunService:  # pylint: disable=too-many-public-methods  # the routes and t
         """
         principal = Principal(actor=AUTOMATIC_RESUME_ACTOR)
         try:
-            run = self._required_run(run_id)
+            run = self._authorized_run(run_id, principal, "resume", None)
             plan = self._plan(run_id)
             request = ResumeRunRequest(
                 expected_checksum=plan.checksum,
@@ -2220,7 +2220,18 @@ class RunService:  # pylint: disable=too-many-public-methods  # the routes and t
             if waiting is not None and any(
                 row.state == waiting for row in self._projection.automatic_resumes_of(run_id)
             ):
-                return run
+                if self._projection.writer_can_resume(run_id):
+                    return run
+                raise self._refusal(
+                    403,
+                    "write-permission-lost",
+                    "automatic recovery requires a current Applier who authorized the interrupted write",
+                    run_id=run_id,
+                    actor=principal.actor,
+                    operation=operation,
+                    reason=reason,
+                    outcome="refused-authorization",
+                )
         elif Permission(operation) in principal.permissions:
             return run
         raise self._refusal(

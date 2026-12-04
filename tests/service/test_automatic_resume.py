@@ -521,13 +521,13 @@ def _planned_run(api: _StepAPI, *, left_out: int = 0) -> str:
     return run_id
 
 
-def _interrupted_with_record(api: _StepAPI, *, left_out: int = 0) -> str:
+def _interrupted_with_record(api: _StepAPI, *, left_out: int = 0, writer_token: str = OWNER_TOKEN) -> str:
     """A run whose apply saved a marker and was interrupted with a record waiting for the check."""
     client, projection, _orchestration, _service = api
     run_id = _planned_run(api, left_out=left_out)
     applied = client.post(
         f"/runs/{run_id}/apply",
-        headers=_headers("apply-key"),
+        headers=_headers("apply-key", writer_token),
         json={"expected_checksum": _PLAN_CHECKSUM, "confirm_writes": True, "confirm_left_out": bool(left_out)},
     )
     assert applied.status_code == 202, applied.json()

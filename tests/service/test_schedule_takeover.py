@@ -17,6 +17,7 @@ import pytest
 pytest.importorskip("prefect")
 pytest.importorskip("fastapi")
 
+from infrahub_sync.account_roles import Role
 from infrahub_sync.configuration import ConfigurationPackage
 from infrahub_sync.product_store import ExecutionFinishWriteback, ProductRun, RunFilters
 from infrahub_sync.service import flow as service_flow
@@ -169,10 +170,12 @@ def test_a_take_over_leaves_a_schedule_stopped_for_another_reason_stopped(api: S
 
 
 @pytest.mark.parametrize("token", [OWNER_TOKEN, OTHER_TOKEN])
-def test_a_caller_who_is_not_an_administrator_is_refused(api: ScheduleApi, token: str) -> None:
-    """The owner of the schedule is refused too: only an administrator takes a schedule over."""
+def test_a_caller_without_applier_is_refused(api: ScheduleApi, token: str) -> None:
+    """Even the existing owner requires the role for this mode."""
     schedule_id = api.create()["schedule_id"]
 
+    actor = "owner" if token == OWNER_TOKEN else "other"
+    api.projection.set_account_role(api.account_id(actor), Role.APPLIER, granted=False)
     response = api.post(schedule_id, "take-over", token)
 
     assert response.status_code == 403, response.text

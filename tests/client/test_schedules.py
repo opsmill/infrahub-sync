@@ -224,6 +224,7 @@ def test_change_schedule_posts_the_changed_setting_and_leaves_the_others_null() 
     assert sent.headers["Idempotency-Key"] == "key-2"
     # A null setting keeps its value: the Sync API reads `None` as a setting that the change leaves out.
     assert json.loads(sent.content) == {
+        "operation": None,
         "registry_version": None,
         "cron": "0 3 * * *",
         "timezone": None,

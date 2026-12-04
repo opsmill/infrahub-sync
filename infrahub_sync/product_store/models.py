@@ -15,7 +15,7 @@ from packaging.specifiers import InvalidSpecifier, SpecifierSet
 from packaging.version import InvalidVersion, Version
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, StrictStr, field_validator, model_validator
 
-from infrahub_sync.account_roles import Role  # noqa: TC001 - used by Pydantic
+from infrahub_sync.account_roles import Permission, Role, effective_permissions
 from infrahub_sync.configuration.capabilities import (
     CredentialField,  # noqa: TC001 - Pydantic resolves this annotation at runtime.
 )
@@ -856,13 +856,14 @@ ScheduleSettingName: TypeAlias = Literal[
     "registry_version",
     "cron",
     "timezone",
+    "operation",
     "write_target",
     "write_when_left_out",
     "overlap_policy",
     "start_late_by_at_most_seconds",
 ]
 # The stored value of one setting. Strict, so ``True`` and ``1`` read back as they were stored.
-ScheduleSettingValue: TypeAlias = StrictBool | StrictInt | StrictStr
+ScheduleSettingValue: TypeAlias = StrictBool | StrictInt | StrictStr | None
 
 
 class ScheduleSettingChange(BaseModel):
@@ -1082,6 +1083,17 @@ class Account(BaseModel):
     deleted_at: datetime | None = None
 
     _aware = field_validator("created_at", "updated_at", "password_changed_at", "deleted_at")(_require_aware)
+
+    def allows(self, permission: Permission) -> bool:
+        """Check a current human permission, including account status and the worker exception."""
+        return (
+            not self.disabled
+            and self.deleted_at is None
+            and permission
+            in effective_permissions(
+                self.roles, administrator=self.administrator, worker=self.environment_managed and self.name == "worker"
+            )
+        )
 
 
 class AccountToken(BaseModel):
@@ -1354,7 +1366,7 @@ ScheduleWriteTarget: TypeAlias = Literal["branch-review", "default-branch"]
 ScheduleOverlapPolicy: TypeAlias = Literal["reject", "queue"]
 ScheduleState: TypeAlias = Literal["active", "paused", "stopped", "deleted"]
 # Why a schedule is in the state ``stopped``.
-ScheduleStateReason: TypeAlias = Literal["owner-not-found", "approval-required", "repeated-failures"]
+ScheduleStateReason: TypeAlias = Literal["permission-lost", "owner-not-found", "approval-required", "repeated-failures"]
 ScheduleBranchState: TypeAlias = Literal["pending", "open", "removed", "replaced", "kept"]
 # The fewest and the most seconds a scheduled run may start after its start time.
 MIN_START_LATE_SECONDS = 60
@@ -1383,7 +1395,8 @@ class ScheduleRecord(BaseModel):
     # Sync API checks them before it saves the schedule.
     cron: str = Field(min_length=1)
     timezone: str = Field(default="UTC", min_length=1)
-    write_target: ScheduleWriteTarget = "branch-review"
+    operation: Literal["plan", "sync"] = "sync"
+    write_target: ScheduleWriteTarget | None = "branch-review"
     write_when_left_out: bool = False
     # The actor who last turned ``write_when_left_out`` on, and when. Both are ``None`` while
     # it is off.
@@ -1418,7 +1431,16 @@ class ScheduleRecord(BaseModel):
 
     @model_validator(mode="after")
     def _require_consistent_settings(self) -> ScheduleRecord:
-        if (self.state == "stopped") is (self.state_reason is None):
+        if (self.operation == "plan") != (self.write_target is None) or (
+            self.operation == "plan" and self.write_when_left_out
+        ):
+            msg = "only a sync schedule has write settings"
+            raise ValueError(msg)
+        if self.state_reason == "permission-lost":
+            if self.state != "paused":
+                msg = "loss of permission pauses a schedule"
+                raise ValueError(msg)
+        elif (self.state == "stopped") is (self.state_reason is None):
             msg = "a schedule holds a state reason only in the state stopped, and always there"
             raise ValueError(msg)
         if self.write_when_left_out and self.write_target == "branch-review":
@@ -1525,7 +1547,9 @@ class ScheduleFilters(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     config_id: str | None = Field(default=None, pattern=_IDENTIFIER_PATTERN)
+    prefect_synced: bool | None = None
     state: ScheduleState | None = None
+    operation: Literal["plan", "sync"] | None = None
 
 
 # One page of schedules, newest first.
@@ -1564,6 +1588,7 @@ SCHEDULE_START_OPERATION = "schedule-start"
 
 # Why an admitted start of an active schedule creates no run.
 ScheduledStartNotRunCause: TypeAlias = Literal[
+    "permission-lost",
     "missed",
     "skipped-run-in-progress",
     "skipped-approved-change-open",
@@ -1626,7 +1651,7 @@ class ScheduledStartRun(_ScheduledStartFacts):
     @model_validator(mode="after")
     def _require_a_new_scheduled_sync(self) -> ScheduledStartRun:
         run = self.run
-        if run.trigger_type != "scheduled" or run.operation != "sync":
+        if run.trigger_type != "scheduled" or run.operation not in {"plan", "sync"}:
             msg = "a scheduled start creates a sync run with the trigger type scheduled"
             raise ValueError(msg)
         if run.finished_at is not None or run.outcome is not None or run.artifact_refs or run.prefect_executions:
@@ -1635,7 +1660,7 @@ class ScheduledStartRun(_ScheduledStartFacts):
         if run.configuration_binding is None or run.actor is None:
             msg = "the run of a scheduled start requires its configuration version and its actor"
             raise ValueError(msg)
-        if self.branch_review and run.destination_branch is None:
+        if self.branch_review and (run.operation != "sync" or run.destination_branch is None):
             msg = "a run with branch review requires its branch"
             raise ValueError(msg)
         return self

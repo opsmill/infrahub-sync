@@ -23,7 +23,7 @@ import structlog
 from packaging.version import Version
 from pydantic import SecretStr, TypeAdapter, ValidationError
 
-from infrahub_sync.account_roles import Permission, effective_permissions
+from infrahub_sync.account_roles import Permission, effective_permissions, schedule_permission
 from infrahub_sync.adapter_files.declaration import SYNC_ADAPTER_NAMES
 from infrahub_sync.cache.paths import generate_run_id
 from infrahub_sync.configuration import (
@@ -136,6 +136,7 @@ from infrahub_sync.product_store.models import (
     ScheduleBranch,
     ScheduleBranchState,
     ScheduledStartDecision,
+    ScheduledStartNotRun,
     ScheduledStartResult,
     ScheduledStartRun,
     ScheduleFilters,
@@ -335,7 +336,7 @@ CREATE TABLE IF NOT EXISTS bootstrap_record (
 CREATE TABLE IF NOT EXISTS schedules (
     schedule_id TEXT PRIMARY KEY, name TEXT NOT NULL, config_id TEXT NOT NULL,
     registry_version INTEGER NOT NULL, cron TEXT NOT NULL, timezone TEXT NOT NULL DEFAULT 'UTC',
-    write_target TEXT NOT NULL DEFAULT 'branch-review', write_when_left_out BOOLEAN NOT NULL DEFAULT FALSE,
+    operation TEXT NOT NULL DEFAULT 'sync', write_target TEXT NOT NULL DEFAULT 'branch-review', write_when_left_out BOOLEAN NOT NULL DEFAULT FALSE,
     left_out_set_by TEXT, left_out_set_at TEXT, overlap_policy TEXT NOT NULL DEFAULT 'reject',
     start_late_by_at_most_seconds INTEGER NOT NULL DEFAULT 3600, state TEXT NOT NULL, state_reason TEXT,
     owner TEXT NOT NULL, consecutive_failures INTEGER NOT NULL DEFAULT 0, last_start_at TEXT,
@@ -1032,12 +1033,12 @@ _EVENT_ORDER_CLAUSES: dict[str, str] = {
 _EVENT_RESOURCE_BATCH = 500
 _SELECT_AUDIT_LINKS = "SELECT event_id FROM audit_events WHERE run_id = ? ORDER BY created_at, event_id"
 
-_SCHEDULE_COLUMNS = """schedule_id, name, config_id, registry_version, cron, timezone, write_target,
+_SCHEDULE_COLUMNS = """schedule_id, name, config_id, registry_version, cron, timezone, operation, write_target,
 write_when_left_out, left_out_set_by, left_out_set_at, overlap_policy, start_late_by_at_most_seconds, state,
 state_reason, owner, consecutive_failures, last_start_at, prefect_schedule_id, prefect_synced, waiting_start_at,
 created_at, updated_at"""
 _INSERT_SCHEDULE = (
-    "INSERT INTO schedules (" + _SCHEDULE_COLUMNS + ") VALUES (" + ", ".join("?" for _ in range(22)) + ")"  # noqa: S608 - module constants only.
+    "INSERT INTO schedules (" + _SCHEDULE_COLUMNS + ") VALUES (" + ", ".join("?" for _ in range(23)) + ")"  # noqa: S608 - module constants only.
 )
 _SELECT_SCHEDULE = "SELECT " + _SCHEDULE_COLUMNS + " FROM schedules WHERE schedule_id = ?"  # noqa: S608 - module constants only.
 # Takes the write lock of one schedule row before anything is read from it, the same
@@ -1054,7 +1055,7 @@ _SCHEDULE_LIST_ORDER = " ORDER BY created_at DESC, schedule_id DESC LIMIT ?"
 # What a change of a schedule writes. The admission of a start and the end of a scheduled run
 # own ``last_start_at``, ``waiting_start_at`` and ``consecutive_failures``; the count is
 # written here only to set it to zero.
-_UPDATE_SCHEDULE = """UPDATE schedules SET registry_version = ?, cron = ?, timezone = ?, write_target = ?,
+_UPDATE_SCHEDULE = """UPDATE schedules SET registry_version = ?, cron = ?, timezone = ?, operation = ?, write_target = ?,
 write_when_left_out = ?, left_out_set_by = ?, left_out_set_at = ?, overlap_policy = ?,
 start_late_by_at_most_seconds = ?, state = ?, state_reason = ?, owner = ?, consecutive_failures = ?,
 prefect_schedule_id = ?, prefect_synced = ?, updated_at = ? WHERE schedule_id = ?"""
@@ -1068,7 +1069,7 @@ _SCHEDULE_TRANSITIONS: dict[str, frozenset[str]] = {
 }
 _SCHEDULE_FIXED_FIELDS = ("name", "config_id", "created_at")
 # The settings whose change ends the start that waits under the `queue` policy.
-_SCHEDULE_WAIT_FIELDS = ("cron", "timezone", "overlap_policy")
+_SCHEDULE_WAIT_FIELDS = ("cron", "timezone", "overlap_policy", "operation")
 
 
 def _ends_waiting_start(stored: ScheduleRecord, changed: ScheduleRecord) -> bool:
@@ -1649,6 +1650,7 @@ class _RunStore(Protocol):  # pylint: disable=too-many-public-methods
         self,
         schedule: ScheduleRecord,
         *,
+        authorized_by: str | None = None,
         events: Sequence[AuditEvent] = (),
         declarations: DeclarationSource = PACKAGED_DECLARATIONS,
         secrets: Sequence[str] = (),
@@ -1664,6 +1666,7 @@ class _RunStore(Protocol):  # pylint: disable=too-many-public-methods
         self,
         schedule: ScheduleRecord,
         *,
+        authorized_by: str | None = None,
         expected_updated_at: datetime | None = None,
         events: Sequence[AuditEvent] = (),
         declarations: DeclarationSource = PACKAGED_DECLARATIONS,
@@ -2268,6 +2271,12 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
                             "INSERT INTO account_roles (account_id, role) SELECT account_id, 'viewer' FROM accounts "
                             "WHERE deleted_at IS NULL AND NOT administrator AND NOT environment_managed"
                         )
+                    column_query = (
+                        _SELECT_SQLITE_TABLE_COLUMNS if self._dialect == "sqlite" else _SELECT_POSTGRESQL_TABLE_COLUMNS
+                    )
+                    cursor.execute(self._sql(column_query), ("schedules",))
+                    if "operation" not in {row[0] for row in cursor.fetchall()}:
+                        cursor.execute("ALTER TABLE schedules ADD COLUMN operation TEXT NOT NULL DEFAULT 'sync'")
                     self._ensure_run_listing_indexes(cursor)
                     self._ensure_mutation_receipt_resource_constraint(cursor)
                     self._ensure_configuration_binding_constraint(cursor)
@@ -5168,6 +5177,7 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
         self,
         schedule: ScheduleRecord,
         *,
+        authorized_by: str | None = None,
         events: Sequence[AuditEvent] = (),
         declarations: DeclarationSource = PACKAGED_DECLARATIONS,
         secrets: Sequence[str] = (),
@@ -5193,6 +5203,8 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
             raise ValueError(msg)
         try:
             with self._transaction() as cursor:
+                if authorized_by is not None:
+                    self._require_schedule_authority(cursor, authorized_by, schedule.operation)
                 self._refuse_schedule_conflict(cursor, schedule)
                 self._require_schedule_version_valid(
                     cursor, schedule.config_id, schedule.registry_version, declarations, secrets
@@ -5212,6 +5224,16 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
             with self._reading() as cursor:
                 self._refuse_schedule_conflict(cursor, schedule)
             raise
+
+    def _require_schedule_authority(self, cursor: _Cursor, actor: str, *operations: str) -> None:
+        try:
+            account = account_statements.lock_active_account(cursor, self._sql, actor)
+        except account_statements.AccountNotActiveError:
+            msg = "the schedule actor is unavailable"
+            raise PermissionError(msg) from None
+        if not all(account.allows(schedule_permission(operation)) for operation in operations):
+            msg = "the account lacks authority for this schedule operation"
+            raise PermissionError(msg)
 
     def _require_schedule_version_valid(  # pylint: disable=too-many-arguments,too-many-positional-arguments
         self,
@@ -5307,6 +5329,12 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
         if filters.config_id is not None:
             conditions.append(_SCHEDULE_LIST_CONFIGURATION)
             parameters.append(filters.config_id)
+        if filters.prefect_synced is not None:
+            conditions.append("prefect_synced = ?")
+            parameters.append(filters.prefect_synced)
+        if filters.operation is not None:
+            conditions.append("operation = ?")
+            parameters.append(filters.operation)
         if filters.state is None:
             conditions.append(_SCHEDULE_LIST_NOT_DELETED)
         else:
@@ -5323,6 +5351,7 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
         self,
         schedule: ScheduleRecord,
         *,
+        authorized_by: str | None = None,
         expected_updated_at: datetime | None = None,
         events: Sequence[AuditEvent] = (),
         declarations: DeclarationSource = PACKAGED_DECLARATIONS,
@@ -5359,6 +5388,8 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
             if expected_updated_at is not None and stored.updated_at != expected_updated_at:
                 msg = f"schedule {schedule.schedule_id!r} changed after it was read"
                 raise ScheduleChangedError(msg)
+            if authorized_by is not None:
+                self._require_schedule_authority(cursor, authorized_by, stored.operation, schedule.operation)
             for field in _SCHEDULE_FIXED_FIELDS:
                 if getattr(schedule, field) != getattr(stored, field):
                     msg = f"a change cannot set the {field} of a schedule"
@@ -5387,7 +5418,8 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
                     schedule.registry_version,
                     schedule.cron,
                     schedule.timezone,
-                    schedule.write_target,
+                    schedule.operation,
+                    schedule.write_target or "",
                     schedule.write_when_left_out,
                     schedule.left_out_set_by,
                     None if schedule.left_out_set_at is None else _utc_iso(schedule.left_out_set_at),
@@ -5694,6 +5726,7 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
             )
             raise ScheduledStartAlreadyRecordedError(msg)
         _refuse_stale_decision(schedule, decision)
+        self._check_start_authority(cursor, schedule, decision)
         if isinstance(decision, ScheduledStartRun) and receipt_age_limit is not None:
             self._refuse_run_started_since(cursor, schedule.config_id, now - receipt_age_limit)
         for kept_run_id in decision.kept_run_ids:
@@ -5759,6 +5792,24 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
             msg = f"run {in_progress!r} of configuration {config_id!r} started after the decision to run"
             raise ScheduleChangedError(msg)
 
+    def _check_start_authority(
+        self, cursor: _Cursor, schedule: ScheduleRecord, decision: ScheduledStartDecision
+    ) -> None:
+        """Order a start's owner decision with grants or revocations in the same transaction."""
+        try:
+            owner = account_statements.lock_active_account(cursor, self._sql, schedule.owner)
+            loss = None if owner.allows(schedule_permission(schedule.operation)) else "permission-lost"
+        except account_statements.AccountNotActiveError:
+            loss = "owner-not-found"
+        expected = (
+            decision.cause
+            if isinstance(decision, ScheduledStartNotRun) and decision.cause in {"owner-not-found", "permission-lost"}
+            else None
+        )
+        if expected != loss:
+            msg = "schedule owner authority changed during admission"
+            raise ScheduleChangedError(msg)
+
     def _stop_for_cause(self, cursor: _Cursor, schedule_id: str, cause: str | None, now: datetime) -> None:
         """Stop the schedule when the cause of the decision is ``approval-required`` or ``owner-not-found``.
 
@@ -5769,14 +5820,14 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
         of the Sync API made from the schedule as it was read is refused and reads it again.
         Any other cause does nothing.
         """
-        if cause not in {"approval-required", "owner-not-found"}:
+        if cause not in {"approval-required", "owner-not-found", "permission-lost"}:
             return
         cursor.execute(
             self._sql(
-                "UPDATE schedules SET state = 'stopped', state_reason = ?, "
+                "UPDATE schedules SET state = ?, state_reason = ?, "
                 "prefect_synced = FALSE, waiting_start_at = NULL, updated_at = ? WHERE schedule_id = ?"
             ),
-            (cause, _utc_iso(now), schedule_id),
+            ("paused" if cause == "permission-lost" else "stopped", cause, _utc_iso(now), schedule_id),
         )
 
     def _insert_scheduled_run(  # pylint: disable=too-many-arguments,too-many-positional-arguments
@@ -5794,6 +5845,7 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
         from_schedule = (schedule.schedule_id, schedule.owner, schedule.config_id, schedule.registry_version)
         if (
             (run.schedule_id, run.actor, run.config_id, run.registry_version) != from_schedule
+            or run.operation != schedule.operation
             or run.scheduled_start_at != scheduled_start_at
             or decision.branch_review is not (schedule.write_target == "branch-review")
         ):
@@ -5815,13 +5867,14 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
         receipt = _scheduled_start_receipt(run, flow_run_id, now)
         self._insert_product_run_row(cursor, run)
         cursor.execute(self._sql(_INSERT_MUTATION_RECEIPT), _receipt_values(receipt))
-        cursor.execute(
-            self._sql("INSERT INTO write_admissions (run_id, receipt_id, operation) VALUES (?, ?, ?)"),
-            (run.run_id, receipt.receipt_id, receipt.operation),
-        )
+        if schedule.operation == "sync":
+            cursor.execute(
+                self._sql("INSERT INTO write_admissions (run_id, receipt_id, operation) VALUES (?, ?, ?)"),
+                (run.run_id, receipt.receipt_id, receipt.operation),
+            )
         link = PrefectExecutionLink(
             flow_run_id=flow_run_id,
-            purpose="sync",
+            purpose=schedule.operation,
             attempt=1,
             submitted_at=now,
             claimed_at=now,
@@ -8211,6 +8264,12 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
         """Return the authorizer of the last claimed human write when its receipt proves the identity."""
         return self._records.last_write_actor(run_id)
 
+    def writer_can_resume(self, run_id: str) -> bool:
+        """Check the current rights of the account that authorized the interrupted write."""
+        writer = self.last_write_actor(run_id)
+        account = self.lookup_account(writer) if writer else None
+        return account is not None and account.allows(Permission.APPLY)
+
     def claim_execution(
         self,
         run_id: str,
@@ -8824,6 +8883,7 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
         self,
         schedule: ScheduleRecord,
         *,
+        authorized_by: str | None = None,
         events: Sequence[AuditEvent] = (),
         secrets: Sequence[str] = (),
         declarations: DeclarationSource | None = None,
@@ -8845,6 +8905,7 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
         """
         self._records.create_schedule(
             _redacted_schedule(schedule, secrets),
+            authorized_by=authorized_by,
             events=tuple(_redact_event(event, secrets) for event in events),
             declarations=PACKAGED_DECLARATIONS if declarations is None else declarations,
             secrets=secrets,
@@ -8864,6 +8925,7 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
         self,
         schedule: ScheduleRecord,
         *,
+        authorized_by: str | None = None,
         expected_updated_at: datetime | None = None,
         events: Sequence[AuditEvent] = (),
         secrets: Sequence[str] = (),
@@ -8885,6 +8947,7 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
         """
         return self._records.update_schedule(
             _redacted_schedule(schedule, secrets),
+            authorized_by=authorized_by,
             expected_updated_at=expected_updated_at,
             events=tuple(_redact_event(event, secrets) for event in events),
             declarations=PACKAGED_DECLARATIONS if declarations is None else declarations,
@@ -10937,7 +11000,8 @@ def _schedule_values(schedule: ScheduleRecord) -> tuple[Any, ...]:
         schedule.registry_version,
         schedule.cron,
         schedule.timezone,
-        schedule.write_target,
+        schedule.operation,
+        schedule.write_target or "",
         schedule.write_when_left_out,
         schedule.left_out_set_by,
         when(schedule.left_out_set_at),
@@ -10961,7 +11025,9 @@ _SCHEDULE_FIELDS = tuple(name.strip() for name in _SCHEDULE_COLUMNS.split(","))
 
 
 def _schedule_from_row(row: Sequence[Any]) -> ScheduleRecord:
-    return ScheduleRecord.model_validate(dict(zip(_SCHEDULE_FIELDS, row, strict=True)))
+    values = dict(zip(_SCHEDULE_FIELDS, row, strict=True))
+    values["write_target"] = values["write_target"] or None
+    return ScheduleRecord.model_validate(values)
 
 
 def _automatic_resume_values(record: AutomaticResume) -> tuple[Any, ...]:
@@ -11045,7 +11111,7 @@ def _scheduled_start_receipt(run: ProductRun, flow_run_id: str, now: datetime) -
         receipt_id=receipt_id,
         actor=run.actor,
         key_digest=sha256(f"schedule:{run.schedule_id}:{start}".encode()).hexdigest(),
-        operation="sync",
+        operation=run.operation,
         request_fingerprint=sha256(canonical_json_bytes(identity)).hexdigest(),
         reason=None,
         resource_id=run.run_id,

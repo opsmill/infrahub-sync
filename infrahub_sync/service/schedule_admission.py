@@ -15,6 +15,7 @@ from datetime import datetime, timedelta, timezone
 from hashlib import sha256
 from typing import TYPE_CHECKING, Any, Protocol
 
+from infrahub_sync.account_roles import schedule_permission
 from infrahub_sync.cache.paths import generate_run_id
 from infrahub_sync.configuration import (
     ConfigurationPackageParseError,
@@ -37,6 +38,7 @@ from infrahub_sync.product_store.claim_proof import current_claim_proof
 
 from . import schedule_cadence
 from .events import (
+    SCHEDULE_PAUSED,
     SCHEDULE_PROPOSED_CHANGE_KEPT,
     SCHEDULE_START,
     SCHEDULE_START_FAILED,
@@ -139,6 +141,7 @@ class StartAdmission:
 
 
 def _not_admitted(
+    projection: ProductProjection,
     schedule: ScheduleRecord | None,
     scheduled_start_at: datetime,
     destination_not_ready: Callable[[ScheduleRecord], str | None] | None,
@@ -150,6 +153,9 @@ def _not_admitted(
         return StartAdmission(run=None, cause="schedule-not-active")
     if not _in_cadence(schedule, scheduled_start_at):
         return StartAdmission(run=None, cause="start-not-in-cadence")
+    owner = projection.lookup_account(schedule.owner)
+    if owner is None or not owner.allows(schedule_permission(schedule.operation)):
+        return None  # The admission records the refused start without contacting its destination.
     not_ready = None if destination_not_ready is None else destination_not_ready(schedule)
     if not_ready is not None:
         return StartAdmission(run=None, cause="destination-not-ready", not_ready=not_ready)
@@ -200,7 +206,7 @@ def admit_scheduled_start(  # pylint: disable=too-many-arguments
     """
     for _ in range(ADMISSION_ATTEMPTS):
         schedule = projection.lookup_schedule(schedule_id).value
-        not_admitted = _not_admitted(schedule, scheduled_start_at, destination_not_ready)
+        not_admitted = _not_admitted(projection, schedule, scheduled_start_at, destination_not_ready)
         if not_admitted is not None:
             return not_admitted
         assert schedule is not None
@@ -295,6 +301,9 @@ def decide_start(  # noqa: PLR0911  # pylint: disable=too-many-arguments,too-man
         # The start then runs as no one: it creates no run and the admission stops the schedule.
         events.append(_start_event(schedule, SCHEDULE_START_SKIPPED, "skipped-owner-not-found", start, now))
         return not_run("owner-not-found", _stopped_event(schedule, "owner-not-found", now))
+    if not owner.allows(schedule_permission(schedule.operation)):
+        events.append(_start_event(schedule, SCHEDULE_START_SKIPPED, "skipped-permission-lost", start, now))
+        return not_run("permission-lost", _stopped_event(schedule, "permission-lost", now))
     if schedule.write_target == "default-branch" and approval_required():
         # The worker's own check of research R6, so that no gap in the checks of the Sync API
         # lets a schedule write to the default branch with no approved plan (FR-002). The
@@ -353,7 +362,7 @@ def decide_start(  # noqa: PLR0911  # pylint: disable=too-many-arguments,too-man
         return not_run("skipped-approved-change-open", event)
     run = ProductRun(
         run_id=generate_run_id(),
-        operation="sync",
+        operation=schedule.operation,
         configuration_reference=f"{schedule.config_id}@{schedule.registry_version}",
         config_id=schedule.config_id,
         registry_version=schedule.registry_version,
@@ -376,7 +385,7 @@ def decide_start(  # noqa: PLR0911  # pylint: disable=too-many-arguments,too-man
         run,
         event_type=run_decision_type("accepted"),
         actor=schedule.owner,
-        operation="sync",
+        operation=schedule.operation,
         reason=None,
         outcome="accepted",
         created_at=now,
@@ -401,7 +410,7 @@ def decide_start(  # noqa: PLR0911  # pylint: disable=too-many-arguments,too-man
 def _stopped_event(schedule: ScheduleRecord, reason: str, now: datetime) -> AuditEvent:
     """Build the ``schedule.stopped`` event of an admission that stops the schedule for ``reason``."""
     return schedule_event(
-        event_type=SCHEDULE_STOPPED,
+        event_type=SCHEDULE_PAUSED if reason == "permission-lost" else SCHEDULE_STOPPED,
         actor=schedule.owner,
         operation=SCHEDULE_START,
         reason=None,

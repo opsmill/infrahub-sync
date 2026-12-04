@@ -144,6 +144,11 @@ _ROLE_PERMISSIONS = {
 }
 
 
+def schedule_permission(operation: str) -> Permission:
+    """Return the authority needed to enable a schedule of this operation."""
+    return Permission.MANAGE_PLAN_SCHEDULES if operation == "plan" else Permission.MANAGE_WRITE_SCHEDULES
+
+
 def effective_permissions(
     roles: Iterable[Role], *, administrator: bool = False, worker: bool = False
 ) -> frozenset[Permission]:

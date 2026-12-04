@@ -430,6 +430,10 @@ def _authenticator(service: RunService, resolver: PrincipalResolver) -> Callable
             if route.startswith("POST /runs/{run_id}/") and permission not in principal.permissions:
                 service.refuse_run_permission(request.path_params["run_id"], principal, permission.value)
             require_permission(service, principal, permission)
+        elif route in policy.SCHEDULE_READS:
+            require_permission(service, principal, Permission.READ_PLAN_SCHEDULES, Permission.READ_WRITE_SCHEDULES)
+        elif route in policy.SCHEDULE_ACTIONS:
+            require_permission(service, principal, Permission.MANAGE_PLAN_SCHEDULES, Permission.MANAGE_WRITE_SCHEDULES)
         elif route == policy.RUN_CREATION:
             require_permission(service, principal, Permission.PLAN, Permission.SYNC)
         elif route == policy.RUN_CANCELLATION:
@@ -578,6 +582,8 @@ def _lifespan(reconciler: RunLivenessReconciler | None, schedules: ScheduleServi
                 while True:
                     try:
                         await reconciler.reconcile_once()
+                        if schedules is not None:
+                            await schedules.match_paused_schedules()
                     except CancelledError:  # pylint: disable=try-except-raise
                         raise
                     except Exception as exc:  # noqa: BLE001  # pylint: disable=broad-exception-caught

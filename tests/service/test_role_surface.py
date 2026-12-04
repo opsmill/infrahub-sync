@@ -198,5 +198,5 @@ async def test_internal_service_lifespan_callbacks() -> None:
     async with application.router.lifespan_context(application):
         await asyncio.wait_for(tick.wait(), timeout=5)
 
-    assert schedules.method_calls == [call.start()]
+    assert schedules.method_calls == [call.start(), call.match_paused_schedules()]
     assert reconciler.method_calls == [call.reconcile_once()]

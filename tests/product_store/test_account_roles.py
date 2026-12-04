@@ -11,7 +11,7 @@ from uuid import uuid4
 
 import pytest
 
-from infrahub_sync.product_store import MutationReceipt
+from infrahub_sync.product_store import MutationReceipt, ScheduleFilters
 from infrahub_sync.product_store.accounts import AccountAuthority, AccountNotActiveError, RoleDecisionError
 from infrahub_sync.service.events import ACCOUNT_ROLE_CHANGED, account_event
 from infrahub_sync.service.permissions import Role
@@ -54,6 +54,14 @@ def test_upgrade_assigns_only_viewer_once(old_account_store: Callable[[], Produc
         account = restarted.lookup_account(ordinary)
         assert account is not None
         assert account.roles == ()
+
+
+def test_pre_role_schedules_keep_both_sync_targets(old_account_store: Callable[[], ProductProjection]) -> None:
+    for _ in range(2):
+        store = old_account_store()
+        assert {
+            (item.operation, item.state, item.write_target) for item in store.list_schedules(ScheduleFilters()).items
+        } == {("sync", "active", "branch-review"), ("sync", "paused", "default-branch")}
 
 
 def test_fresh_accounts_start_empty_and_store_custody_and_assignments(projection: ProductProjection) -> None:

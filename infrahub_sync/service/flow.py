@@ -771,6 +771,7 @@ class _Execution:  # pylint: disable=too-many-instance-attributes
     package_checksum: str | None
     branch: str | None
     confirm_writes: bool
+    schedule_operation: Literal["plan", "sync"] | None = None
     branch_review: _BranchReview | None = None
     scheduled: _ScheduledRun | None = None
 
@@ -899,9 +900,10 @@ def _admit_scheduled_flow_run(
         # A run that writes to the default branch passes no branch, as a `sync` of a person
         # that names none; a run with branch review writes to its derived branch.
         branch=run.destination_branch if admission.branch_review else None,
-        confirm_writes=True,
+        confirm_writes=run.operation == "sync",
+        schedule_operation="plan" if run.operation == "plan" else "sync",
         branch_review=review,
-        scheduled=_ScheduledRun(confirm_left_out=admission.confirm_left_out),
+        scheduled=_ScheduledRun(confirm_left_out=admission.confirm_left_out) if run.operation == "sync" else None,
     )
 
 
@@ -2463,6 +2465,8 @@ def _service_sync_run(  # pylint: disable=too-many-positional-arguments,too-many
         if not isinstance(admitted, _Execution):
             return _run_again_later(admitted, lines) if admitted.is_scheduled() else admitted
         execution = admitted
+        assert execution.schedule_operation is not None
+        stage = execution.schedule_operation
     else:
         assert run_id is not None
         try:

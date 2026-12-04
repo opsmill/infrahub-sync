@@ -47,6 +47,7 @@ SCHEMA_CHANGED_NEXT_ACTION = "create and review a new plan before applying again
 TriggerType = Literal["manual", "scheduled"]
 
 # Where the runs of a schedule write: a branch with a proposed change for review, or the default branch.
+ScheduleOperation = Literal["plan", "sync"]
 ScheduleWriteTarget = Literal["branch-review", "default-branch"]
 
 # What a schedule does with a start while a run of its configuration is in progress.
@@ -360,6 +361,7 @@ class CreateScheduleRequest(_RequestModel):
     registry_version: int
     cron: str
     timezone: str = "UTC"
+    operation: ScheduleOperation = "sync"
     write_target: ScheduleWriteTarget = "branch-review"
     write_when_left_out: StrictBool = False
     overlap_policy: ScheduleOverlapPolicy = "reject"
@@ -386,6 +388,7 @@ class ChangeScheduleRequest(_RequestModel):
     registry_version: int | None = None
     cron: str | None = None
     timezone: str | None = None
+    operation: ScheduleOperation | None = None
     write_target: ScheduleWriteTarget | None = None
     write_when_left_out: StrictBool | None = None
     overlap_policy: ScheduleOverlapPolicy | None = None
@@ -1062,8 +1065,8 @@ class ScheduleSettingChangeResource(_ResourceModel):
     """
 
     field: str
-    before: StrictBool | StrictInt | str
-    after: StrictBool | StrictInt | str
+    before: StrictBool | StrictInt | str | None
+    after: StrictBool | StrictInt | str | None
 
 
 class EventDetailsResource(_ResourceModel):
@@ -1198,7 +1201,8 @@ class ScheduleResource(_ResourceModel):
     newer_version: int | None = Field(default=None, ge=1, le=2**63 - 1)
     cron: str
     timezone: str
-    write_target: str = Field(min_length=1)
+    operation: ScheduleOperation = "sync"
+    write_target: str | None = Field(min_length=1)
     write_when_left_out: bool
     # The actor who last turned ``write_when_left_out`` on, and when.
     left_out_set_by: str | None = None

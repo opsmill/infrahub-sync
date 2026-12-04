@@ -4684,8 +4684,10 @@ class _FakePostgreSQLCursor:
         database = connection.database
         if "information_schema.columns" in operation:
             table = parameters[0]
-            if table not in database.tables:
+            if table not in database.tables | connection.pending_tables:
                 return ()
+            if table == "schedules":
+                return (("operation",),)
             current = frozenset(product_store_store._COLUMNS_ADDED_SINCE_AN_EARLIER_BUILD.get(table, ()))
             return tuple((column,) for column in sorted(database.columns.get(table, current | {"created_at"})))
         if "information_schema.table_constraints" not in operation:
@@ -5572,6 +5574,7 @@ _SCHEDULE_TABLE_COLUMNS = {
             "registry_version",
             "cron",
             "timezone",
+            "operation",
             "write_target",
             "write_when_left_out",
             "left_out_set_by",
@@ -5655,7 +5658,7 @@ def test_the_schedule_table_columns_are_the_stored_fields_of_their_models() -> N
     assert set(ScheduleRecord.model_fields) == _SCHEDULE_TABLE_COLUMNS["schedules"]
     assert "next_start_at" not in ScheduleRecord.model_fields
     assert set(ScheduleBranch.model_fields) == _SCHEDULE_TABLE_COLUMNS["schedule_branches"]
-    assert set(ScheduleFilters.model_fields) == {"config_id", "state"}
+    assert set(ScheduleFilters.model_fields) == {"config_id", "operation", "prefect_synced", "state"}
 
 
 def test_second_start_up_leaves_the_schedule_schema_unchanged(tmp_path: Path) -> None:

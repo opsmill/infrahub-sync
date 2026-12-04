@@ -23,6 +23,7 @@ from uuid import uuid4
 import pytest
 from pydantic import ValidationError
 
+from infrahub_sync.account_roles import Role
 from infrahub_sync.product_store import (
     MAX_CONSECUTIVE_FAILURES,
     SCHEDULE_START_OPERATION,
@@ -68,7 +69,7 @@ if TYPE_CHECKING:
 
     from tests.product_store.postgresql_isolation import IsolatedSchema
 
-_OWNER = "operator@example.com"
+_OWNER_NAME = "operator"
 _WORKER_ID = "3d6c1f2a-8b4e-4c7d-9e0f-1a2b3c4d5e6f"
 _CREATED_AT = datetime(2026, 11, 17, 9, tzinfo=timezone.utc)
 _FIRST_START = datetime(2026, 11, 18, 2, tzinfo=timezone.utc)
@@ -102,6 +103,10 @@ def projection(request: pytest.FixtureRequest, tmp_path: Path) -> Iterator[Produ
 
 def _schedule(projection: ProductProjection, **overrides: object) -> ScheduleRecord:
     """Build a schedule of a newly registered configuration; nothing is stored for the schedule."""
+    owner = projection.lookup_account_by_name(_OWNER_NAME)
+    if owner is None:
+        owner = projection.create_account(name=_OWNER_NAME, password_hash=None)
+        projection.set_account_role(owner.account_id, Role.APPLIER, granted=True)
     values: dict[str, object] = {
         "schedule_id": f"s-{uuid4().hex}",
         "name": f"nightly-{uuid4().hex[:8]}",
@@ -109,7 +114,7 @@ def _schedule(projection: ProductProjection, **overrides: object) -> ScheduleRec
         "cron": "0 2 * * *",
         "write_target": "default-branch",
         "state": "active",
-        "owner": _OWNER,
+        "owner": owner.account_id,
         "created_at": _CREATED_AT,
         "updated_at": _CREATED_AT,
     }
@@ -579,7 +584,12 @@ def test_an_admitted_start_writes_the_run_its_receipt_its_admission_and_its_clai
         schedule.schedule_id,
         _FIRST_START,
     )
-    assert (run.actor, run.config_id, run.registry_version, run.phase) == (_OWNER, schedule.config_id, 1, "accepted")
+    assert (run.actor, run.config_id, run.registry_version, run.phase) == (
+        schedule.owner,
+        schedule.config_id,
+        1,
+        "accepted",
+    )
     (link,) = run.prefect_executions
     assert (link.flow_run_id, link.purpose, link.attempt) == (f"flow-{run.run_id}", "sync", 1)
     assert (link.claiming_worker_id, link.claimed_at) == (_WORKER_ID, _FIRST_START + timedelta(seconds=1))
@@ -588,14 +598,14 @@ def test_an_admitted_start_writes_the_run_its_receipt_its_admission_and_its_clai
     assert receipt is not None
     assert (receipt.resource_kind, receipt.actor, receipt.state, receipt.run_id) == (
         "run",
-        _OWNER,
+        schedule.owner,
         "accepted",
         run.run_id,
     )
     assert (
         receipt.key_digest == sha256(f"schedule:{schedule.schedule_id}:{_FIRST_START.isoformat()}".encode()).hexdigest()
     )
-    assert projection.lookup_mutation(_OWNER, receipt.key_digest).value == receipt
+    assert projection.lookup_mutation(schedule.owner, receipt.key_digest).value == receipt
     assert [item.event_id for item in _schedule_events(projection, schedule)] == [missed.event_id]
     # The run holds its one write admission: an apply of a person on it is refused.
     refused, _created_now = projection.reserve_mutation(_apply_receipt(projection, run.run_id), admit_write=True)
@@ -1245,9 +1255,9 @@ def test_the_fifth_failed_run_in_a_row_stops_the_schedule_with_its_event(project
         "repeated-failures",
         run_ids[-1],
     )
-    assert (event.actor, event.operation, event.details) == (_OWNER, SCHEDULE_START_OPERATION, None)
+    assert (event.actor, event.operation, event.details) == (schedule.owner, SCHEDULE_START_OPERATION, None)
     assert set(event.related) == {
-        RelatedResource(kind="account", id=_OWNER),
+        RelatedResource(kind="account", id=schedule.owner),
         RelatedResource(kind="config", id=schedule.config_id),
         RelatedResource(kind="config_version", id=f"{schedule.config_id}@1"),
         RelatedResource(kind="schedule", id=schedule.schedule_id),

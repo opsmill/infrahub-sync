@@ -93,24 +93,31 @@ ROUTE_PERMISSIONS = {
     "GET /runs/{run_id}/plan/left-out": Permission.READ_PLANS,
     "GET /runs/{run_id}/plan/problems": Permission.READ_PLANS,
     "GET /runs/{run_id}/results": Permission.READ_RESULTS,
-    "GET /schedules": Permission.READ_WRITE_SCHEDULES,
-    "GET /schedules/{schedule_id}": Permission.READ_WRITE_SCHEDULES,
-    "POST /schedules/next-starts": Permission.READ_WRITE_SCHEDULES,
     "POST /configs/{config_id}/versions/{registry_version}/validate": Permission.MANAGE_CONFIGURATIONS,
     "POST /runs/{run_id}/apply": Permission.APPLY,
     "POST /runs/{run_id}/approve": Permission.APPROVE,
     "POST /runs/{run_id}/resume": Permission.RESUME,
     "POST /runs/{run_id}/verify": Permission.VERIFY,
-    "POST /schedules": Permission.MANAGE_WRITE_SCHEDULES,
-    "POST /schedules/{schedule_id}/change": Permission.MANAGE_WRITE_SCHEDULES,
-    "POST /schedules/{schedule_id}/delete": Permission.MANAGE_WRITE_SCHEDULES,
-    "POST /schedules/{schedule_id}/pause": Permission.MANAGE_WRITE_SCHEDULES,
-    "POST /schedules/{schedule_id}/resume": Permission.MANAGE_WRITE_SCHEDULES,
-    "POST /schedules/{schedule_id}/take-over": Permission.MANAGE_WRITE_SCHEDULES,
+}
+
+SCHEDULE_READS = {
+    "GET /schedules",
+    "GET /schedules/{schedule_id}",
+    "POST /schedules/next-starts",
+}
+SCHEDULE_ACTIONS = {
+    "POST /schedules",
+    "POST /schedules/{schedule_id}/change",
+    "POST /schedules/{schedule_id}/delete",
+    "POST /schedules/{schedule_id}/pause",
+    "POST /schedules/{schedule_id}/resume",
+    "POST /schedules/{schedule_id}/take-over",
 }
 
 DECLARED_ROUTES = (
     PUBLIC_ROUTES
+    | SCHEDULE_READS
+    | SCHEDULE_ACTIONS
     | PERSONAL_ROUTES
     | INTERNAL_ROUTES
     | INDEPENDENTLY_AUTHORIZED
