@@ -119,7 +119,7 @@ def test_registration_refuses_a_credential_that_does_not_exist(projection: Produ
     assert finding.location == "/configuration/source/credential"
     # The message says who can correct it, and with which command (critique P5).
     assert f"{CREATE_COMMAND} {SOURCE_CREDENTIAL}" in finding.message
-    assert "administrator" in finding.message
+    assert "Credential Manager" in finding.message
     # The message names the fields the credential needs (spec 027, User Story 3).
     assert "it needs the field token" in finding.message
     assert refused.value.reason == "credential-not-found"
@@ -428,7 +428,7 @@ def test_a_run_is_refused_before_it_starts_when_a_credential_was_deleted(admissi
     error = _refused(admission.create_run(operation), "credential-not-found")
 
     assert f"{CREATE_COMMAND} {SOURCE_CREDENTIAL}" in error["message"]
-    assert "administrator" in error["message"]
+    assert "Credential Manager" in error["message"]
     assert error["details"] == {"block": "source", "name": SOURCE_CREDENTIAL}
     assert admission.runs() == 0
 

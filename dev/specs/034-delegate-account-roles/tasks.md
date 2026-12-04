@@ -28,9 +28,9 @@
 
 **Independent test:** Exercise install/update and credential rotation with separate and combined roles. Only the worker may receive an in-use stored secret.
 
-- [ ] T012 [P] [US2] Replace the administrator predicate behind manage-credentials in `infrahub_sync/service/credential_actions.py` and update metadata gates in `credential_routes.py`. Test all mutations, reference-protected deletion, worker-only release and secret-free output in `tests/service/`.
-- [ ] T013 [P] [US2] Integrate the 031 install/update/activation routes in `infrahub_sync/service/adapter_actions.py` and `adapter_routes.py` once available. Bind manage-adapters for those operations, preserve source/build policy and internal identities, and test forbidden, installed and upgraded results in `tests/service/`.
-- [ ] T014 [US2] Update the 031 adapter controls and `frontend/src/features/credentials/`, CLI help/error text and tests in `tests/cli/` to reflect the two distinct roles. Confirm a Configuration Manager can select existing items without being offered either administrative action.
+- [X] T012 [P] [US2] Replace the administrator predicate behind manage-credentials in `infrahub_sync/service/credential_actions.py` and update metadata gates in `credential_routes.py`. Test all mutations, reference-protected deletion, worker-only release and secret-free output in `tests/service/`.
+- [X] T013 [P] [US2] Integrate the 031 install/update/activation routes in `infrahub_sync/service/adapter_actions.py` and `adapter_routes.py` once available. Bind manage-adapters for those operations, preserve source/build policy and internal identities, and test forbidden, installed and upgraded results in `tests/service/`.
+- [X] T014 [US2] Update the 031 adapter controls and `frontend/src/features/credentials/`, CLI help/error text and tests in `tests/cli/` to reflect the two distinct roles. Confirm a Configuration Manager can select existing items without being offered either administrative action.
 
 ## Phase 5 — US3, cross-account run operations (P2)
 

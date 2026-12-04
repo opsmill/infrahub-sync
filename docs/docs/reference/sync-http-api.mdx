@@ -231,12 +231,12 @@ A credential resource holds no value:
 
 | Method and path | Who | Request and answer |
 | --- | --- | --- |
-| `GET /credentials` | every signed-in account | Query `offset` and `limit`. Returns `{"items": [...], "next_offset"}`, sorted by name. `next_offset` is `null` on the last page. |
-| `GET /credentials/{name}` | every signed-in account | Returns one credential. `404`, code `credential-not-found`, when no credential has the name. |
-| `POST /credentials` | administrator | Takes `{"name", "description"?, "username"?, "password"?, "token"?}`. Returns `201` and the credential at revision 1. |
-| `PUT /credentials/{name}/value` | administrator | Takes `{"username"?, "password"?, "token"?}`, the whole new set of fields. Returns the credential with its revision raised by one. |
-| `PATCH /credentials/{name}` | administrator | Takes `{"description"}`. Returns the credential with the same revision. |
-| `DELETE /credentials/{name}` | administrator | Takes no body. Returns `204` with no body. `404`, code `credential-not-found`, when no credential has the name. `409`, code `credential-in-use`, while something current names the credential. |
+| `GET /credentials` | Configuration Manager, Credential Manager or administrator | Query `offset` and `limit`. Returns `{"items": [...], "next_offset"}`, sorted by name. `next_offset` is `null` on the last page. |
+| `GET /credentials/{name}` | Configuration Manager, Credential Manager or administrator | Returns one credential. `404`, code `credential-not-found`, when no credential has the name. |
+| `POST /credentials` | Credential Manager or administrator | Takes `{"name", "description"?, "username"?, "password"?, "token"?}`. Returns `201` and the credential at revision 1. |
+| `PUT /credentials/{name}/value` | Credential Manager or administrator | Takes `{"username"?, "password"?, "token"?}`, the whole new set of fields. Returns the credential with its revision raised by one. |
+| `PATCH /credentials/{name}` | Credential Manager or administrator | Takes `{"description"}`. Returns the credential with the same revision. |
+| `DELETE /credentials/{name}` | Credential Manager or administrator | Takes no body. Returns `204` with no body. `404`, code `credential-not-found`, when no credential has the name. `409`, code `credential-in-use`, while something current names the credential. |
 
 - The four changing routes need an `Idempotency-Key` header. The stored answer of a repeated
   request is the credential resource, which holds no value. A repeated deletion with the same key
@@ -245,8 +245,8 @@ A credential resource holds no value:
   Each value is 1 to 4,096 characters with no control character. Another set or value answers
   `422`, code `credential-fields-invalid`.
 - A second creation with the same name answers `409`, code `credential-exists`.
-- A caller that is not an administrator receives `403`, code `forbidden`, on the four changing
-  routes. The checks name the permission `manage-credentials`, which administrators hold.
+- The four changing routes return `403 forbidden` unless the caller has `manage-credentials`
+  through the Credential Manager role or administrator level.
 - A `422` answer never repeats the submitted body.
 - The Sync API does not start without `INFRAHUB_SYNC_ENCRYPTION_KEY`; see
   [Start the API](#start-the-api).
@@ -411,23 +411,23 @@ route releases the values to that stage.
 ## Registered adapters
 
 An adapter file is one zip archive that holds the code of one version of a source adapter and its
-declaration. An administrator installs a version, from a prebuilt adapter file, a source archive or
+declaration. An Adapter Manager or administrator installs a version, from a prebuilt adapter file, a source archive or
 an adapter source, and the installed version becomes the active version of the adapter for every
-configuration. Every signed-in account can list the adapters, view an adapter and one of its
-versions, read the history of an adapter and view a build job. The adapter sources and the package
+configuration. Configuration Managers can list adapters and read version declarations. Adapter Managers and
+administrators can also view builds, adapter details and history. The adapter sources and the package
 index setting are read and changed by an administrator only.
 
 | Method and path | Who | What it does |
 | --- | --- | --- |
-| `GET /adapters` | every signed-in account | Lists the adapters, one item for each adapter. Query `name`, `limit` and `cursor`. Returns `{"items": [...], "next_cursor"}`, ordered by name. |
-| `GET /adapters/{name}` | every signed-in account | Returns the item of one adapter with `versions`, each kept and removed version, and `configurations_not_valid`. `404 adapter-not-found` when the adapter has no version. |
-| `GET /adapters/{name}/versions/{version}` | every signed-in account | Returns one adapter version, also a removed one, with `declaration`. `404 adapter-version-not-found`. |
-| `GET /adapters/{name}/history` | every signed-in account | Returns the history of the adapter, newest first. Query `limit` and `cursor`. |
-| `GET /adapter-builds/{build_job_id}` | every signed-in account | Returns one build job. `404 adapter-build-not-found`. |
-| `POST /adapters/install/file` | administrator | Installs a prebuilt adapter file. |
-| `POST /adapters/install/source` | administrator | Stores a source archive and starts a build job. |
-| `POST /adapters/install/adapter-source` | administrator | Starts a build job that reads an adapter source at a tag or a commit. |
-| `POST /adapters/{name}/activate` | administrator | Makes a kept version active. |
+| `GET /adapters` | Configuration Manager, Adapter Manager or administrator | Lists the adapters, one item for each adapter. Query `name`, `limit` and `cursor`. Returns `{"items": [...], "next_cursor"}`, ordered by name. |
+| `GET /adapters/{name}` | Adapter Manager or administrator | Returns the item of one adapter with `versions`, each kept and removed version, and `configurations_not_valid`. `404 adapter-not-found` when the adapter has no version. |
+| `GET /adapters/{name}/versions/{version}` | Configuration Manager, Adapter Manager or administrator | Returns one adapter version, also a removed one, with `declaration`. `404 adapter-version-not-found`. |
+| `GET /adapters/{name}/history` | Adapter Manager or administrator | Returns the history of the adapter, newest first. Query `limit` and `cursor`. |
+| `GET /adapter-builds/{build_job_id}` | Adapter Manager or administrator | Returns one build job. `404 adapter-build-not-found`. |
+| `POST /adapters/install/file` | Adapter Manager or administrator | Installs a prebuilt adapter file. |
+| `POST /adapters/install/source` | Adapter Manager or administrator | Stores a source archive and starts a build job. |
+| `POST /adapters/install/adapter-source` | Adapter Manager or administrator | Starts a build job that reads an adapter source at a tag or a commit. |
+| `POST /adapters/{name}/activate` | Adapter Manager or administrator | Makes a kept version active. |
 | `DELETE /adapters/{name}/versions/{version}` | administrator | Removes the file of a kept version that is not active. |
 | `GET /adapter-sources`, `GET /adapter-sources/{name}` | administrator | Lists the adapter sources, or returns one. |
 | `POST /adapter-sources`, `POST /adapter-sources/{name}/token`, `DELETE /adapter-sources/{name}` | administrator | Creates an adapter source, changes or removes its token, and deletes it. |
@@ -442,7 +442,7 @@ An adapter item of `GET /adapters`:
     "version": "1.5.0",
     "sha256": "…",
     "origin": "api",
-    "origin_text": "installed by an administrator",
+    "origin_text": "installed through the Sync API",
     "source": {"kind": "adapter-source", "adapter_source": "opsmill", "address": "https://github.com/opsmill/infrahub-sync", "reference": "adapters/netbox/1.5.0", "directory": "adapters/netbox", "commit": "…"},
     "supports_this_sync_version": true,
     "activated_by": "admin",
@@ -456,8 +456,8 @@ An adapter item of `GET /adapters`:
 ```
 
 - `origin` is `image` for a version that a start took from the Sync image, and `api` for a version
-  that an administrator installed. `origin_text` is `from the Sync image` or
-  `installed by an administrator`.
+  installed by API request. `origin_text` is `from the Sync image` or
+  `installed through the Sync API`.
 - `source.kind` is `archive`, `adapter-source`, `file` or `image`. `adapter_source`, `address`,
   `reference`, `directory` and `commit` are set for `adapter-source` only, and `sha256` of the archive
   for `archive` only. `source` holds no token.
@@ -669,7 +669,7 @@ refused with `adapter-not-installed`. The Sync package holds no source adapter o
 
 ### Install a prebuilt adapter file
 
-An administrator installs a prebuilt adapter file with `POST /adapters/install/file`, or with
+An Adapter Manager or administrator installs a prebuilt adapter file with `POST /adapters/install/file`, or with
 `infrahub-sync adapters install --file FILE`. The body is the bytes of the file, with
 `Content-Type: application/zip`. The request needs an `Idempotency-Key` header and the query
 parameter `reason`, and takes the query parameters `check` and `allow_reserved_name`.
@@ -743,7 +743,7 @@ Sync verifies no signature of an adapter file: the signature, its keys and the s
 
 | Status | Code | Cause |
 | --- | --- | --- |
-| 403 | `forbidden` | The caller is not an administrator. The Sync API answers before it reads the body. |
+| 403 | `forbidden` | The caller needs the Adapter Manager role or administrator level. The Sync API answers before it reads the body. |
 | 413 | `adapter-file-too-large` | The body is larger than `INFRAHUB_SYNC_ADAPTER_FILE_MAX_BYTES` (64 MiB unless set). |
 | 422 | `adapter-file-too-large` | The file unpacks to more than `INFRAHUB_SYNC_ADAPTER_UNPACKED_MAX_BYTES` (256 MiB unless set), or holds more members than `INFRAHUB_SYNC_ADAPTER_MAX_MEMBERS` (40,000 unless set). |
 | 422 | `adapter-file-unreadable` | The body is not a zip archive, or a member breaks the rules of the archive. |
@@ -786,7 +786,7 @@ content of the file.
 
 ### Install from a source archive
 
-An administrator sends the source of an adapter project with `POST /adapters/install/source`, or
+An Adapter Manager or administrator sends the source of an adapter project with `POST /adapters/install/source`, or
 with `infrahub-sync adapters install DIRECTORY`. The body is a source archive, with
 `Content-Type: application/zip`: the files `pyproject.toml`, `uv.lock` and
 `infrahub-sync-adapter.json` and the package of the adapter. The request needs an `Idempotency-Key`
@@ -801,7 +801,7 @@ archive and no job. With `INFRAHUB_SYNC_SOURCE_BUILDS=false`, the request is ref
 
 | Status | Code | Cause |
 | --- | --- | --- |
-| 403 | `forbidden` | The caller is not an administrator. The Sync API answers before it reads the body. |
+| 403 | `forbidden` | The caller needs the Adapter Manager role or administrator level. The Sync API answers before it reads the body. |
 | 413 | `adapter-source-too-large` | The body is larger than `INFRAHUB_SYNC_ADAPTER_SOURCE_MAX_BYTES` (16 MiB unless set). |
 | 422 | `adapter-source-builds-disabled` | `INFRAHUB_SYNC_SOURCE_BUILDS` is `false`. Build the adapter file with `infrahub-sync adapters build` and install it with `POST /adapters/install/file`. |
 | 422 | `adapter-source-invalid` | The archive breaks a rule of a source archive. `details.field` names the member or the rule. |
@@ -819,7 +819,7 @@ A refusal writes `infrahub_sync.adapter.install_refused`, with the code in `deta
 
 ### Install from an adapter source
 
-An administrator installs from a Git repository that an adapter source records with
+An Adapter Manager or administrator installs from a Git repository that an adapter source records with
 `POST /adapters/install/adapter-source`, or with
 `infrahub-sync adapters install --source NAME --ref REFERENCE [--directory PATH]`. The request needs an
 `Idempotency-Key` header. The body names the adapter source, never a token or an address:
@@ -853,7 +853,7 @@ is refused, including a check.
 
 | Status | Code | Cause |
 | --- | --- | --- |
-| 403 | `forbidden` | The caller is not an administrator. |
+| 403 | `forbidden` | The caller needs the Adapter Manager role or administrator level. |
 | 404 | `adapter-source-not-found` | No adapter source has this name. |
 | 409 | `idempotency-conflict` | The `Idempotency-Key` was sent before with another body. |
 | 422 | `adapter-source-builds-disabled` | `INFRAHUB_SYNC_SOURCE_BUILDS` is `false`, including for a check. |
@@ -916,7 +916,7 @@ answers `200` with the answer of an install. With `"check": true`, nothing chang
 
 | Status | Code | Meaning |
 | --- | --- | --- |
-| 403 | `forbidden` | The caller is not an administrator. |
+| 403 | `forbidden` | The caller needs the Adapter Manager role or administrator level. |
 | 404 | `adapter-version-not-found` | No adapter version has the name and the version. |
 | 409 | `adapter-version-not-kept` | The file of the version was removed. Install the same file again first. |
 | 409 | `adapter-version-active` | The version is active already. |
@@ -1274,7 +1274,7 @@ refuse it and does not record it.
 | `adapters.versions[].configurations` | The number of configurations whose source names the adapter. It can be `0`. |
 | `adapters.newer_versions` | With a token only. Each adapter with a newer maintained version: `active` is its active version and `available` the newest kept version that a start added. Empty when the status is `unknown`. |
 
-- To repair a version that cannot run, an administrator installs another version of the adapter with
+- To repair a version that cannot run, an Adapter Manager or administrator installs another version of the adapter with
   `infrahub-sync adapters install`, or makes a kept version active with
   `infrahub-sync adapters activate`. To repair a configuration that is not valid, register a fixed
   configuration version with `infrahub-sync configs version`.

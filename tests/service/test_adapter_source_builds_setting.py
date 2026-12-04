@@ -20,6 +20,7 @@ pytest.importorskip("fastapi")
 pytest.importorskip("prefect")
 pytest.importorskip("cryptography")
 
+from infrahub_sync.account_roles import Role
 from infrahub_sync.adapter_files.archive import DEFAULT_ARCHIVE_LIMITS
 from infrahub_sync.adapter_files.libraries import packaged_provided_libraries
 from infrahub_sync.execution import redaction_scope
@@ -155,12 +156,13 @@ def test_prebuilt_uploads_can_be_disabled_independently(
 ) -> None:
     monkeypatch.setenv("INFRAHUB_SYNC_PREBUILT_INSTALLS", "false")
     api = build_api("true")
+    api.store.set_account_role(api.identifier("alice"), Role.ADAPTER_MANAGER, granted=True)
     me = api.client.get("/me", headers=admin_headers()).json()
     assert me["source_builds"] is True
     assert me["prebuilt_installs"] is False
     response = api.client.post(
         "/adapters/install/file",
-        headers=admin_headers(_key()),
+        headers={**api.token_headers("alice"), "Idempotency-Key": _key()},
         params={"reason": REASON, "check": str(check).lower()},
         content=b"unread",
     )
@@ -178,13 +180,14 @@ def test_an_install_from_a_source_archive_is_refused_before_anything_is_stored(
     tmp_path: Path,
     check: bool,  # noqa: FBT001
 ) -> None:
+    api.store.set_account_role(api.identifier("alice"), Role.ADAPTER_MANAGER, granted=True)
     params: dict[str, str] = {"reason": REASON}
     if check:
         params["check"] = "true"
 
     response = api.client.post(
         "/adapters/install/source",
-        headers=admin_headers(_key()),
+        headers={**api.token_headers("alice"), "Idempotency-Key": _key()},
         params=params,
         content=b"a source archive that is never read",
     )

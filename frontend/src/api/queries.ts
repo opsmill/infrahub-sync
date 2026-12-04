@@ -870,8 +870,8 @@ export const CREDENTIAL_NAME_PATTERN = /^[a-z][a-z0-9-]{0,62}$/;
  */
 const CREDENTIAL_ERRORS: Record<string, { title: string; detail?: string }> = {
   forbidden: {
-    title: "Only an administrator can create, change or delete credentials",
-    detail: "Ask an administrator to create or change credentials.",
+    title: "Changing credentials requires the Credential Manager role or an administrator",
+    detail: "Ask a Credential Manager to create or change credentials.",
   },
   "credential-exists": {
     title: "A credential with this name exists",
@@ -894,7 +894,7 @@ const CREDENTIAL_ERRORS: Record<string, { title: string; detail?: string }> = {
   "credential-field-missing": {
     title: "A stored credential lacks a field that the configuration needs",
     detail:
-      "Ask an administrator to change the value of the credential so that it holds the field, or register a version that names another credential.",
+      "Ask a Credential Manager to change the value of the credential so that it holds the field, or register a version that names another credential.",
   },
   "credential-method-unknown": {
     title: "No stored field is known for the adapter or the authentication method of a block",
@@ -913,7 +913,7 @@ const CREDENTIAL_ERRORS: Record<string, { title: string; detail?: string }> = {
   "credential-undecryptable": {
     title: "The Sync service cannot decrypt the stored value of a credential",
     detail:
-      "The encryption key of the Sync service may have changed. Ask an administrator to change the value of the credential, which stores it again.",
+      "The encryption key of the Sync service may have changed. Ask a Credential Manager to change the value of the credential, which stores it again.",
   },
   "destination-credential-not-named": {
     title: "The destination of this version names no stored credential",
@@ -942,14 +942,14 @@ export function describeCredentialError(error: unknown): DescribedError {
           ...described,
           title: "No stored credential with this name",
           detail:
-            "Another administrator may have deleted it. The Credentials page lists the credentials that exist.",
+            "The credential may have been deleted. The Credentials page lists the credentials that exist.",
           notFound: true,
         }
       : {
           ...described,
           title: "The configuration names a stored credential that does not exist",
           detail:
-            "Ask an administrator to create the credential on the Credentials page, then try again.",
+            "Ask a Credential Manager to create the credential on the Credentials page, then try again.",
           notFound: false,
         };
   }
@@ -966,8 +966,9 @@ export function describeCredentialError(error: unknown): DescribedError {
  */
 const ADAPTER_ERRORS: Record<string, { title: string; detail?: string }> = {
   forbidden: {
-    title: "Only an administrator can install adapters or add adapter sources",
-    detail: "Ask an administrator to install the adapter version.",
+    title: "Adapter operation forbidden",
+    detail:
+      "An Adapter Manager or administrator can install adapter versions. Managing sources requires an administrator.",
   },
   "adapter-version-exists": {
     title: "This version is already known with another checksum",

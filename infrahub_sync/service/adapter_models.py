@@ -66,7 +66,7 @@ class AdapterSourceResource(BaseModel):
 class ActiveAdapterVersionResource(BaseModel):
     """The active version of an adapter, its origin and source, and who made it active and when.
 
-    ``origin_text`` is ``from the Sync image`` or ``installed by an administrator``.
+    ``origin_text`` is ``from the Sync image`` or ``installed through the Sync API``.
     ``activated_by`` holds an account identifier here, or the reserved actor of a start; the
     answer shows its name. ``reserved_name_override`` is true when the history entry that made the
     version active records a prebuilt file installed under a reserved name with the option

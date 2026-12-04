@@ -151,6 +151,9 @@ type Sent = { path: string; init: Init };
 /** Answers of a mocked Sync API: the reads, the build jobs as queues of states, and each POST in turn. */
 function mockApi({
   administrator = true,
+  permissions = administrator
+    ? ["read-adapters", "manage-adapters", "read-adapter-builds", "manage-adapter-sources"]
+    : ["read-adapters"],
   sourceBuilds = true,
   prebuiltInstalls = true,
   adapters = ADAPTERS,
@@ -158,6 +161,7 @@ function mockApi({
   sourcesFail = false,
 }: {
   administrator?: boolean;
+  permissions?: string[];
   sourceBuilds?: boolean;
   prebuiltInstalls?: boolean;
   adapters?: Adapter[];
@@ -183,6 +187,7 @@ function mockApi({
         body: {
           name: "alice",
           administrator,
+          permissions,
           source_builds: sourceBuilds,
           prebuilt_installs: prebuiltInstalls,
         },
@@ -941,9 +946,10 @@ describe("AdaptersPage, prebuilt-only mode", () => {
 describe("AdaptersPage, another account", () => {
   it("views the list and the sources of the active versions, with no control", async () => {
     const api = mockApi({ administrator: false });
-    await show("/adapters", { administrator: false });
+    await show("/adapters?build=restricted", { administrator: false });
+    expect(api.gets).not.toContain("/adapter-builds/{build_job_id}");
 
-    expect(screen.getByText("Ask an administrator to install an adapter version.")).toBeTruthy();
+    expect(screen.getByText("Ask an Adapter Manager to install an adapter version.")).toBeTruthy();
     expect(side().getByRole("button", { name: /^acme-adapters/ })).toBeTruthy();
     expect(screen.queryByRole("button", { name: /^Update/ })).toBeNull();
     expect(side().queryByRole("button", { name: /Add a source/ })).toBeNull();
@@ -957,4 +963,18 @@ describe("AdaptersPage, another account", () => {
     expect(screen.queryByTestId("zip-input")).toBeNull();
     expect(api.gets).not.toContain("/adapter-sources");
   });
+});
+
+it("lets an Adapter Manager update installed software without offering source administration", async () => {
+  const api = mockApi({
+    administrator: false,
+    permissions: ["read-adapters", "manage-adapters", "read-adapter-builds"],
+  });
+  await show("/adapters?entry=add", { administrator: false });
+  fireEvent.click(await screen.findByRole("button", { name: "Update netbox" }));
+  expect(screen.queryByRole("button", { name: "Add the OpsMill repository" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Add a source" })).toBeNull();
+  press("Install from a saved source");
+  expect(await screen.findByLabelText("Adapter source name")).toBeTruthy();
+  expect(api.gets).not.toContain("/adapter-sources");
 });

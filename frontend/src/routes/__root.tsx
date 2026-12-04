@@ -23,7 +23,7 @@ import { TanStackRouterDevtoolsPanel } from "@tanstack/react-router-devtools";
 import { type ComponentPropsWithRef, type ReactNode, useEffect, useRef, useState } from "react";
 import { cn } from "tailwind-variants";
 import { signOut } from "#/api/client";
-import { describeError, healthQuery, meQuery, versionQuery } from "#/api/queries";
+import { describeError, hasPermission, healthQuery, meQuery, versionQuery } from "#/api/queries";
 import { announce, LiveRegion } from "#/components/announcer";
 import { FOCUS, FOCUS_RAC } from "#/components/classes";
 import { ArrowRightIcon, StateIcon } from "#/components/icons";
@@ -454,7 +454,8 @@ function RootComponent() {
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const section = sectionOf(pathname);
   // Only an administrator is offered the Accounts page; the Sync API refuses it to the others.
-  const administrator = useQuery(meQuery()).data?.administrator === true;
+  const me = useQuery(meQuery()).data;
+  const administrator = me?.administrator === true;
 
   const headerRef = useHeaderHeight();
   const mainRef = useRef<HTMLElement>(null);
@@ -546,26 +547,28 @@ function RootComponent() {
             >
               Schedules
             </Link>
-            {/* Every signed-in account views the adapters; only an administrator installs them. */}
-            <Link
-              to="/adapters"
-              activeOptions={{ exact: true, includeSearch: false }}
-              className={NAV}
-              data-current={section === "adapters" ? "" : undefined}
-              aria-current={section === "adapters" ? "true" : undefined}
-            >
-              Adapters
-            </Link>
-            {/* Every signed-in account views the credentials; only an administrator changes them. */}
-            <Link
-              to="/credentials"
-              activeOptions={{ exact: true, includeSearch: false }}
-              className={NAV}
-              data-current={section === "credentials" ? "" : undefined}
-              aria-current={section === "credentials" ? "true" : undefined}
-            >
-              Credentials
-            </Link>
+            {hasPermission(me, "read-adapters") && (
+              <Link
+                to="/adapters"
+                activeOptions={{ exact: true, includeSearch: false }}
+                className={NAV}
+                data-current={section === "adapters" ? "" : undefined}
+                aria-current={section === "adapters" ? "true" : undefined}
+              >
+                Adapters
+              </Link>
+            )}
+            {hasPermission(me, "read-credentials") && (
+              <Link
+                to="/credentials"
+                activeOptions={{ exact: true, includeSearch: false }}
+                className={NAV}
+                data-current={section === "credentials" ? "" : undefined}
+                aria-current={section === "credentials" ? "true" : undefined}
+              >
+                Credentials
+              </Link>
+            )}
             {administrator && (
               <Link
                 to="/accounts"

@@ -17,6 +17,7 @@ export function UpdatePanel({
   adapter,
   sourceBuilds,
   prebuiltInstalls,
+  canManageSources,
   side,
   saved,
   adapters,
@@ -27,6 +28,7 @@ export function UpdatePanel({
   adapter: Adapter;
   sourceBuilds: boolean;
   prebuiltInstalls: boolean;
+  canManageSources: boolean;
   side: readonly SideSource[];
   /** The saved adapter sources of `GET /adapter-sources`. */
   saved: readonly AdapterSource[];
@@ -39,14 +41,13 @@ export function UpdatePanel({
   const s = adapter.active?.source;
   const own =
     s?.kind === "adapter-source"
-      ? side.find((x) => x.saved && x.name === s.adapter_source)
+      ? side.find((x) => (x.saved || !canManageSources) && x.name === s.adapter_source)
       : undefined;
-  const opsmill = side.find((x) => x.saved && isOpsmillAddress(x.address));
+  const opsmill = side.find((x) => (x.saved || !canManageSources) && isOpsmillAddress(x.address));
   const image = s?.kind === "image";
   const fromRepo = own ?? (image ? opsmill : undefined);
-  const [way, setWay] = useState<"repo" | "file">(
-    sourceBuilds && (fromRepo || image) ? "repo" : "file"
-  );
+  const canUseRepo = Boolean(fromRepo || (image && canManageSources));
+  const [way, setWay] = useState<"repo" | "file">(sourceBuilds && canUseRepo ? "repo" : "file");
   const addOpsmill = useAddOpsmill(saved, onSourceAdded);
 
   if (prebuiltInstalls && dropped) {
@@ -70,7 +71,7 @@ export function UpdatePanel({
       }
       onEscape={onClose}
     >
-      {prebuiltInstalls && sourceBuilds && (image || own) && (
+      {prebuiltInstalls && sourceBuilds && canUseRepo && (
         <div role="radiogroup" aria-label="Update from" className="-mt-1 flex flex-wrap gap-1">
           {(
             [
@@ -110,7 +111,7 @@ export function UpdatePanel({
           onJob={onJob}
         />
       )}
-      {sourceBuilds && way === "repo" && !fromRepo && (
+      {sourceBuilds && way === "repo" && canManageSources && !fromRepo && (
         <div className="flex flex-col gap-3">
           <p className="text-pretty text-foreground-muted text-sm">
             {adapter.name} came with the Sync image. Its new versions are released in the OpsMill

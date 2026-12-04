@@ -1,7 +1,7 @@
 """The routes of adapter sources (spec 031, contracts/http-api.md).
 
 ``adapter_access_router`` builds them and ``app.py`` mounts them once. Every route needs
-``manage-adapters`` (administrators), the reads included, and every change takes ``Idempotency-Key``:
+``manage-adapter-sources`` (administrators), the reads included, and every change takes ``Idempotency-Key``:
 
 - ``GET /adapter-sources``, ``GET /adapter-sources/{name}``, ``POST /adapter-sources``,
   ``POST /adapter-sources/{name}/token`` and ``DELETE /adapter-sources/{name}``: the adapter sources.
@@ -55,7 +55,7 @@ def adapter_access_router(
     router = APIRouter()
 
     def manage(operation: str) -> Any:
-        """Return the dependency that lets a holder of ``manage-adapters`` through, and records a refusal."""
+        """Return the dependency that lets a holder of ``manage-adapter-sources`` through, and records a refusal."""
 
         def require(principal: Annotated[Principal, Depends(authenticate)]) -> Principal:
             actions.require_permission(principal, operation)

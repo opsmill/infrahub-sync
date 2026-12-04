@@ -327,7 +327,7 @@ export interface InstallPreset {
   tagIsPrefix: boolean;
 }
 
-type InstallProblem = { field: "tag" | "reason"; text: string };
+type InstallProblem = { field: "source" | "tag" | "reason"; text: string };
 
 /**
  * The install from one adapter source: "Check" sends the check, "Install without a check" the
@@ -339,12 +339,13 @@ export function SourceInstall({
   onClose,
   onJob,
 }: {
-  source: SideSource;
+  source?: SideSource;
   preset?: InstallPreset;
   onClose: () => void;
   onJob: (job: BuildJob) => void;
 }) {
   const id = useId();
+  const [sourceName, setSourceName] = useState("");
   const [tag, setTag] = useState(preset?.tag ?? "");
   const [directory, setDirectory] = useState(preset?.directory ?? "");
   const [reason, setReason] = useState("");
@@ -356,7 +357,10 @@ export function SourceInstall({
     if (pending) return;
     const t = tag.trim();
     let found: InstallProblem | undefined;
-    if (!t) found = { field: "tag", text: "Type the tag or the commit to read." };
+    const name = source?.name ?? sourceName.trim();
+    if (!SOURCE_NAME_PATTERN.test(name))
+      found = { field: "source", text: "Enter the name of a saved adapter source." };
+    else if (!t) found = { field: "tag", text: "Type the tag or the commit to read." };
     else if (preset?.tagIsPrefix && preset.tag && t === preset.tag)
       found = { field: "tag", text: `Type the version after ${preset.tag}.` };
     else if (!check && !reason.trim())
@@ -370,7 +374,7 @@ export function SourceInstall({
     setPending(true);
     const result = await installFromAdapterSource(
       {
-        adapterSource: source.name,
+        adapterSource: name,
         reference: t,
         directory,
         reason: reason.trim() || CHECK_REASON,
@@ -406,14 +410,36 @@ export function SourceInstall({
       }}
     >
       <p className="-mt-2 max-w-[90ch] text-pretty text-foreground-muted text-xs [overflow-wrap:anywhere]">
-        A worker reads <span className="font-mono">{source.address}</span> at the tag or the commit.
-        A check reads the declaration and checks the configurations; it installs nothing. Escape
-        cancels.
+        A worker reads{" "}
+        <span className="font-mono">{source?.address || "the saved repository"}</span> at the tag or
+        the commit. A check reads the declaration and checks the configurations; it installs
+        nothing. Escape cancels.
       </p>
       <fieldset
         disabled={pending}
         className="m-0 grid min-w-0 gap-4 border-0 p-0 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]"
       >
+        {!source && (
+          <Field
+            id={`${id}-source`}
+            label="Adapter source name"
+            hint="Use the name of a source saved by an administrator."
+          >
+            <input
+              id={`${id}-source`}
+              className={cn(INPUT, "font-mono")}
+              value={sourceName}
+              maxLength={63}
+              onChange={(e) => {
+                setSourceName(e.target.value);
+                touch();
+              }}
+              {...TEXT_INPUT}
+              aria-invalid={problem?.field === "source" || undefined}
+              aria-describedby={`${id}-source-hint`}
+            />
+          </Field>
+        )}
         <Field
           id={`${id}-tag`}
           label="Tag or commit"

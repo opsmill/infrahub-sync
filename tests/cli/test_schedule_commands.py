@@ -396,7 +396,7 @@ def test_show_prints_that_the_schedule_waits_for_an_adapter_action_with_the_conf
         "(adapter-not-installed); these runs do not count as failed runs"
     ) in stderr
     assert (
-        "hint: `infrahub-sync runs show run-11` gives the cause and the next action; an administrator installs "
+        "hint: `infrahub-sync runs show run-11` gives the cause and the next action; an Adapter Manager installs "
         "another version with `infrahub-sync adapters install`, or makes a kept version active with "
         "`infrahub-sync adapters activate netbox <version>`"
     ) in stderr

@@ -160,6 +160,7 @@ def deployment(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Callable[...,
     def build(**changes: Any) -> Deployment:  # noqa: ANN401
         settings = _settings(**changes)
         api = build_account_api(tmp_path, monkeypatch, adapter_settings=settings, alice_roles=(Role.ADAPTER_MANAGER,))
+        api.add("observer")
         return Deployment(api, tmp_path.resolve(), settings)
 
     return build
@@ -1154,19 +1155,19 @@ def test_a_failure_of_the_object_store_answers_503_and_records_nothing(
 # --- Who may act (FR-016, FR-017) ---------------------------------------------------------------
 
 
-def test_an_account_that_is_not_an_administrator_is_refused_and_the_refusal_is_recorded(
+def test_an_account_without_manage_adapters_is_refused_and_the_refusal_is_recorded(
     deployment: Callable[..., Deployment],
 ) -> None:
     site = deployment()
 
-    response = site.install(_file(), account="alice")
+    response = site.install(_file(), account="observer")
 
     assert (response.status_code, _error(response)["code"]) == (403, "forbidden")
     assert site.rows() == []
     assert site.objects() == []
     (event,) = site.events()
     assert (event.event_type, event.operation, event.outcome) == (REFUSED, "adapter-install", "refused-authorization")
-    assert event.actor == site.api.identifier("alice")
+    assert event.actor == site.api.identifier("observer")
     assert event.details is not None
     assert event.details.cause == "manage-adapters"
     assert event.details.sha256 is None
@@ -1175,7 +1176,7 @@ def test_an_account_that_is_not_an_administrator_is_refused_and_the_refusal_is_r
 def test_a_refused_account_is_answered_before_the_file_limit_is_applied(deployment: Callable[..., Deployment]) -> None:
     site = deployment()
 
-    response = site.install(b"\0" * (LIMITS.max_file_bytes + 1), account="alice")
+    response = site.install(b"\0" * (LIMITS.max_file_bytes + 1), account="observer")
 
     assert (response.status_code, _error(response)["code"]) == (403, "forbidden")
     assert [event.outcome for event in site.events()] == ["refused-authorization"]
@@ -1198,7 +1199,7 @@ class _CountingBody:
 
 UNREAD_REFUSALS: dict[str, tuple[str | None, bool, int, str]] = {
     # The account, whether the request has a key, and the answer.
-    "an-account-that-is-not-an-administrator": ("alice", True, 403, "forbidden"),
+    "an-account-without-manage-adapters": ("observer", True, 403, "forbidden"),
     "no-token": (None, True, 401, "unauthenticated"),
     "no-idempotency-key": ("root", False, 422, "idempotency-key-required"),
     "a-stated-length-above-the-limit": ("root", True, 413, "adapter-file-too-large"),
@@ -1239,7 +1240,7 @@ def test_an_accepted_install_reads_the_body(deployment: Callable[..., Deployment
     assert counting.parts_read > 0
 
 
-def test_any_account_lists_the_adapters_and_views_an_adapter_and_a_version(
+def test_an_adapter_manager_lists_the_adapters_and_views_an_adapter_and_a_version(
     deployment: Callable[..., Deployment],
 ) -> None:
     site = deployment()
@@ -1259,7 +1260,7 @@ def test_any_account_lists_the_adapters_and_views_an_adapter_and_a_version(
         "version": "1.0.0",
         "sha256": hashlib.sha256(data).hexdigest(),
         "origin": "api",
-        "origin_text": "installed by an administrator",
+        "origin_text": "installed through the Sync API",
         "source": {
             "kind": "file",
             "sha256": None,

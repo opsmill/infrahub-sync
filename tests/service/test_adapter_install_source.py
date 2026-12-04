@@ -165,6 +165,7 @@ def deployment(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Callable[...,
         api = build_account_api(
             tmp_path, monkeypatch, adapter_settings=_settings(**changes), alice_roles=(Role.ADAPTER_MANAGER,)
         )
+        api.add("observer")
         site = Deployment(api, tmp_path.resolve())
         # The service submits through its orchestration, as it does in a deployment.
         monkeypatch.setattr(api.service, "_orchestration", site.orchestration)
@@ -187,7 +188,7 @@ def test_an_accepted_source_is_stored_with_a_waiting_job_whose_flow_run_names_th
     data = _archive()
     checksum = hashlib.sha256(data).hexdigest()
 
-    response = site.install(data)
+    response = site.install(data, account="alice")
 
     assert response.status_code == 202, response.text
     body = response.json()
@@ -208,7 +209,7 @@ def test_an_accepted_source_is_stored_with_a_waiting_job_whose_flow_run_names_th
             "commit": None,
         },
         "check": False,
-        "requested_by": "root",
+        "requested_by": "alice",
         "requested_at": body["requested_at"],
         "started_at": None,
         "ended_at": None,
@@ -440,12 +441,12 @@ def test_a_body_above_the_limit_of_a_source_archive_is_refused_with_413(
     assert site.jobs() == []
 
 
-def test_an_account_that_is_not_an_administrator_is_refused_before_the_body(
+def test_an_account_without_manage_adapters_is_refused_before_the_body(
     deployment: Callable[..., Deployment],
 ) -> None:
     site = deployment()
 
-    response = site.install(_archive(), account="alice")
+    response = site.install(_archive(), account="observer")
 
     assert response.status_code == 403
     assert _error(response)["code"] == "forbidden"

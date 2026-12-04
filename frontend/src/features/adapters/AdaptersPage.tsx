@@ -1,8 +1,7 @@
 /*
  * The Adapters page, "Sources on the side" (spec 031, decision of 2026-12-01,
  * contracts/web-interface.md). A side column lists where adapters come from; choosing an entry
- * filters the list and shows what the entry is. An administrator installs, updates and adds adapter
- * sources here; another account views the list.
+ * filters the list and shows what the entry is. Adapter Managers install and update versions. Administrators may also add sources.
  */
 import { Button, Card } from "@infrahub/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -10,11 +9,17 @@ import { useNavigate, useSearch } from "@tanstack/react-router";
 import { type ReactNode, useRef, useState } from "react";
 import { cn } from "tailwind-variants";
 
-import { adapterBuildQuery, adapterSourcesQuery, adaptersQuery, meQuery } from "#/api/queries";
+import {
+  adapterBuildQuery,
+  adapterSourcesQuery,
+  adaptersQuery,
+  hasPermission,
+  meQuery,
+} from "#/api/queries";
 import type { Adapter, AdapterSource, BuildJob } from "#/api/types";
 import { FOCUS_RAC } from "#/components/classes";
-import { Bar, ErrorPanel, Notice } from "#/components/page";
-import { originOf, type SideSource, sideSources } from "#/domain/adapters";
+import { Bar, ErrorPanel, Notice, PageMessage } from "#/components/page";
+import { isOpsmillAddress, originOf, type SideSource, sideSources } from "#/domain/adapters";
 import { formatRelative, useNow } from "#/lib/time";
 import { useDocumentTitle } from "#/lib/title";
 
@@ -182,7 +187,15 @@ function AdapterRow({
   );
 }
 
-function SourceFacts({ source, count }: { source: SideSource; count: number }) {
+function SourceFacts({
+  source,
+  count,
+  canManageSources,
+}: {
+  source: SideSource;
+  count: number;
+  canManageSources: boolean;
+}) {
   const access =
     source.tokenSet === null
       ? "Git repository"
@@ -198,7 +211,10 @@ function SourceFacts({ source, count }: { source: SideSource; count: number }) {
       )}
       {access} · <span className="tabular-nums">{count}</span>{" "}
       {count === 1 ? "adapter" : "adapters"}
-      {!source.saved && source.tokenSet === null && " · not saved as an adapter source"}
+      {canManageSources &&
+        !source.saved &&
+        source.tokenSet === null &&
+        " · not saved as an adapter source"}
     </p>
   );
 }
@@ -226,19 +242,21 @@ export function AdaptersPage() {
   const client = useQueryClient();
   const now = useNow();
   const me = useQuery(meQuery());
-  const administrator = me.data?.administrator === true;
+  const canInstall = hasPermission(me.data, "manage-adapters");
+  const canManageSources = hasPermission(me.data, "manage-adapter-sources");
+  const canRead = hasPermission(me.data, "read-adapters");
   const prebuiltInstalls = me.data !== undefined && me.data.prebuilt_installs !== false;
   const sourceBuilds = me.data?.source_builds !== false;
-  const adapters = useQuery(adaptersQuery());
+  const adapters = useQuery({ ...adaptersQuery(), enabled: canRead });
   // Only an administrator may read the adapter sources (FR-090).
-  const sources = useQuery({ ...adapterSourcesQuery(), enabled: administrator });
+  const sources = useQuery({ ...adapterSourcesQuery(), enabled: canManageSources });
   const [open, setOpen] = useState<{ key: string; value: Open }>();
   const headingRef = useRef<HTMLHeadingElement>(null);
 
-  const selected = selectedOf(search, administrator && sourceBuilds, prebuiltInstalls);
+  const selected = selectedOf(search, canManageSources && sourceBuilds, prebuiltInstalls);
   const selectedKey = keyOf(selected);
   const list = adapters.data ?? [];
-  const saved = administrator ? sources.data : undefined;
+  const saved = canManageSources ? sources.data : undefined;
   const side = sideSources(list, saved);
   const source =
     selected.kind === "source" ? side.find((s) => s.name === selected.name) : undefined;
@@ -255,9 +273,12 @@ export function AdaptersPage() {
     const origin = adapter.active?.source;
     return (
       sourceBuilds &&
-      (origin?.kind === "image" ||
+      ((origin?.kind === "image" &&
+        (canManageSources || side.some((item) => isOpsmillAddress(item.address)))) ||
         (origin?.kind === "adapter-source" &&
-          side.some((item) => item.saved && item.name === origin.adapter_source)))
+          side.some(
+            (item) => (item.saved || !canManageSources) && item.name === origin.adapter_source
+          )))
     );
   }
 
@@ -292,35 +313,38 @@ export function AdaptersPage() {
     );
   }
 
-  const buildPanel = search.build ? (
-    <BuildPanel
-      key={search.build}
-      buildJobId={search.build}
-      canBuild={administrator && sourceBuilds}
-      canChangeTag={(job) =>
-        job.source.kind === "adapter-source" &&
-        side.some((s) => s.saved && s.name === job.source.adapter_source)
-      }
-      onClose={() => void navigate({ to: "/adapters", search: searchOf(selected), replace: true })}
-      onStarted={follow}
-      onChangeTag={(job) => {
-        const name = job.source.adapter_source ?? "";
-        const next: Selected = { kind: "source", name };
-        setOpen({
-          key: keyOf(next),
-          value: {
-            type: "install",
-            preset: {
-              tag: job.source.reference ?? "",
-              directory: job.source.directory ?? "",
-              tagIsPrefix: false,
+  const buildPanel =
+    search.build && hasPermission(me.data, "read-adapter-builds") ? (
+      <BuildPanel
+        key={search.build}
+        buildJobId={search.build}
+        canBuild={canInstall && sourceBuilds}
+        canChangeTag={(job) =>
+          job.source.kind === "adapter-source" &&
+          side.some((s) => (s.saved || !canManageSources) && s.name === job.source.adapter_source)
+        }
+        onClose={() =>
+          void navigate({ to: "/adapters", search: searchOf(selected), replace: true })
+        }
+        onStarted={follow}
+        onChangeTag={(job) => {
+          const name = job.source.adapter_source ?? "";
+          const next: Selected = { kind: "source", name };
+          setOpen({
+            key: keyOf(next),
+            value: {
+              type: "install",
+              preset: {
+                tag: job.source.reference ?? "",
+                directory: job.source.directory ?? "",
+                tagIsPrefix: false,
+              },
             },
-          },
-        });
-        void navigate({ to: "/adapters", search: searchOf(next) });
-      }}
-    />
-  ) : null;
+          });
+          void navigate({ to: "/adapters", search: searchOf(next) });
+        }}
+      />
+    ) : null;
 
   let heading: ReactNode = null;
   if (selected.kind === "source") {
@@ -331,12 +355,12 @@ export function AdaptersPage() {
             {selected.name}
           </h2>
           {source ? (
-            <SourceFacts source={source} count={shown.length} />
+            <SourceFacts canManageSources={canManageSources} source={source} count={shown.length} />
           ) : (
             <p className="text-subtle text-xs">No adapter source has this name.</p>
           )}
         </div>
-        {administrator && sourceBuilds && source?.saved && (
+        {canInstall && sourceBuilds && source && (source.saved || !canManageSources) && (
           <Button
             size="sm"
             variant="primary"
@@ -367,7 +391,13 @@ export function AdaptersPage() {
   }
 
   let slot: ReactNode = null;
-  if (administrator && sourceBuilds && current?.type === "install" && source?.saved) {
+  if (
+    canInstall &&
+    sourceBuilds &&
+    current?.type === "install" &&
+    source &&
+    (source.saved || !canManageSources)
+  ) {
     slot = (
       <InListFrame
         title={
@@ -385,7 +415,7 @@ export function AdaptersPage() {
         />
       </InListFrame>
     );
-  } else if (administrator && prebuiltInstalls && current?.type === "zip") {
+  } else if (canInstall && prebuiltInstalls && current?.type === "zip") {
     slot = (
       <ZipReview
         key={current.round}
@@ -431,7 +461,28 @@ export function AdaptersPage() {
     main = (
       <>
         {heading}
-        {administrator && selected.kind === "files" && current?.type !== "zip" && (
+        {selected.kind === "all" &&
+          canInstall &&
+          sourceBuilds &&
+          !canManageSources &&
+          (current?.type === "install" ? (
+            <InListFrame
+              title="Install from a saved source"
+              onEscape={() => close("[data-source-install]")}
+            >
+              <SourceInstall onClose={() => close("[data-source-install]")} onJob={follow} />
+            </InListFrame>
+          ) : (
+            <Button
+              size="sm"
+              variant="outline"
+              data-source-install=""
+              onPress={() => setOpen({ key: selectedKey, value: { type: "install" } })}
+            >
+              Install from a saved source
+            </Button>
+          ))}
+        {canInstall && selected.kind === "files" && current?.type !== "zip" && (
           <ZipDrop
             sourceBuilds={sourceBuilds}
             onDropped={(dropped) =>
@@ -449,7 +500,7 @@ export function AdaptersPage() {
                 now={now}
                 showOrigin={selected.kind === "all"}
                 action={
-                  administrator &&
+                  canInstall &&
                   canUpdate(adapter) && (
                     <Button
                       size="xs"
@@ -467,8 +518,9 @@ export function AdaptersPage() {
                   )
                 }
               >
-                {administrator && current?.type === "update" && current.name === adapter.name && (
+                {canInstall && current?.type === "update" && current.name === adapter.name && (
                   <UpdatePanel
+                    canManageSources={canManageSources}
                     prebuiltInstalls={prebuiltInstalls}
                     sourceBuilds={sourceBuilds}
                     adapter={adapter}
@@ -495,6 +547,15 @@ export function AdaptersPage() {
     );
   }
 
+  if (me.isError) return <ErrorPanel level="page" error={me.error} onRetry={() => me.refetch()} />;
+  if (me.isPending) return <PageMessage title="Loading adapters" />;
+  if (!canRead)
+    return (
+      <PageMessage alert title="Adapter access required">
+        Ask for the Configuration Manager or Adapter Manager role to view adapters.
+      </PageMessage>
+    );
+
   return (
     <>
       <header className="flex flex-col gap-1.5 pt-8 pb-6">
@@ -510,7 +571,7 @@ export function AdaptersPage() {
           the runs that start use it.
         </p>
       </header>
-      {administrator && sources.isError && (
+      {canManageSources && sources.isError && (
         <div className="mb-4">
           <Notice
             tone="danger"
@@ -526,10 +587,10 @@ export function AdaptersPage() {
           </Notice>
         </div>
       )}
-      {me.data && !administrator && (
+      {me.data && !canInstall && (
         <div className="mb-4">
           <Notice role="note">
-            <p>Ask an administrator to install an adapter version.</p>
+            <p>Ask an Adapter Manager to install an adapter version.</p>
           </Notice>
         </div>
       )}
@@ -560,7 +621,7 @@ export function AdaptersPage() {
                   s.tokenSet === null
                     ? s.saved
                       ? "Git repository"
-                      : administrator
+                      : canManageSources
                         ? "Git repository · not saved"
                         : "Git repository"
                     : s.tokenSet
@@ -582,7 +643,7 @@ export function AdaptersPage() {
                 onPress={() => choose({ kind: "files" })}
               />
             )}
-            {administrator && sourceBuilds && (
+            {canManageSources && sourceBuilds && (
               <SideItem
                 add
                 label="Add a source"

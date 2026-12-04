@@ -88,7 +88,7 @@ def test_a_run_is_refused_at_its_start_with_a_message_that_names_the_install(
     assert failure["adapter"] == {"name": SAMPLE, "version": None}
     assert failure["cause"] == "The adapter sample has no active version in this deployment"
     assert failure["next_action"] == (
-        "Ask an administrator to install a version of the adapter with `infrahub-sync adapters install`, "
+        "Ask an Adapter Manager to install a version of the adapter with `infrahub-sync adapters install`, "
         "then plan again."
     )
     # The refusal wrote nothing: no validation, and no adapter version for the run.

@@ -450,7 +450,7 @@ of the active version of the adapter, with the address and the token of
 every other command. The Infrahub adapter is part of Sync: a configuration
 whose source is Infrahub needs neither, and the command refuses
 --adapter-file for it. A source adapter that has no active version in the
-Sync API is refused. An administrator can install it with
+Sync API is refused. An Adapter Manager can install it with
 `infrahub-sync adapters install`, or you can pass --adapter-file with its adapter file.
 
 
@@ -466,7 +466,7 @@ The package names one stored credential in each block that uses
 authentication, with `credential: &lt;name&gt;`, and holds no credential setting.
 The report lists each stored credential to create, with the fields it needs
 (a token, or a username and a password) and its command, for example
-`infrahub-sync credentials create netbox-token`. An administrator runs each
+`infrahub-sync credentials create netbox-token`. A Credential Manager runs each
 command before the package is registered; the command asks for the value.
 The report also lists each address with its origin (a flag, a v2 variable,
 or config.yml), each dropped key with its reason, and notes. It warns when
@@ -1014,7 +1014,7 @@ $ infrahub-sync demo prepare [OPTIONS] COMMAND [ARGS]...
 
 Prepare the NetBox demo import: load its schema, create the import branch, register `from-netbox`.
 
-Before you run it, an administrator stores the credentials that the configuration names:
+Before you run it, a Credential Manager stores the credentials that the configuration names:
 
 infrahub-sync credentials create netbox-token
 
@@ -1423,7 +1423,7 @@ $ infrahub-sync accounts delete-token [OPTIONS] {name} {token_id}
 
 ## `infrahub-sync credentials`
 
-List and view stored credentials. Creating, changing and deleting one needs an administrator. No command prints a value.
+List and view stored credentials. Creating, changing and deleting one requires Credential Manager or an administrator. No command prints a value.
 
 **Usage**:
 
@@ -1484,7 +1484,7 @@ $ infrahub-sync credentials show [OPTIONS] {name}
 
 ### `infrahub-sync credentials create`
 
-Create a stored credential with its first value. Needs an administrator.
+Create a stored credential with its first value. Requires Credential Manager or an administrator.
 
 Without --username, the command asks for a token without echo, or reads it from standard input
 with --token-stdin. With --username, it asks for a password, or reads it with --password-stdin;
@@ -1511,7 +1511,7 @@ $ infrahub-sync credentials create [OPTIONS] {name}
 
 ### `infrahub-sync credentials set`
 
-Replace the value of a stored credential, and print its new revision. Needs an administrator.
+Replace the value of a stored credential, and print its new revision. Requires Credential Manager or an administrator.
 
 The new value replaces every field of the credential, so give --username again for a credential
 that has one. The value is read as `credentials create` reads it. Runs that start afterwards use
@@ -1536,7 +1536,7 @@ $ infrahub-sync credentials set [OPTIONS] {name}
 
 ### `infrahub-sync credentials describe`
 
-Change the description of a stored credential. Its value and its revision stay. Needs an administrator.
+Change the description of a stored credential. Its value and its revision stay. Requires Credential Manager or an administrator.
 
 **Usage**:
 
@@ -1555,7 +1555,7 @@ $ infrahub-sync credentials describe [OPTIONS] {name} {text}
 
 ### `infrahub-sync credentials delete`
 
-Delete a stored credential and every revision of its value. This cannot be reversed. Needs an administrator.
+Delete a stored credential and every revision of its value. This cannot be reversed. Requires Credential Manager or an administrator.
 
 The Sync API refuses the deletion while the latest version of a configuration, or a schedule
 that is not deleted, names the credential; the command then prints those configurations and
@@ -1579,7 +1579,7 @@ $ infrahub-sync credentials delete [OPTIONS] {name}
 
 ## `infrahub-sync adapters`
 
-Build an adapter file, and list and view the adapters of the Sync API with their active version, their history and their build jobs. Installing or activating an adapter version, and removing a kept version, need an administrator.
+Build an adapter file, and list and view the adapters of the Sync API with their active version, their history and their build jobs. Installing and activating require Adapter Manager or an administrator. Removing a kept version requires an administrator.
 
 **Usage**:
 
@@ -1607,8 +1607,8 @@ $ infrahub-sync adapters [OPTIONS] COMMAND [ARGS]...
 
 List the adapters, one row for each: the active version, its origin, its support and the counts.
 
-The columns are the name, the active version, its origin (`from the Sync image`, or `installed by
-an administrator` with the kind of its source), whether it supports the version of this Sync API
+The columns are the name, the active version, its origin (`from the Sync image`, or `installed through the
+Sync API` with the kind of its source), whether it supports the version of this Sync API
 (`supported` or `not-supported`), the number of kept versions, the number of configurations whose
 latest version names the adapter, and the newer version that a start added, when there is one.
 The rows are ordered by name. When more adapters follow, the command prints the cursor of the
@@ -1683,7 +1683,7 @@ $ infrahub-sync adapters history [OPTIONS] {name}
 
 ### `infrahub-sync adapters install`
 
-Install an adapter version and make it active for every configuration. Needs an administrator.
+Install an adapter version and make it active for every configuration. Requires Adapter Manager or an administrator.
 
 Give exactly one of DIRECTORY, --file and --source. With DIRECTORY, the command packs the adapter project
 into a source archive (pyproject.toml, uv.lock, infrahub-sync-adapter.json and the package of the
@@ -1777,7 +1777,7 @@ $ infrahub-sync adapters build-status [OPTIONS] {build_job_id}
 
 ### `infrahub-sync adapters activate`
 
-Make a kept version of an adapter active for every configuration. Needs an administrator.
+Make a kept version of an adapter active for every configuration. Requires Adapter Manager or an administrator.
 
 The version can be an earlier one, a newer one, or one that a start added. The Sync API builds
 nothing and reads no address outside the deployment. The command prints the result as `adapters

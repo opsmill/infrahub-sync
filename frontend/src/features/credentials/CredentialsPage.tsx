@@ -4,10 +4,18 @@ import { useNavigate, useSearch } from "@tanstack/react-router";
 import { type ReactNode, useMemo, useRef, useState } from "react";
 import { cn } from "tailwind-variants";
 
-import { credentialsQuery, meQuery } from "#/api/queries";
+import { credentialsQuery, hasPermission, meQuery } from "#/api/queries";
 import type { Credential } from "#/api/types";
 import { CODE_CHIP, FOCUS_RAC } from "#/components/classes";
-import { Bar, EmptyPanel, ErrorPanel, FilterTabs, Notice, SearchField } from "#/components/page";
+import {
+  Bar,
+  EmptyPanel,
+  ErrorPanel,
+  FilterTabs,
+  Notice,
+  PageMessage,
+  SearchField,
+} from "#/components/page";
 import { formatRelative, useNow } from "#/lib/time";
 import { useDocumentTitle } from "#/lib/title";
 
@@ -137,12 +145,12 @@ function CredentialRow({
  */
 function CredentialList({
   credentials,
-  administrator,
+  canManage,
   onAction,
   slot,
 }: {
   credentials: Credential[];
-  administrator: boolean;
+  canManage: boolean;
   onAction: (action: Action, credential: Credential) => void;
   slot?: { at: string | null; node: ReactNode };
 }) {
@@ -204,9 +212,7 @@ function CredentialList({
                   key={credential.name}
                   credential={credential}
                   now={now}
-                  actions={
-                    administrator && <ActionsMenu credential={credential} onAction={onAction} />
-                  }
+                  actions={canManage && <ActionsMenu credential={credential} onAction={onAction} />}
                 />
               )
             )}
@@ -237,14 +243,14 @@ function CredentialList({
 }
 
 /**
- * The Credentials page. Every signed-in account views the list; only an administrator views the
- * actions, which open in place of the row they act on.
+ * Credential metadata is visible to Configuration Managers and Credential Managers. Editing requires manage-credentials.
  */
 export function CredentialsPage() {
   useDocumentTitle("Credentials");
   const me = useQuery(meQuery());
-  const credentials = useQuery(credentialsQuery());
-  const administrator = me.data?.administrator === true;
+  const canManage = hasPermission(me.data, "manage-credentials");
+  const canRead = hasPermission(me.data, "read-credentials");
+  const credentials = useQuery({ ...credentialsQuery(), enabled: canRead });
   const headingRef = useRef<HTMLHeadingElement>(null);
   const createRef = useRef<HTMLButtonElement>(null);
   // A link from a refused registration opens the form for the credential it names.
@@ -276,8 +282,8 @@ export function CredentialsPage() {
   const list = credentials.data ?? [];
   const target =
     open && open.action !== "create" ? list.find((c) => c.name === open.name) : undefined;
-  // Only an administrator opens a form; another account never views one.
-  const canOpen = administrator && credentials.data !== undefined;
+  // Direct links to a form require the same permission as the action menu.
+  const canOpen = canManage && credentials.data !== undefined;
 
   let slot: { at: string | null; node: ReactNode } | undefined;
   let dialog: ReactNode = null;
@@ -309,6 +315,15 @@ export function CredentialsPage() {
     dialog = <DescribeCredentialDialog credential={target} onClose={() => close(target.name)} />;
   }
 
+  if (me.isError) return <ErrorPanel level="page" error={me.error} onRetry={() => me.refetch()} />;
+  if (me.isPending) return <PageMessage title="Loading credentials" />;
+  if (!canRead)
+    return (
+      <PageMessage alert title="Credential access required">
+        Ask for the Configuration Manager or Credential Manager role to view credentials.
+      </PageMessage>
+    );
+
   return (
     <>
       <header className="flex flex-col gap-1.5 pt-8 pb-6">
@@ -320,7 +335,7 @@ export function CredentialsPage() {
           >
             Credentials
           </h1>
-          {administrator && (
+          {canManage && (
             <Button
               ref={createRef}
               size="sm"
@@ -341,9 +356,9 @@ export function CredentialsPage() {
         </p>
       </header>
       <div className="flex flex-col gap-4">
-        {me.data && !administrator && (
+        {me.data && !canManage && (
           <Notice role="note">
-            <p>Ask an administrator to create or change credentials.</p>
+            <p>Ask a Credential Manager to create or change credentials.</p>
           </Notice>
         )}
         {deleted && (
@@ -368,11 +383,11 @@ export function CredentialsPage() {
         ) : list.length === 0 && !slot ? (
           <EmptyPanel title="No credentials yet">
             <p className="max-w-[60ch] text-pretty text-foreground-muted">
-              {administrator
+              {canManage
                 ? "Create a credential for each source and destination that needs a token or a password. Then name it in the configuration."
-                : "A configuration that needs a token or a password names a credential. Ask an administrator to create one."}
+                : "A configuration that needs a token or a password names a credential. Ask a Credential Manager to create one."}
             </p>
-            {administrator && (
+            {canManage && (
               <Button size="sm" variant="outline" onPress={() => setOpen({ action: "create" })}>
                 New credential
               </Button>
@@ -381,7 +396,7 @@ export function CredentialsPage() {
         ) : (
           <CredentialList
             credentials={list}
-            administrator={administrator}
+            canManage={canManage}
             onAction={(action, credential) => {
               setDeleted(undefined);
               setOpen({ action, name: credential.name });

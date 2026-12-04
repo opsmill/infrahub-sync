@@ -8,7 +8,7 @@ name and the version (FR-044).
 
 The order of the checks, each of which refuses the request and changes nothing:
 
-1. the permission ``manage-adapters``, in a route dependency (``403 forbidden``);
+1. the permission ``delete-adapter-versions``, in a route dependency (``403 forbidden``);
 2. the reason, which must hold no secret of the process (``422 secret-parameter-refused``);
 3. the adapter version: it exists (``404 adapter-version-not-found``) and it is not the active
    version of its adapter (``409 adapter-version-active``, FR-043). The store runs both in the

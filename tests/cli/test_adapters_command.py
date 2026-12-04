@@ -519,15 +519,14 @@ def test_install_prints_at_most_twenty_findings_of_a_refusal(sync_api: FakeSyncA
     assert printed[-1] == "more_findings: 5"
 
 
-def test_the_refusal_of_an_account_that_is_not_an_administrator_exits_1(
-    sync_api: FakeSyncAPI, adapter_file: Path
-) -> None:
-    sync_api.answers[INSTALL_ROUTE] = _refusal(403, "forbidden")
+def test_the_refusal_of_an_account_without_manage_adapters_exits_1(sync_api: FakeSyncAPI, adapter_file: Path) -> None:
+    sync_api.answers[INSTALL_ROUTE] = _refusal(403, "forbidden", {"permission": "manage-adapters"})
 
     result = _invoke(*_INSTALL, "--file", str(adapter_file), "--yes")
 
     assert result.exit_code == 1
     assert "code: forbidden" in result.stderr
+    assert "Adapter Manager" in result.stderr
 
 
 # --- install --file under a reserved name (decision of 2026-12-01, T181) ------------------------

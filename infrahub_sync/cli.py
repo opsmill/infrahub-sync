@@ -482,6 +482,12 @@ def _account_message(error: SyncClientError) -> tuple[tuple[str, object], ...]:
     """Return the fixed message of a refusal of an account or credential route, as one more error field."""
     if not isinstance(error, APIError) or isinstance(error, ConfigsAPIError):
         return ()
+    if error.status == 403 and error.code == "forbidden" and error.details:
+        permission = error.details.get("permission")
+        if permission == "manage-credentials":
+            return (("message", "this action requires the Credential Manager role or an administrator"),)
+        if permission == "manage-adapters":
+            return (("message", "this action requires the Adapter Manager role or an administrator"),)
     message = cli_accounts.ACCOUNT_ERROR_MESSAGES.get(error.code) or cli_credentials.error_message(
         error.status, error.code
     )
@@ -1229,7 +1235,7 @@ def configs_convert(  # pylint: disable=too-many-arguments
     every other command. The Infrahub adapter is part of Sync: a configuration
     whose source is Infrahub needs neither, and the command refuses
     --adapter-file for it. A source adapter that has no active version in the
-    Sync API is refused. An administrator can install it with
+    Sync API is refused. An Adapter Manager can install it with
     `infrahub-sync adapters install`, or you can pass --adapter-file with its adapter file.
 
     \b
@@ -1245,7 +1251,7 @@ def configs_convert(  # pylint: disable=too-many-arguments
     authentication, with `credential: <name>`, and holds no credential setting.
     The report lists each stored credential to create, with the fields it needs
     (a token, or a username and a password) and its command, for example
-    `infrahub-sync credentials create netbox-token`. An administrator runs each
+    `infrahub-sync credentials create netbox-token`. A Credential Manager runs each
     command before the package is registered; the command asks for the value.
     The report also lists each address with its origin (a flag, a v2 variable,
     or config.yml), each dropped key with its reason, and notes. It warns when
@@ -3187,7 +3193,7 @@ def _adapter_action_warnings(wait: ScheduleAdapterRefusalResource) -> list[str]:
     )
     return [
         f"warning: this schedule waits for an install or an activation of its adapter: {_refusal_text(wait)}",
-        f"hint: `infrahub-sync runs show {wait.run_id}` gives the cause and the next action; an administrator "
+        f"hint: `infrahub-sync runs show {wait.run_id}` gives the cause and the next action; an Adapter Manager "
         f"installs another version with `infrahub-sync adapters install`, or makes a kept version active with "
         f"{activate}",
     ]
@@ -3551,7 +3557,7 @@ def demo_prepare_netbox_cmd(
 ) -> None:
     """Prepare the NetBox demo import: load its schema, create the import branch, register `from-netbox`.
 
-    Before you run it, an administrator stores the credentials that the configuration names:
+    Before you run it, a Credential Manager stores the credentials that the configuration names:
 
     infrahub-sync credentials create netbox-token
 

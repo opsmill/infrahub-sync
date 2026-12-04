@@ -865,7 +865,7 @@ class SyncClient:  # pylint: disable=too-many-public-methods
         description: str | None = None,
         idempotency_key: str | None = None,
     ) -> CredentialResource:
-        """Create a stored credential with its first value. Administrator only.
+        """Create a stored credential with its first value. Requires manage-credentials.
 
         The values are sent in the request body only, as given; the answer holds no value. A call
         without ``idempotency_key`` sends a new key.
@@ -894,7 +894,7 @@ class SyncClient:  # pylint: disable=too-many-public-methods
         token: str | None = None,
         idempotency_key: str | None = None,
     ) -> CredentialResource:
-        """Replace the whole set of fields of a stored credential; its revision goes up by one. Administrator only.
+        """Replace the whole set of fields of a stored credential; its revision goes up by one. Requires manage-credentials.
 
         The values are sent in the request body only, as given. A call without ``idempotency_key``
         sends a new key.
@@ -914,7 +914,7 @@ class SyncClient:  # pylint: disable=too-many-public-methods
     def set_credential_description(
         self, name: str, description: str, *, idempotency_key: str | None = None
     ) -> CredentialResource:
-        """Replace the description of a stored credential; its revision stays. Administrator only."""
+        """Replace the description of a stored credential; its revision stays. Requires manage-credentials."""
 
         name = self._credential_name(name)
         return self._request_model(
@@ -928,7 +928,7 @@ class SyncClient:  # pylint: disable=too-many-public-methods
         )
 
     def delete_credential(self, name: str, *, idempotency_key: str | None = None) -> None:
-        """Delete a stored credential and every revision of its value. Administrator only.
+        """Delete a stored credential and every revision of its value. Requires manage-credentials.
 
         The deletion cannot be reversed. A call without ``idempotency_key`` sends a new key.
 
@@ -1012,7 +1012,7 @@ class SyncClient:  # pylint: disable=too-many-public-methods
         check: bool = False,
         idempotency_key: str | None = None,
     ) -> AdapterActionResource:
-        """Make a kept version of an adapter active, and return the warning. Administrator only.
+        """Make a kept version of an adapter active, and return the warning. Requires manage-adapters.
 
         The Sync API validates the configurations whose source names the adapter, and makes the
         version active also when some are not valid: the answer lists them. With ``check``, it
@@ -1092,7 +1092,7 @@ class SyncClient:  # pylint: disable=too-many-public-methods
         request_timeout: float | None = None,
         allow_reserved_name: bool = False,
     ) -> tuple[int, AdapterActionResource]:
-        """Install the prebuilt adapter file at ``path``, and return the status and the answer. Administrator only.
+        """Install the prebuilt adapter file at ``path``, and return the status and the answer. Requires manage-adapters.
 
         The file is read and sent in parts, so it is never held whole in memory. The version
         becomes active also when configurations are not valid with it: the answer lists them. The
@@ -1161,7 +1161,7 @@ class SyncClient:  # pylint: disable=too-many-public-methods
         idempotency_key: str | None = None,
         request_timeout: float | None = None,
     ) -> tuple[int, AdapterBuildResource | AdapterActionResource]:
-        """Send the source archive of an adapter project, and return the status and the answer. Administrator only.
+        """Send the source archive of an adapter project, and return the status and the answer. Requires manage-adapters.
 
         The Sync API stores the archive with a build job and answers ``202`` with the job, which a
         worker builds and installs: :meth:`get_adapter_build` reads it. With ``check``, it
@@ -1219,7 +1219,7 @@ class SyncClient:  # pylint: disable=too-many-public-methods
         check: bool = False,
         idempotency_key: str | None = None,
     ) -> AdapterBuildResource:
-        """Install from an adapter source at a tag or a commit, and return the build job. Administrator only.
+        """Install from an adapter source at a tag or a commit, and return the build job. Requires manage-adapters.
 
         The request names the adapter source, never a token or an address (FR-061). The Sync API
         records a build job and answers ``202`` with it; a worker reads the repository, builds and

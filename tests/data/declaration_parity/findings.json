@@ -4,7 +4,7 @@
       {
         "block": "destination",
         "code": "credential-not-found",
-        "message": "destination names the stored credential 'destination-credential', which does not exist; it needs the fields username, password; an administrator can create it with `infrahub-sync credentials create destination-credential --username <username>`",
+        "message": "destination names the stored credential 'destination-credential', which does not exist; it needs the fields username, password; a Credential Manager can create it with `infrahub-sync credentials create destination-credential --username <username>`",
         "missing_fields": [],
         "name": "destination-credential",
         "needed_fields": [
@@ -17,7 +17,7 @@
       {
         "block": "destination",
         "code": "credential-field-missing",
-        "message": "the stored credential 'destination-credential' that destination names does not hold the fields password, username, which adapter 'aci' needs; an administrator can set them with `infrahub-sync credentials set destination-credential --username <username>`",
+        "message": "the stored credential 'destination-credential' that destination names does not hold the fields password, username, which adapter 'aci' needs; a Credential Manager can set them with `infrahub-sync credentials set destination-credential --username <username>`",
         "missing_fields": [
           "password",
           "username"
@@ -60,7 +60,7 @@
       {
         "block": "destination",
         "code": "credential-not-found",
-        "message": "destination names the stored credential 'destination-credential', which does not exist; it needs the field token; an administrator can create it with `infrahub-sync credentials create destination-credential`",
+        "message": "destination names the stored credential 'destination-credential', which does not exist; it needs the field token; a Credential Manager can create it with `infrahub-sync credentials create destination-credential`",
         "missing_fields": [],
         "name": "destination-credential",
         "needed_fields": [
@@ -72,7 +72,7 @@
       {
         "block": "destination",
         "code": "credential-field-missing",
-        "message": "the stored credential 'destination-credential' that destination names does not hold the fields token, which adapter 'genericrestapi' needs; an administrator can set them with `infrahub-sync credentials set destination-credential`",
+        "message": "the stored credential 'destination-credential' that destination names does not hold the fields token, which adapter 'genericrestapi' needs; a Credential Manager can set them with `infrahub-sync credentials set destination-credential`",
         "missing_fields": [
           "token"
         ],
@@ -113,7 +113,7 @@
       {
         "block": "destination",
         "code": "credential-not-found",
-        "message": "destination names the stored credential 'destination-credential', which does not exist; it needs the field token; an administrator can create it with `infrahub-sync credentials create destination-credential`",
+        "message": "destination names the stored credential 'destination-credential', which does not exist; it needs the field token; a Credential Manager can create it with `infrahub-sync credentials create destination-credential`",
         "missing_fields": [],
         "name": "destination-credential",
         "needed_fields": [
@@ -125,7 +125,7 @@
       {
         "block": "destination",
         "code": "credential-field-missing",
-        "message": "the stored credential 'destination-credential' that destination names does not hold the fields token, which adapter 'infrahub' needs; an administrator can set them with `infrahub-sync credentials set destination-credential`",
+        "message": "the stored credential 'destination-credential' that destination names does not hold the fields token, which adapter 'infrahub' needs; a Credential Manager can set them with `infrahub-sync credentials set destination-credential`",
         "missing_fields": [
           "token"
         ],
@@ -153,7 +153,7 @@
       {
         "block": "destination",
         "code": "credential-not-found",
-        "message": "destination names the stored credential 'destination-credential', which does not exist; it needs the field token; an administrator can create it with `infrahub-sync credentials create destination-credential`",
+        "message": "destination names the stored credential 'destination-credential', which does not exist; it needs the field token; a Credential Manager can create it with `infrahub-sync credentials create destination-credential`",
         "missing_fields": [],
         "name": "destination-credential",
         "needed_fields": [
@@ -165,7 +165,7 @@
       {
         "block": "destination",
         "code": "credential-field-missing",
-        "message": "the stored credential 'destination-credential' that destination names does not hold the fields token, which adapter 'ipfabricsync' needs; an administrator can set them with `infrahub-sync credentials set destination-credential`",
+        "message": "the stored credential 'destination-credential' that destination names does not hold the fields token, which adapter 'ipfabricsync' needs; a Credential Manager can set them with `infrahub-sync credentials set destination-credential`",
         "missing_fields": [
           "token"
         ],
@@ -228,7 +228,7 @@
       {
         "block": "destination",
         "code": "credential-not-found",
-        "message": "destination names the stored credential 'destination-credential', which does not exist; it needs the field token; an administrator can create it with `infrahub-sync credentials create destination-credential`",
+        "message": "destination names the stored credential 'destination-credential', which does not exist; it needs the field token; a Credential Manager can create it with `infrahub-sync credentials create destination-credential`",
         "missing_fields": [],
         "name": "destination-credential",
         "needed_fields": [
@@ -240,7 +240,7 @@
       {
         "block": "destination",
         "code": "credential-field-missing",
-        "message": "the stored credential 'destination-credential' that destination names does not hold the fields token, which adapter 'nautobot' needs; an administrator can set them with `infrahub-sync credentials set destination-credential`",
+        "message": "the stored credential 'destination-credential' that destination names does not hold the fields token, which adapter 'nautobot' needs; a Credential Manager can set them with `infrahub-sync credentials set destination-credential`",
         "missing_fields": [
           "token"
         ],
@@ -281,7 +281,7 @@
       {
         "block": "destination",
         "code": "credential-not-found",
-        "message": "destination names the stored credential 'destination-credential', which does not exist; it needs the field token; an administrator can create it with `infrahub-sync credentials create destination-credential`",
+        "message": "destination names the stored credential 'destination-credential', which does not exist; it needs the field token; a Credential Manager can create it with `infrahub-sync credentials create destination-credential`",
         "missing_fields": [],
         "name": "destination-credential",
         "needed_fields": [
@@ -293,7 +293,7 @@
       {
         "block": "destination",
         "code": "credential-field-missing",
-        "message": "the stored credential 'destination-credential' that destination names does not hold the fields token, which adapter 'netbox' needs; an administrator can set them with `infrahub-sync credentials set destination-credential`",
+        "message": "the stored credential 'destination-credential' that destination names does not hold the fields token, which adapter 'netbox' needs; a Credential Manager can set them with `infrahub-sync credentials set destination-credential`",
         "missing_fields": [
           "token"
         ],
@@ -334,7 +334,7 @@
       {
         "block": "destination",
         "code": "credential-not-found",
-        "message": "destination names the stored credential 'destination-credential', which does not exist; it needs the field token; an administrator can create it with `infrahub-sync credentials create destination-credential`",
+        "message": "destination names the stored credential 'destination-credential', which does not exist; it needs the field token; a Credential Manager can create it with `infrahub-sync credentials create destination-credential`",
         "missing_fields": [],
         "name": "destination-credential",
         "needed_fields": [
@@ -346,7 +346,7 @@
       {
         "block": "destination",
         "code": "credential-field-missing",
-        "message": "the stored credential 'destination-credential' that destination names does not hold the fields token, which adapter 'peeringmanager' needs; an administrator can set them with `infrahub-sync credentials set destination-credential`",
+        "message": "the stored credential 'destination-credential' that destination names does not hold the fields token, which adapter 'peeringmanager' needs; a Credential Manager can set them with `infrahub-sync credentials set destination-credential`",
         "missing_fields": [
           "token"
         ],
@@ -422,7 +422,7 @@
       {
         "block": "destination",
         "code": "credential-not-found",
-        "message": "destination names the stored credential 'destination-credential', which does not exist; it needs the field token; an administrator can create it with `infrahub-sync credentials create destination-credential`",
+        "message": "destination names the stored credential 'destination-credential', which does not exist; it needs the field token; a Credential Manager can create it with `infrahub-sync credentials create destination-credential`",
         "missing_fields": [],
         "name": "destination-credential",
         "needed_fields": [
@@ -434,7 +434,7 @@
       {
         "block": "destination",
         "code": "credential-field-missing",
-        "message": "the stored credential 'destination-credential' that destination names does not hold the fields token, which adapter 'slurpitsync' needs; an administrator can set them with `infrahub-sync credentials set destination-credential`",
+        "message": "the stored credential 'destination-credential' that destination names does not hold the fields token, which adapter 'slurpitsync' needs; a Credential Manager can set them with `infrahub-sync credentials set destination-credential`",
         "missing_fields": [
           "token"
         ],
@@ -475,7 +475,7 @@
       {
         "block": "source",
         "code": "credential-not-found",
-        "message": "source names the stored credential 'apic-account', which does not exist; it needs the fields username, password; an administrator can create it with `infrahub-sync credentials create apic-account --username <username>`",
+        "message": "source names the stored credential 'apic-account', which does not exist; it needs the fields username, password; a Credential Manager can create it with `infrahub-sync credentials create apic-account --username <username>`",
         "missing_fields": [],
         "name": "apic-account",
         "needed_fields": [
@@ -486,7 +486,7 @@
       {
         "block": "destination",
         "code": "credential-not-found",
-        "message": "destination names the stored credential 'infrahub-token', which does not exist; it needs the field token; an administrator can create it with `infrahub-sync credentials create infrahub-token`",
+        "message": "destination names the stored credential 'infrahub-token', which does not exist; it needs the field token; a Credential Manager can create it with `infrahub-sync credentials create infrahub-token`",
         "missing_fields": [],
         "name": "infrahub-token",
         "needed_fields": [
@@ -498,7 +498,7 @@
       {
         "block": "source",
         "code": "credential-field-missing",
-        "message": "the stored credential 'apic-account' that source names does not hold the fields password, username, which adapter 'aci' needs; an administrator can set them with `infrahub-sync credentials set apic-account --username <username>`",
+        "message": "the stored credential 'apic-account' that source names does not hold the fields password, username, which adapter 'aci' needs; a Credential Manager can set them with `infrahub-sync credentials set apic-account --username <username>`",
         "missing_fields": [
           "password",
           "username"
@@ -512,7 +512,7 @@
       {
         "block": "destination",
         "code": "credential-field-missing",
-        "message": "the stored credential 'infrahub-token' that destination names does not hold the fields token, which adapter 'infrahub' needs; an administrator can set them with `infrahub-sync credentials set infrahub-token`",
+        "message": "the stored credential 'infrahub-token' that destination names does not hold the fields token, which adapter 'infrahub' needs; a Credential Manager can set them with `infrahub-sync credentials set infrahub-token`",
         "missing_fields": [
           "token"
         ],
@@ -545,7 +545,7 @@
       {
         "block": "source",
         "code": "credential-not-found",
-        "message": "source names the stored credential 'netbox-token', which does not exist; it needs the field token; an administrator can create it with `infrahub-sync credentials create netbox-token`",
+        "message": "source names the stored credential 'netbox-token', which does not exist; it needs the field token; a Credential Manager can create it with `infrahub-sync credentials create netbox-token`",
         "missing_fields": [],
         "name": "netbox-token",
         "needed_fields": [
@@ -555,7 +555,7 @@
       {
         "block": "destination",
         "code": "credential-not-found",
-        "message": "destination names the stored credential 'infrahub-token', which does not exist; it needs the field token; an administrator can create it with `infrahub-sync credentials create infrahub-token`",
+        "message": "destination names the stored credential 'infrahub-token', which does not exist; it needs the field token; a Credential Manager can create it with `infrahub-sync credentials create infrahub-token`",
         "missing_fields": [],
         "name": "infrahub-token",
         "needed_fields": [
@@ -567,7 +567,7 @@
       {
         "block": "source",
         "code": "credential-field-missing",
-        "message": "the stored credential 'netbox-token' that source names does not hold the fields token, which adapter 'netbox' needs; an administrator can set them with `infrahub-sync credentials set netbox-token`",
+        "message": "the stored credential 'netbox-token' that source names does not hold the fields token, which adapter 'netbox' needs; a Credential Manager can set them with `infrahub-sync credentials set netbox-token`",
         "missing_fields": [
           "token"
         ],
@@ -579,7 +579,7 @@
       {
         "block": "destination",
         "code": "credential-field-missing",
-        "message": "the stored credential 'infrahub-token' that destination names does not hold the fields token, which adapter 'infrahub' needs; an administrator can set them with `infrahub-sync credentials set infrahub-token`",
+        "message": "the stored credential 'infrahub-token' that destination names does not hold the fields token, which adapter 'infrahub' needs; a Credential Manager can set them with `infrahub-sync credentials set infrahub-token`",
         "missing_fields": [
           "token"
         ],
@@ -605,7 +605,7 @@
       {
         "block": "source",
         "code": "credential-not-found",
-        "message": "source names the stored credential 'slurpit-api-key', which does not exist; it needs the field token; an administrator can create it with `infrahub-sync credentials create slurpit-api-key`",
+        "message": "source names the stored credential 'slurpit-api-key', which does not exist; it needs the field token; a Credential Manager can create it with `infrahub-sync credentials create slurpit-api-key`",
         "missing_fields": [],
         "name": "slurpit-api-key",
         "needed_fields": [
@@ -615,7 +615,7 @@
       {
         "block": "destination",
         "code": "credential-not-found",
-        "message": "destination names the stored credential 'infrahub-token', which does not exist; it needs the field token; an administrator can create it with `infrahub-sync credentials create infrahub-token`",
+        "message": "destination names the stored credential 'infrahub-token', which does not exist; it needs the field token; a Credential Manager can create it with `infrahub-sync credentials create infrahub-token`",
         "missing_fields": [],
         "name": "infrahub-token",
         "needed_fields": [
@@ -627,7 +627,7 @@
       {
         "block": "source",
         "code": "credential-field-missing",
-        "message": "the stored credential 'slurpit-api-key' that source names does not hold the fields token, which adapter 'slurpitsync' needs; an administrator can set them with `infrahub-sync credentials set slurpit-api-key`",
+        "message": "the stored credential 'slurpit-api-key' that source names does not hold the fields token, which adapter 'slurpitsync' needs; a Credential Manager can set them with `infrahub-sync credentials set slurpit-api-key`",
         "missing_fields": [
           "token"
         ],
@@ -639,7 +639,7 @@
       {
         "block": "destination",
         "code": "credential-field-missing",
-        "message": "the stored credential 'infrahub-token' that destination names does not hold the fields token, which adapter 'infrahub' needs; an administrator can set them with `infrahub-sync credentials set infrahub-token`",
+        "message": "the stored credential 'infrahub-token' that destination names does not hold the fields token, which adapter 'infrahub' needs; a Credential Manager can set them with `infrahub-sync credentials set infrahub-token`",
         "missing_fields": [
           "token"
         ],
@@ -946,7 +946,7 @@
       {
         "block": "source",
         "code": "credential-not-found",
-        "message": "source names the stored credential 'source-credential', which does not exist; it needs the fields username, password; an administrator can create it with `infrahub-sync credentials create source-credential --username <username>`",
+        "message": "source names the stored credential 'source-credential', which does not exist; it needs the fields username, password; a Credential Manager can create it with `infrahub-sync credentials create source-credential --username <username>`",
         "missing_fields": [],
         "name": "source-credential",
         "needed_fields": [
@@ -959,7 +959,7 @@
       {
         "block": "source",
         "code": "credential-field-missing",
-        "message": "the stored credential 'source-credential' that source names does not hold the fields password, username, which adapter 'aci' needs; an administrator can set them with `infrahub-sync credentials set source-credential --username <username>`",
+        "message": "the stored credential 'source-credential' that source names does not hold the fields password, username, which adapter 'aci' needs; a Credential Manager can set them with `infrahub-sync credentials set source-credential --username <username>`",
         "missing_fields": [
           "password",
           "username"
@@ -980,7 +980,7 @@
       {
         "block": "source",
         "code": "credential-not-found",
-        "message": "source names the stored credential 'source-credential', which does not exist; it needs the fields username, password; an administrator can create it with `infrahub-sync credentials create source-credential --username <username>`",
+        "message": "source names the stored credential 'source-credential', which does not exist; it needs the fields username, password; a Credential Manager can create it with `infrahub-sync credentials create source-credential --username <username>`",
         "missing_fields": [],
         "name": "source-credential",
         "needed_fields": [
@@ -993,7 +993,7 @@
       {
         "block": "source",
         "code": "credential-field-missing",
-        "message": "the stored credential 'source-credential' that source names does not hold the fields password, username, which adapter 'aci' needs; an administrator can set them with `infrahub-sync credentials set source-credential --username <username>`",
+        "message": "the stored credential 'source-credential' that source names does not hold the fields password, username, which adapter 'aci' needs; a Credential Manager can set them with `infrahub-sync credentials set source-credential --username <username>`",
         "missing_fields": [
           "password",
           "username"
@@ -1021,7 +1021,7 @@
       {
         "block": "source",
         "code": "credential-not-found",
-        "message": "source names the stored credential 'source-credential', which does not exist; it needs the fields username, password; an administrator can create it with `infrahub-sync credentials create source-credential --username <username>`",
+        "message": "source names the stored credential 'source-credential', which does not exist; it needs the fields username, password; a Credential Manager can create it with `infrahub-sync credentials create source-credential --username <username>`",
         "missing_fields": [],
         "name": "source-credential",
         "needed_fields": [
@@ -1034,7 +1034,7 @@
       {
         "block": "source",
         "code": "credential-field-missing",
-        "message": "the stored credential 'source-credential' that source names does not hold the fields password, username, which adapter 'aci' needs; an administrator can set them with `infrahub-sync credentials set source-credential --username <username>`",
+        "message": "the stored credential 'source-credential' that source names does not hold the fields password, username, which adapter 'aci' needs; a Credential Manager can set them with `infrahub-sync credentials set source-credential --username <username>`",
         "missing_fields": [
           "password",
           "username"
@@ -1062,7 +1062,7 @@
       {
         "block": "source",
         "code": "credential-not-found",
-        "message": "source names the stored credential 'source-credential', which does not exist; it needs the fields username, password; an administrator can create it with `infrahub-sync credentials create source-credential --username <username>`",
+        "message": "source names the stored credential 'source-credential', which does not exist; it needs the fields username, password; a Credential Manager can create it with `infrahub-sync credentials create source-credential --username <username>`",
         "missing_fields": [],
         "name": "source-credential",
         "needed_fields": [
@@ -1075,7 +1075,7 @@
       {
         "block": "source",
         "code": "credential-field-missing",
-        "message": "the stored credential 'source-credential' that source names does not hold the fields password, username, which adapter 'aci' needs; an administrator can set them with `infrahub-sync credentials set source-credential --username <username>`",
+        "message": "the stored credential 'source-credential' that source names does not hold the fields password, username, which adapter 'aci' needs; a Credential Manager can set them with `infrahub-sync credentials set source-credential --username <username>`",
         "missing_fields": [
           "password",
           "username"
@@ -1103,7 +1103,7 @@
       {
         "block": "source",
         "code": "credential-not-found",
-        "message": "source names the stored credential 'source-credential', which does not exist; it needs the fields username, password; an administrator can create it with `infrahub-sync credentials create source-credential --username <username>`",
+        "message": "source names the stored credential 'source-credential', which does not exist; it needs the fields username, password; a Credential Manager can create it with `infrahub-sync credentials create source-credential --username <username>`",
         "missing_fields": [],
         "name": "source-credential",
         "needed_fields": [
@@ -1116,7 +1116,7 @@
       {
         "block": "source",
         "code": "credential-field-missing",
-        "message": "the stored credential 'source-credential' that source names does not hold the fields password, username, which adapter 'aci' needs; an administrator can set them with `infrahub-sync credentials set source-credential --username <username>`",
+        "message": "the stored credential 'source-credential' that source names does not hold the fields password, username, which adapter 'aci' needs; a Credential Manager can set them with `infrahub-sync credentials set source-credential --username <username>`",
         "missing_fields": [
           "password",
           "username"
@@ -1144,7 +1144,7 @@
       {
         "block": "source",
         "code": "credential-not-found",
-        "message": "source names the stored credential 'source-credential', which does not exist; it needs the fields username, password; an administrator can create it with `infrahub-sync credentials create source-credential --username <username>`",
+        "message": "source names the stored credential 'source-credential', which does not exist; it needs the fields username, password; a Credential Manager can create it with `infrahub-sync credentials create source-credential --username <username>`",
         "missing_fields": [],
         "name": "source-credential",
         "needed_fields": [
@@ -1157,7 +1157,7 @@
       {
         "block": "source",
         "code": "credential-field-missing",
-        "message": "the stored credential 'source-credential' that source names does not hold the fields password, username, which adapter 'aci' needs; an administrator can set them with `infrahub-sync credentials set source-credential --username <username>`",
+        "message": "the stored credential 'source-credential' that source names does not hold the fields password, username, which adapter 'aci' needs; a Credential Manager can set them with `infrahub-sync credentials set source-credential --username <username>`",
         "missing_fields": [
           "password",
           "username"
@@ -1185,7 +1185,7 @@
       {
         "block": "source",
         "code": "credential-not-found",
-        "message": "source names the stored credential 'source-credential', which does not exist; it needs the fields username, password; an administrator can create it with `infrahub-sync credentials create source-credential --username <username>`",
+        "message": "source names the stored credential 'source-credential', which does not exist; it needs the fields username, password; a Credential Manager can create it with `infrahub-sync credentials create source-credential --username <username>`",
         "missing_fields": [],
         "name": "source-credential",
         "needed_fields": [
@@ -1198,7 +1198,7 @@
       {
         "block": "source",
         "code": "credential-field-missing",
-        "message": "the stored credential 'source-credential' that source names does not hold the fields password, username, which adapter 'aci' needs; an administrator can set them with `infrahub-sync credentials set source-credential --username <username>`",
+        "message": "the stored credential 'source-credential' that source names does not hold the fields password, username, which adapter 'aci' needs; a Credential Manager can set them with `infrahub-sync credentials set source-credential --username <username>`",
         "missing_fields": [
           "password",
           "username"
@@ -1226,7 +1226,7 @@
       {
         "block": "source",
         "code": "credential-not-found",
-        "message": "source names the stored credential 'source-credential', which does not exist; it needs the fields username, password; an administrator can create it with `infrahub-sync credentials create source-credential --username <username>`",
+        "message": "source names the stored credential 'source-credential', which does not exist; it needs the fields username, password; a Credential Manager can create it with `infrahub-sync credentials create source-credential --username <username>`",
         "missing_fields": [],
         "name": "source-credential",
         "needed_fields": [
@@ -1239,7 +1239,7 @@
       {
         "block": "source",
         "code": "credential-field-missing",
-        "message": "the stored credential 'source-credential' that source names does not hold the fields password, username, which adapter 'aci' needs; an administrator can set them with `infrahub-sync credentials set source-credential --username <username>`",
+        "message": "the stored credential 'source-credential' that source names does not hold the fields password, username, which adapter 'aci' needs; a Credential Manager can set them with `infrahub-sync credentials set source-credential --username <username>`",
         "missing_fields": [
           "password",
           "username"
@@ -1267,7 +1267,7 @@
       {
         "block": "source",
         "code": "credential-not-found",
-        "message": "source names the stored credential 'source-credential', which does not exist; it needs the fields username, password; an administrator can create it with `infrahub-sync credentials create source-credential --username <username>`",
+        "message": "source names the stored credential 'source-credential', which does not exist; it needs the fields username, password; a Credential Manager can create it with `infrahub-sync credentials create source-credential --username <username>`",
         "missing_fields": [],
         "name": "source-credential",
         "needed_fields": [
@@ -1280,7 +1280,7 @@
       {
         "block": "source",
         "code": "credential-field-missing",
-        "message": "the stored credential 'source-credential' that source names does not hold the fields password, username, which adapter 'aci' needs; an administrator can set them with `infrahub-sync credentials set source-credential --username <username>`",
+        "message": "the stored credential 'source-credential' that source names does not hold the fields password, username, which adapter 'aci' needs; a Credential Manager can set them with `infrahub-sync credentials set source-credential --username <username>`",
         "missing_fields": [
           "password",
           "username"
@@ -1308,7 +1308,7 @@
       {
         "block": "source",
         "code": "credential-not-found",
-        "message": "source names the stored credential 'source-credential', which does not exist; it needs the fields username, password; an administrator can create it with `infrahub-sync credentials create source-credential --username <username>`",
+        "message": "source names the stored credential 'source-credential', which does not exist; it needs the fields username, password; a Credential Manager can create it with `infrahub-sync credentials create source-credential --username <username>`",
         "missing_fields": [],
         "name": "source-credential",
         "needed_fields": [
@@ -1321,7 +1321,7 @@
       {
         "block": "source",
         "code": "credential-field-missing",
-        "message": "the stored credential 'source-credential' that source names does not hold the fields password, username, which adapter 'aci' needs; an administrator can set them with `infrahub-sync credentials set source-credential --username <username>`",
+        "message": "the stored credential 'source-credential' that source names does not hold the fields password, username, which adapter 'aci' needs; a Credential Manager can set them with `infrahub-sync credentials set source-credential --username <username>`",
         "missing_fields": [
           "password",
           "username"
@@ -1349,7 +1349,7 @@
       {
         "block": "source",
         "code": "credential-not-found",
-        "message": "source names the stored credential 'source-credential', which does not exist; it needs the field token; an administrator can create it with `infrahub-sync credentials create source-credential`",
+        "message": "source names the stored credential 'source-credential', which does not exist; it needs the field token; a Credential Manager can create it with `infrahub-sync credentials create source-credential`",
         "missing_fields": [],
         "name": "source-credential",
         "needed_fields": [
@@ -1361,7 +1361,7 @@
       {
         "block": "source",
         "code": "credential-field-missing",
-        "message": "the stored credential 'source-credential' that source names does not hold the fields token, which adapter 'genericrestapi' needs; an administrator can set them with `infrahub-sync credentials set source-credential`",
+        "message": "the stored credential 'source-credential' that source names does not hold the fields token, which adapter 'genericrestapi' needs; a Credential Manager can set them with `infrahub-sync credentials set source-credential`",
         "missing_fields": [
           "token"
         ],
@@ -1380,7 +1380,7 @@
       {
         "block": "source",
         "code": "credential-not-found",
-        "message": "source names the stored credential 'source-credential', which does not exist; it needs the field token; an administrator can create it with `infrahub-sync credentials create source-credential`",
+        "message": "source names the stored credential 'source-credential', which does not exist; it needs the field token; a Credential Manager can create it with `infrahub-sync credentials create source-credential`",
         "missing_fields": [],
         "name": "source-credential",
         "needed_fields": [
@@ -1392,7 +1392,7 @@
       {
         "block": "source",
         "code": "credential-field-missing",
-        "message": "the stored credential 'source-credential' that source names does not hold the fields token, which adapter 'genericrestapi' needs; an administrator can set them with `infrahub-sync credentials set source-credential`",
+        "message": "the stored credential 'source-credential' that source names does not hold the fields token, which adapter 'genericrestapi' needs; a Credential Manager can set them with `infrahub-sync credentials set source-credential`",
         "missing_fields": [
           "token"
         ],
@@ -1411,7 +1411,7 @@
       {
         "block": "source",
         "code": "credential-not-found",
-        "message": "source names the stored credential 'source-credential', which does not exist; it needs the fields username, password; an administrator can create it with `infrahub-sync credentials create source-credential --username <username>`",
+        "message": "source names the stored credential 'source-credential', which does not exist; it needs the fields username, password; a Credential Manager can create it with `infrahub-sync credentials create source-credential --username <username>`",
         "missing_fields": [],
         "name": "source-credential",
         "needed_fields": [
@@ -1424,7 +1424,7 @@
       {
         "block": "source",
         "code": "credential-field-missing",
-        "message": "the stored credential 'source-credential' that source names does not hold the fields password, username, which adapter 'genericrestapi' needs; an administrator can set them with `infrahub-sync credentials set source-credential --username <username>`",
+        "message": "the stored credential 'source-credential' that source names does not hold the fields password, username, which adapter 'genericrestapi' needs; a Credential Manager can set them with `infrahub-sync credentials set source-credential --username <username>`",
         "missing_fields": [
           "password",
           "username"
@@ -1470,7 +1470,7 @@
       {
         "block": "source",
         "code": "credential-not-found",
-        "message": "source names the stored credential 'source-credential', which does not exist; it needs the field token; an administrator can create it with `infrahub-sync credentials create source-credential`",
+        "message": "source names the stored credential 'source-credential', which does not exist; it needs the field token; a Credential Manager can create it with `infrahub-sync credentials create source-credential`",
         "missing_fields": [],
         "name": "source-credential",
         "needed_fields": [
@@ -1482,7 +1482,7 @@
       {
         "block": "source",
         "code": "credential-field-missing",
-        "message": "the stored credential 'source-credential' that source names does not hold the fields token, which adapter 'genericrestapi' needs; an administrator can set them with `infrahub-sync credentials set source-credential`",
+        "message": "the stored credential 'source-credential' that source names does not hold the fields token, which adapter 'genericrestapi' needs; a Credential Manager can set them with `infrahub-sync credentials set source-credential`",
         "missing_fields": [
           "token"
         ],
@@ -1565,7 +1565,7 @@
       {
         "block": "source",
         "code": "credential-not-found",
-        "message": "source names the stored credential 'source-credential', which does not exist; it needs the field token; an administrator can create it with `infrahub-sync credentials create source-credential`",
+        "message": "source names the stored credential 'source-credential', which does not exist; it needs the field token; a Credential Manager can create it with `infrahub-sync credentials create source-credential`",
         "missing_fields": [],
         "name": "source-credential",
         "needed_fields": [
@@ -1577,7 +1577,7 @@
       {
         "block": "source",
         "code": "credential-field-missing",
-        "message": "the stored credential 'source-credential' that source names does not hold the fields token, which adapter 'genericrestapi' needs; an administrator can set them with `infrahub-sync credentials set source-credential`",
+        "message": "the stored credential 'source-credential' that source names does not hold the fields token, which adapter 'genericrestapi' needs; a Credential Manager can set them with `infrahub-sync credentials set source-credential`",
         "missing_fields": [
           "token"
         ],
@@ -1596,7 +1596,7 @@
       {
         "block": "source",
         "code": "credential-not-found",
-        "message": "source names the stored credential 'source-credential', which does not exist; it needs the field token; an administrator can create it with `infrahub-sync credentials create source-credential`",
+        "message": "source names the stored credential 'source-credential', which does not exist; it needs the field token; a Credential Manager can create it with `infrahub-sync credentials create source-credential`",
         "missing_fields": [],
         "name": "source-credential",
         "needed_fields": [
@@ -1608,7 +1608,7 @@
       {
         "block": "source",
         "code": "credential-field-missing",
-        "message": "the stored credential 'source-credential' that source names does not hold the fields token, which adapter 'genericrestapi' needs; an administrator can set them with `infrahub-sync credentials set source-credential`",
+        "message": "the stored credential 'source-credential' that source names does not hold the fields token, which adapter 'genericrestapi' needs; a Credential Manager can set them with `infrahub-sync credentials set source-credential`",
         "missing_fields": [
           "token"
         ],
@@ -1627,7 +1627,7 @@
       {
         "block": "source",
         "code": "credential-not-found",
-        "message": "source names the stored credential 'source-credential', which does not exist; it needs the field token; an administrator can create it with `infrahub-sync credentials create source-credential`",
+        "message": "source names the stored credential 'source-credential', which does not exist; it needs the field token; a Credential Manager can create it with `infrahub-sync credentials create source-credential`",
         "missing_fields": [],
         "name": "source-credential",
         "needed_fields": [
@@ -1639,7 +1639,7 @@
       {
         "block": "source",
         "code": "credential-field-missing",
-        "message": "the stored credential 'source-credential' that source names does not hold the fields token, which adapter 'infrahub' needs; an administrator can set them with `infrahub-sync credentials set source-credential`",
+        "message": "the stored credential 'source-credential' that source names does not hold the fields token, which adapter 'infrahub' needs; a Credential Manager can set them with `infrahub-sync credentials set source-credential`",
         "missing_fields": [
           "token"
         ],
@@ -1658,7 +1658,7 @@
       {
         "block": "source",
         "code": "credential-not-found",
-        "message": "source names the stored credential 'source-credential', which does not exist; it needs the field token; an administrator can create it with `infrahub-sync credentials create source-credential`",
+        "message": "source names the stored credential 'source-credential', which does not exist; it needs the field token; a Credential Manager can create it with `infrahub-sync credentials create source-credential`",
         "missing_fields": [],
         "name": "source-credential",
         "needed_fields": [
@@ -1670,7 +1670,7 @@
       {
         "block": "source",
         "code": "credential-field-missing",
-        "message": "the stored credential 'source-credential' that source names does not hold the fields token, which adapter 'infrahub' needs; an administrator can set them with `infrahub-sync credentials set source-credential`",
+        "message": "the stored credential 'source-credential' that source names does not hold the fields token, which adapter 'infrahub' needs; a Credential Manager can set them with `infrahub-sync credentials set source-credential`",
         "missing_fields": [
           "token"
         ],
@@ -1696,7 +1696,7 @@
       {
         "block": "source",
         "code": "credential-not-found",
-        "message": "source names the stored credential 'source-credential', which does not exist; it needs the field token; an administrator can create it with `infrahub-sync credentials create source-credential`",
+        "message": "source names the stored credential 'source-credential', which does not exist; it needs the field token; a Credential Manager can create it with `infrahub-sync credentials create source-credential`",
         "missing_fields": [],
         "name": "source-credential",
         "needed_fields": [
@@ -1708,7 +1708,7 @@
       {
         "block": "source",
         "code": "credential-field-missing",
-        "message": "the stored credential 'source-credential' that source names does not hold the fields token, which adapter 'infrahub' needs; an administrator can set them with `infrahub-sync credentials set source-credential`",
+        "message": "the stored credential 'source-credential' that source names does not hold the fields token, which adapter 'infrahub' needs; a Credential Manager can set them with `infrahub-sync credentials set source-credential`",
         "missing_fields": [
           "token"
         ],
@@ -1734,7 +1734,7 @@
       {
         "block": "source",
         "code": "credential-not-found",
-        "message": "source names the stored credential 'source-credential', which does not exist; it needs the field token; an administrator can create it with `infrahub-sync credentials create source-credential`",
+        "message": "source names the stored credential 'source-credential', which does not exist; it needs the field token; a Credential Manager can create it with `infrahub-sync credentials create source-credential`",
         "missing_fields": [],
         "name": "source-credential",
         "needed_fields": [
@@ -1746,7 +1746,7 @@
       {
         "block": "source",
         "code": "credential-field-missing",
-        "message": "the stored credential 'source-credential' that source names does not hold the fields token, which adapter 'infrahub' needs; an administrator can set them with `infrahub-sync credentials set source-credential`",
+        "message": "the stored credential 'source-credential' that source names does not hold the fields token, which adapter 'infrahub' needs; a Credential Manager can set them with `infrahub-sync credentials set source-credential`",
         "missing_fields": [
           "token"
         ],
@@ -1772,7 +1772,7 @@
       {
         "block": "source",
         "code": "credential-not-found",
-        "message": "source names the stored credential 'source-credential', which does not exist; it needs the field token; an administrator can create it with `infrahub-sync credentials create source-credential`",
+        "message": "source names the stored credential 'source-credential', which does not exist; it needs the field token; a Credential Manager can create it with `infrahub-sync credentials create source-credential`",
         "missing_fields": [],
         "name": "source-credential",
         "needed_fields": [
@@ -1784,7 +1784,7 @@
       {
         "block": "source",
         "code": "credential-field-missing",
-        "message": "the stored credential 'source-credential' that source names does not hold the fields token, which adapter 'infrahub' needs; an administrator can set them with `infrahub-sync credentials set source-credential`",
+        "message": "the stored credential 'source-credential' that source names does not hold the fields token, which adapter 'infrahub' needs; a Credential Manager can set them with `infrahub-sync credentials set source-credential`",
         "missing_fields": [
           "token"
         ],
@@ -1810,7 +1810,7 @@
       {
         "block": "source",
         "code": "credential-not-found",
-        "message": "source names the stored credential 'source-credential', which does not exist; it needs the field token; an administrator can create it with `infrahub-sync credentials create source-credential`",
+        "message": "source names the stored credential 'source-credential', which does not exist; it needs the field token; a Credential Manager can create it with `infrahub-sync credentials create source-credential`",
         "missing_fields": [],
         "name": "source-credential",
         "needed_fields": [
@@ -1822,7 +1822,7 @@
       {
         "block": "source",
         "code": "credential-field-missing",
-        "message": "the stored credential 'source-credential' that source names does not hold the fields token, which adapter 'infrahub' needs; an administrator can set them with `infrahub-sync credentials set source-credential`",
+        "message": "the stored credential 'source-credential' that source names does not hold the fields token, which adapter 'infrahub' needs; a Credential Manager can set them with `infrahub-sync credentials set source-credential`",
         "missing_fields": [
           "token"
         ],
@@ -1848,7 +1848,7 @@
       {
         "block": "source",
         "code": "credential-not-found",
-        "message": "source names the stored credential 'source-credential', which does not exist; it needs the field token; an administrator can create it with `infrahub-sync credentials create source-credential`",
+        "message": "source names the stored credential 'source-credential', which does not exist; it needs the field token; a Credential Manager can create it with `infrahub-sync credentials create source-credential`",
         "missing_fields": [],
         "name": "source-credential",
         "needed_fields": [
@@ -1860,7 +1860,7 @@
       {
         "block": "source",
         "code": "credential-field-missing",
-        "message": "the stored credential 'source-credential' that source names does not hold the fields token, which adapter 'infrahub' needs; an administrator can set them with `infrahub-sync credentials set source-credential`",
+        "message": "the stored credential 'source-credential' that source names does not hold the fields token, which adapter 'infrahub' needs; a Credential Manager can set them with `infrahub-sync credentials set source-credential`",
         "missing_fields": [
           "token"
         ],
@@ -1886,7 +1886,7 @@
       {
         "block": "source",
         "code": "credential-not-found",
-        "message": "source names the stored credential 'source-credential', which does not exist; it needs the field token; an administrator can create it with `infrahub-sync credentials create source-credential`",
+        "message": "source names the stored credential 'source-credential', which does not exist; it needs the field token; a Credential Manager can create it with `infrahub-sync credentials create source-credential`",
         "missing_fields": [],
         "name": "source-credential",
         "needed_fields": [
@@ -1898,7 +1898,7 @@
       {
         "block": "source",
         "code": "credential-field-missing",
-        "message": "the stored credential 'source-credential' that source names does not hold the fields token, which adapter 'infrahub' needs; an administrator can set them with `infrahub-sync credentials set source-credential`",
+        "message": "the stored credential 'source-credential' that source names does not hold the fields token, which adapter 'infrahub' needs; a Credential Manager can set them with `infrahub-sync credentials set source-credential`",
         "missing_fields": [
           "token"
         ],
@@ -1924,7 +1924,7 @@
       {
         "block": "source",
         "code": "credential-not-found",
-        "message": "source names the stored credential 'source-credential', which does not exist; it needs the field token; an administrator can create it with `infrahub-sync credentials create source-credential`",
+        "message": "source names the stored credential 'source-credential', which does not exist; it needs the field token; a Credential Manager can create it with `infrahub-sync credentials create source-credential`",
         "missing_fields": [],
         "name": "source-credential",
         "needed_fields": [
@@ -1936,7 +1936,7 @@
       {
         "block": "source",
         "code": "credential-field-missing",
-        "message": "the stored credential 'source-credential' that source names does not hold the fields token, which adapter 'infrahub' needs; an administrator can set them with `infrahub-sync credentials set source-credential`",
+        "message": "the stored credential 'source-credential' that source names does not hold the fields token, which adapter 'infrahub' needs; a Credential Manager can set them with `infrahub-sync credentials set source-credential`",
         "missing_fields": [
           "token"
         ],
@@ -1962,7 +1962,7 @@
       {
         "block": "source",
         "code": "credential-not-found",
-        "message": "source names the stored credential 'source-credential', which does not exist; it needs the field token; an administrator can create it with `infrahub-sync credentials create source-credential`",
+        "message": "source names the stored credential 'source-credential', which does not exist; it needs the field token; a Credential Manager can create it with `infrahub-sync credentials create source-credential`",
         "missing_fields": [],
         "name": "source-credential",
         "needed_fields": [
@@ -1974,7 +1974,7 @@
       {
         "block": "source",
         "code": "credential-field-missing",
-        "message": "the stored credential 'source-credential' that source names does not hold the fields token, which adapter 'infrahub' needs; an administrator can set them with `infrahub-sync credentials set source-credential`",
+        "message": "the stored credential 'source-credential' that source names does not hold the fields token, which adapter 'infrahub' needs; a Credential Manager can set them with `infrahub-sync credentials set source-credential`",
         "missing_fields": [
           "token"
         ],
@@ -2000,7 +2000,7 @@
       {
         "block": "source",
         "code": "credential-not-found",
-        "message": "source names the stored credential 'source-credential', which does not exist; it needs the field token; an administrator can create it with `infrahub-sync credentials create source-credential`",
+        "message": "source names the stored credential 'source-credential', which does not exist; it needs the field token; a Credential Manager can create it with `infrahub-sync credentials create source-credential`",
         "missing_fields": [],
         "name": "source-credential",
         "needed_fields": [
@@ -2012,7 +2012,7 @@
       {
         "block": "source",
         "code": "credential-field-missing",
-        "message": "the stored credential 'source-credential' that source names does not hold the fields token, which adapter 'ipfabricsync' needs; an administrator can set them with `infrahub-sync credentials set source-credential`",
+        "message": "the stored credential 'source-credential' that source names does not hold the fields token, which adapter 'ipfabricsync' needs; a Credential Manager can set them with `infrahub-sync credentials set source-credential`",
         "missing_fields": [
           "token"
         ],
@@ -2031,7 +2031,7 @@
       {
         "block": "source",
         "code": "credential-not-found",
-        "message": "source names the stored credential 'source-credential', which does not exist; it needs the field token; an administrator can create it with `infrahub-sync credentials create source-credential`",
+        "message": "source names the stored credential 'source-credential', which does not exist; it needs the field token; a Credential Manager can create it with `infrahub-sync credentials create source-credential`",
         "missing_fields": [],
         "name": "source-credential",
         "needed_fields": [
@@ -2043,7 +2043,7 @@
       {
         "block": "source",
         "code": "credential-field-missing",
-        "message": "the stored credential 'source-credential' that source names does not hold the fields token, which adapter 'ipfabricsync' needs; an administrator can set them with `infrahub-sync credentials set source-credential`",
+        "message": "the stored credential 'source-credential' that source names does not hold the fields token, which adapter 'ipfabricsync' needs; a Credential Manager can set them with `infrahub-sync credentials set source-credential`",
         "missing_fields": [
           "token"
         ],
@@ -2069,7 +2069,7 @@
       {
         "block": "source",
         "code": "credential-not-found",
-        "message": "source names the stored credential 'source-credential', which does not exist; it needs the field token; an administrator can create it with `infrahub-sync credentials create source-credential`",
+        "message": "source names the stored credential 'source-credential', which does not exist; it needs the field token; a Credential Manager can create it with `infrahub-sync credentials create source-credential`",
         "missing_fields": [],
         "name": "source-credential",
         "needed_fields": [
@@ -2081,7 +2081,7 @@
       {
         "block": "source",
         "code": "credential-field-missing",
-        "message": "the stored credential 'source-credential' that source names does not hold the fields token, which adapter 'ipfabricsync' needs; an administrator can set them with `infrahub-sync credentials set source-credential`",
+        "message": "the stored credential 'source-credential' that source names does not hold the fields token, which adapter 'ipfabricsync' needs; a Credential Manager can set them with `infrahub-sync credentials set source-credential`",
         "missing_fields": [
           "token"
         ],
@@ -2107,7 +2107,7 @@
       {
         "block": "source",
         "code": "credential-not-found",
-        "message": "source names the stored credential 'source-credential', which does not exist; it needs the field token; an administrator can create it with `infrahub-sync credentials create source-credential`",
+        "message": "source names the stored credential 'source-credential', which does not exist; it needs the field token; a Credential Manager can create it with `infrahub-sync credentials create source-credential`",
         "missing_fields": [],
         "name": "source-credential",
         "needed_fields": [
@@ -2119,7 +2119,7 @@
       {
         "block": "source",
         "code": "credential-field-missing",
-        "message": "the stored credential 'source-credential' that source names does not hold the fields token, which adapter 'ipfabricsync' needs; an administrator can set them with `infrahub-sync credentials set source-credential`",
+        "message": "the stored credential 'source-credential' that source names does not hold the fields token, which adapter 'ipfabricsync' needs; a Credential Manager can set them with `infrahub-sync credentials set source-credential`",
         "missing_fields": [
           "token"
         ],
@@ -2145,7 +2145,7 @@
       {
         "block": "source",
         "code": "credential-not-found",
-        "message": "source names the stored credential 'source-credential', which does not exist; it needs the field token; an administrator can create it with `infrahub-sync credentials create source-credential`",
+        "message": "source names the stored credential 'source-credential', which does not exist; it needs the field token; a Credential Manager can create it with `infrahub-sync credentials create source-credential`",
         "missing_fields": [],
         "name": "source-credential",
         "needed_fields": [
@@ -2157,7 +2157,7 @@
       {
         "block": "source",
         "code": "credential-field-missing",
-        "message": "the stored credential 'source-credential' that source names does not hold the fields token, which adapter 'ipfabricsync' needs; an administrator can set them with `infrahub-sync credentials set source-credential`",
+        "message": "the stored credential 'source-credential' that source names does not hold the fields token, which adapter 'ipfabricsync' needs; a Credential Manager can set them with `infrahub-sync credentials set source-credential`",
         "missing_fields": [
           "token"
         ],
@@ -2183,7 +2183,7 @@
       {
         "block": "source",
         "code": "credential-not-found",
-        "message": "source names the stored credential 'source-credential', which does not exist; it needs the field token; an administrator can create it with `infrahub-sync credentials create source-credential`",
+        "message": "source names the stored credential 'source-credential', which does not exist; it needs the field token; a Credential Manager can create it with `infrahub-sync credentials create source-credential`",
         "missing_fields": [],
         "name": "source-credential",
         "needed_fields": [
@@ -2195,7 +2195,7 @@
       {
         "block": "source",
         "code": "credential-field-missing",
-        "message": "the stored credential 'source-credential' that source names does not hold the fields token, which adapter 'ipfabricsync' needs; an administrator can set them with `infrahub-sync credentials set source-credential`",
+        "message": "the stored credential 'source-credential' that source names does not hold the fields token, which adapter 'ipfabricsync' needs; a Credential Manager can set them with `infrahub-sync credentials set source-credential`",
         "missing_fields": [
           "token"
         ],
@@ -2221,7 +2221,7 @@
       {
         "block": "source",
         "code": "credential-not-found",
-        "message": "source names the stored credential 'source-credential', which does not exist; it needs the field token; an administrator can create it with `infrahub-sync credentials create source-credential`",
+        "message": "source names the stored credential 'source-credential', which does not exist; it needs the field token; a Credential Manager can create it with `infrahub-sync credentials create source-credential`",
         "missing_fields": [],
         "name": "source-credential",
         "needed_fields": [
@@ -2233,7 +2233,7 @@
       {
         "block": "source",
         "code": "credential-field-missing",
-        "message": "the stored credential 'source-credential' that source names does not hold the fields token, which adapter 'ipfabricsync' needs; an administrator can set them with `infrahub-sync credentials set source-credential`",
+        "message": "the stored credential 'source-credential' that source names does not hold the fields token, which adapter 'ipfabricsync' needs; a Credential Manager can set them with `infrahub-sync credentials set source-credential`",
         "missing_fields": [
           "token"
         ],
@@ -2259,7 +2259,7 @@
       {
         "block": "source",
         "code": "credential-not-found",
-        "message": "source names the stored credential 'source-credential', which does not exist; it needs the field token; an administrator can create it with `infrahub-sync credentials create source-credential`",
+        "message": "source names the stored credential 'source-credential', which does not exist; it needs the field token; a Credential Manager can create it with `infrahub-sync credentials create source-credential`",
         "missing_fields": [],
         "name": "source-credential",
         "needed_fields": [
@@ -2271,7 +2271,7 @@
       {
         "block": "source",
         "code": "credential-field-missing",
-        "message": "the stored credential 'source-credential' that source names does not hold the fields token, which adapter 'ipfabricsync' needs; an administrator can set them with `infrahub-sync credentials set source-credential`",
+        "message": "the stored credential 'source-credential' that source names does not hold the fields token, which adapter 'ipfabricsync' needs; a Credential Manager can set them with `infrahub-sync credentials set source-credential`",
         "missing_fields": [
           "token"
         ],
@@ -2297,7 +2297,7 @@
       {
         "block": "source",
         "code": "credential-not-found",
-        "message": "source names the stored credential 'source-credential', which does not exist; it needs the field token; an administrator can create it with `infrahub-sync credentials create source-credential`",
+        "message": "source names the stored credential 'source-credential', which does not exist; it needs the field token; a Credential Manager can create it with `infrahub-sync credentials create source-credential`",
         "missing_fields": [],
         "name": "source-credential",
         "needed_fields": [
@@ -2309,7 +2309,7 @@
       {
         "block": "source",
         "code": "credential-field-missing",
-        "message": "the stored credential 'source-credential' that source names does not hold the fields token, which adapter 'ipfabricsync' needs; an administrator can set them with `infrahub-sync credentials set source-credential`",
+        "message": "the stored credential 'source-credential' that source names does not hold the fields token, which adapter 'ipfabricsync' needs; a Credential Manager can set them with `infrahub-sync credentials set source-credential`",
         "missing_fields": [
           "token"
         ],
@@ -2335,7 +2335,7 @@
       {
         "block": "source",
         "code": "credential-not-found",
-        "message": "source names the stored credential 'source-credential', which does not exist; it needs the field token; an administrator can create it with `infrahub-sync credentials create source-credential`",
+        "message": "source names the stored credential 'source-credential', which does not exist; it needs the field token; a Credential Manager can create it with `infrahub-sync credentials create source-credential`",
         "missing_fields": [],
         "name": "source-credential",
         "needed_fields": [
@@ -2347,7 +2347,7 @@
       {
         "block": "source",
         "code": "credential-field-missing",
-        "message": "the stored credential 'source-credential' that source names does not hold the fields token, which adapter 'ipfabricsync' needs; an administrator can set them with `infrahub-sync credentials set source-credential`",
+        "message": "the stored credential 'source-credential' that source names does not hold the fields token, which adapter 'ipfabricsync' needs; a Credential Manager can set them with `infrahub-sync credentials set source-credential`",
         "missing_fields": [
           "token"
         ],
@@ -2513,7 +2513,7 @@
       {
         "block": "source",
         "code": "credential-not-found",
-        "message": "source names the stored credential 'source-credential', which does not exist; it needs the field token; an administrator can create it with `infrahub-sync credentials create source-credential`",
+        "message": "source names the stored credential 'source-credential', which does not exist; it needs the field token; a Credential Manager can create it with `infrahub-sync credentials create source-credential`",
         "missing_fields": [],
         "name": "source-credential",
         "needed_fields": [
@@ -2525,7 +2525,7 @@
       {
         "block": "source",
         "code": "credential-field-missing",
-        "message": "the stored credential 'source-credential' that source names does not hold the fields token, which adapter 'nautobot' needs; an administrator can set them with `infrahub-sync credentials set source-credential`",
+        "message": "the stored credential 'source-credential' that source names does not hold the fields token, which adapter 'nautobot' needs; a Credential Manager can set them with `infrahub-sync credentials set source-credential`",
         "missing_fields": [
           "token"
         ],
@@ -2544,7 +2544,7 @@
       {
         "block": "source",
         "code": "credential-not-found",
-        "message": "source names the stored credential 'source-credential', which does not exist; it needs the field token; an administrator can create it with `infrahub-sync credentials create source-credential`",
+        "message": "source names the stored credential 'source-credential', which does not exist; it needs the field token; a Credential Manager can create it with `infrahub-sync credentials create source-credential`",
         "missing_fields": [],
         "name": "source-credential",
         "needed_fields": [
@@ -2556,7 +2556,7 @@
       {
         "block": "source",
         "code": "credential-field-missing",
-        "message": "the stored credential 'source-credential' that source names does not hold the fields token, which adapter 'nautobot' needs; an administrator can set them with `infrahub-sync credentials set source-credential`",
+        "message": "the stored credential 'source-credential' that source names does not hold the fields token, which adapter 'nautobot' needs; a Credential Manager can set them with `infrahub-sync credentials set source-credential`",
         "missing_fields": [
           "token"
         ],
@@ -2582,7 +2582,7 @@
       {
         "block": "source",
         "code": "credential-not-found",
-        "message": "source names the stored credential 'source-credential', which does not exist; it needs the field token; an administrator can create it with `infrahub-sync credentials create source-credential`",
+        "message": "source names the stored credential 'source-credential', which does not exist; it needs the field token; a Credential Manager can create it with `infrahub-sync credentials create source-credential`",
         "missing_fields": [],
         "name": "source-credential",
         "needed_fields": [
@@ -2594,7 +2594,7 @@
       {
         "block": "source",
         "code": "credential-field-missing",
-        "message": "the stored credential 'source-credential' that source names does not hold the fields token, which adapter 'nautobot' needs; an administrator can set them with `infrahub-sync credentials set source-credential`",
+        "message": "the stored credential 'source-credential' that source names does not hold the fields token, which adapter 'nautobot' needs; a Credential Manager can set them with `infrahub-sync credentials set source-credential`",
         "missing_fields": [
           "token"
         ],
@@ -2620,7 +2620,7 @@
       {
         "block": "source",
         "code": "credential-not-found",
-        "message": "source names the stored credential 'source-credential', which does not exist; it needs the field token; an administrator can create it with `infrahub-sync credentials create source-credential`",
+        "message": "source names the stored credential 'source-credential', which does not exist; it needs the field token; a Credential Manager can create it with `infrahub-sync credentials create source-credential`",
         "missing_fields": [],
         "name": "source-credential",
         "needed_fields": [
@@ -2632,7 +2632,7 @@
       {
         "block": "source",
         "code": "credential-field-missing",
-        "message": "the stored credential 'source-credential' that source names does not hold the fields token, which adapter 'nautobot' needs; an administrator can set them with `infrahub-sync credentials set source-credential`",
+        "message": "the stored credential 'source-credential' that source names does not hold the fields token, which adapter 'nautobot' needs; a Credential Manager can set them with `infrahub-sync credentials set source-credential`",
         "missing_fields": [
           "token"
         ],
@@ -2658,7 +2658,7 @@
       {
         "block": "source",
         "code": "credential-not-found",
-        "message": "source names the stored credential 'source-credential', which does not exist; it needs the field token; an administrator can create it with `infrahub-sync credentials create source-credential`",
+        "message": "source names the stored credential 'source-credential', which does not exist; it needs the field token; a Credential Manager can create it with `infrahub-sync credentials create source-credential`",
         "missing_fields": [],
         "name": "source-credential",
         "needed_fields": [
@@ -2670,7 +2670,7 @@
       {
         "block": "source",
         "code": "credential-field-missing",
-        "message": "the stored credential 'source-credential' that source names does not hold the fields token, which adapter 'nautobot' needs; an administrator can set them with `infrahub-sync credentials set source-credential`",
+        "message": "the stored credential 'source-credential' that source names does not hold the fields token, which adapter 'nautobot' needs; a Credential Manager can set them with `infrahub-sync credentials set source-credential`",
         "missing_fields": [
           "token"
         ],
@@ -2696,7 +2696,7 @@
       {
         "block": "source",
         "code": "credential-not-found",
-        "message": "source names the stored credential 'source-credential', which does not exist; it needs the field token; an administrator can create it with `infrahub-sync credentials create source-credential`",
+        "message": "source names the stored credential 'source-credential', which does not exist; it needs the field token; a Credential Manager can create it with `infrahub-sync credentials create source-credential`",
         "missing_fields": [],
         "name": "source-credential",
         "needed_fields": [
@@ -2708,7 +2708,7 @@
       {
         "block": "source",
         "code": "credential-field-missing",
-        "message": "the stored credential 'source-credential' that source names does not hold the fields token, which adapter 'nautobot' needs; an administrator can set them with `infrahub-sync credentials set source-credential`",
+        "message": "the stored credential 'source-credential' that source names does not hold the fields token, which adapter 'nautobot' needs; a Credential Manager can set them with `infrahub-sync credentials set source-credential`",
         "missing_fields": [
           "token"
         ],
@@ -2734,7 +2734,7 @@
       {
         "block": "source",
         "code": "credential-not-found",
-        "message": "source names the stored credential 'source-credential', which does not exist; it needs the field token; an administrator can create it with `infrahub-sync credentials create source-credential`",
+        "message": "source names the stored credential 'source-credential', which does not exist; it needs the field token; a Credential Manager can create it with `infrahub-sync credentials create source-credential`",
         "missing_fields": [],
         "name": "source-credential",
         "needed_fields": [
@@ -2746,7 +2746,7 @@
       {
         "block": "source",
         "code": "credential-field-missing",
-        "message": "the stored credential 'source-credential' that source names does not hold the fields token, which adapter 'nautobot' needs; an administrator can set them with `infrahub-sync credentials set source-credential`",
+        "message": "the stored credential 'source-credential' that source names does not hold the fields token, which adapter 'nautobot' needs; a Credential Manager can set them with `infrahub-sync credentials set source-credential`",
         "missing_fields": [
           "token"
         ],
@@ -2772,7 +2772,7 @@
       {
         "block": "source",
         "code": "credential-not-found",
-        "message": "source names the stored credential 'source-credential', which does not exist; it needs the field token; an administrator can create it with `infrahub-sync credentials create source-credential`",
+        "message": "source names the stored credential 'source-credential', which does not exist; it needs the field token; a Credential Manager can create it with `infrahub-sync credentials create source-credential`",
         "missing_fields": [],
         "name": "source-credential",
         "needed_fields": [
@@ -2784,7 +2784,7 @@
       {
         "block": "source",
         "code": "credential-field-missing",
-        "message": "the stored credential 'source-credential' that source names does not hold the fields token, which adapter 'nautobot' needs; an administrator can set them with `infrahub-sync credentials set source-credential`",
+        "message": "the stored credential 'source-credential' that source names does not hold the fields token, which adapter 'nautobot' needs; a Credential Manager can set them with `infrahub-sync credentials set source-credential`",
         "missing_fields": [
           "token"
         ],
@@ -2810,7 +2810,7 @@
       {
         "block": "source",
         "code": "credential-not-found",
-        "message": "source names the stored credential 'source-credential', which does not exist; it needs the field token; an administrator can create it with `infrahub-sync credentials create source-credential`",
+        "message": "source names the stored credential 'source-credential', which does not exist; it needs the field token; a Credential Manager can create it with `infrahub-sync credentials create source-credential`",
         "missing_fields": [],
         "name": "source-credential",
         "needed_fields": [
@@ -2822,7 +2822,7 @@
       {
         "block": "source",
         "code": "credential-field-missing",
-        "message": "the stored credential 'source-credential' that source names does not hold the fields token, which adapter 'nautobot' needs; an administrator can set them with `infrahub-sync credentials set source-credential`",
+        "message": "the stored credential 'source-credential' that source names does not hold the fields token, which adapter 'nautobot' needs; a Credential Manager can set them with `infrahub-sync credentials set source-credential`",
         "missing_fields": [
           "token"
         ],
@@ -2848,7 +2848,7 @@
       {
         "block": "source",
         "code": "credential-not-found",
-        "message": "source names the stored credential 'source-credential', which does not exist; it needs the field token; an administrator can create it with `infrahub-sync credentials create source-credential`",
+        "message": "source names the stored credential 'source-credential', which does not exist; it needs the field token; a Credential Manager can create it with `infrahub-sync credentials create source-credential`",
         "missing_fields": [],
         "name": "source-credential",
         "needed_fields": [
@@ -2860,7 +2860,7 @@
       {
         "block": "source",
         "code": "credential-field-missing",
-        "message": "the stored credential 'source-credential' that source names does not hold the fields token, which adapter 'nautobot' needs; an administrator can set them with `infrahub-sync credentials set source-credential`",
+        "message": "the stored credential 'source-credential' that source names does not hold the fields token, which adapter 'nautobot' needs; a Credential Manager can set them with `infrahub-sync credentials set source-credential`",
         "missing_fields": [
           "token"
         ],
@@ -2886,7 +2886,7 @@
       {
         "block": "source",
         "code": "credential-not-found",
-        "message": "source names the stored credential 'source-credential', which does not exist; it needs the field token; an administrator can create it with `infrahub-sync credentials create source-credential`",
+        "message": "source names the stored credential 'source-credential', which does not exist; it needs the field token; a Credential Manager can create it with `infrahub-sync credentials create source-credential`",
         "missing_fields": [],
         "name": "source-credential",
         "needed_fields": [
@@ -2898,7 +2898,7 @@
       {
         "block": "source",
         "code": "credential-field-missing",
-        "message": "the stored credential 'source-credential' that source names does not hold the fields token, which adapter 'netbox' needs; an administrator can set them with `infrahub-sync credentials set source-credential`",
+        "message": "the stored credential 'source-credential' that source names does not hold the fields token, which adapter 'netbox' needs; a Credential Manager can set them with `infrahub-sync credentials set source-credential`",
         "missing_fields": [
           "token"
         ],
@@ -2917,7 +2917,7 @@
       {
         "block": "source",
         "code": "credential-not-found",
-        "message": "source names the stored credential 'source-credential', which does not exist; it needs the field token; an administrator can create it with `infrahub-sync credentials create source-credential`",
+        "message": "source names the stored credential 'source-credential', which does not exist; it needs the field token; a Credential Manager can create it with `infrahub-sync credentials create source-credential`",
         "missing_fields": [],
         "name": "source-credential",
         "needed_fields": [
@@ -2929,7 +2929,7 @@
       {
         "block": "source",
         "code": "credential-field-missing",
-        "message": "the stored credential 'source-credential' that source names does not hold the fields token, which adapter 'netbox' needs; an administrator can set them with `infrahub-sync credentials set source-credential`",
+        "message": "the stored credential 'source-credential' that source names does not hold the fields token, which adapter 'netbox' needs; a Credential Manager can set them with `infrahub-sync credentials set source-credential`",
         "missing_fields": [
           "token"
         ],
@@ -2955,7 +2955,7 @@
       {
         "block": "source",
         "code": "credential-not-found",
-        "message": "source names the stored credential 'source-credential', which does not exist; it needs the field token; an administrator can create it with `infrahub-sync credentials create source-credential`",
+        "message": "source names the stored credential 'source-credential', which does not exist; it needs the field token; a Credential Manager can create it with `infrahub-sync credentials create source-credential`",
         "missing_fields": [],
         "name": "source-credential",
         "needed_fields": [
@@ -2967,7 +2967,7 @@
       {
         "block": "source",
         "code": "credential-field-missing",
-        "message": "the stored credential 'source-credential' that source names does not hold the fields token, which adapter 'netbox' needs; an administrator can set them with `infrahub-sync credentials set source-credential`",
+        "message": "the stored credential 'source-credential' that source names does not hold the fields token, which adapter 'netbox' needs; a Credential Manager can set them with `infrahub-sync credentials set source-credential`",
         "missing_fields": [
           "token"
         ],
@@ -2993,7 +2993,7 @@
       {
         "block": "source",
         "code": "credential-not-found",
-        "message": "source names the stored credential 'source-credential', which does not exist; it needs the field token; an administrator can create it with `infrahub-sync credentials create source-credential`",
+        "message": "source names the stored credential 'source-credential', which does not exist; it needs the field token; a Credential Manager can create it with `infrahub-sync credentials create source-credential`",
         "missing_fields": [],
         "name": "source-credential",
         "needed_fields": [
@@ -3005,7 +3005,7 @@
       {
         "block": "source",
         "code": "credential-field-missing",
-        "message": "the stored credential 'source-credential' that source names does not hold the fields token, which adapter 'netbox' needs; an administrator can set them with `infrahub-sync credentials set source-credential`",
+        "message": "the stored credential 'source-credential' that source names does not hold the fields token, which adapter 'netbox' needs; a Credential Manager can set them with `infrahub-sync credentials set source-credential`",
         "missing_fields": [
           "token"
         ],
@@ -3031,7 +3031,7 @@
       {
         "block": "source",
         "code": "credential-not-found",
-        "message": "source names the stored credential 'source-credential', which does not exist; it needs the field token; an administrator can create it with `infrahub-sync credentials create source-credential`",
+        "message": "source names the stored credential 'source-credential', which does not exist; it needs the field token; a Credential Manager can create it with `infrahub-sync credentials create source-credential`",
         "missing_fields": [],
         "name": "source-credential",
         "needed_fields": [
@@ -3043,7 +3043,7 @@
       {
         "block": "source",
         "code": "credential-field-missing",
-        "message": "the stored credential 'source-credential' that source names does not hold the fields token, which adapter 'netbox' needs; an administrator can set them with `infrahub-sync credentials set source-credential`",
+        "message": "the stored credential 'source-credential' that source names does not hold the fields token, which adapter 'netbox' needs; a Credential Manager can set them with `infrahub-sync credentials set source-credential`",
         "missing_fields": [
           "token"
         ],
@@ -3069,7 +3069,7 @@
       {
         "block": "source",
         "code": "credential-not-found",
-        "message": "source names the stored credential 'source-credential', which does not exist; it needs the field token; an administrator can create it with `infrahub-sync credentials create source-credential`",
+        "message": "source names the stored credential 'source-credential', which does not exist; it needs the field token; a Credential Manager can create it with `infrahub-sync credentials create source-credential`",
         "missing_fields": [],
         "name": "source-credential",
         "needed_fields": [
@@ -3081,7 +3081,7 @@
       {
         "block": "source",
         "code": "credential-field-missing",
-        "message": "the stored credential 'source-credential' that source names does not hold the fields token, which adapter 'netbox' needs; an administrator can set them with `infrahub-sync credentials set source-credential`",
+        "message": "the stored credential 'source-credential' that source names does not hold the fields token, which adapter 'netbox' needs; a Credential Manager can set them with `infrahub-sync credentials set source-credential`",
         "missing_fields": [
           "token"
         ],
@@ -3107,7 +3107,7 @@
       {
         "block": "source",
         "code": "credential-not-found",
-        "message": "source names the stored credential 'source-credential', which does not exist; it needs the field token; an administrator can create it with `infrahub-sync credentials create source-credential`",
+        "message": "source names the stored credential 'source-credential', which does not exist; it needs the field token; a Credential Manager can create it with `infrahub-sync credentials create source-credential`",
         "missing_fields": [],
         "name": "source-credential",
         "needed_fields": [
@@ -3119,7 +3119,7 @@
       {
         "block": "source",
         "code": "credential-field-missing",
-        "message": "the stored credential 'source-credential' that source names does not hold the fields token, which adapter 'netbox' needs; an administrator can set them with `infrahub-sync credentials set source-credential`",
+        "message": "the stored credential 'source-credential' that source names does not hold the fields token, which adapter 'netbox' needs; a Credential Manager can set them with `infrahub-sync credentials set source-credential`",
         "missing_fields": [
           "token"
         ],
@@ -3145,7 +3145,7 @@
       {
         "block": "source",
         "code": "credential-not-found",
-        "message": "source names the stored credential 'source-credential', which does not exist; it needs the field token; an administrator can create it with `infrahub-sync credentials create source-credential`",
+        "message": "source names the stored credential 'source-credential', which does not exist; it needs the field token; a Credential Manager can create it with `infrahub-sync credentials create source-credential`",
         "missing_fields": [],
         "name": "source-credential",
         "needed_fields": [
@@ -3157,7 +3157,7 @@
       {
         "block": "source",
         "code": "credential-field-missing",
-        "message": "the stored credential 'source-credential' that source names does not hold the fields token, which adapter 'netbox' needs; an administrator can set them with `infrahub-sync credentials set source-credential`",
+        "message": "the stored credential 'source-credential' that source names does not hold the fields token, which adapter 'netbox' needs; a Credential Manager can set them with `infrahub-sync credentials set source-credential`",
         "missing_fields": [
           "token"
         ],
@@ -3183,7 +3183,7 @@
       {
         "block": "source",
         "code": "credential-not-found",
-        "message": "source names the stored credential 'source-credential', which does not exist; it needs the field token; an administrator can create it with `infrahub-sync credentials create source-credential`",
+        "message": "source names the stored credential 'source-credential', which does not exist; it needs the field token; a Credential Manager can create it with `infrahub-sync credentials create source-credential`",
         "missing_fields": [],
         "name": "source-credential",
         "needed_fields": [
@@ -3195,7 +3195,7 @@
       {
         "block": "source",
         "code": "credential-field-missing",
-        "message": "the stored credential 'source-credential' that source names does not hold the fields token, which adapter 'netbox' needs; an administrator can set them with `infrahub-sync credentials set source-credential`",
+        "message": "the stored credential 'source-credential' that source names does not hold the fields token, which adapter 'netbox' needs; a Credential Manager can set them with `infrahub-sync credentials set source-credential`",
         "missing_fields": [
           "token"
         ],
@@ -3221,7 +3221,7 @@
       {
         "block": "source",
         "code": "credential-not-found",
-        "message": "source names the stored credential 'source-credential', which does not exist; it needs the field token; an administrator can create it with `infrahub-sync credentials create source-credential`",
+        "message": "source names the stored credential 'source-credential', which does not exist; it needs the field token; a Credential Manager can create it with `infrahub-sync credentials create source-credential`",
         "missing_fields": [],
         "name": "source-credential",
         "needed_fields": [
@@ -3233,7 +3233,7 @@
       {
         "block": "source",
         "code": "credential-field-missing",
-        "message": "the stored credential 'source-credential' that source names does not hold the fields token, which adapter 'netbox' needs; an administrator can set them with `infrahub-sync credentials set source-credential`",
+        "message": "the stored credential 'source-credential' that source names does not hold the fields token, which adapter 'netbox' needs; a Credential Manager can set them with `infrahub-sync credentials set source-credential`",
         "missing_fields": [
           "token"
         ],
@@ -3259,7 +3259,7 @@
       {
         "block": "source",
         "code": "credential-not-found",
-        "message": "source names the stored credential 'source-credential', which does not exist; it needs the field token; an administrator can create it with `infrahub-sync credentials create source-credential`",
+        "message": "source names the stored credential 'source-credential', which does not exist; it needs the field token; a Credential Manager can create it with `infrahub-sync credentials create source-credential`",
         "missing_fields": [],
         "name": "source-credential",
         "needed_fields": [
@@ -3271,7 +3271,7 @@
       {
         "block": "source",
         "code": "credential-field-missing",
-        "message": "the stored credential 'source-credential' that source names does not hold the fields token, which adapter 'peeringmanager' needs; an administrator can set them with `infrahub-sync credentials set source-credential`",
+        "message": "the stored credential 'source-credential' that source names does not hold the fields token, which adapter 'peeringmanager' needs; a Credential Manager can set them with `infrahub-sync credentials set source-credential`",
         "missing_fields": [
           "token"
         ],
@@ -3290,7 +3290,7 @@
       {
         "block": "source",
         "code": "credential-not-found",
-        "message": "source names the stored credential 'source-credential', which does not exist; it needs the field token; an administrator can create it with `infrahub-sync credentials create source-credential`",
+        "message": "source names the stored credential 'source-credential', which does not exist; it needs the field token; a Credential Manager can create it with `infrahub-sync credentials create source-credential`",
         "missing_fields": [],
         "name": "source-credential",
         "needed_fields": [
@@ -3302,7 +3302,7 @@
       {
         "block": "source",
         "code": "credential-field-missing",
-        "message": "the stored credential 'source-credential' that source names does not hold the fields token, which adapter 'peeringmanager' needs; an administrator can set them with `infrahub-sync credentials set source-credential`",
+        "message": "the stored credential 'source-credential' that source names does not hold the fields token, which adapter 'peeringmanager' needs; a Credential Manager can set them with `infrahub-sync credentials set source-credential`",
         "missing_fields": [
           "token"
         ],
@@ -3321,7 +3321,7 @@
       {
         "block": "source",
         "code": "credential-not-found",
-        "message": "source names the stored credential 'source-credential', which does not exist; it needs the fields username, password; an administrator can create it with `infrahub-sync credentials create source-credential --username <username>`",
+        "message": "source names the stored credential 'source-credential', which does not exist; it needs the fields username, password; a Credential Manager can create it with `infrahub-sync credentials create source-credential --username <username>`",
         "missing_fields": [],
         "name": "source-credential",
         "needed_fields": [
@@ -3334,7 +3334,7 @@
       {
         "block": "source",
         "code": "credential-field-missing",
-        "message": "the stored credential 'source-credential' that source names does not hold the fields password, username, which adapter 'peeringmanager' needs; an administrator can set them with `infrahub-sync credentials set source-credential --username <username>`",
+        "message": "the stored credential 'source-credential' that source names does not hold the fields password, username, which adapter 'peeringmanager' needs; a Credential Manager can set them with `infrahub-sync credentials set source-credential --username <username>`",
         "missing_fields": [
           "password",
           "username"
@@ -3380,7 +3380,7 @@
       {
         "block": "source",
         "code": "credential-not-found",
-        "message": "source names the stored credential 'source-credential', which does not exist; it needs the field token; an administrator can create it with `infrahub-sync credentials create source-credential`",
+        "message": "source names the stored credential 'source-credential', which does not exist; it needs the field token; a Credential Manager can create it with `infrahub-sync credentials create source-credential`",
         "missing_fields": [],
         "name": "source-credential",
         "needed_fields": [
@@ -3392,7 +3392,7 @@
       {
         "block": "source",
         "code": "credential-field-missing",
-        "message": "the stored credential 'source-credential' that source names does not hold the fields token, which adapter 'peeringmanager' needs; an administrator can set them with `infrahub-sync credentials set source-credential`",
+        "message": "the stored credential 'source-credential' that source names does not hold the fields token, which adapter 'peeringmanager' needs; a Credential Manager can set them with `infrahub-sync credentials set source-credential`",
         "missing_fields": [
           "token"
         ],
@@ -3475,7 +3475,7 @@
       {
         "block": "source",
         "code": "credential-not-found",
-        "message": "source names the stored credential 'source-credential', which does not exist; it needs the field token; an administrator can create it with `infrahub-sync credentials create source-credential`",
+        "message": "source names the stored credential 'source-credential', which does not exist; it needs the field token; a Credential Manager can create it with `infrahub-sync credentials create source-credential`",
         "missing_fields": [],
         "name": "source-credential",
         "needed_fields": [
@@ -3487,7 +3487,7 @@
       {
         "block": "source",
         "code": "credential-field-missing",
-        "message": "the stored credential 'source-credential' that source names does not hold the fields token, which adapter 'peeringmanager' needs; an administrator can set them with `infrahub-sync credentials set source-credential`",
+        "message": "the stored credential 'source-credential' that source names does not hold the fields token, which adapter 'peeringmanager' needs; a Credential Manager can set them with `infrahub-sync credentials set source-credential`",
         "missing_fields": [
           "token"
         ],
@@ -3506,7 +3506,7 @@
       {
         "block": "source",
         "code": "credential-not-found",
-        "message": "source names the stored credential 'source-credential', which does not exist; it needs the field token; an administrator can create it with `infrahub-sync credentials create source-credential`",
+        "message": "source names the stored credential 'source-credential', which does not exist; it needs the field token; a Credential Manager can create it with `infrahub-sync credentials create source-credential`",
         "missing_fields": [],
         "name": "source-credential",
         "needed_fields": [
@@ -3518,7 +3518,7 @@
       {
         "block": "source",
         "code": "credential-field-missing",
-        "message": "the stored credential 'source-credential' that source names does not hold the fields token, which adapter 'peeringmanager' needs; an administrator can set them with `infrahub-sync credentials set source-credential`",
+        "message": "the stored credential 'source-credential' that source names does not hold the fields token, which adapter 'peeringmanager' needs; a Credential Manager can set them with `infrahub-sync credentials set source-credential`",
         "missing_fields": [
           "token"
         ],
@@ -3576,7 +3576,7 @@
       {
         "block": "source",
         "code": "credential-not-found",
-        "message": "source names the stored credential 'source-credential', which does not exist; it needs the fields username, password; an administrator can create it with `infrahub-sync credentials create source-credential --username <username>`",
+        "message": "source names the stored credential 'source-credential', which does not exist; it needs the fields username, password; a Credential Manager can create it with `infrahub-sync credentials create source-credential --username <username>`",
         "missing_fields": [],
         "name": "source-credential",
         "needed_fields": [
@@ -3589,7 +3589,7 @@
       {
         "block": "source",
         "code": "credential-field-missing",
-        "message": "the stored credential 'source-credential' that source names does not hold the fields password, username, which adapter 'prometheus' needs; an administrator can set them with `infrahub-sync credentials set source-credential --username <username>`",
+        "message": "the stored credential 'source-credential' that source names does not hold the fields password, username, which adapter 'prometheus' needs; a Credential Manager can set them with `infrahub-sync credentials set source-credential --username <username>`",
         "missing_fields": [
           "password",
           "username"
@@ -3610,7 +3610,7 @@
       {
         "block": "source",
         "code": "credential-not-found",
-        "message": "source names the stored credential 'source-credential', which does not exist; it needs the field token; an administrator can create it with `infrahub-sync credentials create source-credential`",
+        "message": "source names the stored credential 'source-credential', which does not exist; it needs the field token; a Credential Manager can create it with `infrahub-sync credentials create source-credential`",
         "missing_fields": [],
         "name": "source-credential",
         "needed_fields": [
@@ -3622,7 +3622,7 @@
       {
         "block": "source",
         "code": "credential-field-missing",
-        "message": "the stored credential 'source-credential' that source names does not hold the fields token, which adapter 'prometheus' needs; an administrator can set them with `infrahub-sync credentials set source-credential`",
+        "message": "the stored credential 'source-credential' that source names does not hold the fields token, which adapter 'prometheus' needs; a Credential Manager can set them with `infrahub-sync credentials set source-credential`",
         "missing_fields": [
           "token"
         ],
@@ -3780,7 +3780,7 @@
       {
         "block": "source",
         "code": "credential-not-found",
-        "message": "source names the stored credential 'source-credential', which does not exist; it needs the field token; an administrator can create it with `infrahub-sync credentials create source-credential`",
+        "message": "source names the stored credential 'source-credential', which does not exist; it needs the field token; a Credential Manager can create it with `infrahub-sync credentials create source-credential`",
         "missing_fields": [],
         "name": "source-credential",
         "needed_fields": [
@@ -3792,7 +3792,7 @@
       {
         "block": "source",
         "code": "credential-field-missing",
-        "message": "the stored credential 'source-credential' that source names does not hold the fields token, which adapter 'slurpitsync' needs; an administrator can set them with `infrahub-sync credentials set source-credential`",
+        "message": "the stored credential 'source-credential' that source names does not hold the fields token, which adapter 'slurpitsync' needs; a Credential Manager can set them with `infrahub-sync credentials set source-credential`",
         "missing_fields": [
           "token"
         ],
@@ -3811,7 +3811,7 @@
       {
         "block": "source",
         "code": "credential-not-found",
-        "message": "source names the stored credential 'source-credential', which does not exist; it needs the field token; an administrator can create it with `infrahub-sync credentials create source-credential`",
+        "message": "source names the stored credential 'source-credential', which does not exist; it needs the field token; a Credential Manager can create it with `infrahub-sync credentials create source-credential`",
         "missing_fields": [],
         "name": "source-credential",
         "needed_fields": [
@@ -3823,7 +3823,7 @@
       {
         "block": "source",
         "code": "credential-field-missing",
-        "message": "the stored credential 'source-credential' that source names does not hold the fields token, which adapter 'slurpitsync' needs; an administrator can set them with `infrahub-sync credentials set source-credential`",
+        "message": "the stored credential 'source-credential' that source names does not hold the fields token, which adapter 'slurpitsync' needs; a Credential Manager can set them with `infrahub-sync credentials set source-credential`",
         "missing_fields": [
           "token"
         ],
@@ -3849,7 +3849,7 @@
       {
         "block": "source",
         "code": "credential-not-found",
-        "message": "source names the stored credential 'source-credential', which does not exist; it needs the field token; an administrator can create it with `infrahub-sync credentials create source-credential`",
+        "message": "source names the stored credential 'source-credential', which does not exist; it needs the field token; a Credential Manager can create it with `infrahub-sync credentials create source-credential`",
         "missing_fields": [],
         "name": "source-credential",
         "needed_fields": [
@@ -3861,7 +3861,7 @@
       {
         "block": "source",
         "code": "credential-field-missing",
-        "message": "the stored credential 'source-credential' that source names does not hold the fields token, which adapter 'slurpitsync' needs; an administrator can set them with `infrahub-sync credentials set source-credential`",
+        "message": "the stored credential 'source-credential' that source names does not hold the fields token, which adapter 'slurpitsync' needs; a Credential Manager can set them with `infrahub-sync credentials set source-credential`",
         "missing_fields": [
           "token"
         ],
@@ -3887,7 +3887,7 @@
       {
         "block": "source",
         "code": "credential-not-found",
-        "message": "source names the stored credential 'source-credential', which does not exist; it needs the field token; an administrator can create it with `infrahub-sync credentials create source-credential`",
+        "message": "source names the stored credential 'source-credential', which does not exist; it needs the field token; a Credential Manager can create it with `infrahub-sync credentials create source-credential`",
         "missing_fields": [],
         "name": "source-credential",
         "needed_fields": [
@@ -3899,7 +3899,7 @@
       {
         "block": "source",
         "code": "credential-field-missing",
-        "message": "the stored credential 'source-credential' that source names does not hold the fields token, which adapter 'slurpitsync' needs; an administrator can set them with `infrahub-sync credentials set source-credential`",
+        "message": "the stored credential 'source-credential' that source names does not hold the fields token, which adapter 'slurpitsync' needs; a Credential Manager can set them with `infrahub-sync credentials set source-credential`",
         "missing_fields": [
           "token"
         ],
@@ -3925,7 +3925,7 @@
       {
         "block": "source",
         "code": "credential-not-found",
-        "message": "source names the stored credential 'source-credential', which does not exist; it needs the field token; an administrator can create it with `infrahub-sync credentials create source-credential`",
+        "message": "source names the stored credential 'source-credential', which does not exist; it needs the field token; a Credential Manager can create it with `infrahub-sync credentials create source-credential`",
         "missing_fields": [],
         "name": "source-credential",
         "needed_fields": [
@@ -3937,7 +3937,7 @@
       {
         "block": "source",
         "code": "credential-field-missing",
-        "message": "the stored credential 'source-credential' that source names does not hold the fields token, which adapter 'slurpitsync' needs; an administrator can set them with `infrahub-sync credentials set source-credential`",
+        "message": "the stored credential 'source-credential' that source names does not hold the fields token, which adapter 'slurpitsync' needs; a Credential Manager can set them with `infrahub-sync credentials set source-credential`",
         "missing_fields": [
           "token"
         ],
@@ -3963,7 +3963,7 @@
       {
         "block": "source",
         "code": "credential-not-found",
-        "message": "source names the stored credential 'source-credential', which does not exist; it needs the field token; an administrator can create it with `infrahub-sync credentials create source-credential`",
+        "message": "source names the stored credential 'source-credential', which does not exist; it needs the field token; a Credential Manager can create it with `infrahub-sync credentials create source-credential`",
         "missing_fields": [],
         "name": "source-credential",
         "needed_fields": [
@@ -3975,7 +3975,7 @@
       {
         "block": "source",
         "code": "credential-field-missing",
-        "message": "the stored credential 'source-credential' that source names does not hold the fields token, which adapter 'slurpitsync' needs; an administrator can set them with `infrahub-sync credentials set source-credential`",
+        "message": "the stored credential 'source-credential' that source names does not hold the fields token, which adapter 'slurpitsync' needs; a Credential Manager can set them with `infrahub-sync credentials set source-credential`",
         "missing_fields": [
           "token"
         ],
@@ -4001,7 +4001,7 @@
       {
         "block": "source",
         "code": "credential-not-found",
-        "message": "source names the stored credential 'source-credential', which does not exist; it needs the field token; an administrator can create it with `infrahub-sync credentials create source-credential`",
+        "message": "source names the stored credential 'source-credential', which does not exist; it needs the field token; a Credential Manager can create it with `infrahub-sync credentials create source-credential`",
         "missing_fields": [],
         "name": "source-credential",
         "needed_fields": [
@@ -4013,7 +4013,7 @@
       {
         "block": "source",
         "code": "credential-field-missing",
-        "message": "the stored credential 'source-credential' that source names does not hold the fields token, which adapter 'slurpitsync' needs; an administrator can set them with `infrahub-sync credentials set source-credential`",
+        "message": "the stored credential 'source-credential' that source names does not hold the fields token, which adapter 'slurpitsync' needs; a Credential Manager can set them with `infrahub-sync credentials set source-credential`",
         "missing_fields": [
           "token"
         ],
@@ -4039,7 +4039,7 @@
       {
         "block": "source",
         "code": "credential-not-found",
-        "message": "source names the stored credential 'source-credential', which does not exist; it needs the field token; an administrator can create it with `infrahub-sync credentials create source-credential`",
+        "message": "source names the stored credential 'source-credential', which does not exist; it needs the field token; a Credential Manager can create it with `infrahub-sync credentials create source-credential`",
         "missing_fields": [],
         "name": "source-credential",
         "needed_fields": [
@@ -4051,7 +4051,7 @@
       {
         "block": "source",
         "code": "credential-field-missing",
-        "message": "the stored credential 'source-credential' that source names does not hold the fields token, which adapter 'slurpitsync' needs; an administrator can set them with `infrahub-sync credentials set source-credential`",
+        "message": "the stored credential 'source-credential' that source names does not hold the fields token, which adapter 'slurpitsync' needs; a Credential Manager can set them with `infrahub-sync credentials set source-credential`",
         "missing_fields": [
           "token"
         ],
@@ -4077,7 +4077,7 @@
       {
         "block": "source",
         "code": "credential-not-found",
-        "message": "source names the stored credential 'source-credential', which does not exist; it needs the field token; an administrator can create it with `infrahub-sync credentials create source-credential`",
+        "message": "source names the stored credential 'source-credential', which does not exist; it needs the field token; a Credential Manager can create it with `infrahub-sync credentials create source-credential`",
         "missing_fields": [],
         "name": "source-credential",
         "needed_fields": [
@@ -4089,7 +4089,7 @@
       {
         "block": "source",
         "code": "credential-field-missing",
-        "message": "the stored credential 'source-credential' that source names does not hold the fields token, which adapter 'slurpitsync' needs; an administrator can set them with `infrahub-sync credentials set source-credential`",
+        "message": "the stored credential 'source-credential' that source names does not hold the fields token, which adapter 'slurpitsync' needs; a Credential Manager can set them with `infrahub-sync credentials set source-credential`",
         "missing_fields": [
           "token"
         ],
@@ -4115,7 +4115,7 @@
       {
         "block": "source",
         "code": "credential-not-found",
-        "message": "source names the stored credential 'source-credential', which does not exist; it needs the field token; an administrator can create it with `infrahub-sync credentials create source-credential`",
+        "message": "source names the stored credential 'source-credential', which does not exist; it needs the field token; a Credential Manager can create it with `infrahub-sync credentials create source-credential`",
         "missing_fields": [],
         "name": "source-credential",
         "needed_fields": [
@@ -4127,7 +4127,7 @@
       {
         "block": "source",
         "code": "credential-field-missing",
-        "message": "the stored credential 'source-credential' that source names does not hold the fields token, which adapter 'slurpitsync' needs; an administrator can set them with `infrahub-sync credentials set source-credential`",
+        "message": "the stored credential 'source-credential' that source names does not hold the fields token, which adapter 'slurpitsync' needs; a Credential Manager can set them with `infrahub-sync credentials set source-credential`",
         "missing_fields": [
           "token"
         ],

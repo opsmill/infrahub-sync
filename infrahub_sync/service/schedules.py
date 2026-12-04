@@ -1076,7 +1076,7 @@ class ScheduleService:  # pylint: disable=too-many-instance-attributes
         administrator runs to create each one (contracts/http-api.md); a name is not secret.
         """
         commands = ", ".join(f"`infrahub-sync credentials create {name}`" for name in error.names)
-        message = f"{error}; an administrator creates each one with {commands}"
+        message = f"{error}; a Credential Manager creates each one with {commands}"
         return self._refusal(context, 422, "credential-not-found", message)
 
     def _released(self, receipt: MutationReceipt | None, error: ServiceAPIError) -> ServiceAPIError:
