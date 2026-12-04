@@ -78,8 +78,8 @@ in this order:
 1. A dotted import path, such as `my_package.adapter:MyAdapter`.
 2. A file path, such as `./my_adapter.py:MyAdapter`. The loader looks in each directory that
    `INFRAHUB_SYNC_ADAPTER_PATHS` names, then relative to the working directory.
-   `INFRAHUB_SYNC_ADAPTER_PATHS` holds a list of directories, separated by `:`, or by `;` when the value
-   contains one.
+   On Windows, separate directories with `;` (for example, `C:\adapters;D:\plugins`).
+   On Unix, use `:` or `;`. When the list contains a `;`, colons are part of the directory names.
 3. An installed package that declares an entry point in the group `infrahub_sync.adapters`.
 4. An adapter of the Sync package.
 

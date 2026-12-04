@@ -261,8 +261,8 @@ class PluginLoader:
         # Add paths from environment variable
         env_paths_str = os.environ.get("INFRAHUB_SYNC_ADAPTER_PATHS", "")
         if env_paths_str:
-            # Split by either colon (Unix) or semicolon (Windows)
-            separator = ";" if ";" in env_paths_str else ":"
+            # Semicolon lists are accepted on every platform.
+            separator = ";" if ";" in env_paths_str else os.pathsep
             paths.extend([p.strip() for p in env_paths_str.split(separator) if p.strip()])
 
         # Add paths from arguments
