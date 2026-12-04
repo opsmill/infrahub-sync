@@ -67,3 +67,9 @@ An account holds role assignments. A built-in role grants operations throughout 
 ## Assumptions and scope
 
 No custom roles, account groups, per-configuration access, named connections or external identity provider. The existing accounts and authentication mechanisms remain authoritative. Adapter software operations integrate with the registered-adapters feature. Configuration Manager is a trusted role because its holder chooses where configured credentials are used. Operators can assign multiple roles to the same person.
+
+## Additional acceptance cases from critique
+
+- Given a Planner enables a nightly plan, when it starts, Sync creates a saved plan and zero destination branches, writes or proposed changes. Changing it into a write schedule requires Applier and a suitable write target.
+- Given a write is queued and its authorizer loses Apply before a worker starts it, Sync refuses the queued write before destination access. Once a worker has started the authorized write stage, revocation does not interrupt that stage.
+- Given an Account Manager supplied a teammate's initial or reset credentials, when a grant would give the teammate rights beyond that manager's, approval must also establish independent control of the teammate's sign-in. Earlier passwords, tokens and sessions cannot exercise the new right. The administrator and recipient can tell when secure handoff is required.

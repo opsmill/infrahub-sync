@@ -37,3 +37,11 @@ Exercise unit policy truth tables and HTTP authorization with actual sessions an
 ## Complexity tracking
 
 The grant-request lifecycle exists to separate delegated administration from authority to elevate. Each pending request names one account and one role. The new schedule mode is necessary to deliver the approved Planner journey because the existing scheduler always submits a write.
+
+## Decisions after dual-lens critique
+
+Separate admission from execution. Bind the authorizer ID to the stage; a waiting manual, scheduled or resumed write requires a fresh check when the worker claims it. Make the successful claim and the store's running-stage transition the ordered boundary with role edits. A duplicate claim cannot turn a refusal into execution. Keep credential release checks for a stage already running.
+
+For accounts created or reset by a delegated manager, record who supplied the sign-in material. Before any elevation beyond that manager's current permissions, require a trusted administrator to complete recipient-only password handoff using the existing secure distribution procedure. Rotate the password, invalidate all earlier tokens and sessions, and clear the custody marker transactionally before elevated rights take effect. Apply this guard regardless of who submitted the grant, including legacy level promotion. No email service is assumed. The recipient can see handoff-needed through their own account; only authorized account administrators see other people's requests.
+
+Expose plan-only mode explicitly in schedule create/edit. Ignore no write settings silently: refuse explicit write options on plan create, clear obsolete write-only settings on a change to plan, and require a deliberate write target on a transition to sync. Verify zero branch creation and zero writes for a scheduled plan.
