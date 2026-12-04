@@ -76,8 +76,9 @@ live system are integration tests (see below).
 - A test does not import `tests` or `development`. The editable install of Sync makes them
   importable in the environment of a project, and an installed Sync does not have them.
 - The adapter file has its own test, `tests/adapters_parity/test_<name>_project.py` at the repository
-  root. Its tests marked `network` build the file and assert the plan rows, the plan problems and the
-  plan fingerprint from recorded source data.
+  root. Its tests marked `network` build the file and check the plan rows and fingerprint against
+  recorded source data. The NetBox test also checks the problems reported for a missing site and a
+  missing VRF. The IP Fabric test checks the problem reported for an empty required relationship.
 
 The Infrahub adapter is part of the Sync package, and its tests are in `tests/adapters/`.
 

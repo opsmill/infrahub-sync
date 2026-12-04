@@ -311,6 +311,10 @@ The device `edge-3` names a site that the source does not return, so it has no r
 `10.0.0.9/32` names a VRF that the source does not return, so it keeps the marker of a peer that is
 not in the source.
 """
+EXPECTED_PROBLEMS = [
+    ("peer_not_found_in_source", "DcimDevice", "33", "site", "LocationSite", "999"),
+    ("peer_not_found_in_source", "IpamIPAddress", "83", "vrf", "IpamVRF", "998"),
+]
 EXPECTED_REQUESTS = (
     "/api/dcim/devices/",
     "/api/dcim/sites/",
@@ -467,7 +471,7 @@ def _destination_nodes() -> dict[str, list[dict[str, Any]]]:
 def test_the_plan_from_recorded_data_is_the_recorded_plan_of_the_package_module(
     built: BuiltAdapterFile, unpacked: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """SC-002 for NetBox: the adapter file gives the plan rows and fingerprint that the module of the package gave.
+    """Check the plan rows and fingerprint from the packaged module and both missing-peer reports (SC-002).
 
     The plan comes from recorded responses of the NetBox REST API and recorded nodes of the
     destination. The adapter class is built by its constructor, and the `pynetbox` that the file
@@ -494,4 +498,18 @@ def test_the_plan_from_recorded_data_is_the_recorded_plan_of_the_package_module(
     assert from_file.source_class.__module__ == PROJECT_MODULE
     assert from_file.fingerprint == EXPECTED_FINGERPRINT
     assert from_file.rows == EXPECTED_ROWS
+    assert (
+        sorted(
+            (
+                problem["problem_type"],
+                problem["record"]["kind"],
+                problem["record"]["source_id"],
+                problem["field"],
+                problem["peer"]["kind"],
+                problem["peer"]["source_id"],
+            )
+            for problem in from_file.problems
+        )
+        == EXPECTED_PROBLEMS
+    )
     assert tuple(sorted(set(requested))) == EXPECTED_REQUESTS
