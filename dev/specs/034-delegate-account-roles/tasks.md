@@ -4,8 +4,8 @@
 
 ## Phase 1 — Setup
 
-- [ ] T001 Inventory every route and callback in `infrahub_sync/service/app.py`, the included routers and worker entry points. Encode the expected public, personal, operator or internal classification in `tests/service/test_role_surface.py`; fail the inventory for unclassified operations.
-- [ ] T002 [P] Create old-store, administrator, worker, ordinary account and existing session/token fixtures in `tests/product_store/` and `tests/service/`. Include disabled/deleted accounts and two independently authenticated managers.
+- [X] T001 Inventory every route and callback in `infrahub_sync/service/app.py`, the included routers and worker entry points. Encode the expected public, personal, operator or internal classification in `tests/service/test_role_surface.py`; fail the inventory for unclassified operations.
+- [X] T002 [P] Create old-store, administrator, worker, ordinary account and existing session/token fixtures in `tests/product_store/` and `tests/service/`. Include disabled/deleted accounts and two independently authenticated managers.
 
 ## Phase 2 — Foundation
 
