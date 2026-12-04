@@ -1,0 +1,146 @@
+tests/service/test_adapter_install_adapter_source.py
+  s_71f40d299ffc40::t_7c8522f90cffe8 226-233
+  s_71f40d299ffc40::t_91d2155aca18e8 33,224-225,234,253
+dev/specs/034-delegate-account-roles/tasks.md
+  s_71f40d299ffc40::t_68d1fa9716101a 31-33
+tests/service/test_adapter_install.py
+  s_71f40d299ffc40::t_b2a516376a60e5 163,1163,1170,1179,1263
+  s_71f40d299ffc40::t_91d2155aca18e8 1158,1202,1243
+infrahub_sync/service/schedules.py
+  s_71f40d299ffc40::t_68d1fa9716101a 1079
+infrahub_sync/service/credential_actions.py
+  s_71f40d299ffc40::t_b89a8c17337295 307-309
+  s_71f40d299ffc40::t_8bdc329d99aabf 147,304
+  s_71f40d299ffc40::t_95160de5f2d916 7,67,164,198,299
+frontend/src/api/queries.ts
+  s_71f40d299ffc40::t_289998e663708a 970-971
+  s_71f40d299ffc40::t_68d1fa9716101a 873-874,897,916,945,952,969
+tests/service/test_credential_failure_cause.py
+  s_71f40d299ffc40::t_68d1fa9716101a 88,92
+frontend/src/features/adapters/AdaptersPage.tsx
+  s_71f40d299ffc40::t_723f4f7e7f6c33 4
+  s_71f40d299ffc40::t_981c29d47718cd 12-18,190-198,214-217,276-277,279-281,316-341,343-347,394-400,464-484,552-557
+  s_71f40d299ffc40::t_ef251ca82bcc14 21-22,245-247,250,252,256,259,358,363,418,485,503,521,523,550-551,558,574,590,593,624,646
+frontend/src/routes/adapters.tsx
+  s_71f40d299ffc40::t_ef251ca82bcc14 3
+tests/service/test_adapter_source_builds_setting.py
+  s_71f40d299ffc40::t_91d2155aca18e8 23,159,165,183,190
+infrahub_sync/service/adapter_access_actions.py
+  s_71f40d299ffc40::t_b89a8c17337295 286-288
+  s_71f40d299ffc40::t_95160de5f2d916 6,38,91,279,284
+frontend/src/features/credentials/CredentialsPage.test.tsx
+  s_71f40d299ffc40::t_981c29d47718cd 3-10,24-32,48-59,62-66,69-85,88
+  s_71f40d299ffc40::t_7fcc3296e78988 34-46,60-61
+  s_71f40d299ffc40::t_a6ea0a275ae06c 19
+  s_71f40d299ffc40::t_4e937f78433d28 1-2,11-18,20-23,47,67-68,86-87,89
+  s_71f40d299ffc40::t_934709f6d43511 33
+tests/cli/test_configuration_roles.py
+  s_71f40d299ffc40::t_934709f6d43511 6,21-23,26-28,40,45-94
+infrahub_sync/cli_credentials.py
+  s_71f40d299ffc40::t_b2a516376a60e5 73,116,119,270,295,317,330
+  s_71f40d299ffc40::t_723f4f7e7f6c33 126-127
+frontend/src/routes/credentials.tsx
+  s_71f40d299ffc40::t_ef251ca82bcc14 3
+tests/service/test_earlier_configurations.py
+  s_71f40d299ffc40::t_5854143c1aafd1 91
+infrahub_sync/cli_adapters.py
+  s_71f40d299ffc40::t_b2a516376a60e5 50-51,752,886
+  s_71f40d299ffc40::t_a6ea0a275ae06c 323-324
+tests/cli/test_adapters_command.py
+  s_71f40d299ffc40::t_7c8522f90cffe8 522
+  s_71f40d299ffc40::t_b2a516376a60e5 523,529
+infrahub_sync/service/adapter_access_routes.py
+  s_71f40d299ffc40::t_95160de5f2d916 4,58
+tests/service/test_software_secret_roles.py
+  s_71f40d299ffc40::t_4e937f78433d28 56
+  s_71f40d299ffc40::t_b89a8c17337295 69-73,100-105,108-116
+  s_71f40d299ffc40::t_21ccbcd662813a 1-55,57-68,74-99,106-107,117-120
+tests/data/declaration_parity/findings.json
+  s_71f40d299ffc40::t_68d1fa9716101a 7,20,63,75,116,128,156,168,231,243,284,296,337,349,425,437,478,489,501,515,548,558,570,582,608,618,630,642,949,962,983,996,1024,1037,1065,1078,1106,1119,1147,1160,1188,1201,1229,1242,1270,1283,1311,1324,1352,1364,1383,1395,1414,1427,1473,1485,1568,1580,1599,1611,1630,1642,1661,1673,1699,1711,1737,1749,1775,1787,1813,1825,1851,1863,1889,1901,1927,1939,1965,1977,2003,2015,2034,2046,2072,2084,2110,2122,2148,2160,2186,2198,2224,2236,2262,2274,2300,2312,2338,2350,2516,2528,2547,2559,2585,2597,2623,2635,2661,2673,2699,2711,2737,2749,2775,2787,2813,2825,2851,2863,2889,2901,2920,2932,2958,2970,2996,3008,3034,3046,3072,3084,3110,3122,3148,3160,3186,3198,3224,3236,3262,3274,3293,3305,3324,3337,3383,3395,3478,3490,3509,3521,3579,3592,3613,3625,3783,3795,3814,3826,3852,3864,3890,3902,3928,3940,3966,3978,4004,4016,4042,4054,4080,4092,4118,4130
+infrahub_sync/service/adapter_actions.py
+  s_71f40d299ffc40::t_95160de5f2d916 11-12,86,194,205,379,381
+  s_71f40d299ffc40::t_b89a8c17337295 382-386
+  s_71f40d299ffc40::t_b2a516376a60e5 387
+  s_71f40d299ffc40::t_8bdc329d99aabf 190,373,378
+infrahub_sync/service/adapter_routes.py
+  s_71f40d299ffc40::t_a6ea0a275ae06c 7-8
+  s_71f40d299ffc40::t_95160de5f2d916 6,17,20,217
+  s_71f40d299ffc40::t_8bdc329d99aabf 149
+infrahub_sync/cli.py
+  s_71f40d299ffc40::t_b2a516376a60e5 485-490,1238,1254,3560
+  s_71f40d299ffc40::t_68d1fa9716101a 3196
+tests/cli/test_credentials_command.py
+  s_71f40d299ffc40::t_760f80a87329bc 798-812
+  s_71f40d299ffc40::t_b2a516376a60e5 780-783,793-797
+  s_71f40d299ffc40::t_b89a8c17337295 784-792
+frontend/src/features/adapters/AdaptersPage.test.tsx
+  s_71f40d299ffc40::t_ef251ca82bcc14 164,190,952,967-968,973-976,979
+  s_71f40d299ffc40::t_981c29d47718cd 154-156,969-972
+  s_71f40d299ffc40::t_723f4f7e7f6c33 949-950
+  s_71f40d299ffc40::t_4e937f78433d28 977-978
+  s_71f40d299ffc40::t_552c4e7f74a7c2 980
+frontend/src/features/adapters/UpdatePanel.tsx
+  s_71f40d299ffc40::t_ef251ca82bcc14 20,31,44,46,49,74,114
+  s_71f40d299ffc40::t_981c29d47718cd 50
+tests/cli/test_convert_command.py
+  s_71f40d299ffc40::t_b2a516376a60e5 928,932,942,948,954
+  s_71f40d299ffc40::t_68d1fa9716101a 464
+frontend/src/features/credentials/CredentialsPage.tsx
+  s_71f40d299ffc40::t_ef251ca82bcc14 7,148,153,246,251-253,285-286,318-319,326,338,359,361,386,388,390,399
+  s_71f40d299ffc40::t_981c29d47718cd 10-18,215,320-325
+frontend/src/features/adapters/SourceForms.tsx
+  s_71f40d299ffc40::t_4e937f78433d28 330,342,348,360,363,377
+  s_71f40d299ffc40::t_981c29d47718cd 361-362,413-416,422-442
+tests/service/test_adapter_install_source.py
+  s_71f40d299ffc40::t_91d2155aca18e8 191,212,444
+  s_71f40d299ffc40::t_21ccbcd662813a 168
+  s_71f40d299ffc40::t_b2a516376a60e5 449
+infrahub_sync/client/client.py
+  s_71f40d299ffc40::t_68d1fa9716101a 868,897,917,931,1015,1095,1164,1222
+infrahub_sync/service/credential_routes.py
+  s_71f40d299ffc40::t_b2a516376a60e5 5
+  s_71f40d299ffc40::t_a6ea0a275ae06c 7-8
+infrahub_sync/service/adapter_models.py
+  s_71f40d299ffc40::t_b2a516376a60e5 69
+tests/cli/test_schedule_commands.py
+  s_71f40d299ffc40::t_68d1fa9716101a 399
+tests/service/test_failure_cause.py
+  s_71f40d299ffc40::t_68d1fa9716101a 671
+infrahub_sync/service/adapter_removal.py
+  s_71f40d299ffc40::t_760f80a87329bc 11
+infrahub_sync/configuration/credential_admission.py
+  s_71f40d299ffc40::t_68d1fa9716101a 122,159,168
+tests/product_store/test_credential_admission.py
+  s_71f40d299ffc40::t_5854143c1aafd1 122,431
+tests/runtime_schema/test_stored_credential_execution.py
+  s_71f40d299ffc40::t_5854143c1aafd1 408
+infrahub_sync/configuration/conversion_declarations.py
+  s_71f40d299ffc40::t_68d1fa9716101a 63,155
+docs/docs/reference/sync-http-api.mdx
+  s_71f40d299ffc40::t_cfd59e612c449c 746,804,856,919
+  s_71f40d299ffc40::t_723f4f7e7f6c33 234-239,248-249,414,416-417,422-430,445,459-460,672,789,822,1277
+frontend/src/routes/__root.tsx
+  s_71f40d299ffc40::t_981c29d47718cd 551-559,562-570
+  s_71f40d299ffc40::t_ef251ca82bcc14 26,457-458,550,560-561,571
+infrahub_sync/service/failure_cause.py
+  s_71f40d299ffc40::t_68d1fa9716101a 618,640,644,648,668,752,756,759,768,796,801,809
+docs/docs/reference/cli.mdx
+  s_71f40d299ffc40::t_f5a4de58f7f0e0 453,469,1017,1426,1487,1514,1539,1558,1582,1686,1780
+  s_71f40d299ffc40::t_6013b8f00d1aac 1610-1611
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "8acfa5ecc01cde32f57203db00eeb06558ac1ad1",
+  "prompts": {},
+  "sessions": {
+    "s_71f40d299ffc40": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24099-c1b7-7841-b52d-a73c4716f1fd",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
