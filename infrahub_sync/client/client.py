@@ -91,6 +91,8 @@ from .models import (
     RegisteredVersionResource,
     ResultsResource,
     ResumeRunRequest,
+    RoleChangeRequest,
+    RoleChangeResource,
     RunLogPage,
     RunPage,
     RunResource,
@@ -1452,6 +1454,21 @@ class SyncClient:  # pylint: disable=too-many-public-methods
 
         name = self._account_name(name)
         return self._request_model("get_account", "GET", f"/accounts/{name}", model=AccountResource, success={200})
+
+    def change_account_role(
+        self, name: str, request: RoleChangeRequest, *, idempotency_key: str | None = None
+    ) -> RoleChangeResource:
+        """Grant or revoke one ordinary role. Retry the same decision with the same key."""
+        name = self._account_name(name)
+        return self._request_model(
+            "change_account_role",
+            "POST",
+            f"/accounts/{name}/role-changes",
+            model=RoleChangeResource,
+            success={200},
+            body=request,
+            idempotency_key=self._new_key(idempotency_key),
+        )
 
     def set_account_disabled(self, name: str, disabled: bool, *, reason: str | None = None) -> AccountResource:
         """Disable an account, which deletes its tokens and its sessions, or enable it again. Administrator only."""

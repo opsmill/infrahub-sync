@@ -27,6 +27,7 @@ from fastapi.testclient import TestClient
 from packaging.version import Version
 from structlog.testing import capture_logs
 
+from infrahub_sync.account_roles import Role
 from infrahub_sync.adapter_files.archive import DEFAULT_ARCHIVE_LIMITS
 from infrahub_sync.adapter_files.libraries import packaged_provided_libraries
 from infrahub_sync.adapter_files.names import (
@@ -876,7 +877,7 @@ def test_the_actor_of_bootstrap_is_reserved_and_is_no_account_identifier() -> No
 
 
 def test_an_http_request_cannot_act_as_the_actor_of_bootstrap(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    api = build_account_api(tmp_path, monkeypatch)
+    api = build_account_api(tmp_path, monkeypatch, alice_roles=(Role.ADAPTER_MANAGER,))
     client = TestClient(create_app(api.service, _BootstrapActorResolver()))
 
     listed = client.get("/adapters", headers={"Authorization": "Bearer any"})
@@ -921,7 +922,7 @@ def test_an_answer_shows_the_actor_of_bootstrap_by_its_name_without_an_account_r
 def test_the_adapter_version_shows_the_actor_of_bootstrap_by_its_name(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, sample_adapter_files: dict[str, Path]
 ) -> None:
-    api = build_account_api(tmp_path, monkeypatch)
+    api = build_account_api(tmp_path, monkeypatch, alice_roles=(Role.ADAPTER_MANAGER,))
     image = Image(tmp_path, api.store)
     image.add_samples(sample_adapter_files)
     image.start()

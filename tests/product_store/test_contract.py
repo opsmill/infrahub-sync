@@ -3358,7 +3358,9 @@ def test_a_public_json_artifact_plan_with_a_matching_number_is_retrievable_throu
 
     token = "plan-review-auth-canary"  # noqa: S105 - synthetic authentication credential.
     secret = "-1e100"  # noqa: S105 - synthetic numeric credential.
-    resolver = seed_accounts(redaction_provider, {"reviewer": {"token": token}}).resolver
+    from infrahub_sync.account_roles import Role
+
+    resolver = seed_accounts(redaction_provider, {"reviewer": {"token": token, "roles": (Role.VIEWER,)}}).resolver
     redaction_provider.create_run(_run())
     saved = SavedPlan(
         manifest=PlanManifest(

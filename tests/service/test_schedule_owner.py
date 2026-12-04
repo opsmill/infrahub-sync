@@ -13,6 +13,7 @@ import pytest
 pytest.importorskip("prefect")
 pytest.importorskip("fastapi")
 
+from infrahub_sync.account_roles import Role
 from infrahub_sync.service.auth import Principal, StoreAccountResolver
 from infrahub_sync.service.settings import REQUIRE_APPROVAL_ENV
 from tests.service.accounts import IDLE_SECONDS
@@ -264,7 +265,12 @@ def test_the_owner_lookup_returns_an_enabled_account_only(api: ScheduleApi) -> N
 
     principal = resolver.principal_of(owner_id)
 
-    assert principal == Principal(actor=owner_id, administrator=False, name="owner")
+    assert principal == Principal(
+        actor=owner_id,
+        administrator=False,
+        name="owner",
+        roles=tuple(sorted((Role.APPLIER, Role.APPROVER, Role.PLANNER))),
+    )
     assert resolver.principal_of("acct_" + "0" * 32) is None
     assert resolver.principal_of("owner") is None
     api.disable("owner")

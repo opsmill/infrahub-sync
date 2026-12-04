@@ -52,6 +52,8 @@ def test_fresh_accounts_start_empty_and_store_custody_and_assignments(projection
     manager = projection.create_account(name="manager", password_hash=None)
     account = projection.create_account(name="target", password_hash=None, custodian_id=manager.account_id)
     assert account.roles == ()
+    assert projection.set_account_role(manager.account_id, Role.PLANNER, granted=True)
+    assert projection.set_account_role(manager.account_id, Role.APPROVER, granted=True)
     assert projection.set_account_role(account.account_id, Role.PLANNER, granted=True)
     assert not projection.set_account_role(account.account_id, Role.PLANNER, granted=True)
     assert projection.set_account_role(account.account_id, Role.APPROVER, granted=True)

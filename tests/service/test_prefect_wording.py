@@ -198,7 +198,7 @@ def test_no_message_line_or_output_points_at_prefect(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, prefect_api_address: str, mode: str
 ) -> None:
     projection, flow_run_id, records = _failed_run(monkeypatch, tmp_path)
-    resolver = seed_accounts(projection, {"owner": {"token": OWNER_TOKEN}}).resolver
+    resolver = seed_accounts(projection, {"owner": {"token": OWNER_TOKEN, "administrator": True}}).resolver
     log_client = _PrefectLogClient(flow_run_id, records)
     log_client.mode = mode
     orchestration = PrefectOrchestration(log_client)  # ty: ignore[invalid-argument-type] - the log reader's two calls only.

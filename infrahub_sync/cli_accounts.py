@@ -23,8 +23,9 @@ from typing import TYPE_CHECKING, NoReturn
 
 import typer
 
+from infrahub_sync.account_roles import Role  # noqa: TC001 - resolved at runtime by the public schema.
 from infrahub_sync.cli_session import SavedSession, default_directory, read_session, remove_session, write_session
-from infrahub_sync.client import APIError
+from infrahub_sync.client import APIError, RoleChangeRequest
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable
@@ -40,6 +41,7 @@ LOGIN_HINT = "run infrahub-sync login"
 # Fixed text for each refusal code of the account routes. The client keeps no message text of
 # an answer (see the secret-redaction guideline), so the CLI prints its own text for each code.
 ACCOUNT_ERROR_MESSAGES = {
+    "account-handoff-required": "an administrator must complete independent credential handoff first",
     "sign-in-refused": "the account name or the password was not accepted",
     "sign-in-busy": "too many sign-ins are in progress; try again in a few seconds",
     "not-a-session": "this request presents an API token; only a session can be signed out",
@@ -163,6 +165,7 @@ def _account_fields(account: AccountResource) -> tuple[tuple[str, object], ...]:
     return (
         ("account", account.name),
         ("administrator", account.administrator),
+        ("roles", ", ".join(role.value for role in account.roles) or "none"),
         ("disabled", account.disabled),
         ("environment_managed", account.environment_managed),
         ("created_at", account.created_at.isoformat()),
@@ -490,6 +493,38 @@ def accounts_enable(
 ) -> None:
     """Enable a disabled account. Its earlier API tokens and sessions are not restored."""
     _set_disabled(ctx, name, disabled=False, reason=reason, as_json=as_json)
+
+
+@accounts_app.command("roles")
+def accounts_roles(ctx: typer.Context, name: str) -> None:
+    """List the built-in roles assigned to one named account."""
+    support = _support()
+    with support.client_errors():
+        account = support.client(ctx).get_account(name)
+        support.echo_fields(
+            (("account", account.name), ("roles", ", ".join(role.value for role in account.roles) or "none"))
+        )
+
+
+def _change_role(ctx: typer.Context, name: str, request: RoleChangeRequest, key: str | None) -> None:
+    support = _support()
+    with support.client_errors():
+        result = support.client(ctx).change_account_role(name, request, idempotency_key=key)
+        support.echo_fields(
+            (("account", result.name), ("role", result.role.value), ("action", result.action), ("state", result.state))
+        )
+
+
+@accounts_app.command("grant-role")
+def accounts_grant_role(ctx: typer.Context, name: str, role: Role, idempotency_key: str | None = None) -> None:
+    """Grant one built-in role to an active ordinary account."""
+    _change_role(ctx, name, RoleChangeRequest(role=role, action="grant"), idempotency_key)
+
+
+@accounts_app.command("revoke-role")
+def accounts_revoke_role(ctx: typer.Context, name: str, role: Role, idempotency_key: str | None = None) -> None:
+    """Remove one built-in role from an active ordinary account."""
+    _change_role(ctx, name, RoleChangeRequest(role=role, action="revoke"), idempotency_key)
 
 
 @accounts_app.command("set-level")

@@ -33,7 +33,7 @@ import pytest
 pytest.importorskip("fastapi")
 pytest.importorskip("prefect")
 
-from fastapi import Depends
+from fastapi import Depends, FastAPI
 from fastapi.testclient import TestClient
 
 from infrahub_sync.product_store import local_product_projection
@@ -47,8 +47,6 @@ from infrahub_sync.service.service import RunService
 from tests.service.schedule_fixtures import FakeOrchestration
 
 if TYPE_CHECKING:
-    from fastapi import FastAPI
-
     from infrahub_sync.product_store import ProductProjection
 
 _WORKER_TOKEN = "worker-token-of-the-environment-1"  # noqa: S105 - a test value, not a secret.
@@ -176,14 +174,16 @@ def test_a_refusal_of_the_worker_is_recorded_without_its_token(
 
 def _with_worker_route(store: ProductProjection) -> TestClient:
     """Return a client of the API with one route that uses ``require_worker``, as the worker routes will."""
-    application, service = _application(store)
+    wired, service = _application(store)
+    application = FastAPI()
+    application.exception_handlers.update(wired.exception_handlers)
     resolver = StoreAccountResolver(store, idle_seconds=600, worker_token=_WORKER_TOKEN)
     authenticate_worker = require_worker(service, resolver)
 
     # A default, not ``Annotated``: the dependency is a local name, which postponed annotations
     # cannot resolve.
     @application.post("/worker/probe")
-    def probe(principal: Principal = Depends(authenticate_worker)) -> dict[str, Any]:  # noqa: B008
+    def probe(principal: Principal = Depends(authenticate_worker)) -> dict[str, Any]:  # noqa: B008, FAST002
         return {"worker": principal.worker}
 
     return TestClient(application)

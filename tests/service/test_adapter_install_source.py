@@ -26,6 +26,7 @@ import pytest
 pytest.importorskip("fastapi")
 pytest.importorskip("prefect")
 
+from infrahub_sync.account_roles import Role
 from infrahub_sync.adapter_files.archive import DEFAULT_ARCHIVE_LIMITS
 from infrahub_sync.adapter_files.libraries import packaged_provided_libraries
 from infrahub_sync.adapter_files.source_archive import project_files
@@ -161,7 +162,9 @@ def deployment(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Callable[...,
     """Return the builder of a deployment with the given install settings."""
 
     def build(**changes: Any) -> Deployment:  # noqa: ANN401
-        api = build_account_api(tmp_path, monkeypatch, adapter_settings=_settings(**changes))
+        api = build_account_api(
+            tmp_path, monkeypatch, adapter_settings=_settings(**changes), alice_roles=(Role.ADAPTER_MANAGER,)
+        )
         site = Deployment(api, tmp_path.resolve())
         # The service submits through its orchestration, as it does in a deployment.
         monkeypatch.setattr(api.service, "_orchestration", site.orchestration)

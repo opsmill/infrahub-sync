@@ -2417,6 +2417,8 @@ def whoami_cmd(ctx: typer.Context) -> None:
             (
                 ("actor", principal.actor),
                 ("administrator", principal.administrator),
+                ("roles", ", ".join(role.value for role in principal.roles) or "none"),
+                ("permissions", ", ".join(permission.value for permission in principal.permissions) or "none"),
                 ("approval_required", principal.approval_required),
                 ("source_builds", principal.source_builds),
             )

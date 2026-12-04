@@ -641,10 +641,12 @@ _CONFIGURATION_BINDING_CHECK_EXPRESSION = (
 # build that adds a kind moves the current names to the earlier names and never removes an
 # earlier name.
 _SQLITE_MUTATION_RECEIPT_RESOURCE_TRIGGER_NAMES = (
-    "mutation_receipts_kinds_with_adapter_source_insert",
-    "mutation_receipts_kinds_with_adapter_source_update",
+    "mutation_receipts_kinds_with_account_role_insert",
+    "mutation_receipts_kinds_with_account_role_update",
 )
 _EARLIER_SQLITE_MUTATION_RECEIPT_RESOURCE_TRIGGER_NAMES = (
+    "mutation_receipts_kinds_with_adapter_source_insert",
+    "mutation_receipts_kinds_with_adapter_source_update",
     "mutation_receipts_resource_consistent_insert",
     "mutation_receipts_resource_consistent_update",
     "mutation_receipts_resource_kinds_insert",
@@ -660,7 +662,7 @@ _EARLIER_SQLITE_MUTATION_RECEIPT_RESOURCE_TRIGGER_NAMES = (
 # PostgreSQL check.
 _RECEIPT_KINDS_WITHOUT_RUN = (
     "'configuration', 'configuration-registry', 'schedule', 'credential', 'adapter_version', "
-    "'adapter_install', 'adapter_activation', 'adapter_source'"
+    "'adapter_install', 'adapter_activation', 'adapter_source', 'account-role'"
 )
 _SQLITE_MUTATION_RECEIPT_RESOURCE_CHECK = f"""NOT (
     (NEW.resource_kind = 'run' AND NEW.run_id IS NOT NULL AND NEW.prefect_key IS NOT NULL)
@@ -679,8 +681,9 @@ BEFORE UPDATE ON mutation_receipts
 FOR EACH ROW WHEN {_SQLITE_MUTATION_RECEIPT_RESOURCE_CHECK}
 BEGIN SELECT RAISE(ABORT, 'mutation receipt resource identity is inconsistent'); END;
 """
-_MUTATION_RECEIPT_RESOURCE_CONSTRAINT = "mutation_receipts_kinds_with_adapter_source"
+_MUTATION_RECEIPT_RESOURCE_CONSTRAINT = "mutation_receipts_kinds_with_account_role"
 _EARLIER_MUTATION_RECEIPT_RESOURCE_CONSTRAINTS = (
+    "mutation_receipts_kinds_with_adapter_source",
     "mutation_receipts_resource_consistent",
     "mutation_receipts_resource_kinds",
     "mutation_receipts_kinds_with_adapter_version",
@@ -1708,6 +1711,10 @@ class _RunStore(Protocol):  # pylint: disable=too-many-public-methods
     def lookup_accounts(self, account_ids: Sequence[str]) -> dict[str, Account]: ...
 
     def list_accounts(self, *, disabled: bool | None = None) -> tuple[Account, ...]: ...
+
+    def decide_account_role(
+        self, receipt: MutationReceipt, role: Role, *, granted: bool, event: AuditEvent
+    ) -> None: ...
 
     def set_account_role(self, account_id: str, role: Role, *, granted: bool) -> bool: ...
 
@@ -5809,9 +5816,42 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
         with self._reading() as cursor:
             return account_statements.list_accounts(cursor, self._sql, disabled=disabled)
 
+    def decide_account_role(self, receipt: MutationReceipt, role: Role, *, granted: bool, event: AuditEvent) -> None:
+        """Commit an authorized decision, its single audit event and its replay receipt together."""
+        with self._transaction() as cursor:
+            target, custodian = account_statements.lock_access_participants(
+                cursor, self._sql, receipt.resource_id, receipt.actor
+            )
+            if target is None or target.deleted_at:
+                raise account_statements.RoleDecisionError(account_statements.ROLE_TARGET_NOT_FOUND)
+            if (
+                target.disabled
+                or target.environment_managed
+                or target.administrator
+                or target.account_id == receipt.actor
+            ):
+                raise account_statements.RoleDecisionError(account_statements.ROLE_CHANGE_FORBIDDEN)
+            if granted:
+                account_statements.require_custody(target, custodian, role=role)
+            cursor.execute(
+                self._sql(_INSERT_MUTATION_RECEIPT + " ON CONFLICT (actor, key_digest) DO NOTHING"),
+                _receipt_values(receipt),
+            )
+            if cursor.rowcount == 0:
+                cursor.execute(self._sql(_SELECT_MUTATION_RECEIPT), (receipt.actor, receipt.key_digest))
+                row = cursor.fetchone()
+                if row is None or _receipt_from_row(row).request_fingerprint != receipt.request_fingerprint:
+                    raise account_statements.RoleDecisionError(account_statements.ROLE_KEY_CONFLICT)
+                return
+            account_statements.set_account_role(cursor, self._sql, target.account_id, role, granted=granted)
+            self._insert_event(cursor, event)
+
     def set_account_role(self, account_id: str, role: Role, *, granted: bool) -> bool:
         """Change one assignment in the account row's transaction. Return whether it changed."""
         with self._transaction() as cursor:
+            target, custodian = account_statements.lock_access_participants(cursor, self._sql, account_id)
+            if granted and target is not None:
+                account_statements.require_custody(target, custodian, role=role)
             return account_statements.set_account_role(cursor, self._sql, account_id, role, granted=granted)
 
     def set_account_level(
@@ -5822,6 +5862,11 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
         Return whether an account changed; the event is written only then.
         """
         with self._transaction() as cursor:
+            target, custodian = account_statements.lock_access_participants(
+                cursor, self._sql, account_id, event.actor if event else None
+            )
+            if administrator and target is not None:
+                account_statements.require_custody(target, custodian, promotion=True)
             changed = account_statements.set_account_level(
                 cursor, self._sql, account_id, administrator=administrator, now=_now(now)
             )
@@ -8665,6 +8710,10 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
     def list_accounts(self, *, disabled: bool | None = None) -> tuple[Account, ...]:
         """Return the accounts that are not deleted, by name; only one state when ``disabled`` is given."""
         return self._records.list_accounts(disabled=disabled)
+
+    def decide_account_role(self, receipt: MutationReceipt, role: Role, *, granted: bool, event: AuditEvent) -> None:
+        """Apply this decision and store its fixed, credential-free receipt and event atomically."""
+        self._records.decide_account_role(receipt, role, granted=granted, event=event)
 
     def set_account_role(self, account_id: str, role: Role, *, granted: bool) -> bool:
         """Grant or revoke one ordinary role. Return whether an assignment changed."""

@@ -213,6 +213,7 @@ def test_a_sign_in_returns_a_session_token_that_resolves_to_the_account(real_gat
         "environment_managed": False,
         "created_at": "2026-11-17T09:00:00Z",
         "sign_in_refused_until": None,
+        "roles": [],
     }
     resolved = api.store.resolve_digest(credentials.digest(body["token"]), now=api.clock.now)
     assert resolved is not None

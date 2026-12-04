@@ -24,7 +24,7 @@ from operator import itemgetter
 from typing import TYPE_CHECKING, Any, Literal
 from uuid import uuid4
 
-from infrahub_sync.account_roles import Role
+from infrahub_sync.account_roles import Role, effective_permissions
 from infrahub_sync.product_store.models import (
     Account,
     AccountSession,
@@ -198,6 +198,16 @@ _CREDENTIAL_STATEMENTS: tuple[tuple[Literal["token", "session"], str, str], ...]
 )
 
 
+ROLE_CHANGE_FORBIDDEN = "forbidden"
+HANDOFF_REQUIRED = "account-handoff-required"
+ROLE_TARGET_NOT_FOUND = "account-not-found"
+ROLE_KEY_CONFLICT = "idempotency-conflict"
+
+
+class RoleDecisionError(ValueError):
+    """A fixed refusal code for a role or level decision under the subjects' locks."""
+
+
 class AccountNameTakenError(ValueError):
     """An account that is not deleted already has this name, in any letter case."""
 
@@ -305,6 +315,8 @@ def create_account(
     The unique indexes refuse a name that is taken and an identifier that is in use, with the
     driver's error. The store method reads the name again to tell the two cases apart.
     """
+    if administrator and custodian_id is not None:
+        raise RoleDecisionError(HANDOFF_REQUIRED)
     created_at = _utc_iso(now)
     row = (
         ACCOUNT_ID_PREFIX + secrets.token_hex(16),
@@ -364,6 +376,47 @@ def list_accounts(cursor: _Cursor, sql: Sql, *, disabled: bool | None = None) ->
         parameters = (disabled,)
     cursor.execute(sql(statement + _ACCOUNT_LIST_ORDER), parameters)
     return tuple(_account_from_access_rows(list(group)) for _, group in groupby(cursor.fetchall(), key=itemgetter(0)))
+
+
+def lock_access_participants(
+    cursor: _Cursor, sql: Sql, target_id: str, actor: str | None = None
+) -> tuple[Account | None, Account | None]:
+    """Lock and reload the participants in stable order, including the credential custodian."""
+    before = read_account(cursor, sql, target_id)
+    custodian_id = before.custodian_id if before else None
+    ids = {target_id}
+    if custodian_id:
+        ids.add(custodian_id)
+    if actor:
+        ids.add(actor)
+    for identifier in sorted(ids):
+        cursor.execute(sql(_LOCK_ACCOUNT), (identifier,))
+    subjects = read_accounts(cursor, sql, sorted(ids))
+    target = subjects.get(target_id)
+    if target and target.custodian_id != custodian_id:
+        raise RoleDecisionError(HANDOFF_REQUIRED)
+    if actor is not None:
+        decider = subjects.get(actor)
+        if not decider or decider.disabled or decider.deleted_at or not decider.administrator:
+            raise RoleDecisionError(ROLE_CHANGE_FORBIDDEN)
+    return target, subjects.get(custodian_id) if custodian_id else None
+
+
+def require_custody(
+    target: Account, custodian: Account | None, *, role: Role | None = None, promotion: bool = False
+) -> None:
+    """Compare the resulting access with the live rights of whoever supplied the password."""
+    if target.custodian_id is None:
+        return
+    roles = (*target.roles, role) if role is not None else target.roles
+    needed = effective_permissions(roles, administrator=target.administrator or promotion)
+    held = (
+        effective_permissions(custodian.roles, administrator=custodian.administrator)
+        if custodian and not custodian.disabled and not custodian.deleted_at
+        else frozenset()
+    )
+    if not needed.issubset(held):
+        raise RoleDecisionError(HANDOFF_REQUIRED)
 
 
 def set_account_role(cursor: _Cursor, sql: Sql, account_id: str, role: Role, *, granted: bool) -> bool:

@@ -24,6 +24,7 @@ pytest.importorskip("fastapi")
 
 from fastapi.testclient import TestClient
 
+from infrahub_sync.account_roles import Role
 from infrahub_sync.product_store import (
     LookupResult,
     PrefectExecutionLink,
@@ -120,7 +121,7 @@ class _Resolver:
     def resolve(token: str) -> Resolution:
         """Accept any bearer token as the same operator."""
         del token
-        return Resolution.accepted(Principal(actor="operator"))
+        return Resolution.accepted(Principal(actor="operator", roles=(Role.VIEWER,)))
 
     @staticmethod
     def principal_of(actor: str) -> Principal:

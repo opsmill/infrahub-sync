@@ -36,7 +36,7 @@ from prefect.client.schemas.responses import (
 from prefect.states import Cancelled, Cancelling, Running
 from pydantic import BaseModel
 
-from infrahub_sync.account_roles import Permission
+from infrahub_sync.account_roles import Permission, Role, effective_permissions
 from infrahub_sync.adapters.infrahub import resolved_endpoint
 from infrahub_sync.client import PlanStepTimings
 from infrahub_sync.client.models import HealthResource
@@ -217,8 +217,14 @@ def service_api(tmp_path: Path) -> tuple[TestClient, ProductProjection, _FakeOrc
     resolver = seed_accounts(
         projection,
         {
-            "owner": {"token": OWNER_TOKEN},
-            "other": {"token": OTHER_TOKEN},
+            "owner": {
+                "token": OWNER_TOKEN,
+                "roles": (Role.VIEWER, Role.PLANNER, Role.APPROVER, Role.APPLIER),
+            },
+            "other": {
+                "token": OTHER_TOKEN,
+                "roles": (Role.VIEWER, Role.PLANNER, Role.APPROVER, Role.APPLIER),
+            },
             "admin": {"token": ADMIN_TOKEN, "administrator": True},
         },
         # The service lists one token for redaction: the token of ``admin`` that the environment defines.
@@ -462,7 +468,15 @@ def _settle_open_executions(projection: ProductProjection, run_id: str) -> None:
 def test_worker_published_plan_is_retrievable_through_an_independent_api_projection(tmp_path: Path) -> None:
     """Worker publication crosses the shared backend and the API artifact boundary."""
     api_projection = local_product_projection(tmp_path.resolve())
-    resolver = seed_accounts(api_projection, {"owner": {"token": OWNER_TOKEN}}).resolver
+    resolver = seed_accounts(
+        api_projection,
+        {
+            "owner": {
+                "token": OWNER_TOKEN,
+                "roles": (Role.VIEWER, Role.PLANNER, Role.APPROVER, Role.APPLIER),
+            }
+        },
+    ).resolver
     worker_projection = local_product_projection(tmp_path.resolve())
     create_stored_credential_names(api_projection, SOURCE_CREDENTIAL, DESTINATION_CREDENTIAL)
     version = api_projection.create_configuration(_registered_package())
@@ -1705,6 +1719,7 @@ def test_confirmation_schema_errors_and_openapi_contract(
         "/accounts/{name}",
         "/accounts/{name}/password",
         "/accounts/{name}/unlock",
+        "/accounts/{name}/role-changes",
         "/accounts/{name}/tokens",
         "/accounts/{name}/tokens/{token_id}",
         "/adapters",
@@ -2383,8 +2398,8 @@ def test_a_run_stored_without_a_branch_shows_null(
             {
                 "actor": "owner",
                 "administrator": False,
-                "permissions": [],
-                "roles": [],
+                "permissions": sorted(effective_permissions((Role.VIEWER, Role.PLANNER, Role.APPROVER, Role.APPLIER))),
+                "roles": sorted((Role.VIEWER, Role.PLANNER, Role.APPROVER, Role.APPLIER)),
                 "approval_required": False,
                 "source_builds": True,
                 "prebuilt_installs": True,
@@ -2995,7 +3010,15 @@ _IP_ADDRESS = re.compile(r"\b\d{1,3}(?:\.\d{1,3}){3}\b")
 
 def _health_client(tmp_path: Path, checker: HealthReporter) -> TestClient:
     projection = local_product_projection(tmp_path.resolve())
-    resolver = seed_accounts(projection, {"owner": {"token": OWNER_TOKEN}}).resolver
+    resolver = seed_accounts(
+        projection,
+        {
+            "owner": {
+                "token": OWNER_TOKEN,
+                "roles": (Role.VIEWER, Role.PLANNER, Role.APPROVER, Role.APPLIER),
+            }
+        },
+    ).resolver
     service = RunService(projection, _FakeOrchestration(), secrets=resolver.secret_values)
     return TestClient(create_app(service, resolver, health_checker=checker))
 

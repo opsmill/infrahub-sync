@@ -26,18 +26,23 @@ from __future__ import annotations
 import re
 from contextlib import suppress
 from datetime import datetime  # noqa: TC003 - Pydantic reads the annotation of a field when the class is built.
+from hashlib import sha256
 from typing import TYPE_CHECKING, Annotated, Literal
+from uuid import uuid4
 
 import structlog
 from pydantic import AfterValidator, AwareDatetime, BaseModel, ConfigDict, Field, StrictBool, field_validator
 
-from infrahub_sync.client.models import ACCOUNT_NAME_PATTERN, REASON_MAX_LENGTH
+from infrahub_sync.account_roles import Role  # noqa: TC001 - resolved at runtime by the public schema.
+from infrahub_sync.client.models import ACCOUNT_NAME_PATTERN, REASON_MAX_LENGTH, RoleChangeRequest, RoleChangeResource
+from infrahub_sync.product_store import MutationReceipt
 from infrahub_sync.product_store.accounts import (
     ACCOUNT_ID_PREFIX,
     SIGN_IN_NAME_MAX_LENGTH,
     AccountNameTakenError,
     AccountNotActiveError,
     AccountTokenNameTakenError,
+    RoleDecisionError,
     SignInAttemptsFullError,
     name_key,
 )
@@ -53,6 +58,7 @@ from .events import (
     ACCOUNT_PASSWORD_CHANGED,
     ACCOUNT_PASSWORD_SET,
     ACCOUNT_REFUSED,
+    ACCOUNT_ROLE_CHANGED,
     ACCOUNT_SIGNED_IN,
     ACCOUNT_SIGNED_OUT,
     ACCOUNT_TOKEN_CREATED,
@@ -236,6 +242,7 @@ class AccountResource(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     name: str
+    roles: tuple[Role, ...] = ()
     administrator: bool
     disabled: bool
     environment_managed: bool
@@ -430,6 +437,7 @@ def account_resource(account: Account, *, refused_until: datetime | None = None)
         raise ValueError(msg)
     return AccountResource(
         name=account.name,
+        roles=account.roles,
         administrator=account.administrator,
         disabled=account.disabled,
         environment_managed=account.environment_managed,
@@ -696,6 +704,63 @@ def read_account(service: RunService, name: str) -> AccountResource:
     return _resource(service, _find_account(service, name))
 
 
+def _decision_refusal(service: RunService, actor: str, target: str, operation: str, code: str) -> ServiceAPIError:
+    messages = {
+        "forbidden": (403, "this account role change is forbidden"),
+        "account-handoff-required": (409, "an administrator must complete independent credential handoff first"),
+        "idempotency-conflict": (409, "this idempotency key already identifies a different decision"),
+        "account-not-found": (404, ACCOUNT_NOT_FOUND_MESSAGE),
+    }
+    status, message = messages[code]
+    service.record_account_event(
+        ACCOUNT_REFUSED, actor=actor, account_id=target, operation=operation, outcome=f"refused-{code}"
+    )
+    return ServiceAPIError(status, code, message)
+
+
+def change_account_role(
+    service: RunService, principal: Principal, name: str, body: RoleChangeRequest, key: str
+) -> RoleChangeResource:
+    """Apply one administrator decision against immutable participants and return its replayable outcome."""
+    operation = f"{body.action}-{body.role.value}"
+    require_administrator(service, principal, operation)
+    target = _find_account(service, name)
+    assert target.name is not None
+    outcome = RoleChangeResource(name=target.name, role=body.role, action=body.action)
+    now = service.accounts.now()
+    receipt = MutationReceipt(
+        receipt_id=f"m-{uuid4().hex}",
+        actor=principal.actor,
+        key_digest=sha256(key.encode()).hexdigest(),
+        operation=operation,
+        resource_kind="account-role",
+        resource_id=target.account_id,
+        request_fingerprint=sha256(f"account-role:{target.account_id}:{operation}".encode()).hexdigest(),
+        reason=None,
+        state="accepted",
+        response_status=200,
+        response_body=outcome.model_dump(mode="json"),
+        created_at=now,
+        updated_at=now,
+    )
+    try:
+        service.accounts.projection.decide_account_role(
+            receipt,
+            body.role,
+            granted=body.action == "grant",
+            event=_event(
+                service,
+                ACCOUNT_ROLE_CHANGED,
+                actor=principal.actor,
+                account_id=target.account_id,
+                operation=operation,
+            ),
+        )
+    except RoleDecisionError as exc:
+        raise _decision_refusal(service, principal.actor, target.account_id, operation, str(exc)) from None
+    return outcome
+
+
 def update_account(service: RunService, principal: Principal, name: str, body: UpdateAccountRequest) -> AccountResource:
     """Disable an account, which deletes its tokens and its sessions, enable it again, or set its level.
 
@@ -718,6 +783,26 @@ def update_account(service: RunService, principal: Principal, name: str, body: U
     if account.environment_managed:
         raise _environment_managed(account)
     projection, now, secrets = service.accounts.projection, service.accounts.now(), service.accounts.secrets
+    if body.administrator is not None and body.administrator != account.administrator:
+        try:
+            projection.set_account_level(
+                account.account_id,
+                administrator=body.administrator,
+                now=now,
+                event=_event(
+                    service,
+                    ACCOUNT_LEVEL_SET,
+                    actor=principal.actor,
+                    account_id=account.account_id,
+                    operation="set-account-level",
+                    reason=body.reason,
+                ),
+                secrets=secrets,
+            )
+        except RoleDecisionError as exc:
+            raise _decision_refusal(
+                service, principal.actor, account.account_id, "set-account-level", str(exc)
+            ) from None
     if body.disabled is not None and body.disabled != account.disabled:
         # The store writes each event in the transaction of its change.
         event = _event(
@@ -730,21 +815,6 @@ def update_account(service: RunService, principal: Principal, name: str, body: U
         )
         change = projection.disable_account if body.disabled else projection.enable_account
         change(account.account_id, now=now, event=event, secrets=secrets)
-    if body.administrator is not None and body.administrator != account.administrator:
-        projection.set_account_level(
-            account.account_id,
-            administrator=body.administrator,
-            now=now,
-            event=_event(
-                service,
-                ACCOUNT_LEVEL_SET,
-                actor=principal.actor,
-                account_id=account.account_id,
-                operation="set-account-level",
-                reason=body.reason,
-            ),
-            secrets=secrets,
-        )
     return read_account(service, name)
 
 

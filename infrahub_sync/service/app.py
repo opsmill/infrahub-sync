@@ -32,6 +32,7 @@ from infrahub_sync.execution import redaction_scope
 from infrahub_sync.plan.models import PROBLEM_TYPES
 from infrahub_sync.product_store import Account, EventOrder
 
+from . import route_permissions as policy
 from .account_routes import account_router
 from .adapter_access_actions import AdapterAccessActions
 from .adapter_access_routes import adapter_access_router
@@ -78,10 +79,11 @@ from .models import (
     VersionResource,
 )
 from .paging import InvalidCursorError
+from .permissions import Permission
 from .presentation import RESERVED_ACTORS, AccountNameMiddleware, AccountReader
 from .schedule_routes import schedule_router
 from .schedules import ScheduleService
-from .service import MAX_EVENT_OFFSET, RunService, ServiceAPIError, parse_event_time
+from .service import MAX_EVENT_OFFSET, RunService, ServiceAPIError, parse_event_time, require_permission
 from .settings import approval_required, prebuilt_installs_enabled, source_builds_enabled, validate_settings
 
 logger = structlog.get_logger(__name__)
@@ -363,7 +365,7 @@ def _include_routers(
     application.include_router(events_router(service, authenticate))
     application.include_router(run_logs_router(service, authenticate))
     application.include_router(plan_router(service, authenticate))
-    application.include_router(account_router(service, authenticate))
+    application.include_router(account_router(service, authenticate, idempotency_key))
     application.include_router(
         credential_router(
             CredentialActions(service, credential_cipher, source_builds=source_builds),
@@ -389,6 +391,22 @@ WORKER_ONLY_MESSAGE = "the worker account is accepted on the worker routes only"
 WORKER_REQUIRED_MESSAGE = "this route accepts the worker account only"
 
 
+def _route_operation(request: Request) -> str:
+    """Identify a route by its declared template, excluding user-supplied path values."""
+    return f"{request.method} {request.scope['route'].path}"
+
+
+def _deny_undeclared(service: RunService, principal: Principal) -> None:
+    service.record_account_event(
+        ACCOUNT_REFUSED,
+        actor=principal.actor,
+        account_id=principal.actor,
+        operation="unclassified-operation",
+        outcome="refused-authorization",
+    )
+    raise ServiceAPIError(403, "forbidden", "this operation has no authorization policy")
+
+
 def _authenticator(service: RunService, resolver: PrincipalResolver) -> Callable[..., Principal]:
     """Return the dependency that resolves the bearer value of a request to its principal.
 
@@ -407,6 +425,17 @@ def _authenticator(service: RunService, resolver: PrincipalResolver) -> Callable
         if principal.worker:
             _record_refused_authorization(service, principal, request)
             raise ServiceAPIError(403, "forbidden", WORKER_ONLY_MESSAGE)
+        route = _route_operation(request)
+        if permission := policy.ROUTE_PERMISSIONS.get(route):
+            require_permission(service, principal, permission)
+        elif route == policy.RUN_CREATION:
+            if not principal.permissions.intersection({Permission.PLAN, Permission.SYNC}):
+                require_permission(service, principal, Permission.PLAN)
+        elif route == policy.RUN_CANCELLATION:
+            for permission in (Permission.CANCEL_PLAN, Permission.CANCEL_VERIFY, Permission.CANCEL_WRITE):
+                require_permission(service, principal, permission)
+        elif route not in policy.PERSONAL_ROUTES and route not in policy.INDEPENDENTLY_AUTHORIZED:
+            _deny_undeclared(service, principal)
         return principal
 
     return authenticate
@@ -462,7 +491,7 @@ def _record_refused_authorization(service: RunService, principal: Principal, req
         ACCOUNT_REFUSED,
         actor=principal.actor,
         account_id=principal.actor,
-        operation=request.url.path,
+        operation=request.scope["route"].path,
         outcome="refused-authorization",
     )
 
@@ -475,7 +504,7 @@ def _principal_resolver(
     def resolve(request: Request, credentials: HTTPAuthorizationCredentials | None) -> Principal:
         token = credentials.credentials.lstrip(" ") if credentials is not None else ""
         if not token:
-            service.record_authentication_refusal(request.url.path, "missing-or-invalid-authorization")
+            service.record_authentication_refusal(request.scope["route"].path, "missing-or-invalid-authorization")
             raise ServiceAPIError(401, "unauthenticated", "a valid bearer token is required")
         resolution = resolver.resolve(token)
         if resolution.principal is not None and resolution.principal.actor in RESERVED_ACTORS:
@@ -483,14 +512,14 @@ def _principal_resolver(
             # liveness reconciler acts as the actor of the automatic check and resume (spec 030,
             # research R5), and only the bootstrap job as the actor that registers the adapter
             # files of the image (spec 031).
-            service.record_authentication_refusal(request.url.path, "reserved-actor")
+            service.record_authentication_refusal(request.scope["route"].path, "reserved-actor")
             raise ServiceAPIError(401, "unauthenticated", "a valid bearer token is required")
         if resolution.principal is not None:
             return resolution.principal
         if resolution.refusal == "token-expired":
-            service.record_authentication_refusal(request.url.path, "expired-bearer-token")
+            service.record_authentication_refusal(request.scope["route"].path, "expired-bearer-token")
             raise ServiceAPIError(401, "token-expired", "the API token has expired")
-        service.record_authentication_refusal(request.url.path, "invalid-bearer-token")
+        service.record_authentication_refusal(request.scope["route"].path, "invalid-bearer-token")
         raise ServiceAPIError(401, "unauthenticated", "a valid bearer token is required")
 
     return resolve
@@ -613,8 +642,16 @@ def create_app(
     source_builds = source_builds_enabled()
     prebuilt_installs = prebuilt_installs_enabled()
 
+    async def require_declared_route(request: Request) -> None:
+        if _route_operation(request) not in policy.DECLARED_ROUTES:
+            principal = _principal_resolver(service, resolver)(request, await _BEARER_AUTH(request))
+            _deny_undeclared(service, principal)
+
     application = FastAPI(
-        title="Infrahub Sync API", version=installed_server_version(), lifespan=_lifespan(reconciler, schedules)
+        dependencies=[Depends(require_declared_route)],
+        title="Infrahub Sync API",
+        version=installed_server_version(),
+        lifespan=_lifespan(reconciler, schedules),
     )
     authenticate = _authenticator(service, resolver)
 

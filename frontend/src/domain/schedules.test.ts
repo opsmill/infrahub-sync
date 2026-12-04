@@ -42,6 +42,8 @@ function schedule(over: Partial<Schedule> = {}): Schedule {
 const me = (actor: string, administrator = false): Principal => ({
   actor,
   administrator,
+  roles: [],
+  permissions: [],
   approval_required: false,
   source_builds: true,
   prebuilt_installs: true,

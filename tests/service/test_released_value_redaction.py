@@ -216,7 +216,9 @@ class _Api:
         self.schedules = ScheduleService(
             projection, FakeOrchestration(), resolver, delivered_write_targets=(), secrets=resolver.secret_values
         )
-        self.app = create_app(self.service, resolver)
+        wired = create_app(self.service, resolver)
+        self.app = FastAPI(middleware=wired.user_middleware)
+        self.app.exception_handlers.update(wired.exception_handlers)
         self.client = TestClient(self.app, raise_server_exceptions=False)
         self.cipher, self.stored = _encrypted({"token": _TOKEN})
         # What the route saw inside the request; a test reads booleans from it only.

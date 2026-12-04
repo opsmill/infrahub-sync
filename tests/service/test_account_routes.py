@@ -15,6 +15,7 @@ import pytest
 pytest.importorskip("fastapi")
 pytest.importorskip("prefect")
 
+from infrahub_sync.account_roles import Role
 from infrahub_sync.client.models import CreateRunRequest
 from infrahub_sync.product_store import ProductRun, RelatedResource
 from infrahub_sync.product_store.accounts import SIGN_IN_FAILURE_LIMIT, SIGN_IN_REFUSAL_PERIOD
@@ -73,7 +74,11 @@ _ROUTE_IDS = [
 
 @pytest.fixture(name="api")
 def _api_fixture(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> AccountApi:
-    return build_account_api(tmp_path, monkeypatch)
+    return build_account_api(
+        tmp_path,
+        monkeypatch,
+        alice_roles=(Role.PLANNER, Role.APPROVER, Role.APPLIER),
+    )
 
 
 @pytest.fixture(name="root")
@@ -108,6 +113,7 @@ def test_create_returns_the_account_without_its_identifier_or_its_password(
         "environment_managed": False,
         "created_at": "2026-11-18T09:00:00Z",
         "sign_in_refused_until": None,
+        "roles": [],
     }
     assert PASSWORD not in response.text
     assert api.gate.hashes == 1
@@ -502,6 +508,7 @@ def test_admin_is_read_and_listed_as_managed_by_the_environment(api: AccountApi,
         "environment_managed": True,
         "created_at": T0.isoformat().replace("+00:00", "Z"),
         "sign_in_refused_until": None,
+        "roles": [],
     }
 
 

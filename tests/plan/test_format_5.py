@@ -297,6 +297,7 @@ def test_a_format_4_plan_is_still_approved_by_checksum(tmp_path: Path) -> None:
     pytest.importorskip("psycopg")
     from fastapi.testclient import TestClient
 
+    from infrahub_sync.account_roles import Role
     from infrahub_sync.product_store import local_product_projection
     from infrahub_sync.service import flow as service_flow
     from infrahub_sync.service.app import create_app
@@ -313,7 +314,9 @@ def test_a_format_4_plan_is_still_approved_by_checksum(tmp_path: Path) -> None:
     checksum = saved.manifest.plan_checksum
 
     projection = local_product_projection((tmp_path / "service").resolve())
-    resolver = seed_accounts(projection, {"owner": {"token": test_approval.OWNER_TOKEN}}).resolver
+    resolver = seed_accounts(
+        projection, {"owner": {"token": test_approval.OWNER_TOKEN, "roles": (Role.APPROVER,)}}
+    ).resolver
     # The package of the approval tests names two stored credentials.
     create_stored_credential_names(projection, SOURCE_CREDENTIAL, DESTINATION_CREDENTIAL)
     version = projection.create_configuration(test_approval._registered_package())

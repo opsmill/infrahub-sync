@@ -13,6 +13,7 @@ from structlog.testing import capture_logs
 
 pytest.importorskip("prefect")
 
+from infrahub_sync.account_roles import Role
 from infrahub_sync.product_store import (
     PLAN_ARTIFACT_ID,
     WRITE_PURPOSES,
@@ -485,7 +486,13 @@ def step_api(tmp_path) -> _StepAPI:
     projection = local_product_projection(tmp_path.resolve())
     resolver = seed_accounts(
         projection,
-        {"owner": {"token": OWNER_TOKEN}, "admin": {"token": ADMIN_TOKEN, "administrator": True}},
+        {
+            "owner": {
+                "token": OWNER_TOKEN,
+                "roles": (Role.PLANNER, Role.APPROVER, Role.APPLIER),
+            },
+            "admin": {"token": ADMIN_TOKEN, "administrator": True},
+        },
         environment_token=True,
     ).resolver
     orchestration = _LiveOrchestration()
@@ -1157,7 +1164,7 @@ def test_an_apply_whose_worker_stopped_ends_applied_with_one_automatic_resume(st
     listed = client.get("/runs", headers=_headers("list")).json()["items"]
     assert [item["automatic_resume_count"] for item in listed if item["run_id"] == run_id] == [1]
 
-    events = client.get("/events", headers=_headers("events"), params={"run_id": run_id}).json()["items"]
+    events = client.get("/events", headers=_headers("events", ADMIN_TOKEN), params={"run_id": run_id}).json()["items"]
     [started] = [event for event in events if event["operation"] == "automatic-resume"]
     assert (started["event_type"], started["actor"], started["outcome"]) == (
         RUN_AUTOMATIC_RESUME_STARTED,

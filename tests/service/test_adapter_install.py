@@ -29,6 +29,7 @@ pytest.importorskip("prefect")
 
 from fastapi.testclient import TestClient
 
+from infrahub_sync.account_roles import Role
 from infrahub_sync.adapter_files.archive import ArchiveLimits
 from infrahub_sync.adapter_files.libraries import packaged_provided_libraries
 from infrahub_sync.adapter_files.names import ImageAdapterFile
@@ -158,7 +159,7 @@ def deployment(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Callable[...,
 
     def build(**changes: Any) -> Deployment:  # noqa: ANN401
         settings = _settings(**changes)
-        api = build_account_api(tmp_path, monkeypatch, adapter_settings=settings)
+        api = build_account_api(tmp_path, monkeypatch, adapter_settings=settings, alice_roles=(Role.ADAPTER_MANAGER,))
         return Deployment(api, tmp_path.resolve(), settings)
 
     return build

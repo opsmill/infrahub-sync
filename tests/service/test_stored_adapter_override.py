@@ -26,6 +26,7 @@ pytest.importorskip("fastapi")
 pytest.importorskip("prefect")
 pytest.importorskip("cryptography")
 
+from infrahub_sync.account_roles import Role
 from tests.product_store.sample_adapters import SAMPLE
 from tests.service import test_flow_adapter_loading as flow_tests
 from tests.service.account_api import AccountApi, build_account_api
@@ -47,7 +48,11 @@ prefect_harness = flow_tests.prefect_harness
 
 @pytest.fixture(name="api")
 def _api(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> AccountApi:
-    return build_account_api(tmp_path, monkeypatch)
+    return build_account_api(
+        tmp_path,
+        monkeypatch,
+        alice_roles=(Role.VIEWER, Role.PLANNER),
+    )
 
 
 def _package_with_override(site: Site) -> ConfigurationPackage:

@@ -16,6 +16,7 @@ pytest.importorskip("fastapi")
 
 from fastapi.testclient import TestClient
 
+from infrahub_sync.account_roles import Role
 from infrahub_sync.configuration import ConfigurationPackage
 from infrahub_sync.product_store import (
     CredentialUse,
@@ -117,8 +118,14 @@ def _api_fixture(tmp_path: Path) -> _Api:
     resolver = seed_accounts(
         projection,
         {
-            "owner": {"token": OWNER_TOKEN},
-            "other": {"token": OTHER_TOKEN},
+            "owner": {
+                "token": OWNER_TOKEN,
+                "roles": (Role.PLANNER, Role.APPROVER, Role.APPLIER),
+            },
+            "other": {
+                "token": OTHER_TOKEN,
+                "roles": (Role.PLANNER, Role.APPROVER, Role.APPLIER),
+            },
             "admin": {"token": ADMIN_TOKEN, "administrator": True},
         },
     ).resolver
@@ -298,7 +305,15 @@ def test_a_version_stored_with_an_empty_credentials_block_is_approved_and_applie
 def test_an_approval_and_its_accepted_event_carry_one_clock_reading(tmp_path: Path) -> None:
     """An injected clock that advances on every read still stamps both records with one time."""
     projection = local_product_projection(tmp_path.resolve())
-    resolver = seed_accounts(projection, {"owner": {"token": OWNER_TOKEN}}).resolver
+    resolver = seed_accounts(
+        projection,
+        {
+            "owner": {
+                "token": OWNER_TOKEN,
+                "roles": (Role.PLANNER, Role.APPROVER, Role.APPLIER),
+            }
+        },
+    ).resolver
     create_stored_credential_names(projection, SOURCE_CREDENTIAL, DESTINATION_CREDENTIAL)
     version = projection.create_configuration(_registered_package())
     readings = iter(datetime(2026, 11, 11, 12, second, tzinfo=timezone.utc) for second in range(60))
@@ -327,7 +342,7 @@ def test_an_approval_and_its_refusal_are_listed_as_typed_run_events(api: _Api) -
         == 409
     )
 
-    response = client.get("/events", params={"run_id": RUN_ID}, headers={"Authorization": f"Bearer {OWNER_TOKEN}"})
+    response = client.get("/events", params={"run_id": RUN_ID}, headers={"Authorization": f"Bearer {ADMIN_TOKEN}"})
 
     assert response.status_code == 200, response.text
     approvals = [item for item in response.json()["items"] if item["operation"] == "approve"]

@@ -769,7 +769,11 @@ def test_the_events_of_a_schedule_are_listed_by_its_related_resource(api: Schedu
     created = api.create()
     api.post(created["schedule_id"], "pause")
 
-    response = api.client.get("/events", headers=READ, params={"related": f"schedule:{created['schedule_id']}"})
+    response = api.client.get(
+        "/events",
+        headers={"Authorization": f"Bearer {ADMIN_TOKEN}"},
+        params={"related": f"schedule:{created['schedule_id']}"},
+    )
 
     assert response.status_code == 200, response.text
     assert [item["event_type"] for item in response.json()["items"]] == [

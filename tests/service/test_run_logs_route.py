@@ -13,6 +13,7 @@ pytest.importorskip("fastapi")
 
 from fastapi.testclient import TestClient
 
+from infrahub_sync.account_roles import Role
 from infrahub_sync.product_store import PrefectExecutionLink, ProductRun, local_product_projection
 from infrahub_sync.service.app import create_app
 from infrahub_sync.service.orchestration import (
@@ -104,7 +105,13 @@ def _run(run_id: str, *links: PrefectExecutionLink) -> ProductRun:
 @pytest.fixture
 def logs_api(tmp_path: Path) -> tuple[TestClient, _FakeOrchestration]:
     projection = local_product_projection(tmp_path.resolve())
-    resolver = seed_accounts(projection, {"owner": {"token": OWNER_TOKEN}}).resolver
+    resolver = seed_accounts(
+        projection,
+        {
+            "owner": {"token": OWNER_TOKEN, "roles": (Role.VIEWER,)},
+            "event-reader": {"administrator": True, "token": "event-reader"},
+        },
+    ).resolver
     projection.create_run(
         _run(
             RUN_ID,
@@ -238,7 +245,7 @@ def test_an_unreachable_orchestrator_answers_503_while_record_and_timeline_stay_
         f"the log of run {RUN_ID} could not be read from the orchestrator (ConnectError)"
     ]
     run = client.get(f"/runs/{RUN_ID}", headers=READ)
-    events = client.get("/events", params={"run_id": RUN_ID}, headers=READ)
+    events = client.get("/events", params={"run_id": RUN_ID}, headers={"Authorization": "Bearer event-reader"})
 
     assert logs.status_code == 503
     error = _error(logs)

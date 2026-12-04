@@ -1153,6 +1153,9 @@ $ infrahub-sync accounts [OPTIONS] COMMAND [ARGS]...
 * `unlock`: End the refusal of an account&#x27;s sign-ins...
 * `disable`: Disable an account.
 * `enable`: Enable a disabled account.
+* `roles`: List the built-in roles assigned to one...
+* `grant-role`: Grant one built-in role to an active...
+* `revoke-role`: Remove one built-in role from an active...
 * `set-level`: Set the level of an account.
 * `delete`: Delete an account.
 * `tokens`: List the API tokens of an account: name,...
@@ -1273,6 +1276,64 @@ $ infrahub-sync accounts enable [OPTIONS] {name}
 
 * `--reason <str>`: Optional audit reason for the change.
 * `--json`: Print the answer of the Sync API as JSON.
+* `--help`: Show this message and exit.
+
+### `infrahub-sync accounts roles`
+
+List the built-in roles assigned to one named account.
+
+**Usage**:
+
+```console
+$ infrahub-sync accounts roles [OPTIONS] {name}
+```
+
+**Arguments**:
+
+* `name`: [required]
+
+**Options**:
+
+* `--help`: Show this message and exit.
+
+### `infrahub-sync accounts grant-role`
+
+Grant one built-in role to an active ordinary account.
+
+**Usage**:
+
+```console
+$ infrahub-sync accounts grant-role [OPTIONS] {name} {role}:<viewer|configuration-manager|adapter-manager|credential-manager|planner|approver|applier|account-manager>
+```
+
+**Arguments**:
+
+* `name`: [required]
+* `role:<viewer|configuration-manager|adapter-manager|credential-manager|planner|approver|applier|account-manager>`: [required]
+
+**Options**:
+
+* `--idempotency-key <str>`
+* `--help`: Show this message and exit.
+
+### `infrahub-sync accounts revoke-role`
+
+Remove one built-in role from an active ordinary account.
+
+**Usage**:
+
+```console
+$ infrahub-sync accounts revoke-role [OPTIONS] {name} {role}:<viewer|configuration-manager|adapter-manager|credential-manager|planner|approver|applier|account-manager>
+```
+
+**Arguments**:
+
+* `name`: [required]
+* `role:<viewer|configuration-manager|adapter-manager|credential-manager|planner|approver|applier|account-manager>`: [required]
+
+**Options**:
+
+* `--idempotency-key <str>`
 * `--help`: Show this message and exit.
 
 ### `infrahub-sync accounts set-level`

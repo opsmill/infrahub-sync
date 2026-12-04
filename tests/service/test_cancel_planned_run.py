@@ -18,6 +18,7 @@ pytest.importorskip("fastapi")
 
 from fastapi.testclient import TestClient
 
+from infrahub_sync.account_roles import Role
 from infrahub_sync.configuration import ConfigurationPackage
 from infrahub_sync.product_store import (
     AuditEvent,
@@ -122,8 +123,14 @@ def _api_fixture(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> _Api:
     resolver = seed_accounts(
         projection,
         {
-            "owner": {"token": OWNER_TOKEN},
-            "other": {"token": OTHER_TOKEN},
+            "owner": {
+                "token": OWNER_TOKEN,
+                "roles": (Role.PLANNER, Role.APPROVER, Role.APPLIER),
+            },
+            "other": {
+                "token": OTHER_TOKEN,
+                "roles": (Role.PLANNER, Role.APPROVER, Role.APPLIER),
+            },
             "admin": {"token": ADMIN_TOKEN, "administrator": True},
         },
     ).resolver

@@ -13,6 +13,7 @@ import pytest
 pytest.importorskip("fastapi")
 pytest.importorskip("prefect")
 
+from infrahub_sync.account_roles import Role
 from infrahub_sync.product_store import AuditEvent, RelatedResource
 from infrahub_sync.product_store.accounts import SIGN_IN_FAILURE_LIMIT
 from infrahub_sync.product_store.models import EVENT_TYPE_PATTERN
@@ -36,7 +37,7 @@ _REASON = "asked by the network team"
 
 @pytest.fixture(name="api")
 def _api_fixture(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> AccountApi:
-    return build_account_api(tmp_path, monkeypatch)
+    return build_account_api(tmp_path, monkeypatch, alice_roles=(Role.PLANNER,))
 
 
 def _create_account(api: AccountApi, caller: dict[str, str]) -> None:
@@ -130,7 +131,7 @@ def test_each_account_action_writes_one_event_that_names_the_account_acted_on(
 def test_every_account_event_type_matches_the_pattern_of_the_store() -> None:
     names = [name for name in dir(event_types) if name.startswith("ACCOUNT_")]
 
-    assert len(names) == 13
+    assert len(names) == 14
     for name in names:
         value = getattr(event_types, name)
         assert value.startswith("infrahub_sync.account.")

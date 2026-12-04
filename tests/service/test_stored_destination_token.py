@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
+from infrahub_sync.account_roles import Role
 from infrahub_sync.configuration.capabilities import PACKAGED_DECLARATIONS
 from tests.declaration_sources import use_adapter_code
 
@@ -143,7 +144,12 @@ class Validation:
 
 @pytest.fixture
 def validation(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Validation:
-    return Validation(build_account_api(tmp_path, monkeypatch, credential_key=TEST_ENCRYPTION_KEY), tmp_path)
+    return Validation(
+        build_account_api(
+            tmp_path, monkeypatch, credential_key=TEST_ENCRYPTION_KEY, alice_roles=(Role.CONFIGURATION_MANAGER,)
+        ),
+        tmp_path,
+    )
 
 
 def _codes(response: Response) -> list[str]:
@@ -250,7 +256,12 @@ def test_validation_without_an_encryption_key_is_a_finding(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, reads: Reads
 ) -> None:
     # The version is registered by an API that holds the key; the API that validates holds none.
-    with_key = Validation(build_account_api(tmp_path, monkeypatch, credential_key=TEST_ENCRYPTION_KEY), tmp_path)
+    with_key = Validation(
+        build_account_api(
+            tmp_path, monkeypatch, credential_key=TEST_ENCRYPTION_KEY, alice_roles=(Role.CONFIGURATION_MANAGER,)
+        ),
+        tmp_path,
+    )
     without_key = _without_a_key(with_key)
 
     response = without_key.validate()

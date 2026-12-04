@@ -22,7 +22,7 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Depends, Query, Request
 from pydantic import AfterValidator
 
-from infrahub_sync.client.models import REASON_MAX_LENGTH
+from infrahub_sync.client.models import REASON_MAX_LENGTH, RoleChangeRequest, RoleChangeResource
 
 from . import account_actions as actions
 from .account_actions import (
@@ -102,7 +102,9 @@ def _sign_in_router(service: RunService, authenticate: _Authenticate) -> APIRout
     return router
 
 
-def _administrator_router(service: RunService, authenticate: _Authenticate) -> APIRouter:
+def _administrator_router(
+    service: RunService, authenticate: _Authenticate, idempotency_key: Callable[..., str]
+) -> APIRouter:
     """Return the routes of an administrator on the accounts.
 
     Every route answers ``403 forbidden`` to a caller that is not an administrator, before any
@@ -137,6 +139,16 @@ def _administrator_router(service: RunService, authenticate: _Authenticate) -> A
     def read_account(_principal: Annotated[Principal, administrator("read-account")], name: str) -> AccountResource:
         """Return one account by its name, in any letter case."""
         return actions.read_account(service, name)
+
+    @router.post("/accounts/{name}/role-changes", responses=_ACCOUNT_ERRORS)
+    def change_role(
+        principal: Annotated[Principal, administrator("change-account-role")],
+        key: Annotated[str, Depends(idempotency_key)],
+        name: str,
+        body: RoleChangeRequest,
+    ) -> RoleChangeResource:
+        """Grant or revoke one built-in role of an active ordinary account."""
+        return actions.change_account_role(service, principal, name, body, key)
 
     @router.patch("/accounts/{name}", responses=_ACCOUNT_ERRORS)
     def update_account(
@@ -219,7 +231,7 @@ def _own_account_router(service: RunService, authenticate: _Authenticate) -> API
     return router
 
 
-def account_router(service: RunService, authenticate: _Authenticate) -> APIRouter:
+def account_router(service: RunService, authenticate: _Authenticate, idempotency_key: Callable[..., str]) -> APIRouter:
     """Return the routes of the local accounts (spec 022, contracts/http-api.md).
 
     The routes are synchronous: a password check and a store call block, so each request runs in
@@ -227,6 +239,6 @@ def account_router(service: RunService, authenticate: _Authenticate) -> APIRoute
     """
     router = APIRouter()
     router.include_router(_sign_in_router(service, authenticate))
-    router.include_router(_administrator_router(service, authenticate))
+    router.include_router(_administrator_router(service, authenticate, idempotency_key))
     router.include_router(_own_account_router(service, authenticate))
     return router

@@ -21,6 +21,7 @@ from infrahub_sync.service.config_routes import ConfigurationRoutes
 from infrahub_sync.service.flow import ServiceStage, service_sync_run
 from infrahub_sync.service.liveness import AutomaticResumeSubmitter, RunLivenessReconciler
 from infrahub_sync.service.orchestration import BUILD_DEFINITION, SERVICE_DEFINITION
+from infrahub_sync.service.route_permissions import DECLARED_ROUTES
 from infrahub_sync.service.schedules import ScheduleService
 from infrahub_sync.service.service import RunService
 from infrahub_sync.service.worker import (
@@ -99,6 +100,7 @@ HTTP_OPERATIONS = {
         "PATCH /credentials/{name}",
         "POST /accounts",
         "POST /accounts/{name}/unlock",
+        "POST /accounts/{name}/role-changes",
         "POST /configs",
         "POST /configs/validate",
         "POST /configs/{config_id}/versions",
@@ -141,6 +143,7 @@ def test_every_registered_route_has_exactly_one_audience() -> None:
     expected = [operation for operations in HTTP_OPERATIONS.values() for operation in operations]
     assert len(set(expected)) == len(expected)
     assert actual == Counter(expected)
+    assert set(expected) == DECLARED_ROUTES
 
 
 def test_internal_execution_entry_points() -> None:

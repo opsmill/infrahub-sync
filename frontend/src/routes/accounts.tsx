@@ -26,6 +26,7 @@ import { announce } from "#/components/announcer";
 import { FOCUS_RAC } from "#/components/classes";
 import { CheckIcon } from "#/components/icons";
 import { Bar, EmptyPanel, ErrorPanel, FilterTabs, Notice, PageMessage } from "#/components/page";
+import { accessLabel, RoleDialog } from "#/features/accounts/RoleDialog";
 import {
   AccountError,
   DateText,
@@ -69,7 +70,7 @@ const FILTERS: { id: AccountState; label: string }[] = [
 ];
 
 /** What a dialog on this page does, and to which account. */
-type Action = "level" | "password" | "unlock" | "disable" | "enable" | "tokens" | "delete";
+type Action = "role" | "level" | "password" | "unlock" | "disable" | "enable" | "tokens" | "delete";
 
 /** True while the Sync API refuses sign-ins for the account after repeated failures. */
 const isRefused = (account: Account, now: number) =>
@@ -85,6 +86,7 @@ function actionsFor(account: Account, self: boolean, now: number): Action[] {
   const refused = isRefused(account, now);
   if (account.environment_managed) return refused ? ["unlock"] : [];
   const actions: Action[] = [];
+  if (!self && !account.disabled && !account.administrator) actions.push("role");
   if (!self) actions.push("level", "password");
   if (refused) actions.push("unlock");
   actions.push(account.disabled ? "enable" : "disable", "tokens", "delete");
@@ -93,6 +95,8 @@ function actionsFor(account: Account, self: boolean, now: number): Action[] {
 
 function actionLabel(action: Action, account: Account): string {
   switch (action) {
+    case "role":
+      return "Change a role";
     case "level":
       return account.administrator ? "Remove administrator rights" : "Make administrator";
     case "password":
@@ -227,6 +231,9 @@ function AccountsPage({ state }: { state: AccountState }) {
       {creating && (
         <CreateAccountDialog onClose={() => closeDialog(undefined, createRef.current)} />
       )}
+      {open?.action === "role" && (
+        <RoleDialog account={open.account} onClose={() => closeDialog(open.account.name)} />
+      )}
       {open?.action === "level" && (
         <LevelDialog account={open.account} onClose={() => closeDialog(open.account.name)} />
       )}
@@ -336,6 +343,9 @@ function AccountsTable({
                 </td>
                 <td className={TD}>
                   {account.administrator ? "Administrator" : "Not an administrator"}
+                  <p className="text-subtle text-xs">
+                    {account.roles?.map(accessLabel).join(", ") || "No assigned roles"}
+                  </p>
                 </td>
                 <td className={TD}>
                   {account.disabled ? "Disabled" : "Active"}

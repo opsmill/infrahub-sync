@@ -1773,9 +1773,26 @@ class ValidationReportResource(_ResourceModel):
     next_offset: int | None
 
 
+class RoleChangeRequest(_RequestModel):
+    """Grant or revoke one named ordinary role."""
+
+    role: Role
+    action: Literal["grant", "revoke"]
+
+
+class RoleChangeResource(_ResourceModel):
+    """An applied role decision, bound to the named account."""
+
+    name: str
+    role: Role
+    action: Literal["grant", "revoke"]
+    state: Literal["applied"] = "applied"
+
+
 class AccountResource(_ResourceModel):
     """What the Sync API shows of a local account: its name, its level and its state."""
 
+    roles: tuple[Role, ...] = ()
     name: str
     administrator: bool
     disabled: bool

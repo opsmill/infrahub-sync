@@ -18,6 +18,7 @@ pytest.importorskip("fastapi")
 pytest.importorskip("prefect")
 pytest.importorskip("cryptography")
 
+from infrahub_sync.account_roles import Role
 from infrahub_sync.product_store.adapter_versions import ConfigurationAdapterChangedError
 from tests.configuration.validation_packages import package_data
 from tests.product_store.sample_adapters import ADMIN, SAMPLE, install_samples, sample_package_data
@@ -37,7 +38,11 @@ _keys = iter(range(1_000_000))
 
 @pytest.fixture(name="api")
 def _api(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> AccountApi:
-    return build_account_api(tmp_path, monkeypatch)
+    return build_account_api(
+        tmp_path,
+        monkeypatch,
+        alice_roles=(Role.VIEWER, Role.CONFIGURATION_MANAGER),
+    )
 
 
 def _post(

@@ -44,6 +44,7 @@ def _account(name: str = "alice", **extra: object) -> dict[str, object]:
         "environment_managed": False,
         "created_at": NOW.isoformat(),
         "sign_in_refused_until": None,
+        "roles": [],
         **extra,
     }
 
@@ -384,7 +385,7 @@ def test_accounts_create_asks_for_the_password_twice_and_prints_the_account(sync
         "reason": "new colleague",
     }
     assert result.stdout.endswith(
-        "account: carol\nadministrator: true\ndisabled: false\nenvironment_managed: false\n"
+        "account: carol\nadministrator: true\nroles: none\ndisabled: false\nenvironment_managed: false\n"
         f"created_at: {NOW.isoformat()}\nsign_in_refused_until: -\n"
     )
     assert result.stderr.count("Initial password") == 2
@@ -502,7 +503,7 @@ def test_accounts_disable_and_enable_send_the_state_and_print_the_account(
     assert result.exit_code == 0, result.output
     assert sync_api.routes == ["PATCH /accounts/carol"]
     assert sync_api.body() == {"disabled": disabled, "reason": "leave"}
-    assert f"account: carol\nadministrator: false\ndisabled: {str(disabled).lower()}\n" in result.stdout
+    assert f"account: carol\nadministrator: false\nroles: none\ndisabled: {str(disabled).lower()}\n" in result.stdout
 
 
 @pytest.mark.parametrize(
@@ -767,3 +768,23 @@ def test_the_expires_help_states_the_parsing_rule() -> None:
     assert "ISO 8601" in text
     assert "UTC" in text
     assert "time zone" in text
+
+
+@pytest.mark.parametrize(("command", "action"), [("grant-role", "grant"), ("revoke-role", "revoke")])
+def test_change_one_role_through_the_client(sync_api: FakeSyncAPI, command: str, action: str) -> None:
+    sync_api.answers["POST /accounts/alice/role-changes"] = httpx.Response(
+        200, json={"name": "alice", "role": "planner", "action": action, "state": "applied"}
+    )
+    result = _invoke("accounts", command, "alice", "planner", "--idempotency-key", "change")
+    assert result.exit_code == 0, result.output
+    assert sync_api.body() == {"role": "planner", "action": action}
+    assert f"action: {action}" in result.stdout
+    assert "account: alice" in result.stdout
+    assert "state: applied" in result.stdout
+
+
+def test_list_assigned_roles_through_the_client(sync_api: FakeSyncAPI) -> None:
+    sync_api.answers["GET /accounts/alice"] = httpx.Response(200, json=_account(roles=["planner", "viewer"]))
+    result = _invoke("accounts", "roles", "alice")
+    assert result.exit_code == 0, result.output
+    assert result.stdout.splitlines() == ["account: alice", "roles: planner, viewer"]

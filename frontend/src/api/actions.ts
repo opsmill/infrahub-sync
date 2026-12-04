@@ -130,6 +130,11 @@ export function useUpdateAccount() {
   return $api.useMutation("patch", "/accounts/{name}", { onSettled: invalidate });
 }
 
+export function useChangeRole() {
+  const invalidate = useInvalidateAccounts();
+  return $api.useMutation("post", "/accounts/{name}/role-changes", { onSettled: invalidate });
+}
+
 export function useUnlockAccount() {
   const invalidate = useInvalidate();
   return $api.useMutation("post", "/accounts/{name}/unlock", { onSettled: invalidate });

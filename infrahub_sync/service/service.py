@@ -20,6 +20,7 @@ from uuid import uuid4
 import structlog
 from pydantic import ValidationError
 
+from infrahub_sync.account_roles import Permission
 from infrahub_sync.cache.paths import generate_run_id
 from infrahub_sync.client.models import DEFAULT_LOG_LIMIT, PlanReportPageResource, PlanStepPart, PlanStepTimings
 from infrahub_sync.configuration import (
@@ -70,7 +71,7 @@ from infrahub_sync.product_store.models import (
 
 from .auth import Principal
 from .credentials import contains_token_prefix
-from .events import RUN_CANCELLED, account_event, automatic_resume_event, run_decision_type, run_event
+from .events import ACCOUNT_REFUSED, RUN_CANCELLED, account_event, automatic_resume_event, run_decision_type, run_event
 from .liveness import (
     AUTOMATIC_RESUME_ACTOR,
     CancellationSelectionUnavailableError,
@@ -368,6 +369,19 @@ class AccountAccess:
         return None if account is None else account.account_id
 
 
+def require_permission(service: RunService, principal: Principal, permission: Permission) -> None:
+    """Refuse an unavailable human operation before validation, replay or submission."""
+    if permission not in principal.permissions:
+        service.record_account_event(
+            ACCOUNT_REFUSED,
+            actor=principal.actor,
+            account_id=principal.actor,
+            operation=permission.value,
+            outcome="refused-authorization",
+        )
+        raise ServiceAPIError(403, "forbidden", f"this operation requires {permission.value}")
+
+
 class RunService:  # pylint: disable=too-many-public-methods  # the routes and the automatic resume submitter
     """Direct application service; Prefect owns all execution mechanics."""
 
@@ -440,6 +454,7 @@ class RunService:  # pylint: disable=too-many-public-methods  # the routes and t
         self, request: CreateRunRequest, principal: Principal, idempotency_key: str
     ) -> tuple[int, dict[str, Any]]:
         """Reserve one product identity and accept its first service execution."""
+        require_permission(self, principal, Permission(request.operation))
         self._require_safe_reason(principal.actor, request.operation, request.reason)
         self._require_non_secret_parameters(
             principal.actor,

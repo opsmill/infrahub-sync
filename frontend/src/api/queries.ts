@@ -802,6 +802,10 @@ const ACCOUNT_ERRORS: Record<string, { title: string; detail?: string }> = {
     detail:
       "The environment of the Sync service defines this account, which is always an active administrator. Change its password or its token there.",
   },
+  "account-handoff-required": {
+    title: "Independent credential handoff is required",
+    detail: "An administrator must complete the handoff before granting additional access.",
+  },
   "account-name-taken": {
     title: "An account with this name exists",
     detail: "Names are compared without regard to letter case. Choose another name.",

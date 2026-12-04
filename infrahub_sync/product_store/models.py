@@ -554,6 +554,7 @@ class MutationReceipt(BaseModel):
         "adapter_install",
         "adapter_activation",
         "adapter_source",
+        "account-role",
     ] = "run"
     resource_id: str = Field(min_length=1)
     run_id: str | None = Field(default=None, pattern=_IDENTIFIER_PATTERN)

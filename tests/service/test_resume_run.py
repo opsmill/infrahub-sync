@@ -36,6 +36,7 @@ pytest.importorskip("fastapi")
 
 from fastapi.testclient import TestClient
 
+from infrahub_sync.account_roles import Role
 from infrahub_sync.execution import RunResult
 from infrahub_sync.plan.errors import OperationApplyFailedError, StaleDestinationIdError
 from infrahub_sync.plan.models import ApplyRecord
@@ -1588,7 +1589,13 @@ def takeover_api(tmp_path: Path) -> _TakeOverAPI:
     projection = local_product_projection(tmp_path.resolve())
     resolver = seed_accounts(
         projection,
-        {"owner": {"token": OWNER_TOKEN}, "admin": {"token": ADMIN_TOKEN, "administrator": True}},
+        {
+            "owner": {
+                "token": OWNER_TOKEN,
+                "roles": (Role.PLANNER, Role.APPROVER, Role.APPLIER),
+            },
+            "admin": {"token": ADMIN_TOKEN, "administrator": True},
+        },
         environment_token=True,
     ).resolver
     orchestration = _FakeOrchestration()
