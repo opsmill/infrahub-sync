@@ -21,6 +21,8 @@ from infrahub_sync.cli import app
 from tests.adapter_files.archives import adapter_members, zip_bytes
 from tests.helpers.stored_credentials import TEST_ENCRYPTION_KEY, create_stored_credential_names
 from tests.service.account_api import AccountApi, build_account_api
+from tests.service.test_http_api import _publish_plan
+from tests.service.test_resume_run import _finish_planned
 
 
 @pytest.fixture
@@ -92,3 +94,24 @@ def test_cli_uses_current_software_and_secret_permissions(live_api: AccountApi, 
     accepted = runner.invoke(app, create, input=f"{marker}\n")
     assert accepted.exit_code == 0
     assert marker not in accepted.output
+
+
+@pytest.mark.integration
+def test_cli_refuses_replayed_cross_account_approval_after_revocation(live_api: AccountApi) -> None:
+    actor = live_api.identifier("alice")
+    live_api.store.set_account_role(actor, Role.APPROVER, granted=True)
+    created = live_api.create_run(live_api.token_headers("root"))
+    assert created.status_code == 202, created.text
+    run_id = created.json()["run"]["run_id"]
+    plan = _publish_plan(live_api.store, run_id)
+    _finish_planned(live_api.store, run_id)
+    runner = CliRunner()
+    command = ["approve", run_id, "--expected-checksum", plan.checksum, "--idempotency-key", "review"]
+    accepted = runner.invoke(app, command)
+    assert accepted.exit_code == 0, accepted.output
+    assert "approved_by: alice" in accepted.output
+    live_api.store.set_account_role(actor, Role.APPROVER, granted=False)
+    refused = runner.invoke(app, command)
+    assert refused.exit_code == 1
+    assert "status: 403" in refused.output
+    assert "this operation requires Approver or an administrator" in refused.output

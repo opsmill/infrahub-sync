@@ -17,6 +17,8 @@ import httpx
 from pydantic import BaseModel, ConfigDict, ValidationError, field_validator
 from typing_extensions import Self
 
+from infrahub_sync.account_roles import Permission
+
 from .errors import (
     APIError,
     ClientInputError,
@@ -2171,9 +2173,13 @@ class SyncClient:  # pylint: disable=too-many-public-methods
                 schedules=_text_list(detail.details, "schedules"),
                 details=detail.details,
             )
+        required = (detail.details or {}).get("permissions") if (status, detail.code) == (403, "forbidden") else None
         return APIError(
             detail.status,
             detail.code,
+            required_permissions=tuple(p for p in Permission if p.value in required)
+            if isinstance(required, list)
+            else (),
             run_id=detail.run_id,
             mutation_id=detail.mutation_id,
             left_out=detail.left_out,

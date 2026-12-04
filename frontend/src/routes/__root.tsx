@@ -529,15 +529,17 @@ function RootComponent() {
             >
               Configurations
             </Link>
-            <Link
-              to="/runs"
-              activeOptions={{ exact: true, includeSearch: false }}
-              className={NAV}
-              data-current={section === "runs" ? "" : undefined}
-              aria-current={section === "runs" ? "true" : undefined}
-            >
-              Runs
-            </Link>
+            {hasPermission(me, "read-runs") && (
+              <Link
+                to="/runs"
+                activeOptions={{ exact: true, includeSearch: false }}
+                className={NAV}
+                data-current={section === "runs" ? "" : undefined}
+                aria-current={section === "runs" ? "true" : undefined}
+              >
+                Runs
+              </Link>
+            )}
             <Link
               to="/schedules"
               activeOptions={{ exact: true, includeSearch: false }}

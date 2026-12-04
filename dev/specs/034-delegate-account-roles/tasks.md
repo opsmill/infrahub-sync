@@ -39,7 +39,7 @@
 - [X] T015 [P] [US3] Add table-driven route tests in `tests/service/test_run_roles.py` for create-by-mode, approve, verify, apply, resume, cancel, withdrawal, operator reads and internal artifacts. Cover cross-account, same-account and stale idempotency-key calls.
 - [X] T016 [US3] Replace human ownership checks in `infrahub_sync/service/service.py` and `app.py` using persisted stage and requested operation. Authorize cancel and stage transition atomically. Preserve the special automatic actor preconditions, site policy, locks, checksums and refusal ordering.
 - [X] T017 [US3] Bind the authorizing human ID to a pending write and recheck at claim in `infrahub_sync/product_store/store.py`, `service/worker.py` and `service/flow.py`. Serialize claim with role changes. Prove a queued write is refused before destination access, and an active write may finish.
-- [ ] T018 [US3] Update `frontend/src/features/runs/` and the CLI/SyncClient run commands in `infrahub_sync/cli.py` and `client/client.py`. Verify that visible actions, deep-link refusals and CLI/HTTP errors agree after revocation.
+- [X] T018 [US3] Update `frontend/src/features/runs/` and the CLI/SyncClient run commands in `infrahub_sync/cli.py` and `client/client.py`. Verify that visible actions, deep-link refusals and CLI/HTTP errors agree after revocation.
 
 ## Phase 6 — US4, delegated accounts and rights (P2)
 

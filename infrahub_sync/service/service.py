@@ -20,7 +20,7 @@ from uuid import uuid4
 import structlog
 from pydantic import ValidationError
 
-from infrahub_sync.account_roles import Permission
+from infrahub_sync.account_roles import Permission, permission_requirement
 from infrahub_sync.cache.paths import generate_run_id
 from infrahub_sync.client.models import DEFAULT_LOG_LIMIT, PlanReportPageResource, PlanStepPart, PlanStepTimings
 from infrahub_sync.configuration import (
@@ -369,9 +369,12 @@ class AccountAccess:
         return None if account is None else account.account_id
 
 
-def require_permission(service: RunService, principal: Principal, permission: Permission) -> None:
+def require_permission(
+    service: RunService, principal: Principal, permission: Permission, *alternatives: Permission
+) -> None:
     """Refuse an unavailable human operation before validation, replay or submission."""
-    if permission not in principal.permissions:
+    required = (permission, *alternatives)
+    if principal.permissions.isdisjoint(required):
         service.record_account_event(
             ACCOUNT_REFUSED,
             actor=principal.actor,
@@ -379,7 +382,9 @@ def require_permission(service: RunService, principal: Principal, permission: Pe
             operation=permission.value,
             outcome="refused-authorization",
         )
-        raise ServiceAPIError(403, "forbidden", f"this operation requires {permission.value}")
+        raise ServiceAPIError(
+            403, "forbidden", permission_requirement(required), details={"permissions": [p.value for p in required]}
+        )
 
 
 class RunService:  # pylint: disable=too-many-public-methods  # the routes and the automatic resume submitter
@@ -407,10 +412,16 @@ class RunService:  # pylint: disable=too-many-public-methods  # the routes and t
 
     def refuse_run_permission(self, run_id: str, principal: Principal, operation: str) -> NoReturn:
         """Record a permission denial against the run before reading unverified request content."""
+        required = (
+            (Permission.CANCEL_PLAN, Permission.CANCEL_VERIFY, Permission.CANCEL_WRITE)
+            if operation == "cancel"
+            else (Permission(operation),)
+        )
         raise self._refusal(
             403,
             "forbidden",
-            f"this account cannot {operation} this run",
+            permission_requirement(required),
+            details={"permissions": [p.value for p in required]},
             run_id=run_id,
             actor=principal.actor,
             operation=operation,
@@ -2215,7 +2226,8 @@ class RunService:  # pylint: disable=too-many-public-methods  # the routes and t
         raise self._refusal(
             403,
             "forbidden",
-            f"this operation requires {operation}",
+            permission_requirement((Permission(operation),)),
+            details={"permissions": [operation]},
             run_id=run_id,
             actor=principal.actor,
             operation=operation,
@@ -2267,7 +2279,8 @@ class RunService:  # pylint: disable=too-many-public-methods  # the routes and t
             raise self._refusal(
                 403,
                 "forbidden",
-                f"this account cannot cancel the {purpose} stage",
+                permission_requirement((permission,)) if permission else "this stage cannot be cancelled",
+                details={"permissions": [permission.value]} if permission else None,
                 run_id=run.run_id,
                 actor=principal.actor,
                 operation="cancel",
@@ -2641,6 +2654,7 @@ class RunService:  # pylint: disable=too-many-public-methods  # the routes and t
         config_id: str | None = None,
         registry_version: int | None = None,
         branch: str | None = None,
+        details: dict[str, Any] | None = None,
     ) -> ServiceAPIError:
         """Record the event of a refusal, then return the error for the caller to raise."""
         self._audit(
@@ -2653,7 +2667,7 @@ class RunService:  # pylint: disable=too-many-public-methods  # the routes and t
             registry_version=registry_version,
             branch=branch,
         )
-        return self._error(status, code, message, run_id=run_id, mutation_id=mutation_id)
+        return self._error(status, code, message, run_id=run_id, mutation_id=mutation_id, details=details)
 
     def _error(
         self,

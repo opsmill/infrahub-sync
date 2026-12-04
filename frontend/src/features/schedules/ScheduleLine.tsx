@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 
-import { configScheduleQuery, scheduleQuery } from "#/api/queries";
+import { configScheduleQuery, hasPermission, meQuery, scheduleQuery } from "#/api/queries";
 import type { Run } from "#/api/types";
 import { ChevronRightIcon } from "#/components/icons";
 import { Bar, textAction } from "#/components/page";
@@ -19,7 +19,12 @@ import { ScheduleStateLabel } from "./ScheduleStateLabel";
  * never shown: while the schedule loads, or when it cannot be read, the line says "a schedule".
  */
 export function RunScheduleLine({ run }: { run: Run }) {
-  const scheduleId = run.schedule_id ?? "";
+  const me = useQuery(meQuery()).data;
+  const canRead = hasPermission(
+    me,
+    run.operation === "plan" ? "read-plan-schedules" : "read-write-schedules"
+  );
+  const scheduleId = canRead ? (run.schedule_id ?? "") : "";
   const read = useQuery({ ...scheduleQuery(scheduleId), enabled: Boolean(scheduleId) });
   if (run.trigger_type !== "scheduled") return null;
   const schedule = read.data;

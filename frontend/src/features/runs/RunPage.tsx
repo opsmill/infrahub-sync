@@ -8,6 +8,7 @@ import {
   configQuery,
   configVersionQuery,
   describeError,
+  hasPermission,
   isInProgress,
   LIST_REFRESH_MS,
   meQuery,
@@ -148,7 +149,23 @@ function RunSkeleton({ slow }: { slow: boolean }) {
   );
 }
 
-function Breadcrumb({ run, name }: { run: Run; name: string }) {
+function Breadcrumb({
+  run,
+  name,
+  canReadConfig,
+}: {
+  run: Run;
+  name: string;
+  canReadConfig: boolean;
+}) {
+  if (!canReadConfig)
+    return (
+      <nav aria-label="Breadcrumb">
+        <Link className={CRUMB} to="/runs">
+          Runs
+        </Link>
+      </nav>
+    );
   const configId = run.config_id;
   return (
     <nav aria-label="Breadcrumb" className="text-foreground-muted text-sm">
@@ -274,6 +291,15 @@ function MetaLine({
 
 type Dialog = "verify" | "approve" | "apply" | "resume" | "cancel" | "plan" | null;
 
+const ACTION_ACCESS: Record<Exclude<Dialog, null>, string> = {
+  approve: "Approving this plan requires Approver or an administrator.",
+  apply: "Applying this plan requires Applier or an administrator.",
+  verify: "Checking this plan requires Approver, Applier or an administrator.",
+  resume: "Resuming this write requires Applier or an administrator.",
+  plan: "Creating a plan requires Planner or an administrator.",
+  cancel: "Cancellation is no longer available for your account on this stage.",
+};
+
 const STOPPED = new Set(["failed", "cancelled", "abandoned", "ambiguous"]);
 
 /**
@@ -322,22 +348,24 @@ export function RunPage({ runId }: { runId: string }) {
   const run = resource?.run;
   const configId = run?.config_id ?? undefined;
   const registryVersion = run?.registry_version ?? undefined;
-  const config = useQuery({ ...configQuery(configId ?? ""), enabled: Boolean(configId) });
+  const me = useQuery(meQuery()).data;
+  const canReadConfig = hasPermission(me, "read-configurations");
+  const config = useQuery({
+    ...configQuery(configId ?? ""),
+    enabled: canReadConfig && Boolean(configId),
+  });
   const version = useQuery({
     ...configVersionQuery(configId ?? "", registryVersion ?? 0),
-    enabled: Boolean(configId) && registryVersion !== undefined,
+    enabled: canReadConfig && Boolean(configId) && registryVersion !== undefined,
   });
   const hasPlan = Boolean(run?.artifact_refs.some((a) => a.artifact_id === PLAN_ARTIFACT_ID));
   // The saved plan downloads only when someone opens the changes or the Apply dialog.
   const download = usePlanDownload(run);
   const sheet = useChangesSheet();
   useChangesShortcut(() => sheet.open(), hasPlan && !sheet.isOpen);
-  const me = useQuery(meQuery());
   const running = isInProgress(resource);
-  const inFlight =
-    run?.phase === "accepted"
-      ? undefined
-      : resource?.orchestration.find((o) => o.terminal_at == null)?.purpose;
+  const open = resource?.orchestration.filter((stage) => stage.terminal_at == null).at(-1);
+  const inFlight = run?.phase === "accepted" ? undefined : open?.purpose;
   const waitingPlan = run?.phase === "planned" && run.outcome === "planned" && !inFlight;
   const siblings = useQuery({
     ...runsQuery({ config_id: configId ?? "" }),
@@ -380,7 +408,7 @@ export function RunPage({ runId }: { runId: string }) {
 
   const summaryName = run?.summary?.sync_name;
   const name =
-    config.data?.name ??
+    (canReadConfig ? config.data?.name : undefined) ??
     (typeof summaryName === "string" ? summaryName : undefined) ??
     run?.configuration_reference ??
     runId;
@@ -428,13 +456,12 @@ export function RunPage({ runId }: { runId: string }) {
   }
 
   const { orchestration } = resource;
-  const declared = version.data?.declared_content.configuration;
+  const declared = canReadConfig ? version.data?.declared_content.configuration : undefined;
   const source = declared ? describeSystem(declared.source) : undefined;
   const destination = declared ? describeSystem(declared.destination) : undefined;
-  const latestVersion = config.data?.latest_version ?? undefined;
+  const latestVersion = (canReadConfig && config.data?.latest_version) || undefined;
   const headerState: RunState = newer ? "idle" : runState(run, { inFlight });
   const refreshError = runQ.isError;
-  const open = orchestration.find((o) => o.terminal_at == null);
   const f = failureDetail(run);
   // Runs are listed newest first, so the first later one is the newest run of the configuration.
   const laterRun =
@@ -456,8 +483,17 @@ export function RunPage({ runId }: { runId: string }) {
   const deleteOnly = isDeleteOnlyPlan(run);
   const outdated =
     latestVersion !== undefined && registryVersion !== undefined && latestVersion > registryVersion;
-  const canAct = !me.data || me.data.administrator || me.data.actor === run.actor;
-  const wouldCancel = Boolean(open) && !refreshError && !open?.cancellation_requested_at;
+  const withdraw = !open && run.phase === "planned";
+  const stage = open?.purpose;
+  const canCancel =
+    !refreshError &&
+    !open?.cancellation_requested_at &&
+    (withdraw || stage === "plan"
+      ? hasPermission(me, "cancel-plan")
+      : stage === "verify"
+        ? hasPermission(me, "cancel-verify")
+        : (stage === "apply" || stage === "sync" || stage === "resume") &&
+          hasPermission(me, "cancel-write"));
   // An interrupted write can be resumed from its saved position once a check passed after the
   // interruption, and, when the Sync service requires approval, once its plan is approved.
   const progress = resource.apply_progress;
@@ -470,8 +506,16 @@ export function RunPage({ runId }: { runId: string }) {
     reviewable && executable > 0 && hasPlan && !planExpired && download.plan?.checksum_ok !== false;
   // A Sync service that requires approval refuses an apply of an unapproved plan, so Approve
   // replaces Apply until the plan is approved.
-  const needsApproval = me.data?.approval_required === true && !run.approval;
-  const wouldApprove = (applicable || resumable) && !run.approval;
+  const needsApproval = me?.approval_required === true && !run.approval;
+  const wouldApprove =
+    ((!open &&
+      run.phase === "planned" &&
+      !refreshError &&
+      hasPlan &&
+      !planExpired &&
+      !planRefused) ||
+      resumable) &&
+    !run.approval;
   const wouldApply = applicable && !needsApproval;
   // While Sync decides or carries out an automatic resume, the run offers no resume of its own
   // (spec 030 contracts/cli-and-web.md); after a decision not to resume, it does again.
@@ -540,13 +584,15 @@ export function RunPage({ runId }: { runId: string }) {
     <InFlightNotice open={open} />
   ) : undefined;
 
+  const actionUnavailable =
+    dialog && (dialog === "cancel" ? !canCancel : !hasPermission(me, dialog));
   const close = () => setDialog(null);
   const focusHeading = () => requestAnimationFrame(() => headingRef.current?.focus());
 
   return (
     <>
       <header className="flex flex-col gap-4 pt-6 pb-6">
-        <Breadcrumb run={run} name={name} />
+        <Breadcrumb run={run} name={name} canReadConfig={canReadConfig} />
         <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-4">
           <div className="flex min-w-0 flex-col gap-2">
             {EYEBROW[run.operation] && (
@@ -577,6 +623,7 @@ export function RunPage({ runId }: { runId: string }) {
             ref={trackActionFocus}
             className="flex flex-wrap items-center gap-2 pointer-coarse:[&>button]:h-11"
           >
+            {actionUnavailable && <p role="alert">{ACTION_ACCESS[dialog]}</p>}
             {run.phase === "accepted" && !open && (
               <p className="text-foreground-muted text-sm">
                 Waiting for the Sync service to submit this run to Prefect.
@@ -588,24 +635,17 @@ export function RunPage({ runId }: { runId: string }) {
                 <When iso={open.cancellation_requested_at} />
               </p>
             )}
-            {me.data &&
-              !canAct &&
-              (wouldCancel || wouldVerify || wouldApprove || wouldApply || wouldResume) && (
-                <p className="max-w-[40ch] text-foreground-muted text-xs">
-                  Only the account that started this run or an administrator can act on this run.
-                </p>
-              )}
-            {canAct && wouldCancel && (
+            {canCancel && (
               <Button variant="danger-outline" size="sm" onPress={() => setDialog("cancel")}>
-                Cancel run
+                {withdraw ? "Withdraw plan" : "Cancel run"}
               </Button>
             )}
-            {canAct && resumeNeedsCheck && (
+            {hasPermission(me, "resume") && resumeNeedsCheck && (
               <p className="max-w-[40ch] text-foreground-muted text-xs">
                 Check the plan before you resume. The check must pass after the interruption.
               </p>
             )}
-            {canAct && wouldVerify && (
+            {hasPermission(me, "verify") && wouldVerify && (
               <Button
                 variant={resumeNeedsCheck ? "primary" : "outline"}
                 size="sm"
@@ -624,7 +664,7 @@ export function RunPage({ runId }: { runId: string }) {
                 </span>
               </p>
             )}
-            {canAct && wouldApprove && (
+            {hasPermission(me, "approve") && wouldApprove && (
               <Button
                 variant={
                   needsApproval && !(wrote || newer) && !resumeNeedsCheck ? "primary" : "outline"
@@ -635,17 +675,17 @@ export function RunPage({ runId }: { runId: string }) {
                 Approve the plan
               </Button>
             )}
-            {canAct && wouldApply && (
+            {hasPermission(me, "apply") && wouldApply && (
               <ApplyButton
                 label={`Apply ${fmt(executable)} ${executable === 1 ? "change" : "changes"}`}
                 variant={wrote || newer ? "outline" : "primary"}
                 onPress={() => setDialog("apply")}
               />
             )}
-            {canAct && wouldResume && (
+            {hasPermission(me, "resume") && wouldResume && (
               <ApplyButton label={resumeLabel(run)} onPress={() => setDialog("resume")} />
             )}
-            {planVariant && (
+            {hasPermission(me, "plan") && planVariant && (
               <Button variant={planVariant} size="sm" onPress={() => setDialog("plan")}>
                 <PlusIcon />
                 {outdated ? `Plan version ${latestVersion}` : "Plan again"}
@@ -674,6 +714,7 @@ export function RunPage({ runId }: { runId: string }) {
         <RunTimeline
           run={run}
           steps={steps}
+          canReadLogs={hasPermission(me, "read-logs")}
           plan={planRequest}
           hasPlan={hasPlan}
           onOpenChanges={() => sheet.open()}
@@ -684,13 +725,23 @@ export function RunPage({ runId }: { runId: string }) {
           resumes={resource.resumes}
           automaticResumes={resource.automatic_resumes}
         />
-        <RunFiles run={run} />
+        {hasPermission(me, "read-artifacts") && <RunFiles run={run} />}
         <CredentialsUsed used={resource.credentials_used ?? []} />
-        <Details run={run} name={name} source={source} destination={destination} />
+        <Details
+          run={run}
+          name={name}
+          canReadConfig={canReadConfig}
+          source={source}
+          destination={destination}
+        />
       </div>
-      {dialog === "verify" && <VerifyDialog run={run} onClose={close} onDone={focusHeading} />}
-      {dialog === "approve" && <ApproveWithPlan run={run} onClose={close} onDone={focusHeading} />}
-      {dialog === "resume" && (
+      {dialog === "verify" && hasPermission(me, "verify") && (
+        <VerifyDialog run={run} onClose={close} onDone={focusHeading} />
+      )}
+      {dialog === "approve" && hasPermission(me, "approve") && (
+        <ApproveWithPlan run={run} onClose={close} onDone={focusHeading} />
+      )}
+      {dialog === "resume" && hasPermission(me, "resume") && (
         <ResumeWithPlan
           run={run}
           writesTo={writesTo ?? undefined}
@@ -698,7 +749,9 @@ export function RunPage({ runId }: { runId: string }) {
           onDone={focusHeading}
         />
       )}
-      {dialog === "apply" && <ApplyWithPlan run={run} onClose={close} onDone={focusHeading} />}
+      {dialog === "apply" && hasPermission(me, "apply") && (
+        <ApplyWithPlan run={run} onClose={close} onDone={focusHeading} />
+      )}
       {changes && !sheet.isOpen && (
         <ChangesDock
           run={run}
@@ -721,20 +774,26 @@ export function RunPage({ runId }: { runId: string }) {
           replaced={Boolean(newer)}
         />
       )}
-      {dialog === "cancel" && <CancelDialog run={run} onClose={close} onDone={focusHeading} />}
-      {dialog === "plan" && configId && latestVersion !== undefined && (
-        <StartRunDialog
-          target={{
-            configId,
-            name,
-            version: latestVersion,
-            ...((run.phase === "planned" || run.phase === "applied") && run.destination_branch
-              ? { branch: run.destination_branch, branchFromRunId: run.run_id }
-              : {}),
-          }}
-          onClose={close}
-        />
+      {dialog === "cancel" && canCancel && (
+        <CancelDialog run={run} entry={open} onClose={close} onDone={focusHeading} />
       )}
+      {dialog === "plan" &&
+        hasPermission(me, "plan") &&
+        configId &&
+        latestVersion !== undefined && (
+          <StartRunDialog
+            target={{
+              configId,
+              name,
+              version: latestVersion,
+              planOnly: true,
+              ...((run.phase === "planned" || run.phase === "applied") && run.destination_branch
+                ? { branch: run.destination_branch, branchFromRunId: run.run_id }
+                : {}),
+            }}
+            onClose={close}
+          />
+        )}
     </>
   );
 }

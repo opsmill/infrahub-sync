@@ -153,3 +153,10 @@ def effective_permissions(
     if administrator:
         return frozenset(Permission)
     return frozenset(permission for role in roles for permission in _ROLE_PERMISSIONS[role])
+
+
+def permission_requirement(permissions: Iterable[Permission]) -> str:
+    """Name the human roles that can perform any of the requested operations."""
+    required = frozenset(permissions)
+    roles = [role.label for role, grants in _ROLE_PERMISSIONS.items() if not required.isdisjoint(grants)]
+    return "this operation requires " + (", ".join(roles) + " or " if roles else "") + "an administrator"

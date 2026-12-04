@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 
-import { configsQuery, runPagesQuery } from "#/api/queries";
+import { RunAccess } from "#/features/runs/RunAccess";
 import { FILTER_IDS, type FilterId, RunsPage, type RunsSearch } from "#/features/runs/RunsPage";
 
 /** The Sync service's pattern for configuration IDs (`CONFIG_ID_PATTERN` in config_routes.py). */
@@ -19,15 +19,14 @@ export const Route = createFileRoute("/runs/")({
     schedule:
       typeof s.schedule === "string" && SCHEDULE_ID.test(s.schedule) ? s.schedule : undefined,
   }),
-  loaderDeps: ({ search }) => ({ config: search.config, schedule: search.schedule }),
-  loader: ({ context: { queryClient }, deps }) => {
-    void queryClient.prefetchInfiniteQuery(runPagesQuery(deps.config, deps.schedule));
-    void queryClient.prefetchQuery(configsQuery());
-  },
   component: RunsRoute,
 });
 
 function RunsRoute() {
   const { q, show, config, schedule } = Route.useSearch();
-  return <RunsPage q={q} show={show} config={config} schedule={schedule} />;
+  return (
+    <RunAccess>
+      <RunsPage q={q} show={show} config={config} schedule={schedule} />
+    </RunAccess>
+  );
 }

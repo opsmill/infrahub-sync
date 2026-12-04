@@ -29,6 +29,7 @@ import yaml
 from pydantic import ValidationError
 
 from infrahub_sync import cli_accounts, cli_adapters, cli_credentials, cli_session
+from infrahub_sync.account_roles import permission_requirement
 from infrahub_sync.adapter_files.archive import AdapterFileError
 from infrahub_sync.adapter_files.declaration import AdapterDeclarationError
 from infrahub_sync.client import (
@@ -482,6 +483,8 @@ def _account_message(error: SyncClientError) -> tuple[tuple[str, object], ...]:
     """Return the fixed message of a refusal of an account or credential route, as one more error field."""
     if not isinstance(error, APIError) or isinstance(error, ConfigsAPIError):
         return ()
+    if error.required_permissions:
+        return (("message", permission_requirement(error.required_permissions)),)
     if error.status == 403 and error.code == "forbidden" and error.details:
         permission = error.details.get("permission")
         if permission == "manage-credentials":

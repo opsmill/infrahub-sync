@@ -431,8 +431,7 @@ def _authenticator(service: RunService, resolver: PrincipalResolver) -> Callable
                 service.refuse_run_permission(request.path_params["run_id"], principal, permission.value)
             require_permission(service, principal, permission)
         elif route == policy.RUN_CREATION:
-            if not principal.permissions.intersection({Permission.PLAN, Permission.SYNC}):
-                require_permission(service, principal, Permission.PLAN)
+            require_permission(service, principal, Permission.PLAN, Permission.SYNC)
         elif route == policy.RUN_CANCELLATION:
             if not principal.permissions.intersection(
                 {Permission.CANCEL_PLAN, Permission.CANCEL_VERIFY, Permission.CANCEL_WRITE}

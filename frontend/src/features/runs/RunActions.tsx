@@ -13,7 +13,7 @@ import {
   useVerifyRun,
 } from "#/api/actions";
 import { configQuery, configVersionQuery, meQuery, runQuery, runsQuery } from "#/api/queries";
-import type { Plan, Run } from "#/api/types";
+import type { Orchestration, Plan, Run } from "#/api/types";
 import { CheckIcon, PlayIcon, StateIcon } from "#/components/icons";
 import { CopyButton, Notice } from "#/components/page";
 import { BranchBadge, CHANGE_TONE, When } from "#/components/run-status";
@@ -70,7 +70,7 @@ export function VerifyDialog({
             {run.registry_version == null
               ? "the configuration version it was made from"
               : `configuration version ${run.registry_version}`}
-            . Reads neither the source nor the destination, and writes nothing.
+            . Checks the destination before a write and leaves it unchanged.
           </p>
           <p className="mt-1 text-subtle text-xs">
             Optional. Apply runs the same checks before its first write.
@@ -624,56 +624,44 @@ const STAGE_NOUN: Record<string, string> = {
   verify: "verification",
   apply: "apply",
   sync: "sync",
+  resume: "resumed write",
 };
 
 export function CancelDialog({
   run,
+  entry,
   onClose,
   onDone,
 }: {
   run: Run;
+  /** A finished plan with no active execution is withdrawn. */
+  entry?: Orchestration;
   onClose: () => void;
   onDone?: () => void;
 }) {
   const cancel = useCancelRun();
   const [key, renew] = useIdempotencyKey();
   const [reason, setReason] = useState("");
-  const resource = useQuery(runQuery(run.run_id)).data;
-  const entry = resource?.orchestration.find((o) => o.terminal_at == null);
-  const nothing = resource !== undefined && entry === undefined;
-  const noun = entry ? (STAGE_NOUN[entry.purpose] ?? entry.purpose) : undefined;
-  const writing = entry?.purpose === "apply" || entry?.purpose === "sync";
-  const requestedAt =
-    entry?.cancellation_requested_at && !entry.cancellation_acknowledged_at
-      ? entry.cancellation_requested_at
-      : undefined;
-  const submitLabel = requestedAt
-    ? "Request cancellation again"
-    : noun
-      ? `Cancel ${noun}`
-      : "Cancel run";
+  const noun = entry && (STAGE_NOUN[entry.purpose] ?? entry.purpose);
+  const writing =
+    entry?.purpose === "apply" || entry?.purpose === "sync" || entry?.purpose === "resume";
+  const title = noun ? `Cancel the ${noun} in progress` : "Withdraw this plan";
+  const submitLabel = noun ? `Cancel ${noun}` : "Withdraw plan";
 
   return (
     <DialogFrame
       isOpen
       onOpenChange={(open) => !open && onClose()}
-      title={noun ? `Cancel the ${noun} in progress` : "Cancel this run"}
-      ariaLabel={noun ? `Cancel the ${noun} in progress` : "Cancel this run"}
+      title={title}
+      ariaLabel={title}
       description={
-        nothing ? (
-          "This run has no stage in progress, so there is nothing to cancel."
-        ) : (
+        noun ? (
           <>
-            The Sync service asks Prefect to stop the {noun ?? "stage in progress"}.
-            {noun && !writing && ` The ${noun} writes nothing to the destination.`}
-            {requestedAt && (
-              <>
-                {" "}
-                Cancellation was requested <When iso={requestedAt} />; the worker has not confirmed
-                it yet.
-              </>
-            )}
+            The Sync service asks Prefect to stop the {noun}.
+            {!writing && ` The ${noun} writes nothing to the destination.`}
           </>
+        ) : (
+          "Withdrawing this plan prevents anyone from approving or applying it."
         )
       }
       notice={
@@ -706,9 +694,7 @@ export function CancelDialog({
       submitVariant="danger"
       pendingLabel="Requesting cancellation"
       isPending={cancel.isPending}
-      isDisabled={nothing}
-      disabledReason="Nothing is running."
-      dismissLabel={nothing ? "Close" : "Keep running"}
+      dismissLabel={entry ? "Keep running" : "Keep plan"}
       autoFocusDismiss
       submitOnEnter={false}
       onSubmit={() =>

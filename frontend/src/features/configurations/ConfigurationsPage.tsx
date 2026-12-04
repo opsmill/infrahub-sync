@@ -222,6 +222,7 @@ function RowAction({
             configId: id,
             name,
             version,
+            planOnly: true,
             branch: row.prefill?.branch,
             branchFromRunId: row.prefill?.runId,
           })

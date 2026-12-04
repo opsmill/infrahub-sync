@@ -619,10 +619,6 @@ const ACTION_ERRORS: Record<string, { title: string; detail?: string }> = {
     detail:
       "It has already applied, or another stage is queued or running. Plan again to create a new run.",
   },
-  forbidden: {
-    title: "Only the actor that started this run, or an administrator, can do this",
-    detail: "Ask the actor that started this run, or an administrator, to continue.",
-  },
   "artifact-expired": {
     title: "The saved plan has expired",
     detail: "Plan again to create a new plan.",

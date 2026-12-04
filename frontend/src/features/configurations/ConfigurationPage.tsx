@@ -224,11 +224,12 @@ export function ConfigurationPage({
     );
   }
 
-  const start = (v: number) =>
+  const start = (v: number, planOnly: boolean) =>
     setStarting({
       configId,
       name,
       version: v,
+      planOnly,
       branch: detail.prefill?.branch,
       branchFromRunId: detail.prefill?.runId,
     });
@@ -288,7 +289,7 @@ export function ConfigurationPage({
                   ) : (
                     <button
                       type="button"
-                      onClick={() => start(selected)}
+                      onClick={() => start(selected, true)}
                       className={textAction({ primary: state.action.primary })}
                     >
                       {state.action.label}
@@ -307,7 +308,7 @@ export function ConfigurationPage({
               <Button
                 variant={!state?.action?.primary && isLatest ? "primary" : "outline"}
                 size="sm"
-                onPress={() => start(selected)}
+                onPress={() => start(selected, !isLatest)}
               >
                 <PlusIcon />
                 {isLatest ? "Start run" : `Plan version ${selected}`}
