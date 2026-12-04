@@ -771,20 +771,8 @@
         "registered_by": "Benito",
         "registration_reason": "Demo configuration",
         "registered_without_validation": false,
-        "latest_run": {
-          "run_id": "run-0108",
-          "phase": "planned",
-          "outcome": "planned",
-          "started_at": "2026-11-27T11:00:00Z",
-          "finished_at": "2026-11-27T12:00:00Z"
-        },
-        "latest_applied_run": {
-          "run_id": "run-0105",
-          "phase": "applied",
-          "outcome": "succeeded",
-          "started_at": "2026-11-24T11:00:00Z",
-          "finished_at": "2026-11-24T12:00:00Z"
-        }
+        "latest_run": null,
+        "latest_applied_run": null
       },
       {
         "config_id": "netbox-inventory",
@@ -794,20 +782,8 @@
         "registered_by": "Benito",
         "registration_reason": "Demo configuration",
         "registered_without_validation": false,
-        "latest_run": {
-          "run_id": "run-0108",
-          "phase": "planned",
-          "outcome": "planned",
-          "started_at": "2026-11-27T11:00:00Z",
-          "finished_at": "2026-11-27T12:00:00Z"
-        },
-        "latest_applied_run": {
-          "run_id": "run-0105",
-          "phase": "applied",
-          "outcome": "succeeded",
-          "started_at": "2026-11-24T11:00:00Z",
-          "finished_at": "2026-11-24T12:00:00Z"
-        }
+        "latest_run": null,
+        "latest_applied_run": null
       }
     ],
     "nautobot-sites": [
@@ -842,20 +818,8 @@
         "registered_by": "Benito",
         "registration_reason": "Demo configuration",
         "registered_without_validation": false,
-        "latest_run": {
-          "run_id": "run-0107",
-          "phase": "applied",
-          "outcome": "succeeded",
-          "started_at": "2026-11-26T11:00:00Z",
-          "finished_at": "2026-11-26T12:00:00Z"
-        },
-        "latest_applied_run": {
-          "run_id": "run-0107",
-          "phase": "applied",
-          "outcome": "succeeded",
-          "started_at": "2026-11-26T11:00:00Z",
-          "finished_at": "2026-11-26T12:00:00Z"
-        }
+        "latest_run": null,
+        "latest_applied_run": null
       }
     ],
     "ipfabric-topology": [
