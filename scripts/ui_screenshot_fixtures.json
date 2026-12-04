@@ -648,7 +648,7 @@
           "configuration": {
             "name": "IP Fabric topology",
             "source": {
-              "name": "ipfabric",
+              "name": "ipfabricsync",
               "credential": "ipfabric-login",
               "settings": {
                 "url": "https://source.example.test"
@@ -698,7 +698,7 @@
           "configuration": {
             "name": "Peering Manager",
             "source": {
-              "name": "peering",
+              "name": "peeringmanager",
               "credential": "peeringmanager-token",
               "settings": {
                 "url": "https://source.example.test"
