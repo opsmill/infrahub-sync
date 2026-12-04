@@ -1,0 +1,19 @@
+docs/docs/guides/web-interface.mdx
+  s_5d7eee652d40e2::t_27d025c4a96ed2 105-108
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "6c3f9323b7d5740a2ca01937aa0142443d6126dd",
+  "prompts": {},
+  "sessions": {
+    "s_5d7eee652d40e2": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24154-7f07-73c0-9a9e-c11a8e554716",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
