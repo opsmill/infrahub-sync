@@ -1,0 +1,180 @@
+tests/image/test_image_adapter_files.py
+  s_3bebe7009ce9dc::t_9f3492c6fa1a17 1,9,29-40
+infrahub_sync/service/events.py
+  s_3bebe7009ce9dc::t_dcf072af050c9c 282,291
+tests/declaration_sources.py
+  s_3bebe7009ce9dc::t_a37b1c76ac3bbb 19-21,70-76,84,87
+  s_3bebe7009ce9dc::t_b72226d572ff98 18,22-23
+tests/test_stored_credential_marker.py
+  s_3bebe7009ce9dc::t_a37b1c76ac3bbb 571
+tests/service/test_bootstrap_adapters.py
+  s_3bebe7009ce9dc::t_9f3492c6fa1a17 665
+tests/service/test_adapter_install_source.py
+  s_3bebe7009ce9dc::t_a37b1c76ac3bbb 346
+infrahub_sync/service/credential_actions.py
+  s_3bebe7009ce9dc::t_62a8cf13a1640c 59-60,65-66,72-75,105-108,137,635-637,676-687,689-695,699-701,707-710,712
+  s_3bebe7009ce9dc::t_dcf072af050c9c 638-665,667-668,670-675,696-698,702-703,706,713
+  s_3bebe7009ce9dc::t_cef4d6df386036 104,109-110,666,669,688,704-705,711
+tests/service/test_http_api.py
+  s_3bebe7009ce9dc::t_e17c39c3d43f11 1749
+tests/adapter_files/test_packaged_declarations.py
+  s_3bebe7009ce9dc::t_a37b1c76ac3bbb 166
+  s_3bebe7009ce9dc::t_9f3492c6fa1a17 49,179,301-303,329
+infrahub_sync/adapter_files/worker_build.py
+  s_3bebe7009ce9dc::t_c7a4f144b85c89 358-360,372-386
+tests/conftest.py
+  s_3bebe7009ce9dc::t_a37b1c76ac3bbb 160,166
+.dockerignore
+  s_3bebe7009ce9dc::t_f9393a600e350e 13-14
+infrahub_sync/service/adapter_build_flow.py
+  s_3bebe7009ce9dc::t_37c3cf8e428240 77,110,447,503,514-521,523-530,532,547-548,679-680,693-697,718,726-728,739-741,748-750
+  s_3bebe7009ce9dc::t_c7a6761e4e9117 522,531
+frontend/src/domain/adapters.ts
+  s_3bebe7009ce9dc::t_a498256f240baa 19,191-192
+infrahub_sync/product_store/store.py
+  s_3bebe7009ce9dc::t_37c3cf8e428240 1934-1935,6859-6863,9123-9124,9357-9359
+  s_3bebe7009ce9dc::t_0a1f766af937f8 9360
+docs/docs/adapters/images/adapter-git-runtime.svg
+  s_3bebe7009ce9dc::t_f6d27a78663af7 1-201
+infrahub_sync/service/credential_client.py
+  s_3bebe7009ce9dc::t_62a8cf13a1640c 38,299-304,306,309-310,313,315,319-328,425,449
+  s_3bebe7009ce9dc::t_49871b8eb71e52 55
+  s_3bebe7009ce9dc::t_4546b59002df04 316
+  s_3bebe7009ce9dc::t_dcf072af050c9c 307-308,311-312,317-318,329-330
+  s_3bebe7009ce9dc::t_2b35e065691d89 305,314
+infrahub_sync/product_store/adapter_sources.py
+  s_3bebe7009ce9dc::t_a498256f240baa 24,102,105-106,233-250
+tests/service/test_worker_route_boundary.py
+  s_3bebe7009ce9dc::t_e17c39c3d43f11 15-16,67,74,127
+tests/service/test_flow_adapter_loading.py
+  s_3bebe7009ce9dc::t_e17c39c3d43f11 96-97
+development/Dockerfile
+  s_3bebe7009ce9dc::t_f9393a600e350e 175-178
+infrahub_sync/adapter_files/git_source.py
+  s_3bebe7009ce9dc::t_dcf072af050c9c 459
+development/docker-compose.yml
+  s_3bebe7009ce9dc::t_ecc89fcb58b315 338-340,348-349
+  s_3bebe7009ce9dc::t_49871b8eb71e52 278-280
+docs/docs/adapters/managing-adapters.mdx
+  s_3bebe7009ce9dc::t_8af27e6189967f 207-208,392,436-438,450,584-587,589-591
+  s_3bebe7009ce9dc::t_e17c39c3d43f11 80,251,264
+  s_3bebe7009ce9dc::t_832bc7608daf36 5-8,142,202-203,228,248
+docs/sidebars.ts
+  s_3bebe7009ce9dc::t_e17c39c3d43f11 57
+pyproject.toml
+  s_3bebe7009ce9dc::t_f9393a600e350e 149-155
+tests/adapter_files/test_loading.py
+  s_3bebe7009ce9dc::t_a37b1c76ac3bbb 263,271
+infrahub_sync/service/adapter_access_actions.py
+  s_3bebe7009ce9dc::t_a498256f240baa 460-465
+infrahub_sync/service/credential_routes.py
+  s_3bebe7009ce9dc::t_dcf072af050c9c 200,202,204-205,208-209,211
+  s_3bebe7009ce9dc::t_62a8cf13a1640c 44,197-199,203,206-207,210
+  s_3bebe7009ce9dc::t_9d01ba2497cab4 201,212
+infrahub_sync/adapter_files/worker_download.py
+  s_3bebe7009ce9dc::t_c7a4f144b85c89 283,308,389,421
+  s_3bebe7009ce9dc::t_832bc7608daf36 323,325-330,333
+infrahub_sync/adapter_files/declaration.py
+  s_3bebe7009ce9dc::t_f9393a600e350e 41
+infrahub_sync/adapter_files/unpacked_copies.py
+  s_3bebe7009ce9dc::t_49871b8eb71e52 250-257
+  s_3bebe7009ce9dc::t_5e42fdc5e1ac55 25-26,220-249,258-269
+  s_3bebe7009ce9dc::t_b43c689c080938 270-271
+tests/service/test_adapter_install.py
+  s_3bebe7009ce9dc::t_a37b1c76ac3bbb 637,640-641,757,786,814,886
+infrahub_sync/adapter_files/loading.py
+  s_3bebe7009ce9dc::t_45d2c00ca3c773 544-546,552-554
+  s_3bebe7009ce9dc::t_832bc7608daf36 101
+  s_3bebe7009ce9dc::t_ba7bf56b40be83 551,570-571
+  s_3bebe7009ce9dc::t_5e42fdc5e1ac55 128,136,258,289-292,486-494,530-543,547-550,555-563,565-569
+  s_3bebe7009ce9dc::t_033debfb2fb120 564,572-573
+tests/configuration/test_contracts.py
+  s_3bebe7009ce9dc::t_d9e4aaf589e7b1 1625-1627,1763
+  s_3bebe7009ce9dc::t_a37b1c76ac3bbb 1643,1646
+tests/service/test_adapter_install_adapter_source.py
+  s_3bebe7009ce9dc::t_4546b59002df04 22,483,496-502,504-505,507-519,524,526-532,539-551,553-574,576,579-583
+  s_3bebe7009ce9dc::t_ba7bf56b40be83 495,533-535,577-578
+  s_3bebe7009ce9dc::t_62a8cf13a1640c 520-522,525,584
+  s_3bebe7009ce9dc::t_a498256f240baa 536-538
+  s_3bebe7009ce9dc::t_19041db9d84b10 49,503,506,523,552,575,585-587
+infrahub_sync/adapter_files/archive.py
+  s_3bebe7009ce9dc::t_5e42fdc5e1ac55 204-210
+  s_3bebe7009ce9dc::t_c7a4f144b85c89 263-265,319-322
+tests/dev_stack/test_build_inputs.py
+  s_3bebe7009ce9dc::t_9f3492c6fa1a17 93-95,97-98
+infrahub_sync/service/adapter_checks.py
+  s_3bebe7009ce9dc::t_c7a4f144b85c89 306-318,334
+infrahub_sync/testcontainers/docker-compose.yml
+  s_3bebe7009ce9dc::t_49871b8eb71e52 267-269
+  s_3bebe7009ce9dc::t_ecc89fcb58b315 360-361
+tests/adapters_parity/test_genericrestapi_package.py
+  s_3bebe7009ce9dc::t_a37b1c76ac3bbb 124-127
+tasks/dev.py
+  s_3bebe7009ce9dc::t_9f3492c6fa1a17 689,691
+tests/test_workflow_contracts.py
+  s_3bebe7009ce9dc::t_9f3492c6fa1a17 999-1003
+infrahub_sync/service/flow.py
+  s_3bebe7009ce9dc::t_ecc89fcb58b315 16
+  s_3bebe7009ce9dc::t_765376df8e3797 1091-1103,1218
+  s_3bebe7009ce9dc::t_5bf5290af5ec82 10,182
+changelog/+git-adapter-runtime.changed.md
+  s_3bebe7009ce9dc::t_832bc7608daf36 1
+infrahub_sync/adapter_files/git_runtime.py
+  s_3bebe7009ce9dc::t_765376df8e3797 81
+  s_3bebe7009ce9dc::t_5e42fdc5e1ac55 19,116
+  s_3bebe7009ce9dc::t_6f6bb5212d2986 1-18,20-80,82-115,117-133,135-138
+  s_3bebe7009ce9dc::t_73a166f0fc4f05 134
+docs/docs/adapters/choosing-an-adapter.mdx
+  s_3bebe7009ce9dc::t_fdcd0bcf5c401b 44
+infrahub_sync/service/git_adapter_runtime.py
+  s_3bebe7009ce9dc::t_62a8cf13a1640c 15-17,36,41,46
+  s_3bebe7009ce9dc::t_ecc89fcb58b315 1-14,18-35,37-40,42,44-45,47-62,64-65
+  s_3bebe7009ce9dc::t_ba7bf56b40be83 43
+  s_3bebe7009ce9dc::t_68d5547bb107c8 63
+infrahub_sync/service/adapter_access_models.py
+  s_3bebe7009ce9dc::t_62a8cf13a1640c 104,110-111,115-116
+  s_3bebe7009ce9dc::t_dcf072af050c9c 16,102-103,105-109,112-114
+tests/test_potenda_plan_artifact.py
+  s_3bebe7009ce9dc::t_a37b1c76ac3bbb 2034,2036
+frontend/src/domain/adapters.test.ts
+  s_3bebe7009ce9dc::t_a498256f240baa 263,265
+tests/configuration/test_declaration_source.py
+  s_3bebe7009ce9dc::t_a37b1c76ac3bbb 21
+tests/image/test_build_context.py
+  s_3bebe7009ce9dc::t_a498256f240baa 67-69
+docs/docs/container-image.mdx
+  s_3bebe7009ce9dc::t_fdcd0bcf5c401b 110-117
+tests/configuration/test_validation_compatibility.py
+  s_3bebe7009ce9dc::t_d9e4aaf589e7b1 275
+  s_3bebe7009ce9dc::t_a37b1c76ac3bbb 274
+docs/docs/adapters/images/adapter-archive-runtime.svg
+  s_3bebe7009ce9dc::t_f6d27a78663af7 1-179
+docker-compose.yml
+  s_3bebe7009ce9dc::t_49871b8eb71e52 267-269
+  s_3bebe7009ce9dc::t_ecc89fcb58b315 360-361
+tests/service/test_adapter_build_flow.py
+  s_3bebe7009ce9dc::t_4546b59002df04 379
+docs/docs/adapters/git-runtime.md
+  s_3bebe7009ce9dc::t_a498256f240baa 5,137-142
+  s_3bebe7009ce9dc::t_3777b83e067f37 128-129
+  s_3bebe7009ce9dc::t_f6d27a78663af7 11-15,40-41,59-63,95-96
+  s_3bebe7009ce9dc::t_832bc7608daf36 1-4,6-10,16-39,42-58,64-94,97-127,130-136,143-148
+frontend/src/api/types.generated.ts
+  s_3bebe7009ce9dc::t_5b3d94281e179f 981-1000,3528-3553,8389-8480
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "43e1c591e49fb9250d440330810de5a17dd1d82e",
+  "prompts": {},
+  "sessions": {
+    "s_3bebe7009ce9dc": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2412b-d11d-77a2-ab81-49d084328c4b",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
