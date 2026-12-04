@@ -170,6 +170,9 @@ dev = [
     "infrahub-testcontainers>=1.11.9,<2; python_version >= '3.11'",
     "testcontainers>=4.8,<4.9; python_version >= '3.11'",
 ]
+screenshots = [
+    "playwright==1.60.0",
+]
 
 [tool.uv]
 conflicts = [[{ extra = "service" }, { extra = "slurpit" }]]

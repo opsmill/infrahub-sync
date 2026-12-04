@@ -24,6 +24,8 @@ how the system works, see [Knowledge](../knowledge/index.md).
   the S, M, and L NetBox tiers.
 - [Run a NetBox benchmark cell](netbox-benchmark-runner.md) — comparing v2 and v3 syncs
   and reading validated result records.
+- [Capture web interface screenshots](capture-ui-screenshots.md) — check and regenerate the
+  illustrative UI images in the user guide with a local Playwright browser.
 
 ### Releases
 

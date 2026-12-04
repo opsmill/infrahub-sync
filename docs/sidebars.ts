@@ -35,6 +35,7 @@ const sidebars: SidebarsConfig = {
         'v2-to-v3',
         'orchestration',
         'custom-certificates',
+        'guides/web-interface',
         'guides/accounts',
         'guides/credentials',
       ],
@@ -125,6 +126,7 @@ const sidebars: SidebarsConfig = {
             'development/guides/testing-an-adapter',
             'development/guides/publishing-an-image',
             'development/guides/netbox-benchmark-tiers',
+            'development/guides/capture-ui-screenshots',
           ],
         },
         {
