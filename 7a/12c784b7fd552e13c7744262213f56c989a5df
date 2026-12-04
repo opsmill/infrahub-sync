@@ -1,0 +1,27 @@
+changelog/+source-adapter-fallback.removed.md
+  s_91860208b0255e::t_92d8f5b2b07aa6 4
+docs/docs/adapters/choosing-an-adapter.mdx
+  s_91860208b0255e::t_92d8f5b2b07aa6 44
+docs/docs/operations/day-2-operations.mdx
+  s_91860208b0255e::t_92d8f5b2b07aa6 109-117
+docs/docs/readme.mdx
+  s_91860208b0255e::t_92d8f5b2b07aa6 125-126
+README.md
+  s_91860208b0255e::t_92d8f5b2b07aa6 208-209
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "7a12c784b7fd552e13c7744262213f56c989a5df",
+  "prompts": {},
+  "sessions": {
+    "s_91860208b0255e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23d9a-e9ec-7290-86f5-f86054984e94",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
