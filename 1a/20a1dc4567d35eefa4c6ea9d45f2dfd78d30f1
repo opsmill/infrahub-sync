@@ -1,0 +1,52 @@
+development/bench/datasets/peer-rescue/schema.yml
+  s_91860208b0255e::t_8ae4925675eb75 1-54
+infrahub_sync/adapters/infrahub.py
+  s_91860208b0255e::t_8ae4925675eb75 9,31,77-80,163,169,173-183,699-704,719,729,1008,1038-1043,1324,1350-1393,1486,1500,1506,1597-1601,1612-1620
+tests/adapters/test_infrahub_metadata_read.py
+  s_91860208b0255e::t_8ae4925675eb75 340
+development/bench/datasets/peer-rescue/objects.yml
+  s_91860208b0255e::t_8ae4925675eb75 1-25
+tests/adapters/test_infrahub_peer_dataset.py
+  s_91860208b0255e::t_8ae4925675eb75 1-197
+infrahub_sync/configuration/capabilities.py
+  s_91860208b0255e::t_8ae4925675eb75 8,157-194,849
+examples/netbox_to_infrahub/config.yml
+  s_91860208b0255e::t_8ae4925675eb75 46
+docs/docs/adapters/infrahub.mdx
+  s_91860208b0255e::t_8ae4925675eb75 30-31,97-99,283
+tests/configuration/test_declaration_source.py
+  s_91860208b0255e::t_7ce519c7c8164d 90,114
+tests/plan/problem_plan.py
+  s_91860208b0255e::t_8ae4925675eb75 227-233
+examples/netbox_to_infrahub/package.yml
+  s_91860208b0255e::t_8ae4925675eb75 47
+tests/configuration/test_infrahub_parallel_reads.py
+  s_91860208b0255e::t_8ae4925675eb75 1-25,30
+  s_91860208b0255e::t_0dbc6d6999af47 26-29
+development/bench/datasets/peer-rescue/README.md
+  s_91860208b0255e::t_8ae4925675eb75 1-11
+changelog/+projected-infrahub-peer-reads.changed.md
+  s_91860208b0255e::t_8ae4925675eb75 1-2
+tests/adapters/test_infrahub_peer_identifier.py
+  s_91860208b0255e::t_8ae4925675eb75 227
+infrahub_sync/adapters/infrahub.adapter.json
+  s_91860208b0255e::t_37697d28b23d17 11
+tests/adapter_files/test_packaged_declarations.py
+  s_91860208b0255e::t_de9945e7f714ad 99-108,207
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "1a20a1dc4567d35eefa4c6ea9d45f2dfd78d30f1",
+  "prompts": {},
+  "sessions": {
+    "s_91860208b0255e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23d9a-e9ec-7290-86f5-f86054984e94",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
