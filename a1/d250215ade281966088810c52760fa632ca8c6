@@ -1,0 +1,28 @@
+dev/specs/034-delegate-account-roles/research.md
+  s_71f40d299ffc40::t_e28d497daa4d79 1-13
+dev/specs/034-delegate-account-roles/data-model.md
+  s_71f40d299ffc40::t_79d02d2479cc4d 1-20
+dev/specs/034-delegate-account-roles/plan.md
+  s_71f40d299ffc40::t_59fac2a41dfb34 2,4-6,8,10,12,14,21,23,30,32,34,36,38
+  s_71f40d299ffc40::t_f0ab29fb38180e 1,3,7,9,11,13,15-20,22,24-29,31,33,35,37,39
+dev/specs/034-delegate-account-roles/contracts/authorization.md
+  s_71f40d299ffc40::t_9987cdfe4fb20f 1-36
+dev/specs/034-delegate-account-roles/quickstart.md
+  s_71f40d299ffc40::t_b6bec9f62a3d8a 1-13
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "a1d250215ade281966088810c52760fa632ca8c6",
+  "prompts": {},
+  "sessions": {
+    "s_71f40d299ffc40": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24099-c1b7-7841-b52d-a73c4716f1fd",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
