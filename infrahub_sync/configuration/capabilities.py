@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 import re
 import unicodedata
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
@@ -152,6 +152,44 @@ class AdapterConfigurationCapabilities:
         if unsupported_credential_paths:
             msg = f"adapter {self.adapter_name!r} contains credential paths outside allowed settings"
             raise ValueError(msg)
+
+
+def infrahub_parallel_read_kinds(settings: Mapping[str, Any], mapped: Iterable[str]) -> frozenset[str]:
+    """Return the mapped destination kinds selected for parallel full reads."""
+    kinds = settings.get("parallel_read_kinds", ())
+    if not isinstance(kinds, (tuple, list)) or not all(isinstance(kind, str) for kind in kinds):
+        msg = "parallel_read_kinds must be a list of mapped destination kind names"
+        raise ValueError(msg)
+    selected = frozenset(kinds)
+    if selected and not selected.issubset(mapped):
+        msg = "parallel_read_kinds must name kinds in schema_mapping"
+        raise ValueError(msg)
+    return selected
+
+
+def _validate_infrahub_settings(package: ConfigurationPackage, role: AdapterRole) -> tuple[ValidationFinding, ...]:
+    findings = validate_infrahub_lineage_settings(package, role)
+    adapter = package.configuration.destination if role == "destination" else package.configuration.source
+    settings = adapter.settings or {}
+    if "parallel_read_kinds" not in settings:
+        return findings
+    message = "parallel_read_kinds applies only to the Infrahub destination"
+    if role == "destination":
+        try:
+            infrahub_parallel_read_kinds(settings, (model.name for model in package.configuration.schema_mapping))
+        except ValueError as exc:
+            message = str(exc)
+        else:
+            return findings
+    return (
+        *findings,
+        ValidationFinding(
+            code="invalid-parallel-read-kinds",
+            severity="error",
+            location=f"/configuration/{role}/settings/parallel_read_kinds",
+            message=message,
+        ),
+    )
 
 
 class _NoDestinationToken(Enum):
@@ -808,7 +846,7 @@ ADAPTER_CODE: Mapping[str, AdapterCode] = MappingProxyType(
         INFRAHUB_ADAPTER_NAME: AdapterCode(
             destination_schema_accessor=_read_infrahub_destination_schema,
             destination_access_accessor=_read_infrahub_destination_access,
-            validator=validate_infrahub_lineage_settings,
+            validator=_validate_infrahub_settings,
         )
     }
 )

@@ -46,7 +46,6 @@ from infrahub_sync.configuration.capabilities import (
     credential_field_map,
 )
 from infrahub_sync.configuration.conversion_authentication import V2_AUTHENTICATION_METHODS
-from infrahub_sync.configuration.infrahub_lineage import validate_infrahub_lineage_settings
 from tests.declaration_sources import PROJECT_ADAPTER_NAMES, project_declaration
 
 if TYPE_CHECKING:
@@ -97,7 +96,16 @@ CAPABILITY_FACTS: dict[str, dict[str, Any]] = {
     },
     "infrahub": {
         "roles": {"source", "destination"},
-        "allowed_settings": {"branch", "owner", "protect", "source", "token", "url", "verify_ssl"},
+        "allowed_settings": {
+            "branch",
+            "owner",
+            "parallel_read_kinds",
+            "protect",
+            "source",
+            "token",
+            "url",
+            "verify_ssl",
+        },
         "credential_setting_paths": ("token",),
         "destination_write_operations": {"create", "update"},
         "incremental_extraction": True,
@@ -196,7 +204,7 @@ def test_a_declaration_states_the_facts_of_the_capability_table(name: str) -> No
     assert (facts.destination_schema_accessor is not None) is (name == "infrahub")
     assert (facts.destination_access_accessor is not None) is (name == "infrahub")
     if name == "infrahub":
-        assert adapter_validator(declaration) is validate_infrahub_lineage_settings
+        assert adapter_validator(declaration) is not None
     else:
         assert (adapter_validator(declaration) is not None) is bool(declaration.rules)
 

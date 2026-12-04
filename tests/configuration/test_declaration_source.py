@@ -16,7 +16,6 @@ from infrahub_sync.configuration.capabilities import (
     adapter_capabilities,
     adapter_validator,
 )
-from infrahub_sync.configuration.infrahub_lineage import validate_infrahub_lineage_settings
 
 # The adapters that are part of the Sync package: Infrahub, and the generic REST API adapter (FR-076).
 PACKAGED_NAMES = ("genericrestapi", "infrahub")
@@ -88,7 +87,7 @@ def test_only_the_infrahub_adapter_has_code_in_sync() -> None:
     code = ADAPTER_CODE["infrahub"]
     assert code.destination_schema_accessor is capabilities._read_infrahub_destination_schema
     assert code.destination_access_accessor is capabilities._read_infrahub_destination_access
-    assert code.validator is validate_infrahub_lineage_settings
+    assert code.validator is capabilities._validate_infrahub_settings
 
 
 @pytest.mark.parametrize("name", PACKAGED_NAMES)
@@ -112,7 +111,7 @@ def test_a_declaration_gets_a_check_from_its_rules_or_from_its_name(name: str) -
     validator = adapter_validator(declaration)
 
     if name == "infrahub":
-        assert validator is validate_infrahub_lineage_settings
+        assert validator is capabilities._validate_infrahub_settings
     else:
         # The generic REST API adapter has no code of its own in Sync; its rule is its check.
         assert declaration.rules == (RELATIVE_MAPPING_ENDPOINTS,)

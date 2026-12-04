@@ -6,6 +6,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from functools import lru_cache
+from inspect import signature
 from typing import TYPE_CHECKING, Any, TypeAlias
 
 import structlog
@@ -27,6 +28,7 @@ from infrahub_sync import (
     SyncConfig,
 )
 from infrahub_sync.cache.cursors import CursorState, CursorTier
+from infrahub_sync.configuration.capabilities import infrahub_parallel_read_kinds
 from infrahub_sync.configuration.credentials import (
     is_registered_context,
     pin_infrahub_sdk_authority,
@@ -71,6 +73,10 @@ from infrahub_sync.plan.models import (
 )
 
 logger = structlog.get_logger(__name__)
+
+# SDK 1.24 added exact field selection. Older SDKs retain the additive query.
+_SDK_SUPPORTS_ONLY = "only" in signature(InfrahubClientSync.all).parameters
+_MAX_PAGE_READERS = 4
 
 
 def resolved_endpoint(settings: Mapping[str, Any], branch: str | None) -> tuple[str | None, str | None]:
@@ -154,19 +160,25 @@ def _node_has_complete_attributes(node: InfrahubNodeSync, node_schema: MainSchem
         if attr_schema.optional:
             continue
         attr = getattr(node, attr_schema.name, None)
-        if attr is None or attr.value is None:
+        if attr is None or not getattr(attr, "is_loaded", True) or attr.value is None:
             return False
     return True
 
 
 def identifier_and_attribute_fields(model: type[DiffSyncModel]) -> list[str]:
-    """Return the fields a loaded node must carry: identifiers first, then attributes.
-
-    `infrahub_node_to_diffsync` reads both lists, so both belong in the GraphQL
-    `include`. A server that returns only the requested fields would otherwise drop
-    the identifiers the DiffSync model is keyed on.
-    """
+    """Return the DiffSync model's identifiers followed by its attributes, without duplicates."""
     return list(dict.fromkeys([*model._identifiers, *model._attributes]))
+
+
+def _field_selection(schema: MainSchemaTypesAPI | None, fields: list[str]) -> dict[str, Any]:
+    """Use exact selection for concrete SDK schemas with every requested field."""
+    if (
+        _SDK_SUPPORTS_ONLY
+        and isinstance(schema, NodeSchemaAPI)
+        and set(fields).issubset([*schema.attribute_names, *schema.relationship_names])
+    ):
+        return {"only": fields}
+    return {"include": fields}
 
 
 def resolve_peer_node(
@@ -684,6 +696,12 @@ class PeerIdentifierError(ValueError):
         super().__init__(msg)
 
 
+def _peer_field_loaded(node: InfrahubNodeSync, name: str) -> bool:
+    """Whether an identity field can be read, including on SDKs predating is_loaded."""
+    field = getattr(node, name, None)
+    return field is not None and getattr(field, "is_loaded", True)
+
+
 def _sdk_node_has_identifiers(
     node: InfrahubNodeSync, identifiers: tuple[str, ...], schema: MainSchemaTypesAPI | None
 ) -> bool:
@@ -698,7 +716,7 @@ def _sdk_node_has_identifiers(
     for identifier in identifiers:
         if identifier in attributes:
             attribute = getattr(node, identifier, None)
-            if attribute is None or getattr(attribute, "value", None) is None:
+            if not getattr(attribute, "is_loaded", True) or getattr(attribute, "value", None) is None:
                 return False
             continue
 
@@ -708,7 +726,7 @@ def _sdk_node_has_identifiers(
         if relationship is None or relationship.cardinality != "one":
             return False
         related_node = getattr(node, identifier, None)
-        if related_node is None or getattr(related_node, "id", None) is None:
+        if not getattr(related_node, "is_loaded", True) or getattr(related_node, "id", None) is None:
             return False
     return True
 
@@ -987,6 +1005,7 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):
     # Cache state: absent means hydration has not been attempted; None means
     # one attempt was exhausted; a string is the resolved DiffSync identity.
     _peer_unique_ids: dict[tuple[str, str], str | None]
+    parallel_read_kinds: frozenset[str] = frozenset()
 
     def __init__(
         self,
@@ -1016,6 +1035,12 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):
 
         sdk_config = infrahub_sdk_config(settings, url=infrahub_url, token=infrahub_token, branch=infrahub_branch)
         self.client = InfrahubClientSync(address=infrahub_url, config=Config(**sdk_config))
+        if target == "destination" and "parallel_read_kinds" in settings:
+            self.parallel_read_kinds = infrahub_parallel_read_kinds(
+                settings, (model.name for model in config.schema_mapping)
+            )
+            if self.parallel_read_kinds and _SDK_SUPPORTS_ONLY:
+                self.client.max_concurrent_execution = min(self.client.max_concurrent_execution, _MAX_PAGE_READERS)
 
         # Parsed here, resolved against the destination by `resolve_lineage` at the start of
         # each plan and each apply. Nothing is read from the destination for lineage now.
@@ -1295,19 +1320,8 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):
         element = next((el for el in self.config.schema_mapping if el.name == model_name), None)
         if not element:
             return
-        # Retrieve all nodes corresponding to model_name (list of InfrahubNodeSync)
-        # With `include_metadata`, the same read also returns `updated_by` and `updated_at` for
-        # each attribute and each edge, cardinality-many edges included, because they are named
-        # in `include`. No request is added.
-        nodes = self.client.all(
-            kind=model_name,
-            include=identifier_and_attribute_fields(model),
-            populate_store=True,
-            include_metadata=self.metadata_read,
-        )
-
-        # The mapped fields of each kind are computed once for this read, not once per node.
         mapped: dict[str, MappedFields] = {}
+        nodes = self._read_model_nodes(model_name, model, mapped)
         node_dict_pairs = [(node, self.infrahub_node_to_diffsync(node=node, mapped=mapped)) for node in nodes]
         if self.metadata_read:
             for node in nodes:
@@ -1332,6 +1346,50 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):
 
         for record in records:
             self.load_record(model, element, record, store_item=self._store_node, after_add=fill_sdk_store)
+
+    def _read_model_nodes(
+        self, kind: str, model: type[InfrahubModel], mapped: dict[str, MappedFields]
+    ) -> list[InfrahubNodeSync]:
+        fields = identifier_and_attribute_fields(model)
+        schema = self.schema.get(kind) if self.target == "destination" else None
+        selection = _field_selection(schema, fields)
+        relationships: list[tuple[RelationshipSchemaAPI, MainSchemaTypesAPI]] = []
+        if "only" in selection:
+            attributes, relationships = self._mapped_fields(kind, mapped)
+            # Conversion and edge metadata also read mapped components outside the DiffSync attributes.
+            selection["only"] = list(dict.fromkeys([*fields, *attributes, *(rel.name for rel, _ in relationships)]))
+            if kind in self.parallel_read_kinds and self.client.max_concurrent_execution > 1:
+                selection["parallel"] = True
+        nodes = self.client.all(kind=kind, populate_store=True, include_metadata=self.metadata_read, **selection)
+        if relationships:
+            self._load_missing_peers(nodes, relationships)
+        return nodes
+
+    def _load_missing_peers(
+        self,
+        nodes: Sequence[InfrahubNodeSync],
+        relationships: Sequence[tuple[RelationshipSchemaAPI, MainSchemaTypesAPI]],
+    ) -> None:
+        """Fetch peers absent from the SDK store in one filtered read per kind."""
+        peer_ids: dict[str, set[str]] = {}
+        for node in nodes:
+            for rel, _ in relationships:
+                value = getattr(node, rel.name)
+                edges = value.peers if rel.cardinality == "many" else (value,)
+                for edge in edges:
+                    if edge.id:
+                        peer_ids.setdefault(edge.typename or rel.peer, set()).add(edge.id)
+        for kind, ids in peer_ids.items():
+            missing = sorted(
+                key for key in ids if self.client.store.get(key=key, kind=kind, raise_when_missing=False) is None
+            )
+            if missing:
+                peer_model = getattr(self, kind, None)
+                identifiers = list(peer_model._identifiers) if peer_model else []
+                selection = _field_selection(self.schema.get(kind), identifiers)
+                self.client.filters(
+                    kind=kind, ids=missing, populate_store=True, prefetch_relationships="only" in selection, **selection
+                )
 
     def record_to_data(
         self,
@@ -1425,7 +1483,7 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):
                 )
                 return cached_unique_id
 
-        peer_data = self.infrahub_node_to_diffsync(peer_node)
+        peer_data = self.infrahub_node_to_diffsync(peer_node, identifiers=identifiers)
         verified_null_identifiers: frozenset[str] = frozenset()
         missing = _unresolved_peer_identifiers(
             peer_data,
@@ -1438,14 +1496,14 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):
                 hydrated_peer = self.client.get(
                     id=peer_node.id,
                     kind=peer_kind,
-                    include=list(identifiers),
                     populate_store=False,
+                    **_field_selection(self.schema.get(peer_kind), list(identifiers)),
                 )
             except NodeNotFoundError:
                 hydrated_peer = None
             if hydrated_peer is not None:
                 hydrated = True
-                hydrated_peer_data = self.infrahub_node_to_diffsync(hydrated_peer)
+                hydrated_peer_data = self.infrahub_node_to_diffsync(hydrated_peer, identifiers=identifiers)
                 hydrated_peer_schema = self.schema.get(hydrated_peer.get_kind())
                 attribute_names = {attribute.name for attribute in getattr(hydrated_peer_schema, "attributes", ())}
                 # Top-level model loads are full fetches. Peer payloads may be shallow,
@@ -1536,7 +1594,11 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):
         self.client.store.set(key=unique_id, node=sdk_peer)
 
     def infrahub_node_to_diffsync(
-        self, node: InfrahubNodeSync, *, mapped: dict[str, MappedFields] | None = None
+        self,
+        node: InfrahubNodeSync,
+        *,
+        mapped: dict[str, MappedFields] | None = None,
+        identifiers: tuple[str, ...] | None = None,
     ) -> dict[str, Any]:
         """
         Convert an Infrahub node into a dictionary suitable for creating a DiffSyncModel.
@@ -1547,6 +1609,15 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):
         data: dict[str, Any] = {"local_id": str(node.id)}
         attr_names, relationships = self._mapped_fields(node.get_kind(), mapped)
 
+        # A peer can be a projection. Read just its loaded identity components;
+        # the caller fetches missing ones once. Top-level conversion stays strict.
+        if identifiers is not None:
+            attr_names = [name for name in attr_names if name in identifiers and _peer_field_loaded(node, name)]
+            relationships = [
+                (rel, schema)
+                for rel, schema in relationships
+                if rel.name in identifiers and _peer_field_loaded(node, rel.name)
+            ]
         for attr_name in attr_names:
             attr = getattr(node, attr_name)
             val = attr.value
@@ -1577,7 +1648,6 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):
                     store=self.client.store,
                     client=self.client,
                     fallback=True,
-                    schemas=self.schema,
                 )
                 if not peer_node:
                     continue
@@ -1601,7 +1671,6 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):
                         store=self.client.store,
                         client=self.client,
                         fallback=True,
-                        schemas=self.schema,
                     )
                     if not peer_node:
                         continue

@@ -1,0 +1,54 @@
+---
+version: "1.0"
+nodes:
+  - name: Device
+    namespace: Bench
+    human_friendly_id: [name__value]
+    attributes:
+      - name: name
+        kind: Text
+        unique: true
+      - name: serial
+        kind: Text
+        optional: false
+    relationships:
+      - name: bundles
+        peer: BenchBundle
+        cardinality: many
+        kind: Generic
+        identifier: bench_device__bundles
+        optional: true
+  - name: Bundle
+    namespace: Bench
+    human_friendly_id: [device__name__value, name__value]
+    uniqueness_constraints: [[device, name__value]]
+    attributes:
+      - name: name
+        kind: Text
+    relationships:
+      - name: device
+        peer: BenchDevice
+        cardinality: one
+        kind: Attribute
+        identifier: bench_device__bundles
+        optional: false
+      - name: members
+        peer: BenchMember
+        cardinality: many
+        kind: Generic
+        identifier: bench_bundle__members
+        optional: true
+  - name: Member
+    namespace: Bench
+    human_friendly_id: [name__value]
+    attributes:
+      - name: name
+        kind: Text
+        unique: true
+    relationships:
+      - name: bundle
+        peer: BenchBundle
+        cardinality: one
+        kind: Attribute
+        identifier: bench_bundle__members
+        optional: false
