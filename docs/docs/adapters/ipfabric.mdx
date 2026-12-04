@@ -38,6 +38,10 @@ A run loads the active version of the IP Fabric adapter. The Sync image carries 
 
 A run loads the active version of the IP Fabric adapter. While the adapter has no active version, its runs are refused with `adapter-not-installed`.
 
+Developers can import the generated Python example from a repository checkout with
+`uv run --project adapters/ipfabricsync python -c "from examples.ipfabric_to_infrahub.ipfabricsync.sync_adapter import IpfabricsyncSync"`.
+The adapter project installs the IP Fabric SDK and provides the `ipfabricsync` entry point for local Python code.
+
 ## Sync directions supported
 
 - IP Fabric → Infrahub

@@ -14,6 +14,9 @@ dependencies = [
     "ipfabric>=8.0,<9",
 ]
 
+[project.entry-points."infrahub_sync.adapters"]
+ipfabricsync = "infrahub_sync_ipfabricsync.adapter"
+
 [dependency-groups]
 dev = [
     "pytest>=9.0.2,<10",

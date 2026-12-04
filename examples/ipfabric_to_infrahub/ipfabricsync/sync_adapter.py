@@ -5,8 +5,8 @@ from infrahub_sync.plugin_loader import PluginLoader
 from .sync_models import (
     ChoiceDeviceType,
     InfraDevice,
-    InfraInterfaceL3,
     InfraIPAddress,
+    InfraInterfaceL3,
     InfraNOSVersion,
     InfraPartNumber,
     InfraPlatform,
@@ -17,16 +17,16 @@ from .sync_models import (
     OrganizationGeneric,
 )
 
-
 # Load adapter class dynamically at runtime
-
-_AdapterBaseClass = PluginLoader().resolve("ipfabricsync")
+_loader = PluginLoader.from_env_and_args(adapter_paths=[])
+_AdapterBaseClass = _loader.resolve("ipfabricsync")
 
 
 # -------------------------------------------------------
 # Generated file - do not edit.
 # -------------------------------------------------------
 class IpfabricsyncSync(_AdapterBaseClass):
+    ChoiceDeviceType = ChoiceDeviceType
     InfraDevice = InfraDevice
     InfraIPAddress = InfraIPAddress
     InfraInterfaceL3 = InfraInterfaceL3
@@ -38,4 +38,3 @@ class IpfabricsyncSync(_AdapterBaseClass):
     InfraVRF = InfraVRF
     LocationGeneric = LocationGeneric
     OrganizationGeneric = OrganizationGeneric
-    ChoiceDeviceType = ChoiceDeviceType
