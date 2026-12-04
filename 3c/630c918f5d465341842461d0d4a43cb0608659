@@ -1,0 +1,37 @@
+adapters/ipfabricsync/tests/test_local_plugin.py
+  s_91860208b0255e::t_aabcfe8b47ee55 1-9
+examples/netbox_to_infrahub/netbox/sync_adapter.py
+  s_91860208b0255e::t_aabcfe8b47ee55 30-31
+tests/test_generator_templates.py
+  s_91860208b0255e::t_aabcfe8b47ee55 57-66
+examples/netbox_to_infrahub/infrahub/sync_adapter.py
+  s_91860208b0255e::t_aabcfe8b47ee55 30-31
+examples/custom_adapter/mockdb/sync_adapter.py
+  s_91860208b0255e::t_aabcfe8b47ee55 10
+examples/custom_adapter/infrahub/sync_adapter.py
+  s_91860208b0255e::t_aabcfe8b47ee55 10-11
+examples/ipfabric_to_infrahub/ipfabricsync/sync_adapter.py
+  s_91860208b0255e::t_aabcfe8b47ee55 9,21-22,29
+adapters/ipfabricsync/pyproject.toml
+  s_91860208b0255e::t_d9f464ac8d6978 17-19
+docs/docs/adapters/ipfabric.mdx
+  s_91860208b0255e::t_aa5d436c0c20ae 41-44
+infrahub_sync/generator/templates/diffsync_adapter.j2
+  s_91860208b0255e::t_208fc3324514cb 13-14
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "3c630c918f5d465341842461d0d4a43cb0608659",
+  "prompts": {},
+  "sessions": {
+    "s_91860208b0255e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23d9a-e9ec-7290-86f5-f86054984e94",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
