@@ -1,0 +1,65 @@
+infrahub_sync/service/auth.py
+  s_71f40d299ffc40::t_032ff68bc72403 58-63,168,189
+  s_71f40d299ffc40::t_6e06620ce9f647 21
+infrahub_sync/account_roles.py
+  s_71f40d299ffc40::t_acff2cc55cf7c2 1-59
+tests/product_store/test_account_roles.py
+  s_71f40d299ffc40::t_ee5664202a9694 1-9,11-12,15-18,24-36,41-70
+  s_71f40d299ffc40::t_669f46f17e9709 10,13-14,19-23,37-40
+tests/service/test_permissions.py
+  s_71f40d299ffc40::t_0414ce2adcbd61 1-12,14-19,21-24,27-29,31-44,46-50,59-60
+  s_71f40d299ffc40::t_669f46f17e9709 25-26,30,51-56,58
+  s_3bebe7009ce9dc::t_f434529e28a09c 13,20,45,57
+tests/service/test_http_api.py
+  s_71f40d299ffc40::t_032ff68bc72403 2386-2387,2398-2399,2408,2413
+  s_71f40d299ffc40::t_3c9bb61c535440 39
+infrahub_sync/service/permissions.py
+  s_71f40d299ffc40::t_acff2cc55cf7c2 7,9,11-12
+  s_71f40d299ffc40::t_63a8095125bd10 1-6,8,10,13-102
+infrahub_sync/product_store/store.py
+  s_71f40d299ffc40::t_acff2cc55cf7c2 276-288,1699,1712-1713,2181-2190,5747,5771,5812-5816,8630,8648,8669-8671
+  s_71f40d299ffc40::t_b3eb323f789e1f 153,8672
+tests/service/test_role_accounts.py
+  s_71f40d299ffc40::t_032ff68bc72403 12-13,36-37,41-64,66-86
+  s_71f40d299ffc40::t_669f46f17e9709 87-89
+  s_71f40d299ffc40::t_08ffe92b0eab48 65
+infrahub_sync/product_store/accounts.py
+  s_71f40d299ffc40::t_ac21d292a9794f 22-23,27,79-89,183-184,188-189,247,251-252,266-270,300,324-328,334-335,341-342,352-353,366-382,665-666,668,670
+tests/product_store/test_contract.py
+  s_71f40d299ffc40::t_e115c232a01d9f 4655-4658,4660
+  s_71f40d299ffc40::t_5814b8954c0f88 4659
+dev/specs/034-delegate-account-roles/tasks.md
+  s_71f40d299ffc40::t_e115c232a01d9f 12-14
+infrahub_sync/service/app.py
+  s_71f40d299ffc40::t_032ff68bc72403 740-741
+infrahub_sync/client/models.py
+  s_71f40d299ffc40::t_669f46f17e9709 24
+  s_71f40d299ffc40::t_032ff68bc72403 875-876
+infrahub_sync/product_store/models.py
+  s_71f40d299ffc40::t_ac21d292a9794f 1048-1049
+  s_71f40d299ffc40::t_f324cb7eda7af6 18
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "a7ca7dc1dd0420644d3e0a33c9f8066d65cfb7b1",
+  "prompts": {},
+  "sessions": {
+    "s_3bebe7009ce9dc": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a2412b-d11d-77a2-ab81-49d084328c4b",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    },
+    "s_71f40d299ffc40": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24099-c1b7-7841-b52d-a73c4716f1fd",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
