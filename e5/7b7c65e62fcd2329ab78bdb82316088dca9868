@@ -1,0 +1,26 @@
+frontend/src/features/adapters/BuildPanel.tsx
+  s_91860208b0255e::t_b0017db273c8d8 204-205,212
+frontend/src/api/types.ts
+  s_91860208b0255e::t_b0017db273c8d8 56-58
+frontend/src/features/adapters/AdaptersPage.test.tsx
+  s_91860208b0255e::t_b0017db273c8d8 658-661,667-671,675-676
+  s_91860208b0255e::t_142cf79f97e05f 662-666,672-674
+frontend/src/api/queries.ts
+  s_91860208b0255e::t_b0017db273c8d8 564
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "e57b7c65e62fcd2329ab78bdb82316088dca9868",
+  "prompts": {},
+  "sessions": {
+    "s_91860208b0255e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23d9a-e9ec-7290-86f5-f86054984e94",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
