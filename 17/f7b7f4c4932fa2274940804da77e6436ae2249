@@ -1,0 +1,23 @@
+docs/docs/development/knowledge/image-publishing.md
+  s_5d7eee652d40e2::t_94103288f7fdb4 25-26
+docs/docs/container-image.mdx
+  s_5d7eee652d40e2::t_94103288f7fdb4 148-149
+docs/docs/development/guides/publishing-an-image.md
+  s_5d7eee652d40e2::t_94103288f7fdb4 113
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "17f7b7f4c4932fa2274940804da77e6436ae2249",
+  "prompts": {},
+  "sessions": {
+    "s_5d7eee652d40e2": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24154-7f07-73c0-9a9e-c11a8e554716",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
