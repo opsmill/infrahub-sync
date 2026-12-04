@@ -1,0 +1,79 @@
+dev/specs/034-delegate-account-roles/tasks.md
+  s_71f40d299ffc40::t_4aac012b2a2dfc 23-25
+tests/service/test_configuration_roles.py
+  s_71f40d299ffc40::t_e84c3e7640a6dd 1-13,15,17,19-34,36-42,45-57,59-64,69-70,75-86,88-94,101-103,107-124,138
+  s_71f40d299ffc40::t_057546943ee497 14,16,18,35,43,58,87,98-100
+  s_71f40d299ffc40::t_f74892dd75aa6f 65-68,71-74,95-97,104-106,125-137,139
+  s_71f40d299ffc40::t_00363958a199d2 44
+frontend/src/features/configurations/PackageReview.tsx
+  s_71f40d299ffc40::t_23aa35ea36e77f 18,430-431,645,651,657
+  s_71f40d299ffc40::t_1a73cc91278150 54
+frontend/src/routes/configs.$configId.tsx
+  s_71f40d299ffc40::t_1a73cc91278150 37-45
+  s_71f40d299ffc40::t_acfbf691e2f880 3
+frontend/src/features/configurations/package-review.ts
+  s_71f40d299ffc40::t_23aa35ea36e77f 24,333,337-338
+frontend/src/features/configurations/CredentialRefusal.tsx
+  s_71f40d299ffc40::t_1a73cc91278150 6-12
+  s_71f40d299ffc40::t_23aa35ea36e77f 37,42,46,60,63,90,95,104-105,114,131,146
+frontend/src/features/configurations/ConfigurationsPage.tsx
+  s_71f40d299ffc40::t_51b09350c0e456 2,16,186,215,246,495-496,502-507,548-550,575,775
+  s_71f40d299ffc40::t_1a73cc91278150 497-501,508-547,787-789
+frontend/src/api/client.ts
+  s_71f40d299ffc40::t_23aa35ea36e77f 48,58-59
+  s_71f40d299ffc40::t_1a73cc91278150 52-57
+frontend/src/routes/index.tsx
+  s_71f40d299ffc40::t_1a73cc91278150 3,27-46
+infrahub_sync/service/config_routes.py
+  s_71f40d299ffc40::t_0d55c63cbd058a 64,110,797-803,810,825-826,832,839,844,860,899-901
+  s_71f40d299ffc40::t_f74892dd75aa6f 902-908
+frontend/src/features/configurations/detail.ts
+  s_71f40d299ffc40::t_1a73cc91278150 10,69,116-117
+  s_71f40d299ffc40::t_51b09350c0e456 8,38-39,60,71,113-115
+frontend/src/features/configurations/PackageReview.test.tsx
+  s_71f40d299ffc40::t_23aa35ea36e77f 56,99-100,108-109,112,117,124,142,174
+  s_71f40d299ffc40::t_1a73cc91278150 60-63
+frontend/src/features/configurations/ConfigurationAccess.test.tsx
+  s_71f40d299ffc40::t_1a73cc91278150 3-10,41-63,65-68,71-72,74-81,86-90,96-100,113-118,126-132,135,138,140,145
+  s_71f40d299ffc40::t_ab9973de197cf7 33-37
+  s_71f40d299ffc40::t_6d09f8320c894e 1-2,11-32,39-40,64,69-70,73,82-85,91-95,101-112,119-125,133-134,136-137,139,141-144,146-147
+  s_71f40d299ffc40::t_07f199b368dedd 38
+infrahub_sync/client/client.py
+  s_71f40d299ffc40::t_238cf5508a1fec 553
+infrahub_sync/client/models.py
+  s_71f40d299ffc40::t_238cf5508a1fec 276
+frontend/src/api/queries.ts
+  s_71f40d299ffc40::t_23aa35ea36e77f 17,71
+  s_71f40d299ffc40::t_1a73cc91278150 72-75
+  s_71f40d299ffc40::t_905ad7ac30193d 76
+frontend/src/features/configurations/PackageDropArea.tsx
+  s_71f40d299ffc40::t_23aa35ea36e77f 22
+  s_71f40d299ffc40::t_1a73cc91278150 107
+frontend/src/features/configurations/ConfigurationAccess.tsx
+  s_71f40d299ffc40::t_1a73cc91278150 10-11,13-17
+  s_71f40d299ffc40::t_c3f139640443fe 1-9,12,18-20
+tests/cli/test_configuration_roles.py
+  s_71f40d299ffc40::t_f74892dd75aa6f 25-27
+  s_71f40d299ffc40::t_ab411694585d0a 1-24,28-61
+frontend/src/features/configurations/ConfigurationPage.tsx
+  s_71f40d299ffc40::t_51b09350c0e456 235,355
+  s_71f40d299ffc40::t_1a73cc91278150 278,301-303,305-319,462-507,509-512,533-535
+frontend/src/api/types.generated.ts
+  s_71f40d299ffc40::t_466f5250f73bb7 262,2294,2909
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "c330c61ebb981a57a87e7923ecab17335974262a",
+  "prompts": {},
+  "sessions": {
+    "s_71f40d299ffc40": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24099-c1b7-7841-b52d-a73c4716f1fd",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
