@@ -1,0 +1,19 @@
+examples/slurpit_to_infrahub/slurpitsync/sync_models.py
+  s_91860208b0255e::t_7d17adbf78a918 12,22-37,40,42,44-45,49,52,54,61,67,70,76,80,87,95,103,110,114,119,122-125,127,131-132,135
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "3594cc334765f10dd993a59172442589b6196edf",
+  "prompts": {},
+  "sessions": {
+    "s_91860208b0255e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23d9a-e9ec-7290-86f5-f86054984e94",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
