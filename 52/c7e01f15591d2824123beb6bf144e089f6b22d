@@ -1,0 +1,23 @@
+infrahub_sync/plugin_loader.py
+  s_91860208b0255e::t_7e4824254d7407 264-265
+tests/test_plugin_loader_adapter_paths.py
+  s_91860208b0255e::t_627bbca751ee03 1,5,7,10-11,14-33
+docs/docs/adapters/local-adapters.mdx
+  s_91860208b0255e::t_7e4824254d7407 81-82
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "52c7e01f15591d2824123beb6bf144e089f6b22d",
+  "prompts": {},
+  "sessions": {
+    "s_91860208b0255e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23d9a-e9ec-7290-86f5-f86054984e94",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
