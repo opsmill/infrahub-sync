@@ -1,0 +1,132 @@
+docs/docs/adapters/slurpit.mdx
+  s_91860208b0255e::t_45df03dd469bf6 23,25
+dev/adr/README.md
+  s_91860208b0255e::t_d5070edff522e0 207-208,214-217
+dev/adr/0065-the-deployment-sets-the-build-network-of-a-worker.md
+  s_91860208b0255e::t_d5070edff522e0 29
+changelog/+adapters-build.added.md
+  s_91860208b0255e::t_4681348e4e6161 1
+changelog/+adapter-file-registration-refusals.security.md
+  s_91860208b0255e::t_4681348e4e6161 8
+dev/adr/0059-the-compose-file-defaults-its-internal-credentials.md
+  s_91860208b0255e::t_d5070edff522e0 44
+changelog/+adapter-build-worker-review.fixed.md
+  s_91860208b0255e::t_4681348e4e6161 1
+changelog/+remove-unsupported-paths.removed.md
+  s_91860208b0255e::t_4681348e4e6161 1
+changelog/+source-adapter-fallback.removed.md
+  s_91860208b0255e::t_4681348e4e6161 1,3-4
+docs/docs/readme.mdx
+  s_91860208b0255e::t_45df03dd469bf6 107-108
+changelog/+configs-convert-adapter-declaration.changed.md
+  s_91860208b0255e::t_4681348e4e6161 1
+examples/custom_adapter/README.md
+  s_91860208b0255e::t_a4836305eac5f3 32-34
+  s_91860208b0255e::t_45df03dd469bf6 7,9-11,13-16,29-30
+docs/docs/development/guidelines/testing-adapters.md
+  s_91860208b0255e::t_d5070edff522e0 76-79
+docs/docs/development/knowledge/orchestration-prefect.md
+  s_91860208b0255e::t_d5070edff522e0 10,15
+docs/docs/development/knowledge/v2-configuration-conversion.md
+  s_91860208b0255e::t_d5070edff522e0 24,29-32,34-47
+  s_91860208b0255e::t_a4836305eac5f3 33
+docs/docs/adapters/netbox.mdx
+  s_91860208b0255e::t_45df03dd469bf6 23
+changelog/+adapter-active-version.added.md
+  s_91860208b0255e::t_4681348e4e6161 1
+changelog/+adapters-web-page.added.md
+  s_91860208b0255e::t_4681348e4e6161 6
+examples/prefect_remote_run/README.md
+  s_91860208b0255e::t_d5070edff522e0 3-6,8-9
+changelog/+adapter-build-inputs.housekeeping.md
+  s_91860208b0255e::t_4681348e4e6161 1
+adapters/msgraphsync/changelog/+msgraphsync-module-left-sync.changed.md
+  s_91860208b0255e::t_4681348e4e6161 1
+docs/docs/adapters/peering-manager.mdx
+  s_91860208b0255e::t_45df03dd469bf6 23
+changelog/+adapter-git-source-reader.housekeeping.md
+  s_91860208b0255e::t_4681348e4e6161 1
+docs/docs/adapters/nautobot.mdx
+  s_91860208b0255e::t_45df03dd469bf6 25,29
+changelog/+adapter-compiled-code-refused.added.md
+  s_91860208b0255e::t_4681348e4e6161 1
+changelog/+ipfabricsync-adapter-project.housekeeping.md
+  s_91860208b0255e::t_4681348e4e6161 1
+changelog/+nautobot-adapter-project.housekeeping.md
+  s_91860208b0255e::t_4681348e4e6161 1
+changelog/+adapter-build-worker.added.md
+  s_91860208b0255e::t_4681348e4e6161 1-3
+docs/docs/creating-a-sync-project.mdx
+  s_91860208b0255e::t_a4836305eac5f3 67-68
+docs/docs/development/adr-index.mdx
+  s_91860208b0255e::t_d5070edff522e0 57-60
+docs/docs/contributing.mdx
+  s_91860208b0255e::t_45df03dd469bf6 351-352
+docs/docs/adapters/ipfabric.mdx
+  s_91860208b0255e::t_45df03dd469bf6 25,37,41,73
+adapters/nautobot/pyproject.toml
+  s_91860208b0255e::t_d5070edff522e0 11
+changelog/+adapter-build-job-worker.housekeeping.md
+  s_91860208b0255e::t_4681348e4e6161 1
+changelog/+adapter-build-download-step.housekeeping.md
+  s_91860208b0255e::t_a4836305eac5f3 1
+docs/docs/operations/day-2-operations.mdx
+  s_91860208b0255e::t_d5070edff522e0 109
+changelog/+adapter-source-archive.housekeeping.md
+  s_91860208b0255e::t_4681348e4e6161 1
+changelog/+adapters-register.added.md
+  s_91860208b0255e::t_4681348e4e6161 1
+docs/docs/development/guides/adding-an-adapter.md
+  s_91860208b0255e::t_a4836305eac5f3 24-27
+docs/docs/development/knowledge/index.md
+  s_91860208b0255e::t_45df03dd469bf6 70-71
+docs/docs/reference/prefect-remote-run.mdx
+  s_91860208b0255e::t_d5070edff522e0 7-10
+docs/docs/reference/durable-product-records.mdx
+  s_91860208b0255e::t_a4836305eac5f3 58
+  s_91860208b0255e::t_45df03dd469bf6 51
+docs/docs/container-image.mdx
+  s_91860208b0255e::t_d5070edff522e0 120-122
+docs/docs/development/knowledge/planned-write-and-apply.md
+  s_91860208b0255e::t_d5070edff522e0 668-669
+  s_91860208b0255e::t_a4836305eac5f3 670-671
+docs/docs/adapters/local-adapters.mdx
+  s_91860208b0255e::t_45df03dd469bf6 15-16
+  s_91860208b0255e::t_a4836305eac5f3 7-8,24-25
+examples/netbox_to_infrahub/README.md
+  s_91860208b0255e::t_45df03dd469bf6 6-7,29
+docs/docs/adapters/aci.mdx
+  s_91860208b0255e::t_45df03dd469bf6 25
+README.md
+  s_91860208b0255e::t_45df03dd469bf6 217-218
+changelog/+netbox-adapter-file-only.removed.md
+  s_91860208b0255e::t_4681348e4e6161 3,5
+changelog/+adapter-install-adapter-source.added.md
+  s_91860208b0255e::t_4681348e4e6161 1
+docs/docs/adapters/genericrestapi.mdx
+  s_91860208b0255e::t_45df03dd469bf6 185
+docs/docs/reference/config.mdx
+  s_91860208b0255e::t_a4836305eac5f3 98
+docs/docs/adapters/choosing-an-adapter.mdx
+  s_91860208b0255e::t_45df03dd469bf6 5,70
+docs/docs/adapters/prometheus.mdx
+  s_91860208b0255e::t_45df03dd469bf6 27
+changelog/+adapter-sources.added.md
+  s_91860208b0255e::t_4681348e4e6161 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "6500f026cc1ed997200ae4cb290d4741ae4ababd",
+  "prompts": {},
+  "sessions": {
+    "s_91860208b0255e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23d9a-e9ec-7290-86f5-f86054984e94",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
