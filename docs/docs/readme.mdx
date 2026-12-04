@@ -104,8 +104,8 @@ Prefect deployment is retired in 3.0 and refuses every request; see
 - **Custom CA certificates** — trust an internal CA for the CLI's connection to the Sync API. A
   Compose worker cannot trust a custom CA yet; see [Use custom CA certificates](./custom-certificates.mdx).
 
-A registered package must name an adapter that has a registered version in the Sync API. Running a custom
-adapter from a registered package is not qualified in this release; see
+A package can use the built-in `infrahub` and `genericrestapi` adapters. Every other source,
+including a custom adapter, needs an active version in the Sync API. See
 [Local adapters](./adapters/local-adapters.mdx).
 
 ### Adapter reference

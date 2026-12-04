@@ -22,11 +22,11 @@ Nautobot is an open-source network source of truth and automation platform, offe
 
 The `nautobot` adapter is an adapter project of its own, in [`adapters/nautobot/`](https://github.com/opsmill/infrahub-sync/tree/feature/v3-develop/adapters/nautobot). The command `infrahub-sync adapters build adapters/nautobot` builds its adapter file, which holds the adapter and the [Nautobot SDK](https://pypi.org/project/pynautobot), `pynautobot`. The Sync package, its `service` extra and the Sync image no longer install `pynautobot`.
 
-A run loads the active version of the Nautobot adapter. The Sync image carries an adapter file of `nautobot`, and the first start of a deployment installs it and makes it active, so a Nautobot configuration can be registered with no action of an administrator. `infrahub-sync adapters list` shows the active version. The name `nautobot` is reserved: an administrator installs another version only from an adapter source of the OpsMill repository at a tag, or makes a kept version active, as [Manage adapter versions](./managing-adapters.mdx#reserved-adapter-names) describes. Without an active version, the Sync API refuses to register a configuration whose source names `nautobot`, with the finding `missing-adapter`.
+A run loads the active version of the Nautobot adapter. The Sync image carries an adapter file of `nautobot`, and the first start of a deployment installs it and makes it active, so a Nautobot configuration can be registered with no action of an administrator. `infrahub-sync adapters list` shows the active version. The name `nautobot` is reserved. An administrator can install another version from a tag in the OpsMill repository or from a prebuilt file with `infrahub-sync adapters install --file FILE --allow-reserved-name`. They can also activate a kept version. See [Reserved adapter names](./managing-adapters.mdx#reserved-adapter-names). Without an active version, the Sync API refuses to register a configuration whose source names `nautobot`, with the finding `missing-adapter`.
 
 A run of a Nautobot configuration loads the active version of the adapter. While the adapter has no active version, its runs are refused with `adapter-not-installed`.
 
-Developers can import the generated Python examples from a repository checkout with
+Developers can import the generated Python examples from the root of the Sync repository with
 `uv run --project adapters/nautobot python -c "from importlib import import_module; import_module('examples.nautobot-v1_to_infrahub.nautobot.sync_adapter')"`.
 Use `nautobot-v2_to_infrahub` for the v2 example. The adapter project installs `pynautobot` and provides the `nautobot` entry point for local Python code.
 

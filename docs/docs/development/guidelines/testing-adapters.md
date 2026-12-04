@@ -73,8 +73,10 @@ live system are integration tests (see below).
   each project; for example, the helper `peer_order.py` is in the `tests/` directory of the
   `nautobot` and `netbox` projects, and in `tests/adapters/` of the repository for the generic REST
   API adapter of the Sync package.
-- A test does not import `tests` or `development`. The editable install of Sync makes them
-  importable in the environment of a project, and an installed Sync does not have them.
+- Keep standalone project tests independent of the repository’s `tests` and `development`
+  packages. The NetBox benchmark test (`test_netbox_benchmark_changes.py`) exercises the
+  repository’s datasets and imports their helpers from `development.netbox.datasets`. Run it
+  from a checkout that includes those datasets.
 - The adapter file has its own test, `tests/adapters_parity/test_<name>_project.py` at the repository
   root. Its tests marked `network` build the file and check the plan rows and fingerprint against
   recorded source data. The NetBox test also checks the problems reported for a missing site and a

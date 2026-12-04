@@ -21,7 +21,10 @@ is the recipe for the files of a project. This guide is the procedure around it.
 
 ### What a deployment runs
 
-- **A run loads only an installed adapter version.** The worker reads the adapter file of the active
+The following rules apply to an adapter project. Sync provides `infrahub` and `genericrestapi`
+directly, so those two adapters need no installed version.
+
+- **A run loads the project’s installed adapter file.** The worker reads the adapter file of the active
   version of the adapter, verifies its size and SHA-256, unpacks it and imports the two classes
   that the declaration names. It does not load an adapter from a file path, from the plugin loader,
   from an entry point or from a package installed next to Sync

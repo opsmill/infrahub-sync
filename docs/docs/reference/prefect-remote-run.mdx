@@ -4,9 +4,10 @@ title: Prefect remote run
 
 :::warning Retired in 3.0
 
-The direct Prefect flow that this page describes is retired in 3.0. It refuses every request,
-a plan included, with `DirectFlowRetiredError`, before it reads a configuration or looks for an
-adapter. A caller reads the refusal in the state message of the failed flow run.
+The direct Prefect flow that this page describes is retired in 3.0. For a valid `plan` or `sync`
+request, the flow raises `DirectFlowRetiredError` before it reads a configuration or loads an
+adapter. The failed run’s state message reports the refusal. Prefect rejects any other operation
+during parameter validation, before it creates a flow run.
 
 A plan through Prefect is now a registered run. Register the configuration with the Sync API
 (`infrahub-sync configs register`) and plan it (`infrahub-sync plan`); the Sync API starts

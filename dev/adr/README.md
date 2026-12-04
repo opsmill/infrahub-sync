@@ -204,13 +204,17 @@ sequence and a lowercase kebab-case title, no `adr-` prefix, for example `0001-u
   warns instead of waiting, why an activation of a kept version needs no build, which files are kept, and
   when a start activates the version of the image. Supersedes 0060.
 - [0063 — A worker builds an adapter from its source, and no code of the project runs during the build](0063-a-worker-builds-an-adapter-from-source-and-no-project-code-runs.md)
-  — why the Sync API stores a source and a worker builds it, why the build runs no build backend and no
-  build backend, where the libraries come from, which steps reach the network, and why the token of a
+  — why the Sync API stores a source and a worker builds it, why the build runs no build backend,
+  where the libraries come from, which steps reach the network, and why the token of a
   repository is stored with its address and not as a stored credential.
 - [0064 — The Sync API releases the access values of a build to its worker, and `genericrestapi` is part of the Sync package](0064-the-sync-api-releases-the-access-values-of-a-build-to-its-worker.md)
   — the amendment of constitution principles VI and III to version 2.2.0: why the Sync API stores the token of
   an adapter source and the passwords of the package index setting and releases them only to the worker of a
   build job, for the address stored with each, and why `genericrestapi` may be part of the Sync package.
+  **Partly superseded by 0065.**
+- [0065 — The deployment sets the build network of a worker](0065-the-deployment-sets-the-build-network-of-a-worker.md)
+  — why the deployment configures the build worker’s package indexes, credentials, proxy and trust settings,
+  while the Sync API still releases the adapter source token to the worker that claimed the build.
 
 ## Related
 

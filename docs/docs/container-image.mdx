@@ -117,8 +117,9 @@ administrator installs an adapter from its source:
 - `git`, the Debian package `1:2.39.5-0+deb12u3`, reads an adapter source over HTTPS.
 - `uv` 0.9.7 downloads the libraries of the adapter project from the package index.
 
-Sync calls these programs and depends on no Git library in Python. Only these two steps reach the network for a build; [The network of a
-build](./adapters/managing-adapters.mdx#network-of-a-build) lists the addresses.
+Sync uses the Git executable to read repositories. The image also includes the Python library `dulwich`
+through `infrahub-sdk`. Only the repository read and the dependency download reach the network during
+a build. See [The network of a build](./adapters/managing-adapters.mdx#network-of-a-build).
 
 ## Image labels
 

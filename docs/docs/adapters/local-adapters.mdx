@@ -4,16 +4,16 @@ title: Local adapters
 
 import ReferenceLink from "../../src/components/Card";
 
-A deployment of Sync runs installed adapter files only. The worker loads the source adapter of a run
-from the active version of the adapter that its configuration names, after it has verified the
-checksum of the file. It never loads an adapter from a file path, from the working directory, from
+Sync provides the `infrahub` and `genericrestapi` adapters. For other sources, the worker verifies the
+checksum of the active adapter file named by the configuration and loads the adapter from it. It never loads an adapter from a file path, from the working directory, from
 `INFRAHUB_SYNC_ADAPTER_PATHS`, or from a package installed next to Sync. This page describes what
 adapter code you can still run on your own computer while you write an adapter, and how you test it
 in a deployment.
 
 ## Adapters of your own in a registered package
 
-A registered package must name an adapter that has an active version in the Sync API. Registration
+For a source other than `infrahub` or `genericrestapi`, a registered package must name an
+adapter that has an active version in the Sync API. Registration
 refuses any other name with the finding `missing-adapter`. It also refuses a package that sets
 `source.adapter`, with the finding `adapter-override-not-supported`, or `destination.adapter`, so a
 package cannot choose the code of its adapter. Installing your adapter next to Sync does not add its
@@ -21,9 +21,8 @@ name.
 
 To run an adapter of your own in a deployment, write it as an adapter project and have an
 administrator install it, from the project directory, from a Git repository, or as a prebuilt file.
-[Write an adapter](./authoring-adapters.mdx) describes the project and the install. Any name is
-accepted except the reserved ones: `infrahub` and `genericrestapi`, which are part of Sync, and the
-name of each adapter that the Sync image carries, which are refused with `adapter-name-reserved`.
+[Write an adapter](./authoring-adapters.mdx) describes the project and the install. Choose a name of your own.
+The built-in names are reserved for Sync, and the names of image adapters have [special install rules](./managing-adapters.mdx#reserved-adapter-names).
 
 [Manage adapter versions](./managing-adapters.mdx) describes how an administrator installs, activates
 and removes adapter versions.

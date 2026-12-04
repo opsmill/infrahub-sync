@@ -8,7 +8,7 @@ requires-python = ">=3.11,<3.14"
 # The range of `infrahub-sync` must agree with `sync_versions` in `infrahub-sync-adapter.json`.
 dependencies = [
     "infrahub-sync>=3.0.0a1,<4",
-    # pynautobot stays below 3: the root `pyproject.toml` states the same range.
+    # This adapter relies on pynautobot 2.x defaults for including many-to-many relationships.
     "pynautobot>=2.5,<3",
 ]
 

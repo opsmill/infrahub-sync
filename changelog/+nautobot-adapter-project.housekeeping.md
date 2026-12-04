@@ -1,1 +1,1 @@
-Added the standalone project `adapters/nautobot/` for the Nautobot source adapter, with parity tests that compare the adapter file built from the project with the module of the Sync package.
+The standalone Nautobot adapter project lives in `adapters/nautobot/`. Its parity tests check the built file against recorded plan rows, a plan fingerprint and API requests.

@@ -5,4 +5,4 @@ Registration and `infrahub-sync adapters build` refuse more adapter files that c
 - A file with a module at its root that replaces a namespace package of a provided library, such as `opentelemetry.py` (`adapter-module-collision`).
 - A member whose path is longer than 1024 bytes, or has a component longer than 255 bytes (`adapter-file-unreadable`).
 
-A worker that makes an unpacked copy below `INFRAHUB_SYNC_ADAPTER_UNPACK_DIR` now verifies the copy before the run imports it, and refuses the run with `adapter-file-unreadable` when the copy differs from the file.
+The worker verifies an unpacked adapter before importing it. If an existing copy differs from the file, the worker replaces that copy or unpacks a private copy for the run. A newly unpacked copy that fails verification stops the run with `adapter-file-unreadable`.

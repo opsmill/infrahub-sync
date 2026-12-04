@@ -1,5 +1,4 @@
-Removed the fallback that let a run load a source adapter from the Sync package or from an installed Python distribution. A run now takes its source adapter only from the registered adapter file of its configuration, except for a source that names `infrahub`, which uses the Infrahub adapter of Sync. What changes for a deployment:
+Sync loads `infrahub` and `genericrestapi` from its own package. For every other source, the worker loads the active adapter file from the Sync API. Installing a Python distribution alongside the worker no longer makes its adapter available to registered runs.
 
-- A run of a configuration whose source names any other adapter than `infrahub`, and whose adapter has no active version, is refused with `adapter-not-installed`, for example for an adapter installed as a Python package with an entry point. Before, only the ten maintained adapters were refused this way. An administrator installs a version of the adapter file with `infrahub-sync adapters install`.
-- The start-up log line and the health check count each such configuration among the configurations that use no adapter version.
-- Registering a configuration, or a new version of one, whose source adapter has no registered version is refused with the finding `missing-adapter`.
+- Registration of a configuration or a new configuration version requires an active version of its file-backed source adapter. Without one, registration reports `missing-adapter`.
+- A run whose file-backed source has no active version fails with `adapter-not-installed`. The start-up log and health check count these configurations. An administrator can install a version with `infrahub-sync adapters install`.

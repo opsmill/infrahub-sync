@@ -214,8 +214,8 @@ default Sync image does not include them; see each adapter's page in the documen
 - If your source has a REST API but no dedicated adapter (ServiceNow, Infoblox, internal
   IPAM, and others), start with the Generic REST API adapter. The `examples/` directory
   includes Generic REST API configurations for LibreNMS, Observium, Device42, and PeeringDB.
-- A registered package must name an adapter that has a registered version in the Sync API. Running a custom
-  adapter from a registered package is not qualified in this release; see the
+- A package can use the built-in `infrahub` and `genericrestapi` adapters. Every other source,
+  including a custom adapter, needs an active version in the Sync API. See the
   [local adapters guide](https://feature-v3-develop.infrahub-sync.pages.dev/adapters/local-adapters)
   and the template at `examples/custom_adapter/`.
 

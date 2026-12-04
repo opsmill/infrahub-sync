@@ -22,7 +22,7 @@ Dependencies and dependents are calculated for each network element, allowing an
 
 ## Requirements
 
-The `ipfabricsync` adapter is an adapter project of its own, in [`adapters/ipfabricsync/`](https://github.com/opsmill/infrahub-sync/tree/feature/v3-develop/adapters/ipfabricsync). The adapter uses the [IP Fabric SDK](https://pypi.org/project/ipfabric), distributed as `ipfabric` on PyPI (`ipfabric>=8.0,<9`). Sync does not provide the SDK, so the adapter file carries it with the libraries it requires. The Sync package and the default Sync image hold neither the adapter nor the SDK, and the root `pyproject.toml` has no `ipfabric` extra any more. No custom image is needed.
+The `ipfabricsync` adapter is an adapter project of its own, in [`adapters/ipfabricsync/`](https://github.com/opsmill/infrahub-sync/tree/feature/v3-develop/adapters/ipfabricsync). The adapter uses the [IP Fabric SDK](https://pypi.org/project/ipfabric), distributed as `ipfabric` on PyPI (`ipfabric>=8.0,<9`). Sync does not provide the SDK, so the adapter file carries it with the libraries it requires. The default Sync image includes the prebuilt adapter file. Its SDK dependencies stay inside that file.
 
 `ipfabric` requires `niquests`, which requires `urllib3-future`. The `urllib3-future` package on PyPI replaces the `urllib3` package of Sync, so the build of the adapter file reads a second package index, which publishes a `urllib3-future` that does not replace it. The project cannot name that index: the command that builds the file names it as an additional index. The adapter file holds compiled libraries. It is built for one platform, `linux_x86_64` or `linux_aarch64`, and for the Python version of the Sync image, so register the file for the platform of the worker. The worker loads compiled libraries only from a mount that allows running code; see [Memory for the adapter files that the worker unpacks](../compose-deployment.mdx#adapter-unpack-directory). To build a file from the project, for example to check a change:
 
@@ -34,11 +34,11 @@ infrahub-sync adapters build adapters/ipfabricsync --platform linux_x86_64 \
 For a build from an adapter source in a deployment, add the same address to
 `INFRAHUB_SYNC_BUILD_EXTRA_INDEX_URLS` on the dedicated build worker and restart that worker.
 
-A run loads the active version of the IP Fabric adapter. The Sync image carries an adapter file of `ipfabricsync`, and the first start of a deployment installs it and makes it active, so an IP Fabric configuration can be registered with no action of an administrator. `infrahub-sync adapters list` shows the active version. The name `ipfabricsync` is reserved: an administrator installs another version only from an adapter source of the OpsMill repository at a tag, or makes a kept version active, as [Manage adapter versions](./managing-adapters.mdx#reserved-adapter-names) describes. Without an active version, the Sync API refuses to register a configuration whose source names `ipfabricsync`, with the finding `missing-adapter`.
+A run loads the active version of the IP Fabric adapter. The Sync image carries an adapter file of `ipfabricsync`, and the first start of a deployment installs it and makes it active, so an IP Fabric configuration can be registered with no action of an administrator. `infrahub-sync adapters list` shows the active version. The name `ipfabricsync` is reserved. An administrator can install another version from a tag in the OpsMill repository or from a prebuilt file with `infrahub-sync adapters install --file FILE --allow-reserved-name`. They can also activate a kept version. See [Reserved adapter names](./managing-adapters.mdx#reserved-adapter-names). Without an active version, the Sync API refuses to register a configuration whose source names `ipfabricsync`, with the finding `missing-adapter`.
 
 A run loads the active version of the IP Fabric adapter. While the adapter has no active version, its runs are refused with `adapter-not-installed`.
 
-Developers can import the generated Python example from a repository checkout with
+Developers can import the generated Python example from the root of the Sync repository with
 `uv run --project adapters/ipfabricsync python -c "from examples.ipfabric_to_infrahub.ipfabricsync.sync_adapter import IpfabricsyncSync"`.
 The adapter project installs the IP Fabric SDK and provides the `ipfabricsync` entry point for local Python code.
 
@@ -70,7 +70,7 @@ curl -o schema.yml https://raw.githubusercontent.com/opsmill/infrahub/refs/heads
 
 ## Configuration
 
-The repository contains a mapping example that matches the example schema: [`examples/ipfabric_to_infrahub/config.yml`](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/examples/ipfabric_to_infrahub/config.yml). It is a `config.yml` file, not a package, and registration refuses it as it is. To use it, convert it as described in [Convert a config.yml file](../configuration-package.mdx#convert-a-configyml-file). The conversion reads the declaration of the IP Fabric adapter from the Sync API, which needs a registered version of the IP Fabric adapter file, or from the adapter file given with `--adapter-file`.
+The repository contains a mapping example that matches the example schema: [`examples/ipfabric_to_infrahub/config.yml`](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/examples/ipfabric_to_infrahub/config.yml). It is a `config.yml` file, not a package, and registration refuses it as it is. To use it, convert it as described in [Convert a config.yml file](../configuration-package.mdx#convert-a-configyml-file). The conversion reads the declaration of the IP Fabric adapter from the Sync API, which needs an active version of the IP Fabric adapter file, or from the adapter file given with `--adapter-file`.
 
 ### Configuration parameters
 

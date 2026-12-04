@@ -26,7 +26,7 @@ from its environment. The Sync API stores only the access tokens of adapter sour
 `INFRAHUB_SYNC_SOURCE_BUILDS` setting permits a deployment to refuse all source builds.
 
 Principle VI narrows its third exception to access tokens of adapter sources. The constitution moves
-from version 2.2.1 to 2.3.0, a MINOR amendment: it changes what the exception allows without removing
+from version 2.2.0 to 2.3.0, a MINOR amendment: it changes what the exception allows without removing
 or redefining the principle. The package index setting exists only on this branch, so no released code
 depends on the removed part of the exception.
 

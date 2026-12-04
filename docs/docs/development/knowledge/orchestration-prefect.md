@@ -7,13 +7,12 @@ toc_max_heading_level: 4
 
 Prefect executes Sync work through the registered service integration: registered runs use
 the Sync API and its service worker. A second integration, the direct one, ran a read-only
-plan from a local configuration without the Sync API. It is retired in 3.0 and refuses every
-request.
+plan from a local configuration without the Sync API. It is retired in 3.0.
 
 | Integration | Input | Where to inspect the result |
 | --- | --- | --- |
 | Registered service | An API-created product run, bound to a registered configuration version | Sync API run, plan and results resources, with links to Prefect executions |
-| Direct Prefect (retired in 3.0) | Any request; each is refused with `DirectFlowRetiredError` | The state message of the failed flow run |
+| Direct Prefect (retired in 3.0) | A valid `plan` or `sync` request | The failed flow run’s state message reports `DirectFlowRetiredError`. Prefect rejects unsupported operations during parameter validation, before it creates a run. |
 
 For the Compose deployment and the lifecycle of a registered run, start with
 [Sync architecture](sync-architecture.md). The direct integration is a separate optional

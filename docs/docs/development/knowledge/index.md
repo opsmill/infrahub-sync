@@ -67,9 +67,8 @@ rules see [Guidelines](../guidelines/index.md); for step-by-step procedures see
   the file is written.
 - [The shared execution surface](execution-surface.md) — the service caller, the retired direct
   Prefect caller, plan/verify/apply inputs and return types, failure handling and filesystem locks.
-- [Prefect orchestration](orchestration-prefect.md) — registered service execution and
-  direct read-only planning, with their inputs, results and optional dependencies, and the
-  Prefect behaviors that schedules depend on.
+- [Prefect orchestration](orchestration-prefect.md) — registered service execution, its inputs, results and optional
+  dependencies, the retirement of direct planning, and the Prefect behaviors that schedules depend on.
 
 ### Repository workflow
 
