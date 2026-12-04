@@ -1,0 +1,19 @@
+scripts/ui_screenshot_fixtures.json
+  s_5d7eee652d40e2::t_80ec4d2884a0a8 651,701
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "a8c6cdf8db381708b5b924f2b4e8e622da8e6f6f",
+  "prompts": {},
+  "sessions": {
+    "s_5d7eee652d40e2": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24154-7f07-73c0-9a9e-c11a8e554716",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
