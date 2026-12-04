@@ -5,7 +5,9 @@ import {
   configQuery,
   configVersionQuery,
   failedFirstRead,
+  hasPermission,
   isInProgress,
+  meQuery,
   runQuery,
   runsQuery,
   versionsQuery,
@@ -33,6 +35,8 @@ export function useConfigurationDetail(
   requestedVersion?: number,
   requestedCompare?: number
 ) {
+  const me = useQuery(meQuery()).data;
+  const canReadRuns = hasPermission(me, "read-runs");
   const config = useQuery(configQuery(configId));
   const versions = useQuery(versionsQuery(configId));
   const numbers = versions.data?.items.map((v) => v.registry_version) ?? [];
@@ -53,7 +57,7 @@ export function useConfigurationDetail(
   });
   const runs = useQuery({
     ...runsQuery({ config_id: configId, registry_version: selected }),
-    enabled: selected !== undefined,
+    enabled: canReadRuns && selected !== undefined,
     refetchInterval: (q) =>
       failedFirstRead(q)
         ? false
@@ -62,9 +66,9 @@ export function useConfigurationDetail(
           : RUNS_IDLE_MS,
   });
   // The branch a new run is offered comes from the latest runs of the configuration, of any version.
-  const configRuns = useQuery(runsQuery({ config_id: configId }));
+  const configRuns = useQuery({ ...runsQuery({ config_id: configId }), enabled: canReadRuns });
 
-  const runItems = runs.data?.items ?? [];
+  const runItems = (canReadRuns && runs.data?.items) || [];
   const newestRun = runItems[0];
   const readDetail = newestRun?.phase === "planned" || newestRun?.phase === "abandoned";
   const newestRunDetail = useQuery({
@@ -106,6 +110,11 @@ export function useConfigurationDetail(
   const baseMappings = base.data?.declared_content.configuration.schema_mapping;
 
   return {
+    canReadRuns,
+    canPlan: hasPermission(me, "plan"),
+    canSync: hasPermission(me, "sync"),
+    canReadSchedules:
+      hasPermission(me, "read-write-schedules") || hasPermission(me, "read-plan-schedules"),
     configId,
     config,
     versions,

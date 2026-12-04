@@ -15,6 +15,7 @@ import {
   configsNamedQuery,
   configVersionQuery,
   credentialFindings,
+  hasPermission,
   meQuery,
   newestVersionQuery,
 } from "#/api/queries";
@@ -49,8 +50,8 @@ import {
   declaredContent,
   defaultBranch,
   isAbort,
-  isAdministratorRefusal,
   isNoAnswer,
+  isPublishingRefusal,
   MESSAGES,
   moreFindingsText,
   type NameInUse,
@@ -426,8 +427,8 @@ export function PackageReview({
           registered.
         </p>
       </Notice>
-    ) : isAdministratorRefusal(create.error) ? (
-      <Notice tone="danger" role="alert" title={`${MESSAGES.administratorRequired}.`} />
+    ) : isPublishingRefusal(create.error) ? (
+      <Notice tone="danger" role="alert" title={`${MESSAGES.publisherRequired}.`} />
     ) : refusedCredentials.length > 0 ? (
       <CredentialRefusal error={create.error} findings={refusedCredentials} />
     ) : (
@@ -641,20 +642,19 @@ export function PackageRegistration({
    */
   const [dropped, setDropped] = useState<{ text: string; key: number; target: ReviewTarget }>();
   const [message, setMessage] = useState<string>();
-  // Only an administrator token can register; the area stays disabled until `/me` answers.
-  const administrator = useQuery(meQuery()).data?.administrator === true;
+  const canPublish = hasPermission(useQuery(meQuery()).data, "manage-configurations");
   return (
     <>
       <div className="mb-6">
         <PackageDropArea
           action={action}
-          disabled={!administrator}
+          disabled={!canPublish}
           message={message}
           onMessage={setMessage}
           onFile={(text) => setDropped({ text, key: Date.now(), target })}
         />
       </div>
-      {dropped && (
+      {dropped && canPublish && (
         <PackageReview
           key={dropped.key}
           target={dropped.target}

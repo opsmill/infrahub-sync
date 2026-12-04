@@ -14,6 +14,7 @@ import type {
   Credential,
   CredentialPage,
   HealthReport,
+  Principal,
   Run,
   RunLogLine,
   RunResource,
@@ -66,6 +67,12 @@ export const healthQuery = () =>
   });
 
 export const meQuery = () => $api.queryOptions("get", "/me", {}, { staleTime: 5 * 60_000 });
+
+/** Check the effective operations returned by the service for the current identity. */
+export const hasPermission = (
+  me: Principal | undefined,
+  permission: components["schemas"]["Permission"]
+) => me?.permissions?.includes(permission) === true;
 
 export const versionQuery = () => $api.queryOptions("get", "/version", {}, { staleTime: "static" });
 

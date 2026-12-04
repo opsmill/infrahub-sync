@@ -1,4 +1,5 @@
 import { Button, Card, Label, Select, SelectItem, SelectList, SelectTrigger } from "@infrahub/ui";
+import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import {
   type KeyboardEvent,
@@ -12,7 +13,7 @@ import {
 } from "react";
 import { cn } from "tailwind-variants";
 
-import { describeError } from "#/api/queries";
+import { configsQuery, describeError, hasPermission, meQuery } from "#/api/queries";
 import type { Run } from "#/api/types";
 import { ChevronRightIcon, STATE_TEXT, StateIcon } from "#/components/icons";
 import {
@@ -182,7 +183,7 @@ function RowAction({
 }: {
   row: ConfigurationRow;
   name: string;
-  onStart: (t: StartRunTarget) => void;
+  onStart?: (t: StartRunTarget) => void;
 }) {
   const id = row.summary.config_id;
   const forName = <span className="sr-only"> for {name}</span>;
@@ -211,7 +212,7 @@ function RowAction({
       </Link>
     );
   }
-  if (action?.target === "plan" && version !== undefined) {
+  if (action?.target === "plan" && version !== undefined && onStart) {
     return (
       <button
         type="button"
@@ -242,7 +243,7 @@ function Row({
 }: {
   row: ConfigurationRow;
   hint?: MatchHint;
-  onStart: (t: StartRunTarget) => void;
+  onStart?: (t: StartRunTarget) => void;
 }) {
   const id = row.summary.config_id;
   const name = configName(row);
@@ -491,7 +492,62 @@ const UNKNOWN_GROUP = {
   note: "The Sync API did not return the latest run of these configurations",
 };
 
-export function ConfigurationsPage({
+export function ConfigurationsPage(props: Parameters<typeof ConfigurationsWithRuns>[0]) {
+  const me = useQuery(meQuery()).data;
+  return hasPermission(me, "read-runs") ? (
+    <ConfigurationsWithRuns {...props} />
+  ) : (
+    <ConfigurationCatalog />
+  );
+}
+
+/** The catalog for a publisher with no access to run history. */
+function ConfigurationCatalog() {
+  const configs = useQuery(configsQuery());
+  useDocumentTitle("Configurations");
+  return (
+    <>
+      <h1 className="pt-8 pb-6 font-semibold text-2xl">Sync configurations</h1>
+      <PackageRegistration action="Register a configuration" target={{ kind: "configuration" }} />
+      {configs.isPending ? (
+        <Skeleton />
+      ) : configs.isError ? (
+        <ErrorPanel error={configs.error} onRetry={() => configs.refetch()} />
+      ) : configs.data.items.length === 0 ? (
+        <EmptyPanel title="No sync configurations yet" />
+      ) : (
+        <Card>
+          <ul className="divide-y">
+            {configs.data.items.map((config) => (
+              <li
+                key={config.config_id}
+                className="flex items-center justify-between gap-3 px-4 py-3"
+              >
+                <Link
+                  to="/configs/$configId"
+                  params={{ configId: config.config_id }}
+                  className={textAction()}
+                >
+                  {config.name ?? config.config_id}
+                </Link>
+                {config.latest_version != null && (
+                  <span className="text-subtle text-sm">Version {config.latest_version}</span>
+                )}
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
+      {configs.data?.next_cursor && (
+        <p className="text-subtle text-xs">
+          Showing the 200 most recently registered configurations.
+        </p>
+      )}
+    </>
+  );
+}
+
+function ConfigurationsWithRuns({
   query,
   state,
   onQueryChange,
@@ -516,6 +572,7 @@ export function ConfigurationsPage({
     configsTruncated,
     refetch,
   } = useConfigurationRows();
+  const canPlan = hasPermission(useQuery(meQuery()).data, "plan");
   const navigate = useNavigate();
   const [starting, setStarting] = useState<StartRunTarget | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
@@ -715,7 +772,7 @@ export function ConfigurationsPage({
                             key={row.summary.config_id}
                             row={row}
                             hint={hint}
-                            onStart={setStarting}
+                            onStart={canPlan ? setStarting : undefined}
                           />
                         ))}
                       </Group>
@@ -727,7 +784,9 @@ export function ConfigurationsPage({
           </>
         )}
       </div>
-      {starting && <StartRunDialog target={starting} onClose={() => setStarting(null)} />}
+      {starting && canPlan && (
+        <StartRunDialog target={starting} onClose={() => setStarting(null)} />
+      )}
     </>
   );
 }

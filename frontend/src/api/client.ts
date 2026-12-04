@@ -45,10 +45,18 @@ onTokenCleared(() => queryClient.clear());
 
 /**
  * Removes the held token when the Sync API refuses the token the request carried. A 401 for an
- * earlier token and a 403 change nothing.
+ * earlier token leaves the current session alone. A permission refusal refreshes the held identity.
  */
 function handleUnauthorized(request: Request, response: Response) {
   const token = getToken();
+  if (
+    response.status === 403 &&
+    token &&
+    request.headers.get("Authorization") === bearer(token) &&
+    !new URL(request.url).pathname.endsWith("/me")
+  ) {
+    void queryClient.invalidateQueries({ queryKey: ["get", "/me"] });
+  }
   if (!refusesHeldToken(response.status, request.headers.get("Authorization"), token)) return;
   clearToken(token);
 }

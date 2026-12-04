@@ -550,7 +550,7 @@ class SyncClient:  # pylint: disable=too-many-public-methods
 
         The service stores nothing. With ``branch``, it also reads the destination schema of that
         Infrahub branch; ``destination_read`` in the result says whether the read succeeded.
-        An administrator token is required.
+        The calling account needs permission to manage configurations.
         """
 
         return self._request_model(

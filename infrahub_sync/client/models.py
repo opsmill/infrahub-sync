@@ -273,7 +273,7 @@ class ConfigMutationRequest(_RequestModel):
     JSON, which the Sync API parses as `POST /configs/validate` does. The web interface sends
     ``document``, because a browser that parses and serializes the file again can change its
     numbers; the CLI sends ``package``. Exactly one is set. The Sync API checks that rule
-    itself, after the administrator check, so this model shared with it does not; the field
+    itself, after checking publishing rights, so this model shared with it does not; the field
     that is not set is omitted.
 
     ``registered_without_validation`` marks the created version as registered without

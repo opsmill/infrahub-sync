@@ -20,9 +20,9 @@
 
 **Independent test:** A Configuration Manager publishes two configurations and cannot plan, apply, install adapters or rotate secrets. A migrated Viewer can inspect the published versions.
 
-- [ ] T009 [P] [US1] Write configuration/read matrix tests in `tests/service/test_configuration_roles.py` for publish, validate, version, browse and identity. Check denials occur before destination calls and preserve the package shape.
-- [ ] T010 [US1] Replace administrator checks in `infrahub_sync/service/config_routes.py`. Provide configuration, adapter selection and credential metadata reads from their existing catalogs. Preserve package checksum, idempotency, reason validation and registrant attribution.
-- [ ] T011 [US1] Replace administrator-based configuration controls in `frontend/src/features/configurations/`, use effective operations in `frontend/src/api/` and check CLI validation/registration via `tests/cli/`. Verify direct URLs, stale privileges and name display.
+- [X] T009 [P] [US1] Write configuration/read matrix tests in `tests/service/test_configuration_roles.py` for publish, validate, version, browse and identity. Check denials occur before destination calls and preserve the package shape.
+- [X] T010 [US1] Replace administrator checks in `infrahub_sync/service/config_routes.py`. Provide configuration, adapter selection and credential metadata reads from their existing catalogs. Preserve package checksum, idempotency, reason validation and registrant attribution.
+- [X] T011 [US1] Replace administrator-based configuration controls in `frontend/src/features/configurations/`, use effective operations in `frontend/src/api/` and check CLI validation/registration via `tests/cli/`. Verify direct URLs, stale privileges and name display.
 
 ## Phase 4 — US2, software and secret administration (P2)
 

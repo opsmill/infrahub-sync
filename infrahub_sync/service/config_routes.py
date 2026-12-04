@@ -61,6 +61,7 @@ from .paging import (
     timestamp_key,
     version_key,
 )
+from .permissions import Permission
 from .service import REASON_REFUSED_MESSAGE, ServiceAPIError, is_free_text
 
 CONFIG_ID_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
@@ -106,7 +107,7 @@ class PackageCheckRequest(BaseModel):
 
     Exactly one field is set. The route checks that rule itself, so that breaking it is the
     `request` refusal of the contract rather than a schema refusal, and so that it is checked
-    only after the caller is known to be an administrator.
+    only after the caller is authorized to publish configurations.
     """
 
     model_config = ConfigDict(extra="forbid", frozen=True, str_strip_whitespace=False)
@@ -793,15 +794,20 @@ def configuration_router(routes: ConfigurationRoutes, authenticate: Any, idempot
     page_limit = Query()
     branch_parameter = Query()
 
+    def require_publisher(
+        principal: Principal, operation: str, reason: str | None = None, *, config_id: str | None = None
+    ) -> None:
+        if Permission.MANAGE_CONFIGURATIONS not in principal.permissions:
+            routes.audit_refusal(principal.actor, operation, reason, config_id=config_id)
+            raise ServiceAPIError(403, "forbidden", "the Configuration Manager role is required")
+
     @router.post("/configs", status_code=201, responses=_MUTATION_ERRORS)
     def register(
         body: ConfigMutationRequest,
         principal: Annotated[Principal, Depends(authenticate)],
         key: Annotated[str, Depends(idempotency_key)],
     ) -> Any:
-        if not principal.administrator:
-            routes.audit_refusal(principal.actor, "register-config", body.reason)
-            raise ServiceAPIError(403, "forbidden", "administrator access is required")
+        require_publisher(principal, "register-config", body.reason)
         routes.require_safe_reason(principal.actor, "register-config", body.reason)
         status, content = routes.mutate(
             actor=principal.actor,
@@ -816,28 +822,26 @@ def configuration_router(routes: ConfigurationRoutes, authenticate: Any, idempot
         )
         return JSONResponse(status_code=status, content=content)
 
-    def check_administrator(principal: Annotated[Principal, Depends(authenticate)]) -> Principal:
-        """Refuse a package check by a caller that is not an administrator.
+    def check_publisher(principal: Annotated[Principal, Depends(authenticate)]) -> Principal:
+        """Require package publishing rights before checking a package.
 
         A dependency, so the refusal comes before FastAPI validates the body and before any
         parsing or destination read: with a branch, the check connects to the address the
         package declares with the destination credential this server holds (critique E1).
         """
-        if not principal.administrator:
-            routes.audit_refusal(principal.actor, "check-config-package", None)
-            raise ServiceAPIError(403, "forbidden", "administrator access is required")
+        require_publisher(principal, "check-config-package")
         return principal
 
     # Registered before the `/configs/{config_id}` routes: `validate` is a valid configuration ID.
     @router.post("/configs/validate")
     def check_package(
         body: PackageCheckRequest,
-        _principal: Annotated[Principal, Depends(check_administrator)],
+        _principal: Annotated[Principal, Depends(check_publisher)],
         offset: Annotated[str, page_offset] = "0",
         limit: Annotated[str, page_limit] = str(_MAX_VALIDATION_FINDINGS_PAGE),
         branch: Annotated[str | None, branch_parameter] = None,
     ) -> PackageCheckResource:
-        """Validate a package without registering it; an administrator token is required."""
+        """Validate a package without registering it. Requires Configuration Manager."""
         return routes.check_package(
             package=body.package,
             document=body.document,
@@ -853,9 +857,7 @@ def configuration_router(routes: ConfigurationRoutes, authenticate: Any, idempot
         principal: Annotated[Principal, Depends(authenticate)],
         key: Annotated[str, Depends(idempotency_key)],
     ) -> Any:
-        if not principal.administrator:
-            routes.audit_refusal(principal.actor, "create-config-version", body.reason, config_id=config_id)
-            raise ServiceAPIError(403, "forbidden", "administrator access is required")
+        require_publisher(principal, "create-config-version", body.reason, config_id=config_id)
         routes.require_safe_reason(principal.actor, "create-config-version", body.reason, config_id=config_id)
         status, content = routes.mutate(
             actor=principal.actor,
@@ -894,7 +896,16 @@ def configuration_router(routes: ConfigurationRoutes, authenticate: Any, idempot
         cursor: Annotated[str | None, Query()] = None,
     ) -> ConfigurationVersionPage:
         """Return one page of a configuration's version summaries, newest version first."""
-        return routes.list_versions(config_id, cursor=cursor, limit=parse_page_limit(limit))
+        page = routes.list_versions(config_id, cursor=cursor, limit=parse_page_limit(limit))
+        if Permission.READ_RUNS in _principal.permissions:
+            return page
+        return page.model_copy(
+            update={
+                "items": tuple(
+                    item.model_copy(update={"latest_run": None, "latest_applied_run": None}) for item in page.items
+                )
+            }
+        )
 
     @router.get("/configs/{config_id}/versions/{registry_version}")
     def get_version(

@@ -232,7 +232,7 @@ export function ConfigurationPage({
       branch: detail.prefill?.branch,
       branchFromRunId: detail.prefill?.runId,
     });
-  const state = versionState(detail);
+  const state = detail.canReadRuns ? versionState(detail) : undefined;
   const entries = mappingEntries(mappings, diff);
   const removed = removedEntries(detail.baseMappings, diff);
   const shownRuns = allRuns ? runItems : runItems.slice(0, RUNS_SHOWN);
@@ -275,6 +275,7 @@ export function ConfigurationPage({
                   </>
                 )}
                 {state.action &&
+                  (state.action.target === "run" || detail.canPlan) &&
                   (state.action.target === "run" && detail.currentRun ? (
                     <Link
                       to="/runs/$runId"
@@ -297,22 +298,25 @@ export function ConfigurationPage({
               </p>
             )}
             {state && <AppliedLine detail={detail} />}
-            <ConfigScheduleLine configId={configId} name={name} latestVersion={latest} />
+            {detail.canReadSchedules && (
+              <ConfigScheduleLine configId={configId} name={name} latestVersion={latest} />
+            )}
           </div>
-          {selected !== undefined ? (
-            <Button
-              variant={!state?.action?.primary && isLatest ? "primary" : "outline"}
-              size="sm"
-              onPress={() => start(selected)}
-            >
-              <PlusIcon />
-              {isLatest ? "Start run" : `Plan version ${selected}`}
-            </Button>
-          ) : (
-            !versions.isPending && (
-              <p className="text-subtle text-xs">Register a version before starting a run.</p>
-            )
-          )}
+          {(detail.canPlan || (isLatest && detail.canSync)) &&
+            (selected !== undefined ? (
+              <Button
+                variant={!state?.action?.primary && isLatest ? "primary" : "outline"}
+                size="sm"
+                onPress={() => start(selected)}
+              >
+                <PlusIcon />
+                {isLatest ? "Start run" : `Plan version ${selected}`}
+              </Button>
+            ) : (
+              !versions.isPending && (
+                <p className="text-subtle text-xs">Register a version before starting a run.</p>
+              )
+            ))}
         </div>
       </header>
 
@@ -348,7 +352,7 @@ export function ConfigurationPage({
           updatedAt={Math.min(...stale.map((q) => q.dataUpdatedAt))}
           onRetry={() => {
             void config.refetch();
-            void runs.refetch();
+            if (detail.canReadRuns) void runs.refetch();
             void versions.refetch();
           }}
         />
@@ -455,55 +459,57 @@ export function ConfigurationPage({
             )}
           </section>
 
-          <section aria-labelledby="runs" className="flex flex-col gap-2">
-            <SectionHeading
-              id="runs"
-              title={`Latest runs of version ${selected}`}
-              count={runs.data ? runItems.length : undefined}
-            />
-            {runs.data ? (
-              runItems.length === 0 ? (
-                <Card>
-                  <p className="px-4 py-6 text-center text-foreground-muted text-sm">
-                    No run has used version {selected} yet.
-                  </p>
-                </Card>
+          {detail.canReadRuns && (
+            <section aria-labelledby="runs" className="flex flex-col gap-2">
+              <SectionHeading
+                id="runs"
+                title={`Latest runs of version ${selected}`}
+                count={runs.data ? runItems.length : undefined}
+              />
+              {runs.data ? (
+                runItems.length === 0 ? (
+                  <Card>
+                    <p className="px-4 py-6 text-center text-foreground-muted text-sm">
+                      No run has used version {selected} yet.
+                    </p>
+                  </Card>
+                ) : (
+                  <>
+                    <RunsTable
+                      runs={shownRuns}
+                      states={detail.runStates}
+                      label={`Latest runs of version ${selected}`}
+                    />
+                    <div className="flex flex-wrap items-center gap-x-4">
+                      {runItems.length > RUNS_SHOWN && (
+                        <button
+                          type="button"
+                          aria-expanded={allRuns}
+                          onClick={() => setAllRuns((v) => !v)}
+                          className={textAction()}
+                        >
+                          {allRuns ? "Show less" : "Show more"}
+                          <ChevronRightIcon
+                            className={cn("size-3.5", allRuns ? "-rotate-90" : "rotate-90")}
+                          />
+                        </button>
+                      )}
+                      {runs.data.next_cursor && (
+                        <Link to="/runs" search={{ config: configId }} className={textAction()}>
+                          View all runs of this configuration
+                          <ChevronRightIcon />
+                        </Link>
+                      )}
+                    </div>
+                  </>
+                )
+              ) : runs.isPending ? (
+                <RunsTableSkeleton rows={4} withConfig={false} />
               ) : (
-                <>
-                  <RunsTable
-                    runs={shownRuns}
-                    states={detail.runStates}
-                    label={`Latest runs of version ${selected}`}
-                  />
-                  <div className="flex flex-wrap items-center gap-x-4">
-                    {runItems.length > RUNS_SHOWN && (
-                      <button
-                        type="button"
-                        aria-expanded={allRuns}
-                        onClick={() => setAllRuns((v) => !v)}
-                        className={textAction()}
-                      >
-                        {allRuns ? "Show less" : "Show more"}
-                        <ChevronRightIcon
-                          className={cn("size-3.5", allRuns ? "-rotate-90" : "rotate-90")}
-                        />
-                      </button>
-                    )}
-                    {runs.data.next_cursor && (
-                      <Link to="/runs" search={{ config: configId }} className={textAction()}>
-                        View all runs of this configuration
-                        <ChevronRightIcon />
-                      </Link>
-                    )}
-                  </div>
-                </>
-              )
-            ) : runs.isPending ? (
-              <RunsTableSkeleton rows={4} withConfig={false} />
-            ) : (
-              <ErrorPanel error={runs.error} onRetry={() => runs.refetch()} compact />
-            )}
-          </section>
+                <ErrorPanel error={runs.error} onRetry={() => runs.refetch()} compact />
+              )}
+            </section>
+          )}
         </div>
       )}
 
@@ -524,7 +530,9 @@ export function ConfigurationPage({
           })
         }
       />
-      {starting && <StartRunDialog target={starting} onClose={() => setStarting(null)} />}
+      {starting && (detail.canPlan || detail.canSync) && (
+        <StartRunDialog target={starting} onClose={() => setStarting(null)} />
+      )}
     </>
   );
 }

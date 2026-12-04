@@ -259,7 +259,7 @@ export interface paths {
         put?: never;
         /**
          * Check Package
-         * @description Validate a package without registering it; an administrator token is required.
+         * @description Validate a package without registering it. Requires Configuration Manager.
          */
         post: operations["check_package_configs_validate_post"];
         delete?: never;
@@ -2291,7 +2291,7 @@ export interface components {
          *     JSON, which the Sync API parses as `POST /configs/validate` does. The web interface sends
          *     ``document``, because a browser that parses and serializes the file again can change its
          *     numbers; the CLI sends ``package``. Exactly one is set. The Sync API checks that rule
-         *     itself, after the administrator check, so this model shared with it does not; the field
+         *     itself, after checking publishing rights, so this model shared with it does not; the field
          *     that is not set is omitted.
          *
          *     ``registered_without_validation`` marks the created version as registered without
@@ -2906,7 +2906,7 @@ export interface components {
          *
          *     Exactly one field is set. The route checks that rule itself, so that breaking it is the
          *     `request` refusal of the contract rather than a schema refusal, and so that it is checked
-         *     only after the caller is known to be an administrator.
+         *     only after the caller is authorized to publish configurations.
          */
         PackageCheckRequest: {
             /** Package */

@@ -53,11 +53,14 @@ const check = {
 } as unknown as PackageCheck;
 
 /** Renders inside a router with a `/credentials` route, as the signed-in account given. */
-async function show(node: ReactNode, { administrator }: { administrator: boolean }) {
+async function show(node: ReactNode, { canManageCredentials }: { canManageCredentials: boolean }) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: Number.POSITIVE_INFINITY } },
   });
-  client.setQueryData(meQuery().queryKey, { administrator } as never);
+  client.setQueryData(meQuery().queryKey, {
+    administrator: false,
+    permissions: canManageCredentials ? ["manage-credentials"] : [],
+  } as never);
   client.setQueryData(credentialsQuery().queryKey, []);
   const root = createRootRoute({ component: () => node });
   const router = createRouter({
@@ -93,8 +96,8 @@ const result = (locked: boolean, onRetry = vi.fn()) => (
 afterEach(cleanup);
 
 describe("ValidationResult with a finding about a stored credential", () => {
-  it("shows an administrator the link that opens the create form for the credential", async () => {
-    await show(result(false), { administrator: true });
+  it("shows a Credential Manager the link that opens the create form for the credential", async () => {
+    await show(result(false), { canManageCredentials: true });
 
     const link = screen.getByRole("link", { name: /Create credential apic-account/ });
     expect(link.getAttribute("href")).toBe("/credentials?new=apic-account");
@@ -102,23 +105,23 @@ describe("ValidationResult with a finding about a stored credential", () => {
     expect(screen.getAllByRole("link")).toHaveLength(1);
   });
 
-  it("tells another account to ask an administrator", async () => {
-    await show(result(false), { administrator: false });
+  it("tells another account to ask a Credential Manager", async () => {
+    await show(result(false), { canManageCredentials: false });
 
     expect(screen.queryByRole("link")).toBeNull();
-    expect(screen.getByText(/Ask an administrator to create the credential/)).toBeTruthy();
+    expect(screen.getByText(/Ask a Credential Manager to create the credential/)).toBeTruthy();
   });
 
   it("runs the check again when Validate again is pressed", async () => {
     const onRetry = vi.fn();
-    await show(result(false, onRetry), { administrator: true });
+    await show(result(false, onRetry), { canManageCredentials: true });
 
     fireEvent.click(screen.getByRole("button", { name: "Validate again" }));
     expect(onRetry).toHaveBeenCalledTimes(1);
   });
 
   it("does not offer Validate again once the registration is sent", async () => {
-    await show(result(true), { administrator: true });
+    await show(result(true), { canManageCredentials: true });
 
     expect(screen.queryByRole("button", { name: "Validate again" })).toBeNull();
   });
@@ -136,7 +139,7 @@ describe("ValidationResult with a finding about a stored credential", () => {
         locked={false}
         onRetry={vi.fn()}
       />,
-      { administrator: true }
+      { canManageCredentials: true }
     );
 
     expect(screen.queryByRole("button", { name: "Validate again" })).toBeNull();
@@ -168,7 +171,7 @@ describe("CredentialRefusal", () => {
           },
         ]}
       />,
-      { administrator: true }
+      { canManageCredentials: true }
     );
 
     const links = screen.getAllByRole("link");
