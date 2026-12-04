@@ -1,0 +1,29 @@
+adapters/nautobot/tests/test_local_plugin.py
+  s_91860208b0255e::t_453c448d2a9021 1-9
+docs/docs/adapters/nautobot.mdx
+  s_91860208b0255e::t_453c448d2a9021 29-32
+adapters/nautobot/pyproject.toml
+  s_91860208b0255e::t_453c448d2a9021 15-17
+examples/nautobot-v1_to_infrahub/nautobot/sync_adapter.py
+  s_91860208b0255e::t_453c448d2a9021 16,31-32,40-43
+examples/nautobot-v1_to_infrahub/nautobot/sync_models.py
+  s_91860208b0255e::t_453c448d2a9021 255
+examples/nautobot-v2_to_infrahub/nautobot/sync_adapter.py
+  s_91860208b0255e::t_453c448d2a9021 16,33-34,42-45,51,54,60-61,64
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "ab723215803d377ded2ba2b369584241b9cb7f42",
+  "prompts": {},
+  "sessions": {
+    "s_91860208b0255e": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23d9a-e9ec-7290-86f5-f86054984e94",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
