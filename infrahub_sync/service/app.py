@@ -778,6 +778,9 @@ def create_app(
             actor=principal.actor if principal.name is None else principal.name,
             administrator=principal.administrator,
             roles=tuple(sorted(principal.roles)),
+            handoff_required_for=service.accounts.projection.handoff_required_for(principal.actor)
+            if principal.delegated_credentials
+            else (),
             permissions=tuple(sorted(principal.permissions)),
             approval_required=approval_required(),
             source_builds=source_builds,

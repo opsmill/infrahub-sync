@@ -872,6 +872,7 @@ class PrincipalResource(_ResourceModel):
 
     actor: str
     administrator: bool
+    handoff_required_for: tuple[str, ...] = ()
     roles: tuple[Role, ...] = ()
     permissions: tuple[Permission, ...] = ()
     approval_required: bool = False
@@ -1786,12 +1787,41 @@ class RoleChangeResource(_ResourceModel):
     name: str
     role: Role
     action: Literal["grant", "revoke"]
-    state: Literal["applied"] = "applied"
+    state: Literal["applied", "pending"] = "applied"
+    request_id: str | None = None
+
+
+class RoleDecisionRequest(_RequestModel):
+    """The administrator's decision about one pending role change."""
+
+    decision: Literal["approve", "decline"]
+
+
+class RoleRequestResource(_ResourceModel):
+    """A role request with its participants' public display names."""
+
+    request_id: str
+    requester: str
+    name: str
+    role: Role
+    action: Literal["grant", "revoke"]
+    state: Literal["pending", "approved", "declined"]
+    created_at: datetime
+    decider: str | None = None
+    decided_at: datetime | None = None
+
+
+class RoleRequestPage(_ResourceModel):
+    """One cursor page of the caller's visible role requests."""
+
+    items: tuple[RoleRequestResource, ...]
+    next_cursor: str | None = None
 
 
 class AccountResource(_ResourceModel):
     """What the Sync API shows of a local account: its name, its level and its state."""
 
+    handoff_required_for: tuple[str, ...] = ()
     roles: tuple[Role, ...] = ()
     name: str
     administrator: bool

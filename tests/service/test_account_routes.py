@@ -114,6 +114,7 @@ def test_create_returns_the_account_without_its_identifier_or_its_password(
         "created_at": "2026-11-18T09:00:00Z",
         "sign_in_refused_until": None,
         "roles": [],
+        "handoff_required_for": [],
     }
     assert PASSWORD not in response.text
     assert api.gate.hashes == 1
@@ -429,7 +430,7 @@ def test_an_administrator_ends_the_refusal_of_admin(api: AccountApi, root: dict[
 
 @pytest.mark.parametrize(("method", "path", "body"), _ADMINISTRATOR_ROUTES, ids=_ROUTE_IDS)
 @pytest.mark.parametrize("valid_body", [True, False], ids=["valid-body", "invalid-body"])
-def test_every_route_answers_forbidden_to_an_account_that_is_not_an_administrator(
+def test_management_routes_refuse_an_account_without_management_rights(
     api: AccountApi, method: str, path: str, body: dict[str, Any] | None, *, valid_body: bool
 ) -> None:
     """The refusal comes before every other check: a body that matches no schema gets it too."""
@@ -438,7 +439,7 @@ def test_every_route_answers_forbidden_to_an_account_that_is_not_an_administrato
 
     response = api.call(method, path, alice, json=sent)
 
-    assert _error(response, 403, "forbidden")["message"] == account_actions.ADMINISTRATOR_REQUIRED_MESSAGE
+    assert _error(response, 403, "forbidden")["message"] == "account manager or administrator access is required"
     (refusal,) = api.refusals("refused-authorization")
     assert refusal.event_type == "infrahub_sync.account.refused"
     assert refusal.actor == api.identifier("alice")
@@ -509,6 +510,7 @@ def test_admin_is_read_and_listed_as_managed_by_the_environment(api: AccountApi,
         "created_at": T0.isoformat().replace("+00:00", "Z"),
         "sign_in_refused_until": None,
         "roles": [],
+        "handoff_required_for": [],
     }
 
 

@@ -54,6 +54,8 @@ class Principal(BaseModel):
     name: str | None = None
     kind: CredentialKind | None = None
     session_id: str | None = None
+    delegated_credentials: bool = Field(default=False, exclude=True)
+    credential_id: str | None = Field(default=None, exclude=True, repr=False)
     worker: bool = False
     roles: tuple[Role, ...] = ()
 
@@ -168,6 +170,8 @@ class StoreAccountResolver:
                 roles=account.roles,
                 name=account.name,
                 kind=resolved.kind,
+                credential_id=resolved.credential_id,
+                delegated_credentials=account.custodian_id is not None,
                 session_id=resolved.credential_id if resolved.kind == "session" else None,
                 worker=is_worker_account(account),
             )

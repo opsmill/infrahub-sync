@@ -92,6 +92,7 @@ from infrahub_sync.product_store.models import (
     SCHEDULE_STOPPED_EVENT_TYPE,
     SHA256_PATTERN,
     Account,
+    AccountRoleRequest,
     AccountSession,
     AccountToken,
     AdapterVersion,
@@ -114,6 +115,7 @@ from infrahub_sync.product_store.models import (
     ConfigurationVersionSummary,
     CredentialBlock,
     CredentialUse,
+    EventDetails,
     EventFilters,
     EventOrder,
     EventPage,
@@ -155,6 +157,7 @@ if TYPE_CHECKING:
     from infrahub_sync.account_roles import Role
     from infrahub_sync.adapter_files.declaration import AdapterDeclaration
     from infrahub_sync.potenda.read_progress import Side
+    from infrahub_sync.product_store.accounts import AccountAuthority
     from infrahub_sync.product_store.adapter_access_value import EncryptedValue
     from infrahub_sync.product_store.adapter_builds import BuildJob, NewBuildJob
     from infrahub_sync.product_store.adapter_health import AdapterHealthSummary
@@ -285,6 +288,20 @@ CREATE TABLE IF NOT EXISTS account_custody (
     account_id TEXT PRIMARY KEY REFERENCES accounts(account_id),
     custodian_id TEXT NOT NULL REFERENCES accounts(account_id)
 );
+CREATE TABLE IF NOT EXISTS account_prior_custodians (
+    account_id TEXT NOT NULL REFERENCES accounts(account_id),
+    custodian_id TEXT NOT NULL REFERENCES accounts(account_id),
+    PRIMARY KEY (account_id, custodian_id)
+);
+CREATE TABLE IF NOT EXISTS account_role_requests (
+    request_id TEXT PRIMARY KEY, requester_id TEXT NOT NULL REFERENCES accounts(account_id),
+    target_id TEXT NOT NULL REFERENCES accounts(account_id), role TEXT NOT NULL,
+    action TEXT NOT NULL CHECK (action IN ('grant', 'revoke')),
+    state TEXT NOT NULL CHECK (state IN ('pending', 'approved', 'declined')),
+    created_at TEXT NOT NULL, decider_id TEXT REFERENCES accounts(account_id), decided_at TEXT
+);
+CREATE INDEX IF NOT EXISTS role_requests_requester ON account_role_requests(requester_id, request_id);
+CREATE INDEX IF NOT EXISTS role_requests_target ON account_role_requests(target_id, state);
 CREATE TABLE IF NOT EXISTS store_migrations (
     name TEXT PRIMARY KEY
 );
@@ -1707,6 +1724,7 @@ class _RunStore(Protocol):  # pylint: disable=too-many-public-methods
         custodian_id: str | None = None,
         now: datetime | None = None,
         event_for: Callable[[str], AuditEvent] | None = None,
+        managed_by: AccountAuthority | None = None,
     ) -> Account: ...
 
     def lookup_account(self, account_id: str) -> Account | None: ...
@@ -1717,14 +1735,34 @@ class _RunStore(Protocol):  # pylint: disable=too-many-public-methods
 
     def list_accounts(self, *, disabled: bool | None = None) -> tuple[Account, ...]: ...
 
+    def handoff_required_for(self, account_id: str) -> tuple[str, ...]: ...
+
     def decide_account_role(
-        self, receipt: MutationReceipt, role: Role, *, granted: bool, event: AuditEvent
-    ) -> None: ...
+        self,
+        receipt: MutationReceipt,
+        role: Role,
+        *,
+        granted: bool,
+        event: AuditEvent,
+        credential_id: str | None = None,
+    ) -> MutationReceipt: ...
+
+    def review_role_request(
+        self, receipt: MutationReceipt, *, approve: bool, credential_id: str | None = None
+    ) -> AccountRoleRequest: ...
+
+    def list_role_requests(self, actor: str, *, after: str, limit: int) -> tuple[AccountRoleRequest, ...]: ...
 
     def set_account_role(self, account_id: str, role: Role, *, granted: bool) -> bool: ...
 
     def set_account_level(
-        self, account_id: str, *, administrator: bool, now: datetime | None = None, event: AuditEvent | None = None
+        self,
+        account_id: str,
+        *,
+        administrator: bool,
+        now: datetime | None = None,
+        event: AuditEvent | None = None,
+        credential_id: str | None = None,
     ) -> bool: ...
 
     def set_account_password_hash(
@@ -1740,17 +1778,37 @@ class _RunStore(Protocol):  # pylint: disable=too-many-public-methods
         keep_session_id: str | None = None,
         clear_sign_in_name: str | None = None,
         now: datetime | None = None,
+        managed_by: AccountAuthority | None = None,
+        handoff: bool = False,
+        checked: Account | None = None,
     ) -> bool: ...
 
     def disable_account(
-        self, account_id: str, *, now: datetime | None = None, event: AuditEvent | None = None
+        self,
+        account_id: str,
+        *,
+        now: datetime | None = None,
+        event: AuditEvent | None = None,
+        managed_by: AccountAuthority | None = None,
     ) -> bool: ...
 
     def enable_account(
-        self, account_id: str, *, now: datetime | None = None, event: AuditEvent | None = None
+        self,
+        account_id: str,
+        *,
+        now: datetime | None = None,
+        event: AuditEvent | None = None,
+        managed_by: AccountAuthority | None = None,
     ) -> bool: ...
 
-    def delete_account(self, account_id: str, *, event: AuditEvent, now: datetime | None = None) -> Account | None: ...
+    def delete_account(
+        self,
+        account_id: str,
+        *,
+        event: AuditEvent,
+        now: datetime | None = None,
+        managed_by: AccountAuthority | None = None,
+    ) -> Account | None: ...
 
     def create_account_token(
         self,
@@ -1762,11 +1820,19 @@ class _RunStore(Protocol):  # pylint: disable=too-many-public-methods
         environment_managed: bool = False,
         now: datetime | None = None,
         event: AuditEvent | None = None,
+        issuing_credential: str | None = None,
     ) -> AccountToken: ...
 
     def list_account_tokens(self, account_id: str) -> tuple[AccountToken, ...]: ...
 
-    def delete_account_token(self, account_id: str, token_id: str, *, event: AuditEvent | None = None) -> bool: ...
+    def delete_account_token(
+        self,
+        account_id: str,
+        token_id: str,
+        *,
+        event: AuditEvent | None = None,
+        managed_by: AccountAuthority | None = None,
+    ) -> bool: ...
 
     def delete_account_tokens(self, account_id: str) -> int: ...
 
@@ -1806,7 +1872,9 @@ class _RunStore(Protocol):  # pylint: disable=too-many-public-methods
         self, name: str, *, now: datetime | None = None, bound: int = SIGN_IN_ATTEMPTS_BOUND
     ) -> SignInAttempt: ...
 
-    def clear_sign_in_attempts(self, name: str, *, event: AuditEvent | None = None) -> bool: ...
+    def clear_sign_in_attempts(
+        self, name: str, *, event: AuditEvent | None = None, managed_target: tuple[str, AccountAuthority] | None = None
+    ) -> bool: ...
 
     def create_stored_credential(
         self,
@@ -5827,6 +5895,7 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
         custodian_id: str | None = None,
         now: datetime | None = None,
         event_for: Callable[[str], AuditEvent] | None = None,
+        managed_by: AccountAuthority | None = None,
     ) -> Account:
         """Create an active account with a new identifier and a new short identifier.
 
@@ -5841,6 +5910,13 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
         for _attempt in range(_ACCOUNT_IDENTIFIER_ATTEMPTS):
             try:
                 with self._transaction() as cursor:
+                    if managed_by:
+                        subjects, _ = account_statements.lock_access_participants(cursor, self._sql, managed_by.actor)
+                        managed_by.recheck(cursor, self._sql)
+                        manager = account_statements.require_manager(
+                            subjects, managed_by.actor, administrator=administrator
+                        )
+                        custodian_id = None if manager.administrator else managed_by.actor
                     account = account_statements.create_account(
                         cursor,
                         self._sql,
@@ -5889,57 +5965,190 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
         with self._reading() as cursor:
             return account_statements.list_accounts(cursor, self._sql, disabled=disabled)
 
-    def decide_account_role(self, receipt: MutationReceipt, role: Role, *, granted: bool, event: AuditEvent) -> None:
-        """Commit an authorized decision, its single audit event and its replay receipt together."""
+    def _record_role_receipt(self, cursor: _Cursor, receipt: MutationReceipt) -> MutationReceipt | None:
+        """Reserve the caller's key, or return the original outcome for exactly the same request."""
+        cursor.execute(
+            self._sql(_INSERT_MUTATION_RECEIPT + " ON CONFLICT (actor, key_digest) DO NOTHING"),
+            _receipt_values(receipt),
+        )
+        if cursor.rowcount:
+            return None
+        cursor.execute(self._sql(_SELECT_MUTATION_RECEIPT), (receipt.actor, receipt.key_digest))
+        row = cursor.fetchone()
+        if row is None or (prior := _receipt_from_row(row)).request_fingerprint != receipt.request_fingerprint:
+            raise account_statements.RoleDecisionError(account_statements.ROLE_KEY_CONFLICT)
+        return prior
+
+    def handoff_required_for(self, account_id: str) -> tuple[str, ...]:
+        """Report which grants require independent password handoff for this account."""
+        with self._reading() as cursor:
+            return account_statements.handoff_required_for(cursor, self._sql, account_id)
+
+    def decide_account_role(
+        self,
+        receipt: MutationReceipt,
+        role: Role,
+        *,
+        granted: bool,
+        event: AuditEvent,
+        credential_id: str | None = None,
+    ) -> MutationReceipt:
+        """Apply a held role to a peer, or persist an inert request for independent review."""
         with self._transaction() as cursor:
-            target, custodian = account_statements.lock_access_participants(
+            subjects, custodians = account_statements.lock_access_participants(
                 cursor, self._sql, receipt.resource_id, receipt.actor
             )
-            if target is None or target.deleted_at:
-                raise account_statements.RoleDecisionError(account_statements.ROLE_TARGET_NOT_FOUND)
-            if (
-                target.disabled
-                or target.environment_managed
-                or target.administrator
-                or target.account_id == receipt.actor
-            ):
-                raise account_statements.RoleDecisionError(account_statements.ROLE_CHANGE_FORBIDDEN)
-            if granted:
-                account_statements.require_custody(target, custodian, role=role)
-            cursor.execute(
-                self._sql(_INSERT_MUTATION_RECEIPT + " ON CONFLICT (actor, key_digest) DO NOTHING"),
-                _receipt_values(receipt),
-            )
-            if cursor.rowcount == 0:
-                cursor.execute(self._sql(_SELECT_MUTATION_RECEIPT), (receipt.actor, receipt.key_digest))
-                row = cursor.fetchone()
-                if row is None or _receipt_from_row(row).request_fingerprint != receipt.request_fingerprint:
-                    raise account_statements.RoleDecisionError(account_statements.ROLE_KEY_CONFLICT)
-                return
-            account_statements.set_account_role(cursor, self._sql, target.account_id, role, granted=granted)
+            account_statements.AccountAuthority(receipt.actor, credential_id).recheck(cursor, self._sql)
+            manager = account_statements.require_manager(subjects, receipt.actor)
+            target = account_statements.require_target(subjects, receipt.resource_id)
+            direct = manager.administrator or (role in manager.roles and manager.account_id != target.account_id)
+            if direct and granted:
+                account_statements.require_custody(target, subjects, custodians, role=role)
+            request_id = f"req-{uuid4().hex}"
+            if not direct:
+                receipt = receipt.model_copy(
+                    update={
+                        "response_status": 202,
+                        "response_body": {
+                            **(receipt.response_body or {}),
+                            "state": "pending",
+                            "request_id": request_id,
+                        },
+                    }
+                )
+            replay = self._record_role_receipt(cursor, receipt)
+            if replay is not None:
+                if replay.response_status == 200 and not direct:
+                    raise account_statements.RoleDecisionError(account_statements.ROLE_CHANGE_FORBIDDEN)
+                return replay
+            if direct:
+                account_statements.set_account_role(cursor, self._sql, target.account_id, role, granted=granted)
+            else:
+                if (role in target.roles) == granted:
+                    raise account_statements.RoleDecisionError(account_statements.ROLE_REQUEST_CONFLICT)
+                cursor.execute(
+                    self._sql(
+                        "INSERT INTO account_role_requests (request_id, requester_id, target_id, role, action, state, created_at) "
+                        "VALUES (?, ?, ?, ?, ?, 'pending', ?)"
+                    ),
+                    (
+                        request_id,
+                        receipt.actor,
+                        target.account_id,
+                        role.value,
+                        "grant" if granted else "revoke",
+                        receipt.created_at.isoformat(),
+                    ),
+                )
+                event = event.model_copy(
+                    update={
+                        "event_type": "infrahub_sync.account.role_requested",
+                        "outcome": "pending",
+                        "details": EventDetails(reason_detail={"request_id": request_id}),
+                    }
+                )
             self._insert_event(cursor, event)
+            return receipt
+
+    def review_role_request(
+        self, receipt: MutationReceipt, *, approve: bool, credential_id: str | None = None
+    ) -> AccountRoleRequest:
+        """Revalidate all parties, record the terminal decision and update rights exactly once."""
+        with self._transaction() as cursor:
+            before = account_statements.read_role_request(cursor, self._sql, receipt.resource_id)
+            subjects, custodians = account_statements.lock_access_participants(
+                cursor, self._sql, before.target_id, before.requester_id, receipt.actor
+            )
+            request = account_statements.read_role_request(cursor, self._sql, before.request_id)
+            account_statements.AccountAuthority(receipt.actor, credential_id).recheck(cursor, self._sql)
+            account_statements.require_manager(subjects, receipt.actor, administrator=True)
+            account_statements.require_manager(subjects, request.requester_id)
+            target = account_statements.require_target(subjects, request.target_id)
+            if receipt.actor in (target.account_id, request.requester_id):
+                raise account_statements.RoleDecisionError(account_statements.ROLE_CHANGE_FORBIDDEN)
+            granted = request.action == "grant"
+            if approve and granted:
+                account_statements.require_custody(target, subjects, custodians, role=request.role)
+            state = "approved" if approve else "declined"
+            decision = request.model_copy(
+                update={"state": state, "decider_id": receipt.actor, "decided_at": receipt.created_at}
+            )
+            result = request if request.state != "pending" else decision
+            receipt = receipt.model_copy(update={"response_body": result.model_dump(mode="json")})
+            self._record_role_receipt(cursor, receipt)
+            if request.state != "pending":
+                if request.state != state:
+                    raise account_statements.RoleDecisionError(account_statements.ROLE_REQUEST_CONFLICT)
+                return request
+            if (request.role in target.roles) == granted:
+                raise account_statements.RoleDecisionError(account_statements.ROLE_REQUEST_CONFLICT)
+            if approve:
+                account_statements.set_account_role(cursor, self._sql, request.target_id, request.role, granted=granted)
+            cursor.execute(
+                self._sql(
+                    "UPDATE account_role_requests SET state = ?, decider_id = ?, decided_at = ? WHERE request_id = ?"
+                ),
+                (state, receipt.actor, receipt.created_at.isoformat(), request.request_id),
+            )
+            self._insert_event(
+                cursor,
+                AuditEvent(
+                    event_id=f"a-{uuid4().hex}",
+                    run_id=None,
+                    actor=receipt.actor,
+                    outcome=state,
+                    reason=None,
+                    operation=f"{receipt.operation}-{request.action}-{request.role.value}",
+                    event_type="infrahub_sync.account.role_decided",
+                    created_at=receipt.created_at,
+                    related=tuple(
+                        RelatedResource(kind="account", id=i)
+                        for i in sorted({receipt.actor, request.requester_id, request.target_id})
+                    ),
+                    details=EventDetails(reason_detail={"request_id": request.request_id}),
+                ),
+            )
+            return decision
+
+    def list_role_requests(self, actor: str, *, after: str, limit: int) -> tuple[AccountRoleRequest, ...]:
+        """Read a cursor page scoped to the current manager."""
+        with self._transaction() as cursor:
+            subjects, _ = account_statements.lock_access_participants(cursor, self._sql, actor)
+            manager = account_statements.require_manager(subjects, actor)
+            return account_statements.list_role_requests(
+                cursor, self._sql, None if manager.administrator else actor, after, limit
+            )
 
     def set_account_role(self, account_id: str, role: Role, *, granted: bool) -> bool:
         """Change one assignment in the account row's transaction. Return whether it changed."""
         with self._transaction() as cursor:
-            target, custodian = account_statements.lock_access_participants(cursor, self._sql, account_id)
-            if granted and target is not None:
-                account_statements.require_custody(target, custodian, role=role)
+            subjects, custodians = account_statements.lock_access_participants(cursor, self._sql, account_id)
+            if granted and (target := subjects.get(account_id)) is not None:
+                account_statements.require_custody(target, subjects, custodians, role=role)
             return account_statements.set_account_role(cursor, self._sql, account_id, role, granted=granted)
 
     def set_account_level(
-        self, account_id: str, *, administrator: bool, now: datetime | None = None, event: AuditEvent | None = None
+        self,
+        account_id: str,
+        *,
+        administrator: bool,
+        now: datetime | None = None,
+        event: AuditEvent | None = None,
+        credential_id: str | None = None,
     ) -> bool:
         """Set whether the account is an administrator, and write ``event`` in the same transaction.
 
         Return whether an account changed; the event is written only then.
         """
         with self._transaction() as cursor:
-            target, custodian = account_statements.lock_access_participants(
-                cursor, self._sql, account_id, event.actor if event else None
+            subjects, custodians = account_statements.lock_access_participants(
+                cursor, self._sql, account_id, *((event.actor,) if event else ())
             )
-            if administrator and target is not None:
-                account_statements.require_custody(target, custodian, promotion=True)
+            if event:
+                account_statements.AccountAuthority(event.actor, credential_id).recheck(cursor, self._sql)
+                account_statements.require_manager(subjects, event.actor, administrator=True)
+            if administrator and (target := subjects.get(account_id)) is not None:
+                account_statements.require_custody(target, subjects, custodians, promotion=True)
             changed = account_statements.set_account_level(
                 cursor, self._sql, account_id, administrator=administrator, now=_now(now)
             )
@@ -5963,6 +6172,9 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
         keep_session_id: str | None = None,
         clear_sign_in_name: str | None = None,
         now: datetime | None = None,
+        managed_by: AccountAuthority | None = None,
+        handoff: bool = False,
+        checked: Account | None = None,
     ) -> bool:
         """Store a new password hash, end the sessions and write the event, in one transaction.
 
@@ -5971,6 +6183,28 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
         changed; nothing is written when no account that is not deleted has the identifier.
         """
         with self._transaction() as cursor:
+            if managed_by:
+                manager = account_statements.require_management(
+                    cursor, self._sql, account_id, managed_by, administrator=handoff
+                )
+                if handoff:
+                    if managed_by.actor == account_id:
+                        raise account_statements.RoleDecisionError(account_statements.ROLE_CHANGE_FORBIDDEN)
+                    cursor.execute(self._sql("DELETE FROM account_custody WHERE account_id = ?"), (account_id,))
+                    cursor.execute(
+                        self._sql("DELETE FROM account_prior_custodians WHERE account_id = ?"), (account_id,)
+                    )
+                    account_statements.delete_tokens(cursor, self._sql, account_id)
+                elif not manager.administrator:
+                    account_statements.record_custody(cursor, self._sql, account_id, managed_by.actor)
+                    account_statements.delete_tokens(cursor, self._sql, account_id)
+            if checked is not None:
+                if handoff:
+                    latest = account_statements.read_account(cursor, self._sql, account_id)
+                    if latest is None or latest.password_hash != checked.password_hash:
+                        raise account_statements.RoleDecisionError(account_statements.HANDOFF_STALE)
+                else:
+                    account_statements.lock_active_account(cursor, self._sql, account_id, signed_in=checked)
             if not account_statements.set_account_password_hash(
                 cursor, self._sql, account_id, password_hash=password_hash, now=_now(now)
             ):
@@ -5984,26 +6218,51 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
             self._insert_event(cursor, event)
             return True
 
-    def disable_account(self, account_id: str, *, now: datetime | None = None, event: AuditEvent | None = None) -> bool:
+    def disable_account(
+        self,
+        account_id: str,
+        *,
+        now: datetime | None = None,
+        event: AuditEvent | None = None,
+        managed_by: AccountAuthority | None = None,
+    ) -> bool:
         """Disable the account, delete its tokens and its sessions, and write ``event``, in one transaction.
 
         Return whether an account changed; the event is written only then.
         """
         with self._transaction() as cursor:
+            if managed_by:
+                account_statements.require_management(cursor, self._sql, account_id, managed_by)
             changed = account_statements.disable_account(cursor, self._sql, account_id, now=_now(now))
             if changed and event is not None:
                 self._insert_event(cursor, event)
             return changed
 
-    def enable_account(self, account_id: str, *, now: datetime | None = None, event: AuditEvent | None = None) -> bool:
+    def enable_account(
+        self,
+        account_id: str,
+        *,
+        now: datetime | None = None,
+        event: AuditEvent | None = None,
+        managed_by: AccountAuthority | None = None,
+    ) -> bool:
         """Enable the account and write ``event``, in one transaction. Return whether an account changed."""
         with self._transaction() as cursor:
+            if managed_by:
+                account_statements.require_management(cursor, self._sql, account_id, managed_by)
             changed = account_statements.enable_account(cursor, self._sql, account_id, now=_now(now))
             if changed and event is not None:
                 self._insert_event(cursor, event)
             return changed
 
-    def delete_account(self, account_id: str, *, event: AuditEvent, now: datetime | None = None) -> Account | None:
+    def delete_account(
+        self,
+        account_id: str,
+        *,
+        event: AuditEvent,
+        now: datetime | None = None,
+        managed_by: AccountAuthority | None = None,
+    ) -> Account | None:
         """Delete the account and write the event of the deletion, in one transaction.
 
         Return the account as it was before the deletion, or nothing when no account that is not
@@ -6011,6 +6270,8 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
         the deletion back.
         """
         with self._transaction() as cursor:
+            if managed_by:
+                account_statements.require_management(cursor, self._sql, account_id, managed_by)
             deleted = account_statements.delete_account(cursor, self._sql, account_id, now=_now(now))
             if deleted is not None:
                 self._insert_event(cursor, event)
@@ -6026,6 +6287,7 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
         environment_managed: bool = False,
         now: datetime | None = None,
         event: AuditEvent | None = None,
+        issuing_credential: str | None = None,
     ) -> AccountToken:
         """Create an API token row from the digest of its value, and write ``event``, in one transaction.
 
@@ -6040,6 +6302,8 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
         try:
             with self._transaction() as cursor:
                 account_statements.lock_active_account(cursor, self._sql, account_id)
+                if issuing_credential is not None:
+                    account_statements.require_current_credential(cursor, self._sql, account_id, issuing_credential)
                 token = account_statements.create_token(
                     cursor,
                     self._sql,
@@ -6072,12 +6336,21 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
         with self._reading() as cursor:
             return account_statements.list_tokens(cursor, self._sql, account_id)
 
-    def delete_account_token(self, account_id: str, token_id: str, *, event: AuditEvent | None = None) -> bool:
+    def delete_account_token(
+        self,
+        account_id: str,
+        token_id: str,
+        *,
+        event: AuditEvent | None = None,
+        managed_by: AccountAuthority | None = None,
+    ) -> bool:
         """Delete one API token of the account and write ``event``, in one transaction.
 
         Return whether a token was deleted; the event is written only then.
         """
         with self._transaction() as cursor:
+            if managed_by:
+                account_statements.require_management(cursor, self._sql, account_id, managed_by)
             deleted = account_statements.delete_token(cursor, self._sql, account_id, token_id)
             if deleted and event is not None:
                 self._insert_event(cursor, event)
@@ -6226,12 +6499,16 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
                 cursor.execute(_SQLITE_BEGIN_IMMEDIATE)
             return account_statements.record_sign_in_failure(cursor, self._sql, name, now=_now(now), bound=bound)
 
-    def clear_sign_in_attempts(self, name: str, *, event: AuditEvent | None = None) -> bool:
+    def clear_sign_in_attempts(
+        self, name: str, *, event: AuditEvent | None = None, managed_target: tuple[str, AccountAuthority] | None = None
+    ) -> bool:
         """Delete the failed sign-ins counted for this name and write ``event``, in one transaction.
 
         Return whether a row was deleted. The event is written either way.
         """
         with self._transaction() as cursor:
+            if managed_target:
+                account_statements.require_management(cursor, self._sql, *managed_target)
             cleared = account_statements.clear_sign_in_attempts(cursor, self._sql, name)
             if event is not None:
                 self._insert_event(cursor, event)
@@ -8754,6 +9031,7 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
         custodian_id: str | None = None,
         now: datetime | None = None,
         event_for: Callable[[str], AuditEvent] | None = None,
+        managed_by: AccountAuthority | None = None,
         secrets: Sequence[str] = (),
     ) -> Account:
         """Create an active account. ``password_hash`` is stored as given; the store reads no password.
@@ -8765,6 +9043,7 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
             AccountNameTakenError: an account that is not deleted has this name, in any letter case.
         """
         return self._records.create_account(
+            managed_by=managed_by,
             name=name,
             password_hash=password_hash,
             administrator=administrator,
@@ -8790,9 +9069,33 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
         """Return the accounts that are not deleted, by name; only one state when ``disabled`` is given."""
         return self._records.list_accounts(disabled=disabled)
 
-    def decide_account_role(self, receipt: MutationReceipt, role: Role, *, granted: bool, event: AuditEvent) -> None:
-        """Apply this decision and store its fixed, credential-free receipt and event atomically."""
-        self._records.decide_account_role(receipt, role, granted=granted, event=event)
+    def handoff_required_for(self, account_id: str) -> tuple[str, ...]:
+        """Return the role keys and administrator promotion currently blocked by custody."""
+        return self._records.handoff_required_for(account_id)
+
+    def decide_account_role(
+        self,
+        receipt: MutationReceipt,
+        role: Role,
+        *,
+        granted: bool,
+        event: AuditEvent,
+        credential_id: str | None = None,
+    ) -> MutationReceipt:
+        """Apply or request a role change and store its fixed, credential-free receipt."""
+        return self._records.decide_account_role(
+            receipt, role, granted=granted, event=event, credential_id=credential_id
+        )
+
+    def review_role_request(
+        self, receipt: MutationReceipt, *, approve: bool, credential_id: str | None = None
+    ) -> AccountRoleRequest:
+        """Decide the exact, immutable request as the currently authorized administrator."""
+        return self._records.review_role_request(receipt, approve=approve, credential_id=credential_id)
+
+    def list_role_requests(self, actor: str, *, after: str, limit: int) -> tuple[AccountRoleRequest, ...]:
+        """Return a bounded page visible to the requesting account."""
+        return self._records.list_role_requests(actor, after=after, limit=limit)
 
     def set_account_role(self, account_id: str, role: Role, *, granted: bool) -> bool:
         """Grant or revoke one ordinary role. Return whether an assignment changed."""
@@ -8805,6 +9108,7 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
         administrator: bool,
         now: datetime | None = None,
         event: AuditEvent | None = None,
+        credential_id: str | None = None,
         secrets: Sequence[str] = (),
     ) -> bool:
         """Set whether the account is an administrator, and write the secret-safe event, in one transaction.
@@ -8812,7 +9116,11 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
         Return whether an account changed; the event is written only then.
         """
         return self._records.set_account_level(
-            account_id, administrator=administrator, now=now, event=_redacted_event(event, secrets)
+            account_id,
+            administrator=administrator,
+            now=now,
+            credential_id=credential_id,
+            event=_redacted_event(event, secrets),
         )
 
     def set_account_password_hash(self, account_id: str, *, password_hash: str, now: datetime | None = None) -> bool:
@@ -8828,6 +9136,9 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
         keep_session_id: str | None = None,
         clear_sign_in_name: str | None = None,
         now: datetime | None = None,
+        managed_by: AccountAuthority | None = None,
+        handoff: bool = False,
+        checked: Account | None = None,
         secrets: Sequence[str] = (),
     ) -> bool:
         """Store a new password hash, end the sessions and write the secret-safe event, in one transaction.
@@ -8838,6 +9149,9 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
         """
         return self._records.replace_account_password(
             account_id,
+            managed_by=managed_by,
+            handoff=handoff,
+            checked=checked,
             password_hash=password_hash,
             event=_redact_event(event, secrets),
             keep_session_id=keep_session_id,
@@ -8851,13 +9165,16 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
         *,
         now: datetime | None = None,
         event: AuditEvent | None = None,
+        managed_by: AccountAuthority | None = None,
         secrets: Sequence[str] = (),
     ) -> bool:
         """Disable the account, delete its tokens and its sessions, and write the secret-safe event.
 
         One transaction. Return whether an account changed; the event is written only then.
         """
-        return self._records.disable_account(account_id, now=now, event=_redacted_event(event, secrets))
+        return self._records.disable_account(
+            account_id, managed_by=managed_by, now=now, event=_redacted_event(event, secrets)
+        )
 
     def enable_account(
         self,
@@ -8865,13 +9182,22 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
         *,
         now: datetime | None = None,
         event: AuditEvent | None = None,
+        managed_by: AccountAuthority | None = None,
         secrets: Sequence[str] = (),
     ) -> bool:
         """Enable the account and write the secret-safe event, in one transaction. Return whether it changed."""
-        return self._records.enable_account(account_id, now=now, event=_redacted_event(event, secrets))
+        return self._records.enable_account(
+            account_id, managed_by=managed_by, now=now, event=_redacted_event(event, secrets)
+        )
 
     def delete_account(
-        self, account_id: str, *, event: AuditEvent, now: datetime | None = None, secrets: Sequence[str] = ()
+        self,
+        account_id: str,
+        *,
+        event: AuditEvent,
+        now: datetime | None = None,
+        managed_by: AccountAuthority | None = None,
+        secrets: Sequence[str] = (),
     ) -> Account | None:
         """Delete the account and write the secret-safe event of the deletion, in one transaction.
 
@@ -8881,7 +9207,9 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
         as it was before the deletion, or nothing when no account that is not deleted has the
         identifier.
         """
-        return self._records.delete_account(account_id, event=_redact_event(event, secrets), now=now)
+        return self._records.delete_account(
+            account_id, managed_by=managed_by, event=_redact_event(event, secrets), now=now
+        )
 
     def create_account_token(
         self,
@@ -8893,6 +9221,7 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
         environment_managed: bool = False,
         now: datetime | None = None,
         event: AuditEvent | None = None,
+        issuing_credential: str | None = None,
         secrets: Sequence[str] = (),
     ) -> AccountToken:
         """Create an API token row from the SHA-256 digest of its value, with its secret-safe event.
@@ -8906,6 +9235,7 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
         """
         return self._records.create_account_token(
             account_id,
+            issuing_credential=issuing_credential,
             name=name,
             digest=digest,
             expires_at=expires_at,
@@ -8919,13 +9249,21 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
         return self._records.list_account_tokens(account_id)
 
     def delete_account_token(
-        self, account_id: str, token_id: str, *, event: AuditEvent | None = None, secrets: Sequence[str] = ()
+        self,
+        account_id: str,
+        token_id: str,
+        *,
+        event: AuditEvent | None = None,
+        managed_by: AccountAuthority | None = None,
+        secrets: Sequence[str] = (),
     ) -> bool:
         """Delete one API token of the account and write the secret-safe event, in one transaction.
 
         Return whether a token was deleted; the event is written only then.
         """
-        return self._records.delete_account_token(account_id, token_id, event=_redacted_event(event, secrets))
+        return self._records.delete_account_token(
+            account_id, token_id, managed_by=managed_by, event=_redacted_event(event, secrets)
+        )
 
     def delete_account_tokens(self, account_id: str) -> int:
         """Delete every API token of the account. Return the number deleted."""
@@ -9045,13 +9383,20 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
         return self._records.record_sign_in_failure(name, now=now, bound=bound)
 
     def clear_sign_in_attempts(
-        self, name: str, *, event: AuditEvent | None = None, secrets: Sequence[str] = ()
+        self,
+        name: str,
+        *,
+        event: AuditEvent | None = None,
+        managed_target: tuple[str, AccountAuthority] | None = None,
+        secrets: Sequence[str] = (),
     ) -> bool:
         """Delete the failed sign-ins counted for this name and write the secret-safe event, in one transaction.
 
         Return whether a row was deleted. The event is written either way.
         """
-        return self._records.clear_sign_in_attempts(name, event=_redacted_event(event, secrets))
+        return self._records.clear_sign_in_attempts(
+            name, managed_target=managed_target, event=_redacted_event(event, secrets)
+        )
 
     def create_stored_credential(
         self,

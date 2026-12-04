@@ -353,7 +353,9 @@ def test_accounts_list_prints_json_with_the_option(sync_api: FakeSyncAPI) -> Non
     result = _invoke("accounts", "list", "--json")
 
     assert result.exit_code == 0, result.output
-    assert json.loads(result.stdout) == [{**_account(), "created_at": "2026-11-18T12:00:00Z"}]
+    assert json.loads(result.stdout) == [
+        {**_account(), "created_at": "2026-11-18T12:00:00Z", "handoff_required_for": []}
+    ]
 
 
 def test_accounts_list_by_a_caller_that_is_not_an_administrator_exits_1(sync_api: FakeSyncAPI) -> None:

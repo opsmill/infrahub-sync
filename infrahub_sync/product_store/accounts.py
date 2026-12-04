@@ -18,15 +18,17 @@ Two rules protect the values a person signs in with:
 from __future__ import annotations
 
 import secrets
+from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from itertools import groupby
 from operator import itemgetter
 from typing import TYPE_CHECKING, Any, Literal
 from uuid import uuid4
 
-from infrahub_sync.account_roles import Role, effective_permissions
+from infrahub_sync.account_roles import Permission, Role, effective_permissions
 from infrahub_sync.product_store.models import (
     Account,
+    AccountRoleRequest,
     AccountSession,
     AccountToken,
     ResolvedCredential,
@@ -198,6 +200,9 @@ _CREDENTIAL_STATEMENTS: tuple[tuple[Literal["token", "session"], str, str], ...]
 )
 
 
+ROLE_REQUEST_CONFLICT = "role-request-conflict"
+ROLE_REQUEST_NOT_FOUND = "role-request-not-found"
+HANDOFF_STALE = "handoff-password-changed"
 ROLE_CHANGE_FORBIDDEN = "forbidden"
 HANDOFF_REQUIRED = "account-handoff-required"
 ROLE_TARGET_NOT_FOUND = "account-not-found"
@@ -334,9 +339,7 @@ def create_account(
     )
     cursor.execute(sql(_INSERT_ACCOUNT), row)
     if custodian_id is not None:
-        cursor.execute(
-            sql("INSERT INTO account_custody (account_id, custodian_id) VALUES (?, ?)"), (row[0], custodian_id)
-        )
+        record_custody(cursor, sql, row[0], custodian_id)
     return _account_from_row(row, custodian_id=custodian_id)
 
 
@@ -378,45 +381,180 @@ def list_accounts(cursor: _Cursor, sql: Sql, *, disabled: bool | None = None) ->
     return tuple(_account_from_access_rows(list(group)) for _, group in groupby(cursor.fetchall(), key=itemgetter(0)))
 
 
+def _custodians(cursor: _Cursor, sql: Sql, target_id: str) -> set[str]:
+    cursor.execute(
+        sql(
+            "SELECT custodian_id FROM account_custody WHERE account_id = ? "
+            "UNION SELECT custodian_id FROM account_prior_custodians WHERE account_id = ?"
+        ),
+        (target_id, target_id),
+    )
+    return {row[0] for row in cursor.fetchall()}
+
+
 def lock_access_participants(
-    cursor: _Cursor, sql: Sql, target_id: str, actor: str | None = None
-) -> tuple[Account | None, Account | None]:
-    """Lock and reload the participants in stable order, including the credential custodian."""
-    before = read_account(cursor, sql, target_id)
-    custodian_id = before.custodian_id if before else None
-    ids = {target_id}
-    if custodian_id:
-        ids.add(custodian_id)
-    if actor:
-        ids.add(actor)
-    for identifier in sorted(ids):
+    cursor: _Cursor,
+    sql: Sql,
+    target_id: str,
+    *actors: str,
+) -> tuple[dict[str, Account], set[str]]:
+    """Serialize identity and role changes on the same account rows in stable order."""
+    custodians = _custodians(cursor, sql, target_id)
+    ids = sorted({target_id, *custodians, *actors})
+    for identifier in ids:
         cursor.execute(sql(_LOCK_ACCOUNT), (identifier,))
-    subjects = read_accounts(cursor, sql, sorted(ids))
-    target = subjects.get(target_id)
-    if target and target.custodian_id != custodian_id:
+    if _custodians(cursor, sql, target_id) != custodians:
         raise RoleDecisionError(HANDOFF_REQUIRED)
-    if actor is not None:
-        decider = subjects.get(actor)
-        if not decider or decider.disabled or decider.deleted_at or not decider.administrator:
-            raise RoleDecisionError(ROLE_CHANGE_FORBIDDEN)
-    return target, subjects.get(custodian_id) if custodian_id else None
+    return read_accounts(cursor, sql, ids), custodians
+
+
+@dataclass(frozen=True)
+class AccountAuthority:
+    """The account and credential that authorized a management request before the transaction."""
+
+    actor: str
+    credential_id: str | None = None
+
+    def recheck(self, cursor: _Cursor, sql: Sql) -> None:
+        """Refuse an in-flight request whose credential disappeared during handoff."""
+        if self.credential_id:
+            require_current_credential(cursor, sql, self.actor, self.credential_id)
+
+
+def require_manager(subjects: dict[str, Account], actor: str, *, administrator: bool = False) -> Account:
+    """Return a live manager or administrator from the locked participants."""
+    manager = subjects.get(actor)
+    if not manager or manager.disabled or manager.deleted_at:
+        raise RoleDecisionError(ROLE_CHANGE_FORBIDDEN)
+    if not manager.administrator and (administrator or Role.ACCOUNT_MANAGER not in manager.roles):
+        raise RoleDecisionError(ROLE_CHANGE_FORBIDDEN)
+    return manager
+
+
+def require_target(subjects: dict[str, Account], target_id: str) -> Account:
+    """Read the exact live subject of a role change."""
+    target = subjects.get(target_id)
+    if not target or target.deleted_at:
+        raise RoleDecisionError(ROLE_TARGET_NOT_FOUND)
+    if target.disabled or target.environment_managed or target.administrator:
+        raise RoleDecisionError(ROLE_CHANGE_FORBIDDEN)
+    return target
+
+
+def require_management(
+    cursor: _Cursor,
+    sql: Sql,
+    target_id: str,
+    authority: AccountAuthority,
+    *,
+    administrator: bool = False,
+) -> Account:
+    """Recheck lifecycle authority against the current target rights while holding both accounts."""
+    subjects, _ = lock_access_participants(cursor, sql, target_id, authority.actor)
+    authority.recheck(cursor, sql)
+    manager = require_manager(subjects, authority.actor, administrator=administrator)
+    target = subjects.get(target_id)
+    if not target or target.deleted_at:
+        raise RoleDecisionError(ROLE_TARGET_NOT_FOUND)
+    if not manager.administrator and (
+        target.environment_managed
+        or target.administrator
+        or authority.actor == target_id
+        or not effective_permissions(target.roles).issubset(effective_permissions(manager.roles))
+    ):
+        raise RoleDecisionError(ROLE_CHANGE_FORBIDDEN)
+    return manager
+
+
+def record_custody(cursor: _Cursor, sql: Sql, target_id: str, manager_id: str) -> None:
+    """Retain everyone who may know the credentials until an independent handoff."""
+    custodians = _custodians(cursor, sql, manager_id) | _custodians(cursor, sql, target_id)
+    for identifier in sorted(custodians - {manager_id}):
+        cursor.execute(
+            sql(
+                "INSERT INTO account_prior_custodians (account_id, custodian_id) VALUES (?, ?) "
+                "ON CONFLICT (account_id, custodian_id) DO NOTHING"
+            ),
+            (target_id, identifier),
+        )
+    cursor.execute(
+        sql(
+            "INSERT INTO account_custody (account_id, custodian_id) VALUES (?, ?) "
+            "ON CONFLICT (account_id) DO UPDATE SET custodian_id = excluded.custodian_id"
+        ),
+        (target_id, manager_id),
+    )
 
 
 def require_custody(
-    target: Account, custodian: Account | None, *, role: Role | None = None, promotion: bool = False
+    target: Account,
+    subjects: dict[str, Account],
+    custodians: set[str],
+    *,
+    role: Role | None = None,
+    promotion: bool = False,
 ) -> None:
-    """Compare the resulting access with the live rights of whoever supplied the password."""
-    if target.custodian_id is None:
-        return
+    """Require each possible controller to possess all resulting rights."""
     roles = (*target.roles, role) if role is not None else target.roles
     needed = effective_permissions(roles, administrator=target.administrator or promotion)
-    held = (
-        effective_permissions(custodian.roles, administrator=custodian.administrator)
-        if custodian and not custodian.disabled and not custodian.deleted_at
-        else frozenset()
-    )
-    if not needed.issubset(held):
+    if not needed.issubset(_custodied_permissions(subjects, custodians)):
         raise RoleDecisionError(HANDOFF_REQUIRED)
+
+
+def _custodied_permissions(subjects: dict[str, Account], custodians: set[str]) -> frozenset[Permission]:
+    held = frozenset(Permission)
+    for identifier in custodians:
+        custodian = subjects.get(identifier)
+        if not custodian or custodian.disabled or custodian.deleted_at:
+            return frozenset()
+        held &= effective_permissions(custodian.roles, administrator=custodian.administrator)
+    return held
+
+
+def handoff_required_for(cursor: _Cursor, sql: Sql, target_id: str) -> tuple[str, ...]:
+    """List grants blocked by current custody without exposing the controlling accounts."""
+    target = read_account(cursor, sql, target_id)
+    if not target or target.deleted_at or target.environment_managed or target.administrator:
+        return ()
+    custodians = _custodians(cursor, sql, target_id)
+    subjects = read_accounts(cursor, sql, tuple(custodians))
+    held = _custodied_permissions(subjects, custodians)
+    blocked: list[str] = [
+        role.value
+        for role in Role
+        if role not in target.roles and not effective_permissions((*target.roles, role)).issubset(held)
+    ]
+    if not frozenset(Permission).issubset(held):
+        blocked.append("administrator")
+    return tuple(sorted(blocked))
+
+
+_REQUEST_FIELDS = tuple(AccountRoleRequest.model_fields)
+_SELECT_REQUEST = "SELECT " + ", ".join(_REQUEST_FIELDS) + " FROM account_role_requests"  # noqa: S608 - fixed model field names.
+
+
+def read_role_request(cursor: _Cursor, sql: Sql, request_id: str) -> AccountRoleRequest:
+    """Load a single request by immutable ID."""
+    cursor.execute(sql(_SELECT_REQUEST + " WHERE request_id = ?"), (request_id,))
+    row = cursor.fetchone()
+    if row is None:
+        raise RoleDecisionError(ROLE_REQUEST_NOT_FOUND)
+    return AccountRoleRequest.model_validate(dict(zip(_REQUEST_FIELDS, row, strict=True)))
+
+
+def list_role_requests(
+    cursor: _Cursor, sql: Sql, requester: str | None, after: str, limit: int
+) -> tuple[AccountRoleRequest, ...]:
+    """Page by request ID and limit a delegated manager to their own requests."""
+    query = _SELECT_REQUEST + " WHERE request_id > ?"
+    parameters: list[object] = [after]
+    if requester is not None:
+        query += " AND requester_id = ?"
+        parameters.append(requester)
+    cursor.execute(sql(query + " ORDER BY request_id LIMIT ?"), (*parameters, limit))
+    return tuple(
+        AccountRoleRequest.model_validate(dict(zip(_REQUEST_FIELDS, row, strict=True))) for row in cursor.fetchall()
+    )
 
 
 def set_account_role(cursor: _Cursor, sql: Sql, account_id: str, role: Role, *, granted: bool) -> bool:
@@ -587,6 +725,19 @@ def lock_active_account(cursor: _Cursor, sql: Sql, account_id: str, *, signed_in
     ):
         raise AccountNotActiveError(_ACCOUNT_NOT_ACTIVE_MESSAGE)
     return account
+
+
+def require_current_credential(cursor: _Cursor, sql: Sql, account_id: str, identifier: str) -> None:
+    """Check that the credential authorizing issuance survived a concurrent handoff."""
+    cursor.execute(
+        sql(
+            "SELECT 1 FROM account_tokens WHERE account_id = ? AND token_id = ? "
+            "UNION ALL SELECT 1 FROM account_sessions WHERE account_id = ? AND session_id = ?"
+        ),
+        (account_id, identifier, account_id, identifier),
+    )
+    if cursor.fetchone() is None:
+        raise AccountNotActiveError(_ACCOUNT_NOT_ACTIVE_MESSAGE)
 
 
 def delete_other_sessions(cursor: _Cursor, sql: Sql, account_id: str, keep_session_id: str) -> int:

@@ -1039,6 +1039,21 @@ def _require_aware(value: datetime | None) -> datetime | None:
     return value
 
 
+class AccountRoleRequest(BaseModel):
+    """A single delegated change bound to immutable requester, subject and reviewer identities."""
+
+    model_config = ConfigDict(frozen=True)
+    request_id: str
+    requester_id: str
+    target_id: str
+    role: Role
+    action: Literal["grant", "revoke"]
+    state: Literal["pending", "approved", "declined"] = "pending"
+    created_at: datetime
+    decider_id: str | None = None
+    decided_at: datetime | None = None
+
+
 class Account(BaseModel):
     """One local account of the Sync API.
 
