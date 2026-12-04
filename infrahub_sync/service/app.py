@@ -737,6 +737,8 @@ def create_app(
             # `actor` is never shown.
             actor=principal.actor if principal.name is None else principal.name,
             administrator=principal.administrator,
+            roles=tuple(sorted(principal.roles)),
+            permissions=tuple(sorted(principal.permissions)),
             approval_required=approval_required(),
             source_builds=source_builds,
             prebuilt_installs=prebuilt_installs,

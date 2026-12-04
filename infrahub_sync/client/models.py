@@ -21,6 +21,7 @@ from pydantic import (
     model_validator,
 )
 
+from infrahub_sync.account_roles import Permission, Role  # noqa: TC001 - Pydantic resolves these wire enums at runtime.
 from infrahub_sync.adapter_files.git_references import directory_refusal, reference_refusal
 
 if TYPE_CHECKING:
@@ -871,6 +872,8 @@ class PrincipalResource(_ResourceModel):
 
     actor: str
     administrator: bool
+    roles: tuple[Role, ...] = ()
+    permissions: tuple[Permission, ...] = ()
     approval_required: bool = False
     source_builds: bool = True
     prebuilt_installs: bool = True

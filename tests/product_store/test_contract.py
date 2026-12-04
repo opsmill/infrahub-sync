@@ -4652,7 +4652,12 @@ class _FakePostgreSQLCursor:
                 connection.pending_tables.add(table)
             return ()
         if operation.startswith(
-            ("CREATE UNIQUE INDEX IF NOT EXISTS", "CREATE INDEX IF NOT EXISTS", "DROP INDEX IF EXISTS")
+            (
+                "CREATE UNIQUE INDEX IF NOT EXISTS",
+                "CREATE INDEX IF NOT EXISTS",
+                "DROP INDEX IF EXISTS",
+                "INSERT INTO store_migrations ",
+            )
         ):
             return ()
         if operation.startswith("SELECT name, config_id FROM configurations"):

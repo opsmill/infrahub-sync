@@ -150,6 +150,7 @@ from infrahub_sync.product_store.models import (
 
 if TYPE_CHECKING:
     # Typing only: importing the engine package at runtime would load the whole engine into the store.
+    from infrahub_sync.account_roles import Role
     from infrahub_sync.adapter_files.declaration import AdapterDeclaration
     from infrahub_sync.potenda.read_progress import Side
     from infrahub_sync.product_store.adapter_access_value import EncryptedValue
@@ -272,6 +273,19 @@ CREATE TABLE IF NOT EXISTS accounts (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS accounts_name_key
     ON accounts (name_key);
+CREATE TABLE IF NOT EXISTS account_roles (
+    account_id TEXT NOT NULL REFERENCES accounts(account_id),
+    role TEXT NOT NULL CHECK (role IN ('viewer', 'configuration-manager', 'adapter-manager', 'credential-manager',
+                                       'planner', 'approver', 'applier', 'account-manager')),
+    PRIMARY KEY (account_id, role)
+);
+CREATE TABLE IF NOT EXISTS account_custody (
+    account_id TEXT PRIMARY KEY REFERENCES accounts(account_id),
+    custodian_id TEXT NOT NULL REFERENCES accounts(account_id)
+);
+CREATE TABLE IF NOT EXISTS store_migrations (
+    name TEXT PRIMARY KEY
+);
 CREATE TABLE IF NOT EXISTS account_tokens (
     token_id TEXT PRIMARY KEY, account_id TEXT NOT NULL, name TEXT NOT NULL, digest TEXT NOT NULL,
     created_at TEXT NOT NULL, expires_at TEXT, last_used_at TEXT,
@@ -1682,6 +1696,7 @@ class _RunStore(Protocol):  # pylint: disable=too-many-public-methods
         password_hash: str | None,
         administrator: bool = False,
         environment_managed: bool = False,
+        custodian_id: str | None = None,
         now: datetime | None = None,
         event_for: Callable[[str], AuditEvent] | None = None,
     ) -> Account: ...
@@ -1693,6 +1708,8 @@ class _RunStore(Protocol):  # pylint: disable=too-many-public-methods
     def lookup_accounts(self, account_ids: Sequence[str]) -> dict[str, Account]: ...
 
     def list_accounts(self, *, disabled: bool | None = None) -> tuple[Account, ...]: ...
+
+    def set_account_role(self, account_id: str, role: Role, *, granted: bool) -> bool: ...
 
     def set_account_level(
         self, account_id: str, *, administrator: bool, now: datetime | None = None, event: AuditEvent | None = None
@@ -2161,6 +2178,16 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
                     for statement in _SCHEMA.split(";"):
                         if statement.strip():
                             cursor.execute(statement)
+                    # Claim the migration in this transaction. SQLite takes its writer lock here;
+                    # PostgreSQL already holds the initialization advisory lock.
+                    cursor.execute(
+                        "INSERT INTO store_migrations (name) VALUES ('account-roles-viewer') ON CONFLICT (name) DO NOTHING"
+                    )
+                    if cursor.rowcount == 1:
+                        cursor.execute(
+                            "INSERT INTO account_roles (account_id, role) SELECT account_id, 'viewer' FROM accounts "
+                            "WHERE deleted_at IS NULL AND NOT administrator AND NOT environment_managed"
+                        )
                     self._ensure_run_listing_indexes(cursor)
                     self._ensure_mutation_receipt_resource_constraint(cursor)
                     self._ensure_configuration_binding_constraint(cursor)
@@ -5717,6 +5744,7 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
         password_hash: str | None,
         administrator: bool = False,
         environment_managed: bool = False,
+        custodian_id: str | None = None,
         now: datetime | None = None,
         event_for: Callable[[str], AuditEvent] | None = None,
     ) -> Account:
@@ -5740,6 +5768,7 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
                         password_hash=password_hash,
                         administrator=administrator,
                         environment_managed=environment_managed,
+                        custodian_id=custodian_id,
                         now=created_at,
                     )
                     if event_for is not None:
@@ -5779,6 +5808,11 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
         """Return the accounts that are not deleted, by name; only one state when ``disabled`` is given."""
         with self._reading() as cursor:
             return account_statements.list_accounts(cursor, self._sql, disabled=disabled)
+
+    def set_account_role(self, account_id: str, role: Role, *, granted: bool) -> bool:
+        """Change one assignment in the account row's transaction. Return whether it changed."""
+        with self._transaction() as cursor:
+            return account_statements.set_account_role(cursor, self._sql, account_id, role, granted=granted)
 
     def set_account_level(
         self, account_id: str, *, administrator: bool, now: datetime | None = None, event: AuditEvent | None = None
@@ -8593,6 +8627,7 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
         password_hash: str | None,
         administrator: bool = False,
         environment_managed: bool = False,
+        custodian_id: str | None = None,
         now: datetime | None = None,
         event_for: Callable[[str], AuditEvent] | None = None,
         secrets: Sequence[str] = (),
@@ -8610,6 +8645,7 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
             password_hash=password_hash,
             administrator=administrator,
             environment_managed=environment_managed,
+            custodian_id=custodian_id,
             now=now,
             event_for=None if event_for is None else lambda account_id: _redact_event(event_for(account_id), secrets),
         )
@@ -8629,6 +8665,10 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
     def list_accounts(self, *, disabled: bool | None = None) -> tuple[Account, ...]:
         """Return the accounts that are not deleted, by name; only one state when ``disabled`` is given."""
         return self._records.list_accounts(disabled=disabled)
+
+    def set_account_role(self, account_id: str, role: Role, *, granted: bool) -> bool:
+        """Grant or revoke one ordinary role. Return whether an assignment changed."""
+        return self._records.set_account_role(account_id, role, granted=granted)
 
     def set_account_level(
         self,

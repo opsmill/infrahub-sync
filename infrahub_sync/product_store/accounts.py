@@ -19,9 +19,12 @@ from __future__ import annotations
 
 import secrets
 from datetime import datetime, timedelta, timezone
+from itertools import groupby
+from operator import itemgetter
 from typing import TYPE_CHECKING, Any, Literal
 from uuid import uuid4
 
+from infrahub_sync.account_roles import Role
 from infrahub_sync.product_store.models import (
     Account,
     AccountSession,
@@ -73,11 +76,17 @@ _INSERT_ACCOUNT = (
     f"INSERT INTO accounts ({', '.join(_ACCOUNT_FIELDS)}) "  # noqa: S608 - module constants only.
     f"VALUES ({', '.join('?' for _ in _ACCOUNT_FIELDS)})"
 )
-_SELECT_ACCOUNT = f"SELECT {_ACCOUNT_COLUMNS} FROM accounts WHERE accounts.account_id = ?"  # noqa: S608
-_SELECT_ACCOUNT_BY_NAME_KEY = f"SELECT {_ACCOUNT_COLUMNS} FROM accounts WHERE accounts.name_key = ?"  # noqa: S608
-_SELECT_ACCOUNTS_BY_ID = f"SELECT {_ACCOUNT_COLUMNS} FROM accounts WHERE accounts.account_id IN ({{}})"  # noqa: S608
-# A deleted account has no name, so it is in no list.
-_SELECT_ACCOUNT_LIST = f"SELECT {_ACCOUNT_COLUMNS} FROM accounts WHERE accounts.deleted_at IS NULL"  # noqa: S608
+# Read assignments and custody in the same statement as the account and credential.
+_ACCOUNT_ACCESS_COLUMNS = f"{_ACCOUNT_COLUMNS}, account_custody.custodian_id, account_roles.role"
+_ACCESS_JOINS = (
+    " LEFT JOIN account_custody ON account_custody.account_id = accounts.account_id"
+    " LEFT JOIN account_roles ON account_roles.account_id = accounts.account_id"
+)
+_SELECT_WITH_ACCESS = f"SELECT {_ACCOUNT_ACCESS_COLUMNS} FROM accounts{_ACCESS_JOINS}"  # noqa: S608
+_SELECT_ACCOUNT = _SELECT_WITH_ACCESS + " WHERE accounts.account_id = ?"
+_SELECT_ACCOUNT_BY_NAME_KEY = _SELECT_WITH_ACCESS + " WHERE accounts.name_key = ?"
+_SELECT_ACCOUNTS_BY_ID = _SELECT_WITH_ACCESS + " WHERE accounts.account_id IN ({}) ORDER BY accounts.account_id"
+_SELECT_ACCOUNT_LIST = _SELECT_WITH_ACCESS + " WHERE accounts.deleted_at IS NULL"
 _ACCOUNT_LIST_DISABLED = " AND accounts.disabled = ?"
 _ACCOUNT_LIST_ORDER = " ORDER BY accounts.name_key, accounts.account_id"
 # A deleted account keeps its row and takes no further change.
@@ -171,13 +180,13 @@ _DELETE_OLDEST_SIGN_IN_ATTEMPTS = (
 # The row of a digest with its account: the row identifier, the expiry date, the last recorded
 # use, then the account columns.
 _SELECT_TOKEN_BY_DIGEST = (
-    f"SELECT account_tokens.token_id, account_tokens.expires_at, account_tokens.last_used_at, {_ACCOUNT_COLUMNS} "  # noqa: S608
-    "FROM account_tokens JOIN accounts ON accounts.account_id = account_tokens.account_id "
+    f"SELECT account_tokens.token_id, account_tokens.expires_at, account_tokens.last_used_at, {_ACCOUNT_ACCESS_COLUMNS} "  # noqa: S608
+    f"FROM account_tokens JOIN accounts ON accounts.account_id = account_tokens.account_id{_ACCESS_JOINS} "
     "WHERE account_tokens.digest = ?"
 )
 _SELECT_SESSION_BY_DIGEST = (
-    f"SELECT account_sessions.session_id, NULL, account_sessions.last_used_at, {_ACCOUNT_COLUMNS} "  # noqa: S608
-    "FROM account_sessions JOIN accounts ON accounts.account_id = account_sessions.account_id "
+    f"SELECT account_sessions.session_id, NULL, account_sessions.last_used_at, {_ACCOUNT_ACCESS_COLUMNS} "  # noqa: S608
+    f"FROM account_sessions JOIN accounts ON accounts.account_id = account_sessions.account_id{_ACCESS_JOINS} "
     "WHERE account_sessions.digest = ?"
 )
 _CREDENTIAL_PREFIX_COLUMNS = 3
@@ -235,10 +244,12 @@ def _optional_utc_iso(value: datetime | None) -> str | None:
     return None if value is None else _utc_iso(value)
 
 
-def _account_from_row(row: Sequence[Any]) -> Account:
+def _account_from_row(row: Sequence[Any], *, custodian_id: str | None = None, roles: tuple[Role, ...] = ()) -> Account:
     return Account(
         account_id=row[0],
         short_id=row[1],
+        roles=roles,
+        custodian_id=custodian_id,
         name=row[2],
         name_key=row[3],
         password_hash=row[4],
@@ -250,6 +261,11 @@ def _account_from_row(row: Sequence[Any]) -> Account:
         password_changed_at=row[10],
         deleted_at=row[11],
     )
+
+
+def _account_from_access_rows(rows: Sequence[Sequence[Any]]) -> Account:
+    roles = tuple(sorted(Role(row[-1]) for row in rows if row[-1] is not None))
+    return _account_from_row(rows[0], custodian_id=rows[0][-2], roles=roles)
 
 
 def _token_from_row(row: Sequence[Any]) -> AccountToken:
@@ -281,6 +297,7 @@ def create_account(
     password_hash: str | None,
     administrator: bool = False,
     environment_managed: bool = False,
+    custodian_id: str | None = None,
     now: datetime,
 ) -> Account:
     """Insert an active account with a new identifier and a new short identifier.
@@ -304,21 +321,25 @@ def create_account(
         None,
     )
     cursor.execute(sql(_INSERT_ACCOUNT), row)
-    return _account_from_row(row)
+    if custodian_id is not None:
+        cursor.execute(
+            sql("INSERT INTO account_custody (account_id, custodian_id) VALUES (?, ?)"), (row[0], custodian_id)
+        )
+    return _account_from_row(row, custodian_id=custodian_id)
 
 
 def read_account(cursor: _Cursor, sql: Sql, account_id: str) -> Account | None:
     """Return the account with this identifier, deleted or not."""
     cursor.execute(sql(_SELECT_ACCOUNT), (account_id,))
-    row = cursor.fetchone()
-    return None if row is None else _account_from_row(row)
+    rows = cursor.fetchall()
+    return _account_from_access_rows(rows) if rows else None
 
 
 def read_account_by_name(cursor: _Cursor, sql: Sql, name: str) -> Account | None:
     """Return the account that has this name, in any letter case. A deleted account has no name."""
     cursor.execute(sql(_SELECT_ACCOUNT_BY_NAME_KEY), (name_key(name),))
-    row = cursor.fetchone()
-    return None if row is None else _account_from_row(row)
+    rows = cursor.fetchall()
+    return _account_from_access_rows(rows) if rows else None
 
 
 def read_accounts(cursor: _Cursor, sql: Sql, account_ids: Sequence[str]) -> dict[str, Account]:
@@ -328,8 +349,8 @@ def read_accounts(cursor: _Cursor, sql: Sql, account_ids: Sequence[str]) -> dict
     for start in range(0, len(wanted), _IDENTIFIER_BATCH):
         batch = wanted[start : start + _IDENTIFIER_BATCH]
         cursor.execute(sql(_SELECT_ACCOUNTS_BY_ID.format(", ".join("?" for _ in batch))), batch)
-        for row in cursor.fetchall():
-            account = _account_from_row(row)
+        for _, group in groupby(cursor.fetchall(), key=itemgetter(0)):
+            account = _account_from_access_rows(list(group))
             found[account.account_id] = account
     return found
 
@@ -342,7 +363,23 @@ def list_accounts(cursor: _Cursor, sql: Sql, *, disabled: bool | None = None) ->
         statement += _ACCOUNT_LIST_DISABLED
         parameters = (disabled,)
     cursor.execute(sql(statement + _ACCOUNT_LIST_ORDER), parameters)
-    return tuple(_account_from_row(row) for row in cursor.fetchall())
+    return tuple(_account_from_access_rows(list(group)) for _, group in groupby(cursor.fetchall(), key=itemgetter(0)))
+
+
+def set_account_role(cursor: _Cursor, sql: Sql, account_id: str, role: Role, *, granted: bool) -> bool:
+    """Serialize a single assignment change on an active, locally managed account row."""
+    cursor.execute(
+        sql(_LOCK_ACCOUNT + " AND deleted_at IS NULL AND NOT disabled AND NOT environment_managed"), (account_id,)
+    )
+    if cursor.rowcount != 1:
+        return False
+    statement = (
+        "INSERT INTO account_roles (account_id, role) VALUES (?, ?) ON CONFLICT (account_id, role) DO NOTHING"
+        if granted
+        else "DELETE FROM account_roles WHERE account_id = ? AND role = ?"
+    )
+    cursor.execute(sql(statement), (account_id, role.value))
+    return cursor.rowcount == 1
 
 
 def set_account_level(cursor: _Cursor, sql: Sql, account_id: str, *, administrator: bool, now: datetime) -> bool:
@@ -625,11 +662,12 @@ def resolve_digest(cursor: _Cursor, sql: Sql, digest: str, *, now: datetime) -> 
     """
     for kind, select, update in _CREDENTIAL_STATEMENTS:
         cursor.execute(sql(select), (digest,))
-        row = cursor.fetchone()
-        if row is None:
+        rows = cursor.fetchall()
+        if not rows:
             continue
+        row = rows[0]
         resolved = ResolvedCredential(
-            account=_account_from_row(row[_CREDENTIAL_PREFIX_COLUMNS:]),
+            account=_account_from_access_rows([entry[_CREDENTIAL_PREFIX_COLUMNS:] for entry in rows]),
             kind=kind,
             credential_id=row[0],
             expires_at=row[1],

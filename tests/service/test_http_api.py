@@ -36,6 +36,7 @@ from prefect.client.schemas.responses import (
 from prefect.states import Cancelled, Cancelling, Running
 from pydantic import BaseModel
 
+from infrahub_sync.account_roles import Permission
 from infrahub_sync.adapters.infrahub import resolved_endpoint
 from infrahub_sync.client import PlanStepTimings
 from infrahub_sync.client.models import HealthResource
@@ -2382,6 +2383,8 @@ def test_a_run_stored_without_a_branch_shows_null(
             {
                 "actor": "owner",
                 "administrator": False,
+                "permissions": [],
+                "roles": [],
                 "approval_required": False,
                 "source_builds": True,
                 "prebuilt_installs": True,
@@ -2392,6 +2395,8 @@ def test_a_run_stored_without_a_branch_shows_null(
             {
                 "actor": "admin",
                 "administrator": True,
+                "permissions": sorted(Permission),
+                "roles": [],
                 "approval_required": False,
                 "source_builds": True,
                 "prebuilt_installs": True,
@@ -2400,12 +2405,12 @@ def test_a_run_stored_without_a_branch_shows_null(
     ],
     ids=["owner", "admin"],
 )
-def test_the_token_check_returns_exactly_the_actor_and_administrator_flag(
+def test_the_token_check_returns_identity_permissions_and_deployment_settings(
     service_api: tuple[TestClient, ProductProjection, _FakeOrchestration],
     token: str,
     expected: dict[str, object],
 ) -> None:
-    """Spec US4 scenario 1: the body names the actor, the flag, the approval setting and source builds, and nothing else."""
+    """The response includes the public identity, its working access and deployment settings."""
     client, projection, orchestration = service_api
 
     response = client.get("/me", headers={"Authorization": f"Bearer {token}"})

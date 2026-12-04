@@ -15,6 +15,7 @@ from packaging.specifiers import InvalidSpecifier, SpecifierSet
 from packaging.version import InvalidVersion, Version
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, StrictStr, field_validator, model_validator
 
+from infrahub_sync.account_roles import Role  # noqa: TC001 - used by Pydantic
 from infrahub_sync.configuration.capabilities import (
     CredentialField,  # noqa: TC001 - Pydantic resolves this annotation at runtime.
 )
@@ -1044,6 +1045,8 @@ class Account(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     account_id: str = Field(pattern=ACCOUNT_ID_PATTERN)
+    roles: tuple[Role, ...] = ()
+    custodian_id: str | None = Field(default=None, pattern=ACCOUNT_ID_PATTERN)
     short_id: str = Field(pattern=_ACCOUNT_SHORT_ID_PATTERN)
     name: str | None = None
     # The lower-case name. Unique among the accounts that have one.
