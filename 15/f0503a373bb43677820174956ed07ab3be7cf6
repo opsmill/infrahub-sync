@@ -1,0 +1,93 @@
+frontend/src/features/runs/RunActions.tsx
+  s_71f40d299ffc40::t_8740bef8c2d578 627
+  s_71f40d299ffc40::t_45700e9d08baf1 16,73,632,637-638,645,648-649,655-656,658,660-661,697
+  s_71f40d299ffc40::t_15ad755e6d61d1 646-647
+  s_71f40d299ffc40::t_43150e29d0eab3 663-664
+dev/specs/034-delegate-account-roles/tasks.md
+  s_71f40d299ffc40::t_f132b4c8338782 42
+tests/cli/test_configuration_roles.py
+  s_71f40d299ffc40::t_eafd8fa9c43fa0 24-25,97,99-117
+  s_71f40d299ffc40::t_f30962dd6113c5 98
+infrahub_sync/cli.py
+  s_71f40d299ffc40::t_1c86d3b52f0f60 32,486-487
+frontend/src/routes/__root.tsx
+  s_71f40d299ffc40::t_15ad755e6d61d1 533-541
+  s_71f40d299ffc40::t_8740bef8c2d578 532,542
+frontend/src/features/configurations/detail.ts
+  s_71f40d299ffc40::t_8740bef8c2d578 115
+  s_71f40d299ffc40::t_a50de8b478962f 116
+frontend/src/features/configurations/ConfigurationPage.tsx
+  s_71f40d299ffc40::t_8740bef8c2d578 227,232,292,311
+frontend/src/features/runs/StartRunDialog.tsx
+  s_71f40d299ffc40::t_8740bef8c2d578 49,153-155,284,335
+  s_71f40d299ffc40::t_7c6edc1d687d4a 156-157
+  s_71f40d299ffc40::t_15ad755e6d61d1 8-15,285-289
+infrahub_sync/account_roles.py
+  s_71f40d299ffc40::t_1c86d3b52f0f60 156,158-162
+  s_71f40d299ffc40::t_fb69a8999da776 157
+infrahub_sync/client/client.py
+  s_71f40d299ffc40::t_fb69a8999da776 2180-2182
+  s_71f40d299ffc40::t_1c86d3b52f0f60 20-21
+  s_71f40d299ffc40::t_eae5c9872e5c34 2176
+infrahub_sync/client/errors.py
+  s_71f40d299ffc40::t_1c86d3b52f0f60 6-9,98,113
+infrahub_sync/service/service.py
+  s_71f40d299ffc40::t_1c86d3b52f0f60 23,376-377,423-424,2229-2230,2282-2283,2657,2670
+  s_71f40d299ffc40::t_fb69a8999da776 372-374,385-387,415-419
+frontend/src/features/schedules/ScheduleLine.tsx
+  s_71f40d299ffc40::t_a50de8b478962f 5,22,27
+  s_71f40d299ffc40::t_9d9087e675084d 23-26
+frontend/src/routes/runs.index.tsx
+  s_71f40d299ffc40::t_15ad755e6d61d1 27-31
+  s_71f40d299ffc40::t_8740bef8c2d578 3
+frontend/src/features/runs/run-sections.tsx
+  s_71f40d299ffc40::t_1564ca75c7385d 207,213,228
+frontend/src/features/runs/RunAccess.test.tsx
+  s_71f40d299ffc40::t_9d9087e675084d 299,301
+  s_71f40d299ffc40::t_d20f3deac0d42d 330
+  s_71f40d299ffc40::t_43150e29d0eab3 16-20,179-184,204-206,248,260,329,331,334,336-337
+  s_71f40d299ffc40::t_f23f56578e6144 11,241,250-259,324-328,332-333,335
+  s_71f40d299ffc40::t_6074d4d4982d49 1-10,12-15,21-39,47,78-79,85,94-95,129,134-135,146,160-161,165-166,178,193-197,211-214,220-236,240,246-247,249,264-267,270-271,276-277,282-284,286-290,292,302-307,310,312,315-316,338
+  s_71f40d299ffc40::t_15ad755e6d61d1 40-46,48-72,74-77,80-84,86-93,96-128,130-133,136-140,143-145,147-159,162-164,167-177,185-192,198-203,207-210,215-219,237-239,242-245,261-263,268-269,272-275,278-281,285,291,293-295,308-309,311,313-314,317-323
+  s_71f40d299ffc40::t_a50de8b478962f 73,141-142,296-298,300
+frontend/src/features/runs/RunsPage.tsx
+  s_71f40d299ffc40::t_15ad755e6d61d1 124-127,422-423,429-440,445-460
+  s_71f40d299ffc40::t_1c86d3b52f0f60 370,499
+  s_71f40d299ffc40::t_43150e29d0eab3 120-121,274-282,304-308,310-318,424-428
+  s_71f40d299ffc40::t_8740bef8c2d578 20-21,116-117,122-123,131-132,137,141,209,213-214,246
+  s_71f40d299ffc40::t_a50de8b478962f 118-119
+  s_71f40d299ffc40::t_1564ca75c7385d 340
+frontend/src/features/runs/RunTimeline.tsx
+  s_71f40d299ffc40::t_8740bef8c2d578 438,451,569
+frontend/src/routes/runs.$runId.tsx
+  s_71f40d299ffc40::t_15ad755e6d61d1 3,13-17
+frontend/src/features/runs/RunPage.tsx
+  s_71f40d299ffc40::t_43150e29d0eab3 511-517,626
+  s_71f40d299ffc40::t_15ad755e6d61d1 152-168,353-356,489-496,510,518,587-588,730-736,738-743,752-754,777,780-796
+  s_71f40d299ffc40::t_8740bef8c2d578 11,351-352,359,411,459,462,486-488,509,638,640,643,648,667,678,685,688,717,728,744
+  s_71f40d299ffc40::t_45700e9d08baf1 367-368,778
+  s_71f40d299ffc40::t_1564ca75c7385d 595
+  s_71f40d299ffc40::t_f23f56578e6144 294-302
+infrahub_sync/service/app.py
+  s_71f40d299ffc40::t_1c86d3b52f0f60 434
+frontend/src/features/configurations/ConfigurationsPage.tsx
+  s_71f40d299ffc40::t_8740bef8c2d578 225
+frontend/src/features/runs/RunAccess.tsx
+  s_71f40d299ffc40::t_8740bef8c2d578 1-20
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "15f0503a373bb43677820174956ed07ab3be7cf6",
+  "prompts": {},
+  "sessions": {
+    "s_71f40d299ffc40": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a24099-c1b7-7841-b52d-a73c4716f1fd",
+        "model": "gpt-6.2-astra"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
