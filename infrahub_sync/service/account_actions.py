@@ -24,7 +24,7 @@ sign-in, and the value of an API token is in one place, the answer of its creati
 from __future__ import annotations
 
 import re
-from contextlib import suppress
+from contextlib import contextmanager, suppress
 from datetime import datetime  # noqa: TC003 - Pydantic reads the annotation of a field when the class is built.
 from hashlib import sha256
 from typing import TYPE_CHECKING, Annotated, Literal
@@ -86,7 +86,7 @@ from .settings import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Iterator
 
     from infrahub_sync.product_store import Account, AccountToken, AuditEvent
     from infrahub_sync.product_store.models import AccountRoleRequest
@@ -850,6 +850,15 @@ def review_role_request(
     return _public_requests(service, (request,))[0]
 
 
+@contextmanager
+def _refused_for(service: RunService, principal: Principal, account: Account, operation: str) -> Iterator[None]:
+    """Turn a refusal of the store's recheck into the refusal of ``operation`` on ``account``."""
+    try:
+        yield
+    except RoleDecisionError as exc:
+        raise decision_refusal(service, principal.actor, account.account_id, operation, str(exc)) from None
+
+
 def _manageable(service: RunService, principal: Principal, account: Account, operation: str) -> None:
     if not principal.administrator and (
         account.administrator
@@ -922,13 +931,14 @@ def update_account(service: RunService, principal: Principal, name: str, body: U
             reason=body.reason,
         )
         change = projection.disable_account if body.disabled else projection.enable_account
-        change(
-            account.account_id,
-            managed_by=AccountAuthority(principal.actor, principal.credential_id),
-            now=now,
-            event=event,
-            secrets=secrets,
-        )
+        with _refused_for(service, principal, account, "disable-account" if body.disabled else "enable-account"):
+            change(
+                account.account_id,
+                managed_by=AccountAuthority(principal.actor, principal.credential_id),
+                now=now,
+                event=event,
+                secrets=secrets,
+            )
     return read_account(service, name)
 
 
@@ -959,13 +969,14 @@ def delete_account(service: RunService, principal: Principal, name: str, reason:
         reason=reason,
         created_at=now,
     )
-    deleted = service.accounts.projection.delete_account(
-        account.account_id,
-        event=event,
-        managed_by=AccountAuthority(principal.actor, principal.credential_id),
-        now=now,
-        secrets=service.accounts.secrets,
-    )
+    with _refused_for(service, principal, account, operation):
+        deleted = service.accounts.projection.delete_account(
+            account.account_id,
+            event=event,
+            managed_by=AccountAuthority(principal.actor, principal.credential_id),
+            now=now,
+            secrets=service.accounts.secrets,
+        )
     if deleted is None:
         # Another request deleted the account after it was read.
         raise ServiceAPIError(404, "account-not-found", ACCOUNT_NOT_FOUND_MESSAGE)
@@ -1017,15 +1028,19 @@ def _delete_token(
         reason=reason,
     )
     # PostgreSQL stores no NUL character in a text, so an identifier that holds one names no token.
-    if "\x00" in token_id or not service.accounts.projection.delete_account_token(
-        account.account_id,
-        token_id,
-        event=event,
-        managed_by=AccountAuthority(principal.actor, principal.credential_id)
-        if operation == "delete-account-token"
-        else None,
-        secrets=service.accounts.secrets,
-    ):
+    if "\x00" in token_id:
+        raise ServiceAPIError(404, "token-not-found", TOKEN_NOT_FOUND_MESSAGE)
+    with _refused_for(service, principal, account, operation):
+        deleted = service.accounts.projection.delete_account_token(
+            account.account_id,
+            token_id,
+            event=event,
+            managed_by=AccountAuthority(principal.actor, principal.credential_id)
+            if operation == "delete-account-token"
+            else None,
+            secrets=service.accounts.secrets,
+        )
+    if not deleted:
         raise ServiceAPIError(404, "token-not-found", TOKEN_NOT_FOUND_MESSAGE)
 
 
@@ -1050,24 +1065,25 @@ def set_account_password(
         raise ServiceAPIError(409, "handoff-password-unchanged", "handoff requires a new independent password")
     password_hash = _hash_new_password(body.new_password)
     # One transaction: the hash, the end of every session, the end of the refusal and the event.
-    replaced = service.accounts.projection.replace_account_password(
-        account.account_id,
-        managed_by=AccountAuthority(principal.actor, principal.credential_id),
-        handoff=handoff,
-        checked=account if handoff else None,
-        password_hash=password_hash,
-        event=_event(
-            service,
-            ACCOUNT_PASSWORD_SET,
-            actor=principal.actor,
-            account_id=account.account_id,
-            operation=operation,
-            reason=body.reason,
-        ),
-        clear_sign_in_name=account.name,
-        now=service.accounts.now(),
-        secrets=service.accounts.secrets,
-    )
+    with _refused_for(service, principal, account, operation):
+        replaced = service.accounts.projection.replace_account_password(
+            account.account_id,
+            managed_by=AccountAuthority(principal.actor, principal.credential_id),
+            handoff=handoff,
+            checked=account if handoff else None,
+            password_hash=password_hash,
+            event=_event(
+                service,
+                ACCOUNT_PASSWORD_SET,
+                actor=principal.actor,
+                account_id=account.account_id,
+                operation=operation,
+                reason=body.reason,
+            ),
+            clear_sign_in_name=account.name,
+            now=service.accounts.now(),
+            secrets=service.accounts.secrets,
+        )
     if not replaced:
         # Another request deleted the account after it was read.
         raise ServiceAPIError(404, "account-not-found", ACCOUNT_NOT_FOUND_MESSAGE)
@@ -1083,19 +1099,20 @@ def unlock_account(service: RunService, principal: Principal, name: str, reason:
     _require_safe_reason(service, principal, operation, reason)
     account = _find_account(service, name)
     _manageable(service, principal, account, operation)
-    service.accounts.projection.clear_sign_in_attempts(
-        name,
-        managed_target=(account.account_id, AccountAuthority(principal.actor, principal.credential_id)),
-        event=_event(
-            service,
-            ACCOUNT_UNLOCKED,
-            actor=principal.actor,
-            account_id=account.account_id,
-            operation=operation,
-            reason=reason,
-        ),
-        secrets=service.accounts.secrets,
-    )
+    with _refused_for(service, principal, account, operation):
+        service.accounts.projection.clear_sign_in_attempts(
+            name,
+            managed_target=(account.account_id, AccountAuthority(principal.actor, principal.credential_id)),
+            event=_event(
+                service,
+                ACCOUNT_UNLOCKED,
+                actor=principal.actor,
+                account_id=account.account_id,
+                operation=operation,
+                reason=reason,
+            ),
+            secrets=service.accounts.secrets,
+        )
 
 
 def _refuse_current_password(service: RunService, principal: Principal) -> ServiceAPIError:

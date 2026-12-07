@@ -16,14 +16,16 @@ from fastapi import FastAPI
 
 from infrahub_sync.account_roles import EVERY_ACCOUNT_PERMISSIONS
 from infrahub_sync.client import RoleChangeRequest, SyncClient
+from infrahub_sync.service import account_actions
 from infrahub_sync.service.auth import StoreAccountResolver
+from infrahub_sync.service.service import ServiceAPIError
 from infrahub_sync.service.permissions import Permission, Role
 from tests.product_store.test_contract import _projection_profile
 from tests.service.account_api import ADMIN_TOKEN, NEW_PASSWORD, PASSWORD, WRONG_PASSWORD, bearer, build_account_api
 from tests.service.role_fixtures import role_accounts_fixture  # noqa: F401 - registers the named fixture.
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Callable, Iterator
     from pathlib import Path
 
     from infrahub_sync.product_store import ProductProjection
@@ -402,3 +404,41 @@ def test_an_administrator_who_demotes_and_disables_itself_is_refused_before_any_
     assert (account.administrator, account.disabled) == (True, False)
     assert not [e for e in api.account_events() if e.operation == "set-account-level"]
     assert [e.operation for e in api.account_events() if e.outcome == "refused-forbidden"] == ["update-account"]
+
+
+_DELEGATED_ACTIONS: dict[str, Callable[..., object]] = {
+    "disable-account": lambda service, principal: account_actions.update_account(
+        service, principal, "alice", account_actions.UpdateAccountRequest(disabled=True)
+    ),
+    "delete-account": lambda service, principal: account_actions.delete_account(service, principal, "alice", None),
+    "delete-account-token": lambda service, principal: account_actions.delete_account_token(
+        service, principal, "alice", "missing", None
+    ),
+    "set-account-password": lambda service, principal: account_actions.set_account_password(
+        service, principal, "alice", account_actions.SetPasswordRequest(new_password=NEW_PASSWORD)
+    ),
+    "unlock-account": lambda service, principal: account_actions.unlock_account(service, principal, "alice", None),
+}
+
+
+@pytest.mark.parametrize("operation", sorted(_DELEGATED_ACTIONS))
+def test_a_delegated_action_refused_in_its_transaction_records_the_target(
+    role_accounts: RoleAccounts, operation: str
+) -> None:
+    api = role_accounts.api
+    manager_id = api.identifier("manager-one")
+    api.store.set_account_role(manager_id, Role.ACCOUNT_MANAGER, granted=True)
+    principal = StoreAccountResolver(api.store, idle_seconds=600).principal_of(manager_id)
+    assert principal is not None
+    # The role ends after the request was authorized, so only the store's recheck refuses it.
+    api.store.set_account_role(manager_id, Role.ACCOUNT_MANAGER, granted=False)
+    alice = api.store.lookup_account_by_name("alice")
+
+    with pytest.raises(ServiceAPIError) as refused:
+        _DELEGATED_ACTIONS[operation](api.service, principal)
+
+    assert (refused.value.status, refused.value.code) == (403, "forbidden")
+    assert api.store.lookup_account_by_name("alice") == alice
+    (refusal,) = [e for e in api.account_events() if e.outcome == "refused-forbidden"]
+    assert (refusal.actor, refusal.operation) == (manager_id, operation)
+    assert {resource.id for resource in refusal.related} == {manager_id, api.identifier("alice")}
