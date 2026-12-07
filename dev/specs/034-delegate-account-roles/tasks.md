@@ -80,7 +80,7 @@ Within US1, prepare T009 while drafting T010. Within US2, T012 and T013 touch se
 
 - [X] T033 Cut the role catalog in `infrahub_sync/account_roles.py` to the four management roles; give every human account (not `worker`) every read and every run and schedule permission; remove `read-adapter-builds` and map the build job route to the adapter view. Remove the one-time Viewer migration and its marker table in `infrahub_sync/product_store/store.py`.
 - [X] T034 Remove the `permission-lost` schedule pause from the store, the schedule admission, the schedule service and the CLI. Revert the hidden-schedule marker.
-- [ ] T035 Update the tests under `tests/` to the four roles: remove cases of the removed roles, point revocation cases of queued writes, resumes and schedule starts at a disabled or deleted account, and keep every management-role case.
-- [ ] T036 Update `frontend/src/` to the four roles: role lists, permission gates and refusal texts; remove the schedule pause text for a lost role.
-- [ ] T037 Update `docs/`, `AGENTS.md`, `changelog/`, ADR 0066 and [acceptance.md](acceptance.md) to the four roles.
+- [X] T035 Update the tests under `tests/` to the four roles: remove cases of the removed roles, point revocation cases of queued writes, resumes and schedule starts at a disabled or deleted account, and keep every management-role case.
+- [X] T036 Update `frontend/src/` to the four roles: role lists, permission gates and refusal texts; remove the schedule pause text for a lost role.
+- [X] T037 Update `docs/`, `AGENTS.md`, `changelog/`, ADR 0066 and [acceptance.md](acceptance.md) to the four roles.
 - [ ] T038 Run format, lint, the offline unit tier, frontend tests and build, docs build and the PostgreSQL legs; open the pull request stacked after PR 463.
