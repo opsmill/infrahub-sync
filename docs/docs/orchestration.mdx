@@ -259,7 +259,7 @@ Every account can act on a schedule, whether or not it owns it. When an account 
 schedule, takes it over, or changes a setting while the schedule is active, it becomes the owner,
 and the next runs record it as their actor.
 
-At each start, the Sync API checks that the owner's account is still active. When the owner's
+At each start, the worker checks that the owner's account is still active. When the owner's
 account is disabled or deleted, the schedule stops with the reason `owner-not-found` before the
 run starts, and any other account can take it over; see [A stopped schedule](#a-stopped-schedule).
 A run that was already writing when the owner's account was disabled is not stopped and finishes.

@@ -1,8 +1,7 @@
 # 49. Sign-in uses local accounts in the product store, and the environment defines the `admin` account
 
-**Status**: Accepted; partly superseded on 2026-12-07 by
-[ADR 0066](0066-built-in-roles-grant-the-operations-of-an-account.md) — who manages accounts: an Account Manager manages ordinary accounts within its own roles, and four built-in roles add management operations to an account that is not an administrator. The body below is unchanged
-**Date**: 2026-11-18
+**Status**: Accepted
+**Date**: 2026-11-18, amended 2026-12-07 (see [Amendment, 2026-12-07](#amendment-2026-12-07-an-account-manager-manages-accounts))
 **Source**: `dev/specs/archive/022-local-accounts/spec.md` (decisions D-1 to D-5 and D-9,
 FR-020 to FR-023, Assumptions), `dev/specs/archive/022-local-accounts/research.md` (R2 to R6,
 R9, R10), `dev/specs/archive/022-local-accounts/plan.md` (Risks, Complexity Tracking)
@@ -134,3 +133,15 @@ own token, and to recover access when every other administrator is locked out.
 - **An "initial" password, applied once (`INFRAHUB_SYNC_INITIAL_ADMIN_*`).** Rejected: the
   `admin` account must follow the environment at every start, so that an operator can rotate the
   password and recover access by a restart.
+
+## Amendment, 2026-12-07: an Account Manager manages accounts
+
+[ADR 0066](0066-built-in-roles-grant-the-operations-of-an-account.md) adds four built-in roles, which give management operations to an account that is not an
+administrator. The body above is unchanged and records the decision as it was taken.
+
+- An Account Manager creates, changes, disables, enables and deletes ordinary accounts, and grants
+  and revokes their roles. An Account Manager acts only on an account that is not an administrator,
+  is not their own, and holds nothing that the Account Manager lacks.
+- Setting the administrator level, deciding a role request and completing a sign-in handoff still
+  need an administrator.
+- Every account except `worker` views and runs syncs without a role.

@@ -9,10 +9,11 @@ version of that adapter for every configuration. A configuration names an adapte
 version: each run loads the version that is active when the run starts, and records the adapter
 name, version and checksum that it loaded.
 
-This page describes how an Adapter Manager or an administrator installs, activates and removes adapter versions, reads the
-history of an adapter, records the adapter sources and the package indexes that a build reads, and
-which addresses a build reaches. It also lists the settings of the deployment for adapter files, and
-what happens to runs and schedules when a run cannot load its adapter.
+This page describes how an Adapter Manager or an administrator installs and activates adapter
+versions, how an administrator removes a kept version and records the adapter sources, how to read
+the history of an adapter, how the operator of the deployment sets the package indexes that a build
+reads, and which addresses a build reaches. It also lists the settings of the deployment for adapter
+files, and what happens to runs and schedules when a run cannot load its adapter.
 
 The Infrahub adapter and the generic REST API adapter (`genericrestapi`) are part of Sync. A source or
 a destination that names `infrahub`, and a source that names `genericrestapi`, uses the adapter of
@@ -124,7 +125,7 @@ infrahub-sync adapters history netbox
 `adapters list` prints one row for each adapter, ordered by name, with these columns:
 
 - the name and the active version
-- the origin of the active version: `from the Sync image`, or `installed by an administrator` with
+- the origin of the active version: `from the Sync image`, or `installed through the Sync API` with
   the kind of its source
 - whether the active version supports the Sync version of the deployment (`supported` or
   `not-supported`)

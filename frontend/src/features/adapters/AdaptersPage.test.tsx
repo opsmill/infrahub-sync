@@ -37,7 +37,7 @@ function adapter(
       sha256: "a".repeat(64),
       origin: source.kind === "image" ? "image" : "api",
       origin_text:
-        source.kind === "image" ? "from the Sync image" : "installed by an administrator",
+        source.kind === "image" ? "from the Sync image" : "installed through the Sync API",
       source,
       supports_this_sync_version: true,
       activated_by: source.kind === "image" ? "Sync (start)" : "alice",

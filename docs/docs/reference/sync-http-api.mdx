@@ -126,7 +126,7 @@ keys:
 
 An administrator holds every permission. Only an administrator holds `decide-role-requests`,
 `promote-administrators`, `manage-adapter-sources`, `delete-adapter-versions` and
-`handoff-account`. Every account can also call `GET /me`, the `/me/tokens` and `/me/password`
+`handoff-account`. Every account except `worker` can also call `GET /me`, the `/me/tokens` and `/me/password`
 routes, and `POST /auth/sign-out`. The `worker` account holds no role and no permission; it calls
 only the [worker routes](#worker-routes).
 
@@ -271,10 +271,10 @@ The role routes answer these refusals:
 
 | Status | Code | When |
 | --- | --- | --- |
-| 403 | `forbidden` | The account is an administrator, `admin`, `worker`, or disabled. The decider is the account that asked or the account that the request changes, or the account that asked is no longer an active Account Manager or administrator. |
+| 403 | `forbidden` | The account is an administrator, `admin`, `worker`, or disabled; for a decision, approval only. The decider is the account that asked or the account that the request changes. Approval only: the account that asked is no longer an active Account Manager or administrator. |
 | 404 | `account-not-found` | No account that is not deleted has the name. |
 | 404 | `role-request-not-found` | No role request has the identifier. |
-| 409 | `role-request-conflict` | The change is already in effect, or the request already has the other decision. |
+| 409 | `role-request-conflict` | The change is already in effect (for a decision, approval only), or the request already has the other decision. |
 | 409 | `account-handoff-required` | The grant, the approval or the administrator level would give the account a permission that an Account Manager who set its password does not hold. |
 | 409 | `idempotency-conflict` | The `Idempotency-Key` already identifies a different change or decision. |
 | 409 | `handoff-password-unchanged` | `POST /accounts/{name}/handoff` received the current password. |
@@ -292,8 +292,11 @@ refused change can then be sent again.
 
 Each role change, each request and each decision writes an audit event:
 `infrahub_sync.account.role_changed`, `infrahub_sync.account.role_requested` and
-`infrahub_sync.account.role_decided`. A refusal writes `infrahub_sync.account.refused`. No event holds
-a password or a token.
+`infrahub_sync.account.role_decided`. A refusal with the code `forbidden`, `account-handoff-required`,
+`role-request-conflict`, `role-request-not-found`, `idempotency-conflict` or `handoff-password-changed`
+writes `infrahub_sync.account.refused`. A refusal with `account-not-found` for an account name, with
+`handoff-password-unchanged` or with `request-invalid` writes no event. No event holds a password or a
+token.
 
 For the CLI commands that call these routes, see [Manage accounts](../guides/accounts.mdx).
 
@@ -1651,7 +1654,7 @@ returned unchanged.
 | `GET /configs/{config_id}/versions` | List a configuration's version summaries, newest first, one page at a time. |
 | `GET /configs/{config_id}/versions/{registry_version}` | Return one registered version, with its package content. |
 | `POST /configs/{config_id}/versions/{registry_version}/validate` | Re-check a registered version against the adapter declarations installed now. With `branch=<name>`, also check the mapping, the import account's permissions and the named `source` and `owner` against that Infrahub branch; the Sync API reads Infrahub with the destination's stored credential. Every call also checks that each stored credential a block names exists and holds the fields the block needs. It does not check whether a source accepts a credential's value. |
-| `POST /configs/validate` | Check a package that is not registered, with the checks of the route above, and store nothing. Configuration Manager or administrator; a refused request is recorded in the audit history with the operation `check-config-package`. No other request to this route, accepted or refused, is recorded. The body holds exactly one of `package`, a JSON object, or `document`, the text of a YAML or JSON file, which the service parses. A `document` that is not a mapping with string keys, or that holds more than 1,000,000 values once its YAML aliases are expanded, gets 400 `request` with the reason `invalid_package`. Takes `branch` as the route above does. `offset`, `0` by default, and `limit`, `256` by default and at most `256`, select the page of findings that the response holds. The response holds `package_checksum`, `name`, `declared_content`, `destination_read`, `destination_schema_fingerprint` and one page of findings. A package that registration refuses gets the same refusal; a v2 `config.yml` gets 422 `validation` with the reason `v2_configuration`. |
+| `POST /configs/validate` | Check a package that is not registered, with the checks of the route above, and store nothing. Configuration Manager or administrator; a request refused because the account holds neither is recorded in the audit history with the operation `check-config-package`. No other request to this route, accepted or refused, is recorded. The body holds exactly one of `package`, a JSON object, or `document`, the text of a YAML or JSON file, which the service parses. A `document` that is not a mapping with string keys, or that holds more than 1,000,000 values once its YAML aliases are expanded, gets 400 `request` with the reason `invalid_package`. Takes `branch` as the route above does. `offset`, `0` by default, and `limit`, `256` by default and at most `256`, select the page of findings that the response holds. The response holds `package_checksum`, `name`, `declared_content`, `destination_read`, `destination_schema_fingerprint` and one page of findings. A package that registration refuses gets the same refusal; a v2 `config.yml` gets 422 `validation` with the reason `v2_configuration`. |
 | `GET /runs` | List runs, newest first, one page at a time. Filter by `config_id`, `registry_version`, `trigger_type` and `schedule_id`. |
 | `POST /runs` | Create one Sync run and accept `plan` or confirmed composed `sync`. |
 | `GET /runs/{run_id}` | Return the durable product record, with current linked Prefect detail for non-terminal executions. |

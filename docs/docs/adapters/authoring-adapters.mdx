@@ -4,16 +4,16 @@ title: Write an adapter
 
 This page is for an author who writes a source adapter outside OpsMill, or who extends an adapter
 that OpsMill maintains, and installs it in a Sync deployment. It describes the files of an adapter
-project, how Sync builds an adapter file from them, how an administrator installs the result, and what
-a build refuses.
+project, how Sync builds an adapter file from them, how an Adapter Manager or an administrator installs
+the result, and what a build refuses.
 
 A source adapter reaches a deployment as an adapter file: one zip archive that holds the code of one
 version of the adapter, its declaration, and the third-party libraries that Sync does not provide. You
 do not build that archive by hand. You write an adapter project, and the build code of Sync turns it
 into an adapter file:
 
-- A worker of the deployment builds it, when an administrator installs from the project directory or
-  from a Git repository.
+- A worker of the deployment builds it, when an Adapter Manager or an administrator installs from the
+  project directory or from a Git repository.
 - `infrahub-sync adapters build` builds it on your computer, for a site whose worker cannot reach a
   package index.
 
@@ -189,8 +189,8 @@ the cause, exits with the code 1 and writes no file. The time limit of the comma
 
 ## Install the adapter
 
-An administrator installs the adapter. The install validates each configuration whose source names
-the adapter, makes the new version active for every configuration, and records it in the history of
+An Adapter Manager or an administrator installs the adapter. The install validates each
+configuration whose source names the adapter, makes the new version active for every configuration, and records it in the history of
 the adapter. [Manage adapter versions](./managing-adapters.mdx#install-an-adapter-version) describes the
 answer, the exit codes and the configurations that are not valid.
 
@@ -213,8 +213,8 @@ the archive and a build job, and a worker builds the adapter file and installs i
 
 ### From a Git repository
 
-An administrator records the repository once as an adapter source, with its `https://` address and an
-optional access token:
+An administrator records the repository once as an adapter source, with its `https://` address and
+an optional access token. An Adapter Manager or an administrator then installs from it:
 
 ```bash
 infrahub-sync adapters sources create acme --address https://git.example.com/network/sync-adapters
@@ -239,7 +239,8 @@ The command prints the identifier of the build job, then each state once: `waiti
 
 ### Make another version active
 
-An administrator returns to an earlier version, or moves to a newer kept version, with an activation.
+An Adapter Manager or an administrator returns to an earlier version, or moves to a newer kept
+version, with an activation.
 It builds nothing and needs no network:
 
 ```bash
@@ -281,7 +282,7 @@ class NetboxAcmeModel(NetboxModel):
 
 - Give the adapter a name of its own in the declaration, such as `netbox-acme`. The name of an adapter
   that the Sync image carries is reserved: a project directory or another repository under that name is
-  refused with `adapter-name-reserved`, and so is a prebuilt file unless the administrator adds
+  refused with `adapter-name-reserved`, and so is a prebuilt file unless the account that installs it adds
   `--allow-reserved-name`. That option is for the files of an OpsMill adapter release at a site with no
   network, and would install your file in place of the maintained adapter for every configuration.
 - The adapter file of your project carries the maintained package and its client library, at the

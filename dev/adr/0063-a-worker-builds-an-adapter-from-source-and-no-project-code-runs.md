@@ -1,8 +1,7 @@
 # 63. A worker builds an adapter from its source, and no code of the project runs during the build
 
-**Status**: Accepted; partly superseded on 2026-12-07 by
-[ADR 0066](0066-built-in-roles-grant-the-operations-of-an-account.md) — who installs from source: Adapter Manager or an administrator. The body below is unchanged
-**Date**: 2026-11-30, implementation notes 2026-12-01
+**Status**: Accepted
+**Date**: 2026-11-30, implementation notes 2026-12-01, amended 2026-12-07 (see [Amendment, 2026-12-07](#amendment-2026-12-07-an-adapter-manager-installs-from-source))
 **Source**: `dev/specs/031-registered-adapters/spec.md` (Clarifications of 2026-11-30, five sessions;
 FR-045, FR-046, FR-049a, FR-060 to FR-082), `dev/specs/031-registered-adapters/research.md` (R17, R25),
 `dev/specs/031-registered-adapters/contracts/adapter-file.md` ("The source archive", "The build"),
@@ -168,3 +167,10 @@ configuration, and its value goes to whatever address the configuration names. A
 to one address only, so it is stored with that address.
 
 **A Git library as a Python dependency.** The `git` program does the same work and adds no Python dependency.
+
+## Amendment, 2026-12-07: an Adapter Manager installs from source
+
+[ADR 0066](0066-built-in-roles-grant-the-operations-of-an-account.md) adds the Adapter Manager role. An Adapter Manager installs an adapter version from its
+source, as an administrator can, and a worker builds it as this decision describes. The body above
+is unchanged and records the decision as it was taken. Creating an adapter source, changing its
+token and deleting it still need an administrator.

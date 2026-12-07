@@ -140,11 +140,17 @@ infrahub-sync accounts decide-role-request REQUEST_ID decline
 The Sync API refuses the decision in these cases:
 
 - The administrator is the account that asked, or the account that the request changes.
-- The account that asked is no longer an active Account Manager or administrator.
-- The change no longer applies, for example because the account already holds the role, or the
-  request already has the other decision (`role-request-conflict`).
-- The grant needs a credential handoff first (`account-handoff-required`); see
+- The request already has the other decision (`role-request-conflict`).
+- Approval only: the account that asked is no longer an active Account Manager or administrator.
+- Approval only: the account that the request changes is an administrator, `admin`, `worker`,
+  disabled or deleted.
+- Approval only: the change no longer applies, for example because the account already holds the
+  role (`role-request-conflict`).
+- Approval only: the grant needs a credential handoff first (`account-handoff-required`); see
   [Hand off the sign-in of an account](#hand-off-the-sign-in-of-an-account).
+
+An administrator can decline a request whose requester, account or change no longer qualifies, so
+that it does not stay pending.
 
 A request has one decision. Sending the same decision again returns that decision and changes
 nothing. The audit history records each request and each decision, with the accounts involved

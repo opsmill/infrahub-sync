@@ -6,7 +6,7 @@
 `dev/specs/034-delegate-account-roles/contracts/authorization.md`,
 `dev/specs/034-delegate-account-roles/data-model.md`, `dev/specs/034-delegate-account-roles/acceptance.md`
 
-Partly supersedes [ADR 0049](0049-sign-in-uses-local-accounts-and-the-environment-defines-admin.md),
+Amends [ADR 0049](0049-sign-in-uses-local-accounts-and-the-environment-defines-admin.md),
 [ADR 0054](0054-a-package-can-be-validated-before-it-is-registered.md),
 [ADR 0062](0062-an-adapter-has-one-active-version-with-history-and-activation.md) and
 [ADR 0063](0063-a-worker-builds-an-adapter-from-source-and-no-project-code-runs.md) on who may perform

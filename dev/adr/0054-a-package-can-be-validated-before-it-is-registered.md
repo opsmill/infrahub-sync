@@ -1,8 +1,7 @@
 # 54. A package can be validated before it is registered
 
-**Status**: Accepted; partly superseded on 2026-12-07 by
-[ADR 0066](0066-built-in-roles-grant-the-operations-of-an-account.md) — who may check a package: Configuration Manager or an administrator. The body below is unchanged
-**Date**: 2026-11-19
+**Status**: Accepted
+**Date**: 2026-11-19, amended 2026-12-07 (see [Amendment, 2026-12-07](#amendment-2026-12-07-a-configuration-manager-can-check-a-package))
 **Source**: `dev/specs/025-register-config-web/spec.md` (FR-001 to FR-006, FR-020, FR-021,
 decisions D-8 and D-9),
 `dev/specs/025-register-config-web/research.md` (R1, R2, R3, R8, R10),
@@ -146,3 +145,12 @@ that way (FR-021).
   limit with its `plan_step` column, where the cost was only a missing timing. Adding a column
   migration for SQLite and PostgreSQL would be the store's first, which is a larger change than
   this mark needs.
+
+## Amendment, 2026-12-07: a Configuration Manager can check a package
+
+[ADR 0066](0066-built-in-roles-grant-the-operations-of-an-account.md) adds the Configuration Manager role. An account with that role can check a package that is
+not registered, with `POST /configs/validate` and `infrahub-sync configs check`, as an
+administrator can. The body above is unchanged and records the decision as it was taken: where it
+says that only an administrator checks or registers a package, an administrator or a Configuration
+Manager now does. A Configuration Manager can already register any package, so the reason that only
+administrators reach the parser holds for the role too.
