@@ -282,13 +282,17 @@ def _schedule_body(request: CreateScheduleRequest | ChangeScheduleRequest) -> di
 
     A plan schedule has no write settings, and the Sync API refuses a plan request whose body names
     one, even with its default or a null value (``schedule-plan-write-settings``). The body of a
-    plan request therefore leaves out each write setting that the caller did not set.
+    plan request therefore leaves out each write setting that the caller did not set. A change
+    request that leaves out ``operation`` can change a plan schedule, and a null setting of a
+    change keeps its value, so the body of a change also leaves out each write setting that is null.
     """
     body = request.model_dump(mode="json")
-    if request.operation == "plan":
-        for name in _SCHEDULE_WRITE_SETTINGS:
-            if name not in request.model_fields_set:
-                body.pop(name, None)
+    for name in _SCHEDULE_WRITE_SETTINGS:
+        left_out = name not in request.model_fields_set
+        if (request.operation == "plan" and left_out) or (
+            isinstance(request, ChangeScheduleRequest) and getattr(request, name) is None
+        ):
+            body.pop(name, None)
     return body
 
 

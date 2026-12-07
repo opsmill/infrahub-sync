@@ -255,6 +255,33 @@ def test_change_from_plan_to_sync_sends_the_write_target() -> None:
     assert (body["operation"], body["write_target"]) == ("sync", "branch-review")
 
 
+@pytest.mark.parametrize(
+    "request_",
+    [ChangeScheduleRequest(cron="0 3 * * *"), ChangeScheduleRequest(write_target=None, cron="0 3 * * *")],
+)
+def test_change_without_an_operation_sends_no_null_write_settings(request_: ChangeScheduleRequest) -> None:
+    requests: list[httpx.Request] = []
+    client = _client(requests, _fixed(200, _schedule(operation="plan", write_target=None, cron="0 3 * * *")))
+
+    client.change_schedule(SCHEDULE_ID, request_, "key-2")
+
+    body = json.loads(requests[0].content)
+    assert body["cron"] == "0 3 * * *"
+    assert "write_target" not in body
+    assert "write_when_left_out" not in body
+
+
+def test_change_of_a_write_setting_without_an_operation_sends_it() -> None:
+    requests: list[httpx.Request] = []
+    client = _client(requests, _fixed(200, _schedule(write_when_left_out=True)))
+
+    client.change_schedule(SCHEDULE_ID, ChangeScheduleRequest(write_when_left_out=True), "key-2")
+
+    body = json.loads(requests[0].content)
+    assert body["write_when_left_out"] is True
+    assert "write_target" not in body
+
+
 def test_iter_schedules_refuses_a_cursor_that_does_not_advance() -> None:
     requests: list[httpx.Request] = []
     client = _client(requests, _fixed(200, {"items": [], "next_cursor": "c1"}))
@@ -288,13 +315,12 @@ def test_change_schedule_posts_the_changed_setting_and_leaves_the_others_null() 
     assert (sent.method, sent.url.path) == ("POST", f"/api/schedules/{SCHEDULE_ID}/change")
     assert sent.headers["Idempotency-Key"] == "key-2"
     # A null setting keeps its value: the Sync API reads `None` as a setting that the change leaves out.
+    # A null write setting is left out, because a plan schedule refuses a body that names one.
     assert json.loads(sent.content) == {
         "operation": None,
         "registry_version": None,
         "cron": "0 3 * * *",
         "timezone": None,
-        "write_target": None,
-        "write_when_left_out": None,
         "overlap_policy": None,
         "start_late_by_at_most_seconds": None,
         "reason": None,
