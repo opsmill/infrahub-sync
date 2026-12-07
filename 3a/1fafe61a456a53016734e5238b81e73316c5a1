@@ -1,0 +1,113 @@
+dev/specs/031-registered-adapters/data-model.md
+  s_a92f64a5701aea::t_9463eb3e0688e7 8-14,23-29,35-45,50,54-58,64-65,67-87,92-141,145,156-162,164-169,173-177,183-185,187-190,193-197,201-205,209-210,223-261,265,274,281,283-292,307,309-311,313,315-318,323-345,355,366-367,372-373,377-380,385,388,391-395,398-403,406-410,416-418,426-427,429-441,447-468,472-479
+dev/specs/031-registered-adapters/contracts/web-interface.md
+  s_a92f64a5701aea::t_a508618388dc1c 110-112,114-116
+  s_a92f64a5701aea::t_90e8e0683369ee 191-194
+  s_a92f64a5701aea::t_cbd05ea199cf5c 140
+  s_a92f64a5701aea::t_c4005d4bf57b0d 21-22
+  s_a92f64a5701aea::t_c526b43971223a 145-155,159-160
+  s_a92f64a5701aea::t_6cc27fbc653d83 211-214
+  s_a92f64a5701aea::t_847a9007e25939 3-16
+  s_a92f64a5701aea::t_46b5164d5babc9 255-259
+  s_a92f64a5701aea::t_84069ec3383bc6 101-103
+  s_a92f64a5701aea::t_064779c7f3e9e9 276-277,279-281
+  s_a92f64a5701aea::t_0a3e7c34e96745 165-169,171-174
+  s_a92f64a5701aea::t_c7ab72192f537b 68-72
+  s_a92f64a5701aea::t_0f50c3a71dc311 236-243,245
+  s_a92f64a5701aea::t_f43a8345eab326 249-252
+  s_a92f64a5701aea::t_a1fe872f2c5e37 26-28,33-34,38-40,48-49
+  s_a92f64a5701aea::t_7cee04ef7180e4 79-84,89-94
+  s_a92f64a5701aea::t_e3868904c57030 50
+  s_a92f64a5701aea::t_d0477e63bc40db 161
+dev/specs/031-registered-adapters/contracts/adapter-file.md
+  s_a92f64a5701aea::t_442a39f4d46bc8 410-415
+  s_a92f64a5701aea::t_e41bcc1e725cc5 480-485
+  s_a92f64a5701aea::t_e7ad4108465549 453-456
+  s_a92f64a5701aea::t_2137934bf3dd79 127-129,132-140
+  s_a92f64a5701aea::t_7f9524830e1416 15-18
+  s_a92f64a5701aea::t_4ef4f93954ebeb 225-255
+  s_a92f64a5701aea::t_7819637fa230c3 368-372
+  s_a92f64a5701aea::t_96a5c91490b357 3-8
+  s_a92f64a5701aea::t_840295aa392065 179-182
+  s_a92f64a5701aea::t_f02078f9ea4842 195-205
+  s_a92f64a5701aea::t_c49bc6da91ef88 328-332
+  s_a92f64a5701aea::t_7ad3f4be82ac07 52-94,97-99
+  s_a92f64a5701aea::t_adcb75986f72e2 213-216
+  s_a92f64a5701aea::t_73e4b1d0c2bec5 100
+  s_a92f64a5701aea::t_56a2eadd42fca1 141
+dev/specs/031-registered-adapters/contracts/http-api.md
+  s_a92f64a5701aea::t_019eaec62708d8 577-579
+  s_a92f64a5701aea::t_8e72990790b5b1 659-662
+  s_a92f64a5701aea::t_94bc9ee6a915f9 718-722
+  s_a92f64a5701aea::t_4bb9137d0eedd3 3-17
+  s_a92f64a5701aea::t_0fba19d655c543 921-922
+  s_a92f64a5701aea::t_8c2fa2a47f3cf8 675-682
+  s_a92f64a5701aea::t_0aeb182dbd0cb4 814-832
+  s_a92f64a5701aea::t_775075aad5e144 938-940
+  s_a92f64a5701aea::t_257f233ad64a11 593-596
+  s_a92f64a5701aea::t_0ab7f526599eca 509-515
+  s_a92f64a5701aea::t_f23a147ff2553b 63-78,100
+  s_a92f64a5701aea::t_6fa41913b991c5 536-549
+  s_a92f64a5701aea::t_116fe7dfb51887 254-259,261-273
+  s_a92f64a5701aea::t_1023a4638764de 606-610,613-619
+  s_a92f64a5701aea::t_0b93797c835db4 870-886
+  s_a92f64a5701aea::t_854c8845c4047a 313-318
+  s_a92f64a5701aea::t_985a8549f6323e 131-144
+  s_a92f64a5701aea::t_c0aa277ae67b10 173-188
+  s_a92f64a5701aea::t_20c19f0a011277 394-439
+  s_a92f64a5701aea::t_ced2dd1d660030 361-365
+  s_a92f64a5701aea::t_23a38836c709d5 34-43
+  s_a92f64a5701aea::t_64492ad743916e 749-774
+  s_a92f64a5701aea::t_fd05381ad63f3e 486-490
+  s_a92f64a5701aea::t_d7a746cf2bf652 737-740
+  s_a92f64a5701aea::t_56f0ddb6c94943 219-222
+  s_a92f64a5701aea::t_9bcf4bdd27a96d 116-119
+  s_a92f64a5701aea::t_34d68f2451b160 101
+dev/specs/031-registered-adapters/contracts/maintained-adapters-list.md
+  s_a92f64a5701aea::t_364b866112f502 1-66
+dev/specs/031-registered-adapters/contracts/cli.md
+  s_a92f64a5701aea::t_ee59a5ed88cf79 178-183
+  s_a92f64a5701aea::t_fd13c3090153f5 325-334
+  s_a92f64a5701aea::t_481f9e447e01ce 28-30,38-51
+  s_a92f64a5701aea::t_87540ad26bf0e4 147-150
+  s_a92f64a5701aea::t_43b3e199cadb6d 303
+  s_a92f64a5701aea::t_a54dd38c9caf1e 74-76
+  s_a92f64a5701aea::t_188bdea8adcffa 3-16
+  s_a92f64a5701aea::t_894651f705f0fa 65-73
+  s_a92f64a5701aea::t_eb2e632c304963 239-242,244-245
+  s_a92f64a5701aea::t_4197c8669ff71c 287-289
+  s_a92f64a5701aea::t_e7a7170e899f8a 313-314
+  s_a92f64a5701aea::t_09e5afdd8cbe1a 86-96
+  s_a92f64a5701aea::t_0ab02ce10d1935 315-321
+  s_a92f64a5701aea::t_8c33bada6d2416 159-162
+  s_a92f64a5701aea::t_1b360edf093999 307-308
+  s_a92f64a5701aea::t_8926feb74c17dc 352-395
+  s_a92f64a5701aea::t_4c20dbdfd18c8c 97-98
+  s_a92f64a5701aea::t_679b158187592b 221-228
+  s_a92f64a5701aea::t_1a8f6352090578 144-146
+  s_1f8207c030cd59::t_a492f39a5495f6 103,107-128,130-134,138-141,143
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "3a1fafe61a456a53016734e5238b81e73316c5a1",
+  "prompts": {},
+  "sessions": {
+    "s_1f8207c030cd59": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-a05bf05520ff97f5f",
+        "model": "unknown"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    },
+    "s_a92f64a5701aea": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b6646cdc-761f-49ae-8ecb-fd1a240d5946",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
