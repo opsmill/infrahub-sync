@@ -1,0 +1,58 @@
+infrahub_sync/product_store/adapter_sources_stored.py
+  s_a92f64a5701aea::t_0551acd33cd9a7 1-258
+  s_a92f64a5701aea::t_5cf323da0cd05c 259-264
+tests/product_store/test_adapter_sources_stored.py
+  s_a92f64a5701aea::t_635f2ade60a989 1-257
+dev/specs/031-registered-adapters/contracts/http-api.md
+  s_a92f64a5701aea::t_7e89f791cb6766 137-141,425-429
+dev/specs/031-registered-adapters/data-model.md
+  s_a92f64a5701aea::t_63ea48492a1dfb 36,68,75-76,78-89,129-144,211,215,291-294,423-425,428,451-453
+dev/specs/031-registered-adapters/tasks.md
+  s_a92f64a5701aea::t_cef545fb6e8459 1857,1864-1872,1883,1888-1889,1909,1916-1921,1927-1947
+infrahub_sync/adapter_files/loading.py
+  s_a92f64a5701aea::t_0bd5ade1bb1672 521-522,653-662,665-667,671-672,707
+infrahub_sync/product_store/adapter_versions.py
+  s_a92f64a5701aea::t_b053394ab2b581 8-9,66-71,217-222
+infrahub_sync/product_store/models.py
+  s_a92f64a5701aea::t_9e929f0bff6807 793-794,1243-1250,1262-1267
+infrahub_sync/product_store/run_adapter_uses.py
+  s_a92f64a5701aea::t_b1eb2ab06c843b 41-43,50,66-67,101,118,125
+infrahub_sync/product_store/store.py
+  s_a92f64a5701aea::t_2676b145f3beae 27,56,169,349-350,355-357,372,375-381,444-453,521-531,537-538,1872,1879,1884-1885,6352,6359,6365-6366,6370-6372,6377-6378,6381-6382,6385-6388,6398-6399,6424,6442-6456,8942,8949,8973-8978,8980-8983,8989-8990,9076-9083
+infrahub_sync/service/adapter_build_flow.py
+  s_a92f64a5701aea::t_2f35d6a63a9178 56,76,95,445-447,449-462,469,475
+infrahub_sync/service/adapter_checks.py
+  s_a92f64a5701aea::t_52343fd098b286 40,109-114,117-118,120-130
+tests/adapter_files/test_loading.py
+  s_a92f64a5701aea::t_69627d078c5968 52,256-261,621,636-637
+tests/product_store/sample_adapters.py
+  s_a92f64a5701aea::t_4ea910ee415cbf 24,46-47,67-69,74,79-84,89-123,141-147,230,237,242-248,258-260,263-264,268-279,292-293,296,298-303
+tests/product_store/test_adapter_installs.py
+  s_a92f64a5701aea::t_df18637d259ae1 46,102,342,453-459,516,564,575,595
+tests/product_store/test_adapter_removal.py
+  s_a92f64a5701aea::t_188d2b847a537f 98-103
+tests/product_store/test_adapter_versions.py
+  s_a92f64a5701aea::t_8d915d29d6b704 67,97-102,511-516,531,533-537,547,559,743-773,915-920
+tests/product_store/test_configuration_adapters.py
+  s_a92f64a5701aea::t_cb561c8643107e 48,105-107
+tests/service/test_adapter_history_route.py
+  s_a92f64a5701aea::t_cece9a09dd91b6 24,123,140,145-150,153
+tests/test_stored_credential_marker.py
+  s_a92f64a5701aea::t_3a7ca14c1dce4e 346-351
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "0eb59482e32994d145cedb1e764175eff5096739",
+  "prompts": {},
+  "sessions": {
+    "s_a92f64a5701aea": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b6646cdc-761f-49ae-8ecb-fd1a240d5946",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
