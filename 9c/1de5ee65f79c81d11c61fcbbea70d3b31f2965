@@ -1,0 +1,79 @@
+docs/docs/adapters/authoring-adapters.mdx
+  s_f029e0e96f516c::t_60235c78b40bf2 29-30
+docs/docs/kubernetes-deployment.mdx
+  s_f029e0e96f516c::t_fb4628af6dcf03 700-704
+  s_f029e0e96f516c::t_60235c78b40bf2 287-288
+docs/docs/configuration-package.mdx
+  s_f029e0e96f516c::t_581271384e0353 117-121
+  s_f029e0e96f516c::t_ee0bd4375bdc7a 59,189-194,248-250
+docs/docs/reference/cli.mdx
+  s_f029e0e96f516c::t_60235c78b40bf2 1136,1157-1161,1304,1324,1341-1397
+docs/docs/compose-deployment.mdx
+  s_f029e0e96f516c::t_fb4628af6dcf03 265-273
+  s_f029e0e96f516c::t_0a37d20e9a1fbf 294-296,875-877,880
+docs/docs/running-a-sync.mdx
+  s_f029e0e96f516c::t_10e52a682a2181 27-29
+  s_f029e0e96f516c::t_5c2c8edab07373 19-23,26,30-37,40-41,83-85,94-97,505-506,655-657,950
+  s_f029e0e96f516c::t_b59894764fae9c 524-527,532-536,1006-1010
+  s_f029e0e96f516c::t_5803b98e1e8e4c 24-25,38-39,528-531
+  s_f029e0e96f516c::t_2645ba367289de 1011
+docs/docs/reference/sync-http-api.mdx
+  s_f029e0e96f516c::t_ea33d45a6a6781 2037,2662-2666,2726
+  s_f029e0e96f516c::t_21e8769958299f 2596-2599,2611-2613,2619-2620
+  s_f029e0e96f516c::t_b349363f31eda0 153-156,966,2733-2734
+  s_f029e0e96f516c::t_e60333cd30bf6a 92-93,102-125,129-137,142-149,168-185,216-218,254,256-257,262-296,301-302,1645-1647,1653,1665-1666,1669-1673,1809,1815-1817,2278-2279,2458-2459,2701,2884
+  s_f029e0e96f516c::t_5803b98e1e8e4c 126-128,138-141
+  s_f029e0e96f516c::t_8e1bc15f6eba28 1812
+  s_f029e0e96f516c::t_4024b5f20808c4 1818
+docs/docs/adapters/managing-adapters.mdx
+  s_f029e0e96f516c::t_03223dc0ddfa11 7,12,25-38,42,47
+  s_f029e0e96f516c::t_6c40ae6d76ab88 57-59,229-230
+dev/specs/034-delegate-account-roles/tasks.md
+  s_f029e0e96f516c::t_6fca6b45e8739c 68
+  s_f029e0e96f516c::t_802e1844212339 63
+docs/docs/guides/accounts.mdx
+  s_f029e0e96f516c::t_b349363f31eda0 57,381-383
+  s_f029e0e96f516c::t_362e3b9ee40eaf 175-176
+  s_f029e0e96f516c::t_edb3ebfbd92311 596
+  s_f029e0e96f516c::t_f9ee3d5322be05 427,433-440,505-507,553-554
+  s_f029e0e96f516c::t_8f5edf97c05c91 405,411-413,460,470-471,515,519,542-544,552,569-570,606
+  s_f029e0e96f516c::t_ea490926698d27 293-296,298-300,302
+  s_f029e0e96f516c::t_a1a9116c80f32f 49-53
+  s_f029e0e96f516c::t_f136da558c0947 211-212
+  s_f029e0e96f516c::t_221b687b29e8ca 6-8,10-14
+  s_f029e0e96f516c::t_70cc972e58a037 20-48,54-56,58-86,94-125,128-174,177-178
+  s_f029e0e96f516c::t_46ed1bbcc05c46 209-210
+  s_f029e0e96f516c::t_d077a8faaec1c3 315-326,329-330,336-341
+  s_f029e0e96f516c::t_f286c4bc056de6 126-127
+  s_f029e0e96f516c::t_6f5689c199b618 238-242
+  s_f029e0e96f516c::t_b1f193e0388607 508
+AGENTS.md
+  s_f029e0e96f516c::t_010a68cca2d0f0 104,109-110,113,117-120,122-123,126-134,143
+docs/docs/orchestration.mdx
+  s_f029e0e96f516c::t_02879fafeb7d35 249-251
+  s_f029e0e96f516c::t_37f702ae207908 686
+  s_f029e0e96f516c::t_f6fc53285129c8 5-6,20,314
+  s_f029e0e96f516c::t_03f2cc5272ac2f 29-30,237-248,252-275,283,292-293,310,312-313,413,416-419,424
+docs/docs/guides/credentials.mdx
+  s_f029e0e96f516c::t_dee7f6ed952e22 5-7,20-21,30,33,40,42-54,57,60-65,264-265,303,354
+  s_f029e0e96f516c::t_b349363f31eda0 55-56
+  s_f029e0e96f516c::t_4b7907fbfa9007 58-59
+docs/docs/reference/python-api.mdx
+  s_f029e0e96f516c::t_0a37d20e9a1fbf 87-88,125-127
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "9c1de5ee65f79c81d11c61fcbbea70d3b31f2965",
+  "prompts": {},
+  "sessions": {
+    "s_f029e0e96f516c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f5607306-e3e7-4a52-bd7f-4f555dc38226",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
