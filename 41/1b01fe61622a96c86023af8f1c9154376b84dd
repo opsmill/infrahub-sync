@@ -1,0 +1,75 @@
+dev/specs/031-registered-adapters/contracts/cli.md
+  s_a92f64a5701aea::t_8c1707b91a3b2e 312-314,388-395
+dev/specs/031-registered-adapters/tasks.md
+  s_a92f64a5701aea::t_45864c30814d44 1767,1774-1777,1811-1819
+docs/docs/development/knowledge/repository-tour.md
+  s_a92f64a5701aea::t_1f89d9f4c846a2 285,287-293,484-485,496,513-517,617
+docs/docs/reference/cli.mdx
+  s_a92f64a5701aea::t_1567f14c010626 236,445-450,491,501,839,1511,1528,1538-1541,1588,1592,1613,1615-1621,1623-1632,1637,1642-1644,1687
+infrahub_sync/adapter_files/archive.py
+  s_a92f64a5701aea::t_d49b67aace908e 381
+infrahub_sync/adapter_files/loading.py
+  s_a92f64a5701aea::t_a7f871791d44b6 2,4-5,17-18,24-33,39-57,79,136,140,202-224,229-233,247-248,343,345-346,374-375,440,453-458,470,476-478,508,527-530,540,624-625,631,654,666,672,686,690-691,705,722,728
+infrahub_sync/adapter_files/unpacked_copies.py
+  s_a92f64a5701aea::t_a402210e69f172 1,3-7,24,26-37,48-51,102-106,125
+infrahub_sync/cli.py
+  s_a92f64a5701aea::t_b5d9c8821a4e2a 1099,1102-1104,1108,1116,1193-1198,1239,1249,1262
+infrahub_sync/configuration/conversion_declarations.py
+  s_a92f64a5701aea::t_2e2af8e7beeb27 3-7,25,101
+infrahub_sync/product_store/store.py
+  s_a92f64a5701aea::t_2b5a288e3dd6e9 8817,8848-8849,8852,8859,8882
+infrahub_sync/service/adapter_build_flow.py
+  s_a92f64a5701aea::t_493cdba3b34b04 422,427,433-440,615-616
+infrahub_sync/service/adapter_checks.py
+  s_a92f64a5701aea::t_2a9db53d8960c6 1,3-6
+infrahub_sync/service/failure_cause.py
+  s_a92f64a5701aea::t_9142ede3444e7e 715-718,739,781,785-788,791-792,797
+infrahub_sync/service/flow.py
+  s_a92f64a5701aea::t_7097058948a180 1058
+infrahub_sync/service/settings.py
+  s_a92f64a5701aea::t_58afc405830d39 33-37
+tests/adapter_files/test_installed_directories.py
+  s_a92f64a5701aea::t_32e96df4df44fa 1,3-6,12,16,19-20,22,25-26,29-30,33-39,41,44-49,51,54-57,60-61,64-65,68-70,73-75,77-80,82-85,88-95,97-98,100-102,105-106,108-111,113,116-123,125-126,128-130,133-136,138-139,141,143-144,147-150,153,155,157,159-160,167-180
+tests/adapter_files/test_loading.py
+  s_a92f64a5701aea::t_a3610a1f9a2bbb 3-9,38-39,49-50,57,68,72-74,77-84,119,143,182,185,194,198,201,210,220-221,252-325,497,500,507-508,510-511,611,614,627-629,640,674,697,704,707,710-714,724-725,727-728,788,791,872,876,900,913-920,924,950-953,960-961,998
+tests/cli/test_convert_command.py
+  s_a92f64a5701aea::t_f7c27d4cd2ebf6 454,485,489,495-497,501,517-518,521-523,526,528
+tests/product_store/sample_adapters.py
+  s_a92f64a5701aea::t_3984c6a26a0729 14,16,19,21,28,45-46,102,149-150,152-154,158-189,192-204,206-219,232,234-237,239-241
+tests/product_store/test_adapter_removal.py
+  s_a92f64a5701aea::t_c814aba0f7b6af 5-7,10-11,118,136,150,156,177,180,192,198,206,209-216
+tests/product_store/test_adapter_versions.py
+  s_a92f64a5701aea::t_67b44d9c029a6e 53,814,847,850-853,860
+tests/runtime_schema/test_registered_execution.py
+  s_a92f64a5701aea::t_27bfee849b496c 40,516
+tests/service/test_adapter_history_route.py
+  s_a92f64a5701aea::t_9178fd2f241e38 11,123
+tests/service/test_adapter_install.py
+  s_a92f64a5701aea::t_e1a32729690fcc 158
+tests/service/test_adapter_install_adapter_source.py
+  s_a92f64a5701aea::t_92d6f025d953ff 545-546
+tests/service/test_adapter_removal_route.py
+  s_a92f64a5701aea::t_00198b6df1b2d7 131,341,363
+tests/service/test_failure_cause.py
+  s_a92f64a5701aea::t_a4cb574295b761 708
+tests/service/test_flow_adapter_loading.py
+  s_a92f64a5701aea::t_d7c9ad3f976357 1,3-5,63,189,191,378-380,600,603,607-614,617-618
+tests/service/test_settings_adapters.py
+  s_a92f64a5701aea::t_0abcb8ca1d403f 65-70
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "411b01fe61622a96c86023af8f1c9154376b84dd",
+  "prompts": {},
+  "sessions": {
+    "s_a92f64a5701aea": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b6646cdc-761f-49ae-8ecb-fd1a240d5946",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
