@@ -18,8 +18,8 @@ from infrahub_sync.account_roles import EVERY_ACCOUNT_PERMISSIONS
 from infrahub_sync.client import RoleChangeRequest, SyncClient
 from infrahub_sync.service import account_actions
 from infrahub_sync.service.auth import StoreAccountResolver
-from infrahub_sync.service.service import ServiceAPIError
 from infrahub_sync.service.permissions import Permission, Role
+from infrahub_sync.service.service import ServiceAPIError
 from tests.product_store.test_contract import _projection_profile
 from tests.service.account_api import ADMIN_TOKEN, NEW_PASSWORD, PASSWORD, WRONG_PASSWORD, bearer, build_account_api
 from tests.service.role_fixtures import role_accounts_fixture  # noqa: F401 - registers the named fixture.
