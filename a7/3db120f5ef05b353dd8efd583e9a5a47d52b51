@@ -1,0 +1,19 @@
+tests/cli/test_configuration_roles.py
+  s_f029e0e96f516c::t_322baae73b6ae6 15-16
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "a73db120f5ef05b353dd8efd583e9a5a47d52b51",
+  "prompts": {},
+  "sessions": {
+    "s_f029e0e96f516c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f5607306-e3e7-4a52-bd7f-4f555dc38226",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
