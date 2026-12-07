@@ -1,0 +1,32 @@
+frontend/src/features/schedules/ScheduleLine.tsx
+  s_f029e0e96f516c::t_99b80df47d892c 64-65,91-101
+frontend/src/features/schedules/ConfigScheduleLine.test.tsx
+  s_f029e0e96f516c::t_35679643b0c919 1-95
+docs/docs/reference/sync-http-api.mdx
+  s_f029e0e96f516c::t_c2852d02158082 509-510,515-519,2696-2701
+tests/service/test_schedule_roles.py
+  s_f029e0e96f516c::t_818cc6e0f4f1bb 177-211
+infrahub_sync/client/models.py
+  s_f029e0e96f516c::t_82665571ee2f87 1245-1250,1254
+infrahub_sync/service/schedules.py
+  s_f029e0e96f516c::t_82665571ee2f87 498,517-519,524,529-539
+  s_f029e0e96f516c::t_8012b8bb8babc4 540
+frontend/src/api/types.generated.ts
+  s_f029e0e96f516c::t_5d4700414c3227 3948-3951,3958-3959,4049,4051
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "aa77db23fbc9e29c22fbe00cd957cc5b121dc6f3",
+  "prompts": {},
+  "sessions": {
+    "s_f029e0e96f516c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f5607306-e3e7-4a52-bd7f-4f555dc38226",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
