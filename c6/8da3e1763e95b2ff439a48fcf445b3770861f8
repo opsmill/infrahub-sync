@@ -1,0 +1,21 @@
+dev/specs/031-registered-adapters/plan.md
+  s_a92f64a5701aea::t_9ef8e625546c6a 385-390,493-494,510-512
+dev/specs/031-registered-adapters/research.md
+  s_a92f64a5701aea::t_266e3f78413c09 1763-1764,1809-1844
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "c68da3e1763e95b2ff439a48fcf445b3770861f8",
+  "prompts": {},
+  "sessions": {
+    "s_a92f64a5701aea": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b6646cdc-761f-49ae-8ecb-fd1a240d5946",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
