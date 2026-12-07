@@ -7,9 +7,9 @@ a password, the administrator level or not, and a set of built-in roles. A perso
 the name and password; a script presents an API token that an account created. The Sync API
 records each run, approval and change with the name of the account that made it.
 
-The roles of an account decide which operations it can perform; see
-[Built-in roles](#built-in-roles). An administrator, or an account with the Account Manager role,
-adds, changes and disables accounts with the `infrahub-sync accounts` commands. None of these
+Every account can view and run syncs. Its roles add the management of configurations,
+adapters, stored credentials and accounts; see [Built-in roles](#built-in-roles). An
+administrator, or an account with the Account Manager role, adds, changes and disables accounts with the `infrahub-sync accounts` commands. None of these
 changes edits `.env` or restarts a service. The one exception is the `admin` account, which the
 deployment's environment defines.
 
@@ -19,78 +19,80 @@ describes. From a repository checkout, run each command as `uv run infrahub-sync
 
 ## Built-in roles
 
-A Sync instance has eight built-in roles. Each role allows a fixed set of operations on every
-configuration, run, schedule, adapter and credential of the instance. The table lists the
-operations of each role; each role also includes the views that its operations need.
+Every signed-in account, with or without a role, can view everything in the instance that is not
+the value of a stored credential, and can run syncs:
 
-| Role | Key in the CLI and the API | Operations |
+- view configurations and their versions, runs, saved plans and their problems, results, logs,
+  artifacts, schedules, events, adapters with their versions and history, and the names and
+  fields of stored credentials;
+- create a plan, verify it, approve it (its own plan included), apply it, resume an interrupted
+  run and run `sync`, on the runs of every account;
+- cancel the running stage of any account's run, and withdraw a finished plan;
+- create, change, pause, resume, delete and take over plan schedules and write schedules;
+- sign in and out, run `infrahub-sync whoami`, change its own password and manage its own API
+  tokens.
+
+A Sync instance has four built-in roles. Each role adds the management of one kind of resource,
+for every configuration, adapter, credential or account of the instance:
+
+| Role | Key in the CLI and the API | Operations added by the role |
 | --- | --- | --- |
-| Viewer | `viewer` | View configurations and their versions, runs, saved plans and their problems, results, logs, artifacts, plan schedules and write schedules. |
-| Configuration Manager | `configuration-manager` | Check, validate and register configuration packages and add versions to any configuration. View the installed adapters and the names and fields of stored credentials, to choose them in a package. |
-| Adapter Manager | `adapter-manager` | View adapters, their versions, their history and their build jobs. Install an adapter version and make a kept version active. |
-| Credential Manager | `credential-manager` | View the names and fields of stored credentials. Create a credential, replace its value, change its description and delete it. |
-| Planner | `planner` | Create a plan, cancel a plan stage, withdraw a finished plan, and create and manage plan schedules. |
-| Approver | `approver` | Verify and approve a saved plan, and cancel a verify stage. |
-| Applier | `applier` | Verify, apply and resume a saved plan, run `sync`, cancel a write or a verify stage, and create and manage write schedules. |
+| Configuration Manager | `configuration-manager` | Check, validate and register configuration packages and add versions to any configuration. |
+| Adapter Manager | `adapter-manager` | Install an adapter version and make a kept version active. |
+| Credential Manager | `credential-manager` | Create a credential, replace its value, change its description and delete it. |
 | Account Manager | `account-manager` | Create and manage ordinary accounts, grant the roles they hold, and request other role changes from an administrator. |
 
 How roles combine and what they do not cover:
 
-- An account can hold any combination of roles. Its operations are the operations of all its
-  roles together. For example, an account with Planner and Approver can approve its own plan.
+- An account can hold any combination of roles. Its operations are the operations of every
+  account, together with the operations of all its roles.
 - Roles apply to the whole instance. There are no custom roles, no groups of accounts and no
   role limited to one configuration.
-- Each role acts on the runs of every account: an Approver approves a plan that another account
-  created, and an Applier applies it.
-- Every signed-in account, with or without a role, can view the adapters, their versions, their
-  history and their build jobs.
-- An account with no role can also sign in and out, run `infrahub-sync whoami`, change its own
-  password and manage its own API tokens. Every other request is refused with `403 forbidden`.
 - An administrator can perform every operation of every role.
 - Some operations need an administrator, whatever the roles of the account:
     - give or take away the administrator level, and create an account with that level;
     - approve or decline a role request, and complete a credential handoff;
     - list, create and delete adapter sources, and change their tokens;
-    - remove a kept adapter version;
-    - list the events of the instance with `infrahub-sync events`.
+    - remove a kept adapter version.
 - The `worker` account holds no role and never receives one. It keeps its own fixed set of
   worker routes; see [The `worker` account](#the-worker-account).
 
-The refusal of a run or schedule request names the roles that allow it, for example
-`this operation requires Planner or an administrator`.
+The refusal of a management request names the roles that allow it, for example
+`this operation requires Credential Manager or an administrator`.
 
 To view your own roles and the permissions they give, run `infrahub-sync whoami`, or open
 **My account** in the web interface. `whoami` prints the `roles` and `permissions` lines.
 
 ## Accounts after an upgrade to roles
 
-The first start of a Sync release with roles assigns roles once:
+An upgrade to a Sync release with roles removes no access from any account. Viewing and running
+syncs need no role, so every account keeps the operations it had before the upgrade:
 
-- Every account that existed before the upgrade and is not an administrator receives Viewer,
-  disabled accounts included. It keeps its sign-in, its sessions and its API tokens.
-- An administrator keeps the administrator level and receives no role.
-- The `admin` and `worker` accounts receive no role.
+- Every account starts with no role. It keeps its sign-in, its sessions and its API tokens.
+- An administrator keeps the administrator level.
+- The `admin` and `worker` accounts keep their fixed rights.
 
-The Sync API records that this assignment is done, and never repeats it. A role that you revoke
-after the upgrade stays revoked when the Sync API restarts, Viewer included.
+Two things change for accounts that are not administrators:
 
-Before the upgrade, an account that was not an administrator could create runs, act on its own
-runs and create schedules. After the upgrade, Viewer lets it view only. Grant each account the
-roles of its work, for example Planner and Applier for the account of a script that plans and
-applies. A schedule whose owner lacks the role for its operation is paused at its next start;
-see [Schedules and roles](../orchestration.mdx#schedules-and-roles). An account created after the
-upgrade starts with no role.
+- Before the upgrade, only the account that created a run, or an administrator, could verify,
+  approve, apply or cancel it. After the upgrade, every account can act on the runs of every
+  account.
+- Before the upgrade, only an administrator could register configurations, install adapters, and
+  manage stored credentials and accounts. After the upgrade, an administrator can grant these
+  operations to other accounts with the four roles.
+
+A role change stays in force when the Sync API restarts. An account created after the upgrade also starts with no role.
 
 ## Grant and revoke a role
 
 An administrator or an Account Manager grants a role to an active account that is not an
-administrator, lists its roles, and revokes a role. For example, give Alice Viewer, list her
-roles, then revoke Viewer:
+administrator, lists its roles, and revokes a role. For example, give Alice Configuration
+Manager, list her roles, then revoke Configuration Manager:
 
 ```bash
-infrahub-sync accounts grant-role alice viewer
+infrahub-sync accounts grant-role alice configuration-manager
 infrahub-sync accounts roles alice
-infrahub-sync accounts revoke-role alice viewer
+infrahub-sync accounts revoke-role alice configuration-manager
 ```
 
 A change applies from the next request of the account, through an existing session or API
@@ -335,7 +337,8 @@ password twice, without showing it:
 infrahub-sync accounts create alice
 ```
 
-The new account has no role. Grant the roles of the person's work; see
+The new account has no role: it can view everything that is not a secret value and run syncs.
+Grant the roles of the resources the person manages; see
 [Grant and revoke a role](#grant-and-revoke-a-role). When an Account Manager creates the account,
 a grant beyond the Account Manager's own roles needs a handoff first; see
 [Hand off the sign-in of an account](#hand-off-the-sign-in-of-an-account).
@@ -381,8 +384,9 @@ infrahub-sync whoami
 ```
 
 `whoami` prints the account that owns the token, with its roles. The Sync API records each action
-of the script with the name of that account. A new account has no role: grant the account of the
-script the roles of its work, for example Planner and Applier for a script that plans and applies.
+of the script with the name of that account. A new account has no role, and needs none to plan
+and apply. Grant a role only when the script manages a resource, for example Configuration
+Manager for a script that registers configuration versions.
 
 Add `--expires 2027-01-31` to make the token stop working after that day, in UTC. Without
 `--expires`, the token does not expire.
@@ -541,9 +545,9 @@ What a deletion does not change:
 - The past runs, approvals, audit events and configuration versions of the account stay. Each
   displays `Deleted account` followed by a short identifier, the same on every record of that
   account and different for each deleted account.
-- An approval that the account recorded stays valid, and an Applier can apply the plan.
-- A run of the account that is in progress continues, and an account allowed to cancel its
-  stage can cancel it; see [Built-in roles](#built-in-roles).
+- An approval that the account recorded stays valid, and another account can apply the plan.
+- A run of the account that is in progress continues, and another account can cancel its
+  stage.
 - Text that a person typed keeps the name if it holds it, such as the reason of a run, of an
   approval or of an account action.
 - Log lines are not rewritten.

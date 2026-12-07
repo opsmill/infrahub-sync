@@ -216,9 +216,10 @@ sequence and a lowercase kebab-case title, no `adr-` prefix, for example `0001-u
   — why the deployment configures the build worker’s package indexes, credentials, proxy and trust settings,
   while the Sync API still releases the adapter source token to the worker that claimed the build.
 - [0066 — Built-in roles grant the operations of an account](0066-built-in-roles-grant-the-operations-of-an-account.md)
-  — the fixed role catalog, the operations that stay with administrators, the adapter views open to every
-  account, delegation by Account Managers, the one-time Viewer migration and the role check at each request,
-  queued write and schedule start. Partly supersedes 0049, 0054, 0062 and 0063.
+  — why every account views everything that is not a secret value and runs syncs, why four management roles
+  are the whole catalog, the operations that stay with administrators, delegation by Account Managers, why the
+  upgrade needs no migration, and why a queued write, a resume and a schedule start check that the account is
+  still active. Partly supersedes 0049, 0054, 0062 and 0063.
 
 ## Related
 

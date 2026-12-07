@@ -116,8 +116,9 @@ infrahub-sync configs version <config-id> package.yml --reason "update the devic
 
 Registering and adding a version need the Configuration Manager role, or an administrator. A
 Configuration Manager registers and versions every configuration of the instance, and each
-version records the account that registered it. The role does not allow planning, writing to a
-destination, changing a stored credential or installing an adapter.
+version records the account that registered it. The role does not allow changing a stored
+credential or installing an adapter. Every signed-in account, with or without a role, can list and
+view configurations and plan and apply their runs.
 
 - `configs register` always creates a new configuration with a new `config_id`, at version 1.
 - The configuration takes its name from `configuration.name` in the newest version. A name

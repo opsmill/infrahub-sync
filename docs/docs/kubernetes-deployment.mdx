@@ -697,9 +697,8 @@ Check each run that has not finished with `infrahub-sync runs show RUN_ID`, and 
 ends without a record of what reached the destination, follow
 [When the outcome of a write is uncertain](./compose-deployment.mdx#when-the-outcome-of-a-write-is-uncertain).
 
-An upgrade from a release without account roles gives Viewer to every existing account that is not
-an administrator, so its scripts and schedules stop planning and writing until it is granted
-roles; see
+An upgrade from a release without account roles removes no access from any account: every
+account starts with no role, and its scripts and schedules keep planning and writing; see
 [Accounts after an upgrade to roles](./guides/accounts.mdx#accounts-after-an-upgrade-to-roles).
 
 ### Run the upgrade

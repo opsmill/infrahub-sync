@@ -234,47 +234,35 @@ the next flow run of the schedule:
 
 In these cases `next_start_at` can name a start that does not run.
 
-## Schedules and roles
+## Schedule operations and owners
 
-A schedule has one of two operations, and each operation needs its own role:
+A schedule has one of two operations:
 
-| Operation | What each run does | Role to create, change, pause, resume, delete or take over the schedule |
-| --- | --- | --- |
-| `sync` | Plans and writes to the destination, as `infrahub-sync sync` does. | Applier |
-| `plan` | Saves a plan, as `infrahub-sync plan` does. It creates no branch, writes nothing and opens no proposed change. | Planner |
+| Operation | What each run does |
+| --- | --- |
+| `sync` | Plans and writes to the destination, as `infrahub-sync sync` does. |
+| `plan` | Saves a plan, as `infrahub-sync plan` does. It creates no branch, writes nothing and opens no proposed change. |
 
-An administrator can manage schedules of both operations. Viewer can view schedules of both
-operations; Planner views plan schedules, and Applier views write schedules.
+Every signed-in account, with or without a role, can view, create, change, pause, resume, delete
+and take over schedules of both operations.
 
 `infrahub-sync schedules create` creates a `sync` schedule, or a `plan` schedule with `--plan-only`.
 `infrahub-sync schedules change` changes the operation with `--plan-only` or `--plan-and-write`; a
 change to `--plan-and-write` also needs `--write-to-branch-review` or `--write-to-default-branch`.
 `infrahub-sync schedules list --plan-only` or `--plan-and-write` lists the schedules of one
-operation. The schedule form of the web interface offers the operations that your account can
-choose, as "Plan only" and "Plan and write". Through the Sync API, a request to
-create or change a schedule sets `operation` to `plan` or `sync`; a creation that omits it creates
-a `sync` schedule, and a change that omits it keeps the operation. A `plan` schedule accepts no
-write setting. A change from one operation to the other needs the role of both operations.
+operation. The schedule form of the web interface offers both operations, as "Plan only" and
+"Plan and write". Through the Sync API, a request to create or change a schedule sets
+`operation` to `plan` or `sync`; a creation that omits it creates a `sync` schedule, and a change
+that omits it keeps the operation. A `plan` schedule accepts no write setting.
 
-Any account with the role of the schedule's operation can act on the schedule, whether or not it
-owns it. When such an account resumes the schedule, takes it over, or changes a setting while the
-schedule is active, it becomes the owner, and the next runs record it as their actor.
+Every account can act on a schedule, whether or not it owns it. When an account resumes the
+schedule, takes it over, or changes a setting while the schedule is active, it becomes the owner,
+and the next runs record it as their actor.
 
-At each start, the Sync API checks that the owner still holds the role of the operation:
-
-- When the owner's account is disabled or deleted, the schedule stops with the reason
-  `owner-not-found`; see [A stopped schedule](#a-stopped-schedule).
-- When the owner no longer holds the role, the schedule is paused with the reason
-  `permission-lost`, before the run starts. That start creates no run and writes nothing.
-  `schedules show` prints `state: paused` and `state_reason: permission-lost`, with a warning that
-  names the owner and the role, and the event list records the paused schedule and the skipped start.
-
-To start the schedule again, an account that holds the role reviews the schedule, then takes it
-over with `infrahub-sync schedules take-over <schedule>` or resumes it with
-`infrahub-sync schedules resume <schedule>`. Either action makes that account the owner and the
-schedule active again, unless it writes to the default branch while the Sync API requires
-approval: it then stops with the reason `approval-required`. A run that was already writing when
-the owner lost the role is not stopped and finishes.
+At each start, the Sync API checks that the owner's account is still active. When the owner's
+account is disabled or deleted, the schedule stops with the reason `owner-not-found` before the
+run starts, and any other account can take it over; see [A stopped schedule](#a-stopped-schedule).
+A run that was already writing when the owner's account was disabled is not stopped and finishes.
 
 ## A stopped schedule
 
@@ -283,7 +271,7 @@ and the action it needs:
 
 | Reason | When | What to do |
 | --- | --- | --- |
-| `owner-not-found` | The owner's account is disabled or deleted, when the worker handles a start, when the Sync API starts, or when a resume finds it. | An account with the role of the schedule's operation takes the schedule over with `infrahub-sync schedules take-over`, or an administrator or an Account Manager enables the owner's account and the schedule is resumed. A deleted account cannot be enabled again. |
+| `owner-not-found` | The owner's account is disabled or deleted, when the worker handles a start, when the Sync API starts, or when a resume finds it. | Another account takes the schedule over with `infrahub-sync schedules take-over`, or an administrator or an Account Manager enables the owner's account and the schedule is resumed. A deleted account cannot be enabled again. |
 | `approval-required` | The schedule writes to the default branch and the Sync API requires approval, when the Sync API starts, when a resume finds it, or when the worker handles a start. | Change the write target to `branch-review` with `infrahub-sync schedules change <schedule> --write-to-branch-review`. The schedule is then active again. |
 | `repeated-failures` | Five runs in a row failed, were interrupted or ended ambiguous. | Check the last runs of the schedule, then resume it. |
 
@@ -310,11 +298,10 @@ schedule stopped for `repeated-failures` succeeds and sets the count to zero.
 | `infrahub-sync schedules pause <schedule>` | Starts no run until the schedule is resumed. The schedule keeps its cadence and its settings. |
 | `infrahub-sync schedules resume <schedule>` | Makes a paused schedule active, or a stopped schedule whose reason no longer holds. |
 | `infrahub-sync schedules delete <schedule>` | Keeps the schedule's record and its runs, in the state `deleted`. A run in progress is not cancelled. Asks for confirmation unless `--yes` is given. |
-| `infrahub-sync schedules take-over <schedule>` | Makes the account that sends it the owner. A schedule stopped for `owner-not-found`, or paused for `permission-lost`, becomes active, unless it writes to the default branch while the Sync API requires approval: it then stays stopped with the reason `approval-required`. |
+| `infrahub-sync schedules take-over <schedule>` | Makes the account that sends it the owner. A schedule stopped for `owner-not-found` becomes active, unless it writes to the default branch while the Sync API requires approval: it then stays stopped with the reason `approval-required`. |
 
-`<schedule>` is a schedule identifier or name; the identifier is tried first. Every command in
-this table, and `schedules create`, needs Applier for a `sync` schedule and Planner for a `plan`
-schedule, or an administrator; see [Schedules and roles](#schedules-and-roles).
+`<schedule>` is a schedule identifier or name; the identifier is tried first. Every signed-in
+account can use every command in this table, and `schedules create`, with or without a role.
 
 A schedule keeps running the version it names when a newer version of the configuration is
 registered. `schedules list` and `schedules show` then print
@@ -409,17 +396,12 @@ with that configuration and its latest version chosen. The form offers every set
 - The default branch as write target is unavailable, with the reason, while the Sync API requires
   approval. "Write when records are left out" is unavailable, with the reason, for branch review.
 
-The actions that change a schedule depend on your account:
+Every signed-in account is offered the actions that change a schedule:
 
-| Action | Offered to |
-| --- | --- |
-| **Change**, **Delete** | Accounts with the role of the schedule's operation, and administrators, for a schedule that is not deleted. Other accounts view the schedule with no action. |
-| **Pause** | The same accounts, for an active schedule. |
-| **Resume** | The same accounts, for a paused or stopped schedule. |
-| **Take over** | The same accounts, for a schedule that is not deleted and that they do not own. |
-
-A schedule paused for `permission-lost` shows that its owner no longer holds the role its runs
-need, and offers **Take over**.
+- **Change** and **Delete**, for a schedule that is not deleted;
+- **Pause**, for an active schedule;
+- **Resume**, for a paused or stopped schedule;
+- **Take over**, for a schedule that is not deleted and that the account does not own.
 
 Each action accepts an optional reason. **Delete** asks for confirmation and states that a run in
 progress is not cancelled and that an open review branch and its proposed change stay in

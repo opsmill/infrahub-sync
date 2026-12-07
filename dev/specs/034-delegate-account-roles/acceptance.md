@@ -1,5 +1,21 @@
 # Acceptance results for delegated account roles
 
+> Amendment of 2026-12-07: the [spec](spec.md) now has four management roles (Configuration
+> Manager, Adapter Manager, Credential Manager and Account Manager), and every account views and
+> runs syncs with no role. The records below are kept as history. These steps describe behavior
+> that the amendment removed:
+>
+> - step 1, the one-time Viewer migration; an upgrade now assigns no role;
+> - step 4, the Planner, Approver and Applier roles; three accounts with no role now plan, approve
+>   and apply;
+> - step 6, the revocation of Applier from an open session and a running write; a queued write and a
+>   resume now check that the account is active;
+> - step 7b, the `permission-lost` pause of a schedule whose owner lost a role; only a disabled or
+>   deleted owner now stops a schedule, with `owner-not-found`.
+>
+> Step 5 used Planner and Applier as the roles that an Account Manager grants. The delegation and
+> handoff rules it checked are unchanged for the four remaining roles.
+
 The walkthrough in [quickstart.md](quickstart.md) ran against a disposable local Compose project,
 `sync034-acceptance`. Its worker read a disposable NetBox seeded with the pinned demo dataset, and
 wrote to a disposable Infrahub. Site approval (`INFRAHUB_SYNC_REQUIRE_APPROVAL`) and automatic

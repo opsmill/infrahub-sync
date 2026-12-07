@@ -122,8 +122,8 @@ received bytes before returning `ArtifactContent`.
 
 A configuration package names a [stored credential](../guides/credentials.mdx) with
 `credential: <name>` in each adapter block that uses authentication. The client manages stored credentials with the same operations
-as `infrahub-sync credentials` and the "Credentials" page of the web interface. A Configuration
-Manager or a Credential Manager can list and view them. Creating, changing and deleting need a
+as `infrahub-sync credentials` and the "Credentials" page of the web interface. Every account
+except `worker` can list and view them. Creating, changing and deleting need a
 Credential Manager or an administrator.
 
 ```python

@@ -101,53 +101,53 @@ request body other than the password fields of the sign-in and password routes b
 
 ### Roles and permissions
 
-Each account other than `admin` and `worker` holds a set of built-in roles. The Sync API checks
-the roles of the account at each request, so a change applies from the next request of an
-existing session or API token. Each role grants a fixed set of permissions; an account holds the
-permissions of all its roles together, and an administrator holds every permission. The roles,
-with their keys:
+Every account other than `worker` holds the permissions below, with or without a role. They let
+an account view everything that is not the value of a stored credential, and run syncs on the
+runs and schedules of every account:
 
-| Role | Key | Permissions |
+- the views `read-configurations`, `read-runs`, `read-plans`, `read-results`, `read-logs`,
+  `read-artifacts`, `read-plan-schedules`, `read-write-schedules`, `read-adapters`,
+  `read-credentials` and `read-events`;
+- the run operations `plan`, `verify`, `approve`, `sync`, `apply`, `resume`, `cancel-plan`,
+  `cancel-verify` and `cancel-write`;
+- the schedule operations `manage-plan-schedules` and `manage-write-schedules`.
+
+Each account other than `admin` and `worker` also holds a set of built-in roles. Each role adds a
+fixed set of permissions. The Sync API checks the roles of the account at each request, so a
+change applies from the next request of an existing session or API token. The roles, with their
+keys:
+
+| Role | Key | Permissions added |
 | --- | --- | --- |
-| Viewer | `viewer` | `read-configurations`, `read-runs`, `read-plans`, `read-results`, `read-logs`, `read-artifacts`, `read-plan-schedules`, `read-write-schedules` |
-| Configuration Manager | `configuration-manager` | `read-configurations`, `read-adapters`, `read-credentials`, `manage-configurations` |
-| Adapter Manager | `adapter-manager` | `read-adapters`, `read-adapter-builds`, `manage-adapters` |
-| Credential Manager | `credential-manager` | `read-credentials`, `manage-credentials` |
-| Planner | `planner` | `read-configurations`, `read-runs`, `read-plans`, `read-plan-schedules`, `plan`, `cancel-plan`, `manage-plan-schedules` |
-| Approver | `approver` | `read-runs`, `read-plans`, `verify`, `approve`, `cancel-verify` |
-| Applier | `applier` | `read-configurations`, `read-runs`, `read-plans`, `read-results`, `read-write-schedules`, `verify`, `sync`, `apply`, `resume`, `cancel-write`, `cancel-verify`, `manage-write-schedules` |
+| Configuration Manager | `configuration-manager` | `manage-configurations` |
+| Adapter Manager | `adapter-manager` | `manage-adapters` |
+| Credential Manager | `credential-manager` | `manage-credentials` |
 | Account Manager | `account-manager` | `manage-accounts`, `request-roles` |
 
-Only an administrator holds `read-events`, `decide-role-requests`, `promote-administrators`,
-`manage-adapter-sources`, `delete-adapter-versions` and `handoff-account`. Every account except
-`worker` holds `read-adapters` and `read-adapter-builds`, with or without a role. An account with no
-role can also call `GET /me`, the `/me/tokens` and `/me/password` routes, and `POST /auth/sign-out`. The
-`worker` account holds no role and no permission; it calls only the [worker routes](#worker-routes).
+An administrator holds every permission. Only an administrator holds `decide-role-requests`,
+`promote-administrators`, `manage-adapter-sources`, `delete-adapter-versions` and
+`handoff-account`. Every account can also call `GET /me`, the `/me/tokens` and `/me/password`
+routes, and `POST /auth/sign-out`. The `worker` account holds no role and no permission; it calls
+only the [worker routes](#worker-routes).
 
-A request without the permission of its route answers `403`, code `forbidden`. For a run or a
-schedule request, the message names the roles that allow it, for example
-`this operation requires Planner or an administrator`.
+A request without the permission of its route answers `403`, code `forbidden`, and the message
+names the roles that allow it, for example
+`this operation requires Configuration Manager or an administrator`.
 The Sync API checks the permission before it reads the destination, reuses an idempotent answer
-or submits work. Each role acts on the runs of every account: the permission of a run route
-depends on the operation, not on the account that created the run.
+or submits work.
 
-- `POST /runs` needs `plan` for a plan and `sync` for a `sync` run.
-- `POST /runs/{run_id}/cancel` needs the permission of the stage it cancels: `cancel-plan` for a
-  plan stage or a finished plan, `cancel-verify` for a verify stage, and `cancel-write` for an
-  apply, a resume or a `sync` stage.
-- When a worker picks up a queued apply, resume or `sync` stage, the Sync API checks that the
-  account that sent it still holds `apply`. When it does not, the stage ends `abandoned` before
-  any write. A run whose first apply or whose `sync` stage ends this way is in phase `abandoned`;
-  a run whose resume ends this way stays `interrupted` and resumable. A stage that a worker
-  already started finishes after a revocation.
+When a worker picks up a queued apply, resume or `sync` stage, the Sync API checks that the
+account that sent it is still active. When the account was disabled or deleted, the stage ends
+`abandoned` before any write. A run whose first apply or whose `sync` stage ends this way is in
+phase `abandoned`; a run whose resume ends this way stays `interrupted` and resumable. A stage
+that a worker already started finishes after the account is disabled.
 
 Every accepted mutation and authorization refusal records secret-safe actor, reason, and outcome
 evidence. The `actor` of a run is the name of the account.
 
-The first start of a release with roles gives Viewer once to each account that existed before and
-is not an administrator, `admin` or `worker`. The Sync API records the assignment in the table
-`store_migrations` as `account-roles-viewer` and does not repeat it, so a later revocation stays
-in force after a restart. An account created later has no role.
+An upgrade to a release with roles assigns no role and removes no permission: every account
+starts with no role and keeps viewing and running syncs. A role change stays in force after a
+restart. An account created later also has no role.
 
 ### Sign-in, sign-out and account routes
 
@@ -252,7 +252,7 @@ audit event or configuration version changes:
   `registered_by` fields, and in each related resource of kind `account`, that refer to the
   deleted account. Answers replayed from a mutation receipt show it too.
 - An approval of the deleted account stays valid. A run of the account that is in progress
-  continues. An account with the role of the action, or an administrator, can act on both.
+  continues. Every other account can act on both.
 - A `reason` that a person typed keeps the name if it holds it. Log lines are not rewritten.
 - The name is free again. A new account with that name has a new identifier, no role, no role
   request of the deleted account, and no right over the runs of the deleted account.
@@ -324,8 +324,8 @@ A credential resource holds no value:
 
 | Method and path | Who | Request and answer |
 | --- | --- | --- |
-| `GET /credentials` | Configuration Manager, Credential Manager or administrator | Query `offset` and `limit`. Returns `{"items": [...], "next_offset"}`, sorted by name. `next_offset` is `null` on the last page. |
-| `GET /credentials/{name}` | Configuration Manager, Credential Manager or administrator | Returns one credential. `404`, code `credential-not-found`, when no credential has the name. |
+| `GET /credentials` | Every account except `worker` | Query `offset` and `limit`. Returns `{"items": [...], "next_offset"}`, sorted by name. `next_offset` is `null` on the last page. |
+| `GET /credentials/{name}` | Every account except `worker` | Returns one credential. `404`, code `credential-not-found`, when no credential has the name. |
 | `POST /credentials` | Credential Manager or administrator | Takes `{"name", "description"?, "username"?, "password"?, "token"?}`. Returns `201` and the credential at revision 1. |
 | `PUT /credentials/{name}/value` | Credential Manager or administrator | Takes `{"username"?, "password"?, "token"?}`, the whole new set of fields. Returns the credential with its revision raised by one. |
 | `PATCH /credentials/{name}` | Credential Manager or administrator | Takes `{"description"}`. Returns the credential with the same revision. |
@@ -506,17 +506,17 @@ route releases the values to that stage.
 An adapter file is one zip archive that holds the code of one version of a source adapter and its
 declaration. An Adapter Manager or administrator installs a version, from a prebuilt adapter file, a source archive or
 an adapter source, and the installed version becomes the active version of the adapter for every
-configuration. Configuration Managers can list adapters and read version declarations. Adapter Managers and
-administrators can also view builds, adapter details and history. The adapter sources and the package
+configuration. Every account except `worker` can list the adapters and view their versions,
+declarations, history and build jobs. The adapter sources and the package
 index setting are read and changed by an administrator only.
 
 | Method and path | Who | What it does |
 | --- | --- | --- |
-| `GET /adapters` | Configuration Manager, Adapter Manager or administrator | Lists the adapters, one item for each adapter. Query `name`, `limit` and `cursor`. Returns `{"items": [...], "next_cursor"}`, ordered by name. |
-| `GET /adapters/{name}` | Adapter Manager or administrator | Returns the item of one adapter with `versions`, each kept and removed version, and `configurations_not_valid`. `404 adapter-not-found` when the adapter has no version. |
-| `GET /adapters/{name}/versions/{version}` | Configuration Manager, Adapter Manager or administrator | Returns one adapter version, also a removed one, with `declaration`. `404 adapter-version-not-found`. |
-| `GET /adapters/{name}/history` | Adapter Manager or administrator | Returns the history of the adapter, newest first. Query `limit` and `cursor`. |
-| `GET /adapter-builds/{build_job_id}` | Adapter Manager or administrator | Returns one build job. `404 adapter-build-not-found`. |
+| `GET /adapters` | Every account except `worker` | Lists the adapters, one item for each adapter. Query `name`, `limit` and `cursor`. Returns `{"items": [...], "next_cursor"}`, ordered by name. |
+| `GET /adapters/{name}` | Every account except `worker` | Returns the item of one adapter with `versions`, each kept and removed version, and `configurations_not_valid`. `404 adapter-not-found` when the adapter has no version. |
+| `GET /adapters/{name}/versions/{version}` | Every account except `worker` | Returns one adapter version, also a removed one, with `declaration`. `404 adapter-version-not-found`. |
+| `GET /adapters/{name}/history` | Every account except `worker` | Returns the history of the adapter, newest first. Query `limit` and `cursor`. |
+| `GET /adapter-builds/{build_job_id}` | Every account except `worker` | Returns one build job. `404 adapter-build-not-found`. |
 | `POST /adapters/install/file` | Adapter Manager or administrator | Installs a prebuilt adapter file. |
 | `POST /adapters/install/source` | Adapter Manager or administrator | Stores a source archive and starts a build job. |
 | `POST /adapters/install/adapter-source` | Adapter Manager or administrator | Starts a build job that reads an adapter source at a tag or a commit. |
@@ -964,7 +964,7 @@ A job of an adapter source ends `failed` with one of the causes of a source arch
 | `adapter-source-directory-not-found` | The directory is not a directory of the commit. |
 | `adapter-name-reserved` | The declaration names a reserved name, and the source is not the OpsMill repository at a tag. |
 
-`GET /adapter-builds/{build_job_id}` returns one build job to an Adapter Manager or an administrator, or `404`
+`GET /adapter-builds/{build_job_id}` returns one build job to every account except `worker`, or `404`
 with the code `adapter-build-not-found`:
 
 ```json
@@ -1663,15 +1663,15 @@ returned unchanged.
 | `GET /runs/{run_id}/artifacts` | List immutable run-owned artifact references. |
 | `GET /runs/{run_id}/artifacts/{artifact_id}` | Return verified artifact bytes with their media type and `Digest` header. |
 | `GET /runs/{run_id}/logs` | Return the log lines that Sync wrote during the run's stages, oldest first, one page at a time. |
-| `GET /events` | List typed events about runs, configurations and schedules, oldest first, one page at a time. Administrator only. |
-| `POST /schedules` | Create a schedule that starts a `sync` run or a plan run of one configuration version on a cron cadence. Applier for `operation: sync`, Planner for `operation: plan`; see [Schedules](#schedules). |
+| `GET /events` | List typed events about runs, configurations and schedules, oldest first, one page at a time. Every account except `worker`. |
+| `POST /schedules` | Create a schedule that starts a `sync` run or a plan run of one configuration version on a cron cadence, with `operation: sync` or `operation: plan`; see [Schedules](#schedules). |
 | `GET /schedules` | List schedules, newest first, one page at a time. Filter by `config_id` and `state`. |
 | `GET /schedules/{schedule_id}` | Return one schedule, also a deleted one. |
-| `POST /schedules/{schedule_id}/change` | Change one or more settings of a schedule. Applier for a `sync` schedule, Planner for a `plan` schedule, or administrator; a change of `operation` needs both roles. |
-| `POST /schedules/{schedule_id}/pause` | Pause a schedule. The same roles. |
-| `POST /schedules/{schedule_id}/resume` | Make a paused schedule active, or a stopped schedule whose reason no longer holds, and make the caller its owner. The same roles. |
-| `POST /schedules/{schedule_id}/delete` | Delete a schedule and keep its record. The same roles. |
-| `POST /schedules/{schedule_id}/take-over` | Make the caller the owner of a schedule. The same roles. |
+| `POST /schedules/{schedule_id}/change` | Change one or more settings of a schedule. |
+| `POST /schedules/{schedule_id}/pause` | Pause a schedule. |
+| `POST /schedules/{schedule_id}/resume` | Make a paused schedule active, or a stopped schedule whose reason no longer holds, and make the caller its owner. |
+| `POST /schedules/{schedule_id}/delete` | Delete a schedule and keep its record. |
+| `POST /schedules/{schedule_id}/take-over` | Make the caller the owner of a schedule. |
 | `POST /runs/{run_id}/verify` | Accept a verification that runs every pre-write check of `apply` against the destination, except the left-out confirmation, writes nothing, and does not change the run's phase. |
 | `POST /runs/{run_id}/approve` | Record approval of the run's saved plan for the exact retained checksum. Writes nothing and submits no execution. |
 | `POST /runs/{run_id}/apply` | Accept a confirmed apply for the exact retained reviewed checksum. |
@@ -1810,11 +1810,12 @@ pages with `offset` reads the first page again.
 `GET /me` returns the actor that the token authenticates as, with its roles and permissions:
 
 ```json
-{"actor": "automation@example.com", "administrator": false, "handoff_required_for": [], "roles": ["planner"], "permissions": ["cancel-plan", "manage-plan-schedules", "plan", "read-configurations", "read-plan-schedules", "read-plans", "read-runs"], "approval_required": true, "source_builds": true}
+{"actor": "automation@example.com", "administrator": false, "handoff_required_for": [], "roles": ["configuration-manager"], "permissions": ["apply", "approve", "cancel-plan", "cancel-verify", "cancel-write", "manage-configurations", "manage-plan-schedules", "manage-write-schedules", "plan", "read-adapters", "read-artifacts", "read-configurations", "read-credentials", "read-events", "read-logs", "read-plan-schedules", "read-plans", "read-results", "read-runs", "read-write-schedules", "resume", "sync", "verify"], "approval_required": true, "source_builds": true}
 ```
 
-For an account with no role, `roles` is an empty list and `permissions` holds only
-`read-adapter-builds` and `read-adapters`. `handoff_required_for`
+For an account with no role, `roles` is an empty list and `permissions` holds the permissions of
+every account, without `manage-configurations` in this example; see
+[Roles and permissions](#roles-and-permissions). `handoff_required_for`
 lists the roles that wait for a credential handoff; see
 [Role changes and requests](#role-changes-and-requests).
 
@@ -2036,7 +2037,7 @@ The event types are:
 | `infrahub_sync.config.refused`, `.replayed`, `.unavailable` | The same decisions as for a run, on a configuration request. |
 | `infrahub_sync.schedule.created`, `.changed`, `.paused`, `.resumed`, `.deleted`, `.taken_over` | The Sync API accepted a request on a schedule. `operation` is `schedule-create`, `schedule-change`, `schedule-pause`, `schedule-resume`, `schedule-delete` or `schedule-take-over`. |
 | `infrahub_sync.schedule.refused`, `.replayed` | The Sync API refused a request on a schedule, or a retry with the same idempotency key received the stored answer. `outcome` names the cause of a refusal. |
-| `infrahub_sync.schedule.start_skipped` | A start created no run, because a run of the configuration was in progress, a proposed change of the schedule was approved and not merged, another start was waiting, the schedule writes to the default branch while the worker's `INFRAHUB_SYNC_REQUIRE_APPROVAL` is on, or the owner's account is disabled or deleted. `outcome` is `skipped-run-in-progress`, `skipped-approved-change-open`, `skipped-start-waiting`, `skipped-approval-required`, `skipped-owner-not-found` or `skipped-permission-lost`; `run_id` names the run in progress, or the run that opened the approved proposed change. After `skipped-approval-required` or `skipped-owner-not-found`, the schedule is stopped. After `skipped-permission-lost`, the schedule is paused. |
+| `infrahub_sync.schedule.start_skipped` | A start created no run, because a run of the configuration was in progress, a proposed change of the schedule was approved and not merged, another start was waiting, the schedule writes to the default branch while the worker's `INFRAHUB_SYNC_REQUIRE_APPROVAL` is on, or the owner's account is disabled or deleted. `outcome` is `skipped-run-in-progress`, `skipped-approved-change-open`, `skipped-start-waiting`, `skipped-approval-required`, or `skipped-owner-not-found`; `run_id` names the run in progress, or the run that opened the approved proposed change. After `skipped-approval-required` or `skipped-owner-not-found`, the schedule is stopped. |
 | `infrahub_sync.schedule.start_queued` | A start waits for the run in progress to end, under the `queue` policy. `outcome` is `queued`. |
 | `infrahub_sync.schedule.start_missed` | A start passed while the worker or the task manager was not running. `outcome` is `missed-started-late` when a late run started, with its `run_id`, and `missed-skipped` otherwise. |
 | `infrahub_sync.schedule.start_failed` | A start created no run, for example because the configuration version can no longer be run. `outcome` is `failed` and `details.cause` holds the reason. |
@@ -2277,8 +2278,8 @@ curl --request POST \
   }'
 ```
 
-`reason` is optional. An account with the Approver role, or an administrator, can approve the
-plan of any run, its own included.
+`reason` is optional. Every account except `worker` can approve the plan of any run, its own
+included.
 The service evaluates the request in this order:
 
 1. Authorization (`403 forbidden`), then a replay of the same idempotency key.
@@ -2457,8 +2458,8 @@ curl --request POST \
   }'
 ```
 
-`reason` is optional, and `confirm_left_out` works as for `apply`. An account with the Applier
-role, or an administrator, can resume the run of any account (`403 forbidden` otherwise). The service answers `202` with the
+`reason` is optional, and `confirm_left_out` works as for `apply`. Every account except `worker`
+can resume the run of any account. The service answers `202` with the
 run. It refuses a resume before any write:
 
 | Status | Code | When |
@@ -2596,9 +2597,8 @@ plan run to try again.
 ### Schedules
 
 A schedule starts a `sync` run, or a plan run, of one configuration version on a cron cadence,
-with the schedule's owner as the run's actor. A `sync` schedule needs Applier, and a `plan`
-schedule needs Planner, for every route that creates or changes it; an administrator can manage
-both. [Schedule sync runs](../orchestration.mdx) describes how a
+with the schedule's owner as the run's actor. Every account except `worker` can create, view and
+change schedules of both operations, with or without a role. [Schedule sync runs](../orchestration.mdx) describes how a
 team uses it. Both write targets are turned on in this build: the default `branch-review`, and
 `default-branch` on a Sync API that does not require approval.
 
@@ -2661,10 +2661,7 @@ Each route answers with the schedule resource:
 - `left_out_set_by` and `left_out_set_at` name the actor who last turned `write_when_left_out`
   on, and when.
 - `state` is `active`, `paused`, `stopped` or `deleted`. `state_reason` is `owner-not-found`,
-  `approval-required` or `repeated-failures` for a stopped schedule, `permission-lost` for a
-  schedule that the Sync API paused because its owner no longer holds the role of its operation,
-  else `null`. The Sync API also writes `infrahub_sync.schedule.paused` with the outcome
-  `permission-lost` for that pause.
+  `approval-required` or `repeated-failures` for a stopped schedule, else `null`.
 - `operation` is `sync` or `plan`. A `plan` schedule has `write_target` `null`.
 - `next_start_at` is computed from `cron` and `timezone` each time the schedule is returned. It
   is `null` when the schedule is not active.
@@ -2700,7 +2697,6 @@ The schedule routes answer these refusals:
 
 | Status | Code | When |
 | --- | --- | --- |
-| 403 | `forbidden` | The caller holds neither the role of the schedule's operation (Applier for `sync`, Planner for `plan`) nor the administrator level. For a change of `operation`, the caller lacks the role of one of the two operations. |
 | 404 | `schedule-not-found` | No schedule has that identifier. |
 | 404 | `configuration-version-not-found` | The configuration or the version is not registered. |
 | 409 | `schedule-name-in-use` | A schedule that is not deleted has that name. |
@@ -2725,15 +2721,14 @@ A resume of a paused schedule, or of a stopped schedule whose reason no longer h
 `repeated-failures`), whose owner's account is disabled or deleted, or that writes to the default branch
 while the service requires approval, stores the schedule as stopped with that reason and answers
 `409 schedule-stopped`. A take-over of a schedule stopped for
-`owner-not-found`, or paused for `permission-lost`, makes it active, unless it writes to the default branch while the service
+`owner-not-found` makes it active, unless it writes to the default branch while the service
 requires approval: it then stays stopped with the reason `approval-required`.
 
 #### Next start times of a cron expression
 
 `POST /schedules/next-starts` returns the next start times of a cron expression in a time zone,
 computed by the code that computes a schedule's `next_start_at`. The schedule forms of the web
-interface call it while a person types a cadence. An account that can view schedules (Viewer,
-Planner, Applier or an administrator) can call it. It
+interface call it while a person types a cadence. Every account except `worker` can call it. It
 stores nothing, records no event, also when it refuses a request, and takes no
 `Idempotency-Key`. The values travel in a JSON body, not in the query string, so a credential
 typed into a field by mistake does not reach the access log.

@@ -264,10 +264,10 @@ start, or unset it.
 
 ### Upgrade from a release without account roles
 
-The first start of a release with roles gives Viewer to every existing account that is not an
-administrator. From then on, those accounts can view runs and configurations but cannot plan,
-apply or manage schedules, and the schedules they own pause at their next start. Grant each
-account the roles of its work after the upgrade, as
+An upgrade to a release with roles removes no access from any account. Every account starts
+with no role, and keeps viewing, planning, applying and managing schedules; its schedules keep
+running. After the upgrade, grant Configuration Manager, Adapter Manager, Credential Manager or
+Account Manager to the accounts that manage these resources, as
 [Accounts after an upgrade to roles](./guides/accounts.mdx#accounts-after-an-upgrade-to-roles)
 describes.
 
@@ -872,8 +872,9 @@ account that registered a configuration version. A deleted account is shown as
 `Deleted account` followed by a short identifier.
 See [Manage accounts](./guides/accounts.mdx).
 
-The roles of an account decide what it can do with runs, whoever created them: Planner creates
-plans, Approver approves them, Applier applies them, and Viewer inspects them. See
+Every signed-in account can view, plan, approve and apply the runs of every account, with or
+without a role. The roles of an account add the management of configurations, adapters, stored
+credentials and accounts. See
 [Built-in roles](./guides/accounts.mdx#built-in-roles) and
 [Accounts and API tokens](./reference/sync-http-api.mdx#accounts-and-api-tokens).
 

@@ -1,7 +1,7 @@
 # 49. Sign-in uses local accounts in the product store, and the environment defines the `admin` account
 
 **Status**: Accepted; partly superseded on 2026-12-07 by
-[ADR 0066](0066-built-in-roles-grant-the-operations-of-an-account.md) — who manages accounts: an Account Manager manages ordinary accounts within its own roles, and built-in roles replace the two levels as the source of an account's operations. The body below is unchanged
+[ADR 0066](0066-built-in-roles-grant-the-operations-of-an-account.md) — who manages accounts: an Account Manager manages ordinary accounts within its own roles, and four built-in roles add management operations to an account that is not an administrator. The body below is unchanged
 **Date**: 2026-11-18
 **Source**: `dev/specs/archive/022-local-accounts/spec.md` (decisions D-1 to D-5 and D-9,
 FR-020 to FR-023, Assumptions), `dev/specs/archive/022-local-accounts/research.md` (R2 to R6,
