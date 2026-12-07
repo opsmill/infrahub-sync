@@ -1,0 +1,25 @@
+docs/docs/reference/sync-http-api.mdx
+  s_f029e0e96f516c::t_465f71479689b8 509-510,515-519,2696-2697
+frontend/src/api/types.generated.ts
+  s_f029e0e96f516c::t_38b0b031a21c79 4043,4045
+frontend/src/features/schedules/ScheduleLine.tsx
+  s_f029e0e96f516c::t_cb64a2f1ad994c 64
+infrahub_sync/client/models.py
+  s_f029e0e96f516c::t_14ffc3a2ba4c2c 1245
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "b40f60b799fe9fa7ab44343b5b1a62b9811a5c26",
+  "prompts": {},
+  "sessions": {
+    "s_f029e0e96f516c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f5607306-e3e7-4a52-bd7f-4f555dc38226",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
