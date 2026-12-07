@@ -152,5 +152,8 @@ that way (FR-021).
 not registered, with `POST /configs/validate` and `infrahub-sync configs check`, as an
 administrator can. The body above is unchanged and records the decision as it was taken: where it
 says that only an administrator checks or registers a package, an administrator or a Configuration
-Manager now does. A Configuration Manager can already register any package, so the reason that only
-administrators reach the parser holds for the role too.
+Manager now does. Administrators and Configuration Managers reach the parser, and both can already
+register any package. ADR 0066 trusts a Configuration Manager with the use of every stored credential,
+because the role chooses the address each stored credential is sent to. So the risks that the body
+accepts for administrators are accepted for the role too: with a branch, the check sends the
+destination token to the address the package names, and a crafted document can make the parser use much memory.
