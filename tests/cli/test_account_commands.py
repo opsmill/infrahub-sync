@@ -775,21 +775,23 @@ def test_the_expires_help_states_the_parsing_rule() -> None:
 @pytest.mark.parametrize(("command", "action"), [("grant-role", "grant"), ("revoke-role", "revoke")])
 def test_change_one_role_through_the_client(sync_api: FakeSyncAPI, command: str, action: str) -> None:
     sync_api.answers["POST /accounts/alice/role-changes"] = httpx.Response(
-        200, json={"name": "alice", "role": "planner", "action": action, "state": "applied"}
+        200, json={"name": "alice", "role": "configuration-manager", "action": action, "state": "applied"}
     )
-    result = _invoke("accounts", command, "alice", "planner", "--idempotency-key", "change")
+    result = _invoke("accounts", command, "alice", "configuration-manager", "--idempotency-key", "change")
     assert result.exit_code == 0, result.output
-    assert sync_api.body() == {"role": "planner", "action": action}
+    assert sync_api.body() == {"role": "configuration-manager", "action": action}
     assert f"action: {action}" in result.stdout
     assert "account: alice" in result.stdout
     assert "state: applied" in result.stdout
 
 
 def test_list_assigned_roles_through_the_client(sync_api: FakeSyncAPI) -> None:
-    sync_api.answers["GET /accounts/alice"] = httpx.Response(200, json=_account(roles=["planner", "viewer"]))
+    sync_api.answers["GET /accounts/alice"] = httpx.Response(
+        200, json=_account(roles=["configuration-manager", "credential-manager"])
+    )
     result = _invoke("accounts", "roles", "alice")
     assert result.exit_code == 0, result.output
-    assert result.stdout.splitlines() == ["account: alice", "roles: planner, viewer"]
+    assert result.stdout.splitlines() == ["account: alice", "roles: configuration-manager, credential-manager"]
 
 
 REQUEST_ID = "req-" + "0" * 32
@@ -797,10 +799,17 @@ REQUEST_ID = "req-" + "0" * 32
 
 def test_pending_grant_replays_the_same_key_and_prints_its_request(sync_api: FakeSyncAPI) -> None:
     sync_api.answers["POST /accounts/alice/role-changes"] = httpx.Response(
-        202, json={"name": "alice", "role": "planner", "action": "grant", "state": "pending", "request_id": REQUEST_ID}
+        202,
+        json={
+            "name": "alice",
+            "role": "configuration-manager",
+            "action": "grant",
+            "state": "pending",
+            "request_id": REQUEST_ID,
+        },
     )
     for _ in range(2):
-        result = _invoke("accounts", "grant-role", "alice", "planner", "--idempotency-key", "grant-one")
+        result = _invoke("accounts", "grant-role", "alice", "configuration-manager", "--idempotency-key", "grant-one")
         assert result.exit_code == 0, result.output
         assert "state: pending" in result.stdout
         assert f"request_id: {REQUEST_ID}" in result.stdout
@@ -812,7 +821,7 @@ def test_role_request_page_prints_names_and_next_cursor(sync_api: FakeSyncAPI) -
         "request_id": REQUEST_ID,
         "requester": "Jo",
         "name": "Alice",
-        "role": "applier",
+        "role": "credential-manager",
         "action": "grant",
         "state": "pending",
         "created_at": NOW.isoformat(),
@@ -833,7 +842,7 @@ def test_decide_role_request_reports_the_named_decider(sync_api: FakeSyncAPI, de
         "request_id": REQUEST_ID,
         "requester": "Jo",
         "name": "Alice",
-        "role": "planner",
+        "role": "configuration-manager",
         "action": "grant",
         "state": state,
         "decider": "Sam",
@@ -880,9 +889,10 @@ def test_role_decision_prints_fixed_refusal_guidance(
 
 def test_roles_report_handoff_separately_from_assignments(sync_api: FakeSyncAPI) -> None:
     sync_api.answers["GET /accounts/alice"] = httpx.Response(
-        200, json=_account(roles=["planner"], handoff_required_for=["administrator", "applier"])
+        200,
+        json=_account(roles=["configuration-manager"], handoff_required_for=["administrator", "credential-manager"]),
     )
     result = _invoke("accounts", "roles", "alice")
     assert result.exit_code == 0, result.output
-    assert "roles: planner\n" in result.stdout
-    assert "handoff_required_for: administrator, applier" in result.stdout
+    assert "roles: configuration-manager\n" in result.stdout
+    assert "handoff_required_for: administrator, credential-manager" in result.stdout

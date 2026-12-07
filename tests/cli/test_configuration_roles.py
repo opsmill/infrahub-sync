@@ -97,9 +97,8 @@ def test_cli_uses_current_software_and_secret_permissions(live_api: AccountApi, 
 
 
 @pytest.mark.integration
-def test_cli_refuses_replayed_cross_account_approval_after_revocation(live_api: AccountApi) -> None:
+def test_cli_refuses_a_replayed_cross_account_approval_after_the_account_is_disabled(live_api: AccountApi) -> None:
     actor = live_api.identifier("alice")
-    live_api.store.set_account_role(actor, Role.APPROVER, granted=True)
     created = live_api.create_run(live_api.token_headers("root"))
     assert created.status_code == 202, created.text
     run_id = created.json()["run"]["run_id"]
@@ -110,8 +109,7 @@ def test_cli_refuses_replayed_cross_account_approval_after_revocation(live_api: 
     accepted = runner.invoke(app, command)
     assert accepted.exit_code == 0, accepted.output
     assert "approved_by: alice" in accepted.output
-    live_api.store.set_account_role(actor, Role.APPROVER, granted=False)
+    assert live_api.store.disable_account(actor)
     refused = runner.invoke(app, command)
     assert refused.exit_code == 1
-    assert "status: 403" in refused.output
-    assert "this operation requires Approver or an administrator" in refused.output
+    assert "status: 401" in refused.output

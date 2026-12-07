@@ -23,7 +23,6 @@ from uuid import uuid4
 import pytest
 from pydantic import ValidationError
 
-from infrahub_sync.account_roles import Role
 from infrahub_sync.product_store import (
     MAX_CONSECUTIVE_FAILURES,
     SCHEDULE_START_OPERATION,
@@ -106,7 +105,6 @@ def _schedule(projection: ProductProjection, **overrides: object) -> ScheduleRec
     owner = projection.lookup_account_by_name(_OWNER_NAME)
     if owner is None:
         owner = projection.create_account(name=_OWNER_NAME, password_hash=None)
-        projection.set_account_role(owner.account_id, Role.APPLIER, granted=True)
     values: dict[str, object] = {
         "schedule_id": f"s-{uuid4().hex}",
         "name": f"nightly-{uuid4().hex[:8]}",

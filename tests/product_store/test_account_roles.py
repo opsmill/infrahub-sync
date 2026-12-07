@@ -1,4 +1,4 @@
-"""Role storage and the one-time upgrade on both supported database engines."""
+"""Role storage and the upgrade of a store from before roles, on both supported database engines."""
 
 from __future__ import annotations
 
@@ -29,31 +29,24 @@ def projection(request: pytest.FixtureRequest, tmp_path: Path) -> Iterator[Produ
     yield from _projection_profile(request.param, tmp_path, "delegated account roles")
 
 
-def test_upgrade_assigns_only_viewer_once(old_account_store: Callable[[], ProductProjection]) -> None:
-    store = old_account_store()
-    accounts = {account.name: account for account in store.list_accounts()}
-    assert {name: account.roles for name, account in accounts.items()} == {
-        "admin": (),
-        "root": (),
-        "worker": (),
-        "ordinary": (Role.VIEWER,),
-        "disabled": (Role.VIEWER,),
-    }
-    tombstone = store.lookup_account("acct_00000000000000000000000000000006")
-    assert tombstone is not None
-    assert tombstone.roles == ()
-    assert accounts["admin"].administrator
-    assert accounts["root"].administrator
-    assert accounts["worker"].environment_managed
-    assert not accounts["worker"].administrator
-
-    ordinary = accounts["ordinary"].account_id
-    assert store.set_account_role(ordinary, Role.VIEWER, granted=False)
+def test_upgrade_assigns_no_role(old_account_store: Callable[[], ProductProjection]) -> None:
     for _ in range(2):
-        restarted = old_account_store()
-        account = restarted.lookup_account(ordinary)
-        assert account is not None
-        assert account.roles == ()
+        store = old_account_store()
+        accounts = {account.name: account for account in store.list_accounts()}
+        assert {name: account.roles for name, account in accounts.items()} == {
+            "admin": (),
+            "root": (),
+            "worker": (),
+            "ordinary": (),
+            "disabled": (),
+        }
+        tombstone = store.lookup_account("acct_00000000000000000000000000000006")
+        assert tombstone is not None
+        assert tombstone.roles == ()
+        assert accounts["admin"].administrator
+        assert accounts["root"].administrator
+        assert accounts["worker"].environment_managed
+        assert not accounts["worker"].administrator
 
 
 def test_pre_role_schedules_keep_both_sync_targets(old_account_store: Callable[[], ProductProjection]) -> None:
@@ -68,15 +61,15 @@ def test_fresh_accounts_start_empty_and_store_custody_and_assignments(projection
     manager = projection.create_account(name="manager", password_hash=None)
     account = projection.create_account(name="target", password_hash=None, custodian_id=manager.account_id)
     assert account.roles == ()
-    assert projection.set_account_role(manager.account_id, Role.PLANNER, granted=True)
-    assert projection.set_account_role(manager.account_id, Role.APPROVER, granted=True)
-    assert projection.set_account_role(account.account_id, Role.PLANNER, granted=True)
-    assert not projection.set_account_role(account.account_id, Role.PLANNER, granted=True)
-    assert projection.set_account_role(account.account_id, Role.APPROVER, granted=True)
+    assert projection.set_account_role(manager.account_id, Role.CONFIGURATION_MANAGER, granted=True)
+    assert projection.set_account_role(manager.account_id, Role.CREDENTIAL_MANAGER, granted=True)
+    assert projection.set_account_role(account.account_id, Role.CONFIGURATION_MANAGER, granted=True)
+    assert not projection.set_account_role(account.account_id, Role.CONFIGURATION_MANAGER, granted=True)
+    assert projection.set_account_role(account.account_id, Role.CREDENTIAL_MANAGER, granted=True)
     stored = projection.lookup_account_by_name("target")
     assert stored is not None
     assert stored.custodian_id == manager.account_id
-    assert stored.roles == (Role.APPROVER, Role.PLANNER)
+    assert stored.roles == (Role.CONFIGURATION_MANAGER, Role.CREDENTIAL_MANAGER)
 
 
 @pytest.mark.parametrize("name", ["admin", "worker"])
@@ -84,7 +77,7 @@ def test_environment_accounts_refuse_role_assignments(projection: ProductProject
     account = projection.create_account(
         name=name, password_hash=None, environment_managed=True, administrator=name == "admin"
     )
-    assert not projection.set_account_role(account.account_id, Role.APPLIER, granted=True)
+    assert not projection.set_account_role(account.account_id, Role.ADAPTER_MANAGER, granted=True)
     assert projection.lookup_account(account.account_id) == account
 
 
@@ -112,11 +105,13 @@ def _pending(projection: ProductProjection) -> tuple[str, str, str, str]:
     target = projection.create_account(name="target", password_hash=None).account_id
     admin = projection.create_account(name="root", password_hash=None, administrator=True).account_id
     projection.set_account_role(manager, Role.ACCOUNT_MANAGER, granted=True)
-    event = account_event(ACCOUNT_ROLE_CHANGED, actor=manager, account_id=target, operation="grant-planner")
-    receipt = _receipt(manager, target, "grant-planner", "submission")
-    first = projection.decide_account_role(receipt, Role.PLANNER, granted=True, event=event)
+    event = account_event(
+        ACCOUNT_ROLE_CHANGED, actor=manager, account_id=target, operation="grant-configuration-manager"
+    )
+    receipt = _receipt(manager, target, "grant-configuration-manager", "submission")
+    first = projection.decide_account_role(receipt, Role.CONFIGURATION_MANAGER, granted=True, event=event)
     assert first.response_status == 202
-    replay = projection.decide_account_role(receipt, Role.PLANNER, granted=True, event=event)
+    replay = projection.decide_account_role(receipt, Role.CONFIGURATION_MANAGER, granted=True, event=event)
     assert replay.response_body == first.response_body
     assert first.response_body is not None
     return manager, target, admin, first.response_body["request_id"]
@@ -138,8 +133,8 @@ def test_one_decision_and_one_audit_event_across_retries(projection: ProductProj
     _decide(projection, admin, request_id, key="another-retry")
     with pytest.raises(RoleDecisionError, match="role-request-conflict"):
         _decide(projection, admin, request_id, approve=False, key="opposite")
-    assert projection.lookup_accounts([target])[target].roles == (Role.PLANNER,)
-    assert len([e for e in projection.audit_events() if e.operation == "approve-grant-planner"]) == 1
+    assert projection.lookup_accounts([target])[target].roles == (Role.CONFIGURATION_MANAGER,)
+    assert len([e for e in projection.audit_events() if e.operation == "approve-grant-configuration-manager"]) == 1
 
 
 @pytest.mark.parametrize("participant", ["requester", "target", "decider"])
@@ -163,14 +158,14 @@ def test_a_request_that_can_no_longer_be_approved_can_still_be_declined(
     elif change == "target-disabled":
         projection.disable_account(target)
     else:
-        projection.set_account_role(target, Role.PLANNER, granted=True)
+        projection.set_account_role(target, Role.CONFIGURATION_MANAGER, granted=True)
     with pytest.raises(RoleDecisionError):
         _decide(projection, admin, request_id, key="approve")
     _decide(projection, admin, request_id, approve=False, key="decline")
     listed = projection.list_role_requests(admin, after="", limit=10)
     assert [(item.request_id, item.state, item.decider_id) for item in listed] == [(request_id, "declined", admin)]
     assert projection.lookup_accounts([target])[target].roles == (
-        (Role.PLANNER,) if change == "already-granted" else ()
+        (Role.CONFIGURATION_MANAGER,) if change == "already-granted" else ()
     )
 
 
@@ -250,9 +245,9 @@ def test_handoff_of_a_manager_preserves_custody_of_previously_provisioned_peers(
         managed_by=AccountAuthority(admin.account_id),
         handoff=True,
     )
-    projection.set_account_role(middle.account_id, Role.PLANNER, granted=True)
+    projection.set_account_role(middle.account_id, Role.CONFIGURATION_MANAGER, granted=True)
     with pytest.raises(RoleDecisionError, match="account-handoff-required"):
-        projection.set_account_role(leaf.account_id, Role.PLANNER, granted=True)
+        projection.set_account_role(leaf.account_id, Role.CONFIGURATION_MANAGER, granted=True)
 
 
 def test_handoff_invalidates_in_flight_manager_provisioning(projection: ProductProjection) -> None:

@@ -887,15 +887,3 @@ def test_change_to_plan_and_write_sends_the_operation_and_the_write_target(clien
     assert result.exit_code == 0, result.output
     (_schedule_id, request, _key) = client.change_schedule.call_args.args
     assert (request.operation, request.write_target) == ("sync", "branch-review")
-
-
-def test_show_explains_a_pause_after_the_owner_lost_the_role(client: MagicMock) -> None:
-    client.get_schedule.side_effect = lambda _schedule_id: _schedule(
-        state="paused", state_reason="permission-lost", next_start_at=None
-    )
-
-    result = _invoke(client, "schedules", "show", SCHEDULE_ID)
-
-    assert result.exit_code == 0, result.output
-    assert "no longer holds Applier" in result.stderr
-    assert "schedules take-over" in result.stderr
