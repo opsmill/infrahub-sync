@@ -1,0 +1,98 @@
+tests/plan/test_format_5.py
+  s_f029e0e96f516c::t_89bf7533196e18 316
+tests/service/test_approval.py
+  s_f029e0e96f516c::t_edbd4824763b70 369,375-376
+  s_f029e0e96f516c::t_787eb27250bacd 120-121,303
+tests/service/test_account_routes.py
+  s_f029e0e96f516c::t_787eb27250bacd 76
+tests/service/test_role_accounts.py
+  s_f029e0e96f516c::t_0ac841c13303ad 68,73,75,82,86-87,90,105-106,108-111,116,120-121,123,133,144,154,210,212-214,232,244,248,285,291,298-301,349
+  s_f029e0e96f516c::t_05c9ffad4d35cb 115,273-275
+infrahub_sync/cli.py
+  s_f029e0e96f516c::t_e5350a5f8010b3 163,3011-3012,3278,3283,3345-3346,3393-3394,3412,3535,3537-3538
+tests/service/test_cancel_planned_run.py
+  s_f029e0e96f516c::t_787eb27250bacd 125-126
+  s_f029e0e96f516c::t_edbd4824763b70 410,416-417
+tests/service/test_artifact_confidentiality.py
+  s_f029e0e96f516c::t_12f6289244c2a2 100
+tests/service/test_resume_run.py
+  s_f029e0e96f516c::t_edbd4824763b70 652-653,658,661,663
+  s_f029e0e96f516c::t_787eb27250bacd 1591
+tests/service/test_account_events.py
+  s_f029e0e96f516c::t_12f6289244c2a2 39
+tests/service/test_http_api.py
+  s_f029e0e96f516c::t_da1a78d715c48e 39,224-225,471,2388-2389,2998
+  s_f029e0e96f516c::t_75f239a6d8390d 1417,1517,1519-1521,1525,1552,1557,1560,1564
+tests/service/test_plan_report_routes.py
+  s_f029e0e96f516c::t_12f6289244c2a2 57
+tests/service/test_config_adapter_version.py
+  s_f029e0e96f516c::t_12f6289244c2a2 44
+tests/service/test_no_secret_output.py
+  s_f029e0e96f516c::t_edbd4824763b70 236
+tests/service/test_resume_roles.py
+  s_f029e0e96f516c::t_e33a6481eef9e6 9,28,33,49,52,58,62,73,82
+tests/service/test_permissions.py
+  s_f029e0e96f516c::t_27f2cad004b812 12-14,25-26,51-52,67
+  s_f029e0e96f516c::t_1fda30c2b724d6 27-35,38-50
+tests/service/test_free_text.py
+  s_f029e0e96f516c::t_12f6289244c2a2 69
+tests/service/test_stored_adapter_override.py
+  s_f029e0e96f516c::t_787eb27250bacd 50
+infrahub_sync/service/resume_view.py
+  s_f029e0e96f516c::t_e5350a5f8010b3 352
+tests/service/test_config_routes.py
+  s_f029e0e96f516c::t_88cbbfec7c664d 216,310,708,1559
+tests/service/test_schedule_automatic_resume.py
+  s_f029e0e96f516c::t_12f6289244c2a2 78
+tests/service/test_schedule_routes.py
+  s_f029e0e96f516c::t_ebd9c0bf094b4e 657,662
+  s_f029e0e96f516c::t_528ae36b347f56 783
+tests/service/test_liveness_policy.py
+  s_f029e0e96f516c::t_12f6289244c2a2 557,950
+tests/service/test_approval_required.py
+  s_f029e0e96f516c::t_787eb27250bacd 80,151
+tests/service/test_failure_cause_credentials.py
+  s_f029e0e96f516c::t_12f6289244c2a2 115
+tests/service/test_schedule_roles.py
+  s_f029e0e96f516c::t_1b5326a4eb3f5d 1,14,27,48,54-57,62-63,67,108,116,118,121,124
+infrahub_sync/service/liveness.py
+  s_f029e0e96f516c::t_e5350a5f8010b3 474,544
+infrahub_sync/service/schedules.py
+  s_f029e0e96f516c::t_e5350a5f8010b3 128
+  s_f029e0e96f516c::t_32df3876b7ca05 24
+  s_f029e0e96f516c::t_afb7524069bb86 452
+tests/service/test_run_logs_route.py
+  s_f029e0e96f516c::t_12f6289244c2a2 110
+tests/service/test_run_roles.py
+  s_f029e0e96f516c::t_0c41e795636288 51,53-62,65-66,118,129,145-147,164,169,184,188,192,205,217
+tests/service/test_status_observation_budget.py
+  s_f029e0e96f516c::t_12f6289244c2a2 123
+tests/service/test_automatic_resume.py
+  s_f029e0e96f516c::t_787eb27250bacd 489
+tests/service/test_configuration_roles.py
+  s_f029e0e96f516c::t_9e589e2f0143dd 36-38,41,78-79,93-108
+infrahub_sync/service/adapter_routes.py
+  s_f029e0e96f516c::t_32df3876b7ca05 17
+infrahub_sync/service/service.py
+  s_f029e0e96f516c::t_e5350a5f8010b3 2236,2274
+infrahub_sync/service/schedule_routes.py
+  s_f029e0e96f516c::t_bc16f9bcac4132 58,77,79
+tests/service/schedule_fixtures.py
+  s_f029e0e96f516c::t_f7baf525b22a3d 54-55
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "501f0f9c68e3a1c6249918255ca531cf75ad977e",
+  "prompts": {},
+  "sessions": {
+    "s_f029e0e96f516c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f5607306-e3e7-4a52-bd7f-4f555dc38226",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
