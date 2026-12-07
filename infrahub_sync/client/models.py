@@ -1065,8 +1065,9 @@ class ScheduleSettingChangeResource(_ResourceModel):
     """
 
     field: str
-    before: StrictBool | StrictInt | str | None
-    after: StrictBool | StrictInt | str | None
+    # ``None`` when the setting had no value, such as the write target of a plan schedule.
+    before: StrictBool | StrictInt | str | None = None
+    after: StrictBool | StrictInt | str | None = None
 
 
 class EventDetailsResource(_ResourceModel):

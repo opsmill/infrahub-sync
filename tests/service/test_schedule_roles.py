@@ -154,3 +154,23 @@ def test_revocation_between_decision_and_locked_start_pauses_the_schedule(
     _start(monkeypatch, api, sid, T0)
     assert not _runs(api, sid)
     assert api.stored(sid).state_reason == "permission-lost"
+
+
+def test_events_list_a_change_from_plan_to_write(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The change event of a plan schedule turned into a write schedule names a write target that had no value."""
+    api = schedule_api(monkeypatch, tmp_path)
+    schedule_id = api.create(operation="plan")["schedule_id"]
+    changed = api.post(schedule_id, "change", operation="sync", write_target="branch-review", reason="Start writing")
+    assert changed.status_code == 200, changed.text
+
+    response = api.client.get(
+        "/events", params={"related": f"schedule:{schedule_id}"}, headers=headers(schedule_fixtures.ADMIN_TOKEN)
+    )
+
+    assert response.status_code == 200, response.text
+    changes = next(item for item in response.json()["items"] if item["event_type"].endswith("changed"))["details"][
+        "changes"
+    ]
+    target = next(change for change in changes if change["field"] == "write_target")
+    assert target["before"] is None
+    assert target["after"] == "branch-review"

@@ -872,8 +872,10 @@ class ScheduleSettingChange(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     field: ScheduleSettingName
-    before: ScheduleSettingValue
-    after: ScheduleSettingValue
+    # ``None`` when the setting had no value, such as the write target of a plan schedule. The
+    # stored details leave out empty values, so a missing key reads back as ``None``.
+    before: ScheduleSettingValue = None
+    after: ScheduleSettingValue = None
 
 
 class EventDetails(BaseModel):
