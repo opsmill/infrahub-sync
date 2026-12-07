@@ -1,0 +1,29 @@
+infrahub_sync/adapter_files/wheel_metadata.py
+  s_a92f64a5701aea::t_95e3e3f341b7c3 1-378
+  s_a92f64a5701aea::t_33b05971daead8 379-409
+tests/adapter_files/test_wheel_metadata.py
+  s_a92f64a5701aea::t_249ea1a0ce3155 1-302
+  s_a92f64a5701aea::t_946a2ff93be23c 303-307
+dev/specs/031-registered-adapters/tasks.md
+  s_a92f64a5701aea::t_d9abb92e6f5c64 1948,1957-1961,1970-1978
+infrahub_sync/adapter_files/libraries.py
+  s_a92f64a5701aea::t_2ef24c4998c492 409,415-433,442
+tests/adapter_files/package_index.py
+  s_a92f64a5701aea::t_c9058f6925e339 81-87,203-204,249-266,272-276,294-295
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "1def985003a373406dc91dcf6f48217d8be5af1c",
+  "prompts": {},
+  "sessions": {
+    "s_a92f64a5701aea": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b6646cdc-761f-49ae-8ecb-fd1a240d5946",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
