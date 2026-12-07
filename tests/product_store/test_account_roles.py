@@ -151,6 +151,29 @@ def test_decision_rechecks_disabled_participants(projection: ProductProjection, 
     assert not projection.lookup_accounts([target])[target].roles
 
 
+@pytest.mark.parametrize("change", ["requester-revoked", "requester-disabled", "target-disabled", "already-granted"])
+def test_a_request_that_can_no_longer_be_approved_can_still_be_declined(
+    projection: ProductProjection, change: str
+) -> None:
+    requester, target, admin, request_id = _pending(projection)
+    if change == "requester-revoked":
+        projection.set_account_role(requester, Role.ACCOUNT_MANAGER, granted=False)
+    elif change == "requester-disabled":
+        projection.disable_account(requester)
+    elif change == "target-disabled":
+        projection.disable_account(target)
+    else:
+        projection.set_account_role(target, Role.PLANNER, granted=True)
+    with pytest.raises(RoleDecisionError):
+        _decide(projection, admin, request_id, key="approve")
+    _decide(projection, admin, request_id, approve=False, key="decline")
+    listed = projection.list_role_requests(admin, after="", limit=10)
+    assert [(item.request_id, item.state, item.decider_id) for item in listed] == [(request_id, "declined", admin)]
+    assert projection.lookup_accounts([target])[target].roles == (
+        (Role.PLANNER,) if change == "already-granted" else ()
+    )
+
+
 def test_reused_name_never_inherits_a_pending_request(projection: ProductProjection) -> None:
     _, target, admin, request_id = _pending(projection)
     event = account_event(ACCOUNT_ROLE_CHANGED, actor=admin, account_id=target, operation="delete-account")

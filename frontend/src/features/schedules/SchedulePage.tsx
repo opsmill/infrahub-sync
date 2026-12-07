@@ -7,6 +7,7 @@ import { cn } from "tailwind-variants";
 import {
   configsQuery,
   describeScheduleError,
+  hasPermission,
   meQuery,
   nextStartsQuery,
   scheduleQuery,
@@ -313,7 +314,21 @@ export function SchedulePage({
           />
         </aside>
         <div className="min-w-0 lg:[grid-area:history]">
-          <ScheduleHistory scheduleId={scheduleId} includeAll={showAllEvents} />
+          {/* The history is read from `GET /events`, which only an administrator may list. */}
+          {hasPermission(me.data, "read-events") ? (
+            <ScheduleHistory scheduleId={scheduleId} includeAll={showAllEvents} />
+          ) : (
+            me.data && (
+              <section aria-labelledby="schedule-history" className="flex flex-col gap-3">
+                <h2 id="schedule-history" className="font-semibold">
+                  History
+                </h2>
+                <p className="text-foreground-muted text-sm">
+                  Only an administrator can view the history of a schedule.
+                </p>
+              </section>
+            )
+          )}
         </div>
         <aside
           aria-label="Settings and review branch"

@@ -262,6 +262,9 @@ def page_size_or_refuse(limit: int | None, *, secrets: Sequence[str] = ()) -> in
 
 
 _SCHEMA_MISMATCH_MESSAGE = "the request does not match the API schema"
+# The form of a run identifier that an event can record (`AuditEvent.run_id`). A path value of
+# another form is refused without naming it, because the route has not validated it yet.
+_RECORDABLE_RUN_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}")
 # The largest event-list ``offset`` accepted: a signed 64-bit integer, which every store's OFFSET takes.
 MAX_EVENT_OFFSET = 2**63 - 1
 # The messages of a log the API cannot serve (contracts/logs-route.md). Neither names the orchestrator.
@@ -411,7 +414,12 @@ class RunService:  # pylint: disable=too-many-public-methods  # the routes and t
         self._plan_layouts = _PlanLayoutCache(PLAN_LAYOUT_CACHE_OPERATIONS)
 
     def refuse_run_permission(self, run_id: str, principal: Principal, operation: str) -> NoReturn:
-        """Record a permission denial against the run before reading unverified request content."""
+        """Record a permission denial against the run before reading unverified request content.
+
+        ``run_id`` is the path value as sent: the route has not validated it, and the run may
+        not exist. A value that no run identifier can have is left out of the event and the
+        answer, so the refusal stays a ``403`` instead of failing the event's validation.
+        """
         required = (
             (Permission.CANCEL_PLAN, Permission.CANCEL_VERIFY, Permission.CANCEL_WRITE)
             if operation == "cancel"
@@ -422,7 +430,7 @@ class RunService:  # pylint: disable=too-many-public-methods  # the routes and t
             "forbidden",
             permission_requirement(required),
             details={"permissions": [p.value for p in required]},
-            run_id=run_id,
+            run_id=run_id if _RECORDABLE_RUN_ID.fullmatch(run_id) else None,
             actor=principal.actor,
             operation=operation,
             reason=None,

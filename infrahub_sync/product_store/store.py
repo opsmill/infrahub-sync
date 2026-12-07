@@ -6106,7 +6106,13 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
     def review_role_request(
         self, receipt: MutationReceipt, *, approve: bool, credential_id: str | None = None
     ) -> AccountRoleRequest:
-        """Revalidate all parties, record the terminal decision and update rights exactly once."""
+        """Revalidate all parties, record the terminal decision and update rights exactly once.
+
+        An approval rechecks the requester, the target and the role the target holds. A decline
+        changes no right, so it only needs an independent administrator: a request whose requester
+        lost Account Manager, whose target is disabled or deleted, or that no longer applies can
+        still be declined instead of staying pending.
+        """
         with self._transaction() as cursor:
             before = account_statements.read_role_request(cursor, self._sql, receipt.resource_id)
             subjects, custodians = account_statements.lock_access_participants(
@@ -6115,13 +6121,15 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
             request = account_statements.read_role_request(cursor, self._sql, before.request_id)
             account_statements.AccountAuthority(receipt.actor, credential_id).recheck(cursor, self._sql)
             account_statements.require_manager(subjects, receipt.actor, administrator=True)
-            account_statements.require_manager(subjects, request.requester_id)
-            target = account_statements.require_target(subjects, request.target_id)
-            if receipt.actor in (target.account_id, request.requester_id):
+            if receipt.actor in (request.target_id, request.requester_id):
                 raise account_statements.RoleDecisionError(account_statements.ROLE_CHANGE_FORBIDDEN)
             granted = request.action == "grant"
-            if approve and granted:
-                account_statements.require_custody(target, subjects, custodians, role=request.role)
+            target = None
+            if approve:
+                account_statements.require_manager(subjects, request.requester_id)
+                target = account_statements.require_target(subjects, request.target_id)
+                if granted:
+                    account_statements.require_custody(target, subjects, custodians, role=request.role)
             state = "approved" if approve else "declined"
             decision = request.model_copy(
                 update={"state": state, "decider_id": receipt.actor, "decided_at": receipt.created_at}
@@ -6133,9 +6141,9 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
                 if request.state != state:
                     raise account_statements.RoleDecisionError(account_statements.ROLE_REQUEST_CONFLICT)
                 return request
-            if (request.role in target.roles) == granted:
-                raise account_statements.RoleDecisionError(account_statements.ROLE_REQUEST_CONFLICT)
-            if approve:
+            if target is not None:
+                if (request.role in target.roles) == granted:
+                    raise account_statements.RoleDecisionError(account_statements.ROLE_REQUEST_CONFLICT)
                 account_statements.set_account_role(cursor, self._sql, request.target_id, request.role, granted=granted)
             cursor.execute(
                 self._sql(
@@ -6164,10 +6172,14 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
             return decision
 
     def list_role_requests(self, actor: str, *, after: str, limit: int) -> tuple[AccountRoleRequest, ...]:
-        """Read a cursor page scoped to the current manager."""
-        with self._transaction() as cursor:
-            subjects, _ = account_statements.lock_access_participants(cursor, self._sql, actor)
-            manager = account_statements.require_manager(subjects, actor)
+        """Read a cursor page scoped to the current manager.
+
+        A read: the web interface polls it, so it takes no account row lock and no write
+        transaction, which on SQLite would wait for every other writer.
+        """
+        with self._reading() as cursor:
+            account = account_statements.read_account(cursor, self._sql, actor)
+            manager = account_statements.require_manager({} if account is None else {actor: account}, actor)
             return account_statements.list_role_requests(
                 cursor, self._sql, None if manager.administrator else actor, after, limit
             )

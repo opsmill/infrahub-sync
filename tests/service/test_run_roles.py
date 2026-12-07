@@ -75,6 +75,19 @@ def test_create_checks_mode_before_replay(role_api: _Api, operation: str, role: 
     assert len(orchestration.submissions) == 1
 
 
+@pytest.mark.parametrize("stage", ["apply", "approve", "verify", "resume", "cancel"])
+def test_refusal_of_a_run_identifier_no_run_can_have_is_a_403(role_api: _Api, stage: str) -> None:
+    """The refusal comes before the route validates the path, so the event leaves the value out."""
+    client, store, _ = role_api
+    _roles(store, "other", Role.VIEWER)
+    headers = {"Authorization": f"Bearer {OTHER_TOKEN}", "Idempotency-Key": "malformed"}
+    response = client.post(f"/runs/{'x' * 200}/{stage}", headers=headers, json={})
+    assert response.status_code == 403, response.text
+    assert response.json()["error"]["code"] == "forbidden"
+    refused = store.audit_events()[-1]
+    assert (refused.run_id, refused.outcome) == (None, "refused-authorization")
+
+
 @pytest.mark.parametrize(
     ("operation", "role", "status"),
     [

@@ -733,6 +733,7 @@ def read_account(service: RunService, name: str) -> AccountResource:
 
 
 def decision_refusal(service: RunService, actor: str, target: str, operation: str, code: str) -> ServiceAPIError:
+    """Record the refusal of an account decision under its fixed code, and return the error to raise."""
     messages = {
         "forbidden": (403, "this account action is forbidden"),
         "handoff-password-changed": (409, "the password changed concurrently, retry the handoff"),
