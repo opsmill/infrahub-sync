@@ -154,7 +154,13 @@ export function StartRunDialog({
   const canPlan = hasPermission(me, "plan");
   const canSync = !target.planOnly && hasPermission(me, "sync") && !me?.approval_required;
   const [selectedOperation, setOperation] = useState<"plan" | "sync">();
-  const operation = selectedOperation ?? (canPlan ? "plan" : "sync");
+  // A choice that the account loses while the dialog is open falls back to an allowed one.
+  const operation =
+    selectedOperation && (selectedOperation === "plan" ? canPlan : canSync)
+      ? selectedOperation
+      : canPlan
+        ? "plan"
+        : "sync";
   const [branch, setBranch] = useState(target.branch ?? "");
   const [reason, setReason] = useState("");
   const [confirmed, setConfirmed] = useState(false);

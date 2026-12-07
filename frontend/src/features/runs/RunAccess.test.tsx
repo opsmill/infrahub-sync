@@ -345,6 +345,17 @@ it.each([
   expect(Boolean(screen.queryByRole("radio", { name: /Sync without review/ }))).toBe(sync);
 });
 
+it("falls back to a plan when Sync without review stops being allowed in an open dialog", async () => {
+  openPage([...plans, ...writes], { url: "/start" });
+  fireEvent.click(await screen.findByRole("radio", { name: /Sync without review/ }));
+  endpoints["/me"] = { ...(endpoints["/me"] as object), approval_required: true };
+  await act(() => queryClient.invalidateQueries());
+  await waitFor(() => expect(screen.queryByRole("radio", { name: /Sync without review/ })).toBeNull());
+  expect((screen.getByRole("radio", { name: /Plan for review/ }) as HTMLInputElement).checked).toBe(
+    true
+  );
+});
+
 it.each([
   ["write permissions", writes, true],
   ["approve permissions only", approves, false],
