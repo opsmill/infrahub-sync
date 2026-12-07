@@ -1,0 +1,113 @@
+tests/integration/test_adapter_preheat_postgresql.py
+  s_a92f64a5701aea::t_36a3ae15df2a97 1-115
+tests/service/test_adapter_preheat.py
+  s_a92f64a5701aea::t_0233d20198e086 1-509
+  s_a92f64a5701aea::t_a1f14bee8dfb81 510-515
+infrahub_sync/service/adapter_preheat.py
+  s_a92f64a5701aea::t_fa4b3a356b4899 1-356,359-360
+  s_a92f64a5701aea::t_7e2817f8b6806c 357-358,361-362
+frontend/src/features/adapters/AdaptersPage.tsx
+  s_a92f64a5701aea::t_3d341b1e598499 167-173
+infrahub_sync/product_store/worker_readiness.py
+  s_a92f64a5701aea::t_e6ea981d872cf3 1-168
+  s_a92f64a5701aea::t_09b136ebbd601a 169-171
+  s_c5427e0f70b1e4::t_7a942865dd2281 172-182
+dev/specs/031-registered-adapters/contracts/cli.md
+  s_a92f64a5701aea::t_b15b98b28c1fd2 51-52,77-79
+dev/specs/031-registered-adapters/contracts/http-api.md
+  s_a92f64a5701aea::t_3d1ace8268c4d2 78-82,634-636,862-870
+dev/specs/031-registered-adapters/contracts/web-interface.md
+  s_a92f64a5701aea::t_c5b677e9aa04e2 94-97
+dev/specs/031-registered-adapters/data-model.md
+  s_a92f64a5701aea::t_bab118abf35d43 42,188-191,258,261-273,277-285
+dev/specs/031-registered-adapters/tasks.md
+  s_a92f64a5701aea::t_8afa1441087c07 2171,2175-2178,2184-2191,2194-2197,2207-2211,2219-2228,2234-2237,2244-2248,2252-2254
+development/Dockerfile
+  s_a92f64a5701aea::t_9d5c0a8cea3a27 144-147,154-155
+development/docker-compose.yml
+  s_a92f64a5701aea::t_6201d009e18cbe 364-370,481-482
+docker-compose.yml
+  s_a92f64a5701aea::t_43e67af3440a03 26-29,389-391,394-403,407-408,520-522
+docs/docs/reference/cli.mdx
+  s_a92f64a5701aea::t_a517ddd3926b9f 1538-1539,1562-1564
+frontend/src/api/types.generated.ts
+  s_a92f64a5701aea::t_82ac533f04191e 1230-1231,1254-1258,1428-1441,1595-1599,1646-1647,1681-1685,1698-1705,1723-1730,3753-3773
+frontend/src/domain/adapters.test.ts
+  s_a92f64a5701aea::t_30623b74c869f5 34
+frontend/src/features/adapters/AdaptersPage.test.tsx
+  s_a92f64a5701aea::t_907f506180b78d 30-31,44,63-64,77-78,412-426
+infrahub_sync/adapter_files/git_runtime.py
+  s_a92f64a5701aea::t_7c7effca1502a1 12-16,26,30,32,39-92,158,160-167,194-195
+infrahub_sync/adapter_files/loading.py
+  s_a92f64a5701aea::t_327f63b564041a 100,575-630
+infrahub_sync/cli_adapters.py
+  s_a92f64a5701aea::t_095a8a40da1f1c 240,261-265,274,298-299,333-335,375,382-386
+infrahub_sync/client/models.py
+  s_a92f64a5701aea::t_0af70f61b37fba 145-146,777-798,809-816,827-830,834-839,841,843,848,850,858,1834-1835,1849,1872-1873,1884
+infrahub_sync/product_store/adapter_installs.py
+  s_a92f64a5701aea::t_0307016cb6c609 45,62-66,382-391
+infrahub_sync/product_store/store.py
+  s_a92f64a5701aea::t_392eef86b69707 59,172,414-415,1862-1867,6435-6437,6561-6575,8793-8819
+infrahub_sync/service/adapter_actions.py
+  s_a92f64a5701aea::t_359dc48ebc2582 69,272,274,289,291-292,332,334-340,353,356,372
+infrahub_sync/service/adapter_health.py
+  s_a92f64a5701aea::t_ccabea8996b677 3,9-11,34,37,39,45,63-66,105-108,117-137,152,156-159
+infrahub_sync/service/adapter_models.py
+  s_a92f64a5701aea::t_12113669ce6923 24-25,39,65-66,79
+infrahub_sync/service/app.py
+  s_a92f64a5701aea::t_67af54accad916 692-694
+infrahub_sync/service/flow.py
+  s_a92f64a5701aea::t_b18966cbdba277 15,19,194,1068,1086
+infrahub_sync/service/storage.py
+  s_a92f64a5701aea::t_affd4e910b61b0 180-191
+infrahub_sync/service/worker.py
+  s_a92f64a5701aea::t_3ec6893d254887 35,556-557,580-586
+infrahub_sync/service/worker_install.py
+  s_a92f64a5701aea::t_b4e38aa86f7898 25,29,33,39,50-56,83,89-90,100-101,118,132,138-145,148-183
+infrahub_sync/testcontainers/docker-compose.yml
+  s_a92f64a5701aea::t_d962eac0260df3 26-29,389-391,394-403,407-408,520-522
+tasks/tests.py
+  s_a92f64a5701aea::t_baecf903f58787 57,73
+tests/adapter_files/test_manifest.py
+  s_a92f64a5701aea::t_91bd6146952bda 22,24-29,137-270
+tests/cli/test_adapters_command.py
+  s_a92f64a5701aea::t_a808786c133ebc 143,162-167,223-227,241,245-246,252,267
+tests/compose/conftest.py
+  s_a92f64a5701aea::t_5274950cfad476 153-156,160
+tests/product_store/test_contract.py
+  s_a92f64a5701aea::t_0b7234b432f5be 287-288
+tests/service/test_adapter_install.py
+  s_a92f64a5701aea::t_c0fa5f34cfd0ac 171-172
+tests/service/test_flow_adapter_loading.py
+  s_a92f64a5701aea::t_e3acf61f275a92 52,194
+tests/service/test_health_adapters.py
+  s_a92f64a5701aea::t_a82b6efd009551 37,125-132,222,226,248,276,285,289,299,426-430,490,498-527,532-533,554-563,582-592,622-625,644-647,661-663,745-747,782-796
+infrahub_sync/adapter_files/libraries.py
+  s_c5427e0f70b1e4::t_5bc4dff93b9b01 475-497
+tests/compose/test_compose_contract.py
+  s_c5427e0f70b1e4::t_e5813eec0a4f2c 28,109-127,239-241,252-254,258,279,281-285,292-296,299-300,302-303,306,309-320,323-324,326-327,330,332-335,347-351,1119
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "e656ba8114420eb4f7c45ca339ad11434148aa61",
+  "prompts": {},
+  "sessions": {
+    "s_a92f64a5701aea": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b6646cdc-761f-49ae-8ecb-fd1a240d5946",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    },
+    "s_c5427e0f70b1e4": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-a9c64f1cfc4cdb7a8",
+        "model": "unknown"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
