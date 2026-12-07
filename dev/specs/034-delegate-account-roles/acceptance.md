@@ -59,3 +59,20 @@ Races and interruptions that are unsafe to reproduce by hand are covered by the 
 store tests. Both database engines ran them: SQLite in the offline unit tier, and PostgreSQL 16
 through `invoke tests.tests-product-store-postgresql` and the PostgreSQL cases of the changed
 service tests.
+
+## Four management roles, live check of 2026-12-07
+
+After the amendment, the same disposable project ran the current code. Role rows with removed
+roles were deleted from its database first. A new account with no role, signed in with its own
+session:
+
+- had no role and 22 permissions in `GET /me`;
+- read `/configs`, `/runs`, `/schedules`, `/adapters`, `/credentials` and `/events` with `200`;
+- was refused with `403` for creating a credential, validating a package, installing an adapter
+  file and creating an account, each message naming the role needed;
+- created and deleted a test credential after an administrator granted Credential Manager, and
+  was refused with `403` in the same session after the role was revoked.
+
+No step of this check wrote to a destination. The behaviour that needs a write (a queued write and
+a scheduled start refused for a disabled account, and a running write that finishes) is covered by
+the service tests, on SQLite and PostgreSQL.
