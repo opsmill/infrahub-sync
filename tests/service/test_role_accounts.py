@@ -159,6 +159,37 @@ def test_custody_checked_for_grants_and_promotions(role_accounts: RoleAccounts) 
     assert api.call("POST", path, headers, json=request).status_code == 409
 
 
+def test_a_held_role_applies_at_once_to_an_account_that_holds_a_role_the_manager_lacks(
+    role_accounts: RoleAccounts,
+) -> None:
+    """A role change needs only the role itself (FR-06); the subset rule is for lifecycle changes and resets."""
+    api = role_accounts.api
+    manager = api.identifier("manager-one")
+    assert api.store.set_account_role(manager, Role.ACCOUNT_MANAGER, granted=True)
+    assert api.store.set_account_role(manager, Role.CREDENTIAL_MANAGER, granted=True)
+    assert api.store.set_account_role(api.identifier("alice"), Role.ADAPTER_MANAGER, granted=True)
+    headers = role_accounts.tokens["manager-one"]
+    grant = {"action": "grant", "role": "credential-manager"}
+
+    answer = api.call("POST", "/accounts/alice/role-changes", {**headers, "Idempotency-Key": "held"}, json=grant)
+
+    assert answer.status_code == 200
+    assert answer.json() == {"name": "alice", "state": "applied", **grant}
+    roles = api.call("GET", "/accounts/alice", role_accounts.tokens["admin"]).json()["roles"]
+    assert roles == ["adapter-manager", "credential-manager"]
+    disable = api.call("PATCH", "/accounts/alice", headers, json={"disabled": True, "reason": "leaving"})
+    assert disable.status_code == 403
+    # When the manager set the account's password, its resulting roles must all be the manager's.
+    provisioned = api.store.create_account(name="provisioned", password_hash=None, custodian_id=manager)
+    assert api.store.set_account_role(manager, Role.ADAPTER_MANAGER, granted=True)
+    assert api.store.set_account_role(provisioned.account_id, Role.ADAPTER_MANAGER, granted=True)
+    assert api.store.set_account_role(manager, Role.ADAPTER_MANAGER, granted=False)
+    path = "/accounts/provisioned/role-changes"
+    refused = api.call("POST", path, {**headers, "Idempotency-Key": "custody"}, json=grant)
+    assert refused.status_code == 409
+    assert refused.json()["error"]["code"] == "account-handoff-required"
+
+
 def test_denials_precede_key_or_secret_dependent_checks(role_accounts: RoleAccounts) -> None:
     api = role_accounts.api
     subject = role_accounts.tokens["alice"]

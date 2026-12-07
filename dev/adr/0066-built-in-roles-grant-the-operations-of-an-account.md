@@ -47,11 +47,16 @@ had to make each of them an administrator, which also gave each of them every ot
   finishes. A queued write, a resume and each schedule start check that the account responsible at
   that moment is still active, neither disabled nor deleted.
 - **An Account Manager delegates only what they hold.** An Account Manager grants or revokes a role
-  they hold on another account that holds nothing they lack. Any other change, or a change to their
+  they hold on another account that is active, is not an administrator and is not defined by the
+  environment. The other roles of that account do not matter. Any other change, or a change to their
   own roles, becomes a request that an administrator other than the requester and the account
-  changed decides. When an Account Manager set the account's password, a grant beyond that
-  manager's roles waits for a handoff by an administrator, which sets a new password and ends every
-  session and API token.
+  changed decides. When an Account Manager set the account's password, a grant waits for a handoff
+  by an administrator if the account would then hold a role that this manager lacks. The handoff
+  sets a new password and ends every session and API token.
+- **An Account Manager changes and resets only accounts that hold nothing they lack.** Disabling,
+  enabling, deleting, unlocking, setting the password, and listing or deleting the API tokens of an
+  account are open to an Account Manager only for another account that is not an administrator, is
+  not defined by the environment, and whose roles grant nothing the Account Manager lacks.
 - **No upgrade migration.** Viewing and running syncs need no role, so no account loses access on
   upgrade. Every account starts with no role, and a role change persists across restarts.
 - **A schedule names its operation.** A `plan` schedule saves a plan and writes nothing; a `sync`
