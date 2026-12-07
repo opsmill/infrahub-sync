@@ -13,7 +13,7 @@ import {
 } from "react";
 import { cn } from "tailwind-variants";
 
-import { configsQuery, describeError, hasPermission, meQuery } from "#/api/queries";
+import { describeError, hasPermission, meQuery } from "#/api/queries";
 import type { Run } from "#/api/types";
 import { ChevronRightIcon, STATE_TEXT, StateIcon } from "#/components/icons";
 import {
@@ -493,62 +493,7 @@ const UNKNOWN_GROUP = {
   note: "The Sync API did not return the latest run of these configurations",
 };
 
-export function ConfigurationsPage(props: Parameters<typeof ConfigurationsWithRuns>[0]) {
-  const me = useQuery(meQuery()).data;
-  return hasPermission(me, "read-runs") ? (
-    <ConfigurationsWithRuns {...props} />
-  ) : (
-    <ConfigurationCatalog />
-  );
-}
-
-/** The catalog for a publisher with no access to run history. */
-function ConfigurationCatalog() {
-  const configs = useQuery(configsQuery());
-  useDocumentTitle("Configurations");
-  return (
-    <>
-      <h1 className="pt-8 pb-6 font-semibold text-2xl">Sync configurations</h1>
-      <PackageRegistration action="Register a configuration" target={{ kind: "configuration" }} />
-      {configs.isPending ? (
-        <Skeleton />
-      ) : configs.isError ? (
-        <ErrorPanel error={configs.error} onRetry={() => configs.refetch()} />
-      ) : configs.data.items.length === 0 ? (
-        <EmptyPanel title="No sync configurations yet" />
-      ) : (
-        <Card>
-          <ul className="divide-y">
-            {configs.data.items.map((config) => (
-              <li
-                key={config.config_id}
-                className="flex items-center justify-between gap-3 px-4 py-3"
-              >
-                <Link
-                  to="/configs/$configId"
-                  params={{ configId: config.config_id }}
-                  className={textAction()}
-                >
-                  {config.name ?? config.config_id}
-                </Link>
-                {config.latest_version != null && (
-                  <span className="text-subtle text-sm">Version {config.latest_version}</span>
-                )}
-              </li>
-            ))}
-          </ul>
-        </Card>
-      )}
-      {configs.data?.next_cursor && (
-        <p className="text-subtle text-xs">
-          Showing the 200 most recently registered configurations.
-        </p>
-      )}
-    </>
-  );
-}
-
-function ConfigurationsWithRuns({
+export function ConfigurationsPage({
   query,
   state,
   onQueryChange,

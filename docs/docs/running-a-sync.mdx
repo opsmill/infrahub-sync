@@ -997,8 +997,9 @@ the run; see [List events](./reference/sync-http-api.mdx#list-events).
 
 An automatic resume acts for the account that sent the interrupted write. The Sync API checks
 that this account is still active, neither disabled nor deleted, before the check and before the
-resume. When it is not, the Sync API does not resume the run, `runs show` gives the reason, and
-another account can verify and resume the run.
+resume. When the account is not active, or when the saved record of the write names no account,
+the Sync API does not resume the run, `runs show` gives the reason, and another account can verify
+and resume the run.
 
 While the Sync API waits for a live worker, your own `verify` or `runs resume` stops the
 automatic resume, and its block then says that a person ran `verify` or `runs resume` while the

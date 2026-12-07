@@ -59,15 +59,11 @@ function Meta({ s, configName }: { s: Schedule; configName: string }) {
   );
 }
 
-/**
- * A stopped, failing or role-less paused schedule: the reason in a sentence and a link to the
- * next step.
- */
+/** A stopped or failing schedule: the reason in a sentence and a link to the next step. */
 export function AttentionCard({ s, configName }: { s: Schedule; configName: string }) {
   const why = needsAction(s);
   if (!why) return null;
   const stopped = s.state === "stopped";
-  const labelled = stopped || s.state === "paused";
   const stepClass = cn(textAction({ primary: true }), TOUCH);
   const stepText = (
     <>
@@ -86,7 +82,7 @@ export function AttentionCard({ s, configName }: { s: Schedule; configName: stri
     >
       <div className="flex items-start justify-between gap-3">
         <NameLink s={s} />
-        {labelled ? (
+        {stopped ? (
           <ScheduleStateLabel schedule={s} className="text-sm" />
         ) : (
           <span className="inline-flex items-center gap-1.5 whitespace-nowrap font-medium text-sm text-warning">
@@ -141,7 +137,7 @@ export function ActiveRow({ s, configName }: { s: Schedule; configName: string }
   );
 }
 
-/** A paused schedule, with the reason the Sync API paused it, or a deleted schedule. */
+/** A paused schedule, with the reason given when it was paused, or a deleted schedule. */
 export function RestingRow({ s, configName }: { s: Schedule; configName: string }) {
   return (
     <li className={cn(CLICKABLE, "flex flex-col gap-1 px-4 py-3")}>

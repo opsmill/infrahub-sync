@@ -242,8 +242,7 @@ export function SchedulesPage({ show, q = "", config }: SchedulesSearch) {
                 title="Needs action"
                 count={groups.needsAction.length}
               >
-                Stopped schedules, and schedules paused because their owner lost a role, start no
-                run. Failing schedules stop soon.
+                Stopped schedules start no run. Failing schedules stop soon.
               </SectionHeading>
               <ul className="flex flex-col gap-2">
                 {groups.needsAction.map((s) => (
