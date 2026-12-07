@@ -60,15 +60,6 @@ describe("needsAction", () => {
     expect(needsAction(s)).toEqual({ text, step, target });
   });
 
-  it("a schedule paused because its owner lost the role offers review and re-enabling", () => {
-    const s = schedule({ state: "paused", state_reason: "permission-lost" });
-    expect(needsAction(s)).toEqual({
-      text: `${s.owner} no longer holds the Applier role, which this write schedule needs. The schedule was paused before its next start, and that start did not run.`,
-      step: "Review and re-enable",
-      target: "schedule",
-    });
-  });
-
   it("a schedule a person paused needs no action", () => {
     expect(needsAction(schedule({ state: "paused" }))).toBeNull();
   });
@@ -127,13 +118,8 @@ describe("groupSchedules", () => {
   const active10 = schedule({ name: "Sync 10", config_id: "c-2" });
   const active2 = schedule({ name: "sync 2" });
   const paused = schedule({ name: "a paused", state: "paused" });
-  const roleLost = schedule({
-    name: "d role lost",
-    state: "paused",
-    state_reason: "permission-lost",
-  });
   const deleted = schedule({ name: "deleted one", state: "deleted" });
-  const all = [active10, stopped, deleted, paused, failing, active2, roleLost];
+  const all = [active10, stopped, deleted, paused, failing, active2];
 
   it("sorts every group by name and leaves deleted schedules out", () => {
     const g = groupSchedules(all, "", configName);
@@ -141,14 +127,13 @@ describe("groupSchedules", () => {
       "a paused",
       "b failing",
       "c stopped",
-      "d role lost",
       "sync 2",
       "Sync 10",
     ]);
-    expect(g.needsAction).toEqual([failing, stopped, roleLost]);
+    expect(g.needsAction).toEqual([failing, stopped]);
     expect(g.activeResting).toEqual([active2, active10]);
     expect(g.active).toEqual([failing, active2, active10]);
-    expect(g.paused).toEqual([paused, roleLost]);
+    expect(g.paused).toEqual([paused]);
     // The "All" tab lists a schedule that needs action once, under "Needs action".
     expect(g.pausedResting).toEqual([paused]);
   });

@@ -59,7 +59,7 @@ const OWNER: Principal = {
   actor: "alice",
   administrator: false,
   handoff_required_for: [],
-  roles: ["applier"],
+  roles: [],
   permissions: ["read-write-schedules", "manage-write-schedules"],
   approval_required: false,
   source_builds: true,
@@ -76,15 +76,14 @@ const OTHER: Principal = {
   prebuilt_installs: true,
 };
 
-/** A Viewer: reads every schedule, manages none. */
-const VIEWER: Principal = {
+/** Reads every schedule and manages none, as an older Sync API can answer. */
+const READER: Principal = {
   ...OTHER,
   actor: "dave",
-  roles: ["viewer"],
   permissions: ["read-plan-schedules", "read-write-schedules"],
 };
-/** An Applier who does not own the schedules of these tests. */
-const APPLIER: Principal = { ...OWNER, actor: "erin" };
+/** An account that manages write schedules and does not own the schedules of these tests. */
+const MANAGER: Principal = { ...OWNER, actor: "erin" };
 
 /** Friday 20 November 2026, 16:00 UTC (17:00 in Paris). */
 const NOW = Date.parse("2026-11-20T16:00:00Z");
@@ -138,7 +137,7 @@ describe("scheduleStatus", () => {
   });
 
   it("offers no step to an account that may not change the schedule", () => {
-    const s = status(schedule({ newer_version: 4 }), VIEWER);
+    const s = status(schedule({ newer_version: 4 }), READER);
     expect(s.step).toBeUndefined();
   });
 
@@ -152,9 +151,9 @@ describe("scheduleStatus", () => {
 
   it.each<[string, Principal, string | undefined]>([
     ["owner-not-found", ADMIN, "Take over"],
-    ["owner-not-found", APPLIER, "Take over"],
+    ["owner-not-found", MANAGER, "Take over"],
     ["owner-not-found", OWNER, undefined],
-    ["owner-not-found", VIEWER, undefined],
+    ["owner-not-found", READER, undefined],
     ["approval-required", OWNER, "Change the write target"],
     ["repeated-failures", OWNER, "Resume"],
     ["something-new", OWNER, undefined],
@@ -188,39 +187,6 @@ describe("scheduleStatus", () => {
     expect(s.text).toBe("This schedule starts no run until it is resumed.");
     expect(s.details).toEqual(["Reason: something-new"]);
     expect(s.step).toEqual({ label: "Resume", dialog: "resume" });
-  });
-
-  it("explains a pause for a lost role by owner and role, and offers re-enabling to another Applier", () => {
-    const s = status(schedule({ state: "paused", state_reason: "permission-lost" }), APPLIER);
-    expect(s.tone).toBe("warning");
-    expect(s.text).toBe(
-      "alice no longer holds the Applier role, which this write schedule needs. The schedule was paused before its next start, and that start did not run."
-    );
-    expect(s.details).toEqual([
-      "An account with Applier or an administrator reviews the schedule and takes it over. Its next starts then run under that account.",
-    ]);
-    expect(s.step).toEqual({ label: "Review and re-enable", dialog: "take-over" });
-  });
-
-  it("names Planner for a plan schedule paused for a lost role", () => {
-    const s = status(
-      schedule({
-        state: "paused",
-        state_reason: "permission-lost",
-        operation: "plan",
-        write_target: null,
-      }),
-      ADMIN
-    );
-    expect(s.text).toBe(
-      "alice no longer holds the Planner role, which this plan schedule needs. The schedule was paused before its next start, and that start did not run."
-    );
-    expect(s.step).toEqual({ label: "Review and re-enable", dialog: "take-over" });
-  });
-
-  it("offers a Viewer no step for a pause for a lost role", () => {
-    const s = status(schedule({ state: "paused", state_reason: "permission-lost" }), VIEWER);
-    expect(s.step).toBeUndefined();
   });
 
   it("says a deleted schedule keeps its runs", () => {

@@ -35,17 +35,19 @@ import { RunPage } from "./RunPage";
 import { RunsPage } from "./RunsPage";
 import { StartRunDialog } from "./StartRunDialog";
 
+// Every account holds every run permission. The web interface still checks each one, because an
+// older Sync API can answer part of them; these sets are such answers.
 type Permissions = NonNullable<Principal["permissions"]>;
 const reads: Permissions = ["read-runs", "read-plans"];
-const planner: Permissions = [
+const plans: Permissions = [
   ...reads,
   "read-configurations",
   "plan",
   "cancel-plan",
   "read-plan-schedules",
 ];
-const approver: Permissions = [...reads, "verify", "approve", "cancel-verify"];
-const applier: Permissions = [
+const approves: Permissions = [...reads, "verify", "approve", "cancel-verify"];
+const writes: Permissions = [
   ...reads,
   "read-configurations",
   "sync",
@@ -57,7 +59,7 @@ const applier: Permissions = [
   "read-results",
   "read-write-schedules",
 ];
-const viewer: Permissions = [
+const readsAll: Permissions = [
   ...reads,
   "read-configurations",
   "read-artifacts",
@@ -201,9 +203,7 @@ function openPage(permissions: Permissions, options: Options = {}) {
           error: {
             status: 403,
             code: "forbidden",
-            message: path.endsWith("/apply")
-              ? "this operation requires Applier or an administrator"
-              : "this operation requires Approver or an administrator",
+            message: "this operation requires an administrator",
           },
         },
         { status: 403 }
@@ -227,12 +227,17 @@ afterEach(() => {
 });
 
 it.each([
-  ["Planner", planner, ["Withdraw plan"]],
-  ["Approver", approver, ["Approve the plan", "Check the plan"]],
-  ["Applier", applier, ["Apply 1 change", "Check the plan"]],
-  ["Viewer", viewer, []],
-] as const)("shows %s the permitted actions on another account's plan", async (_, permissions, expected) => {
-  const paths = openPage(permissions);
+  [
+    "every run permission",
+    [...readsAll, ...plans, ...approves, ...writes],
+    ["Approve the plan", "Apply 1 change", "Check the plan", "Withdraw plan"],
+  ],
+  ["plan permissions only", plans, ["Withdraw plan"]],
+  ["approve permissions only", approves, ["Approve the plan", "Check the plan"]],
+  ["write permissions only", writes, ["Apply 1 change", "Check the plan"]],
+  ["read permissions only", readsAll, []],
+] as const)("shows an account with %s the permitted actions on another account's plan", async (_, permissions, expected) => {
+  const paths = openPage([...permissions]);
   await screen.findByRole("heading", { name: "Inventory" });
   const actions = ["Withdraw plan", "Approve the plan", "Apply 1 change", "Check the plan"].filter(
     (name) => screen.queryByRole("button", { name })
@@ -245,29 +250,29 @@ it.each([
     expect(paths.some((path) => path.startsWith("/configs"))).toBe(false);
 });
 
-const roles = { Planner: planner, Applier: applier, Approver: approver };
+const sets = { plans, writes, approves };
 it.each([
-  ["plan", "Planner", true],
-  ["plan", "Applier", false],
-  ["verify", "Approver", true],
-  ["verify", "Applier", true],
-  ["verify", "Planner", false],
-  ["apply", "Applier", true],
-  ["apply", "Planner", false],
-  ["resume", "Applier", true],
-  ["sync", "Applier", true],
-] as const)("checks cancellation of the %s stage for %s (allowed %s)", async (stage, role, allowed) => {
-  openPage(roles[role], { stage });
+  ["plan", "plans", true],
+  ["plan", "writes", false],
+  ["verify", "approves", true],
+  ["verify", "writes", true],
+  ["verify", "plans", false],
+  ["apply", "writes", true],
+  ["apply", "plans", false],
+  ["resume", "writes", true],
+  ["sync", "writes", true],
+] as const)("checks cancellation of the %s stage with the %s permissions (allowed %s)", async (stage, set, allowed) => {
+  openPage(sets[set], { stage });
   await screen.findByRole("heading", { name: "Inventory" });
   expect(Boolean(screen.queryByRole("button", { name: "Cancel run" }))).toBe(allowed);
   expect(screen.queryByRole("button", { name: "Withdraw plan" })).toBeNull();
 });
 
 it("allows self-approval until the next request reports revocation", async () => {
-  const permissions = [...planner, ...approver];
+  const permissions = [...plans, ...approves];
   openPage(permissions, { owner: "alice" });
   await screen.findByRole("button", { name: "Approve the plan" });
-  permissions.splice(0, permissions.length, ...planner);
+  permissions.splice(0, permissions.length, ...plans);
   await act(async () => {
     const result = await fetchClient.POST("/runs/{run_id}/approve", {
       params: { path: { run_id: "run-1" }, header: { "Idempotency-Key": "old-key" } },
@@ -287,26 +292,26 @@ it("refuses a run deep link before loading protected data", async () => {
   expect(paths).toEqual(["/me"]);
 });
 
-it("lists runs for an Approver without configuration or schedule reads", async () => {
-  const paths = openPage(approver, { url: "/runs" });
+it("lists runs for an account without configuration or schedule reads", async () => {
+  const paths = openPage(approves, { url: "/runs" });
   await screen.findAllByRole("link", { name: /Inventory|inventory/ });
   expect(paths.some((path) => path.startsWith("/configs") || path.startsWith("/schedules"))).toBe(
     false
   );
 });
 
-it("shows a scheduled run to an Approver without reading the schedule", async () => {
-  const paths = openPage(approver, { scheduled: true });
+it("shows a scheduled run to an account that cannot read schedules", async () => {
+  const paths = openPage(approves, { scheduled: true });
   await screen.findByText("Started by a schedule");
   expect(paths.some((path) => path.startsWith("/schedules"))).toBe(false);
 });
 
 it.each([
-  ["Planner", planner, {}, true, false],
-  ["Applier", applier, {}, false, true],
-  ["combined roles", [...planner, ...applier], {}, true, true],
-  ["plan shortcut", [...planner, ...applier], { planOnly: true }, true, false],
-  ["approval policy", [...planner, ...applier], { approvalRequired: true }, true, false],
+  ["plan permissions only", plans, {}, true, false],
+  ["write permissions only", writes, {}, false, true],
+  ["plan and write permissions", [...plans, ...writes], {}, true, true],
+  ["plan shortcut", [...plans, ...writes], { planOnly: true }, true, false],
+  ["approval policy", [...plans, ...writes], { approvalRequired: true }, true, false],
 ] as const)("offers the allowed start modes for %s", async (_, permissions, options, plan, sync) => {
   openPage([...permissions], { url: "/start", ...options });
   await screen.findAllByRole("radio");
@@ -315,24 +320,24 @@ it.each([
 });
 
 it.each([
-  ["Applier", applier, true],
-  ["Approver", approver, false],
-] as const)("checks resume access for %s", async (_, permissions, allowed) => {
+  ["write permissions", writes, true],
+  ["approve permissions only", approves, false],
+] as const)("checks resume access with %s", async (_, permissions, allowed) => {
   openPage(permissions, { resumable: true });
   await screen.findByRole("heading", { name: "Inventory" });
   expect(Boolean(screen.queryByRole("button", { name: /^Resume/ }))).toBe(allowed);
 });
 
-it("refuses an apply in an open dialog after Applier is revoked", async () => {
-  const permissions = [...viewer, ...applier];
+it("refuses an apply in an open dialog after the apply permission is withdrawn", async () => {
+  const permissions = [...readsAll, ...writes];
   const paths = openPage(permissions);
   fireEvent.click(await screen.findByRole("button", { name: "Apply 1 change" }));
   const confirm = await screen.findByRole("textbox", { name: /to confirm/ });
   fireEvent.change(confirm, { target: { value: "main" } });
-  permissions.splice(0, permissions.length, ...viewer);
+  permissions.splice(0, permissions.length, ...readsAll);
   const dialog = screen.getByRole("dialog");
   fireEvent.click(within(dialog).getByRole("button", { name: "Apply 1 change" }));
-  await screen.findByText(/Applying this plan requires Applier/);
+  await screen.findByText(/does not have permission to apply this plan/);
   expect(paths.filter((path) => path === "/runs/run-1/apply")).toHaveLength(1);
   expect(screen.queryByRole("button", { name: "Apply 1 change" })).toBeNull();
 });

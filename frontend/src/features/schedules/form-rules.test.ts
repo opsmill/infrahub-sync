@@ -182,13 +182,13 @@ describe("formProblems", () => {
       "plan and write for an account that manages plan schedules only",
       { allowedOperations: ["plan"] },
       "mode",
-      "Plan and write needs Applier or an administrator.",
+      "Your account does not have permission to manage schedules that plan and write.",
     ],
     [
       "plan only for an account that manages write schedules only",
       { operation: "plan", writeTarget: null, allowedOperations: ["sync"] },
       "mode",
-      "Plan only needs Planner or an administrator.",
+      "Your account does not have permission to manage plan-only schedules.",
     ],
   ])("%s", (_name, edit, field, text) => {
     expect(formProblems({ ...ready, ...(edit as Partial<FormCheck>) })).toEqual([{ field, text }]);

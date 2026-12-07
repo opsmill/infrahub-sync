@@ -137,19 +137,6 @@ export function scheduleStatus(
         };
     }
   }
-  if (s.state === "paused" && s.state_reason === "permission-lost") {
-    // Take-over and resume both bind the next starts to the account that acts; the owner who
-    // holds the role again resumes, any other account that may manage the schedule takes it over.
-    return {
-      tone: "warning",
-      icon: "stopped",
-      text: panel?.text ?? "This schedule is paused.",
-      details: panel?.action ? [panel.action] : [],
-      step:
-        allowed(access, "take-over", { label: "Review and re-enable", dialog: "take-over" }) ??
-        allowed(access, "resume", { label: "Resume", dialog: "resume" }),
-    };
-  }
   if (s.state === "paused") {
     return {
       tone: "neutral",

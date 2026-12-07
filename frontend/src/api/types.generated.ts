@@ -3031,7 +3031,7 @@ export interface components {
          * @description A working permission checked by the service and advertised to human clients.
          * @enum {string}
          */
-        Permission: "read-configurations" | "read-runs" | "read-plans" | "read-results" | "read-logs" | "read-artifacts" | "read-plan-schedules" | "read-write-schedules" | "read-adapters" | "read-credentials" | "manage-configurations" | "read-adapter-builds" | "manage-adapters" | "manage-credentials" | "plan" | "cancel-plan" | "manage-plan-schedules" | "verify" | "approve" | "cancel-verify" | "sync" | "apply" | "resume" | "cancel-write" | "manage-write-schedules" | "manage-accounts" | "request-roles" | "read-events" | "decide-role-requests" | "promote-administrators" | "manage-adapter-sources" | "delete-adapter-versions" | "handoff-account";
+        Permission: "read-configurations" | "read-runs" | "read-plans" | "read-results" | "read-logs" | "read-artifacts" | "read-plan-schedules" | "read-write-schedules" | "read-adapters" | "read-credentials" | "manage-configurations" | "manage-adapters" | "manage-credentials" | "plan" | "cancel-plan" | "manage-plan-schedules" | "verify" | "approve" | "cancel-verify" | "sync" | "apply" | "resume" | "cancel-write" | "manage-write-schedules" | "manage-accounts" | "request-roles" | "read-events" | "decide-role-requests" | "promote-administrators" | "manage-adapter-sources" | "delete-adapter-versions" | "handoff-account";
         /**
          * PlanLastChangeAccountResource
          * @description The account Infrahub recorded as `updated_by` for a value, by id and display label.
@@ -3593,7 +3593,7 @@ export interface components {
          * @description An assignable human role with a stable wire key.
          * @enum {string}
          */
-        Role: "viewer" | "configuration-manager" | "adapter-manager" | "credential-manager" | "planner" | "approver" | "applier" | "account-manager";
+        Role: "configuration-manager" | "adapter-manager" | "credential-manager" | "account-manager";
         /**
          * RoleChangeRequest
          * @description Grant or revoke one named ordinary role.
@@ -4040,9 +4040,9 @@ export interface components {
             /** Field */
             field: string;
             /** Before */
-            before: boolean | number | string | null;
+            before?: boolean | number | string | null;
             /** After */
-            after: boolean | number | string | null;
+            after?: boolean | number | string | null;
         } & {
             [key: string]: unknown;
         };

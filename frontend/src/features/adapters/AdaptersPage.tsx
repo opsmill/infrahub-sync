@@ -314,7 +314,7 @@ export function AdaptersPage() {
   }
 
   const buildPanel =
-    search.build && hasPermission(me.data, "read-adapter-builds") ? (
+    search.build && hasPermission(me.data, "read-adapters") ? (
       <BuildPanel
         key={search.build}
         buildJobId={search.build}

@@ -18,18 +18,6 @@ export function operationLabel(operation: string): string {
   return operation;
 }
 
-/**
- * The role that manages and starts schedules of this operation (`_ROLE_PERMISSIONS` in
- * infrahub_sync/account_roles.py): Planner for plan schedules, Applier for write schedules.
- */
-export function operationRole(operation: string): "Planner" | "Applier" {
-  return operation === "plan" ? "Planner" : "Applier";
-}
-
-/** "Planner or an administrator", as the Sync API words a role requirement. */
-export const roleRequirement = (operation: string) =>
-  `${operationRole(operation)} or an administrator`;
-
 const MANAGE_PERMISSION = {
   plan: "manage-plan-schedules",
   sync: "manage-write-schedules",
@@ -112,8 +100,6 @@ export function stopReasonText(reason: string, failures = MAX_CONSECUTIVE_FAILUR
       return "This schedule writes to the default branch, and this Sync API requires an approved plan before every write to the default branch.";
     case "repeated-failures":
       return `${failures} runs in a row failed, were interrupted or ended with an unknown outcome.`;
-    case "permission-lost":
-      return "The account responsible for this schedule no longer holds the role its runs need.";
     default:
       return reason;
   }
@@ -121,7 +107,7 @@ export function stopReasonText(reason: string, failures = MAX_CONSECUTIVE_FAILUR
 
 /**
  * Why this schedule is paused or stopped, naming the account responsible for its starts (the
- * name the Sync API returns as `owner`) and, for a lost permission, the role its runs need.
+ * name the Sync API returns as `owner`).
  */
 export function stateReasonText(schedule: Schedule): string {
   const reason = schedule.state_reason;
@@ -129,16 +115,9 @@ export function stateReasonText(schedule: Schedule): string {
   switch (reason) {
     case "owner-not-found":
       return `The account that owns this schedule, ${schedule.owner}, is disabled or deleted.`;
-    case "permission-lost":
-      return `${schedule.owner} no longer holds the ${operationRole(schedule.operation)} role, which this ${schedule.operation === "plan" ? "plan" : "write"} schedule needs. The schedule was paused before its next start, and that start did not run.`;
     default:
       return stopReasonText(reason, schedule.consecutive_failures);
   }
-}
-
-/** What re-enables a schedule under another account, and who can do it. */
-export function reEnableText(schedule: Schedule): string {
-  return `An account with ${roleRequirement(schedule.operation)} reviews the schedule and takes it over. Its next starts then run under that account.`;
 }
 
 /** A step the state panel offers: an action on the schedule, or the schedule's runs. */
@@ -161,16 +140,6 @@ export function stateView(schedule: Schedule): StateView {
     case "active":
       return { label: "Active" };
     case "paused":
-      if (schedule.state_reason === "permission-lost") {
-        return {
-          label: "Paused",
-          panel: {
-            text: stateReasonText(schedule),
-            action: reEnableText(schedule),
-            offers: ["take-over"],
-          },
-        };
-      }
       return {
         label: "Paused",
         panel: { text: "This schedule starts no run until it is resumed.", offers: ["resume"] },
@@ -195,7 +164,8 @@ function stoppedPanel(schedule: Schedule): StateView["panel"] {
     case "owner-not-found":
       return {
         text,
-        action: `An account with ${roleRequirement(schedule.operation)} takes the schedule over, or an administrator enables the owner's account and the schedule is resumed. A deleted account cannot be enabled again.`,
+        action:
+          "Another account takes the schedule over, or an administrator enables the owner's account and the schedule is resumed. A deleted account cannot be enabled again.",
         offers: ["take-over"],
       };
     case "approval-required":

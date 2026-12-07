@@ -12,7 +12,7 @@ export function ConfigurationAccess({ children }: { children: ReactNode }) {
   if (!hasPermission(identity.data, "read-configurations")) {
     return (
       <PageMessage alert title="Configuration access required">
-        Ask an administrator for a role that can read configurations, such as Viewer.
+        Your account does not have permission to view configurations. Ask an administrator.
       </PageMessage>
     );
   }

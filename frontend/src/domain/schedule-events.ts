@@ -61,8 +61,6 @@ const OUTCOME_TEXTS: Record<string, Record<string, string>> = {
     "skipped-approval-required":
       "Start skipped: this Sync API requires an approved plan before a write to the default branch",
     "skipped-owner-not-found": "Start skipped: the owner's account is disabled or deleted",
-    "skipped-permission-lost":
-      "Start skipped: the owner no longer holds the role this schedule needs",
   },
   [`${SCHEDULE}start_queued`]: { queued: "Start waiting for the run in progress" },
   [`${SCHEDULE}start_missed`]: {
@@ -208,9 +206,6 @@ export function eventText(
   } else if (event.event_type === `${SCHEDULE}refused`) {
     text = `Request refused: ${lookup(OPERATION_WORDS, event.operation) ?? event.operation}`;
     detailParts.push(event.outcome);
-  } else if (event.event_type === `${SCHEDULE}paused` && event.outcome === "permission-lost") {
-    // The Sync API paused the schedule at a start; the event's account is the owner who lost the role.
-    text = "Paused by the Sync API: the owner no longer holds the role this schedule needs";
   } else if (event.event_type === `${SCHEDULE}stopped` && STOP_REASONS.has(event.outcome)) {
     // The event holds no count; a schedule stops for repeated failures at this many in a row.
     text = `Stopped: ${stopReasonText(event.outcome, MAX_CONSECUTIVE_FAILURES)}`;

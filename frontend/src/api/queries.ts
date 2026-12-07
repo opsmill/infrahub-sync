@@ -1110,7 +1110,7 @@ const SCHEDULE_MESSAGE_DETAIL = new Set([
   "schedule-stopped",
   "request-invalid",
   "credential-not-found",
-  // The Sync API names the role the action needs: "this operation requires Applier or an administrator".
+  // The Sync API names what the action needs: "this operation requires an administrator".
   "forbidden",
 ]);
 

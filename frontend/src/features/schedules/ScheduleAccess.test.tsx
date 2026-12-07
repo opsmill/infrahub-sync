@@ -35,10 +35,11 @@ import { SchedulePage } from "./SchedulePage";
 // jsdom has no layout: the form brings a field with a problem into view.
 Element.prototype.scrollIntoView = vi.fn();
 
+// Every account holds every schedule permission; an older Sync API can answer part of them.
 type Permissions = NonNullable<Principal["permissions"]>;
-const viewer: Permissions = ["read-plan-schedules", "read-write-schedules"];
-const planner: Permissions = ["read-plan-schedules", "manage-plan-schedules"];
-const applier: Permissions = ["read-write-schedules", "manage-write-schedules"];
+const reads: Permissions = ["read-plan-schedules", "read-write-schedules"];
+const managesPlan: Permissions = ["read-plan-schedules", "manage-plan-schedules"];
+const managesWrite: Permissions = ["read-write-schedules", "manage-write-schedules"];
 
 const AT = "2026-12-01T10:00:00Z";
 
@@ -141,15 +142,19 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const ACTIONS = ["Change", "Pause", "Resume", "Delete", "Take over", "Review and re-enable"];
+const ACTIONS = ["Change", "Pause", "Resume", "Delete", "Take over"];
 const shownActions = () => ACTIONS.filter((name) => screen.queryByRole("button", { name }));
 
 it.each([
-  ["a Viewer", viewer, schedule()],
-  ["a Planner on a write schedule", [...viewer, ...planner], schedule()],
+  ["an account that reads schedules only", reads, schedule()],
   [
-    "an Applier on a plan schedule",
-    [...viewer, ...applier],
+    "an account that manages plan schedules only, on a write schedule",
+    [...reads, ...managesPlan],
+    schedule(),
+  ],
+  [
+    "an account that manages write schedules only, on a plan schedule",
+    [...reads, ...managesWrite],
     schedule({ operation: "plan", write_target: null }),
   ],
 ] as const)("shows %s the schedule read-only", async (_, permissions, stored) => {
@@ -159,45 +164,16 @@ it.each([
   expect(shownActions()).toEqual([]);
 });
 
-it("offers an Applier the actions on a write schedule", async () => {
-  openPage("bob", [...viewer, ...applier], schedule());
+it("offers an account that manages write schedules the actions on a write schedule", async () => {
+  openPage("bob", [...reads, ...managesWrite], schedule());
   await screen.findByRole("heading", { name: "nightly" });
   await waitFor(() => expect(shownActions()).toEqual(["Change", "Pause", "Delete", "Take over"]));
-});
-
-it("explains a pause for a lost role and re-enables it under a different Applier", async () => {
-  const sent = openPage(
-    "bob",
-    [...viewer, ...applier],
-    schedule({ state: "paused", state_reason: "permission-lost" })
-  );
-  const explanation =
-    "alice no longer holds the Applier role, which this write schedule needs. The schedule was paused before its next start, and that start did not run.";
-  expect(await screen.findByText(explanation)).toBeDefined();
-  fireEvent.click(await screen.findByRole("button", { name: "Review and re-enable" }));
-  const dialog = await screen.findByRole("dialog");
-  within(dialog).getByText("Review and re-enable this schedule");
-  within(dialog).getByText(explanation);
-  expect(dialog.textContent).toContain("Its next starts run under your account, bob.");
-  expect(dialog.textContent).toContain("still holds Applier or is an administrator");
-  fireEvent.click(within(dialog).getByRole("button", { name: "Re-enable schedule" }));
-  await waitFor(() => expect(sent.map((r) => r.path)).toContain("/schedules/s-1/take-over"));
-});
-
-it("offers no re-enabling to a Planner for a write schedule paused for a lost role", async () => {
-  openPage(
-    "carol",
-    [...viewer, ...planner],
-    schedule({ state: "paused", state_reason: "permission-lost" })
-  );
-  await screen.findByText(/alice no longer holds the Applier role/);
-  expect(shownActions()).toEqual([]);
 });
 
 it("requires an explicit write target to change a plan schedule into one that writes", async () => {
   const sent = openPage(
     "bob",
-    [...viewer, ...planner, ...applier],
+    [...reads, ...managesPlan, ...managesWrite],
     schedule({ operation: "plan", write_target: null })
   );
   fireEvent.click(await screen.findByRole("button", { name: "Change" }));
@@ -222,11 +198,17 @@ it("requires an explicit write target to change a plan schedule into one that wr
   );
 });
 
-it("does not let a Planner turn a plan schedule into one that writes", async () => {
-  openPage("carol", [...viewer, ...planner], schedule({ operation: "plan", write_target: null }));
+it("does not let an account that manages plan schedules only make a plan schedule write", async () => {
+  openPage(
+    "carol",
+    [...reads, ...managesPlan],
+    schedule({ operation: "plan", write_target: null })
+  );
   fireEvent.click(await screen.findByRole("button", { name: "Change" }));
   const dialog = await screen.findByRole("dialog");
   const write = within(dialog).getByRole("radio", { name: /Plan and write/ }) as HTMLInputElement;
   expect(write.disabled).toBe(true);
-  within(dialog).getByText("Plan and write needs Applier or an administrator.");
+  within(dialog).getByText(
+    "Your account does not have permission to manage schedules that plan and write."
+  );
 });

@@ -38,14 +38,10 @@ export function failuresText(failures: number): string {
 }
 
 /**
- * Why a person should act on this schedule now, or null: every stopped schedule, a schedule
- * paused because its owner lost the role its runs need, and every active schedule whose last runs
- * failed. A schedule a person paused, and a deleted schedule, never need action.
+ * Why a person should act on this schedule now, or null: every stopped schedule, and every active
+ * schedule whose last runs failed. A schedule a person paused, and a deleted schedule, never need action.
  */
 export function needsAction(s: Schedule): NeedsAction | null {
-  if (s.state === "paused" && s.state_reason === "permission-lost") {
-    return { text: stateReasonText(s), step: "Review and re-enable", target: "schedule" };
-  }
   if (s.state === "stopped") {
     const text = s.state_reason ? stateReasonText(s) : "This schedule is stopped.";
     switch (s.state_reason) {

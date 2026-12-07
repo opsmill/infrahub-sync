@@ -15,7 +15,7 @@ const request = {
   request_id: "req-1",
   requester: "Jo",
   name: "Alice",
-  role: "planner",
+  role: "adapter-manager",
   action: "grant",
   state: "pending",
 };
@@ -50,7 +50,7 @@ it.each([
       }}
     />
   );
-  expect(screen.getByText("Jo requested a grant of Planner for Alice.")).toBeTruthy();
+  expect(screen.getByText("Jo requested a grant of Adapter Manager for Alice.")).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Approve" })).toBeNull();
   expect(screen.queryByRole("button", { name: "Decline" })).toBeNull();
 });

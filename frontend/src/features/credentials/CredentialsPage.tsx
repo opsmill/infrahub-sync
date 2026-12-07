@@ -243,7 +243,7 @@ function CredentialList({
 }
 
 /**
- * Credential metadata is visible to Configuration Managers and Credential Managers. Editing requires manage-credentials.
+ * Every account views credential names and fields. Creating, changing and deleting require manage-credentials.
  */
 export function CredentialsPage() {
   useDocumentTitle("Credentials");
@@ -320,7 +320,7 @@ export function CredentialsPage() {
   if (!canRead)
     return (
       <PageMessage alert title="Credential access required">
-        Ask for the Configuration Manager or Credential Manager role to view credentials.
+        Your account does not have permission to view credentials. Ask an administrator.
       </PageMessage>
     );
 

@@ -292,11 +292,11 @@ function MetaLine({
 type Dialog = "verify" | "approve" | "apply" | "resume" | "cancel" | "plan" | null;
 
 const ACTION_ACCESS: Record<Exclude<Dialog, null>, string> = {
-  approve: "Approving this plan requires Approver or an administrator.",
-  apply: "Applying this plan requires Applier or an administrator.",
-  verify: "Checking this plan requires Approver, Applier or an administrator.",
-  resume: "Resuming this write requires Applier or an administrator.",
-  plan: "Creating a plan requires Planner or an administrator.",
+  approve: "Your account does not have permission to approve this plan. Ask an administrator.",
+  apply: "Your account does not have permission to apply this plan. Ask an administrator.",
+  verify: "Your account does not have permission to check this plan. Ask an administrator.",
+  resume: "Your account does not have permission to resume this write. Ask an administrator.",
+  plan: "Your account does not have permission to create a plan. Ask an administrator.",
   cancel: "Cancellation is no longer available for your account on this stage.",
 };
 

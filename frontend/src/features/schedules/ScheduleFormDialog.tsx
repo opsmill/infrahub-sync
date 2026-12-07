@@ -886,10 +886,7 @@ export function ScheduleFormDialog({
                 </div>
               </FormSection>
 
-              <FormSection
-                title="Runs"
-                hint="What each run does. A plan schedule needs Planner, a schedule that writes needs Applier."
-              >
+              <FormSection title="Runs" hint="What each run does.">
                 <fieldset
                   id={fieldId("mode")}
                   className="m-0 flex min-w-0 flex-col gap-2 border-0 p-0"

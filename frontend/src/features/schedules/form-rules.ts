@@ -108,15 +108,15 @@ export interface FormCheck {
   lateProblem: string | undefined;
 }
 
-/** "Plan only needs Planner or an administrator." */
+/** "Your account does not have permission to manage plan-only schedules." */
 export function modeProblem(
   operation: "plan" | "sync",
   allowed: readonly ("plan" | "sync")[] | undefined
 ): string | undefined {
   if (allowed === undefined || allowed.includes(operation)) return undefined;
   return operation === "plan"
-    ? "Plan only needs Planner or an administrator."
-    : "Plan and write needs Applier or an administrator.";
+    ? "Your account does not have permission to manage plan-only schedules."
+    : "Your account does not have permission to manage schedules that plan and write.";
 }
 
 /**

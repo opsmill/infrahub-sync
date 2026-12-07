@@ -7,13 +7,9 @@ import { DialogFrame, Field, INPUT } from "#/features/runs/form";
 
 type Role = components["schemas"]["Role"];
 const roleLabels = {
-  viewer: "Viewer",
   "configuration-manager": "Configuration Manager",
   "adapter-manager": "Adapter Manager",
   "credential-manager": "Credential Manager",
-  planner: "Planner",
-  approver: "Approver",
-  applier: "Applier",
   "account-manager": "Account Manager",
 } satisfies Record<Role, string>;
 
@@ -32,7 +28,7 @@ export function RoleDialog({
   account: components["schemas"]["AccountResource"];
   onClose: () => void;
 }) {
-  const [role, setRole] = useState<Role>("viewer");
+  const [role, setRole] = useState<Role>("configuration-manager");
   const [key, setKey] = useState(() => crypto.randomUUID());
   const pendingReview =
     !requester.administrator &&

@@ -271,7 +271,7 @@ export function SchedulesPage({ show, q = "", config }: SchedulesSearch) {
   if (me !== undefined && !canReadSchedules(me)) {
     body = (
       <PageMessage alert title="Schedule access required">
-        Viewing schedules requires Viewer, Planner, Applier or an administrator.
+        Your account does not have permission to view schedules. Ask an administrator.
       </PageMessage>
     );
   } else if (loading(live)) {

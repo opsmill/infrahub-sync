@@ -56,9 +56,10 @@ const me = (
 
 const READ: Principal["permissions"] = ["read-plan-schedules", "read-write-schedules"];
 const OWNER = me("alice", [...READ, "manage-write-schedules"]);
-const APPLIER = me("bob", [...READ, "manage-write-schedules"]);
-const PLANNER = me("carol", ["read-plan-schedules", "manage-plan-schedules"]);
-const VIEWER = me("dave", READ);
+// Accounts with part of the schedule permissions, as an older Sync API can answer.
+const WRITE_MANAGER = me("bob", [...READ, "manage-write-schedules"]);
+const PLAN_MANAGER = me("carol", ["read-plan-schedules", "manage-plan-schedules"]);
+const READER = me("dave", READ);
 const ADMIN = me("root", [...READ, "manage-plan-schedules", "manage-write-schedules"], true);
 const PLAN: Partial<Schedule> = { operation: "plan", write_target: null };
 
@@ -66,12 +67,24 @@ type Row = [string, Principal | undefined, Partial<Schedule>, ScheduleAction, bo
 
 describe("scheduleActions", () => {
   it.each<Row>([
-    ["owner with Applier may change", OWNER, {}, "change", true],
+    ["owner may change", OWNER, {}, "change", true],
     ["owner may delete", OWNER, {}, "delete", true],
     ["owner may pause an active schedule", OWNER, {}, "pause", true],
     ["owner sees no take-over", OWNER, {}, "take-over", false],
-    ["another Applier may change a write schedule", APPLIER, {}, "change", true],
-    ["another Applier may take over a write schedule", APPLIER, {}, "take-over", true],
+    [
+      "another account that manages write schedules may change one",
+      WRITE_MANAGER,
+      {},
+      "change",
+      true,
+    ],
+    [
+      "another account that manages write schedules may take one over",
+      WRITE_MANAGER,
+      {},
+      "take-over",
+      true,
+    ],
     ["administrator who is not owner may take over", ADMIN, {}, "take-over", true],
     [
       "administrator who is owner sees no take-over",
@@ -80,15 +93,15 @@ describe("scheduleActions", () => {
       "take-over",
       false,
     ],
-    ["Viewer sees no change", VIEWER, {}, "change", false],
-    ["Viewer sees no pause", VIEWER, {}, "pause", false],
-    ["Viewer sees no delete", VIEWER, {}, "delete", false],
-    ["Viewer sees no take-over", VIEWER, {}, "take-over", false],
-    ["Viewer sees no resume", VIEWER, { state: "paused" }, "resume", false],
-    ["Planner sees a write schedule read-only", PLANNER, {}, "change", false],
-    ["Planner may change a plan schedule", PLANNER, PLAN, "change", true],
-    ["Planner may take over a plan schedule", PLANNER, PLAN, "take-over", true],
-    ["Applier sees a plan schedule read-only", APPLIER, PLAN, "pause", false],
+    ["reader sees no change", READER, {}, "change", false],
+    ["reader sees no pause", READER, {}, "pause", false],
+    ["reader sees no delete", READER, {}, "delete", false],
+    ["reader sees no take-over", READER, {}, "take-over", false],
+    ["reader sees no resume", READER, { state: "paused" }, "resume", false],
+    ["plan schedule manager sees a write schedule read-only", PLAN_MANAGER, {}, "change", false],
+    ["plan schedule manager may change a plan schedule", PLAN_MANAGER, PLAN, "change", true],
+    ["plan schedule manager may take over a plan schedule", PLAN_MANAGER, PLAN, "take-over", true],
+    ["write schedule manager sees a plan schedule read-only", WRITE_MANAGER, PLAN, "pause", false],
     ["me undefined: change shown", undefined, {}, "change", true],
     ["me undefined: no take-over", undefined, {}, "take-over", false],
     ["me undefined: pause shown when active", undefined, {}, "pause", true],
@@ -98,8 +111,8 @@ describe("scheduleActions", () => {
     ["deleted: no take-over", ADMIN, { state: "deleted" }, "take-over", false],
     ["deleted: no resume", undefined, { state: "deleted" }, "resume", false],
     [
-      "deleted owner: another Applier may take over",
-      APPLIER,
+      "deleted owner: another account may take over",
+      WRITE_MANAGER,
       { owner: "Deleted account 3f2a9c" },
       "take-over",
       true,
@@ -109,13 +122,6 @@ describe("scheduleActions", () => {
     ["resume when paused", OWNER, { state: "paused" }, "resume", true],
     ["resume when stopped", OWNER, { state: "stopped" }, "resume", true],
     ["resume hidden when active", OWNER, {}, "resume", false],
-    [
-      "permission-lost pause: another Applier may take over",
-      APPLIER,
-      { state: "paused", state_reason: "permission-lost" },
-      "take-over",
-      true,
-    ],
   ])("%s", (_name, account, over, action, shown) => {
     const access = scheduleActions(account, schedule(over))[action];
     expect(access.shown).toBe(shown);
@@ -145,7 +151,7 @@ describe("stateView", () => {
         panel: {
           text: "The account that owns this schedule, alice, is disabled or deleted.",
           action:
-            "An account with Applier or an administrator takes the schedule over, or an administrator enables the owner's account and the schedule is resumed. A deleted account cannot be enabled again.",
+            "Another account takes the schedule over, or an administrator enables the owner's account and the schedule is resumed. A deleted account cannot be enabled again.",
           offers: ["take-over"],
         },
       },

@@ -230,34 +230,6 @@ describe("eventText", () => {
   });
 });
 
-describe("eventText of a pause for a lost role", () => {
-  it("says the Sync API paused the schedule, not the owner named as the event's account", () => {
-    expect(
-      eventText(
-        event({
-          event_type: `${S}paused`,
-          operation: "schedule-start",
-          outcome: "permission-lost",
-        }),
-        at
-      ).text
-    ).toBe("Paused by the Sync API: the owner no longer holds the role this schedule needs");
-  });
-
-  it("says why a start was skipped", () => {
-    expect(
-      eventText(
-        event({
-          event_type: `${S}start_skipped`,
-          operation: "schedule-start",
-          outcome: "skipped-permission-lost",
-        }),
-        at
-      ).text
-    ).toBe("Start skipped: the owner no longer holds the role this schedule needs");
-  });
-});
-
 describe("eventText of a change", () => {
   const changed = (details: SyncEvent["details"]) =>
     eventText(

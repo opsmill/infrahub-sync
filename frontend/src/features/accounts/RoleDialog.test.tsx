@@ -27,8 +27,8 @@ const principal = {
 
 type Role = components["schemas"]["Role"];
 it.each([
-  { action: "grant", button: "Grant Planner", roles: [] as Role[] },
-  { action: "revoke", button: "Revoke Planner", roles: ["planner"] as Role[] },
+  { action: "grant", button: "Grant Adapter Manager", roles: [] as Role[] },
+  { action: "revoke", button: "Revoke Adapter Manager", roles: ["adapter-manager"] as Role[] },
 ])("submits a single $action for the named account", ({ action, button, roles }) => {
   render(
     <RoleDialog
@@ -45,12 +45,12 @@ it.each([
       }}
     />
   );
-  fireEvent.change(screen.getByLabelText("Role"), { target: { value: "planner" } });
+  fireEvent.change(screen.getByLabelText("Role"), { target: { value: "adapter-manager" } });
   fireEvent.click(screen.getByRole("button", { name: button }));
   expect(mutate).toHaveBeenCalledWith(
     {
       params: { path: { name: "Alice" }, header: { "Idempotency-Key": expect.any(String) } },
-      body: { role: "planner", action },
+      body: { role: "adapter-manager", action },
     },
     expect.any(Object)
   );
@@ -72,13 +72,13 @@ it("reuses the submission key and reports a pending grant separately from assign
       onClose={vi.fn()}
     />
   );
-  const button = screen.getByRole("button", { name: "Request grant of Viewer" });
+  const button = screen.getByRole("button", { name: "Request grant of Configuration Manager" });
   fireEvent.click(button);
   fireEvent.click(button);
   const [[request, callbacks], [duplicate]] = mutate.mock.calls;
   expect(duplicate.params.header["Idempotency-Key"]).toBe(request.params.header["Idempotency-Key"]);
   callbacks.onSuccess({ name: "Alice", state: "pending", action: "grant" });
   expect(announce).toHaveBeenCalledWith(
-    "Requested grant of Viewer for Alice. Pending administrator review."
+    "Requested grant of Configuration Manager for Alice. Pending administrator review."
   );
 });

@@ -12,7 +12,7 @@ export function RunAccess({ children }: { children: ReactNode }) {
   if (!hasPermission(identity.data, "read-runs")) {
     return (
       <PageMessage alert title="Run access required">
-        Viewing runs requires Viewer, Planner, Approver, Applier or an administrator.
+        Your account does not have permission to view runs. Ask an administrator.
       </PageMessage>
     );
   }
