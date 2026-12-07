@@ -1,0 +1,63 @@
+docs/docs/reference/sync-http-api.mdx
+  s_f029e0e96f516c::t_174a4317aec2a1 255,509-510
+  s_f029e0e96f516c::t_b70a17df61cb38 104-120,122-124,127-131,133-135,137-143,148-150,327-328,515-519,967,1666-1667,1670-1674,1813,1816-1818,2281-2282,2461-2462
+  s_f029e0e96f516c::t_ff99cadd57208e 2040,2600-2601,2664,2724,2731
+docs/docs/adapters/managing-adapters.mdx
+  s_f029e0e96f516c::t_06a14e8469aa0d 32
+  s_f029e0e96f516c::t_80281208fca430 46
+AGENTS.md
+  s_f029e0e96f516c::t_8340aefeed7b50 109,119-120,126,128-134
+changelog/+validate-config-package.added.md
+  s_f029e0e96f516c::t_9d868619f7a5a2 1
+changelog/+stored-credentials.added.md
+  s_f029e0e96f516c::t_2a4af7763126c3 1
+docs/docs/guides/accounts.mdx
+  s_f029e0e96f516c::t_b3289c3560de81 22-23,25-38,40-42,47-48,56,60-61,68-73,89-90,93,95,340-341,387-389,548-550
+  s_f029e0e96f516c::t_6d1aa3e7518570 75,77-82
+  s_f029e0e96f516c::t_3e3bd00eadfde9 84
+  s_f029e0e96f516c::t_ce8b5f83b2145f 11-12
+  s_f029e0e96f516c::t_d89d4a56b37912 10
+dev/specs/034-delegate-account-roles/acceptance.md
+  s_f029e0e96f516c::t_634980dfdb35be 3-18
+docs/docs/guides/credentials.mdx
+  s_f029e0e96f516c::t_57210a0d9eb677 20
+  s_f029e0e96f516c::t_1fbe9fb18e5f49 38,40-42,44-52
+dev/adr/README.md
+  s_f029e0e96f516c::t_999b715c0b7bf7 219-222
+docs/docs/orchestration.mdx
+  s_f029e0e96f516c::t_68e3e85fa94fab 399,401-404
+  s_f029e0e96f516c::t_336cd00855b628 237,239,241-244,246-247,253-265,274,301,303-304
+docs/docs/running-a-sync.mdx
+  s_f029e0e96f516c::t_83b902477833de 19-27,29-30,33,499,517-518,520-526,648-649,942,999-1001
+  s_f029e0e96f516c::t_fb60751faa11fe 28,31-32
+changelog/+delegated-account-roles.added.md
+  s_f029e0e96f516c::t_2a4af7763126c3 1
+docs/docs/configuration-package.mdx
+  s_f029e0e96f516c::t_06a14e8469aa0d 119-121
+dev/adr/0066-built-in-roles-grant-the-operations-of-an-account.md
+  s_f029e0e96f516c::t_16e64e2b531f6e 25-37,40,45-48,55-60,64-70,74-75
+dev/adr/0049-sign-in-uses-local-accounts-and-the-environment-defines-admin.md
+  s_f029e0e96f516c::t_999b715c0b7bf7 4
+docs/docs/compose-deployment.mdx
+  s_f029e0e96f516c::t_07c8610afabd7c 267-270,875-877
+docs/docs/kubernetes-deployment.mdx
+  s_f029e0e96f516c::t_955a434a649ccb 700-701
+docs/docs/reference/python-api.mdx
+  s_f029e0e96f516c::t_3c860623292215 125-126
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "8bd10ea85662e2f62e86a88bed4a63ff0c3cc6fb",
+  "prompts": {},
+  "sessions": {
+    "s_f029e0e96f516c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f5607306-e3e7-4a52-bd7f-4f555dc38226",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
