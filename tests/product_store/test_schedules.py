@@ -1327,6 +1327,38 @@ def test_the_end_of_a_scheduled_run_sets_the_count_of_failed_runs(
     assert (stored.consecutive_failures, stored.state) == (expected, "active")
 
 
+def _plan_runs(projection: ProductProjection, schedule: ScheduleRecord, count: int, *, first: int = 0) -> list[str]:
+    """Admit ``count`` starts of a plan schedule, one a day; each run's ``plan`` stays open."""
+    run_ids: list[str] = []
+    for index in range(first, first + count):
+        start = _FIRST_START + index * _DAY
+        result = _admit(projection, schedule, start, run=_scheduled_run(projection, schedule, start, operation="plan"))
+        assert result.run_id is not None
+        run_ids.append(result.run_id)
+    return run_ids
+
+
+def test_failed_runs_of_a_plan_schedule_count_and_stop_it(projection: ProductProjection) -> None:
+    schedule = _created(projection, operation="plan", write_target=None)
+
+    for run_id in _plan_runs(projection, schedule, MAX_CONSECUTIVE_FAILURES - 1):
+        _end(projection, run_id)
+    assert _stored(projection, schedule.schedule_id).consecutive_failures == MAX_CONSECUTIVE_FAILURES - 1
+    (succeeded,) = _plan_runs(projection, schedule, 1, first=MAX_CONSECUTIVE_FAILURES - 1)
+    _end(projection, succeeded, state="completed", outcome="succeeded", phase="planned", run_outcome="planned")
+    assert _stored(projection, schedule.schedule_id).consecutive_failures == 0
+
+    for run_id in _plan_runs(projection, schedule, MAX_CONSECUTIVE_FAILURES, first=MAX_CONSECUTIVE_FAILURES):
+        _end(projection, run_id)
+
+    stopped = _stored(projection, schedule.schedule_id)
+    assert (stopped.state, stopped.state_reason, stopped.consecutive_failures) == (
+        "stopped",
+        "repeated-failures",
+        MAX_CONSECUTIVE_FAILURES,
+    )
+
+
 def _adapter_refusal(run_id: str, *, flow_run_id: str | None = None) -> dict[str, Any]:
     """Return the results of a ``sync`` refused for its adapter, as the worker records them (spec 031)."""
     return {

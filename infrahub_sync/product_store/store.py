@@ -1129,13 +1129,14 @@ _AUTOMATIC_RESUME_TRANSITIONS: dict[AutomaticResumeState, frozenset[AutomaticRes
 }
 # The run of one start of a schedule. Bound to the schedule ID and the start time in UTC.
 _SELECT_RUN_OF_START = "SELECT run_id FROM product_runs WHERE schedule_id = ? AND scheduled_start_at = ?"
-# The schedule of a scheduled run whose ``sync`` execution ended. A stage that a person
-# starts on the run afterwards, such as an ``apply``, is not the end of the scheduled run.
+# The schedule of a scheduled run whose scheduled stage ended: the execution whose purpose is
+# the operation of the run, ``sync`` or ``plan``. A stage that a person starts on the run
+# afterwards, such as an ``apply``, is not the end of the scheduled run.
 # Bound to the run ID twice and the flow run ID.
 _SELECT_SCHEDULE_OF_ENDED_SYNC = (
     "SELECT schedule_id FROM product_runs WHERE run_id = ? AND trigger_type = 'scheduled' AND EXISTS "
     "(SELECT 1 FROM prefect_executions WHERE prefect_executions.run_id = ? "
-    "AND prefect_executions.flow_run_id = ? AND prefect_executions.purpose = 'sync')"
+    "AND prefect_executions.flow_run_id = ? AND prefect_executions.purpose = product_runs.operation)"
 )
 # The execution that an automatic resume row interrupted, for the automatic resume that the
 # row started. Bound to the run ID and the flow run ID of the automatic resume.
@@ -3855,7 +3856,10 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
         verdict: _ScheduledRunVerdict,
         ended_at: datetime,
     ) -> None:
-        """Update a schedule's count of failed runs in a row when the ``sync`` of its run ends (FR-032).
+        """Update a schedule's count of failed runs in a row when its run's scheduled stage ends (FR-032).
+
+        The scheduled stage is the execution whose purpose is the operation of the run: ``sync``
+        for a sync schedule, ``plan`` for a plan schedule.
 
         Runs with the caller's cursor, so the count, the stop and its event are saved in the
         transaction that saves the end of the run. ``succeeded`` sets the count to zero and
