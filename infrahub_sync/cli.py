@@ -3336,8 +3336,9 @@ def schedules_create(  # pylint: disable=too-many-arguments
 
 
 @schedules_app.command("list")
-def schedules_list(
+def schedules_list(  # pylint: disable=too-many-arguments
     ctx: typer.Context,
+    *,
     config: str | None = typer.Option(None, "--config", help=f"Only schedules of this configuration. {_CONFIG_HELP}"),
     state: str | None = typer.Option(
         None, "--state", help="Only schedules in this state: active, paused, stopped or deleted."

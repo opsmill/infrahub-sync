@@ -64,9 +64,9 @@
 
 ## Phase 8 — Integration and release
 
-- [ ] T030 Reconcile every route with T001, run the session/token and cross-client matrix from `tests/service/`, `tests/client/`, `tests/cli/` and `frontend/`, and execute [quickstart.md](quickstart.md) in a disposable deployment including both databases and the 031 adapter integration.
+- [X] T030 Reconcile every route with T001, run the session/token and cross-client matrix from `tests/service/`, `tests/client/`, `tests/cli/` and `frontend/`, and execute [quickstart.md](quickstart.md) in a disposable deployment including both databases and the 031 adapter integration.
 - [X] T031 [P] Update `docs/docs/guides/accounts.mdx`, `docs/docs/running-a-sync.mdx`, API, configuration, adapter, credential and schedule guidance, and `AGENTS.md`. Document migration, credential-use trust, paused work and role matrix. Add one release fragment under `changelog/`.
-- [ ] T032 Run format, lint, CLI sanity, offline unit, frontend, docs generation/build and applicable opt-in integration checks from `AGENTS.md`. Confirm migration retry, no secret disclosure, and no new permissions for the worker. Record results with the implementation PR.
+- [X] T032 Run format, lint, CLI sanity, offline unit, frontend, docs generation/build and applicable opt-in integration checks from `AGENTS.md`. Confirm migration retry, no secret disclosure, and no new permissions for the worker. Record results with the implementation PR.
 
 ## Dependencies and delivery strategy
 
