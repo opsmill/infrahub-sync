@@ -1,0 +1,51 @@
+dev/adr/0049-sign-in-uses-local-accounts-and-the-environment-defines-admin.md
+  s_f029e0e96f516c::t_b766b3e94e294e 3-4
+changelog/+adapter-install-adapter-source.added.md
+  s_f029e0e96f516c::t_8b9b9e44ac67f8 1
+dev/adr/0054-a-package-can-be-validated-before-it-is-registered.md
+  s_f029e0e96f516c::t_b766b3e94e294e 3-4
+dev/adr/0063-a-worker-builds-an-adapter-from-source-and-no-project-code-runs.md
+  s_f029e0e96f516c::t_b766b3e94e294e 3-4
+changelog/+adapter-install-source.added.md
+  s_f029e0e96f516c::t_8b9b9e44ac67f8 1
+changelog/+adapters-register.added.md
+  s_f029e0e96f516c::t_8b9b9e44ac67f8 1
+changelog/+local-accounts.added.md
+  s_f029e0e96f516c::t_8b9b9e44ac67f8 1
+dev/specs/034-delegate-account-roles/acceptance.md
+  s_f029e0e96f516c::t_8d7faded0c690e 1-27,29-45
+  s_f029e0e96f516c::t_d1b46da50ef0a6 28
+changelog/+adapter-release-workflow.added.md
+  s_f029e0e96f516c::t_fb094b8ec14dae 1
+dev/adr/README.md
+  s_f029e0e96f516c::t_5f3906c4d43b54 164,171,205,209
+  s_f029e0e96f516c::t_b766b3e94e294e 218-221
+dev/adr/0062-an-adapter-has-one-active-version-with-history-and-activation.md
+  s_f029e0e96f516c::t_b766b3e94e294e 3-4
+dev/specs/034-delegate-account-roles/research.md
+  s_f029e0e96f516c::t_13c34eeef0cfd0 9
+changelog/+source-adapter-fallback.removed.md
+  s_f029e0e96f516c::t_8b9b9e44ac67f8 4
+changelog/+validate-config-package.added.md
+  s_f029e0e96f516c::t_8b9b9e44ac67f8 1
+dev/adr/0066-built-in-roles-grant-the-operations-of-an-account.md
+  s_f029e0e96f516c::t_507c533798014d 1-80
+changelog/+stored-credentials.added.md
+  s_f029e0e96f516c::t_8b9b9e44ac67f8 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "a499321f4577b7f8dad6b2513ba9f7d819803897",
+  "prompts": {},
+  "sessions": {
+    "s_f029e0e96f516c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f5607306-e3e7-4a52-bd7f-4f555dc38226",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
