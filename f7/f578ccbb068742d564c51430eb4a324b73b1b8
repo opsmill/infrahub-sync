@@ -1,0 +1,21 @@
+frontend/src/features/runs/RunAccess.test.tsx
+  s_f029e0e96f516c::t_e6176a3e40979d 348-358
+frontend/src/features/runs/StartRunDialog.tsx
+  s_f029e0e96f516c::t_e6176a3e40979d 157-163
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "f7f578ccbb068742d564c51430eb4a324b73b1b8",
+  "prompts": {},
+  "sessions": {
+    "s_f029e0e96f516c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f5607306-e3e7-4a52-bd7f-4f555dc38226",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
