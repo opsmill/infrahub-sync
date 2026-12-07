@@ -8,6 +8,7 @@ import { WarningIcon } from "#/components/icons";
 import { Bar, CLICKABLE, SectionHeading, STRETCHED, textAction } from "#/components/page";
 import { cadenceWords, formFromCron } from "#/domain/cadence";
 import { type NextStarts, needsAction } from "#/domain/schedule-list";
+import { operationLabel, stateReasonText } from "#/domain/schedules";
 import { startsIn, zonedTitle } from "#/domain/start-times";
 import { useNow } from "#/lib/time";
 
@@ -40,12 +41,16 @@ function NameLink({ s }: { s: Schedule }) {
   );
 }
 
-/** The configuration and its version, a newer version when there is one, and the owner. */
+/**
+ * The configuration and its version, a newer version when there is one, what each run does and
+ * the owner.
+ */
 function Meta({ s, configName }: { s: Schedule; configName: string }) {
   return (
     <p className="min-w-0 text-foreground-muted text-xs [overflow-wrap:anywhere]">
       {configName}
       <span className="text-subtle"> · version {s.registry_version}</span>
+      <span className="text-subtle"> · {operationLabel(s.operation)}</span>
       {s.newer_version != null && (
         <span className="text-accent"> · version {s.newer_version} available</span>
       )}
@@ -54,11 +59,15 @@ function Meta({ s, configName }: { s: Schedule; configName: string }) {
   );
 }
 
-/** A stopped or failing schedule: the reason in a sentence and a link to the next step. */
+/**
+ * A stopped, failing or role-less paused schedule: the reason in a sentence and a link to the
+ * next step.
+ */
 export function AttentionCard({ s, configName }: { s: Schedule; configName: string }) {
   const why = needsAction(s);
   if (!why) return null;
   const stopped = s.state === "stopped";
+  const labelled = stopped || s.state === "paused";
   const stepClass = cn(textAction({ primary: true }), TOUCH);
   const stepText = (
     <>
@@ -77,7 +86,7 @@ export function AttentionCard({ s, configName }: { s: Schedule; configName: stri
     >
       <div className="flex items-start justify-between gap-3">
         <NameLink s={s} />
-        {stopped ? (
+        {labelled ? (
           <ScheduleStateLabel schedule={s} className="text-sm" />
         ) : (
           <span className="inline-flex items-center gap-1.5 whitespace-nowrap font-medium text-sm text-warning">
@@ -132,7 +141,7 @@ export function ActiveRow({ s, configName }: { s: Schedule; configName: string }
   );
 }
 
-/** A paused schedule, with the reason given when it was paused, or a deleted schedule. */
+/** A paused schedule, with the reason the Sync API paused it, or a deleted schedule. */
 export function RestingRow({ s, configName }: { s: Schedule; configName: string }) {
   return (
     <li className={cn(CLICKABLE, "flex flex-col gap-1 px-4 py-3")}>
@@ -141,7 +150,7 @@ export function RestingRow({ s, configName }: { s: Schedule; configName: string 
         <ScheduleStateLabel schedule={s} className="text-sm" />
       </div>
       {s.state_reason && s.state === "paused" && (
-        <p className="text-pretty text-foreground-muted text-sm">“{s.state_reason}”</p>
+        <p className="text-pretty text-foreground-muted text-sm">{stateReasonText(s)}</p>
       )}
       <Meta s={s} configName={configName} />
     </li>

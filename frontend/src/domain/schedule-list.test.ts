@@ -24,6 +24,7 @@ function schedule(over: Partial<Schedule> = {}): Schedule {
     registry_version: 3,
     cron: "0 2 * * *",
     timezone: "Europe/Paris",
+    operation: "sync",
     write_target: "branch-review",
     write_when_left_out: false,
     overlap_policy: "reject",
@@ -52,7 +53,24 @@ describe("needsAction", () => {
     ["some-new-reason", "Open", "schedule"],
   ])("a schedule stopped for %s offers %s", (reason, step, target) => {
     const s = schedule({ state: "stopped", state_reason: reason, consecutive_failures: 5 });
-    expect(needsAction(s)).toEqual({ text: stopReasonText(reason, 5), step, target });
+    const text =
+      reason === "owner-not-found"
+        ? `The account that owns this schedule, ${s.owner}, is disabled or deleted.`
+        : stopReasonText(reason, 5);
+    expect(needsAction(s)).toEqual({ text, step, target });
+  });
+
+  it("a schedule paused because its owner lost the role offers review and re-enabling", () => {
+    const s = schedule({ state: "paused", state_reason: "permission-lost" });
+    expect(needsAction(s)).toEqual({
+      text: `${s.owner} no longer holds the Applier role, which this write schedule needs. The schedule was paused before its next start, and that start did not run.`,
+      step: "Review and re-enable",
+      target: "schedule",
+    });
+  });
+
+  it("a schedule a person paused needs no action", () => {
+    expect(needsAction(schedule({ state: "paused" }))).toBeNull();
   });
 
   it("a stopped schedule without a reason opens the schedule", () => {
@@ -109,8 +127,13 @@ describe("groupSchedules", () => {
   const active10 = schedule({ name: "Sync 10", config_id: "c-2" });
   const active2 = schedule({ name: "sync 2" });
   const paused = schedule({ name: "a paused", state: "paused" });
+  const roleLost = schedule({
+    name: "d role lost",
+    state: "paused",
+    state_reason: "permission-lost",
+  });
   const deleted = schedule({ name: "deleted one", state: "deleted" });
-  const all = [active10, stopped, deleted, paused, failing, active2];
+  const all = [active10, stopped, deleted, paused, failing, active2, roleLost];
 
   it("sorts every group by name and leaves deleted schedules out", () => {
     const g = groupSchedules(all, "", configName);
@@ -118,13 +141,16 @@ describe("groupSchedules", () => {
       "a paused",
       "b failing",
       "c stopped",
+      "d role lost",
       "sync 2",
       "Sync 10",
     ]);
-    expect(g.needsAction).toEqual([failing, stopped]);
+    expect(g.needsAction).toEqual([failing, stopped, roleLost]);
     expect(g.activeResting).toEqual([active2, active10]);
     expect(g.active).toEqual([failing, active2, active10]);
-    expect(g.paused).toEqual([paused]);
+    expect(g.paused).toEqual([paused, roleLost]);
+    // The "All" tab lists a schedule that needs action once, under "Needs action".
+    expect(g.pausedResting).toEqual([paused]);
   });
 
   it("finds a schedule by its configuration's name", () => {
@@ -134,10 +160,10 @@ describe("groupSchedules", () => {
 
 describe("tabShows", () => {
   it.each([
-    ["all", { needsAction: true, active: "resting", paused: true, deleted: false }],
+    ["all", { needsAction: true, active: "resting", paused: "resting", deleted: false }],
     ["attention", { needsAction: true, active: false, paused: false, deleted: false }],
     ["active", { needsAction: false, active: "all", paused: false, deleted: false }],
-    ["paused", { needsAction: false, active: false, paused: true, deleted: false }],
+    ["paused", { needsAction: false, active: false, paused: "all", deleted: false }],
     ["deleted", { needsAction: false, active: false, paused: false, deleted: true }],
   ] as const)("%s", (tab, expected) => {
     expect(tabShows(tab)).toEqual(expected);

@@ -6,6 +6,7 @@ import { configScheduleQuery, hasPermission, meQuery, scheduleQuery } from "#/ap
 import type { Run } from "#/api/types";
 import { ChevronRightIcon } from "#/components/icons";
 import { Bar, textAction } from "#/components/page";
+import { manageableOperations } from "#/domain/schedules";
 import { scheduledForText, startTimeText, viewerTimeZone } from "#/domain/start-times";
 import { LINK } from "#/features/runs/form";
 
@@ -59,7 +60,8 @@ export function RunScheduleLine({ run }: { run: Run }) {
 /**
  * The configuration's schedule that is not deleted, on the configuration page (FR-011): its name
  * linked to its page, its state and its next start; or "No schedule" with "Create schedule", which
- * opens the create form with this configuration and its latest version. Nothing is shown while
+ * opens the create form with this configuration and its latest version, for an account that may
+ * manage schedules. Nothing is shown while
  * the schedule is read, so "No schedule" never stands for a schedule not read yet.
  */
 export function ConfigScheduleLine({
@@ -73,6 +75,9 @@ export function ConfigScheduleLine({
   latestVersion: number | undefined;
 }) {
   const read = useQuery(configScheduleQuery(configId));
+  const me = useQuery(meQuery()).data;
+  // Until `GET /me` answers, the action is shown and the Sync API decides.
+  const canCreate = me === undefined || manageableOperations(me).length > 0;
   const [creating, setCreating] = useState(false);
   if (!read.data) {
     return read.isError ? (
@@ -87,7 +92,7 @@ export function ConfigScheduleLine({
       <>
         <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-foreground-muted">
           <span>No schedule</span>
-          {latestVersion !== undefined && (
+          {latestVersion !== undefined && canCreate && (
             <>
               <span aria-hidden="true">·</span>
               <button

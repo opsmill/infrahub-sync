@@ -158,6 +158,11 @@ _STAGE_ARG = "stage"
 _LIST_SCHEDULES = "list_schedules"
 _SCHEDULE_ID_ARG = "schedule_id"
 _STATE_ARG = "state"
+_OPERATION_ARG = "operation"
+# The operations a schedule starts (`ScheduleOperation` in models.py).
+_SCHEDULE_OPERATIONS = frozenset({"plan", "sync"})
+# The settings that only a sync schedule has; a plan schedule refuses a request that names one.
+_SCHEDULE_WRITE_SETTINGS = ("write_target", "write_when_left_out")
 _TRIGGER_TYPE_ARG = "trigger_type"
 # The trigger types a run records (`TriggerType` in models.py).
 _TRIGGER_TYPES = frozenset({"manual", "scheduled"})
@@ -270,6 +275,21 @@ def _refused_findings(details: Mapping[str, object] | None) -> tuple[RefusedFind
         return ()
     parsed = _RefusedPackageDetails.model_validate(details)
     return tuple(RefusedFinding(item.code, item.severity, item.location, item.message) for item in parsed.findings)
+
+
+def _schedule_body(request: CreateScheduleRequest | ChangeScheduleRequest) -> dict[str, Any]:
+    """Return the JSON body of a schedule create or change request.
+
+    A plan schedule has no write settings, and the Sync API refuses a plan request whose body names
+    one, even with its default or a null value (``schedule-plan-write-settings``). The body of a
+    plan request therefore leaves out each write setting that the caller did not set.
+    """
+    body = request.model_dump(mode="json")
+    if request.operation == "plan":
+        for name in _SCHEDULE_WRITE_SETTINGS:
+            if name not in request.model_fields_set:
+                body.pop(name, None)
+    return body
 
 
 class SyncClient:  # pylint: disable=too-many-public-methods
@@ -664,20 +684,29 @@ class SyncClient:  # pylint: disable=too-many-public-methods
             "/schedules",
             model=ScheduleResource,
             success={201},
-            body=request,
+            body=_schedule_body(request),
             idempotency_key=idempotency_key,
         )
 
-    def list_schedules(
+    def list_schedules(  # pylint: disable=too-many-arguments
         self,
         config_id: str | None = None,
         state: str | None = None,
         limit: int | None = None,
         cursor: str | None = None,
+        operation: str | None = None,
     ) -> SchedulePage:
-        """Return one page of schedules, newest first; without ``state``, deleted schedules are left out."""
+        """Return one page of schedules, newest first; without ``state``, deleted schedules are left out.
+
+        ``operation`` keeps the ``plan`` or the ``sync`` schedules only. Without it, the Sync API
+        returns the schedules of each operation that the account may read.
+        """
 
         params: dict[str, str | int] = {}
+        if operation is not None:
+            if operation not in _SCHEDULE_OPERATIONS:
+                raise ClientInputError(_OPERATION_ARG)
+            params[_OPERATION_ARG] = operation
         if config_id is not None:
             params[_CONFIG_ID_ARG] = self._identifier(config_id, _CONFIG_ID_ARG)
         if state is not None:
@@ -690,11 +719,22 @@ class SyncClient:  # pylint: disable=too-many-public-methods
         )
 
     def iter_schedules(
-        self, config_id: str | None = None, state: str | None = None, limit: int | None = None
+        self,
+        config_id: str | None = None,
+        state: str | None = None,
+        limit: int | None = None,
+        operation: str | None = None,
     ) -> Iterator[ScheduleResource]:
         """Yield every schedule that matches the filters, newest first, reading pages until ``next_cursor`` is null."""
 
-        return self._iterate(_LIST_SCHEDULES, self.list_schedules, config_id=config_id, state=state, limit=limit)
+        # `_iterate` takes its own `operation` argument, so the filter is bound here.
+        return self._iterate(
+            _LIST_SCHEDULES,
+            lambda **page: self.list_schedules(operation=operation, **page),
+            config_id=config_id,
+            state=state,
+            limit=limit,
+        )
 
     def get_schedule(self, schedule_id: str) -> ScheduleResource:
         """Return one schedule, also a deleted schedule."""
@@ -709,7 +749,7 @@ class SyncClient:  # pylint: disable=too-many-public-methods
     ) -> ScheduleResource:
         """Change one or more settings of a schedule; the answer holds the new ``next_start_at``."""
 
-        return self._schedule_action("change_schedule", schedule_id, "change", request, idempotency_key)
+        return self._schedule_action("change_schedule", schedule_id, "change", _schedule_body(request), idempotency_key)
 
     def pause_schedule(
         self, schedule_id: str, request: ScheduleActionRequest, idempotency_key: str
@@ -747,7 +787,12 @@ class SyncClient:  # pylint: disable=too-many-public-methods
         return self._schedule_action("take_over_schedule", schedule_id, "take-over", request, idempotency_key)
 
     def _schedule_action(
-        self, operation: str, schedule_id: str, suffix: str, request: BaseModel, idempotency_key: str
+        self,
+        operation: str,
+        schedule_id: str,
+        suffix: str,
+        request: BaseModel | dict[str, Any],
+        idempotency_key: str,
     ) -> ScheduleResource:
         schedule_id = self._identifier(schedule_id, _SCHEDULE_ID_ARG)
         return self._request_model(

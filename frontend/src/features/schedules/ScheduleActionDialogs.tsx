@@ -1,3 +1,4 @@
+import { useQuery } from "@tanstack/react-query";
 import { type ReactNode, useState } from "react";
 
 import {
@@ -7,10 +8,11 @@ import {
   useResumeSchedule,
   useTakeOverSchedule,
 } from "#/api/actions";
-import { describeScheduleError } from "#/api/queries";
+import { describeScheduleError, meQuery } from "#/api/queries";
 import type { Schedule } from "#/api/types";
 import { announce } from "#/components/announcer";
 import { BranchBadge } from "#/components/run-status";
+import { operationLabel, operationRole, stateReasonText } from "#/domain/schedules";
 import {
   DialogFrame,
   finePointer,
@@ -136,13 +138,40 @@ export function PauseScheduleDialog({ schedule, onClose }: DialogProps) {
   );
 }
 
+/**
+ * "Its next starts run under your account, alice. Sync checks at each start that your account
+ * holds Applier." A resume and a take-over both make the acting account responsible for the
+ * schedule's next starts (`resume` and `take_over` in infrahub_sync/service/schedules.py).
+ */
+function NextStartsUnder({ schedule }: { schedule: Schedule }) {
+  const me = useQuery(meQuery()).data;
+  const role = operationRole(schedule.operation);
+  return (
+    <p>
+      Its next starts run under your account
+      {me && (
+        <>
+          , <span className="font-medium text-foreground">{me.actor}</span>
+        </>
+      )}
+      . At each start, Sync checks that your account still holds {role} or is an administrator, and
+      pauses the schedule if it does not.
+    </p>
+  );
+}
+
 export function ResumeScheduleDialog({ schedule, onClose }: DialogProps) {
   const resume = useResumeSchedule();
   return (
     <ScheduleActionDialog
       id="resume-schedule-reason"
       title="Resume this schedule"
-      description="The schedule starts runs again from its next start."
+      description={
+        <>
+          <p>The schedule starts runs again from its next start.</p>
+          <NextStartsUnder schedule={schedule} />
+        </>
+      }
       submitLabel="Resume schedule"
       pendingLabel="Resuming the schedule"
       done="Schedule resumed"
@@ -195,20 +224,37 @@ export function DeleteScheduleDialog({ schedule, onClose }: DialogProps) {
 }
 
 /**
- * Take over a schedule (FR-014, FR-016). The answer is the schedule after the take-over, which the
- * page shows: it can be stopped with `approval-required` when the schedule writes to the default
- * branch and the Sync API requires approval.
+ * Take over a schedule (FR-014, FR-016), or review and re-enable one paused because its owner lost
+ * the role its runs need (spec 034 FR-08). The answer is the schedule after the take-over, which
+ * the page shows: it can be stopped with `approval-required` when the schedule writes to the
+ * default branch and the Sync API requires approval. The page offers the dialog only to an account
+ * that may manage schedules of this operation.
  */
 export function TakeOverScheduleDialog({ schedule, onClose }: DialogProps) {
   const takeOver = useTakeOverSchedule();
+  const reEnable = schedule.state === "paused" && schedule.state_reason === "permission-lost";
   return (
     <ScheduleActionDialog
       id="take-over-schedule-reason"
-      title="Take over this schedule"
-      description="You become the owner of this schedule. Its next runs record you as the account that started them."
-      submitLabel="Take over schedule"
-      pendingLabel="Taking over the schedule"
-      done="You own this schedule"
+      title={reEnable ? "Review and re-enable this schedule" : "Take over this schedule"}
+      description={
+        <>
+          {reEnable && <p>{stateReasonText(schedule)}</p>}
+          <p>
+            Owner now: <span className="font-medium text-foreground">{schedule.owner}</span>. Each
+            run: {operationLabel(schedule.operation)}.
+          </p>
+          <p>
+            You become the owner of this schedule
+            {reEnable && ", and it becomes active again"}. Its next runs record you as the account
+            that started them.
+          </p>
+          <NextStartsUnder schedule={schedule} />
+        </>
+      }
+      submitLabel={reEnable ? "Re-enable schedule" : "Take over schedule"}
+      pendingLabel={reEnable ? "Re-enabling the schedule" : "Taking over the schedule"}
+      done={reEnable ? "Schedule re-enabled under your account" : "You own this schedule"}
       submitOnEnter={false}
       request={{
         send: (key, reason, onSuccess) =>

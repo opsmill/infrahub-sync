@@ -125,8 +125,8 @@ _MatchFailure = Literal["orchestration", "product-store"]
 # What a stopped schedule needs before a resume is accepted, by the reason it stopped for.
 _RESUME_ACTIONS: Final = {
     "owner-not-found": (
-        "the owner's account is disabled or deleted; enable the account, or have an administrator take the "
-        "schedule over"
+        "the owner's account is disabled or deleted; enable the account, or have an account with Planner (plan "
+        "schedule) or Applier (write schedule), or an administrator, take the schedule over"
     ),
     "approval-required": (
         f"this Sync API requires approval ({REQUIRE_APPROVAL_ENV}) and the schedule writes to the default "

@@ -1,6 +1,6 @@
 import type { Schedule } from "#/api/types";
 
-import { MAX_CONSECUTIVE_FAILURES, stateView, stopReasonText } from "./schedules";
+import { MAX_CONSECUTIVE_FAILURES, stateReasonText, stateView } from "./schedules";
 
 /* ---------- tabs ---------- */
 
@@ -38,14 +38,16 @@ export function failuresText(failures: number): string {
 }
 
 /**
- * Why a person should act on this schedule now, or null: every stopped schedule, and every active
- * schedule whose last runs failed. A paused or deleted schedule never needs action.
+ * Why a person should act on this schedule now, or null: every stopped schedule, a schedule
+ * paused because its owner lost the role its runs need, and every active schedule whose last runs
+ * failed. A schedule a person paused, and a deleted schedule, never need action.
  */
 export function needsAction(s: Schedule): NeedsAction | null {
+  if (s.state === "paused" && s.state_reason === "permission-lost") {
+    return { text: stateReasonText(s), step: "Review and re-enable", target: "schedule" };
+  }
   if (s.state === "stopped") {
-    const text = s.state_reason
-      ? stopReasonText(s.state_reason, s.consecutive_failures)
-      : "This schedule is stopped.";
+    const text = s.state_reason ? stateReasonText(s) : "This schedule is stopped.";
     switch (s.state_reason) {
       case "owner-not-found":
         return { text, step: "Take over", target: "schedule" };
@@ -97,7 +99,10 @@ export interface ScheduleGroups {
   activeResting: Schedule[];
   /** Every active schedule, failing ones included, by name: the "Active" tab. */
   active: Schedule[];
+  /** Every paused schedule, by name: the "Paused" tab. */
   paused: Schedule[];
+  /** Paused schedules that need no action: the "Paused" group of the "All" tab. */
+  pausedResting: Schedule[];
 }
 
 /** The groups of the list, from schedules that are not deleted, after the search. */
@@ -116,6 +121,7 @@ export function groupSchedules(
     activeResting: active.filter((s) => needsAction(s) === null),
     active,
     paused: matches.filter((s) => s.state === "paused"),
+    pausedResting: matches.filter((s) => s.state === "paused" && needsAction(s) === null),
   };
 }
 
@@ -123,13 +129,13 @@ export function groupSchedules(
 export function tabShows(tab: ScheduleTab): {
   needsAction: boolean;
   active: "resting" | "all" | false;
-  paused: boolean;
+  paused: "resting" | "all" | false;
   deleted: boolean;
 } {
   return {
     needsAction: tab === "all" || tab === "attention",
     active: tab === "all" ? "resting" : tab === "active" ? "all" : false,
-    paused: tab === "all" || tab === "paused",
+    paused: tab === "all" ? "resting" : tab === "paused" ? "all" : false,
     deleted: tab === "deleted",
   };
 }

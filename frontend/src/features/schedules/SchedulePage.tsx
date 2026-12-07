@@ -23,7 +23,7 @@ import {
   TIMELINE_RUNS,
 } from "#/domain/schedule-page";
 import type { ActionAccess, ScheduleAction } from "#/domain/schedules";
-import { scheduleActions } from "#/domain/schedules";
+import { operationLabel, scheduleActions } from "#/domain/schedules";
 import { LINK } from "#/features/runs/form";
 import { formatAbsolute, useNow } from "#/lib/time";
 import { useDocumentTitle } from "#/lib/title";
@@ -268,6 +268,7 @@ export function SchedulePage({
                   <span className="tabular-nums">version {schedule.registry_version}</span>
                 </span>
               </li>
+              <li className="flex min-w-0 max-w-full">{operationLabel(schedule.operation)}</li>
               <li className="flex min-w-0 max-w-full">
                 <span className="[overflow-wrap:anywhere]">
                   Owner: <span className="text-foreground">{schedule.owner}</span>

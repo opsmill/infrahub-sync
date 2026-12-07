@@ -1110,13 +1110,20 @@ const SCHEDULE_MESSAGE_DETAIL = new Set([
   "schedule-stopped",
   "request-invalid",
   "credential-not-found",
+  // The Sync API names the role the action needs: "this operation requires Applier or an administrator".
+  "forbidden",
 ]);
 
 /** Refusals of a schedule read or action, in words. The keys are the Sync API error codes. */
 const SCHEDULE_ERRORS: Record<string, { title: string; detail?: string }> = {
-  forbidden: {
-    title: "Only the owner of this schedule or an administrator can do this",
-    detail: "Ask the owner of this schedule, or an administrator, to make this change.",
+  forbidden: { title: "Your account cannot do this with this schedule" },
+  "schedule-plan-write-settings": {
+    title: "A plan schedule has no write settings",
+    detail: "Each run of a plan schedule creates a saved plan and writes nothing.",
+  },
+  "schedule-write-target-required": {
+    title: "Choose where each run writes",
+    detail: "A schedule that plans and writes needs a write target.",
   },
   "schedule-not-found": {
     title: "Schedule not found",

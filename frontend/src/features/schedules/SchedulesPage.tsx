@@ -4,13 +4,14 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import { type ReactNode, useMemo, useRef, useState } from "react";
 import { cn } from "tailwind-variants";
 
-import { configsQuery, describeError } from "#/api/queries";
+import { configsQuery, describeError, meQuery } from "#/api/queries";
 import { PlusIcon } from "#/components/icons";
 import {
   EmptyPanel,
   ErrorPanel,
   FilterTabs,
   FOCUS,
+  PageMessage,
   SearchField,
   SectionHeading,
   StaleNotice,
@@ -26,6 +27,7 @@ import {
   TAB_LABEL,
   tabShows,
 } from "#/domain/schedule-list";
+import { canReadSchedules, manageableOperations } from "#/domain/schedules";
 import { useNow } from "#/lib/time";
 import { useDocumentTitle } from "#/lib/title";
 
@@ -73,6 +75,9 @@ export function SchedulesPage({ show, q = "", config }: SchedulesSearch) {
   const live = useAllSchedules({ config });
   const deleted = useAllSchedules({ state: "deleted", config }, { enabled: tab === "deleted" });
   const configs = useQuery(configsQuery());
+  const me = useQuery(meQuery()).data;
+  // Until `GET /me` answers, the button is shown and the Sync API decides.
+  const canCreate = me === undefined || manageableOperations(me).length > 0;
   const [creating, setCreating] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
   const noConfig = configs.data !== undefined && configs.data.items.length === 0;
@@ -113,12 +118,13 @@ export function SchedulesPage({ show, q = "", config }: SchedulesSearch) {
     setSearch({ config: undefined });
     searchRef.current?.focus();
   };
-  const createButton = (variant: "primary" | "outline") => (
-    <Button variant={variant} size="sm" className={TOUCH} onPress={() => setCreating(true)}>
-      <PlusIcon />
-      Create schedule
-    </Button>
-  );
+  const createButton = (variant: "primary" | "outline") =>
+    canCreate && (
+      <Button variant={variant} size="sm" className={TOUCH} onPress={() => setCreating(true)}>
+        <PlusIcon />
+        Create schedule
+      </Button>
+    );
   const stale = live.isRefetchError
     ? live
     : tab === "deleted" && deleted.isRefetchError
@@ -202,10 +208,10 @@ export function SchedulesPage({ show, q = "", config }: SchedulesSearch) {
   } else {
     const activeItems =
       shows.active === "all" ? groups.active : shows.active ? groups.activeResting : [];
+    const pausedItems =
+      shows.paused === "all" ? groups.paused : shows.paused ? groups.pausedResting : [];
     const shown =
-      (shows.needsAction ? groups.needsAction.length : 0) +
-      activeItems.length +
-      (shows.paused ? groups.paused.length : 0);
+      (shows.needsAction ? groups.needsAction.length : 0) + activeItems.length + pausedItems.length;
     main =
       shown === 0 ? (
         <EmptyPanel title={emptyTabText(tab, search)}>
@@ -236,7 +242,8 @@ export function SchedulesPage({ show, q = "", config }: SchedulesSearch) {
                 title="Needs action"
                 count={groups.needsAction.length}
               >
-                Stopped or failing schedules start no run, or will stop soon.
+                Stopped schedules, and schedules paused because their owner lost a role, start no
+                run. Failing schedules stop soon.
               </SectionHeading>
               <ul className="flex flex-col gap-2">
                 {groups.needsAction.map((s) => (
@@ -248,22 +255,26 @@ export function SchedulesPage({ show, q = "", config }: SchedulesSearch) {
           <Group id="schedules-active" title="Active" items={activeItems}>
             {(s) => <ActiveRow key={s.schedule_id} s={s} configName={configName(s.config_id)} />}
           </Group>
-          {shows.paused && (
-            <Group
-              id="schedules-paused"
-              title="Paused"
-              hint="Start no run until resumed."
-              items={groups.paused}
-            >
-              {(s) => <RestingRow key={s.schedule_id} s={s} configName={configName(s.config_id)} />}
-            </Group>
-          )}
+          <Group
+            id="schedules-paused"
+            title="Paused"
+            hint="Start no run until resumed."
+            items={pausedItems}
+          >
+            {(s) => <RestingRow key={s.schedule_id} s={s} configName={configName(s.config_id)} />}
+          </Group>
         </>
       );
   }
 
   let body: ReactNode;
-  if (loading(live)) {
+  if (me !== undefined && !canReadSchedules(me)) {
+    body = (
+      <PageMessage alert title="Schedule access required">
+        Viewing schedules requires Viewer, Planner, Applier or an administrator.
+      </PageMessage>
+    );
+  } else if (loading(live)) {
     body = <SchedulesSkeleton />;
   } else if (!live.data) {
     body = <ErrorPanel error={live.error} onRetry={() => live.refetch()} />;
