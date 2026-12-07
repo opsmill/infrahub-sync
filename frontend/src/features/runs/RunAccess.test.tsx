@@ -76,6 +76,8 @@ type Options = {
   resumable?: boolean;
   planOnly?: boolean;
   approvalRequired?: boolean;
+  /** The schedule filter of the runs page. */
+  schedule?: string;
 };
 
 function openPage(permissions: Permissions, options: Options = {}) {
@@ -109,7 +111,7 @@ function openPage(permissions: Permissions, options: Options = {}) {
       path: "/runs",
       component: () => (
         <RunAccess>
-          <RunsPage />
+          <RunsPage schedule={options.schedule} />
         </RunAccess>
       ),
     }),
@@ -192,6 +194,7 @@ function openPage(permissions: Permissions, options: Options = {}) {
       },
     },
     "/health": { workers: { state: "unknown", items: [] }, dependencies: [] },
+    "/schedules/s-example": { schedule_id: "s-example", name: "Nightly plan", operation: "plan" },
   };
   const paths: string[] = [];
   vi.stubGlobal("fetch", async (request: Request) => {
@@ -298,6 +301,12 @@ it("lists runs for an account without configuration or schedule reads", async ()
   expect(paths.some((path) => path.startsWith("/configs") || path.startsWith("/schedules"))).toBe(
     false
   );
+});
+
+it("shows the schedule filter to an account that reads only plan schedules", async () => {
+  openPage(plans, { url: "/runs", schedule: "s-example" });
+  expect(await screen.findByRole("link", { name: "Nightly plan" })).toBeDefined();
+  expect(screen.getByRole("button", { name: "Remove schedule filter" })).toBeDefined();
 });
 
 it("shows a scheduled run to an account that cannot read schedules", async () => {

@@ -34,6 +34,7 @@ import {
   StaleNotice,
 } from "#/components/page";
 import { fmt, type ListRunState, listRunStates } from "#/domain/run-state";
+import { canReadSchedules } from "#/domain/schedules";
 import { FormSelect } from "#/features/schedules/form-parts";
 import { useAllSchedules } from "#/features/schedules/use-all-schedules";
 import { useNow } from "#/lib/time";
@@ -116,14 +117,16 @@ export function RunsPage({ q, show = "all", config, schedule }: RunsSearch) {
   const me = useQuery(meQuery()).data;
   const canReadConfigs = hasPermission(me, "read-configurations");
   // The unfiltered schedule catalog includes write schedules.
-  const canReadSchedules = hasPermission(me, "read-write-schedules");
+  const canListSchedules = hasPermission(me, "read-write-schedules");
+  // One schedule can be read with the read permission of its operation.
+  const canReadSchedule = canReadSchedules(me);
   const canStart =
     hasPermission(me, "plan") || (hasPermission(me, "sync") && !me?.approval_required);
   const configs = useQuery({ ...configsQuery(), enabled: canReadConfigs });
   const configData = canReadConfigs ? configs.data : undefined;
   const scheduleRead = useQuery({
     ...scheduleQuery(schedule ?? ""),
-    enabled: canReadSchedules && Boolean(schedule),
+    enabled: canReadSchedule && Boolean(schedule),
   });
 
   const listed = useMemo(() => runs.data?.pages.flatMap((p) => p.items) ?? [], [runs.data]);
@@ -271,7 +274,7 @@ export function RunsPage({ q, show = "all", config, schedule }: RunsSearch) {
             : "The schedule has started no run yet."}
         </p>
         <div className="mt-1 flex flex-wrap justify-center gap-2">
-          {canReadSchedules && (
+          {canReadSchedule && (
             <Link
               to="/schedules/$scheduleId"
               params={{ scheduleId: schedule }}
@@ -449,7 +452,7 @@ export function RunsPage({ q, show = "all", config, schedule }: RunsSearch) {
                 onChange={(id) => setSearch({ config: id, show: undefined })}
               />
             )}
-            {canReadSchedules && (
+            {canListSchedules && (
               <ScheduleSelect
                 value={schedule}
                 config={config}
@@ -496,7 +499,7 @@ export function RunsPage({ q, show = "all", config, schedule }: RunsSearch) {
               </Select>
             </div>
           </div>
-          {schedule && canReadSchedules && (
+          {schedule && canReadSchedule && (
             <ScheduleFilter scheduleId={schedule} read={scheduleRead} onRemove={showAllSchedules} />
           )}
           {body}
