@@ -1,0 +1,23 @@
+tests/service/test_role_accounts.py
+  s_f029e0e96f516c::t_9e35035a5e1bec 21,440
+  s_f029e0e96f516c::t_6fbe6ca1c628f7 19,28,407-439,441-444
+infrahub_sync/service/account_actions.py
+  s_f029e0e96f516c::t_4a7b6f0835762f 27,853-861,935-941,972-979,1031-1043,1068-1086,1102-1115
+  s_f029e0e96f516c::t_3115453cd0ce08 89,934
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "f74e66804973b0ec5e72f74d3bfcacc09f6ca882",
+  "prompts": {},
+  "sessions": {
+    "s_f029e0e96f516c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f5607306-e3e7-4a52-bd7f-4f555dc38226",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
