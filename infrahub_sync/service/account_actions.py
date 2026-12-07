@@ -871,8 +871,10 @@ def update_account(service: RunService, principal: Principal, name: str, body: U
     Only an administrator can change the level. Managers can change the state of eligible peers.
 
     Raises:
-        ServiceAPIError: ``404 account-not-found``, ``409 environment-managed-account``, or
-            ``422 request-invalid`` for a request that names no change.
+        ServiceAPIError: ``404 account-not-found``, ``409 environment-managed-account``,
+            ``403 forbidden`` for an administrator that removes its own level and disables its
+            own account in one request, or ``422 request-invalid`` for a request that names no
+            change.
     """
     _require_safe_reason(service, principal, "update-account", body.reason)
     account = _find_account(service, name)
@@ -883,6 +885,10 @@ def update_account(service: RunService, principal: Principal, name: str, body: U
         raise ServiceAPIError(422, "request-invalid", NO_CHANGE_MESSAGE)
     if account.environment_managed:
         raise _environment_managed(account)
+    if account.account_id == principal.actor and body.administrator is False and body.disabled:
+        # Once its level changes, the caller can no longer disable its own account; refuse the
+        # request before the level changes rather than after.
+        raise decision_refusal(service, principal.actor, account.account_id, "update-account", "forbidden")
     projection, now, secrets = service.accounts.projection, service.accounts.now(), service.accounts.secrets
     if body.administrator is not None and body.administrator != account.administrator:
         try:

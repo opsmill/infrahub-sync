@@ -384,3 +384,21 @@ def test_changing_a_personal_password_preserves_the_delegated_custodian(role_acc
         == 204
     )
     assert api.call("PATCH", "/accounts/alice", admin, json={"administrator": True}).status_code == 409
+
+
+def test_an_administrator_who_demotes_and_disables_itself_is_refused_before_any_change(
+    role_accounts: RoleAccounts,
+) -> None:
+    api = role_accounts.api
+    api.add("root-two", administrator=True)
+    headers = bearer(api.token("root-two"))
+
+    answer = api.call("PATCH", "/accounts/root-two", headers, json={"administrator": False, "disabled": True})
+
+    assert answer.status_code == 403
+    assert answer.json()["error"]["code"] == "forbidden"
+    account = api.store.lookup_account_by_name("root-two")
+    assert account is not None
+    assert (account.administrator, account.disabled) == (True, False)
+    assert not [e for e in api.account_events() if e.operation == "set-account-level"]
+    assert [e.operation for e in api.account_events() if e.outcome == "refused-forbidden"] == ["update-account"]
