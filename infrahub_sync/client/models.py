@@ -1242,16 +1242,10 @@ class ScheduleResource(_ResourceModel):
 
 
 class SchedulePage(_ResourceModel):
-    """One page of the schedule list, newest first. ``next_cursor`` is ``None`` on the last page.
-
-    ``hidden_operation`` is set on the first page of a list filtered by configuration when that
-    configuration has a schedule of this operation that the calling account cannot view; the
-    schedule itself is left out. ``None`` otherwise, and for a Sync API that does not return it.
-    """
+    """One page of the schedule list, newest first. ``next_cursor`` is ``None`` on the last page."""
 
     items: tuple[ScheduleResource, ...]
     next_cursor: str | None = None
-    hidden_operation: ScheduleOperation | None = None
 
 
 class ScheduleNextStartsRequest(_RequestModel):

@@ -495,7 +495,6 @@ class ScheduleService:  # pylint: disable=too-many-instance-attributes
         """
         if state is not None and state not in _SCHEDULE_STATES:
             raise self._error(422, "request-invalid", "the request does not match the API schema")
-        requested = operation
         operation = self._visible_operation(principal, operation)
         page_size = page_size_or_refuse(limit, secrets=self._secrets)
         try:
@@ -514,29 +513,13 @@ class ScheduleService:  # pylint: disable=too-many-instance-attributes
         page = self._projection.list_schedules(store_filters, after=after, limit=page_size)
         last = page.items[-1] if page.has_more else None
         next_cursor = None if last is None else timestamp_cursor(last.created_at, last.schedule_id, filters)
-        hidden = None
-        if config_id is not None and cursor is None and requested is None:
-            hidden = self._hidden_operation(store_filters, visible=operation)
         emitted = EmittedSchedulePage.model_validate(
             {
                 "items": tuple(self._emitted(schedule).model_dump() for schedule in page.items),
                 "next_cursor": next_cursor,
-                "hidden_operation": hidden,
             }
         )
         return emitted.model_dump(mode="json")
-
-    def _hidden_operation(self, filters: ScheduleFilters, *, visible: str | None) -> str | None:
-        """Return the operation of a schedule of the filtered configuration that the caller cannot view.
-
-        ``visible`` is ``None`` when the caller views both operations, so nothing is hidden. Only
-        the operation is returned, never the schedule, its name or its identifier.
-        """
-        if visible is None:
-            return None
-        other = "sync" if visible == "plan" else "plan"
-        hidden = self._projection.list_schedules(filters.model_copy(update={"operation": other}), after=None, limit=1)
-        return other if hidden.items else None
 
     def next_starts(self, request: ScheduleNextStartsRequest) -> dict[str, Any]:
         """Return the next start times of a cadence, as the scheduler computes them (spec 026, FR-031).

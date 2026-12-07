@@ -61,8 +61,7 @@ export function RunScheduleLine({ run }: { run: Run }) {
  * The configuration's schedule that is not deleted, on the configuration page (FR-011): its name
  * linked to its page, its state and its next start; or "No schedule" with "Create schedule", which
  * opens the create form with this configuration and its latest version, for an account that may
- * manage schedules. When the configuration has a schedule the account cannot view, the line says so
- * and names the roles that view it, with no create action. Nothing is shown while
+ * manage schedules. Nothing is shown while
  * the schedule is read, so "No schedule" never stands for a schedule not read yet.
  */
 export function ConfigScheduleLine({
@@ -88,17 +87,6 @@ export function ConfigScheduleLine({
     ) : null;
   }
   const schedule = read.data.items[0];
-  const hidden = read.data.hidden_operation;
-  if (!schedule && hidden) {
-    // A configuration has one schedule, so no other schedule can be created next to this one.
-    return (
-      <p className="text-[13px] text-foreground-muted">
-        This configuration has a {hidden === "plan" ? "plan" : "write"} schedule that your account
-        cannot view. Viewing it needs Viewer, {hidden === "plan" ? "Planner" : "Applier"} or an
-        administrator.
-      </p>
-    );
-  }
   if (!schedule) {
     return (
       <>
