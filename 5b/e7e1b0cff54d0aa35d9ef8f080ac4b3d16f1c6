@@ -1,0 +1,84 @@
+frontend/src/features/schedules/ScheduleFormDialog.tsx
+  s_f029e0e96f516c::t_3781a9472a2e5e 68
+  s_f029e0e96f516c::t_eb6457ed598edd 26,37-38,40,42,102-106,186-203
+  s_f029e0e96f516c::t_0bc5b6ec8aeb4f 321-323,325-327
+  s_f029e0e96f516c::t_d9f4c0ff246431 227,247,320,324,328-345,396-398,463-464,664,671,890-891,893-900,903,906,913-914,916-917,920-921,923,927,933,939-940,942,944-951,953-1014,1016-1039
+frontend/src/domain/schedule-page.ts
+  s_f029e0e96f516c::t_60fa94d66973ce 140-152
+  s_f029e0e96f516c::t_2d1e8e564a9627 5,158-159
+frontend/src/features/schedules/form-rules.ts
+  s_f029e0e96f516c::t_4884b0da125cb3 78,97-106,111-121,146-149
+frontend/src/features/schedules/ScheduleSettings.tsx
+  s_f029e0e96f516c::t_f6e6e77374ec9b 10-15,29-31,55-57,59,63-66,87
+  s_f029e0e96f516c::t_d9f4c0ff246431 67-86
+frontend/src/features/schedules/SchedulesPage.tsx
+  s_f029e0e96f516c::t_08a11cf82f0159 7,14,30,78-80,121-127,211-212,258-265,271-277
+  s_f029e0e96f516c::t_d9f4c0ff246431 214,245-246
+infrahub_sync/service/schedules.py
+  s_f029e0e96f516c::t_6684e9c0cf87c8 128-129
+frontend/src/domain/schedule-list.ts
+  s_f029e0e96f516c::t_60fa94d66973ce 3,41-43,46-48,50,102,104-105,124,132,138
+infrahub_sync/client/client.py
+  s_f029e0e96f516c::t_9f82bb2a11c0d4 161-165,687,691,697,699-703,706-709,722-726,730-737,752,790-795
+  s_f029e0e96f516c::t_53f7614d58a564 280-294
+frontend/src/features/schedules/ScheduleActionDialogs.tsx
+  s_f029e0e96f516c::t_cb2b8fbd6a637b 1,11,15,141-156,159-162,169-174,227-231,235,239-257
+  s_f029e0e96f516c::t_d9f4c0ff246431 157-158
+frontend/src/features/schedules/ScheduleAccess.test.tsx
+  s_f029e0e96f516c::t_48bf7386dd68f3 1-34,38-183,185-232
+  s_f029e0e96f516c::t_3781a9472a2e5e 35-37,184
+tests/client/test_schedules.py
+  s_f029e0e96f516c::t_e5bc06021ff14e 193-257,422-423
+frontend/src/api/queries.test.ts
+  s_f029e0e96f516c::t_a357ddd44e3855 22-23,75-76
+frontend/src/domain/schedule-page.test.ts
+  s_f029e0e96f516c::t_bd7e45a2d763a6 48-53,62-63,79-88,141,155,157,167-171,186-187,189,193-224
+  s_f029e0e96f516c::t_830de7acab4479 28,225
+frontend/src/features/schedules/ScheduleListParts.tsx
+  s_f029e0e96f516c::t_fe042296eba19e 11,44-47,53,62-65,70,89,144,153
+frontend/src/features/schedules/SchedulePage.tsx
+  s_f029e0e96f516c::t_b01202f27548cd 26,271
+frontend/src/features/schedules/ScheduleLine.tsx
+  s_f029e0e96f516c::t_b01202f27548cd 9,63-64,78-80,95
+frontend/src/features/schedules/form-rules.test.ts
+  s_f029e0e96f516c::t_ec7247b10368aa 4,194
+  s_f029e0e96f516c::t_ee0bd4375bdc7a 141-143,175-192,195-198
+frontend/src/api/queries.ts
+  s_f029e0e96f516c::t_d162ddbfa21be6 1113-1114,1119-1126
+frontend/src/domain/schedules.ts
+  s_f029e0e96f516c::t_8f5edf97c05c91 8-62,75-80,87-91,93-96
+  s_f029e0e96f516c::t_a799584f2519bc 115-116,122-143,164-173,193,198,222,226,388,391
+  s_f029e0e96f516c::t_75656ac80ecc6d 221,223-225,227-231,275-280,290,302,317-319,324-326,333,355-357,359,389-390,397-398,404,408-411,430,449-450
+frontend/src/domain/schedule-list.test.ts
+  s_f029e0e96f516c::t_96f50889b8cc64 56-73,130-134,136,144,148,151-153,163,166
+  s_f029e0e96f516c::t_7bf4639a6ef08f 27
+frontend/src/domain/schedule-events.test.ts
+  s_f029e0e96f516c::t_59099c0e14cef6 233-260,286-299,301
+  s_f029e0e96f516c::t_6c557181fd51b7 300,302
+frontend/src/domain/schedules.test.ts
+  s_f029e0e96f516c::t_bd7e45a2d763a6 78
+  s_f029e0e96f516c::t_96f50889b8cc64 146,148,248-278,348,356-363
+  s_f029e0e96f516c::t_546e85a313fdc8 27,42-46,51,57-63,65,69-75,83-99,101-102,104,107-111,113-115,119,122-123
+frontend/src/domain/schedule-events.ts
+  s_f029e0e96f516c::t_2f18710eed0fe2 8,64-65,123-126,129-131,151,162-164,166-169,211-213
+frontend/src/api/types.generated.ts
+  s_f029e0e96f516c::t_cc9162d79accda 501,2309-2310,2562-2567,3981-3986,3988,4043,4045,4384,4474,4563,4648,4733,4818,4904,4995,5086,5177,5277,5649,5704,5784,5862,5938,6020,6102,6184,6266,6348,6439,6532,6621,6706,6797,6887,6977,7028,7073,7149,7227,7303,7381,7461,7552,7629,7711,7789,7867,7945,8021,8098,8174,8248,8326,8402,8470,8541,8608,8675,8757,8839,8922,9014,9090,9177,9253,9262,9346,9355,9435,9502,9560,9621,9680,9752,9825,9881,9952,10019,10086,10168
+frontend/src/features/configurations/detail.ts
+  s_f029e0e96f516c::t_4b2fe424aefc69 116-118
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "5be7e1b0cff54d0aa35d9ef8f080ac4b3d16f1c6",
+  "prompts": {},
+  "sessions": {
+    "s_f029e0e96f516c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f5607306-e3e7-4a52-bd7f-4f555dc38226",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
