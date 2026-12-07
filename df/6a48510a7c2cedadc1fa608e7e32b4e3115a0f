@@ -1,0 +1,133 @@
+frontend/src/features/adapters/AdaptersPage.test.tsx
+  s_a92f64a5701aea::t_c0e80df57efcc2 432-444
+dev/specs/031-registered-adapters/data-model.md
+  s_a92f64a5701aea::t_d80dd982cc8330 185,440-445
+dev/specs/031-registered-adapters/tasks.md
+  s_a92f64a5701aea::t_87eb1c4ffa2f5d 1690,1705
+frontend/src/api/types.generated.ts
+  s_a92f64a5701aea::t_5ca2f30c273e52 1214,1243-1244,1392,1397,1461,1504,1507,1516,1559-1560,1859-1860
+infrahub_sync/adapter_files/loading.py
+  s_a92f64a5701aea::t_25dad66796e83f 5,40,188,503,621
+infrahub_sync/cli.py
+  s_a92f64a5701aea::t_b82181ae124a53 3180,3182,3184,3331
+infrahub_sync/cli_adapters.py
+  s_a92f64a5701aea::t_2fb223210c2d85 2,50-51,81-82,137,425,485,890
+infrahub_sync/client/client.py
+  s_a92f64a5701aea::t_713ebf10d520e2 991
+infrahub_sync/client/models.py
+  s_a92f64a5701aea::t_1ec910809fea27 775-776,797-798,1100,1104,1112,1220-1222,1910,1913,1939,1954,1971,1987,1992
+infrahub_sync/configuration/conversion_declarations.py
+  s_a92f64a5701aea::t_b9514463c50e65 63
+infrahub_sync/configuration/validation.py
+  s_a92f64a5701aea::t_b4aea7b2f045ea 762,773
+infrahub_sync/product_store/adapter_installs.py
+  s_a92f64a5701aea::t_c44aabea9d9f53 1-10,18,63-64,70,74,120,152,170,223,230,367,393,617-619
+infrahub_sync/product_store/adapter_versions.py
+  s_a92f64a5701aea::t_eb1b8305e4fe18 385,611
+infrahub_sync/product_store/configs.py
+  s_a92f64a5701aea::t_ddb082f292f7f6 180-182,197-198
+infrahub_sync/product_store/models.py
+  s_a92f64a5701aea::t_d38dcdd114ef23 587,916,925
+infrahub_sync/product_store/store.py
+  s_a92f64a5701aea::t_5aacbcde2b0470 371,449-452,455-457,624-627,629-630,643-644,650,669,676,1321,4506,4514,4991,5182,6312,6332,6367,6374-6375,6492,6494,6567,6639,8975-8977,9044,9052-9054,9069,9125-9126,9135,10659,10689
+infrahub_sync/service/adapter_actions.py
+  s_a92f64a5701aea::t_de1ef46901222b 1,34-36,59-60,62,67-69,88,156,272,1068,1143,1257
+infrahub_sync/service/adapter_bootstrap.py
+  s_a92f64a5701aea::t_118ecbd4093dcd 19,27,64,101,190,301
+infrahub_sync/service/adapter_build_flow.py
+  s_a92f64a5701aea::t_483e004b159ea8 137
+infrahub_sync/service/adapter_health.py
+  s_a92f64a5701aea::t_57829e3149a5af 13-16,192,200
+infrahub_sync/service/adapter_models.py
+  s_a92f64a5701aea::t_22db7d9a4638a6 5-6,124,127,131,153,201,206
+infrahub_sync/service/adapter_removal.py
+  s_a92f64a5701aea::t_8167e139ee82e9 16,71-72
+infrahub_sync/service/adapter_routes.py
+  s_a92f64a5701aea::t_43553ebc8c1945 142,320,342-343
+infrahub_sync/service/config_routes.py
+  s_a92f64a5701aea::t_586329e2991272 656
+infrahub_sync/service/events.py
+  s_a92f64a5701aea::t_32d9ca2ea4bdf5 255-256,321,327
+infrahub_sync/service/failure_cause.py
+  s_a92f64a5701aea::t_67d9dda4535117 711-713,716,752-753,755,799,805,843,846
+infrahub_sync/service/health.py
+  s_a92f64a5701aea::t_d1598cef58475c 8-12
+infrahub_sync/service/schedules.py
+  s_a92f64a5701aea::t_65222594b291f5 380-384,411,611,1295
+tests/adapter_files/test_loading.py
+  s_a92f64a5701aea::t_d1e89cfd7a6aa9 468,470
+tests/cli/test_adapters_command.py
+  s_a92f64a5701aea::t_7d648b1cea635b 3-4,88,330,350,1239,1242-1244,1247,1251-1253,1261,1371
+tests/cli/test_convert_command.py
+  s_a92f64a5701aea::t_0708a5241fb595 464
+tests/cli/test_schedule_commands.py
+  s_a92f64a5701aea::t_c6e8f06cede4a0 378,394,400,403,418,451,473
+tests/client/test_adapters.py
+  s_a92f64a5701aea::t_bfbfe8312e99a3 4,89,439,442-445,543,561
+tests/client/test_models.py
+  s_a92f64a5701aea::t_bd69e5fd002624 520
+tests/product_store/sample_adapters.py
+  s_a92f64a5701aea::t_a9bdff17c17369 173,180,207
+tests/product_store/test_adapter_installs.py
+  s_a92f64a5701aea::t_c9715768815e1c 1,3-9,70,131,176,270-271,276,279,284,292-343,346,354,456,468,485,514,526-541,549,552-553,555,559,561,564-565,585-591
+tests/product_store/test_adapter_removal.py
+  s_a92f64a5701aea::t_a25c19805f6daf 45,49,171,179,287-288
+tests/product_store/test_adapter_start.py
+  s_a92f64a5701aea::t_d07f9c2b9d83d3 35,191-192,199-205
+tests/product_store/test_adapter_version_races.py
+  s_a92f64a5701aea::t_644418ad9807dc 6,30,116,121,124-125
+tests/product_store/test_adapter_versions.py
+  s_a92f64a5701aea::t_a75ba034d3d74b 644-645,667
+tests/product_store/test_configuration_adapters.py
+  s_a92f64a5701aea::t_bb376dc78eafeb 43,219,223,329,377,381,414,421,480,557-558
+tests/product_store/test_contract.py
+  s_a92f64a5701aea::t_c34f0044b65e8c 89,5839-5840,5842,5849-5850,5853,5855-5875,5879-5880,5882
+tests/product_store/test_receipt_kinds.py
+  s_a92f64a5701aea::t_c36362cf70e30b 71-81,83-84,86,223-224,227,259-279
+tests/service/test_adapter_events.py
+  s_a92f64a5701aea::t_5c887e0bc128bd 11,44-60
+tests/service/test_adapter_history_route.py
+  s_a92f64a5701aea::t_8158aafdf67e8e 3-6,45,47-51,58,66,70-72,81
+tests/service/test_adapter_install.py
+  s_a92f64a5701aea::t_7d4ad353d195ee 321-322,327-329
+tests/service/test_adapter_removal_route.py
+  s_a92f64a5701aea::t_beb972ad48006d 3-4,32,140-141,150-152,159,358,366,395
+tests/service/test_adapter_source_builds_setting.py
+  s_a92f64a5701aea::t_fe5a1bcb2bb1f4 7-8,232-234,241-242
+tests/service/test_adapter_upgrade_checks.py
+  s_a92f64a5701aea::t_d107d843cca130 142
+tests/service/test_bootstrap_adapters.py
+  s_a92f64a5701aea::t_88dfefbba2df29 371-372,440-441,459-462
+tests/service/test_config_adapter_version.py
+  s_a92f64a5701aea::t_5f65820b43bd54 5,23,260
+tests/service/test_earlier_configurations.py
+  s_a92f64a5701aea::t_aae041090f85cc 10-11
+tests/service/test_failure_cause.py
+  s_a92f64a5701aea::t_e54e4f64b50aff 630,662,664-666,674-675,719-720,728-729
+tests/service/test_flow_adapter_loading.py
+  s_a92f64a5701aea::t_da97322eff7e3f 552,554
+tests/service/test_health_adapters.py
+  s_a92f64a5701aea::t_640fe3077ea0bc 654,699-700
+tests/service/test_schedule_routes.py
+  s_a92f64a5701aea::t_555bc1b3b25cab 993
+tests/service/test_schedules_adapter_validation.py
+  s_a92f64a5701aea::t_7f2ea440f05749 7
+tests/service/test_stored_adapter_override.py
+  s_a92f64a5701aea::t_4d31e03871cae3 15
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "df6a48510a7c2cedadc1fa608e7e32b4e3115a0f",
+  "prompts": {},
+  "sessions": {
+    "s_a92f64a5701aea": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b6646cdc-761f-49ae-8ecb-fd1a240d5946",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
