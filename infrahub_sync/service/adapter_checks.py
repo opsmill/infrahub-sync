@@ -15,7 +15,7 @@ the two records it:
 The reserved names (FR-020): ``infrahub`` and ``genericrestapi`` are part of Sync and are never
 installed, and the names of the list that the image build wrote are installed only from an adapter
 source whose address is the OpsMill repository, at a release tag of it, or from a prebuilt file
-when the administrator gives the option ``allow_reserved_name`` (decision of 2026-12-01). A source
+when the account that installs it gives the option ``allow_reserved_name`` (decision of 2026-12-01). A source
 archive and an adapter source call :func:`check_reserved_name`; a prebuilt file calls
 :func:`check_reserved_file_name`. A start passes no such check, because it installs or adds the
 files of the image under their reserved names.
@@ -258,13 +258,14 @@ def check_reserved_file_name(
     image_names: Collection[str],
     allow_reserved_name: bool,
 ) -> None:
-    """Refuse a prebuilt file under a reserved name unless the administrator gave the option (FR-020, T181).
+    """Refuse a prebuilt file under a reserved name unless the installing account gave the option (FR-020, T181).
 
     Decision of 2026-12-01: a name of ``image_names`` is accepted for a prebuilt file only with
     ``allow_reserved_name``, the option ``allow_reserved_name`` of the install route
-    (``adapters install --file --allow-reserved-name``). The administrator then takes the origin of the
-    file on trust; the install records it. ``infrahub`` and ``genericrestapi`` stay refused with the
-    option. A name that is not reserved passes, with or without the option.
+    (``adapters install --file --allow-reserved-name``). The account that installs the file, an
+    Adapter Manager or an administrator, then takes its origin on trust; the install records it.
+    ``infrahub`` and ``genericrestapi`` stay refused with the option. A name that is not reserved
+    passes, with or without the option.
 
     Raises:
         AdapterFileRefusedError: ``adapter-name-reserved``, with the reserved name in ``details``

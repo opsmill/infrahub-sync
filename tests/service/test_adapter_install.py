@@ -292,6 +292,31 @@ def test_an_install_lists_the_configurations_that_are_not_valid_and_makes_the_ve
     assert active.adapter_version == "2.0.0"
 
 
+def test_an_adapter_manager_who_is_not_an_administrator_installs_and_activates_a_version_that_configurations_use(
+    deployment: Callable[..., Deployment],
+) -> None:
+    """No administrator check applies to an install or an activation that changes what registered runs use."""
+    site = deployment()
+    assert site.install(_file(), account="alice").status_code == 201
+    package = sample_package_data("sample-prod")
+    site.api.store.create_configuration(ConfigurationPackage.model_validate(package))
+
+    installed = site.install(_file(version="1.1.0"), account="alice")
+
+    assert installed.status_code == 201, installed.text
+    assert installed.json()["summary"] == {"validated": 1, "not_valid": 0}
+    _later(site)
+    headers = {**site.api.token_headers("alice"), "Idempotency-Key": _key()}
+    activated = site.send(
+        "POST", "/adapters/sample/activate", headers=headers, json={"version": "1.0.0", "reason": REASON}
+    )
+    assert activated.status_code == 200, activated.text
+    assert activated.json()["summary"] == {"validated": 1, "not_valid": 0}
+    active = site.api.store.read_active_version("sample")
+    assert active is not None
+    assert active.adapter_version == "1.0.0"
+
+
 def test_a_stored_version_that_sets_source_adapter_is_listed_as_not_valid(
     deployment: Callable[..., Deployment],
 ) -> None:
@@ -890,6 +915,25 @@ def test_a_name_of_the_image_with_the_option_is_installed_and_the_override_is_re
     assert (adapter["active"]["version"], adapter["active"]["reserved_name_override"]) == ("1.5.1", True)
     (listed,) = site.get("/adapters").json()["items"]
     assert listed["active"]["reserved_name_override"] is True
+
+
+def test_an_adapter_manager_who_is_not_an_administrator_uses_the_option_and_the_override_is_recorded(
+    deployment: Callable[..., Deployment],
+) -> None:
+    """The option needs no administrator: it is the trust of installing and activating any prebuilt file."""
+    site = deployment(image_adapter_names=IMAGE_NAMES)
+    alice = site.api.identifier("alice")
+
+    response = site.install(_file(name="netbox", version="1.5.1"), account="alice", allow_reserved_name=True)
+
+    assert response.status_code == 201, response.text
+    assert response.json()["reserved_name_override"] is True
+    (entry,) = site.api.store.read_adapter_history("netbox").items
+    assert (entry.action, entry.actor, entry.reserved_name_override) == ("install", alice, True)
+    (event,) = site.events(INSTALLED)
+    assert event.actor == alice
+    assert event.details is not None
+    assert event.details.reserved_name_override is True
 
 
 @pytest.mark.parametrize("name", ["infrahub", "genericrestapi"])

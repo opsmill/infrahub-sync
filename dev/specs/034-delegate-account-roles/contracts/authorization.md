@@ -8,7 +8,7 @@ Role keys are stable lower-case wire values. Role unions are additive. Administr
 | --- | --- |
 | Every human account (no role needed) | Reads every configuration, version, run, saved plan, problem, result, redacted log, operator-visible artifact, schedule, adapter with its versions and history, stored credential name and fields, and event. Plans, verifies, approves (also its own plan), syncs, applies, resumes and cancels any account's run; creates, changes, pauses, resumes, deletes and takes over plan and write schedules. Personal functions. |
 | configuration-manager | Validate, register and create a version for any configuration |
-| adapter-manager | Install new software, update via the supported installer and activate a selected version, respecting deployment policy |
+| adapter-manager | Install new software, update via the supported installer and activate a selected version, respecting deployment policy. May install a prebuilt file under a reserved adapter name with the option `allow_reserved_name`; the history entry and the event record each override. |
 | credential-manager | Create, rotate, describe and delete stored credentials when the existing reference checks allow |
 | account-manager | Manage ordinary accounts, grant held roles, request elevated grants and self changes |
 | Administrator | All human mutations, approve/decline elevated requests and promotions, remove adapter versions, manage adapter sources, complete a sign-in handoff. Environment-managed protections still apply. |

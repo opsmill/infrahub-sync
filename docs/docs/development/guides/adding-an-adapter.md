@@ -300,7 +300,7 @@ uv run ty check
   from recorded source data. The shared parts are in `tests/adapters_parity/harness.py`.
 - The name of the project becomes a reserved name once an image carries it: the image build writes
   it into `/opt/infrahub-sync/image_adapters.json`, and an install from a prebuilt file refuses it
-  with `adapter-name-reserved` unless the administrator adds `--allow-reserved-name`. No list of names in
+  with `adapter-name-reserved` unless the account that installs it adds `--allow-reserved-name`. No list of names in
   the Sync package needs a change.
 
 #### Step 9: Build the adapter file

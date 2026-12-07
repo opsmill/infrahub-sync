@@ -137,5 +137,9 @@ one and would need a second command; one activation covers both directions.
 was taken.
 
 - An Adapter Manager installs and activates adapter versions, as an administrator can.
+- An Adapter Manager can also give the option `allow_reserved_name` when installing a prebuilt file. Where the body
+  above says that the administrator takes the origin of such a file on trust, read the account that installs it.
+  This is the same trust as installing and activating any other prebuilt file, and the history entry and the event
+  record each override with `reserved_name_override`.
 - Every account except `worker` views adapters, their versions and their history without a role.
 - Removing the file of a kept version and managing adapter sources still need an administrator.

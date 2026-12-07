@@ -779,7 +779,7 @@ parameter `reason`, and takes the query parameters `check` and `allow_reserved_n
   file and no history entry.
 - With `allow_reserved_name=true`, a file under the name of an adapter that the Sync image carries is
   accepted, such as a file attached to an adapter release, for a site with no network. Sync does not
-  check where the file comes from, so the administrator takes its origin on trust. The answer, the
+  check where the file comes from, so the account that installs it takes its origin on trust. The answer, the
   history entry and the event `adapter.installed` hold `reserved_name_override: true`. With a name that
   is not reserved, the option changes nothing. `infrahub` and `genericrestapi` stay refused. The same
   `Idempotency-Key` with another value of the option is another request.
