@@ -32,7 +32,7 @@ def test_a_disabled_writer_stops_automatic_continuation(step_api: _StepAPI, *, a
         assert _passed_check(step_api, run_id).state == "waiting-resume"
     assert projection.disable_account(account_identifier(projection, "owner"))
     _step(step_api)
-    assert _record(step_api, run_id).reason_detail == {"code": "write-permission-lost"}
+    assert _record(step_api, run_id).reason_detail == {"code": "writer-not-found"}
     assert not orchestration.stage_submissions("resume")
     assert len(orchestration.stage_submissions("verify")) == int(after_check)
 
@@ -42,7 +42,7 @@ def test_missing_historical_writer_blocks_automatic_verify(step_api: _StepAPI, m
     run_id = _interrupted_with_record(step_api)
     monkeypatch.setattr(projection, "last_write_actor", lambda _run_id: None)
     _step(step_api)
-    assert _record(step_api, run_id).reason_detail == {"code": "write-permission-lost"}
+    assert _record(step_api, run_id).reason_detail == {"code": "writer-not-found"}
     assert not orchestration.stage_submissions("verify")
 
 
@@ -82,7 +82,7 @@ def test_worker_claim_refuses_automatic_stage_after_the_writer_is_disabled(step_
     assert projection.disable_account(account_identifier(projection, "owner"))
     assert not projection.claim_execution(run_id, flow, worker_id=WORKER_ID, expected_stage=stage)
     _step(step_api)
-    assert _record(step_api, run_id).reason_detail == {"code": "write-permission-lost"}
+    assert _record(step_api, run_id).reason_detail == {"code": "writer-not-found"}
     restored = projection.lookup_run(run_id).value
     assert restored is not None
     assert restored.reconciliation_required

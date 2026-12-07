@@ -348,7 +348,7 @@ def _refused_text(row: AutomaticResume) -> str:
     # The resume is submitted only after a check ran, so a refusal after a check is the resume's.
     step = "check" if row.check_flow_run_id is None else "resume"
     code = (row.reason_detail or {}).get("code")
-    if code == "write-permission-lost":
+    if code == "writer-not-found":
         return "the account that sent the interrupted write is disabled or deleted. Another account can verify and resume the run"
     refused = f"the Sync API refused the automatic {step}"
     return refused if code is None else f"{refused} with the code {code}"

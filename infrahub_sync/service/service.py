@@ -2232,7 +2232,7 @@ class RunService:  # pylint: disable=too-many-public-methods  # the routes and t
                     return run
                 raise self._refusal(
                     403,
-                    "write-permission-lost",
+                    "writer-not-found",
                     "automatic recovery requires that the account that sent the interrupted write is active",
                     run_id=run_id,
                     actor=principal.actor,

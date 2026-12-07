@@ -545,7 +545,7 @@ class RunLivenessReconciler:
         if self._projection.writer_can_resume(row.run_id):
             self._end(row, "not-picked-up", now)
         else:
-            self._end(row, "refused", now, reason_detail={"code": "write-permission-lost"})
+            self._end(row, "refused", now, reason_detail={"code": "writer-not-found"})
 
     def _execution(self, run_id: str, flow_run_id: str | None) -> tuple[ProductRun | None, PrefectExecutionLink | None]:
         """The run and its execution ``flow_run_id``, each ``None`` when the store has none."""
