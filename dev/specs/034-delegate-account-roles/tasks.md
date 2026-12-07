@@ -73,3 +73,14 @@
 T001–T008 establish authority and must precede the stories. US1 is the first demonstrable slice. US2's software portion requires 031; credential work can start independently. US3 supplies the admission/claim primitive for US5. US4 can proceed after the foundation. US1–US5 and integration checks must all pass before deploying the migrated policy across a live service. Keep any intermediate branch default-deny.
 
 Within US1, prepare T009 while drafting T010. Within US2, T012 and T013 touch separate subsystems. Within US3, draft T015 while designing T016, then execute it after T017. Within US4, T019 can run against transaction changes before the UI work. Within US5, T024 can use fixtures while T025 is implemented. Coordinate edits to shared store models and generated client types across stories.
+
+## Phase 9 — Amendment of 2026-12-07: four management roles
+
+**Independent test:** An account with no role views every resource and plans, approves and applies a run. Each of Configuration Manager, Adapter Manager, Credential Manager and Account Manager adds only its management operations.
+
+- [X] T033 Cut the role catalog in `infrahub_sync/account_roles.py` to the four management roles; give every human account (not `worker`) every read and every run and schedule permission; remove `read-adapter-builds` and map the build job route to the adapter view. Remove the one-time Viewer migration and its marker table in `infrahub_sync/product_store/store.py`.
+- [X] T034 Remove the `permission-lost` schedule pause from the store, the schedule admission, the schedule service and the CLI. Revert the hidden-schedule marker.
+- [ ] T035 Update the tests under `tests/` to the four roles: remove cases of the removed roles, point revocation cases of queued writes, resumes and schedule starts at a disabled or deleted account, and keep every management-role case.
+- [ ] T036 Update `frontend/src/` to the four roles: role lists, permission gates and refusal texts; remove the schedule pause text for a lost role.
+- [ ] T037 Update `docs/`, `AGENTS.md`, `changelog/`, ADR 0066 and [acceptance.md](acceptance.md) to the four roles.
+- [ ] T038 Run format, lint, the offline unit tier, frontend tests and build, docs build and the PostgreSQL legs; open the pull request stacked after PR 463.

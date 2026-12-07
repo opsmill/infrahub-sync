@@ -4,19 +4,16 @@
 
 Role keys are stable lower-case wire values. Role unions are additive. Administrator is the existing account level. A denial returns 403 through the existing error envelope. Authentication failures stay 401. Public health/version and sign-in retain their existing contract. Internal API, worker secret release and build identities keep their existing independent authentication.
 
-| Role key | Reads supplied | Mutations |
-| --- | --- | --- |
-| viewer | Configuration and version details, runs, saved plans, problems, results, redacted logs and operator-visible artifacts, schedule status | Personal functions only |
-| configuration-manager | Configuration catalog, package validation context, installed adapter and credential metadata needed for selection | Validate, register, create version for any configuration |
-| adapter-manager | Installed versions, installation status and metadata needed by 031 | Install new software, update via supported installer and activate selected version, respecting deployment policy |
-| credential-manager | Credential metadata | Create, rotate, describe and delete when the existing reference checks allow |
-| planner | Select configurations, inspect runs, plan contents and relevant schedules | Plan, cancel a plan stage, withdraw a finished unapplied plan, manage plan schedules |
-| approver | Inspect any run, saved plan, checksum, problems and verification evidence | Verify, approve own or another account's plan, cancel active verification |
-| applier | Inspect any run, saved plan, results, write schedules and verification evidence | Verify, sync, apply, resume writes, cancel write or verification stage, manage write schedules |
-| account-manager | Ordinary account administration and own pending requests | Manage ordinary accounts, grant held roles, request elevated grants and self changes |
-| Administrator | All human reads | All human mutations, approve/decline elevated requests and promotions. Environment-managed protections still apply. |
+| Role key | Adds these operations |
+| --- | --- |
+| Every human account (no role needed) | Reads every configuration, version, run, saved plan, problem, result, redacted log, operator-visible artifact, schedule, adapter with its versions and history, stored credential name and fields, and event. Plans, verifies, approves (also its own plan), syncs, applies, resumes and cancels any account's run; creates, changes, pauses, resumes, deletes and takes over plan and write schedules. Personal functions. |
+| configuration-manager | Validate, register and create a version for any configuration |
+| adapter-manager | Install new software, update via the supported installer and activate a selected version, respecting deployment policy |
+| credential-manager | Create, rotate, describe and delete stored credentials when the existing reference checks allow |
+| account-manager | Manage ordinary accounts, grant held roles, request elevated grants and self changes |
+| Administrator | All human mutations, approve/decline elevated requests and promotions, remove adapter versions, manage adapter sources, complete a sign-in handoff. Environment-managed protections still apply. |
 
-Every human account, with or without a role, reads the adapters, their versions, history and build jobs (`read-adapters`, `read-adapter-builds`), as before roles existed; the `worker` account does not. Restrict the deployment-wide event stream to Administrator unless an existing permission-scoped query can restrict the records to the resources the caller may inspect. Personal reads/writes include sign-in/out, identity, own password and own tokens. Public actor labels are names. Never return worker bundles, decrypted credential values or raw internal objects through an operator read.
+The `worker` account holds no human permission. The event stream is readable by every human account, as before roles existed. Personal reads/writes include sign-in/out, identity, own password and own tokens. Public actor labels are names. Never return worker bundles, decrypted credential values or raw internal objects through an operator read.
 
 ## Proposed API and client changes
 
@@ -28,7 +25,7 @@ Paths below are relative to the existing API prefix. Preserve the existing `admi
 | GET /role-requests | Cursor page. Administrators can review pending requests; a requester sees their own. Provide request, target, role, action, state and display names. |
 | POST /role-requests/{id}/decision | Administrator supplies approve or decline and Idempotency-Key. Reject deciding one's own request or granting one's own elevation. Re-evaluate the exact request and current subject identities before recording decision. Conflicting terminal decisions return 409. |
 | Existing account routes | Keep personal token/password handling. Admin-only set-level and privileged password resets. Restrict destructive account changes and resets by a manager to eligible ordinary targets whose rights are a subset of the manager's. No direct or indirect self-role change on account create/update. |
-| Existing schedule routes | Add operation plan or sync to create/change and returned settings. Omission preserves historical sync on create, current operation on change. Plan mode accepts no write-only options; both sync targets require Applier. For an active schedule, changing authorization-relevant settings records the new enabling actor. |
+| Existing schedule routes | Add operation plan or sync to create/change and returned settings. Omission preserves historical sync on create, current operation on change. Plan mode accepts no write-only options; both sync targets need a write target. For an active schedule, changing authorization-relevant settings records the new enabling actor. |
 | Existing run routes | Determine the action from the server-validated request/stored stage. Apply the matrix before expensive validation, destination contact, idempotent response reuse or submission. Preserve checksum and policy errors after authorization. |
 
 Direct revocations are allowed for roles held by the manager on ordinary peers. For consistency, removing an unheld role also goes through administrator decision. A manager can request their own grant or removal. Administrators act directly on other ordinary accounts, including role requests. Keep existing protected administrator recovery and worker exceptions.
