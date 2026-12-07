@@ -23,7 +23,7 @@ import { credentialsQuery, meQuery } from "#/api/queries";
 import type { DeclaredContent, PackageCheck } from "#/api/types";
 
 import { CredentialRefusal, useRecheckOnCredentialChange } from "./CredentialRefusal";
-import { ValidationResult } from "./PackageReview";
+import { PackageRegistration, ValidationResult } from "./PackageReview";
 
 const content = {
   configuration: {
@@ -258,5 +258,42 @@ describe("useRecheckOnCredentialChange", () => {
     const { onRecheck, store } = watch({ paused: false, findings: check.findings.slice(1) });
     await store(1);
     expect(onRecheck).not.toHaveBeenCalled();
+  });
+});
+
+describe("PackageRegistration when the account loses the Configuration Manager role", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("closes the review, says why, and does not reopen it when the role is granted again", async () => {
+    vi.stubGlobal("matchMedia", () => ({
+      matches: true,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    }));
+    // The review's requests stay unanswered; the test is about the review step itself.
+    vi.stubGlobal("fetch", () => new Promise(() => {}));
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false, staleTime: Number.POSITIVE_INFINITY } },
+    });
+    const publisher = { administrator: false, permissions: ["manage-configurations"] } as never;
+    client.setQueryData(meQuery().queryKey, publisher);
+    render(
+      <QueryClientProvider client={client}>
+        <PackageRegistration action="Register a configuration" target={{ kind: "configuration" }} />
+      </QueryClientProvider>
+    );
+    const input = document.querySelector<HTMLInputElement>('input[type="file"]');
+    if (!input) throw new Error("no file input");
+    fireEvent.change(input, { target: { files: [new File(["name: inventory"], "inventory.yml")] } });
+    await screen.findByRole("dialog");
+
+    act(() => client.setQueryData(meQuery().queryKey, { administrator: false, permissions: [] } as never));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(screen.getByRole("alert").textContent).toContain(
+      "Publishing requires the Configuration Manager role."
+    );
+
+    act(() => client.setQueryData(meQuery().queryKey, publisher));
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 });

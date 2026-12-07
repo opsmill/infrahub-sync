@@ -642,7 +642,14 @@ export function PackageRegistration({
    */
   const [dropped, setDropped] = useState<{ text: string; key: number; target: ReviewTarget }>();
   const [message, setMessage] = useState<string>();
-  const canPublish = hasPermission(useQuery(meQuery()).data, "manage-configurations");
+  const me = useQuery(meQuery()).data;
+  const canPublish = hasPermission(me, "manage-configurations");
+  // A review the account may no longer publish closes, and the area says why. It does not come
+  // back if the role is granted again.
+  if (dropped && !canPublish) {
+    setDropped(undefined);
+    if (me) setMessage(`${MESSAGES.publisherRequired}.`);
+  }
   return (
     <>
       <div className="mb-6">
