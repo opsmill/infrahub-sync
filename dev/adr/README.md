@@ -161,14 +161,14 @@ sequence and a lowercase kebab-case title, no `adr-` prefix, for example `0001-u
   and raises `Pause`, and why returning the state fails under a process worker.
 - [0049 — Sign-in uses local accounts in the product store, and the environment defines the `admin` account](0049-sign-in-uses-local-accounts-and-the-environment-defines-admin.md)
   — why accounts with passwords, API tokens and sessions replace the tokens of the environment,
-  why `admin` follows its variables at each start, and why the old variable is removed at once.
+  why `admin` follows its variables at each start, and why the old variable is removed at once. **Partly superseded by 0066.**
 - [0050 — A record holds an account identifier, and a deletion empties the account row](0050-a-record-holds-an-account-identifier-and-a-deletion-empties-the-account-row.md)
   — why records hold `acct_` identifiers that one middleware shows as names, and why a deletion
   changes no past record.
 - [0054 — A package can be validated before it is registered](0054-a-package-can-be-validated-before-it-is-registered.md)
   — why `POST /configs/validate` and `configs check` run the checks of a registered version on a
   package that is not registered, why the route requires an administrator, and why the service
-  parses the file.
+  parses the file. **Partly superseded by 0066.**
 - [0055 — `GET /api/health` replaces `GET /api/status`](0055-the-health-endpoint-replaces-status.md)
   — why the health answer follows Infrahub's shape, why workers count through a minimum and a
   stale record never fails it, why the database check reads only, and why the worker container
@@ -202,11 +202,11 @@ sequence and a lowercase kebab-case title, no `adr-` prefix, for example `0001-u
 - [0062 — An adapter has one active version, with history and activation of kept versions](0062-an-adapter-has-one-active-version-with-history-and-activation.md)
   — why every configuration of an adapter runs its active version, what an install validates and why it
   warns instead of waiting, why an activation of a kept version needs no build, which files are kept, and
-  when a start activates the version of the image. Supersedes 0060.
+  when a start activates the version of the image. Supersedes 0060. **Partly superseded by 0066.**
 - [0063 — A worker builds an adapter from its source, and no code of the project runs during the build](0063-a-worker-builds-an-adapter-from-source-and-no-project-code-runs.md)
   — why the Sync API stores a source and a worker builds it, why the build runs no build backend,
   where the libraries come from, which steps reach the network, and why the token of a
-  repository is stored with its address and not as a stored credential.
+  repository is stored with its address and not as a stored credential. **Partly superseded by 0066.**
 - [0064 — The Sync API releases the access values of a build to its worker, and `genericrestapi` is part of the Sync package](0064-the-sync-api-releases-the-access-values-of-a-build-to-its-worker.md)
   — the amendment of constitution principles VI and III to version 2.2.0: why the Sync API stores the token of
   an adapter source and the passwords of the package index setting and releases them only to the worker of a
@@ -215,6 +215,10 @@ sequence and a lowercase kebab-case title, no `adr-` prefix, for example `0001-u
 - [0065 — The deployment sets the build network of a worker](0065-the-deployment-sets-the-build-network-of-a-worker.md)
   — why the deployment configures the build worker’s package indexes, credentials, proxy and trust settings,
   while the Sync API still releases the adapter source token to the worker that claimed the build.
+- [0066 — Built-in roles grant the operations of an account](0066-built-in-roles-grant-the-operations-of-an-account.md)
+  — the fixed role catalog, the operations that stay with administrators, the adapter views open to every
+  account, delegation by Account Managers, the one-time Viewer migration and the role check at each request,
+  queued write and schedule start. Partly supersedes 0049, 0054, 0062 and 0063.
 
 ## Related
 

@@ -1,6 +1,7 @@
 # 63. A worker builds an adapter from its source, and no code of the project runs during the build
 
-**Status**: Accepted
+**Status**: Accepted; partly superseded on 2026-12-07 by
+[ADR 0066](0066-built-in-roles-grant-the-operations-of-an-account.md) — who installs from source: Adapter Manager or an administrator. The body below is unchanged
 **Date**: 2026-11-30, implementation notes 2026-12-01
 **Source**: `dev/specs/031-registered-adapters/spec.md` (Clarifications of 2026-11-30, five sessions;
 FR-045, FR-046, FR-049a, FR-060 to FR-082), `dev/specs/031-registered-adapters/research.md` (R17, R25),

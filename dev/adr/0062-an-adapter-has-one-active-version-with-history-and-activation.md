@@ -1,6 +1,7 @@
 # 62. An adapter has one active version, with history and activation of kept versions
 
-**Status**: Accepted
+**Status**: Accepted; partly superseded on 2026-12-07 by
+[ADR 0066](0066-built-in-roles-grant-the-operations-of-an-account.md) — who installs and activates a version (Adapter Manager or an administrator) and who views adapters (every signed-in account). The body below is unchanged
 **Date**: 2026-11-30, implementation notes 2026-12-01
 **Source**: `dev/specs/031-registered-adapters/spec.md` (Clarifications of 2026-11-30, FR-013 to FR-017,
 FR-022 to FR-026c, FR-032, FR-041a to FR-044, FR-051 to FR-059), `dev/specs/031-registered-adapters/research.md`

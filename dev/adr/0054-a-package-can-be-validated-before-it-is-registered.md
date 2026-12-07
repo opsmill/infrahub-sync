@@ -1,6 +1,7 @@
 # 54. A package can be validated before it is registered
 
-**Status**: Accepted
+**Status**: Accepted; partly superseded on 2026-12-07 by
+[ADR 0066](0066-built-in-roles-grant-the-operations-of-an-account.md) — who may check a package: Configuration Manager or an administrator. The body below is unchanged
 **Date**: 2026-11-19
 **Source**: `dev/specs/025-register-config-web/spec.md` (FR-001 to FR-006, FR-020, FR-021,
 decisions D-8 and D-9),
