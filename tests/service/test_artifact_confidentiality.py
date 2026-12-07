@@ -9,7 +9,6 @@ from typing import TYPE_CHECKING
 import pytest
 from fastapi.testclient import TestClient
 
-from infrahub_sync.account_roles import Role
 from infrahub_sync.configuration import ConfigurationPackage
 from infrahub_sync.product_store import ProductRun, local_product_projection
 from infrahub_sync.product_store.bundle import (
@@ -98,7 +97,7 @@ def _package() -> ConfigurationPackage:
 def published(tmp_path: Path) -> tuple[TestClient, ProductProjection, RunService]:
     """One run carrying both a public review artifact and both internal checkpoints."""
     projection = local_product_projection(tmp_path.resolve())
-    resolver = seed_accounts(projection, {"owner": {"token": OWNER_TOKEN, "roles": (Role.VIEWER,)}}).resolver
+    resolver = seed_accounts(projection, {"owner": {"token": OWNER_TOKEN}}).resolver
     create_stored_credential_names(projection, SOURCE_CREDENTIAL, DESTINATION_CREDENTIAL)
     version = projection.create_configuration(_package())
     projection.create_run(

@@ -14,7 +14,7 @@
   ``Idempotency-Key``. Its body names an adapter source, a tag or a commit, an optional directory,
   the reason and ``check``; the Sync API records a build job of the adapter source and starts it, and
   never reads the repository (FR-061);
-- ``GET /adapter-builds/{build_job_id}``, for holders of ``read-adapter-builds``: the state of one build job;
+- ``GET /adapter-builds/{build_job_id}``, for holders of ``read-adapters``: the state of one build job;
 - ``POST /adapters/{name}/activate``, for a holder of ``manage-adapters``, with
   ``Idempotency-Key``: it makes a kept version active (FR-056);
 - ``DELETE /adapters/{name}/versions/{version}``, for a holder of ``delete-adapter-versions``, with

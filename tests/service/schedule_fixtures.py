@@ -9,7 +9,6 @@ from uuid import NAMESPACE_URL, uuid4, uuid5
 
 from fastapi.testclient import TestClient
 
-from infrahub_sync.account_roles import Role
 from infrahub_sync.configuration import ConfigurationPackage
 from infrahub_sync.product_store import (
     ProductProjection,
@@ -52,8 +51,8 @@ ADMIN_TOKEN = "schedule-admin-token-canary-0003"  # noqa: S105 - deliberate non-
 # The accounts of the schedule tests, by name; each test store holds them with these API tokens.
 # The token of `admin` is the one that the environment defines, so the Sync API lists it as a secret.
 ACCOUNTS: Mapping[str, AccountSpec] = {
-    "owner": {"token": OWNER_TOKEN, "roles": (Role.PLANNER, Role.APPROVER, Role.APPLIER)},
-    "other": {"token": OTHER_TOKEN, "roles": (Role.PLANNER, Role.APPROVER, Role.APPLIER)},
+    "owner": {"token": OWNER_TOKEN},
+    "other": {"token": OTHER_TOKEN},
     "admin": {"token": ADMIN_TOKEN, "administrator": True},
 }
 BOTH_WRITE_TARGETS = frozenset({"branch-review", "default-branch"})

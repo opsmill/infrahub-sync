@@ -160,7 +160,7 @@ _WRITE_WHEN_LEFT_OUT_HELP = (
     "instead of stopping after the plan. Applies only to a schedule that writes to the default branch; the Sync "
     "API refuses it for branch review."
 )
-_PLAN_ONLY_HELP = "Each run saves a plan for review and writes nothing: no branch, no proposed change. Needs Planner."
+_PLAN_ONLY_HELP = "Each run saves a plan for review and writes nothing: no branch, no proposed change."
 _WRITE_TO_DEFAULT_BRANCH_HELP = (
     "Write each run to the branch that a sync run of the configuration writes to, with no proposed change. "
     "Without this option each run writes to a new branch and opens a proposed change for review. A Sync API "
@@ -3008,9 +3008,8 @@ def events_cmd(
 # The action each reason of a stopped schedule needs (data-model.md, state transitions).
 _STOPPED_ACTIONS = {
     "owner-not-found": (
-        "an account with Planner (plan schedule) or Applier (write schedule), or an administrator, takes the "
-        "schedule over with `schedules take-over`; or an administrator or an Account Manager enables the owner's "
-        "account and the schedule is resumed"
+        "another account takes the schedule over with `schedules take-over`; or an administrator or an Account "
+        "Manager enables the owner's account and the schedule is resumed"
     ),
     "approval-required": (
         "change the write target to branch review with `schedules change SCHEDULE --write-to-branch-review`; "
@@ -3276,12 +3275,12 @@ def schedules_create(  # pylint: disable=too-many-arguments
     reason: str | None = typer.Option(None, "--reason", help=_REASON_HELP),
     idempotency_key: str | None = typer.Option(None, "--idempotency-key", help=_IDEMPOTENCY_KEY_HELP),
 ) -> None:
-    """Create a schedule that starts a `sync` run of one configuration version on a cron cadence; needs Applier.
+    """Create a schedule that starts a `sync` run of one configuration version on a cron cadence.
 
     By default each run writes to a new branch and opens a proposed change for review in Infrahub.
     With `--write-to-default-branch`, each run writes to the branch that a `sync` run of the
     configuration writes to; a Sync API that requires an approved plan refuses it. With `--plan-only`,
-    each run saves a plan and writes nothing; this needs Planner and takes no write option. The Sync API
+    each run saves a plan and writes nothing, and the command takes no write option. The Sync API
     validates the cron expression and the time zone. The output shows the schedule with `next_start_at`.
     """
     if plan_only and (write_to_default_branch or write_when_left_out is not None):
@@ -3343,10 +3342,8 @@ def schedules_list(  # pylint: disable=too-many-arguments
 ) -> None:
     """List schedules, newest first: schedule, name, configuration@version, state, cron, time zone, next start.
 
-    Deleted schedules are left out unless `--state deleted` is given. Plan schedules are listed to an account
-    with Viewer, Planner or an administrator, write schedules to one with Viewer, Applier or an administrator.
-    A schedule that is stopped, paused for a lost role, whose runs are refused for their adapter, or that is not
-    yet handed to the task manager adds warning lines on standard error.
+    Deleted schedules are left out unless `--state deleted` is given. A schedule that is stopped, whose runs are
+    refused for their adapter, or that is not yet handed to the task manager adds warning lines on standard error.
     """
     operation = None if plan_only is None else ("plan" if plan_only else "sync")
     with _client_errors():
@@ -3393,8 +3390,8 @@ def schedules_change(  # pylint: disable=too-many-arguments
         None,
         "--plan-only/--plan-and-write",
         help=(
-            "Make each run save a plan only (needs Planner), or plan and write (needs Applier, and a write "
-            "target: --write-to-branch-review or --write-to-default-branch)."
+            "Make each run save a plan only, or plan and write (needs a write target: "
+            "--write-to-branch-review or --write-to-default-branch)."
         ),
     ),
     write_to_default_branch: bool | None = typer.Option(
@@ -3412,8 +3409,7 @@ def schedules_change(  # pylint: disable=too-many-arguments
 ) -> None:
     """Change one or more settings of a schedule. The output shows the schedule with its new `next_start_at`.
 
-    Changing a plan schedule needs Planner and changing a write schedule needs Applier; a change between the two
-    needs both. A change makes you the owner: the next runs record you as their actor.
+    A change makes you the owner: the next runs record you as their actor.
     """
     changes = {
         "operation": None if plan_only is None else ("plan" if plan_only else "sync"),
@@ -3536,11 +3532,10 @@ def schedules_take_over(
     reason: str | None = typer.Option(None, "--reason", help=_REASON_HELP),
     idempotency_key: str | None = typer.Option(None, "--idempotency-key", help=_IDEMPOTENCY_KEY_HELP),
 ) -> None:
-    """Become the owner of a schedule; needs Planner for a plan schedule or Applier for a write schedule.
+    """Become the owner of a schedule.
 
-    Its runs then record you as their actor, and the Sync API checks your roles at each start. A schedule that
-    stopped because its owner's account is disabled or deleted, or that paused because its owner lost the role,
-    becomes active again.
+    Its runs then record you as their actor, and the Sync API checks at each start that your account is active.
+    A schedule that stopped because its owner's account is disabled or deleted becomes active again.
     """
     with _client_errors():
         _schedule_action(ctx, schedule, "take_over_schedule", reason=reason, idempotency_key=idempotency_key)

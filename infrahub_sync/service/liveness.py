@@ -471,7 +471,7 @@ class RunLivenessReconciler:
             )
             return
         # A writer who lost authority leaves the run interrupted. Only the automatic
-        # attempt ends, so a current Applier can submit a manual verification and resume.
+        # attempt ends, so another account can submit a manual verification and resume.
         self._end(row, "refused", now, reason_detail={"code": str(outcome.refusal)})
 
     def _log_lost_take_over(self, row: AutomaticResume, flow_run_id: str) -> None:
@@ -541,7 +541,7 @@ class RunLivenessReconciler:
         self._move(row, "ended", now)
 
     def _end_abandoned(self, row: AutomaticResume, now: datetime) -> None:
-        """Explain a refused claim and leave its interrupted write available to a current Applier."""
+        """Explain a refused claim and leave its interrupted write available to a manual resume."""
         if self._projection.writer_can_resume(row.run_id):
             self._end(row, "not-picked-up", now)
         else:

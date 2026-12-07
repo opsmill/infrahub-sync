@@ -9,23 +9,9 @@ from infrahub_sync.service.permissions import Permission, Role, effective_permis
 @pytest.mark.parametrize(
     ("key", "allowed"),
     [
-        (
-            "viewer",
-            "read-configurations read-runs read-plans read-results read-logs read-artifacts read-plan-schedules read-write-schedules",
-        ),
-        ("configuration-manager", "read-configurations read-adapters read-credentials manage-configurations"),
-        ("adapter-manager", "read-adapters read-adapter-builds manage-adapters"),
-        ("credential-manager", "read-credentials manage-credentials"),
-        (
-            "planner",
-            "read-configurations read-runs read-plans read-plan-schedules plan cancel-plan manage-plan-schedules",
-        ),
-        ("approver", "read-runs read-plans verify approve cancel-verify"),
-        (
-            "applier",
-            "read-configurations read-runs read-plans read-results read-write-schedules verify sync apply resume "
-            "cancel-write cancel-verify manage-write-schedules",
-        ),
+        ("configuration-manager", "manage-configurations"),
+        ("adapter-manager", "manage-adapters"),
+        ("credential-manager", "manage-credentials"),
         ("account-manager", "manage-accounts request-roles"),
     ],
     ids=[role.value for role in Role],
@@ -36,14 +22,34 @@ def test_role_grants_exactly_its_contract_operations(key: str, allowed: str) -> 
     assert effective_permissions([role]) == set(allowed.split()) | EVERY_ACCOUNT_PERMISSIONS
 
 
-def test_independent_roles_combine_and_empty_assignments_only_view_adapters() -> None:
-    assert effective_permissions([]) == {"read-adapters", "read-adapter-builds"}
-    assert {"read-adapters", "read-adapter-builds"} == EVERY_ACCOUNT_PERMISSIONS
-    assert effective_permissions([Role.ADAPTER_MANAGER, Role.CREDENTIAL_MANAGER]) == {
+def test_every_account_views_everything_and_runs_syncs_without_a_role() -> None:
+    assert effective_permissions([]) == EVERY_ACCOUNT_PERMISSIONS
+    assert {
+        "read-configurations",
+        "read-runs",
+        "read-plans",
+        "read-results",
+        "read-logs",
+        "read-artifacts",
+        "read-plan-schedules",
+        "read-write-schedules",
         "read-adapters",
-        "read-adapter-builds",
-        "manage-adapters",
         "read-credentials",
+        "read-events",
+        "plan",
+        "cancel-plan",
+        "manage-plan-schedules",
+        "verify",
+        "approve",
+        "cancel-verify",
+        "sync",
+        "apply",
+        "resume",
+        "cancel-write",
+        "manage-write-schedules",
+    } == EVERY_ACCOUNT_PERMISSIONS
+    assert effective_permissions([Role.ADAPTER_MANAGER, Role.CREDENTIAL_MANAGER]) == EVERY_ACCOUNT_PERMISSIONS | {
+        "manage-adapters",
         "manage-credentials",
     }
 
@@ -51,7 +57,6 @@ def test_independent_roles_combine_and_empty_assignments_only_view_adapters() ->
 def test_worker_and_human_administrator_are_independent() -> None:
     delegated = effective_permissions(list(Role))
     assert set(Permission) - delegated == {
-        "read-events",
         "decide-role-requests",
         "promote-administrators",
         "manage-adapter-sources",
@@ -59,4 +64,5 @@ def test_worker_and_human_administrator_are_independent() -> None:
         "handoff-account",
     }
     assert effective_permissions([], administrator=True) == set(Permission)
+    assert effective_permissions([], worker=True) == set()
     assert effective_permissions(list(Role), administrator=True, worker=True) == set()

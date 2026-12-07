@@ -28,7 +28,6 @@ pytest.importorskip("fastapi")
 
 from fastapi.testclient import TestClient
 
-from infrahub_sync.account_roles import Role
 from infrahub_sync.plan.review import read_saved_plan
 from infrahub_sync.product_store import ProductProjection, ProductRun, local_product_projection
 from infrahub_sync.service import flow as service_flow
@@ -55,7 +54,7 @@ ROUTES = [("problems", "problem"), ("left-out", "left_out"), ("kept", "kept")]
 def _service(tmp_path: Path) -> tuple[ProductProjection, TestClient]:
     """A product store with one accepted plan run, and a client of the Sync API over it."""
     projection = local_product_projection((tmp_path / "store").resolve())
-    resolver = seed_accounts(projection, {"owner": {"token": OWNER_TOKEN, "roles": (Role.VIEWER,)}}).resolver
+    resolver = seed_accounts(projection, {"owner": {"token": OWNER_TOKEN}}).resolver
     create_stored_credential_names(projection, SOURCE_CREDENTIAL, DESTINATION_CREDENTIAL)
     version = projection.create_configuration(_registered_package())
     projection.create_run(

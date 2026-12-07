@@ -2233,7 +2233,7 @@ class RunService:  # pylint: disable=too-many-public-methods  # the routes and t
                 raise self._refusal(
                     403,
                     "write-permission-lost",
-                    "automatic recovery requires a current Applier who authorized the interrupted write",
+                    "automatic recovery requires that the account that sent the interrupted write is active",
                     run_id=run_id,
                     actor=principal.actor,
                     operation=operation,
@@ -2271,7 +2271,7 @@ class RunService:  # pylint: disable=too-many-public-methods  # the routes and t
         if existing is not None:
             if replay:
                 # After the execution ends, its original cancellation still belongs to
-                # that stage. A withdrawal has no linked execution and belongs to a Planner.
+                # that stage. A withdrawal has no linked execution and belongs to the plan stage.
                 target = next(
                     (link for link in run.prefect_executions if link.flow_run_id == existing.flow_run_id), None
                 )

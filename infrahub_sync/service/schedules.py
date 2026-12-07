@@ -21,7 +21,7 @@ from uuid import uuid4
 import structlog
 from pydantic import ValidationError
 
-from infrahub_sync.account_roles import Permission, permission_requirement, schedule_permission
+from infrahub_sync.account_roles import permission_requirement, schedule_permission
 from infrahub_sync.configuration import (
     ConfigurationPackageParseError,
     RemovedCredentialFormatError,
@@ -125,8 +125,7 @@ _MatchFailure = Literal["orchestration", "product-store"]
 # What a stopped schedule needs before a resume is accepted, by the reason it stopped for.
 _RESUME_ACTIONS: Final = {
     "owner-not-found": (
-        "the owner's account is disabled or deleted; enable the account, or have an account with Planner (plan "
-        "schedule) or Applier (write schedule), or an administrator, take the schedule over"
+        "the owner's account is disabled or deleted; enable the account, or have another account take the schedule over"
     ),
     "approval-required": (
         f"this Sync API requires approval ({REQUIRE_APPROVAL_ENV}) and the schedule writes to the default "
@@ -450,7 +449,7 @@ class ScheduleService:  # pylint: disable=too-many-instance-attributes
     # Reads
     # ------------------------------------------------------------------
 
-    def get_schedule(self, schedule_id: str, principal: Principal) -> dict[str, Any]:
+    def get_schedule(self, schedule_id: str) -> dict[str, Any]:
         """Return the resource of one schedule, also of a deleted schedule.
 
         Raises:
@@ -459,27 +458,11 @@ class ScheduleService:  # pylint: disable=too-many-instance-attributes
         schedule = self._projection.lookup_schedule(schedule_id).value
         if schedule is None:
             raise self._error(404, "schedule-not-found", "the requested schedule does not exist")
-        self._visible_operation(principal, schedule.operation)
         return self._resource(schedule)
-
-    def _visible_operation(self, principal: Principal, requested: str | None) -> str | None:
-        """Narrow a list to the caller's readable schedules before applying its cursor."""
-        visible = {
-            operation
-            for operation, permission in (
-                ("plan", Permission.READ_PLAN_SCHEDULES),
-                ("sync", Permission.READ_WRITE_SCHEDULES),
-            )
-            if permission in principal.permissions
-        }
-        if not visible or (requested is not None and requested not in visible):
-            raise self._error(403, "forbidden", "this account cannot inspect schedules for that operation")
-        return requested if len(visible) == 2 else next(iter(visible))
 
     def list_schedules(
         self,
         *,
-        principal: Principal,
         operation: str | None = None,
         config_id: str | None = None,
         state: str | None = None,
@@ -495,7 +478,6 @@ class ScheduleService:  # pylint: disable=too-many-instance-attributes
         """
         if state is not None and state not in _SCHEDULE_STATES:
             raise self._error(422, "request-invalid", "the request does not match the API schema")
-        operation = self._visible_operation(principal, operation)
         page_size = page_size_or_refuse(limit, secrets=self._secrets)
         try:
             store_filters = ScheduleFilters.model_validate(

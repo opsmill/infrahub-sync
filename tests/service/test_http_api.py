@@ -36,7 +36,7 @@ from prefect.client.schemas.responses import (
 from prefect.states import Cancelled, Cancelling, Running
 from pydantic import BaseModel
 
-from infrahub_sync.account_roles import Permission, Role, effective_permissions
+from infrahub_sync.account_roles import Permission, effective_permissions
 from infrahub_sync.adapters.infrahub import resolved_endpoint
 from infrahub_sync.client import PlanStepTimings
 from infrahub_sync.client.models import HealthResource
@@ -221,14 +221,8 @@ def build_run_api(projection: ProductProjection) -> tuple[TestClient, ProductPro
     resolver = seed_accounts(
         projection,
         {
-            "owner": {
-                "token": OWNER_TOKEN,
-                "roles": (Role.VIEWER, Role.PLANNER, Role.APPROVER, Role.APPLIER),
-            },
-            "other": {
-                "token": OTHER_TOKEN,
-                "roles": (Role.VIEWER,),
-            },
+            "owner": {"token": OWNER_TOKEN},
+            "other": {"token": OTHER_TOKEN},
             "admin": {"token": ADMIN_TOKEN, "administrator": True},
         },
         # The service lists one token for redaction: the token of ``admin`` that the environment defines.
@@ -474,12 +468,7 @@ def test_worker_published_plan_is_retrievable_through_an_independent_api_project
     api_projection = local_product_projection(tmp_path.resolve())
     resolver = seed_accounts(
         api_projection,
-        {
-            "owner": {
-                "token": OWNER_TOKEN,
-                "roles": (Role.VIEWER, Role.PLANNER, Role.APPROVER, Role.APPLIER),
-            }
-        },
+        {"owner": {"token": OWNER_TOKEN}},
     ).resolver
     worker_projection = local_product_projection(tmp_path.resolve())
     create_stored_credential_names(api_projection, SOURCE_CREDENTIAL, DESTINATION_CREDENTIAL)
@@ -1358,10 +1347,8 @@ def test_run_authorization_apply_verify_and_cancel(  # noqa: PLR0914 - one end-t
     run_id = created.json()["run"]["run_id"]
     plan = _publish_plan(projection, run_id)
     _settle_open_executions(projection, run_id)
-    other_headers = {"Authorization": f"Bearer {OTHER_TOKEN}", "Idempotency-Key": "other-key"}
     admin_headers = {"Authorization": f"Bearer {ADMIN_TOKEN}", "Idempotency-Key": "admin-key"}
 
-    refused = client.post(f"/runs/{run_id}/verify", headers=other_headers, json={"reason": "viewer review"})
     verified = client.post(f"/runs/{run_id}/verify", headers=admin_headers, json={"reason": "admin review"})
     verified_replay = client.post(f"/runs/{run_id}/verify", headers=admin_headers, json={"reason": "admin review"})
     _settle_open_executions(projection, run_id)
@@ -1403,7 +1390,6 @@ def test_run_authorization_apply_verify_and_cancel(  # noqa: PLR0914 - one end-t
         json={"reason": "too late to stop"},
     )
 
-    assert refused.status_code == 403
     assert verified.status_code == 202
     assert verified_replay.json() == verified.json()
     assert unconfirmed.status_code == 409
@@ -1428,7 +1414,7 @@ def test_run_authorization_apply_verify_and_cancel(  # noqa: PLR0914 - one end-t
         ("apply", 1),
     ]
     outcomes = {event.outcome for event in projection.audit_events(run_id)}
-    assert {"refused-authorization", "refused-confirmation", "refused-checksum", "accepted"} <= outcomes
+    assert {"refused-confirmation", "refused-checksum", "accepted"} <= outcomes
     assert "refused-terminal" in outcomes
     assert set(run.audit_links) == {event.event_id for event in projection.audit_events(run_id)}
 
@@ -1528,19 +1514,18 @@ def test_confirmed_sync_reserves_its_write_admission_and_replays(
 
 
 @pytest.mark.parametrize(
-    ("actor", "token", "expected_status"),
+    ("actor", "token"),
     [
-        ("owner", OWNER_TOKEN, 202),
-        ("admin", ADMIN_TOKEN, 202),
-        ("other", OTHER_TOKEN, 403),
+        ("owner", OWNER_TOKEN),
+        ("admin", ADMIN_TOKEN),
+        ("other", OTHER_TOKEN),
     ],
 )
 @pytest.mark.parametrize("operation", ["verify", "apply", "cancel"])
-def test_viewer_operator_and_administrator_mutation_matrix(
+def test_owner_other_account_and_administrator_mutation_matrix(
     service_api: tuple[TestClient, ProductProjection, _FakeOrchestration],
     actor: str,
     token: str,
-    expected_status: int,
     operation: str,
 ) -> None:
     client, projection, orchestration = service_api
@@ -1564,24 +1549,19 @@ def test_viewer_operator_and_administrator_mutation_matrix(
 
     response = client.post(f"/runs/{run_id}/{operation}", headers=headers, json=bodies[operation])
 
-    assert response.status_code == expected_status
+    assert response.status_code == 202
     events = projection.audit_events(run_id)
-    allowed = expected_status == 202
-    expected_outcome = "accepted" if allowed else "refused-authorization"
     assert any(
         event.actor == account_identifier(projection, actor)
         and event.operation == operation
-        and event.outcome == expected_outcome
+        and event.outcome == "accepted"
         for event in events
     )
-    if allowed and operation in {"verify", "apply"}:
+    if operation in {"verify", "apply"}:
         assert len(orchestration.submissions) == 2
         assert orchestration.submissions[-1][0]["stage"] == operation
-    elif allowed:
-        assert len(orchestration.cancelled) == 1
     else:
-        assert len(orchestration.submissions) == 1
-        assert not orchestration.cancelled
+        assert len(orchestration.cancelled) == 1
 
 
 def test_stable_not_found_expired_unavailable_and_degraded_prefect_reads(
@@ -2405,8 +2385,8 @@ def test_a_run_stored_without_a_branch_shows_null(
             {
                 "actor": "owner",
                 "administrator": False,
-                "permissions": sorted(effective_permissions((Role.VIEWER, Role.PLANNER, Role.APPROVER, Role.APPLIER))),
-                "roles": sorted((Role.VIEWER, Role.PLANNER, Role.APPROVER, Role.APPLIER)),
+                "permissions": sorted(effective_permissions(())),
+                "roles": [],
                 "approval_required": False,
                 "source_builds": True,
                 "prebuilt_installs": True,
@@ -2560,10 +2540,8 @@ def test_every_refusal_except_authentication_records_a_run_refused_event(
     """FR-012: each `refused-*` outcome is typed `run.refused`; a refused token gets no type."""
     client, projection, _orchestration = service_api
     run_id = _create(client).json()["run"]["run_id"]
-    other = {"Authorization": f"Bearer {OTHER_TOKEN}", "Idempotency-Key": "other-verify"}
     owner = {"Authorization": f"Bearer {OWNER_TOKEN}", "Idempotency-Key": "owner-apply"}
 
-    assert client.post(f"/runs/{run_id}/verify", headers=other, json={"reason": "viewer review"}).status_code == 403
     apply_body = {"expected_checksum": "a" * 64, "reason": "no confirmation"}
     assert client.post(f"/runs/{run_id}/apply", headers=owner, json=apply_body).status_code == 409
     assert _create(client, reason="same key, different content").status_code == 409
@@ -2571,7 +2549,6 @@ def test_every_refusal_except_authentication_records_a_run_refused_event(
 
     refusals = [event for event in projection.audit_events() if event.outcome.startswith("refused-")]
     assert {event.outcome for event in refusals} == {
-        "refused-authorization",
         "refused-confirmation",
         "refused-idempotency",
         "refused-authentication",
@@ -2579,9 +2556,6 @@ def test_every_refusal_except_authentication_records_a_run_refused_event(
     for event in refusals:
         expected = None if event.outcome == "refused-authentication" else "infrahub_sync.run.refused"
         assert event.event_type == expected, event.outcome
-    authorization = next(event for event in refusals if event.outcome == "refused-authorization")
-    assert authorization.primary_resource == PrimaryResource(kind="run", id=run_id)
-    assert authorization.related[0] == RelatedResource(kind="account", id=account_identifier(projection, "other"))
 
 
 def test_an_orchestration_failure_records_a_run_unavailable_event(
@@ -3021,12 +2995,7 @@ def _health_client(tmp_path: Path, checker: HealthReporter) -> TestClient:
     projection = local_product_projection(tmp_path.resolve())
     resolver = seed_accounts(
         projection,
-        {
-            "owner": {
-                "token": OWNER_TOKEN,
-                "roles": (Role.VIEWER, Role.PLANNER, Role.APPROVER, Role.APPLIER),
-            }
-        },
+        {"owner": {"token": OWNER_TOKEN}},
     ).resolver
     service = RunService(projection, _FakeOrchestration(), secrets=resolver.secret_values)
     return TestClient(create_app(service, resolver, health_checker=checker))

@@ -13,7 +13,6 @@ from structlog.testing import capture_logs
 
 pytest.importorskip("prefect")
 
-from infrahub_sync.account_roles import Role
 from infrahub_sync.product_store import (
     PLAN_ARTIFACT_ID,
     WRITE_PURPOSES,
@@ -487,10 +486,7 @@ def step_api(tmp_path) -> _StepAPI:
     resolver = seed_accounts(
         projection,
         {
-            "owner": {
-                "token": OWNER_TOKEN,
-                "roles": (Role.PLANNER, Role.APPROVER, Role.APPLIER),
-            },
+            "owner": {"token": OWNER_TOKEN},
             "admin": {"token": ADMIN_TOKEN, "administrator": True},
         },
         environment_token=True,

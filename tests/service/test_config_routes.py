@@ -13,7 +13,6 @@ from typing import TYPE_CHECKING, cast
 import pytest
 import yaml
 
-from infrahub_sync.account_roles import Role
 from infrahub_sync.configuration.capabilities import PACKAGED_DECLARATIONS
 from tests.declaration_sources import use_adapter_code
 
@@ -214,7 +213,7 @@ def test_configuration_http_provider_errors_preserve_storage_and_internal_famili
         run_projection,
         {
             "admin": {"token": admin_token, "administrator": True},
-            "reader": {"token": reader_token, "roles": (Role.VIEWER,)},
+            "reader": {"token": reader_token},
         },
     ).resolver
 
@@ -308,7 +307,7 @@ def test_every_configuration_storage_boundary_has_a_value_free_http_family(
         delegate,
         {
             "admin": {"token": admin_token, "administrator": True},
-            "reader": {"token": reader_token, "administrator": False, "roles": (Role.VIEWER,)},
+            "reader": {"token": reader_token, "administrator": False},
         },
     ).resolver
     # Another name than the package each request registers, which is unique among configurations.
@@ -706,7 +705,7 @@ def test_configuration_mutation_refuses_unauthenticated_and_non_admin_calls(tmp_
         projection,
         {
             "admin": {"token": "admin-token-canary-0003", "administrator": True},
-            "reader": {"token": "reader-token-canary-0002", "administrator": False, "roles": (Role.VIEWER,)},
+            "reader": {"token": "reader-token-canary-0002", "administrator": False},
         },
     ).resolver
     client = TestClient(
@@ -1557,7 +1556,7 @@ def _event_client(tmp_path: Path) -> tuple[TestClient, ProductProjection]:
         projection,
         {
             "admin": {"token": ADMIN_TOKEN, "administrator": True},
-            "viewer": {"token": OTHER_TOKEN, "roles": (Role.VIEWER,)},
+            "viewer": {"token": OTHER_TOKEN},
         },
     ).resolver
     client = TestClient(

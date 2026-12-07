@@ -228,10 +228,6 @@ def _api_fixture(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> _Api:
     store = local_product_projection(tmp_path.resolve())
     owner = store.create_account(name=_OWNER, password_hash=_HASH, administrator=False, now=_T0)
     for role in (
-        Role.VIEWER,
-        Role.PLANNER,
-        Role.APPROVER,
-        Role.APPLIER,
         Role.ADAPTER_MANAGER,
         Role.CONFIGURATION_MANAGER,
     ):

@@ -17,7 +17,6 @@ pytest.importorskip("fastapi")
 
 from fastapi.testclient import TestClient
 
-from infrahub_sync.account_roles import Role
 from infrahub_sync.configuration import ConfigurationPackage
 from infrahub_sync.product_store import ProductProjection, ProductRun, RunFilters, local_product_projection
 from infrahub_sync.service.app import create_app
@@ -78,12 +77,7 @@ def test_any_other_value_stops_the_service_at_start_up_naming_the_variable(
     monkeypatch.setenv(REQUIRE_APPROVAL_ENV, value)
     resolver = seed_accounts(
         local_product_projection(tmp_path.resolve()),
-        {
-            "owner": {
-                "token": OWNER_TOKEN,
-                "roles": (Role.PLANNER, Role.APPROVER, Role.APPLIER),
-            }
-        },
+        {"owner": {"token": OWNER_TOKEN}},
     ).resolver
     service = RunService(local_product_projection(tmp_path.resolve()), _RecordingOrchestration())
 
@@ -154,12 +148,7 @@ def _api_fixture(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> _Api:
     projection = local_product_projection(tmp_path.resolve())
     resolver = seed_accounts(
         projection,
-        {
-            "owner": {
-                "token": OWNER_TOKEN,
-                "roles": (Role.PLANNER, Role.APPROVER, Role.APPLIER),
-            }
-        },
+        {"owner": {"token": OWNER_TOKEN}},
     ).resolver
     orchestration = _RecordingOrchestration()
     create_stored_credential_names(projection, SOURCE_CREDENTIAL, DESTINATION_CREDENTIAL)

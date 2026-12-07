@@ -36,7 +36,6 @@ pytest.importorskip("fastapi")
 
 from fastapi.testclient import TestClient
 
-from infrahub_sync.account_roles import Role
 from infrahub_sync.execution import RunResult
 from infrahub_sync.plan.errors import OperationApplyFailedError, StaleDestinationIdError
 from infrahub_sync.plan.models import ApplyRecord
@@ -650,20 +649,18 @@ def test_a_resumed_run_that_ended_applied_is_not_approvable(service_api: _API) -
     assert "'applied'" in response.json()["error"]["message"]
 
 
-def test_viewer_cannot_resume_and_administrator_can(service_api: _API) -> None:
+@pytest.mark.parametrize(("token", "actor"), [(OTHER_TOKEN, "other"), (ADMIN_TOKEN, "admin")])
+def test_another_account_and_an_administrator_resume_the_run(service_api: _API, token: str, actor: str) -> None:
     client, projection, orchestration = service_api
     run_id = _interrupted_run(service_api)
     _verified(service_api, run_id)
 
-    forbidden = _resume(client, run_id, key="other-key", token=OTHER_TOKEN)
-    accepted = _resume(client, run_id, key="admin-key", token=ADMIN_TOKEN)
+    accepted = _resume(client, run_id, key=f"{actor}-key", token=token)
 
-    assert forbidden.status_code == 403
-    assert _error_code(forbidden) == "forbidden"
     assert accepted.status_code == 202, accepted.json()
-    assert accepted.json()["resumes"][0]["actor"] == "admin"
+    assert accepted.json()["resumes"][0]["actor"] == actor
     assert len(_resume_submissions(orchestration)) == 1
-    assert _resume_outcomes(projection, run_id) == ["refused-authorization", "accepted"]
+    assert _resume_outcomes(projection, run_id) == ["accepted"]
 
 
 # --- an interrupted `sync` run (user story 3, FR-017) ----------------------------------------
@@ -1591,10 +1588,7 @@ def takeover_api(tmp_path: Path) -> _TakeOverAPI:
     resolver = seed_accounts(
         projection,
         {
-            "owner": {
-                "token": OWNER_TOKEN,
-                "roles": (Role.PLANNER, Role.APPROVER, Role.APPLIER),
-            },
+            "owner": {"token": OWNER_TOKEN},
             "admin": {"token": ADMIN_TOKEN, "administrator": True},
         },
         environment_token=True,

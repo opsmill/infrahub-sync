@@ -15,7 +15,6 @@ import pytest
 pytest.importorskip("fastapi")
 pytest.importorskip("prefect")
 
-from infrahub_sync.account_roles import Role
 from infrahub_sync.client.models import CreateRunRequest
 from infrahub_sync.product_store import ProductRun, RelatedResource
 from infrahub_sync.product_store.accounts import SIGN_IN_FAILURE_LIMIT, SIGN_IN_REFUSAL_PERIOD
@@ -74,11 +73,7 @@ _ROUTE_IDS = [
 
 @pytest.fixture(name="api")
 def _api_fixture(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> AccountApi:
-    return build_account_api(
-        tmp_path,
-        monkeypatch,
-        alice_roles=(Role.PLANNER, Role.APPROVER, Role.APPLIER),
-    )
+    return build_account_api(tmp_path, monkeypatch)
 
 
 @pytest.fixture(name="root")
@@ -726,31 +721,6 @@ def test_an_approval_of_a_deleted_account_stays_valid_and_an_administrator_appli
     after = api.store.lookup_run(run_id).value
     assert after is not None
     assert after.approval == approved.approval
-
-
-@pytest.mark.parametrize("action", ["approve", "apply", "cancel", "resume"])
-def test_a_new_account_with_the_name_of_a_deleted_account_cannot_act_on_its_run(
-    api: AccountApi, root: dict[str, str], action: str
-) -> None:
-    """Scenario 4 of User Story 3: rights compare identifiers, so the name gives no right."""
-    old_id = api.identifier("alice")
-    run_id = _planned_run(api, old_id)
-    before = api.store.lookup_run(run_id)
-    assert _delete(api, "alice", root).status_code == 200
-    new = api.call("POST", "/accounts", root, json={"name": "alice", "password": PASSWORD})
-    assert new.status_code == 201, new.text
-    assert api.identifier("alice") != old_id
-
-    refused = _mutate(api, api.token_headers("alice"), run_id, action, f"{action}-new-alice")
-
-    _error(refused, 403, "forbidden")
-    after = api.store.lookup_run(run_id).value
-    assert before.value is not None
-    assert after is not None
-    # The refusal adds its audit link to the run, and changes nothing else.
-    assert after.model_copy(update={"audit_links": before.value.audit_links}) == before.value
-    shown = api.client.get(f"/runs/{run_id}", headers=root).json()["run"]["actor"]
-    assert shown.startswith("Deleted account ")
 
 
 def test_a_write_made_with_a_principal_resolved_before_the_deletion_displays_the_placeholder(

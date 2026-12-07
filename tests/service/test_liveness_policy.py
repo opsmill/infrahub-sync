@@ -15,7 +15,6 @@ pytest.importorskip("prefect")
 
 from prefect.states import Cancelled, Completed, Crashed, Failed, Running
 
-from infrahub_sync.account_roles import Role
 from infrahub_sync.product_store import MutationReceipt, PrefectExecutionLink, ProductRun, local_product_projection
 from infrahub_sync.service.events import RUN_FAILED
 from infrahub_sync.service.liveness import LivenessPolicy, RunLivenessReconciler, select_cancellable_execution
@@ -555,7 +554,7 @@ def test_lifespan_continues_after_ordinary_failure_and_cancels_cleanly(tmp_path)
         @staticmethod
         def resolve(token: str) -> Resolution:
             del token
-            return Resolution.accepted(Principal(actor="operator", roles=(Role.VIEWER,)))
+            return Resolution.accepted(Principal(actor="operator"))
 
         @staticmethod
         def principal_of(actor: str) -> Principal:
@@ -948,7 +947,7 @@ def test_request_time_reconciliation_terminalizes_each_pending_link(tmp_path) ->
         @staticmethod
         def resolve(token: str) -> Resolution:
             del token
-            return Resolution.accepted(Principal(actor="operator", roles=(Role.VIEWER,)))
+            return Resolution.accepted(Principal(actor="operator"))
 
         @staticmethod
         def principal_of(actor: str) -> Principal:

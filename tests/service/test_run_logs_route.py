@@ -13,7 +13,6 @@ pytest.importorskip("fastapi")
 
 from fastapi.testclient import TestClient
 
-from infrahub_sync.account_roles import Role
 from infrahub_sync.product_store import PrefectExecutionLink, ProductRun, local_product_projection
 from infrahub_sync.service.app import create_app
 from infrahub_sync.service.orchestration import (
@@ -108,7 +107,7 @@ def logs_api(tmp_path: Path) -> tuple[TestClient, _FakeOrchestration]:
     resolver = seed_accounts(
         projection,
         {
-            "owner": {"token": OWNER_TOKEN, "roles": (Role.VIEWER,)},
+            "owner": {"token": OWNER_TOKEN},
             "event-reader": {"administrator": True, "token": "event-reader"},
         },
     ).resolver

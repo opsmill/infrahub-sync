@@ -33,11 +33,12 @@ def role_api(request: pytest.FixtureRequest, tmp_path: Path, monkeypatch: pytest
 
 
 @pytest.mark.registered_declarations_only
-def test_manager_publishes_two_packages_and_viewer_reads_their_attribution(role_api: AccountApi) -> None:
+def test_manager_publishes_two_packages_and_an_account_without_a_role_reads_their_attribution(
+    role_api: AccountApi,
+) -> None:
     api = role_api
     alice = api.session_headers("alice")
-    reviewer = api.add("reviewer")
-    api.store.set_account_role(reviewer.account_id, Role.VIEWER, granted=True)
+    api.add("reviewer")
     viewer = api.token_headers("reviewer")
     for adapter in ("netbox", "nautobot"):
         declaration = project_declaration(adapter)
@@ -74,8 +75,8 @@ def test_manager_publishes_two_packages_and_viewer_reads_their_attribution(role_
     }
 
 
-@pytest.mark.parametrize("role", [None, Role.VIEWER, Role.CONFIGURATION_MANAGER])
-def test_config_and_selection_reads_follow_the_current_role(role_api: AccountApi, role: Role | None) -> None:
+@pytest.mark.parametrize("role", [None, Role.CONFIGURATION_MANAGER])
+def test_every_account_reads_configurations_with_or_without_a_role(role_api: AccountApi, role: Role | None) -> None:
     api = role_api
     operator = api.add("operator")
     token = api.token_headers("operator")
@@ -89,19 +90,22 @@ def test_config_and_selection_reads_follow_the_current_role(role_api: AccountApi
     me = api.call("GET", "/me", token).json()
     assert me["actor"] == "operator"
     assert me["roles"] == ([role.value] if role else [])
-    for endpoint in ("/configs", path, f"{path}/versions", f"{path}/versions/1"):
-        assert api.client.get(endpoint, headers=token).status_code == (200 if role else 403)
-    # Every signed-in account views the adapters, with or without a role.
-    for endpoint in ("/adapters", "/adapters/sample", "/adapters/sample/history", "/adapters/sample/versions/1.1.0"):
-        assert api.client.get(endpoint, headers=token).status_code == 200
-    for endpoint in ("/credentials", "/credentials/netbox-read"):
-        assert api.client.get(endpoint, headers=token).status_code == (
-            200 if role == Role.CONFIGURATION_MANAGER else 403
-        )
-    if role:
-        latest = api.client.get(f"{path}/versions", headers=token).json()["items"][0]["latest_run"]
-        assert (latest is not None) == (role == Role.VIEWER)
-    assert api.client.get("/runs", headers=token).status_code == (200 if role == Role.VIEWER else 403)
+    # Every signed-in account views configurations, adapters, stored credentials and runs, with or without a role.
+    for endpoint in (
+        "/configs",
+        path,
+        f"{path}/versions",
+        f"{path}/versions/1",
+        "/adapters",
+        "/adapters/sample",
+        "/adapters/sample/history",
+        "/adapters/sample/versions/1.1.0",
+        "/credentials",
+        "/credentials/netbox-read",
+        "/runs",
+    ):
+        assert api.client.get(endpoint, headers=token).status_code == 200, endpoint
+    assert api.client.get(f"{path}/versions", headers=token).json()["items"][0]["latest_run"] is not None
 
 
 def test_revocation_precedes_validation_and_idempotent_replay(
@@ -128,9 +132,6 @@ def test_revocation_precedes_validation_and_idempotent_replay(
 @pytest.mark.parametrize(
     ("method", "path", "body"),
     [
-        ("POST", "/runs", {"operation": "plan"}),
-        ("POST", "/runs", {"operation": "sync"}),
-        ("POST", "/runs/example/apply", {}),
         ("POST", "/adapters/install/file", {}),
         ("PUT", "/credentials/netbox-read/value", {"token": "unused"}),
     ],

@@ -55,7 +55,7 @@ def schedule_router(service: ScheduleService, authenticate: Any, idempotency_key
     @router.get("/schedules", response_model=SchedulePage, responses=_ERROR_RESPONSES)
     def list_schedules(
         *,
-        principal: Annotated[Principal, Depends(authenticate)],
+        _principal: Annotated[Principal, Depends(authenticate)],
         config_id: Annotated[str | None, Query(pattern=CONFIG_ID_PATTERN)] = None,
         state: Annotated[str | None, Query()] = None,
         operation: Literal["plan", "sync"] | None = None,
@@ -65,7 +65,6 @@ def schedule_router(service: ScheduleService, authenticate: Any, idempotency_key
         """Return one page of schedules, newest first; without ``state``, deleted schedules are left out."""
         return JSONResponse(
             content=service.list_schedules(
-                principal=principal,
                 operation=operation,
                 config_id=config_id,
                 state=state,
@@ -75,9 +74,9 @@ def schedule_router(service: ScheduleService, authenticate: Any, idempotency_key
         )
 
     @router.get("/schedules/{schedule_id}", response_model=ScheduleResource, responses=_ERROR_RESPONSES)
-    def get_schedule(schedule_id: str, principal: Annotated[Principal, Depends(authenticate)]) -> JSONResponse:
+    def get_schedule(schedule_id: str, _principal: Annotated[Principal, Depends(authenticate)]) -> JSONResponse:
         """Return one schedule, also a deleted schedule."""
-        return JSONResponse(content=service.get_schedule(schedule_id, principal))
+        return JSONResponse(content=service.get_schedule(schedule_id))
 
     @router.post("/schedules/{schedule_id}/change", response_model=ScheduleResource, responses=_ERROR_RESPONSES)
     async def change_schedule(

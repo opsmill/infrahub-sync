@@ -36,7 +36,6 @@ pytest.importorskip("fastapi")
 
 from fastapi.testclient import TestClient
 
-from infrahub_sync.account_roles import Role
 from infrahub_sync.client import ResultsResource, RunResource
 from infrahub_sync.product_store import (
     ExecutionMergeWriteback,
@@ -113,7 +112,7 @@ def test_no_credential_reaches_the_failure_record(case: FailureCase) -> None:
 def _service(tmp_path: Path) -> tuple[ProductProjection, TestClient, str]:
     """A product store with one claimed run, and a client of the Sync API over it."""
     projection = local_product_projection((tmp_path / "store").resolve())
-    resolver = seed_accounts(projection, {"owner": {"token": OWNER_TOKEN, "roles": (Role.VIEWER,)}}).resolver
+    resolver = seed_accounts(projection, {"owner": {"token": OWNER_TOKEN}}).resolver
     create_stored_credential_names(projection, SOURCE_CREDENTIAL, DESTINATION_CREDENTIAL)
     version = projection.create_configuration(_registered_package())
     projection.create_run(

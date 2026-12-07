@@ -12,7 +12,6 @@ import pytest
 pytest.importorskip("prefect")
 pytest.importorskip("fastapi")
 
-from infrahub_sync.account_roles import Role
 from infrahub_sync.configuration import ConfigurationPackage
 from infrahub_sync.configuration.removed_credential_format import STORED_VERSION_FORMAT_REMOVED_MESSAGE
 from infrahub_sync.product_store import ExecutionFinishWriteback
@@ -655,15 +654,12 @@ def test_a_request_does_not_overwrite_a_stop_that_was_saved_while_it_was_process
 @pytest.mark.parametrize(
     ("action", "body"), [("change", {"cron": "0 3 * * *"}), ("pause", {}), ("resume", {}), ("delete", {})]
 )
-def test_another_actor_without_applier_is_refused(api: ScheduleApi, action: str, body: dict[str, Any]) -> None:
-    api.projection.set_account_role(api.account_id("other"), Role.APPLIER, granted=False)
+def test_another_actor_without_a_role_acts_on_the_schedule(api: ScheduleApi, action: str, body: dict[str, Any]) -> None:
     created = api.create()
 
     response = api.post(created["schedule_id"], action, OTHER_TOKEN, **body)
 
-    assert response.status_code == 403, response.text
-    assert _error(response)["code"] == "forbidden"
-    assert api.get(created["schedule_id"]) == created
+    assert response.status_code == 200, response.text
 
 
 def test_another_actor_views_and_lists_a_schedule(api: ScheduleApi) -> None:
@@ -784,13 +780,10 @@ def test_the_events_of_a_schedule_are_listed_by_its_related_resource(api: Schedu
 
 
 def test_each_refused_request_writes_one_refused_event(api: ScheduleApi) -> None:
-    created = api.create()
-    schedule_id = created["schedule_id"]
+    api.create()
 
     api.client.post("/schedules", json=api.body(name="another"), headers=headers())
     api.client.post("/schedules", json=api.body(cron="0 2 * *", name="another"), headers=headers())
-    api.projection.set_account_role(api.account_id("other"), Role.APPLIER, granted=False)
-    api.post(schedule_id, "pause", OTHER_TOKEN)
     api.post("s-" + "0" * 32, "pause")
 
     refused = [event for event in api.projection.audit_events() if event.event_type == "infrahub_sync.schedule.refused"]
@@ -798,7 +791,6 @@ def test_each_refused_request_writes_one_refused_event(api: ScheduleApi) -> None
     assert [(event.operation, event.outcome, event.actor) for event in refused] == [
         ("schedule-create", "refused-schedule-exists-for-configuration", api.account_id("owner")),
         ("schedule-create", "refused-schedule-cron-invalid", api.account_id("owner")),
-        ("schedule-pause", "refused-authorization", api.account_id("other")),
         ("schedule-pause", "refused-schedule-not-found", api.account_id("owner")),
     ]
     assert api.event_types().count("infrahub_sync.schedule.created") == 1

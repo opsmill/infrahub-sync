@@ -89,7 +89,6 @@ def test_independent_grants_allow_install_upgrade_and_activation_and_reject_stal
     installed = api.client.post(install, headers=key, params={"reason": "new"}, content=first)
     assert installed.status_code == 201
     assert installed.json()["adapter"]["version"] == "1.0.0"
-    assert api.client.get("/credentials", headers=token).status_code == 403
     cred = {"name": "selected", "token": "test-field-value"}
     assert api.client.post("/credentials", headers=key, json=cred).status_code == 403
     assert api.client.post("/configs", headers=key, json={}).status_code == 403

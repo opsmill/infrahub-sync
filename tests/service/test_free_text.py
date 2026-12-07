@@ -14,7 +14,6 @@ import pytest
 pytest.importorskip("fastapi")
 pytest.importorskip("prefect")
 
-from infrahub_sync.account_roles import Role
 from infrahub_sync.client.models import (
     REASON_MAX_LENGTH,
     ApplyRunRequest,
@@ -67,7 +66,7 @@ _RUN_ROUTE_IDS = ["create", "verify", "apply", "resume", "approve", "cancel"]
 
 @pytest.fixture(name="api")
 def _api_fixture(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> AccountApi:
-    return build_account_api(tmp_path, monkeypatch, alice_roles=(Role.PLANNER, Role.APPROVER, Role.APPLIER))
+    return build_account_api(tmp_path, monkeypatch)
 
 
 def _post(api: AccountApi, path: str, headers: dict[str, str], body: dict[str, Any], *, key: str = "key-1") -> Response:

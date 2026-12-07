@@ -18,7 +18,6 @@ pytest.importorskip("fastapi")
 
 from fastapi.testclient import TestClient
 
-from infrahub_sync.account_roles import Role
 from infrahub_sync.configuration import ConfigurationPackage
 from infrahub_sync.product_store import (
     AuditEvent,
@@ -123,14 +122,8 @@ def _api_fixture(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> _Api:
     resolver = seed_accounts(
         projection,
         {
-            "owner": {
-                "token": OWNER_TOKEN,
-                "roles": (Role.PLANNER, Role.APPROVER, Role.APPLIER),
-            },
-            "other": {
-                "token": OTHER_TOKEN,
-                "roles": (Role.VIEWER,),
-            },
+            "owner": {"token": OWNER_TOKEN},
+            "other": {"token": OTHER_TOKEN},
             "admin": {"token": ADMIN_TOKEN, "administrator": True},
         },
     ).resolver
@@ -414,17 +407,14 @@ def test_a_withdrawal_retried_with_the_same_key_replays_the_stored_response(api:
     assert _outcomes(projection, "cancel") == ["accepted-withdrawn", "replayed"]
 
 
-def test_an_account_without_planner_cannot_withdraw_the_run(api: _Api) -> None:
+def test_an_account_without_a_role_withdraws_the_run_of_another_account(api: _Api) -> None:
     client, projection, _orchestration, version = api
     _stored_run(projection, version)
 
     response = _cancel(client, token=OTHER_TOKEN)
 
-    assert response.status_code == 403
-    assert response.json()["error"]["code"] == "forbidden"
-    stored = projection.lookup_run(RUN_ID).value
-    assert stored is not None
-    assert stored.phase == "planned"
+    assert response.status_code == 200, response.text
+    assert response.json()["run"]["phase"] == "cancelled"
 
 
 def test_an_administrator_may_withdraw_another_actors_run(api: _Api) -> None:

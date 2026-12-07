@@ -65,40 +65,29 @@ def test_already_issued_credentials_report_live_assignments(role_accounts: RoleA
         assert response.json()["actor"] == "alice"
         return response.json()
 
-    assert identity()["permissions"] == ["read-adapter-builds", "read-adapters"]
+    assert identity()["permissions"] == sorted(EVERY_ACCOUNT_PERMISSIONS)
     assert api.store.set_account_role(account_id, Role.CREDENTIAL_MANAGER, granted=True)
     assert api.store.set_account_role(account_id, Role.ADAPTER_MANAGER, granted=True)
     current = identity()
     assert current["roles"] == ["adapter-manager", "credential-manager"]
-    assert current["permissions"] == [
-        "manage-adapters",
-        "manage-credentials",
-        "read-adapter-builds",
-        "read-adapters",
-        "read-credentials",
-    ]
+    assert current["permissions"] == sorted(EVERY_ACCOUNT_PERMISSIONS | {"manage-adapters", "manage-credentials"})
     assert api.store.set_account_role(account_id, Role.ADAPTER_MANAGER, granted=False)
-    assert identity()["permissions"] == [
-        "manage-credentials",
-        "read-adapter-builds",
-        "read-adapters",
-        "read-credentials",
-    ]
+    assert identity()["permissions"] == sorted(EVERY_ACCOUNT_PERMISSIONS | {"manage-credentials"})
 
 
 def test_background_actor_uses_the_same_live_rights(role_accounts: RoleAccounts) -> None:
     api = role_accounts.api
     resolver = StoreAccountResolver(api.store, idle_seconds=600)
     actor = api.identifier("alice")
-    assert api.store.set_account_role(actor, Role.APPLIER, granted=True)
+    assert api.store.set_account_role(actor, Role.CREDENTIAL_MANAGER, granted=True)
     principal = resolver.principal_of(actor)
     assert principal is not None
     assert principal.name == "alice"
-    assert Permission.APPLY in principal.permissions
-    assert api.store.set_account_role(actor, Role.APPLIER, granted=False)
+    assert Permission.MANAGE_CREDENTIALS in principal.permissions
+    assert api.store.set_account_role(actor, Role.CREDENTIAL_MANAGER, granted=False)
     principal = resolver.principal_of(actor)
     assert principal is not None
-    assert principal.permissions == {"read-adapters", "read-adapter-builds"}
+    assert principal.permissions == EVERY_ACCOUNT_PERMISSIONS
     assert api.store.disable_account(actor)
     assert resolver.principal_of(actor) is None
     worker = resolver.principal_of(api.identifier("worker"))
@@ -113,23 +102,25 @@ def test_direct_role_decision_changes_existing_http_access(role_accounts: RoleAc
     subject = getattr(role_accounts, kind)["alice"]
     admin = role_accounts.tokens["admin"]
     url = "/accounts/alice/role-changes"
-    grant = {"action": "grant", "role": "viewer"}
-    revoke = {"action": "revoke", "role": "viewer"}
+    grant = {"action": "grant", "role": "configuration-manager"}
+    revoke = {"action": "revoke", "role": "configuration-manager"}
 
-    assert api.call("GET", "/configs", subject).status_code == 403
+    def validate() -> int:
+        return api.call("POST", "/configs/validate", subject, json={}).status_code
+
+    assert validate() == 403
     answer = api.call("POST", url, {**admin, "Idempotency-Key": "first"}, json=grant)
     assert answer.status_code == 200
     assert answer.json() == {"name": "alice", "state": "applied", **grant}
-    assert api.call("GET", "/configs", subject).status_code == 200
-    assert api.call("GET", "/accounts/alice", admin).json()["roles"] == ["viewer"]
-    assert api.call("GET", "/events", subject).status_code == 403
+    assert validate() == 400
+    assert api.call("GET", "/accounts/alice", admin).json()["roles"] == ["configuration-manager"]
     assert api.call("POST", url, {**admin, "Idempotency-Key": "first"}, json=revoke).status_code == 409
     assert api.call("POST", url, {**admin, "Idempotency-Key": "second"}, json=revoke).status_code == 200
     assert api.call("POST", url, {**admin, "Idempotency-Key": "first"}, json=grant).json() == answer.json()
-    assert api.call("GET", "/configs", subject).status_code == 403
-    assert api.call("GET", "/me", subject).json()["permissions"] == ["read-adapter-builds", "read-adapters"]
+    assert validate() == 403
+    assert api.call("GET", "/me", subject).json()["permissions"] == sorted(EVERY_ACCOUNT_PERMISSIONS)
     changes = [e for e in api.events() if e.event_type == "infrahub_sync.account.role_changed"]
-    assert sorted(e.operation for e in changes) == ["grant-viewer", "revoke-viewer"]
+    assert sorted(e.operation for e in changes) == ["grant-configuration-manager", "revoke-configuration-manager"]
     assert all(e.actor == api.identifier("admin") for e in changes)
 
 
@@ -139,7 +130,7 @@ def test_direct_role_decision_protects_accounts(role_accounts: RoleAccounts, tar
         "POST",
         f"/accounts/{target}/role-changes",
         {**role_accounts.tokens["admin"], "Idempotency-Key": "refuse"},
-        json={"action": "grant", "role": "viewer"},
+        json={"action": "grant", "role": "credential-manager"},
     )
     assert answer.status_code == 403
     assert not role_accounts.api.call("GET", f"/accounts/{target}", role_accounts.tokens["admin"]).json()["roles"]
@@ -150,7 +141,7 @@ def test_custody_checked_for_grants_and_promotions(role_accounts: RoleAccounts) 
     admin = role_accounts.tokens["admin"]
     manager = api.identifier("manager-one")
     target = api.store.create_account(name="provisioned", password_hash=None, custodian_id=manager)
-    request = {"action": "grant", "role": "planner"}
+    request = {"action": "grant", "role": "credential-manager"}
     path = "/accounts/provisioned/role-changes"
     headers = {**admin, "Idempotency-Key": "delegate"}
     for answer in (
@@ -160,7 +151,7 @@ def test_custody_checked_for_grants_and_promotions(role_accounts: RoleAccounts) 
         assert answer.status_code == 409
         assert answer.json()["error"]["code"] == "account-handoff-required"
     assert api.store.lookup_account(target.account_id) == target
-    assert api.store.set_account_role(manager, Role.PLANNER, granted=True)
+    assert api.store.set_account_role(manager, Role.CREDENTIAL_MANAGER, granted=True)
     assert api.call("POST", path, headers, json=request).status_code == 200
     assert api.store.disable_account(manager)
     assert api.call("POST", path, headers, json=request).status_code == 409
@@ -172,9 +163,7 @@ def test_denials_precede_key_or_secret_dependent_checks(role_accounts: RoleAccou
     path = "/configs/secret-in-path/versions/1/validate"
     answer = api.call("POST", path, subject, params={"branch": "untrusted"})
     assert answer.status_code == 403
-    assert api.call("POST", "/runs", subject, json={}).status_code == 403
     assert api.call("POST", "/accounts/alice/role-changes", subject, json={}).status_code == 403
-    assert api.call("GET", "/runs/foo/logs", subject).status_code == 403
     assert "secret-in-path" not in api.stored_text()
     assert all(e.actor == api.identifier("alice") for e in api.refusals("refused-authorization"))
 
@@ -218,11 +207,11 @@ def test_grant_and_revoke_over_loopback_http(
                 session = admin.sign_in("alice", PASSWORD)
                 with SyncClient(address, session.token) as alice:
                     assert set(alice.me().permissions) == EVERY_ACCOUNT_PERMISSIONS
-                    grant = RoleChangeRequest(role=Role.VIEWER, action="grant")
+                    grant = RoleChangeRequest(role=Role.CONFIGURATION_MANAGER, action="grant")
                     assert admin.change_account_role("alice", grant, idempotency_key="first").state == "applied"
-                    assert Permission.READ_RUNS in alice.me().permissions
-                    assert admin.get_account("alice").roles == (Role.VIEWER,)
-                    revoke = RoleChangeRequest(role=Role.VIEWER, action="revoke")
+                    assert Permission.MANAGE_CONFIGURATIONS in alice.me().permissions
+                    assert admin.get_account("alice").roles == (Role.CONFIGURATION_MANAGER,)
+                    revoke = RoleChangeRequest(role=Role.CONFIGURATION_MANAGER, action="revoke")
                     assert admin.change_account_role("alice", revoke).state == "applied"
                     assert set(alice.me().permissions) == EVERY_ACCOUNT_PERMISSIONS
         finally:
@@ -240,7 +229,7 @@ def test_handoff_then_retry_each_elevation(role_accounts: RoleAccounts, entry: s
     delegate = role_accounts.tokens["manager-two"]
     for name in ("manager-one", "manager-two"):
         api.store.set_account_role(api.identifier(name), Role.ACCOUNT_MANAGER, granted=True)
-    api.store.set_account_role(api.identifier("manager-two"), Role.APPLIER, granted=True)
+    api.store.set_account_role(api.identifier("manager-two"), Role.CREDENTIAL_MANAGER, granted=True)
     if custody == "create":
         created = api.call("POST", "/accounts", manager, json={"name": "subject", "password": PASSWORD})
         assert created.status_code == 201
@@ -252,11 +241,11 @@ def test_handoff_then_retry_each_elevation(role_accounts: RoleAccounts, entry: s
         )
     old_session = api.session_headers("subject")
     for resource in (api.call("GET", "/me", old_session), api.call("GET", "/accounts/subject", admin)):
-        assert "applier" in resource.json()["handoff_required_for"]
+        assert "credential-manager" in resource.json()["handoff_required_for"]
         assert "administrator" in resource.json()["handoff_required_for"]
         assert "account-manager" not in resource.json()["handoff_required_for"]
     old_token = bearer(api.call("POST", "/me/tokens", old_session, json={"name": "prior"}).json()["token"])
-    role = {"role": "applier", "action": "grant"}
+    role = {"role": "credential-manager", "action": "grant"}
     if entry == "promotion":
         method, path, headers, body = "PATCH", "/accounts/subject", admin, {"administrator": True}
     else:
@@ -281,7 +270,9 @@ def test_handoff_then_retry_each_elevation(role_accounts: RoleAccounts, entry: s
         assert api.call("GET", "/me", old).status_code == 401
     new = api.call("POST", "/auth/sign-in", json={"name": "subject", "password": NEW_PASSWORD})
     assert new.status_code == 200
-    assert Permission.APPLY.value in api.call("GET", "/me", bearer(new.json()["token"])).json()["permissions"]
+    assert (
+        Permission.MANAGE_CREDENTIALS.value in api.call("GET", "/me", bearer(new.json()["token"])).json()["permissions"]
+    )
 
 
 def test_manager_role_requests_visibility_decisions_and_self_changes(role_accounts: RoleAccounts) -> None:
@@ -291,20 +282,23 @@ def test_manager_role_requests_visibility_decisions_and_self_changes(role_accoun
     other = role_accounts.tokens["manager-two"]
     for name in ("manager-one", "manager-two"):
         api.store.set_account_role(api.identifier(name), Role.ACCOUNT_MANAGER, granted=True)
-    api.store.set_account_role(api.identifier("manager-one"), Role.PLANNER, granted=True)
+    api.store.set_account_role(api.identifier("manager-one"), Role.CREDENTIAL_MANAGER, granted=True)
     for action in ("grant", "revoke"):
         answer = api.call(
             "POST",
             "/accounts/alice/role-changes",
             {**manager, "Idempotency-Key": action},
-            json={"action": action, "role": "planner"},
+            json={"action": action, "role": "credential-manager"},
         )
         assert answer.status_code == 200
         assert bool(api.store.lookup_accounts([api.identifier("alice")])[api.identifier("alice")].roles) == (
             action == "grant"
         )
     ids = []
-    for name, role, action in (("alice", "applier", "grant"), ("manager-one", "planner", "revoke")):
+    for name, role, action in (
+        ("alice", "configuration-manager", "grant"),
+        ("manager-one", "credential-manager", "revoke"),
+    ):
         path = f"/accounts/{name}/role-changes"
         headers = {**manager, "Idempotency-Key": name}
         body = {"action": action, "role": role}
@@ -352,7 +346,7 @@ def test_managers_cannot_recover_or_mutate_a_more_privileged_account(
 ) -> None:
     api = role_accounts.api
     api.store.set_account_role(api.identifier("manager-one"), Role.ACCOUNT_MANAGER, granted=True)
-    api.store.set_account_role(api.identifier("alice"), Role.PLANNER, granted=True)
+    api.store.set_account_role(api.identifier("alice"), Role.CONFIGURATION_MANAGER, granted=True)
     assert (
         api.call(method, f"/accounts/alice{suffix}", role_accounts.tokens["manager-one"], json=body).status_code == 403
     )

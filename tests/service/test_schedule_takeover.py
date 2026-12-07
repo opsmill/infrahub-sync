@@ -17,14 +17,12 @@ import pytest
 pytest.importorskip("prefect")
 pytest.importorskip("fastapi")
 
-from infrahub_sync.account_roles import Role
 from infrahub_sync.configuration import ConfigurationPackage
 from infrahub_sync.product_store import ExecutionFinishWriteback, ProductRun, RunFilters
 from infrahub_sync.service import flow as service_flow
 from infrahub_sync.service.settings import REQUIRE_APPROVAL_ENV
 from tests.service.schedule_fixtures import (
     ADMIN_TOKEN,
-    OTHER_TOKEN,
     OWNER_TOKEN,
     WORKER_ID,
     ScheduleApi,
@@ -167,27 +165,6 @@ def test_a_take_over_leaves_a_schedule_stopped_for_another_reason_stopped(api: S
     assert response.status_code == 200, response.text
     assert (response.json()["owner"], response.json()["state"]) == ("admin", "stopped")
     assert api.stored(schedule_id).state_reason == "repeated-failures"
-
-
-@pytest.mark.parametrize("token", [OWNER_TOKEN, OTHER_TOKEN])
-def test_a_caller_without_applier_is_refused(api: ScheduleApi, token: str) -> None:
-    """Even the existing owner requires the role for this mode."""
-    schedule_id = api.create()["schedule_id"]
-
-    actor = "owner" if token == OWNER_TOKEN else "other"
-    api.projection.set_account_role(api.account_id(actor), Role.APPLIER, granted=False)
-    response = api.post(schedule_id, "take-over", token)
-
-    assert response.status_code == 403, response.text
-    assert response.json()["error"]["code"] == "forbidden"
-    assert api.stored(schedule_id).owner == api.account_id("owner")
-    refused = api.projection.audit_events()[-1]
-    assert (refused.event_type, refused.operation, refused.outcome) == (
-        "infrahub_sync.schedule.refused",
-        "schedule-take-over",
-        "refused-authorization",
-    )
-    assert TAKEN_OVER not in api.event_types()
 
 
 def test_a_take_over_of_an_unknown_or_deleted_schedule_is_refused(api: ScheduleApi) -> None:

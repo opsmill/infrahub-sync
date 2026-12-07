@@ -233,7 +233,7 @@ def _run_the_flow(api: _Api, secrets: _Secrets) -> None:
         f"/accounts/{_NAME}/role-changes",
         token=admin_session,
         expected=200,
-        json={"role": "planner", "action": "grant"},
+        json={"role": "credential-manager", "action": "grant"},
     )
 
     # The account signs in, fails to change its password once, then changes it.

@@ -41,7 +41,7 @@ def _api(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> AccountApi:
     return build_account_api(
         tmp_path,
         monkeypatch,
-        alice_roles=(Role.VIEWER, Role.CONFIGURATION_MANAGER),
+        alice_roles=(Role.CONFIGURATION_MANAGER,),
     )
 
 

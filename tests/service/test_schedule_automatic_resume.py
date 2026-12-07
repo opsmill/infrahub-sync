@@ -21,7 +21,6 @@ pytest.importorskip("fastapi")
 
 from fastapi.testclient import TestClient
 
-from infrahub_sync.account_roles import Role
 from infrahub_sync.product_store import (
     ApplyProgress,
     ProductRun,
@@ -76,7 +75,7 @@ def api(tmp_path: Path) -> _StepAPI:
     resolver = seed_accounts(
         projection,
         {
-            "owner": {"token": OWNER_TOKEN, "roles": (Role.APPLIER,)},
+            "owner": {"token": OWNER_TOKEN},
             "admin": {"token": ADMIN_TOKEN, "administrator": True},
         },
         environment_token=True,
