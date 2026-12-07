@@ -284,10 +284,14 @@ describe("PackageRegistration when the account loses the Configuration Manager r
     );
     const input = document.querySelector<HTMLInputElement>('input[type="file"]');
     if (!input) throw new Error("no file input");
-    fireEvent.change(input, { target: { files: [new File(["name: inventory"], "inventory.yml")] } });
+    fireEvent.change(input, {
+      target: { files: [new File(["name: inventory"], "inventory.yml")] },
+    });
     await screen.findByRole("dialog");
 
-    act(() => client.setQueryData(meQuery().queryKey, { administrator: false, permissions: [] } as never));
+    act(() =>
+      client.setQueryData(meQuery().queryKey, { administrator: false, permissions: [] } as never)
+    );
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(screen.getByRole("alert").textContent).toContain(
       "Publishing requires the Configuration Manager role."

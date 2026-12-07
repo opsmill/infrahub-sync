@@ -280,7 +280,11 @@ it("keeps the stage an open cancel dialog was opened for after the stage ends", 
   const dialog = await screen.findByRole("dialog");
   within(dialog).getByRole("heading", { name: "Cancel the plan in progress" });
   const ended = endpoints["/runs/run-1"] as { run: Record<string, unknown> };
-  endpoints["/runs/run-1"] = { ...ended, run: { ...ended.run, phase: "planned" }, orchestration: [] };
+  endpoints["/runs/run-1"] = {
+    ...ended,
+    run: { ...ended.run, phase: "planned" },
+    orchestration: [],
+  };
   await act(() => queryClient.invalidateQueries());
   await within(dialog).findByText("The plan ended while this dialog was open.");
   within(dialog).getByRole("heading", { name: "Cancel the plan in progress" });
@@ -350,7 +354,9 @@ it("falls back to a plan when Sync without review stops being allowed in an open
   fireEvent.click(await screen.findByRole("radio", { name: /Sync without review/ }));
   endpoints["/me"] = { ...(endpoints["/me"] as object), approval_required: true };
   await act(() => queryClient.invalidateQueries());
-  await waitFor(() => expect(screen.queryByRole("radio", { name: /Sync without review/ })).toBeNull());
+  await waitFor(() =>
+    expect(screen.queryByRole("radio", { name: /Sync without review/ })).toBeNull()
+  );
   expect((screen.getByRole("radio", { name: /Plan for review/ }) as HTMLInputElement).checked).toBe(
     true
   );
