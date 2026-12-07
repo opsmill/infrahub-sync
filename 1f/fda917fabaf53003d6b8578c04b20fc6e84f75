@@ -1,0 +1,41 @@
+frontend/src/features/schedules/ScheduleActionDialogs.tsx
+  s_f029e0e96f516c::t_e0a548582b9357 247-250,252
+  s_f029e0e96f516c::t_afb39d3a5437d9 251
+infrahub_sync/product_store/models.py
+  s_f029e0e96f516c::t_ed6dd3aa784d4b 1638-1642,1653
+infrahub_sync/service/adapter_routes.py
+  s_f029e0e96f516c::t_d706cf6be3c098 6-7
+infrahub_sync/service/liveness.py
+  s_f029e0e96f516c::t_1e8e3b2f7eb73c 532-536
+frontend/src/features/configurations/detail.ts
+  s_f029e0e96f516c::t_5f4a81d552cfa0 17,118
+frontend/src/domain/schedule-events.ts
+  s_f029e0e96f516c::t_3582cf47c52251 156-158
+frontend/src/routes/adapters.tsx
+  s_f029e0e96f516c::t_d706cf6be3c098 3,10-11,14
+frontend/src/features/runs/RunsPage.tsx
+  s_f029e0e96f516c::t_29be59f620b8d7 121
+  s_f029e0e96f516c::t_ad2fb61c5dab03 122,129,277,502
+frontend/src/domain/schedule-list.test.ts
+  s_f029e0e96f516c::t_1e8e3b2f7eb73c 137
+frontend/src/routes/account.tsx
+  s_f029e0e96f516c::t_a02bc6c9f3086c 69-70
+infrahub_sync/service/events.py
+  s_f029e0e96f516c::t_9bbec9b827bfc1 95,99,103,105,107
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "1ffda917fabaf53003d6b8578c04b20fc6e84f75",
+  "prompts": {},
+  "sessions": {
+    "s_f029e0e96f516c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f5607306-e3e7-4a52-bd7f-4f555dc38226",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": null
+    }
+  }
+}
