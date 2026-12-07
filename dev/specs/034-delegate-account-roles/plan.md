@@ -19,6 +19,22 @@ Python remains 3.10–3.13 for the base package and 3.11–3.13 for the service 
 | V–VI, tests and trust boundaries | Enforce authority in the service, preserve secret release only to worker. | Exercise actual HTTP requests, both databases and worker admission. Report refusals with fixed fields and no raw package, password or token. |
 | VII, simplicity | Use existing accounts, events, UI and package format. | No generic policy engine or connection registry. Ship adapters integration against 031 rather than duplicate it. |
 
+## Amendment of 2026-12-07
+
+The role catalog is cut to Configuration Manager, Adapter Manager, Credential Manager and Account
+Manager; see the amended [spec](spec.md) and [contract](contracts/authorization.md). These parts of
+the delivery plan below no longer apply:
+
+- the changed default and the migration for existing non-admins in item 1: there is no migration,
+  and no account loses access;
+- the bindings of verify, withdrawal, sync and cancel to Planner, Approver or Applier in item 3:
+  every account performs them;
+- the persisted pause for a lost role in item 5: a schedule stops only for a disabled or deleted
+  owner (`owner-not-found`), and the claim and resume checks require an active account.
+
+The rest of the plan, including the request lifecycle, the sign-in handoff and plan-only schedules,
+stands.
+
 ## Project structure and delivery
 
 1. **Foundation and US1.** Add a typed role catalog in `infrahub_sync/service/permissions.py`. Add storage and migrations per the data model. Expand both principal resolution paths. Centralize operation checks at routes and work admission, including package validation before destination access. Explicitly classify every existing route, including public, bootstrap, personal, operator and internal routes. Default undeclared protected operations to refused. In the first deliverable administrators can assign ordinary roles and a Configuration Manager can publish. Deploy the changed default for existing non-admins only together with the role checks on all existing endpoints.
@@ -36,7 +52,7 @@ Exercise unit policy truth tables and HTTP authorization with actual sessions an
 
 ## Complexity tracking
 
-The grant-request lifecycle exists to separate delegated administration from authority to elevate. Each pending request names one account and one role. The new schedule mode is necessary to deliver the approved Planner journey because the existing scheduler always submits a write.
+The grant-request lifecycle exists to separate delegated administration from authority to elevate. Each pending request names one account and one role. The new schedule mode lets an account schedule a saved plan only, because the existing scheduler always submits a write.
 
 ## Decisions after dual-lens critique
 
