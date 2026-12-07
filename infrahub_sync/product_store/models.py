@@ -1635,10 +1635,11 @@ class _ScheduledStartFacts(BaseModel):
 class ScheduledStartRun(_ScheduledStartFacts):
     """The decision that a scheduled start runs: the run to create, and whether it has branch review.
 
-    The run is a ``sync`` run with the trigger type ``scheduled``, not finished, with no artifact
-    reference and no execution: the store adds its one execution, already claimed. With
-    ``branch_review`` the run's destination branch is the derived branch name, and the store
-    writes a ``schedule_branches`` row in the state ``pending`` for it.
+    The run is a ``plan`` run of a ``plan`` schedule or a ``sync`` run of a ``sync`` schedule, with the
+    trigger type ``scheduled``, not finished, with no artifact reference and no execution: the store
+    adds its one execution, already claimed. With ``branch_review``, only for a ``sync`` run, the
+    run's destination branch is the derived branch name, and the store writes a ``schedule_branches``
+    row in the state ``pending`` for it.
     """
 
     kind: Literal["started"] = "started"
@@ -1649,7 +1650,7 @@ class ScheduledStartRun(_ScheduledStartFacts):
     def _require_a_new_scheduled_sync(self) -> ScheduledStartRun:
         run = self.run
         if run.trigger_type != "scheduled" or run.operation not in {"plan", "sync"}:
-            msg = "a scheduled start creates a sync run with the trigger type scheduled"
+            msg = "a scheduled start creates a plan or sync run with the trigger type scheduled"
             raise ValueError(msg)
         if run.finished_at is not None or run.outcome is not None or run.artifact_refs or run.prefect_executions:
             msg = "the run of a scheduled start must be unfinished, with no artifact reference and no execution"

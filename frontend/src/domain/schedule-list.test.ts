@@ -134,7 +134,7 @@ describe("groupSchedules", () => {
     expect(g.activeResting).toEqual([active2, active10]);
     expect(g.active).toEqual([failing, active2, active10]);
     expect(g.paused).toEqual([paused]);
-    // The "All" tab lists a schedule that needs action once, under "Needs action".
+    // A paused schedule needs no action, so the "Paused" group of the "All" tab lists it.
     expect(g.pausedResting).toEqual([paused]);
   });
 

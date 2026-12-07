@@ -153,13 +153,13 @@ const SETTING_VALUE_TYPES: Record<string, "string" | "number" | "boolean"> = {
   start_late_by_at_most_seconds: "number",
 };
 
+/** The settings whose stored value can be `null`: a plan schedule has no write target. */
+const NULLABLE_SETTINGS = new Set(["write_target"]);
+
 /**
  * A changed setting in words, such as "Version 2 → 3" or "Start late by at most: 30 minutes →
  * 45 minutes". A setting or a value this page does not know is shown as returned.
  */
-/** The settings whose stored value can be `null`: a plan schedule has no write target. */
-const NULLABLE_SETTINGS = new Set(["write_target"]);
-
 export function settingChangeText(change: SettingChange): string {
   const typed = (value: SettingChange["before"]) =>
     typeof value === SETTING_VALUE_TYPES[change.field] ||

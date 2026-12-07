@@ -118,15 +118,15 @@ export function RunsPage({ q, show = "all", config, schedule }: RunsSearch) {
   const canReadConfigs = hasPermission(me, "read-configurations");
   // The unfiltered schedule catalog includes write schedules.
   const canListSchedules = hasPermission(me, "read-write-schedules");
-  // One schedule can be read with the read permission of its operation.
-  const canReadSchedule = canReadSchedules(me);
+  // The Sync API reads one schedule for an account that holds either schedule read permission.
+  const canReadAnySchedule = canReadSchedules(me);
   const canStart =
     hasPermission(me, "plan") || (hasPermission(me, "sync") && !me?.approval_required);
   const configs = useQuery({ ...configsQuery(), enabled: canReadConfigs });
   const configData = canReadConfigs ? configs.data : undefined;
   const scheduleRead = useQuery({
     ...scheduleQuery(schedule ?? ""),
-    enabled: canReadSchedule && Boolean(schedule),
+    enabled: canReadAnySchedule && Boolean(schedule),
   });
 
   const listed = useMemo(() => runs.data?.pages.flatMap((p) => p.items) ?? [], [runs.data]);
@@ -274,7 +274,7 @@ export function RunsPage({ q, show = "all", config, schedule }: RunsSearch) {
             : "The schedule has started no run yet."}
         </p>
         <div className="mt-1 flex flex-wrap justify-center gap-2">
-          {canReadSchedule && (
+          {canReadAnySchedule && (
             <Link
               to="/schedules/$scheduleId"
               params={{ scheduleId: schedule }}
@@ -499,7 +499,7 @@ export function RunsPage({ q, show = "all", config, schedule }: RunsSearch) {
               </Select>
             </div>
           </div>
-          {schedule && canReadSchedule && (
+          {schedule && canReadAnySchedule && (
             <ScheduleFilter scheduleId={schedule} read={scheduleRead} onRemove={showAllSchedules} />
           )}
           {body}

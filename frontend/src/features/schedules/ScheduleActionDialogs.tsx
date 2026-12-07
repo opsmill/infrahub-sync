@@ -244,6 +244,12 @@ export function TakeOverScheduleDialog({ schedule, onClose }: DialogProps) {
             You become the owner of this schedule. Its next runs record you as the account that
             started them.
           </p>
+          {schedule.state === "paused" && (
+            <p>The schedule stays paused. Resume it to start runs again.</p>
+          )}
+          {schedule.state === "stopped" && schedule.state_reason !== "owner-not-found" && (
+            <p>The schedule stays stopped. Resume it when the reason it stopped no longer holds.</p>
+          )}
           <NextStartsUnder />
         </>
       }

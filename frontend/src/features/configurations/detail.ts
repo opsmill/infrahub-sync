@@ -14,6 +14,7 @@ import {
 } from "#/api/queries";
 import { diffMappings } from "#/domain/mapping";
 import { branchPrefill, lastAppliedVersion, listRunStates } from "#/domain/run-state";
+import { canReadSchedules } from "#/domain/schedules";
 import { describeSystem, mappedKinds } from "#/domain/systems";
 
 const RUNS_ACTIVE_MS = 2_000;
@@ -114,8 +115,7 @@ export function useConfigurationDetail(
     canPlan: hasPermission(me, "plan"),
     canSync: hasPermission(me, "sync") && !me?.approval_required,
     // Either read permission is enough: the Sync API lists only the schedules the account reads.
-    canReadSchedules:
-      hasPermission(me, "read-plan-schedules") || hasPermission(me, "read-write-schedules"),
+    canReadSchedules: canReadSchedules(me),
     configId,
     config,
     versions,

@@ -529,7 +529,11 @@ class RunLivenessReconciler:
         self._move(row, "waiting-resume", now, operations_not_checked=not_checked)
 
     def _step_resuming(self, row: AutomaticResume, now: datetime) -> None:
-        """End the record once the resume's execution has a verdict; an abandoned resume ends ``not-picked-up``."""
+        """End the record once the resume's execution has a verdict.
+
+        An abandoned resume ends ``not-picked-up`` while the account that sent the interrupted write
+        can still resume it, and ``refused`` with the code ``writer-not-found`` otherwise.
+        """
         run, link = self._execution(row.run_id, row.resume_flow_run_id)
         if run is not None and link is not None and link.terminal_at is None:
             return

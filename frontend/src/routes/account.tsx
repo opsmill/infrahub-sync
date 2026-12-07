@@ -66,8 +66,8 @@ function AccountPage() {
         </p>
       </header>
       <div className="flex max-w-3xl flex-col gap-8">
-        <section>
-          <h2 className="font-semibold">Access</h2>
+        <section aria-labelledby="account-access" className="flex flex-col gap-3">
+          <SectionHeading id="account-access" title="Access" />
           <p>Assigned roles: {me.data.roles?.map(accessLabel).join(", ") || "None"}</p>
           <p>Effective permissions: {me.data.permissions?.map(accessLabel).join(", ") || "None"}</p>
           <HandoffStatus rights={me.data.handoff_required_for} />

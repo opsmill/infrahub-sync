@@ -92,18 +92,19 @@ ACCOUNT_SIGNED_OUT = f"{_ACCOUNT_PREFIX}signed_out"
 ACCOUNT_CREATED = f"{_ACCOUNT_PREFIX}created"
 ACCOUNT_DISABLED = f"{_ACCOUNT_PREFIX}disabled"
 ACCOUNT_ENABLED = f"{_ACCOUNT_PREFIX}enabled"
-# An administrator set the password of an account.
+# An administrator or an Account Manager set the password of an account.
 ACCOUNT_PASSWORD_SET = f"{_ACCOUNT_PREFIX}password_set"
 # An account changed its own password.
 ACCOUNT_PASSWORD_CHANGED = f"{_ACCOUNT_PREFIX}password_changed"
-# An administrator ended the refusal that follows repeated failed sign-ins.
+# An administrator or an Account Manager ended the refusal that follows repeated failed sign-ins.
 ACCOUNT_UNLOCKED = f"{_ACCOUNT_PREFIX}unlocked"
 ACCOUNT_TOKEN_CREATED = f"{_ACCOUNT_PREFIX}token_created"
 ACCOUNT_TOKEN_DELETED = f"{_ACCOUNT_PREFIX}token_deleted"
-# An administrator changed the level of an account.
+# An administrator or an Account Manager granted or revoked a role of an account.
 ACCOUNT_ROLE_CHANGED = f"{_ACCOUNT_PREFIX}role_changed"
+# An administrator changed the level of an account.
 ACCOUNT_LEVEL_SET = f"{_ACCOUNT_PREFIX}level_set"
-# An administrator deleted an account. The store writes this event in the transaction of the deletion.
+# An administrator or an Account Manager deleted an account. The store writes this event in the transaction of the deletion.
 ACCOUNT_DELETED = f"{_ACCOUNT_PREFIX}deleted"
 # A request for an account action that was refused: its outcome says why.
 ACCOUNT_REFUSED = f"{_ACCOUNT_PREFIX}refused"

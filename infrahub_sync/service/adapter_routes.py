@@ -3,7 +3,8 @@
 ``adapter_router`` builds them and ``app.py`` mounts them once:
 
 - ``GET /adapters`` (one item for each adapter), ``GET /adapters/{name}``,
-  ``GET /adapters/{name}/history`` and ``GET /adapters/{name}/versions/{version}``, according to the catalog and build read permissions;
+  ``GET /adapters/{name}/history`` and ``GET /adapters/{name}/versions/{version}``, for a caller that holds
+  ``read-adapters`` (every account except ``worker``);
 - ``POST /adapters/install/file``, for a caller that holds ``manage-adapters`` (Adapter Managers and
   administrators), with ``Idempotency-Key`` and the query parameters ``reason``, ``check`` and
   ``allow_reserved_name``. Its body is the bytes of an adapter file, ``application/zip``;
