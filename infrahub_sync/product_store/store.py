@@ -281,8 +281,8 @@ CREATE UNIQUE INDEX IF NOT EXISTS accounts_name_key
     ON accounts (name_key);
 CREATE TABLE IF NOT EXISTS account_roles (
     account_id TEXT NOT NULL REFERENCES accounts(account_id),
-    role TEXT NOT NULL CHECK (role IN ('viewer', 'configuration-manager', 'adapter-manager', 'credential-manager',
-                                       'planner', 'approver', 'applier', 'account-manager')),
+    role TEXT NOT NULL CHECK (role IN ('configuration-manager', 'adapter-manager', 'credential-manager',
+                                       'account-manager')),
     PRIMARY KEY (account_id, role)
 );
 CREATE TABLE IF NOT EXISTS account_custody (
@@ -303,9 +303,6 @@ CREATE TABLE IF NOT EXISTS account_role_requests (
 );
 CREATE INDEX IF NOT EXISTS role_requests_requester ON account_role_requests(requester_id, request_id);
 CREATE INDEX IF NOT EXISTS role_requests_target ON account_role_requests(target_id, state);
-CREATE TABLE IF NOT EXISTS store_migrations (
-    name TEXT PRIMARY KEY
-);
 CREATE TABLE IF NOT EXISTS account_tokens (
     token_id TEXT PRIMARY KEY, account_id TEXT NOT NULL, name TEXT NOT NULL, digest TEXT NOT NULL,
     created_at TEXT NOT NULL, expires_at TEXT, last_used_at TEXT,
@@ -2261,16 +2258,6 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
                     for statement in _SCHEMA.split(";"):
                         if statement.strip():
                             cursor.execute(statement)
-                    # Claim the migration in this transaction. SQLite takes its writer lock here;
-                    # PostgreSQL already holds the initialization advisory lock.
-                    cursor.execute(
-                        "INSERT INTO store_migrations (name) VALUES ('account-roles-viewer') ON CONFLICT (name) DO NOTHING"
-                    )
-                    if cursor.rowcount == 1:
-                        cursor.execute(
-                            "INSERT INTO account_roles (account_id, role) SELECT account_id, 'viewer' FROM accounts "
-                            "WHERE deleted_at IS NULL AND NOT administrator AND NOT environment_managed"
-                        )
                     column_query = (
                         _SELECT_SQLITE_TABLE_COLUMNS if self._dialect == "sqlite" else _SELECT_POSTGRESQL_TABLE_COLUMNS
                     )
@@ -5795,15 +5782,15 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
     def _check_start_authority(
         self, cursor: _Cursor, schedule: ScheduleRecord, decision: ScheduledStartDecision
     ) -> None:
-        """Order a start's owner decision with grants or revocations in the same transaction."""
+        """Order a start's owner decision with a disable or a deletion of the owner in the same transaction."""
         try:
-            owner = account_statements.lock_active_account(cursor, self._sql, schedule.owner)
-            loss = None if owner.allows(schedule_permission(schedule.operation)) else "permission-lost"
+            account_statements.lock_active_account(cursor, self._sql, schedule.owner)
+            loss = None
         except account_statements.AccountNotActiveError:
             loss = "owner-not-found"
         expected = (
             decision.cause
-            if isinstance(decision, ScheduledStartNotRun) and decision.cause in {"owner-not-found", "permission-lost"}
+            if isinstance(decision, ScheduledStartNotRun) and decision.cause == "owner-not-found"
             else None
         )
         if expected != loss:
@@ -5820,14 +5807,14 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
         of the Sync API made from the schedule as it was read is refused and reads it again.
         Any other cause does nothing.
         """
-        if cause not in {"approval-required", "owner-not-found", "permission-lost"}:
+        if cause not in {"approval-required", "owner-not-found"}:
             return
         cursor.execute(
             self._sql(
                 "UPDATE schedules SET state = ?, state_reason = ?, "
                 "prefect_synced = FALSE, waiting_start_at = NULL, updated_at = ? WHERE schedule_id = ?"
             ),
-            ("paused" if cause == "permission-lost" else "stopped", cause, _utc_iso(now), schedule_id),
+            ("stopped", cause, _utc_iso(now), schedule_id),
         )
 
     def _insert_scheduled_run(  # pylint: disable=too-many-arguments,too-many-positional-arguments

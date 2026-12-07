@@ -1368,7 +1368,7 @@ ScheduleWriteTarget: TypeAlias = Literal["branch-review", "default-branch"]
 ScheduleOverlapPolicy: TypeAlias = Literal["reject", "queue"]
 ScheduleState: TypeAlias = Literal["active", "paused", "stopped", "deleted"]
 # Why a schedule is in the state ``stopped``.
-ScheduleStateReason: TypeAlias = Literal["permission-lost", "owner-not-found", "approval-required", "repeated-failures"]
+ScheduleStateReason: TypeAlias = Literal["owner-not-found", "approval-required", "repeated-failures"]
 ScheduleBranchState: TypeAlias = Literal["pending", "open", "removed", "replaced", "kept"]
 # The fewest and the most seconds a scheduled run may start after its start time.
 MIN_START_LATE_SECONDS = 60
@@ -1438,11 +1438,7 @@ class ScheduleRecord(BaseModel):
         ):
             msg = "only a sync schedule has write settings"
             raise ValueError(msg)
-        if self.state_reason == "permission-lost":
-            if self.state != "paused":
-                msg = "loss of permission pauses a schedule"
-                raise ValueError(msg)
-        elif (self.state == "stopped") is (self.state_reason is None):
+        if (self.state == "stopped") is (self.state_reason is None):
             msg = "a schedule holds a state reason only in the state stopped, and always there"
             raise ValueError(msg)
         if self.write_when_left_out and self.write_target == "branch-review":
@@ -1590,7 +1586,6 @@ SCHEDULE_START_OPERATION = "schedule-start"
 
 # Why an admitted start of an active schedule creates no run.
 ScheduledStartNotRunCause: TypeAlias = Literal[
-    "permission-lost",
     "missed",
     "skipped-run-in-progress",
     "skipped-approved-change-open",

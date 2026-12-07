@@ -71,9 +71,9 @@ INDEPENDENTLY_AUTHORIZED = {
 RUN_CREATION = "POST /runs"
 RUN_CANCELLATION = "POST /runs/{run_id}/cancel"
 ROUTE_PERMISSIONS = {
-    "GET /adapter-builds/{build_job_id}": Permission.READ_ADAPTER_BUILDS,
-    "GET /adapters/{name}": Permission.READ_ADAPTER_BUILDS,
-    "GET /adapters/{name}/history": Permission.READ_ADAPTER_BUILDS,
+    "GET /adapter-builds/{build_job_id}": Permission.READ_ADAPTERS,
+    "GET /adapters/{name}": Permission.READ_ADAPTERS,
+    "GET /adapters/{name}/history": Permission.READ_ADAPTERS,
     "GET /adapters": Permission.READ_ADAPTERS,
     "GET /adapters/{name}/versions/{version}": Permission.READ_ADAPTERS,
     "GET /configs": Permission.READ_CONFIGURATIONS,

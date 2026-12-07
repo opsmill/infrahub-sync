@@ -801,14 +801,13 @@ class ScheduleService:  # pylint: disable=too-many-instance-attributes
     async def take_over(
         self, schedule_id: str, request: ScheduleActionRequest, principal: Principal, idempotency_key: str
     ) -> tuple[int, dict[str, Any]]:
-        """Bind an eligible Planner or Applier to future starts of the schedule.
+        """Make the caller the account responsible for future starts of the schedule.
 
         A schedule stopped because its owner's account is disabled or deleted becomes active, unless it
         writes to the default branch while the Sync API requires approval: it then stays stopped
         with the reason ``approval-required``, as the start of the API process would stop it, and
         the ``schedule.stopped`` event records the new reason. A schedule stopped for another
-        reason keeps its state. Taking over a permission-lost pause re-enables it after the
-        write policy check. A manually paused schedule stays paused.
+        reason keeps its state. A manually paused schedule stays paused.
 
         Raises:
             ServiceAPIError: ``403 forbidden`` for a caller without the right to manage the schedule,
@@ -824,7 +823,7 @@ class ScheduleService:  # pylint: disable=too-many-instance-attributes
             changes: dict[str, Any] = {}
             if schedule.owner != principal.actor:
                 changes["owner"] = principal.actor
-            if schedule.state_reason in ("owner-not-found", "permission-lost"):
+            if schedule.state_reason == "owner-not-found":
                 if self._reason_holds(schedule, "approval-required"):
                     changes.update(state="stopped", state_reason="approval-required")
                     stopped_again.append(schedule)

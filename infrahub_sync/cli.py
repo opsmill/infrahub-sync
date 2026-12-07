@@ -3216,16 +3216,6 @@ def _echo_schedule_warnings(schedule: ScheduleResource, *, name_it: bool = False
         action = _STOPPED_ACTIONS.get(schedule.state_reason or "")
         if action is not None:
             warnings.append(f"hint: {action}")
-    if schedule.state == "paused" and schedule.state_reason == "permission-lost":
-        role = "Planner" if schedule.operation == "plan" else "Applier"
-        warnings.extend(
-            (
-                f"warning: this schedule is paused: its owner {schedule.owner} no longer holds {role}, "
-                "which its runs need (permission-lost)",
-                f"hint: an account with {role} or an administrator reviews the schedule and takes it over with "
-                "`schedules take-over`, or the owner resumes it with `schedules resume` after getting the role back",
-            )
-        )
     if schedule.waiting_for_adapter_action is not None:
         warnings.extend(_adapter_action_warnings(schedule.waiting_for_adapter_action))
     elif schedule.refused_for_adapter is not None:

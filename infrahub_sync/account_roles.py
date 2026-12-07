@@ -12,13 +12,9 @@ if TYPE_CHECKING:
 class Role(str, Enum):
     """An assignable human role with a stable wire key."""
 
-    VIEWER = "viewer"
     CONFIGURATION_MANAGER = "configuration-manager"
     ADAPTER_MANAGER = "adapter-manager"
     CREDENTIAL_MANAGER = "credential-manager"
-    PLANNER = "planner"
-    APPROVER = "approver"
-    APPLIER = "applier"
     ACCOUNT_MANAGER = "account-manager"
 
     @property
@@ -41,7 +37,6 @@ class Permission(str, Enum):
     READ_ADAPTERS = "read-adapters"
     READ_CREDENTIALS = "read-credentials"
     MANAGE_CONFIGURATIONS = "manage-configurations"
-    READ_ADAPTER_BUILDS = "read-adapter-builds"
     MANAGE_ADAPTERS = "manage-adapters"
     MANAGE_CREDENTIALS = "manage-credentials"
     PLAN = "plan"
@@ -66,87 +61,43 @@ class Permission(str, Enum):
 
 
 _ROLE_PERMISSIONS = {
-    Role.VIEWER: frozenset(
-        {
-            Permission.READ_CONFIGURATIONS,
-            Permission.READ_RUNS,
-            Permission.READ_PLANS,
-            Permission.READ_RESULTS,
-            Permission.READ_LOGS,
-            Permission.READ_ARTIFACTS,
-            Permission.READ_PLAN_SCHEDULES,
-            Permission.READ_WRITE_SCHEDULES,
-        }
-    ),
-    Role.CONFIGURATION_MANAGER: frozenset(
-        {
-            Permission.READ_CONFIGURATIONS,
-            Permission.READ_ADAPTERS,
-            Permission.READ_CREDENTIALS,
-            Permission.MANAGE_CONFIGURATIONS,
-        }
-    ),
-    Role.ADAPTER_MANAGER: frozenset(
-        {
-            Permission.READ_ADAPTERS,
-            Permission.READ_ADAPTER_BUILDS,
-            Permission.MANAGE_ADAPTERS,
-        }
-    ),
-    Role.CREDENTIAL_MANAGER: frozenset(
-        {
-            Permission.READ_CREDENTIALS,
-            Permission.MANAGE_CREDENTIALS,
-        }
-    ),
-    Role.PLANNER: frozenset(
-        {
-            Permission.READ_CONFIGURATIONS,
-            Permission.READ_RUNS,
-            Permission.READ_PLANS,
-            Permission.READ_PLAN_SCHEDULES,
-            Permission.PLAN,
-            Permission.CANCEL_PLAN,
-            Permission.MANAGE_PLAN_SCHEDULES,
-        }
-    ),
-    Role.APPROVER: frozenset(
-        {
-            Permission.READ_RUNS,
-            Permission.READ_PLANS,
-            Permission.VERIFY,
-            Permission.APPROVE,
-            Permission.CANCEL_VERIFY,
-        }
-    ),
-    Role.APPLIER: frozenset(
-        {
-            Permission.READ_CONFIGURATIONS,
-            Permission.READ_RUNS,
-            Permission.READ_PLANS,
-            Permission.READ_RESULTS,
-            Permission.READ_WRITE_SCHEDULES,
-            Permission.VERIFY,
-            Permission.SYNC,
-            Permission.APPLY,
-            Permission.RESUME,
-            Permission.CANCEL_WRITE,
-            Permission.CANCEL_VERIFY,
-            Permission.MANAGE_WRITE_SCHEDULES,
-        }
-    ),
-    Role.ACCOUNT_MANAGER: frozenset(
-        {
-            Permission.MANAGE_ACCOUNTS,
-            Permission.REQUEST_ROLES,
-        }
-    ),
+    Role.CONFIGURATION_MANAGER: frozenset({Permission.MANAGE_CONFIGURATIONS}),
+    Role.ADAPTER_MANAGER: frozenset({Permission.MANAGE_ADAPTERS}),
+    Role.CREDENTIAL_MANAGER: frozenset({Permission.MANAGE_CREDENTIALS}),
+    Role.ACCOUNT_MANAGER: frozenset({Permission.MANAGE_ACCOUNTS, Permission.REQUEST_ROLES}),
 }
 
-
-# Every signed-in human account views the adapters, their versions, history and build jobs, with
-# or without a role, as before roles existed. The ``worker`` account is not a human account.
-EVERY_ACCOUNT_PERMISSIONS: frozenset[Permission] = frozenset({Permission.READ_ADAPTERS, Permission.READ_ADAPTER_BUILDS})
+# Every signed-in human account, with or without a role, views everything that is not a secret value
+# (configurations, runs, plans, results, logs, artifacts, schedules, adapters, stored credential
+# names and fields, events) and runs syncs: plan, verify, approve, sync, apply, resume, cancel and
+# manage schedules. The roles above add the management of configurations, adapters, credentials and
+# accounts. The ``worker`` account is not a human account and holds none of these.
+EVERY_ACCOUNT_PERMISSIONS: frozenset[Permission] = frozenset(
+    {
+        Permission.READ_CONFIGURATIONS,
+        Permission.READ_RUNS,
+        Permission.READ_PLANS,
+        Permission.READ_RESULTS,
+        Permission.READ_LOGS,
+        Permission.READ_ARTIFACTS,
+        Permission.READ_PLAN_SCHEDULES,
+        Permission.READ_WRITE_SCHEDULES,
+        Permission.READ_ADAPTERS,
+        Permission.READ_CREDENTIALS,
+        Permission.READ_EVENTS,
+        Permission.PLAN,
+        Permission.CANCEL_PLAN,
+        Permission.MANAGE_PLAN_SCHEDULES,
+        Permission.VERIFY,
+        Permission.APPROVE,
+        Permission.CANCEL_VERIFY,
+        Permission.SYNC,
+        Permission.APPLY,
+        Permission.RESUME,
+        Permission.CANCEL_WRITE,
+        Permission.MANAGE_WRITE_SCHEDULES,
+    }
+)
 
 
 def schedule_permission(operation: str) -> Permission:

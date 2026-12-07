@@ -38,7 +38,6 @@ from infrahub_sync.product_store.claim_proof import current_claim_proof
 
 from . import schedule_cadence
 from .events import (
-    SCHEDULE_PAUSED,
     SCHEDULE_PROPOSED_CHANGE_KEPT,
     SCHEDULE_START,
     SCHEDULE_START_FAILED,
@@ -301,9 +300,6 @@ def decide_start(  # noqa: PLR0911  # pylint: disable=too-many-arguments,too-man
         # The start then runs as no one: it creates no run and the admission stops the schedule.
         events.append(_start_event(schedule, SCHEDULE_START_SKIPPED, "skipped-owner-not-found", start, now))
         return not_run("owner-not-found", _stopped_event(schedule, "owner-not-found", now))
-    if not owner.allows(schedule_permission(schedule.operation)):
-        events.append(_start_event(schedule, SCHEDULE_START_SKIPPED, "skipped-permission-lost", start, now))
-        return not_run("permission-lost", _stopped_event(schedule, "permission-lost", now))
     if schedule.write_target == "default-branch" and approval_required():
         # The worker's own check of research R6, so that no gap in the checks of the Sync API
         # lets a schedule write to the default branch with no approved plan (FR-002). The
@@ -410,7 +406,7 @@ def decide_start(  # noqa: PLR0911  # pylint: disable=too-many-arguments,too-man
 def _stopped_event(schedule: ScheduleRecord, reason: str, now: datetime) -> AuditEvent:
     """Build the ``schedule.stopped`` event of an admission that stops the schedule for ``reason``."""
     return schedule_event(
-        event_type=SCHEDULE_PAUSED if reason == "permission-lost" else SCHEDULE_STOPPED,
+        event_type=SCHEDULE_STOPPED,
         actor=schedule.owner,
         operation=SCHEDULE_START,
         reason=None,
