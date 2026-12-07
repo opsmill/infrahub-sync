@@ -16,6 +16,29 @@ A reviewed sync has these steps:
 6. Optional, unless the Sync API requires it: approve the plan.
 7. Apply the reviewed plan.
 
+Each step needs a built-in role, so one person can do every step, or several people can share
+the steps. One account plans, another approves and a third applies the same run:
+
+| Step | Command | Roles that allow it |
+| --- | --- | --- |
+| Register a package or add a version, and validate a registered version | `configs register`, `configs version`, `configs validate` | Configuration Manager |
+| List and view configurations | `configs list`, `configs show` | Viewer, Configuration Manager, Planner or Applier |
+| Create a plan | `plan` | Planner |
+| List runs, read a run and its plan | `runs list`, `runs show`, `runs plan` | Viewer, Planner, Approver or Applier |
+| Read the results of a run | `runs results` | Viewer or Applier |
+| Read the logs and the artifacts of a run | `runs logs`, `runs artifacts` | Viewer |
+| Verify a plan | `verify` | Approver or Applier |
+| Approve a plan | `approve` | Approver |
+| Apply a plan, resume an interrupted apply, or run `sync` | `apply`, `runs resume`, `sync` | Applier |
+| Cancel a plan stage, or withdraw a finished plan | `runs cancel` | Planner |
+| Cancel a verify stage | `runs cancel` | Approver or Applier |
+| Cancel a write stage | `runs cancel` | Applier |
+
+An administrator can do every step. Each role acts on the runs of every account, not only on
+the runs that its holder started. A refused request answers `403 forbidden`; for a run or a
+schedule, the message names the roles that allow it. The roles and how to grant them are described in
+[Built-in roles](./guides/accounts.mdx#built-in-roles).
+
 ## Connect the CLI to the Sync API
 
 The commands on this page are written as `infrahub-sync <command>`. To get the CLI, see
@@ -57,9 +80,9 @@ To check the token before you start, run:
 infrahub-sync whoami
 ```
 
-It prints the `actor` that the token authenticates as and whether that actor is an
-`administrator`. Only an administrator can register packages. A token the service does not
-accept fails with an authentication error.
+It prints the `actor` that the token authenticates as, whether that actor is an
+`administrator`, and its `roles` and `permissions`. A token the service does not accept fails
+with an authentication error.
 
 In the commands below, replace `CONFIG_ID`, `RUN_ID`, and `CHECKSUM` with the values that
 the previous command printed, and `BRANCH` with the destination branch. Wherever a command
@@ -68,9 +91,10 @@ an identifier first, then as a name. A name belongs to one configuration only.
 
 ## Register the package
 
-The package names a stored credential in its source block and in its destination block. An
-administrator creates each one before the registration; the command asks for the value and does
-not echo it. See [Manage stored credentials](./guides/credentials.mdx).
+Registering needs the Configuration Manager role. The package names a stored credential in its
+source block and in its destination block. A Credential Manager or an administrator creates each
+one before the registration; the command asks for the value and does not echo it. See
+[Manage stored credentials](./guides/credentials.mdx).
 
 ```bash
 infrahub-sync credentials create netbox-token
@@ -478,7 +502,8 @@ the refusal in the audit history:
 - The run was cancelled (`run-cancelled`).
 - The run already has an approval (`already-approved`). The error shows the existing approval.
 
-Only the actor who started the run, or an administrator, can approve it. Approval does not run
+An account with the Approver role, or an administrator, can approve the plan of any account,
+its own included. Approver does not allow `apply`, and Applier does not allow `approve`. Approval does not run
 the destination checks: when the destination changes after the approval, `apply` still
 refuses, and `verify` reports the failure beforehand.
 
@@ -495,6 +520,19 @@ infrahub-sync runs show RUN_ID
 The service compares the checksum with the saved plan and refuses a mismatch before it
 writes. The CLI never reads or builds a local plan. When `runs show` reports
 `phase: applied` and `execution_state: completed`, the apply is finished.
+
+The Sync API checks the role of the account that sent `apply` a second time, when a worker
+picks up the write:
+
+- When the account lost Applier, or was disabled or deleted, before a worker picked up the
+  write, the worker does not start it and the destination receives no write. The stage ends
+  `abandoned`. A run whose first `apply` or whose `sync` ends this way is in phase `abandoned`
+  and cannot be applied; create a new plan. A run whose resume ends this way stays interrupted,
+  and an account that holds Applier verifies and resumes it.
+- When a worker already started the write, a later revocation does not stop it. The write
+  finishes. A later resume of the run needs an account that holds Applier at that time.
+
+The same rule applies to `sync` and `runs resume`.
 
 When the plan leaves out records, the apply needs your confirmation that you reviewed them.
 Add `--confirm-left-out`:
@@ -614,7 +652,9 @@ The list does not show whether a version was registered without validation. Run
 
 `runs artifacts RUN_ID` lists the files that the service kept for a run.
 `runs cancel RUN_ID` cancels a run's stage that is still running, or withdraws a finished
-plan; see [Withdraw a plan](#withdraw-a-plan). It asks for confirmation, or refuses when it
+plan; see [Withdraw a plan](#withdraw-a-plan). The role that the cancellation needs depends on
+the stage: Planner for a plan stage and for a finished plan, Approver or Applier for a verify
+stage, and Applier for an apply, a resume or a `sync` stage. It asks for confirmation, or refuses when it
 cannot ask; `--yes` skips the question. Cancelling a run that is writing can leave an
 `ambiguous` outcome, because the worker may already have changed the destination.
 
@@ -907,7 +947,7 @@ these cases:
   prints `hint: run infrahub-sync approve RUN_ID --expected-checksum CHECKSUM first`.
 - Another resume of the run is running (`run-execution-conflict`).
 
-Only the actor who started the run, or an administrator, can resume it. Every resume request,
+An account with the Applier role, or an administrator, can resume the run of any account. Every resume request,
 accepted or refused, is recorded in the run's audit history and event list.
 
 A resume runs again the checks that run before the first write of an apply. When a node of an
@@ -962,6 +1002,12 @@ The resume lines of `runs show` and the run page of the web interface name
 `infrahub_sync.run.automatic_resume_started` when the Sync API submits a resume, and
 `infrahub_sync.run.automatic_resume_not_started`, with the reason code, when it does not resume
 the run; see [List events](./reference/sync-http-api.mdx#list-events).
+
+An automatic resume acts for the account that sent the interrupted write. The Sync API checks
+that this account still holds Applier, or is an administrator, before the check and before the
+resume. When it does not, the Sync API does not resume the run, and `runs show` says that the
+interrupted writer lacks current Applier access and that an Applier can verify and resume the
+run.
 
 While the Sync API waits for a live worker, your own `verify` or `runs resume` stops the
 automatic resume, and its block then says that a person ran `verify` or `runs resume` while the

@@ -2,8 +2,8 @@
 title: Schedule sync runs
 ---
 
-A schedule starts a `sync` run of one registered configuration version at the times of a cron
-expression, with nobody present. This page describes how a team creates a schedule, reviews what
+A schedule starts a `sync` run, or a plan run, of one registered configuration version at the
+times of a cron expression, with nobody present. This page describes how a team creates a schedule, reviews what
 its runs write, and checks that the schedule still runs. The last part of the page describes how
 to start runs from cron, CI or another workflow tool instead.
 
@@ -17,7 +17,7 @@ change the cron expression of the existing schedule, for example from `0 2 * * *
 
 Prefect, the task manager of the Sync service, holds the cadence of each schedule and creates its
 flow runs. At each start time, a Sync worker checks the schedule and the runs in progress, then
-either creates a `sync` run or records why it created none. The Sync API takes no part in a start,
+either creates a run or records why it created none. The Sync API takes no part in a start,
 so a start still runs while the Sync API is stopped. The Prefect server and a Sync worker must be
 running.
 
@@ -26,7 +26,8 @@ A run that a schedule starts records:
 - `trigger_type: scheduled`, the `schedule_id` and the start time of the cadence in
   `scheduled_start_at`;
 - the schedule's owner as its actor. The owner is the account that created the schedule, or the
-  administrator who took it over.
+  account that later took it over, resumed it, or changed one of its settings while it was
+  active.
 
 A run that a person or another system starts records `trigger_type: manual`.
 
@@ -233,6 +234,45 @@ the next flow run of the schedule:
 
 In these cases `next_start_at` can name a start that does not run.
 
+## Schedules and roles
+
+A schedule has one of two operations, and each operation needs its own role:
+
+| Operation | What each run does | Role to create, change, pause, resume, delete or take over the schedule |
+| --- | --- | --- |
+| `sync` | Plans and writes to the destination, as `infrahub-sync sync` does. | Applier |
+| `plan` | Saves a plan, as `infrahub-sync plan` does. It creates no branch, writes nothing and opens no proposed change. | Planner |
+
+An administrator can manage schedules of both operations. Viewer can view schedules of both
+operations; Planner views plan schedules, and Applier views write schedules.
+
+`infrahub-sync schedules create` creates `sync` schedules. The schedule form of the web interface
+offers the operations that your account can choose, as "Plan only" and "Plan and write". Through
+the Sync API, a request to
+create or change a schedule sets `operation` to `plan` or `sync`; a creation that omits it creates
+a `sync` schedule, and a change that omits it keeps the operation. A `plan` schedule accepts no
+write setting. A change from one operation to the other needs the role of both operations.
+
+Any account with the role of the schedule's operation can act on the schedule, whether or not it
+owns it. When such an account resumes the schedule, takes it over, or changes a setting while the
+schedule is active, it becomes the owner, and the next runs record it as their actor.
+
+At each start, the Sync API checks that the owner still holds the role of the operation:
+
+- When the owner's account is disabled or deleted, the schedule stops with the reason
+  `owner-not-found`; see [A stopped schedule](#a-stopped-schedule).
+- When the owner no longer holds the role, the schedule is paused with the reason
+  `permission-lost`, before the run starts. That start creates no run and writes nothing.
+  `schedules show` prints `state: paused` and `state_reason: permission-lost`, and the event list
+  records the paused schedule and the skipped start.
+
+To start the schedule again, an account that holds the role reviews the schedule, then takes it
+over with `infrahub-sync schedules take-over <schedule>` or resumes it with
+`infrahub-sync schedules resume <schedule>`. Either action makes that account the owner and the
+schedule active again, unless it writes to the default branch while the Sync API requires
+approval: it then stops with the reason `approval-required`. A run that was already writing when
+the owner lost the role is not stopped and finishes.
+
 ## A stopped schedule
 
 A schedule stops, and starts no run, for one of three reasons. `schedules show` prints the reason
@@ -240,7 +280,7 @@ and the action it needs:
 
 | Reason | When | What to do |
 | --- | --- | --- |
-| `owner-not-found` | The owner's account is disabled or deleted, when the worker handles a start, when the Sync API starts, or when a resume finds it. | An administrator takes the schedule over with `infrahub-sync schedules take-over`, or enables the owner's account, and the schedule is resumed. A deleted account cannot be enabled again. |
+| `owner-not-found` | The owner's account is disabled or deleted, when the worker handles a start, when the Sync API starts, or when a resume finds it. | An account with the role of the schedule's operation takes the schedule over with `infrahub-sync schedules take-over`, or an administrator or an Account Manager enables the owner's account and the schedule is resumed. A deleted account cannot be enabled again. |
 | `approval-required` | The schedule writes to the default branch and the Sync API requires approval, when the Sync API starts, when a resume finds it, or when the worker handles a start. | Change the write target to `branch-review` with `infrahub-sync schedules change <schedule> --write-to-branch-review`. The schedule is then active again. |
 | `repeated-failures` | Five runs in a row failed, were interrupted or ended ambiguous. | Check the last runs of the schedule, then resume it. |
 
@@ -249,8 +289,8 @@ or missed start, a run that a person cancelled, a run that stopped for a review 
 out and a run refused because it could not load its adapter do not change the count. While the
 latest run of an active schedule was refused for its adapter, `schedules show` and `schedules list`
 warn that the runs are refused, and name the configuration and the cause code. When an install or an
-activation repairs the cause, the warning says that the schedule waits for one, and an administrator
-installs another version with `infrahub-sync adapters install` or makes a kept version active with
+activation repairs the cause, the warning says that the schedule waits for one, and an Adapter
+Manager or an administrator installs another version with `infrahub-sync adapters install` or makes a kept version active with
 `infrahub-sync adapters activate`. For any other cause, `runs show` gives the action that repairs it.
 An install or an activation does not start a stopped schedule again. A resume of a schedule stopped for another reason is refused with
 `schedule-stopped` while the reason still holds. A resume also checks the other reasons: when the
@@ -267,11 +307,11 @@ schedule stopped for `repeated-failures` succeeds and sets the count to zero.
 | `infrahub-sync schedules pause <schedule>` | Starts no run until the schedule is resumed. The schedule keeps its cadence and its settings. |
 | `infrahub-sync schedules resume <schedule>` | Makes a paused schedule active, or a stopped schedule whose reason no longer holds. |
 | `infrahub-sync schedules delete <schedule>` | Keeps the schedule's record and its runs, in the state `deleted`. A run in progress is not cancelled. Asks for confirmation unless `--yes` is given. |
-| `infrahub-sync schedules take-over <schedule>` | Makes the administrator who sends it the owner. A schedule stopped for `owner-not-found` becomes active, unless it writes to the default branch while the Sync API requires approval: it then stays stopped with the reason `approval-required`. |
+| `infrahub-sync schedules take-over <schedule>` | Makes the account that sends it the owner. A schedule stopped for `owner-not-found`, or paused for `permission-lost`, becomes active, unless it writes to the default branch while the Sync API requires approval: it then stays stopped with the reason `approval-required`. |
 
-`<schedule>` is a schedule identifier or name; the identifier is tried first. Any authenticated
-actor can create a schedule. Only its owner or an administrator can change, pause, resume or
-delete it, and only an administrator can take it over.
+`<schedule>` is a schedule identifier or name; the identifier is tried first. Every command in
+this table, and `schedules create`, needs Applier for a `sync` schedule and Planner for a `plan`
+schedule, or an administrator; see [Schedules and roles](#schedules-and-roles).
 
 A schedule keeps running the version it names when a newer version of the configuration is
 registered. `schedules list` and `schedules show` then print
@@ -370,15 +410,18 @@ The actions that change a schedule depend on your account:
 
 | Action | Offered to |
 | --- | --- |
-| **Change**, **Delete** | The schedule's owner and administrators, for a schedule that is not deleted. For other accounts, the page shows the action as unavailable, with the reason. |
+| **Change**, **Delete** | Accounts with the role of the schedule's operation, and administrators, for a schedule that is not deleted. Other accounts view the schedule with no action. |
 | **Pause** | The same accounts, for an active schedule. |
 | **Resume** | The same accounts, for a paused or stopped schedule. |
-| **Take over** | Administrators, for a schedule that is not deleted and that they do not own. |
+| **Take over** | The same accounts, for a schedule that is not deleted and that they do not own. |
+
+A schedule paused for `permission-lost` shows that its owner no longer holds the role its runs
+need, and offers **Take over**.
 
 Each action accepts an optional reason. **Delete** asks for confirmation and states that a run in
 progress is not cancelled and that an open review branch and its proposed change stay in
 Infrahub. **Take over** asks for confirmation and states that the next runs of the schedule record
-the administrator as the account that started them.
+you as the account that started them.
 
 The form opens as a large dialog over the page, with the settings in three parts (Configuration,
 Cadence, Writing) and the reason below them. When you press **Create schedule** or **Save
@@ -640,7 +683,7 @@ Whatever starts the runs, plan for these operational concerns:
 
 To run the CLI from an orchestrator in a container, use the Infrahub Sync image (or the
 Compose deployment's `cli` service) with `INFRAHUB_SYNC_API_URL` and
-`INFRAHUB_SYNC_API_TOKEN` set. An administrator stores the source and destination credentials
+`INFRAHUB_SYNC_API_TOKEN` set. A Credential Manager or an administrator stores the source and destination credentials
 in the Sync API with `infrahub-sync credentials create`, and the configuration package names
 them; see [Manage stored credentials](./guides/credentials.mdx),
 [Container image](./container-image.mdx) and [Compose deployment](./compose-deployment.mdx).

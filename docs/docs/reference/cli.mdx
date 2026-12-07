@@ -1133,7 +1133,7 @@ $ infrahub-sync tokens delete [OPTIONS] {token_id}
 
 ## `infrahub-sync accounts`
 
-Manage local accounts. Every command needs an administrator.
+Manage local accounts. Account Managers administer ordinary accounts. Administrators review role requests.
 
 **Usage**:
 
@@ -1154,8 +1154,11 @@ $ infrahub-sync accounts [OPTIONS] COMMAND [ARGS]...
 * `disable`: Disable an account.
 * `enable`: Enable a disabled account.
 * `roles`: List the built-in roles assigned to one...
-* `grant-role`: Grant one built-in role to an active...
-* `revoke-role`: Remove one built-in role from an active...
+* `grant-role`: Grant a role, or submit a request if...
+* `revoke-role`: Revoke a role, or submit a request if...
+* `role-requests`: List a page of your requests, or all...
+* `decide-role-request`: Approve or decline another account&#x27;s...
+* `handoff`: Set a recipient-only password as an...
 * `set-level`: Set the level of an account.
 * `delete`: Delete an account.
 * `tokens`: List the API tokens of an account: name,...
@@ -1298,7 +1301,7 @@ $ infrahub-sync accounts roles [OPTIONS] {name}
 
 ### `infrahub-sync accounts grant-role`
 
-Grant one built-in role to an active ordinary account.
+Grant a role, or submit a request if administrator review is required.
 
 **Usage**:
 
@@ -1318,7 +1321,7 @@ $ infrahub-sync accounts grant-role [OPTIONS] {name} {role}:<viewer|configuratio
 
 ### `infrahub-sync accounts revoke-role`
 
-Remove one built-in role from an active ordinary account.
+Revoke a role, or submit a request if administrator review is required.
 
 **Usage**:
 
@@ -1334,6 +1337,63 @@ $ infrahub-sync accounts revoke-role [OPTIONS] {name} {role}:<viewer|configurati
 **Options**:
 
 * `--idempotency-key <str>`
+* `--help`: Show this message and exit.
+
+### `infrahub-sync accounts role-requests`
+
+List a page of your requests, or all requests as an administrator. Continue with --cursor.
+
+**Usage**:
+
+```console
+$ infrahub-sync accounts role-requests [OPTIONS]
+```
+
+**Options**:
+
+* `--cursor <str>`
+* `--limit <int>`
+* `--json`: Print the answer of the Sync API as JSON.
+* `--help`: Show this message and exit.
+
+### `infrahub-sync accounts decide-role-request`
+
+Approve or decline another account&#x27;s request as an independent administrator.
+
+**Usage**:
+
+```console
+$ infrahub-sync accounts decide-role-request [OPTIONS] {request_id} {decision}:<approve|decline>
+```
+
+**Arguments**:
+
+* `request_id`: [required]
+* `decision:<approve|decline>`: [required]
+
+**Options**:
+
+* `--idempotency-key <str>`
+* `--help`: Show this message and exit.
+
+### `infrahub-sync accounts handoff`
+
+Set a recipient-only password as an independent administrator. All earlier sessions and API tokens end.
+
+**Usage**:
+
+```console
+$ infrahub-sync accounts handoff [OPTIONS] {name}
+```
+
+**Arguments**:
+
+* `name`: [required]
+
+**Options**:
+
+* `--password-stdin`: Read the password from standard input instead of a prompt.
+* `--reason <str>`
 * `--help`: Show this message and exit.
 
 ### `infrahub-sync accounts set-level`

@@ -56,7 +56,7 @@ configuration:
       url: http://infrahub-server:8000
 ```
 
-An administrator creates each credential in the Sync API before the package is registered, for
+A Credential Manager or an administrator creates each credential in the Sync API before the package is registered, for
 example with `infrahub-sync credentials create netbox-token`. The Sync API stores the value
 encrypted. When a worker runs a stage, it gets the values of that run from the Sync API and
 fills the credential settings of each block from them. [Manage stored
@@ -113,6 +113,11 @@ infrahub-sync configs version <config-id> package.yml --reason "update the devic
 ```
 
 [Run a sync](./running-a-sync.mdx) shows the same commands for a Compose deployment.
+
+Registering and adding a version need the Configuration Manager role, or an administrator. A
+Configuration Manager registers and versions every configuration of the instance, and each
+version records the account that registered it. The role does not allow planning, writing to a
+destination, changing a stored credential or installing an adapter.
 
 - `configs register` always creates a new configuration with a new `config_id`, at version 1.
 - The configuration takes its name from `configuration.name` in the newest version. A name
@@ -181,11 +186,12 @@ infrahub-sync configs check package.yml
 infrahub-sync configs check package.yml --branch main
 ```
 
-- The command needs an administrator token, as `configs register` does. The Sync API refuses
-  any other token with HTTP 403 and records the refused attempt in the audit history. With
-  `--branch`, the Sync API connects to the destination URL that the file declares and sends
-  the token of the stored credential that the destination names, so only an administrator can
-  choose that URL.
+- The command needs the Configuration Manager role, or an administrator, as `configs register`
+  does. The Sync API refuses any other account with HTTP 403 and records the refused attempt in
+  the audit history. With `--branch`, the Sync API connects to the destination URL that the file
+  declares and sends the token of the stored credential that the destination names, so only a
+  Configuration Manager or an administrator can choose that URL; see
+  [Who can use a stored value](./guides/credentials.mdx#who-can-use-a-stored-value).
 - The file is a YAML or JSON package. The CLI reads it and sends its content to the Sync API.
 - Without `--branch`, the command checks the declared content against the adapter
   declarations of the Sync release that runs now, and whether each stored credential that a
@@ -239,9 +245,9 @@ and registers the package only when you select **Register**. See
 - To add a version to a configuration, drop the file on the area **Add a version** of that
   configuration's page.
 
-Both areas also have a **choose a file** button, which opens the browser's file dialog. With a
-token that is not an administrator token, both areas are disabled and show "Registering needs
-an administrator token".
+Both areas also have a **choose a file** button, which opens the browser's file dialog. For an
+account without the Configuration Manager role, both areas are disabled and show "Publishing
+requires the Configuration Manager role".
 
 The web interface refuses some files before it opens the review step:
 

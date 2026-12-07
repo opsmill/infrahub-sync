@@ -4,12 +4,12 @@ title: Manage adapter versions
 
 A source adapter reaches a deployment as an adapter file: one zip archive that holds the code of one
 version of the adapter, its declaration, and the third-party libraries that Sync does not provide.
-An administrator installs a version of an adapter, and the installed version becomes the active
+An Adapter Manager or an administrator installs a version of an adapter, and the installed version becomes the active
 version of that adapter for every configuration. A configuration names an adapter, not an adapter
 version: each run loads the version that is active when the run starts, and records the adapter
 name, version and checksum that it loaded.
 
-This page describes how an administrator installs, activates and removes adapter versions, reads the
+This page describes how an Adapter Manager or an administrator installs, activates and removes adapter versions, reads the
 history of an adapter, records the adapter sources and the package indexes that a build reads, and
 which addresses a build reaches. It also lists the settings of the deployment for adapter files, and
 what happens to runs and schedules when a run cannot load its adapter.
@@ -22,20 +22,29 @@ To write an adapter of your own, see [Write an adapter](./authoring-adapters.mdx
 
 ## Who can do what
 
-- Every signed-in account can list the adapters, view an adapter and one of its versions, read the
-  history of an adapter, and view a build job.
-- Only an administrator can install a version, make a version active, remove a kept version, and
-  view or change the adapter sources. Sync refuses these actions for
-  any other account and records the refusal in the audit record.
+| Action | Roles that allow it |
+| --- | --- |
+| List the adapters, and view one version of an adapter | Adapter Manager or Configuration Manager |
+| View an adapter with its versions, read its history, and view a build job | Adapter Manager |
+| Install a version, check an install, and make a kept version active | Adapter Manager |
+| Remove a kept version | Administrator only |
+| List, view, create and delete adapter sources, and change their tokens | Administrator only |
+
+An administrator can perform every action. Sync refuses the other accounts, Viewer included, with
+`403 forbidden`, and records the refusal in the audit record. An Adapter Manager can install from an
+adapter source that an administrator recorded, with `adapters install --source NAME`, but cannot list
+or change the adapter sources. Adapter Manager does not allow registering a configuration or changing
+a stored credential. Roles and how to grant them are described in
+[Built-in roles](../guides/accounts.mdx#built-in-roles).
 
 Each install, activation and removal, and each refusal of one of them, is written to the audit
 record with the account, the adapter name, the version and the checksum. The history of the adapter
-records each install and activation with the reason that the administrator gives.
+records each install and activation with the reason that the account gives.
 
 ## The Adapters page of the web interface
 
 The rest of this page covers the CLI. In the web interface, the "Adapters" page lists every adapter
-for every signed-in account, with its active version, where that version comes from, the account that
+for Adapter Managers, Configuration Managers and administrators, with its active version, where that version comes from, the account that
 activated it and when, and the number of configurations that name the adapter. A column on the side
 filters the list by where the adapters come from:
 
@@ -45,7 +54,9 @@ filters the list by where the adapters come from:
 - "Uploaded files": prebuilt files and source archives;
 - "Add a source", for an administrator.
 
-An administrator does each of these on the page, without the CLI:
+An administrator does each of these on the page, without the CLI. An Adapter Manager installs and
+updates adapters on the page too; the side column does not list the adapter sources for an Adapter
+Manager, so the install form asks for the name of a source that an administrator saved:
 
 - **Install from an adapter source.** Choose the adapter source on the side, then "Install from
   `<name>`", and type the tag or the commit and the directory. "Check" runs the check on a worker and
@@ -215,8 +226,8 @@ Two independent settings on the Sync API control which install requests it accep
 - `INFRAHUB_SYNC_SOURCE_BUILDS=false` refuses installs and checks from a project directory or an adapter source.
 - `INFRAHUB_SYNC_PREBUILT_INSTALLS=false` refuses uploads of prebuilt files, including checks.
 
-With both settings disabled, a run can still use an active version, and an administrator can still
-activate a kept version. Existing versions run with the access described in
+With both settings disabled, a run can still use an active version, and an Adapter Manager or an
+administrator can still activate a kept version. Existing versions run with the access described in
 [What an adapter can access during a run](#adapter-runtime-access).
 
 ### Follow a build job

@@ -284,7 +284,8 @@ read -rs INFRAHUB_SYNC_API_TOKEN && export INFRAHUB_SYNC_API_TOKEN
 infrahub-sync whoami
 ```
 
-`whoami` prints the account, whether it is an administrator, and `approval_required`. A
+`whoami` prints the account, whether it is an administrator, its roles and permissions, and
+`approval_required`. A
 port forward ends when the Sync API pod is replaced, for example by an upgrade; start it again.
 
 Through the port forward, a person can sign in with an account name and password instead of a
@@ -695,6 +696,11 @@ Check each run that has not finished with `infrahub-sync runs show RUN_ID`, and 
 `execution_state` is `completed`, `failed`, `cancelled`, `abandoned` or `interrupted`. If a write
 ends without a record of what reached the destination, follow
 [When the outcome of a write is uncertain](./compose-deployment.mdx#when-the-outcome-of-a-write-is-uncertain).
+
+An upgrade from a release without account roles gives Viewer to every existing account that is not
+an administrator, so its scripts and schedules stop planning and writing until it is granted
+roles; see
+[Accounts after an upgrade to roles](./guides/accounts.mdx#accounts-after-an-upgrade-to-roles).
 
 ### Run the upgrade
 

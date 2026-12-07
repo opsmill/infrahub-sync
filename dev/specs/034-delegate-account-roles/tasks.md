@@ -60,12 +60,12 @@
 - [X] T026 [US5] Update `infrahub_sync/service/schedules.py` and `schedule_routes.py` for mode-specific create/change/pause/resume/delete. Validate merged settings and owner at the same revision. On eligible takeover and re-enable, atomically bind the new enabler before the next start.
 - [X] T027 [US5] Implement read-only scheduled planning and permission checks at each immediate/queued start in `infrahub_sync/service/schedule_admission.py`, `flow.py` and `product_store/store.py`. On loss, pause and record skipped start together, then reconcile Prefect. Prove zero review branches, writes or proposed changes in plan mode.
 - [X] T028 [US5] Update `infrahub_sync/service/liveness.py`, `resume_view.py` and `service.py` to re-evaluate the saved write authorizer before automatic verify, resume and execution. Preserve eligible interrupted state on refusal and allow manual recovery with a current Applier.
-- [ ] T029 [US5] Update existing schedule clients and `frontend/src/features/schedules/` to select mode, review takeover and explain pauses by account name and required role. Test read-only controls, explicit transition to writes and re-enabling as a different operator.
+- [X] T029 [US5] Update existing schedule clients and `frontend/src/features/schedules/` to select mode, review takeover and explain pauses by account name and required role. Test read-only controls, explicit transition to writes and re-enabling as a different operator.
 
 ## Phase 8 — Integration and release
 
 - [ ] T030 Reconcile every route with T001, run the session/token and cross-client matrix from `tests/service/`, `tests/client/`, `tests/cli/` and `frontend/`, and execute [quickstart.md](quickstart.md) in a disposable deployment including both databases and the 031 adapter integration.
-- [ ] T031 [P] Update `docs/docs/guides/accounts.mdx`, `docs/docs/running-a-sync.mdx`, API, configuration, adapter, credential and schedule guidance, and `AGENTS.md`. Document migration, credential-use trust, paused work and role matrix. Add one release fragment under `changelog/`.
+- [X] T031 [P] Update `docs/docs/guides/accounts.mdx`, `docs/docs/running-a-sync.mdx`, API, configuration, adapter, credential and schedule guidance, and `AGENTS.md`. Document migration, credential-use trust, paused work and role matrix. Add one release fragment under `changelog/`.
 - [ ] T032 Run format, lint, CLI sanity, offline unit, frontend, docs generation/build and applicable opt-in integration checks from `AGENTS.md`. Confirm migration retry, no secret disclosure, and no new permissions for the worker. Record results with the implementation PR.
 
 ## Dependencies and delivery strategy
