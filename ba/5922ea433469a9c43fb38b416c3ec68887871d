@@ -1,0 +1,19 @@
+docs/docs/reference/cli.mdx
+  s_f029e0e96f516c::t_71b90102021f7b 791,795,800,816,829-830,872,889,963,965-966,1316,1322,1336,1342
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "ba5922ea433469a9c43fb38b416c3ec68887871d",
+  "prompts": {},
+  "sessions": {
+    "s_f029e0e96f516c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f5607306-e3e7-4a52-bd7f-4f555dc38226",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
