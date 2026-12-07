@@ -1,0 +1,107 @@
+dev/specs/031-registered-adapters/tasks.md
+  s_a92f64a5701aea::t_d330a0bcb284e4 1721,1738,1750,1755
+frontend/src/api/adapters.test.ts
+  s_a92f64a5701aea::t_ef9590195bed1d 5,46
+frontend/src/api/types.generated.ts
+  s_a92f64a5701aea::t_84866181c4921e 59,1088-1091,1299,1326,1603,1610,2070,3087,3090
+frontend/src/domain/adapters.test.ts
+  s_a92f64a5701aea::t_81475287d45d73 199
+frontend/src/domain/adapters.ts
+  s_a92f64a5701aea::t_b917b701f2f5cb 126
+frontend/src/features/adapters/AdaptersPage.test.tsx
+  s_a92f64a5701aea::t_48ecb75d616957 53-65,188,485-486,491-499,502-507,509-515,518,521,527,724
+frontend/src/features/adapters/AdaptersPage.tsx
+  s_a92f64a5701aea::t_f99fd4d309e301 28,111,200,203,207,226,244-246,285,325,344,350,534
+frontend/src/features/adapters/UpdatePanel.tsx
+  s_a92f64a5701aea::t_c01570411abb95 4,48,60
+frontend/src/features/adapters/search.ts
+  s_a92f64a5701aea::t_94817a3ee6edf5 7,10,21,34
+infrahub_sync/adapter_files/source_archive.py
+  s_a92f64a5701aea::t_dcb311886e4c49 1,4-8,12,14-16,20,24,109-111,361-364,389,416
+infrahub_sync/cli.py
+  s_a92f64a5701aea::t_73988b479b16a0 2411
+infrahub_sync/cli_adapters.py
+  s_a92f64a5701aea::t_0c1a586cb12672 92,94,255-256,269,412,427,514-515,588-590,600-601,610-629,632,635-639,644-652
+infrahub_sync/client/client.py
+  s_a92f64a5701aea::t_92577388d068fb 1047
+infrahub_sync/client/models.py
+  s_a92f64a5701aea::t_e60e66df227f8f 865,868,1832,1834,1848,1898,1973
+infrahub_sync/product_store/adapter_builds.py
+  s_a92f64a5701aea::t_1876afca1f0189 33-34,296
+infrahub_sync/product_store/adapter_installs.py
+  s_a92f64a5701aea::t_038231011c8981 71,121,165-168,251,388-389,394-395
+infrahub_sync/product_store/models.py
+  s_a92f64a5701aea::t_ea532603718a32 920
+infrahub_sync/product_store/store.py
+  s_a92f64a5701aea::t_92a01842824999 373,452-455,503-504
+infrahub_sync/service/adapter_actions.py
+  s_a92f64a5701aea::t_97812084add282 16-18,22-25,34,37-38,176,220,222,371,381-383,386,666,739-745,764
+infrahub_sync/service/adapter_build_flow.py
+  s_a92f64a5701aea::t_75a402038bda10 24,29-34,37-40,70,103,125,227,230,252,351,357-359,369,436,600,748
+infrahub_sync/service/adapter_checks.py
+  s_a92f64a5701aea::t_e9492b7a3d09fa 9-10,14-16,40,177-178,181-182,186-190,208-209
+infrahub_sync/service/adapter_models.py
+  s_a92f64a5701aea::t_23c52853269ca8 4-6,51,54,67,119,194,239-241
+infrahub_sync/service/adapter_routes.py
+  s_a92f64a5701aea::t_223f9b351bb259 8-9,18-19,21-24,30,152-155
+infrahub_sync/service/app.py
+  s_a92f64a5701aea::t_0706a32ce3107c 85,349,366,374,600-601,727
+infrahub_sync/service/credential_actions.py
+  s_a92f64a5701aea::t_3b88178e40c00c 281
+infrahub_sync/service/events.py
+  s_a92f64a5701aea::t_ff8760c14bb85b 11,329
+tests/adapter_files/test_loading.py
+  s_a92f64a5701aea::t_87841192ed494e 37,45,789
+tests/adapter_files/test_source_archive.py
+  s_a92f64a5701aea::t_54153a510a9e7b 1,3-7,19,28-29,32,125,127,131-132,144,148-153,248,269,284-285,289,294-302,305,308,319,335,338,342
+tests/cli/test_adapters_command.py
+  s_a92f64a5701aea::t_55fbec18519099 71,174,244,316,329,342,344-352,355-356,358-362,364,366-367,371,374-375,403,419,422,431,447-448,450,453-454,456,466,469-470,472,478,481,487,494,500,505,517,521,524,537,542-543,545,547,602-603,613,637-638,668,682,756,762,764,770
+tests/cli/test_client_commands.py
+  s_a92f64a5701aea::t_29fe1e1fa3b557 2559-2560,2562-2564
+tests/cli/test_login_commands.py
+  s_a92f64a5701aea::t_fd257a76afab1d 267
+tests/client/test_adapters.py
+  s_a92f64a5701aea::t_82e54cc650c9bb 28,141,152,233-243
+tests/compose/test_compose_contract.py
+  s_a92f64a5701aea::t_c3ea94b9dda52d 1089-1101
+tests/product_store/sample_adapters.py
+  s_a92f64a5701aea::t_2cfce8a2048a13 32-42,97,106,193,217
+tests/product_store/test_adapter_builds.py
+  s_a92f64a5701aea::t_646cd159b23a70 649-652
+tests/product_store/test_adapter_installs.py
+  s_a92f64a5701aea::t_3a510534c731b8 20,22,36,91-96,103,197-198,208,342,400,450,474-478,509,566,585
+tests/product_store/test_adapter_versions.py
+  s_a92f64a5701aea::t_adad9fd6d4a458 580,582,588,643,645-647,665,733-748
+tests/product_store/test_configuration_adapters.py
+  s_a92f64a5701aea::t_7da033ddc487da 28,42,106
+tests/service/test_account_presentation.py
+  s_a92f64a5701aea::t_52ad3b41e49e03 59,461-469,480
+tests/service/test_adapter_build_flow.py
+  s_a92f64a5701aea::t_02937d407de609 4-9,63,149,156-175,219,227,246,253,266,285,291,329,340,361,397,411,429,443,446,449,460,472,506-507,525,528,534,538,603,619,638,650,675-676,702,718,742,744,773,800,808,822
+tests/service/test_adapter_history_route.py
+  s_a92f64a5701aea::t_9caa583c758736 73-76,78,157
+tests/service/test_adapter_install.py
+  s_a92f64a5701aea::t_fd80ea146c2da2 1-9,28,39-40,44,50,56-57,68-71,114,117-119,122,124,126-128,131-132,134-136,139,147,164-167,169,204,207,238,259,288,299
+tests/service/test_adapter_install_adapter_source.py
+  s_a92f64a5701aea::t_2b5f93d8dc119f 1,7-11,15,57,204,311-357,361,363-365,368-369,372-374,379,385,390,427
+tests/service/test_bootstrap_adapters.py
+  s_a92f64a5701aea::t_24354034ced684 39,59,382,407,449,873,875
+tests/service/test_http_api.py
+  s_a92f64a5701aea::t_c6a319c712b0d0 1759-1760
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "3d7c8f7965d7c1416f16d5189c99d65073448406",
+  "prompts": {},
+  "sessions": {
+    "s_a92f64a5701aea": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b6646cdc-761f-49ae-8ecb-fd1a240d5946",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
