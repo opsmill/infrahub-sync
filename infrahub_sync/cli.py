@@ -160,6 +160,7 @@ _WRITE_WHEN_LEFT_OUT_HELP = (
     "instead of stopping after the plan. Applies only to a schedule that writes to the default branch; the Sync "
     "API refuses it for branch review."
 )
+_PLAN_ONLY_HELP = "Each run saves a plan for review and writes nothing: no branch, no proposed change. Needs Planner."
 _WRITE_TO_DEFAULT_BRANCH_HELP = (
     "Write each run to the branch that a sync run of the configuration writes to, with no proposed change. "
     "Without this option each run writes to a new branch and opens a proposed change for review. A Sync API "
@@ -3007,8 +3008,9 @@ def events_cmd(
 # The action each reason of a stopped schedule needs (data-model.md, state transitions).
 _STOPPED_ACTIONS = {
     "owner-not-found": (
-        "an administrator takes the schedule over with `schedules take-over`, or enables the owner's account "
-        "and the schedule is resumed"
+        "an account with Planner (plan schedule) or Applier (write schedule), or an administrator, takes the "
+        "schedule over with `schedules take-over`; or an administrator or an Account Manager enables the owner's "
+        "account and the schedule is resumed"
     ),
     "approval-required": (
         "change the write target to branch review with `schedules change SCHEDULE --write-to-branch-review`; "
@@ -3214,6 +3216,16 @@ def _echo_schedule_warnings(schedule: ScheduleResource, *, name_it: bool = False
         action = _STOPPED_ACTIONS.get(schedule.state_reason or "")
         if action is not None:
             warnings.append(f"hint: {action}")
+    if schedule.state == "paused" and schedule.state_reason == "permission-lost":
+        role = "Planner" if schedule.operation == "plan" else "Applier"
+        warnings.extend(
+            (
+                f"warning: this schedule is paused: its owner {schedule.owner} no longer holds {role}, "
+                "which its runs need (permission-lost)",
+                f"hint: an account with {role} or an administrator reviews the schedule and takes it over with "
+                "`schedules take-over`, or the owner resumes it with `schedules resume` after getting the role back",
+            )
+        )
     if schedule.waiting_for_adapter_action is not None:
         warnings.extend(_adapter_action_warnings(schedule.waiting_for_adapter_action))
     elif schedule.refused_for_adapter is not None:
@@ -3254,6 +3266,11 @@ def schedules_create(  # pylint: disable=too-many-arguments
     version: int = typer.Option(..., "--version", min=1, help="The configuration version each run synchronizes."),
     cron: str = typer.Option(..., "--cron", help='Cron expression with five fields, such as "0 2 * * *".'),
     timezone: str = typer.Option("UTC", "--timezone", help="Time zone of the cron expression, such as Europe/Paris."),
+    plan_only: bool = typer.Option(
+        False,  # noqa: FBT003
+        "--plan-only",
+        help=_PLAN_ONLY_HELP,
+    ),
     write_to_default_branch: bool = typer.Option(
         False,  # noqa: FBT003
         "--write-to-default-branch",
@@ -3269,13 +3286,21 @@ def schedules_create(  # pylint: disable=too-many-arguments
     reason: str | None = typer.Option(None, "--reason", help=_REASON_HELP),
     idempotency_key: str | None = typer.Option(None, "--idempotency-key", help=_IDEMPOTENCY_KEY_HELP),
 ) -> None:
-    """Create a schedule that starts a `sync` run of one configuration version on a cron cadence.
+    """Create a schedule that starts a `sync` run of one configuration version on a cron cadence; needs Applier.
 
     By default each run writes to a new branch and opens a proposed change for review in Infrahub.
     With `--write-to-default-branch`, each run writes to the branch that a `sync` run of the
-    configuration writes to; a Sync API that requires an approved plan refuses it. The Sync API
+    configuration writes to; a Sync API that requires an approved plan refuses it. With `--plan-only`,
+    each run saves a plan and writes nothing; this needs Planner and takes no write option. The Sync API
     validates the cron expression and the time zone. The output shows the schedule with `next_start_at`.
     """
+    if plan_only and (write_to_default_branch or write_when_left_out is not None):
+        typer.echo(
+            "error: --plan-only takes no --write-to-default-branch, --write-when-left-out or "
+            "--no-write-when-left-out, because a plan schedule writes nothing",
+            err=True,
+        )
+        raise typer.Exit(2)
     with _client_errors():
         client = _client(ctx)
         config_id = _config_id(ctx, config)
@@ -3283,6 +3308,7 @@ def schedules_create(  # pylint: disable=too-many-arguments
         given: dict[str, object] = {
             name: value
             for name, value in (
+                ("operation", "plan" if plan_only else None),
                 ("write_target", "default-branch" if write_to_default_branch else None),
                 ("write_when_left_out", write_when_left_out),
                 ("overlap_policy", None if overlap_policy is None else overlap_policy.value),
@@ -3316,22 +3342,34 @@ def schedules_list(
     state: str | None = typer.Option(
         None, "--state", help="Only schedules in this state: active, paused, stopped or deleted."
     ),
+    plan_only: bool | None = typer.Option(
+        None,
+        "--plan-only/--plan-and-write",
+        help="Only plan schedules, or only write schedules. Without either, every schedule the account may view.",
+    ),
     limit: int | None = typer.Option(None, "--limit", min=1, max=MAX_LIMIT, help=_LIMIT_HELP),
     all_pages: bool = typer.Option(False, "--all", help=_ALL_HELP),  # noqa: FBT003
 ) -> None:
     """List schedules, newest first: schedule, name, configuration@version, state, cron, time zone, next start.
 
-    Deleted schedules are left out unless `--state deleted` is given. A schedule that is stopped, whose runs are
-    refused for their adapter, or that is not yet handed to the task manager adds warning lines on standard error.
+    Deleted schedules are left out unless `--state deleted` is given. Plan schedules are listed to an account
+    with Viewer, Planner or an administrator, write schedules to one with Viewer, Applier or an administrator.
+    A schedule that is stopped, paused for a lost role, whose runs are refused for their adapter, or that is not
+    yet handed to the task manager adds warning lines on standard error.
     """
+    operation = None if plan_only is None else ("plan" if plan_only else "sync")
     with _client_errors():
         client = _client(ctx)
         config_id = _config_id(ctx, config) if config is not None else None
         _echo_list(
             "schedules",
             all_pages=all_pages,
-            every_item=lambda: client.iter_schedules(config_id=config_id, state=state, limit=limit),
-            first_page=lambda: client.list_schedules(config_id=config_id, state=state, limit=limit),
+            every_item=lambda: client.iter_schedules(
+                config_id=config_id, state=state, operation=operation, limit=limit
+            ),
+            first_page=lambda: client.list_schedules(
+                config_id=config_id, state=state, operation=operation, limit=limit
+            ),
             write=_echo_schedule_rows,
         )
 
@@ -3360,6 +3398,14 @@ def schedules_change(  # pylint: disable=too-many-arguments
     version: int | None = typer.Option(None, "--version", min=1, help="The configuration version each run uses."),
     cron: str | None = typer.Option(None, "--cron", help="New cron expression with five fields."),
     timezone: str | None = typer.Option(None, "--timezone", help="New time zone of the cron expression."),
+    plan_only: bool | None = typer.Option(
+        None,
+        "--plan-only/--plan-and-write",
+        help=(
+            "Make each run save a plan only (needs Planner), or plan and write (needs Applier, and a write "
+            "target: --write-to-branch-review or --write-to-default-branch)."
+        ),
+    ),
     write_to_default_branch: bool | None = typer.Option(
         None, "--write-to-default-branch/--write-to-branch-review", help=_WRITE_TARGET_CHANGE_HELP
     ),
@@ -3373,8 +3419,13 @@ def schedules_change(  # pylint: disable=too-many-arguments
     reason: str | None = typer.Option(None, "--reason", help=_REASON_HELP),
     idempotency_key: str | None = typer.Option(None, "--idempotency-key", help=_IDEMPOTENCY_KEY_HELP),
 ) -> None:
-    """Change one or more settings of a schedule. The output shows the schedule with its new `next_start_at`."""
+    """Change one or more settings of a schedule. The output shows the schedule with its new `next_start_at`.
+
+    Changing a plan schedule needs Planner and changing a write schedule needs Applier; a change between the two
+    needs both. A change makes you the owner: the next runs record you as their actor.
+    """
     changes = {
+        "operation": None if plan_only is None else ("plan" if plan_only else "sync"),
         "registry_version": version,
         "cron": cron,
         "timezone": timezone,
@@ -3388,7 +3439,8 @@ def schedules_change(  # pylint: disable=too-many-arguments
     }
     if all(value is None for value in changes.values()):
         typer.echo(
-            "error: schedules change needs at least one of --version, --cron, --timezone, "
+            "error: schedules change needs at least one of --plan-only or --plan-and-write, --version, --cron, "
+            "--timezone, "
             "--write-to-default-branch or --write-to-branch-review, "
             "--write-when-left-out or --no-write-when-left-out, --overlap-policy and --start-late-by-at-most",
             err=True,
@@ -3493,9 +3545,11 @@ def schedules_take_over(
     reason: str | None = typer.Option(None, "--reason", help=_REASON_HELP),
     idempotency_key: str | None = typer.Option(None, "--idempotency-key", help=_IDEMPOTENCY_KEY_HELP),
 ) -> None:
-    """Become the owner of a schedule; only an administrator may. Its runs then record you as their actor.
+    """Become the owner of a schedule; needs Planner for a plan schedule or Applier for a write schedule.
 
-    A schedule that stopped because its owner's account is disabled or deleted becomes active again.
+    Its runs then record you as their actor, and the Sync API checks your roles at each start. A schedule that
+    stopped because its owner's account is disabled or deleted, or that paused because its owner lost the role,
+    becomes active again.
     """
     with _client_errors():
         _schedule_action(ctx, schedule, "take_over_schedule", reason=reason, idempotency_key=idempotency_key)

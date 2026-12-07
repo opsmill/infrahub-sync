@@ -265,7 +265,7 @@ def test_list_prints_one_line_per_schedule(client: MagicMock) -> None:
     result = _invoke(client, "schedules", "list", "--config", "from-netbox", "--state", "active", "--limit", "5")
 
     assert result.exit_code == 0, result.output
-    client.list_schedules.assert_called_once_with(config_id="from-netbox", state="active", limit=5)
+    client.list_schedules.assert_called_once_with(config_id="from-netbox", state="active", operation=None, limit=5)
     assert result.stdout.splitlines() == [
         f"{SCHEDULE_ID}\t{NAME}\tfrom-netbox@3\tactive\t0 2 * * *\tEurope/Paris\t{NOW.isoformat()}"
     ]
@@ -275,7 +275,7 @@ def test_list_all_reads_every_page(client: MagicMock) -> None:
     result = _invoke(client, "schedules", "list", "--all")
 
     assert result.exit_code == 0, result.output
-    client.iter_schedules.assert_called_once_with(config_id=None, state=None, limit=None)
+    client.iter_schedules.assert_called_once_with(config_id=None, state=None, operation=None, limit=None)
     client.list_schedules.assert_not_called()
 
 
@@ -290,7 +290,7 @@ def test_list_says_when_more_schedules_follow(client: MagicMock) -> None:
 @pytest.mark.parametrize(
     ("reason", "action"),
     [
-        ("owner-not-found", "an administrator takes the schedule over"),
+        ("owner-not-found", "takes the schedule over with `schedules take-over`"),
         ("approval-required", "schedules change SCHEDULE --write-to-branch-review"),
         ("repeated-failures", "check the last runs"),
     ],
@@ -851,3 +851,51 @@ def test_events_filters_on_a_schedule_and_prints_the_details(client: MagicMock) 
             )
         )
     ]
+
+
+def test_create_plan_only_sends_the_plan_operation_and_no_write_setting(client: MagicMock) -> None:
+    result = _invoke(client, *_CREATE, "--plan-only")
+
+    assert result.exit_code == 0, result.output
+    (request, _key) = client.create_schedule.call_args.args
+    assert request.operation == "plan"
+    assert {"write_target", "write_when_left_out"}.isdisjoint(request.model_fields_set)
+
+
+@pytest.mark.parametrize(
+    "write_option", ["--write-to-default-branch", "--write-when-left-out", "--no-write-when-left-out"]
+)
+def test_create_plan_only_with_a_write_option_exits_2_before_any_request(client: MagicMock, write_option: str) -> None:
+    result = _invoke(client, *_CREATE, "--plan-only", write_option)
+
+    assert result.exit_code == 2
+    assert "--plan-only takes no" in result.stderr
+    client.create_schedule.assert_not_called()
+
+
+@pytest.mark.parametrize(("option", "operation"), [("--plan-only", "plan"), ("--plan-and-write", "sync")])
+def test_list_filters_by_operation(client: MagicMock, option: str, operation: str) -> None:
+    result = _invoke(client, "schedules", "list", option)
+
+    assert result.exit_code == 0, result.output
+    client.list_schedules.assert_called_once_with(config_id=None, state=None, operation=operation, limit=None)
+
+
+def test_change_to_plan_and_write_sends_the_operation_and_the_write_target(client: MagicMock) -> None:
+    result = _invoke(client, "schedules", "change", SCHEDULE_ID, "--plan-and-write", "--write-to-branch-review")
+
+    assert result.exit_code == 0, result.output
+    (_schedule_id, request, _key) = client.change_schedule.call_args.args
+    assert (request.operation, request.write_target) == ("sync", "branch-review")
+
+
+def test_show_explains_a_pause_after_the_owner_lost_the_role(client: MagicMock) -> None:
+    client.get_schedule.side_effect = lambda _schedule_id: _schedule(
+        state="paused", state_reason="permission-lost", next_start_at=None
+    )
+
+    result = _invoke(client, "schedules", "show", SCHEDULE_ID)
+
+    assert result.exit_code == 0, result.output
+    assert "no longer holds Applier" in result.stderr
+    assert "schedules take-over" in result.stderr

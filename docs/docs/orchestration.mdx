@@ -246,9 +246,12 @@ A schedule has one of two operations, and each operation needs its own role:
 An administrator can manage schedules of both operations. Viewer can view schedules of both
 operations; Planner views plan schedules, and Applier views write schedules.
 
-`infrahub-sync schedules create` creates `sync` schedules. The schedule form of the web interface
-offers the operations that your account can choose, as "Plan only" and "Plan and write". Through
-the Sync API, a request to
+`infrahub-sync schedules create` creates a `sync` schedule, or a `plan` schedule with `--plan-only`.
+`infrahub-sync schedules change` changes the operation with `--plan-only` or `--plan-and-write`; a
+change to `--plan-and-write` also needs `--write-to-branch-review` or `--write-to-default-branch`.
+`infrahub-sync schedules list --plan-only` or `--plan-and-write` lists the schedules of one
+operation. The schedule form of the web interface offers the operations that your account can
+choose, as "Plan only" and "Plan and write". Through the Sync API, a request to
 create or change a schedule sets `operation` to `plan` or `sync`; a creation that omits it creates
 a `sync` schedule, and a change that omits it keeps the operation. A `plan` schedule accepts no
 write setting. A change from one operation to the other needs the role of both operations.
@@ -263,8 +266,8 @@ At each start, the Sync API checks that the owner still holds the role of the op
   `owner-not-found`; see [A stopped schedule](#a-stopped-schedule).
 - When the owner no longer holds the role, the schedule is paused with the reason
   `permission-lost`, before the run starts. That start creates no run and writes nothing.
-  `schedules show` prints `state: paused` and `state_reason: permission-lost`, and the event list
-  records the paused schedule and the skipped start.
+  `schedules show` prints `state: paused` and `state_reason: permission-lost`, with a warning that
+  names the owner and the role, and the event list records the paused schedule and the skipped start.
 
 To start the schedule again, an account that holds the role reviews the schedule, then takes it
 over with `infrahub-sync schedules take-over <schedule>` or resumes it with
