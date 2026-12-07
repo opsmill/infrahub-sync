@@ -1,0 +1,34 @@
+tests/service/test_run_roles.py
+  s_f029e0e96f516c::t_5a3d4ecdb02fb8 78-90
+infrahub_sync/product_store/store.py
+  s_f029e0e96f516c::t_58be386791d067 6144-6146
+  s_f029e0e96f516c::t_1c5b970ccee4da 6109-6115,6124,6127-6132
+  s_f029e0e96f516c::t_3b9049bb96af82 6175-6182
+frontend/src/features/schedules/SchedulePage.tsx
+  s_f029e0e96f516c::t_f864f08c2decd0 10
+  s_f029e0e96f516c::t_73945340ce2162 317-331
+tests/product_store/test_account_roles.py
+  s_f029e0e96f516c::t_4d6d9f566e3e52 154-171,175-176
+  s_f029e0e96f516c::t_5c2e4b702e86a8 172-174
+infrahub_sync/service/account_actions.py
+  s_f029e0e96f516c::t_99ef13887fcd97 736
+infrahub_sync/service/service.py
+  s_f029e0e96f516c::t_f7691116d1903e 265-267
+  s_f029e0e96f516c::t_46a7c5f998d85f 417-422,433
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "ddc71e12763eb1ef56d2592ab178c5368d623b45",
+  "prompts": {},
+  "sessions": {
+    "s_f029e0e96f516c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f5607306-e3e7-4a52-bd7f-4f555dc38226",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
