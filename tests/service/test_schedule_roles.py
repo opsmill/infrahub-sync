@@ -174,3 +174,38 @@ def test_events_list_a_change_from_plan_to_write(tmp_path: Path, monkeypatch: py
     target = next(change for change in changes if change["field"] == "write_target")
     assert target["before"] is None
     assert target["after"] == "branch-review"
+
+
+@pytest.mark.parametrize(
+    ("roles", "hidden"),
+    [((Role.PLANNER,), "sync"), ((Role.APPLIER,), None), ((Role.VIEWER,), None), ((Role.PLANNER, Role.APPLIER), None)],
+)
+def test_configuration_list_names_the_operation_of_a_schedule_the_account_cannot_view(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, roles: tuple[Role, ...], hidden: str | None
+) -> None:
+    api = schedule_api(monkeypatch, tmp_path)
+    created = api.create(token=schedule_fixtures.ADMIN_TOKEN, write_target="branch-review")
+    _roles(api.projection, "other", *roles)
+
+    response = api.client.get("/schedules", params={"config_id": api.config_id}, headers=headers(OTHER_TOKEN))
+
+    assert response.status_code == 200, response.text
+    page = response.json()
+    assert page["hidden_operation"] == hidden
+    assert [item["schedule_id"] for item in page["items"]] == ([] if hidden else [created["schedule_id"]])
+    assert created["name"] not in response.text if hidden else True
+
+
+def test_an_operation_filter_or_a_later_page_names_no_hidden_schedule(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    api = schedule_api(monkeypatch, tmp_path)
+    api.create(token=schedule_fixtures.ADMIN_TOKEN, write_target="branch-review")
+    _roles(api.projection, "other", Role.PLANNER)
+
+    response = api.client.get(
+        "/schedules", params={"config_id": api.config_id, "operation": "plan"}, headers=headers(OTHER_TOKEN)
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.json()["hidden_operation"] is None

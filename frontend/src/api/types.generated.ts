@@ -3945,12 +3945,18 @@ export interface components {
         /**
          * SchedulePage
          * @description One page of the schedule list, newest first. ``next_cursor`` is ``None`` on the last page.
+         *
+         *     ``hidden_operation`` is set on the first page of a list filtered by configuration when that
+         *     configuration has a schedule of this operation that the calling account cannot view; the
+         *     schedule itself is left out. ``None`` otherwise, and for a Sync API that does not return it.
          */
         SchedulePage: {
             /** Items */
             items: components["schemas"]["ScheduleResource"][];
             /** Next Cursor */
             next_cursor?: string | null;
+            /** Hidden Operation */
+            hidden_operation?: ("plan" | "sync") | null;
         } & {
             [key: string]: unknown;
         };
@@ -4040,9 +4046,9 @@ export interface components {
             /** Field */
             field: string;
             /** Before */
-            before: boolean | number | string | null;
+            before?: boolean | number | string | null;
             /** After */
-            after: boolean | number | string | null;
+            after?: boolean | number | string | null;
         } & {
             [key: string]: unknown;
         };

@@ -506,17 +506,17 @@ route releases the values to that stage.
 An adapter file is one zip archive that holds the code of one version of a source adapter and its
 declaration. An Adapter Manager or administrator installs a version, from a prebuilt adapter file, a source archive or
 an adapter source, and the installed version becomes the active version of the adapter for every
-configuration. Configuration Managers can list adapters and read version declarations. Adapter Managers and
-administrators can also view builds, adapter details and history. The adapter sources and the package
+configuration. Every signed-in account can list adapters, read version declarations, and view
+builds, adapter details and history. The adapter sources and the package
 index setting are read and changed by an administrator only.
 
 | Method and path | Who | What it does |
 | --- | --- | --- |
-| `GET /adapters` | Configuration Manager, Adapter Manager or administrator | Lists the adapters, one item for each adapter. Query `name`, `limit` and `cursor`. Returns `{"items": [...], "next_cursor"}`, ordered by name. |
-| `GET /adapters/{name}` | Adapter Manager or administrator | Returns the item of one adapter with `versions`, each kept and removed version, and `configurations_not_valid`. `404 adapter-not-found` when the adapter has no version. |
-| `GET /adapters/{name}/versions/{version}` | Configuration Manager, Adapter Manager or administrator | Returns one adapter version, also a removed one, with `declaration`. `404 adapter-version-not-found`. |
-| `GET /adapters/{name}/history` | Adapter Manager or administrator | Returns the history of the adapter, newest first. Query `limit` and `cursor`. |
-| `GET /adapter-builds/{build_job_id}` | Adapter Manager or administrator | Returns one build job. `404 adapter-build-not-found`. |
+| `GET /adapters` | every signed-in account | Lists the adapters, one item for each adapter. Query `name`, `limit` and `cursor`. Returns `{"items": [...], "next_cursor"}`, ordered by name. |
+| `GET /adapters/{name}` | every signed-in account | Returns the item of one adapter with `versions`, each kept and removed version, and `configurations_not_valid`. `404 adapter-not-found` when the adapter has no version. |
+| `GET /adapters/{name}/versions/{version}` | every signed-in account | Returns one adapter version, also a removed one, with `declaration`. `404 adapter-version-not-found`. |
+| `GET /adapters/{name}/history` | every signed-in account | Returns the history of the adapter, newest first. Query `limit` and `cursor`. |
+| `GET /adapter-builds/{build_job_id}` | every signed-in account | Returns one build job. `404 adapter-build-not-found`. |
 | `POST /adapters/install/file` | Adapter Manager or administrator | Installs a prebuilt adapter file. |
 | `POST /adapters/install/source` | Adapter Manager or administrator | Stores a source archive and starts a build job. |
 | `POST /adapters/install/adapter-source` | Adapter Manager or administrator | Starts a build job that reads an adapter source at a tag or a commit. |
@@ -2693,8 +2693,12 @@ Each route answers with the schedule resource:
 
 `GET /schedules` lists schedules newest first, by `created_at`, in the envelope of
 [List runs and configurations](#list-runs-and-configurations), with `limit` and `cursor`. Filter by
-`config_id` and by `state`; without `state`, deleted schedules are left out. An unknown state
-returns `422 request-invalid`. `GET /schedules/{schedule_id}` also returns a deleted schedule.
+`config_id`, by `state` and by `operation` (`plan` or `sync`); without `state`, deleted schedules
+are left out. An unknown state returns `422 request-invalid`. The list holds only the schedules the
+caller can view. On the first page of a list filtered by `config_id` and not by `operation`, the
+field `hidden_operation` names the operation of a schedule of that configuration that the caller
+cannot view, such as `sync` for a Planner; the schedule itself, its name and its identifier are left
+out. `hidden_operation` is `null` in every other case. `GET /schedules/{schedule_id}` also returns a deleted schedule.
 
 The schedule routes answer these refusals:
 
