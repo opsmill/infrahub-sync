@@ -144,6 +144,11 @@ _ROLE_PERMISSIONS = {
 }
 
 
+# Every signed-in human account views the adapters, their versions, history and build jobs, with
+# or without a role, as before roles existed. The ``worker`` account is not a human account.
+EVERY_ACCOUNT_PERMISSIONS: frozenset[Permission] = frozenset({Permission.READ_ADAPTERS, Permission.READ_ADAPTER_BUILDS})
+
+
 def schedule_permission(operation: str) -> Permission:
     """Return the authority needed to enable a schedule of this operation."""
     return Permission.MANAGE_PLAN_SCHEDULES if operation == "plan" else Permission.MANAGE_WRITE_SCHEDULES
@@ -157,7 +162,7 @@ def effective_permissions(
         return frozenset()
     if administrator:
         return frozenset(Permission)
-    return frozenset(permission for role in roles for permission in _ROLE_PERMISSIONS[role])
+    return EVERY_ACCOUNT_PERMISSIONS | {permission for role in roles for permission in _ROLE_PERMISSIONS[role]}
 
 
 def permission_requirement(permissions: Iterable[Permission]) -> str:

@@ -91,7 +91,10 @@ def test_config_and_selection_reads_follow_the_current_role(role_api: AccountApi
     assert me["roles"] == ([role.value] if role else [])
     for endpoint in ("/configs", path, f"{path}/versions", f"{path}/versions/1"):
         assert api.client.get(endpoint, headers=token).status_code == (200 if role else 403)
-    for endpoint in ("/adapters", "/adapters/sample/versions/1.1.0", "/credentials", "/credentials/netbox-read"):
+    # Every signed-in account views the adapters, with or without a role.
+    for endpoint in ("/adapters", "/adapters/sample", "/adapters/sample/history", "/adapters/sample/versions/1.1.0"):
+        assert api.client.get(endpoint, headers=token).status_code == 200
+    for endpoint in ("/credentials", "/credentials/netbox-read"):
         assert api.client.get(endpoint, headers=token).status_code == (
             200 if role == Role.CONFIGURATION_MANAGER else 403
         )

@@ -2,6 +2,7 @@
 
 import pytest
 
+from infrahub_sync.account_roles import EVERY_ACCOUNT_PERMISSIONS
 from infrahub_sync.service.permissions import Permission, Role, effective_permissions
 
 
@@ -32,11 +33,12 @@ from infrahub_sync.service.permissions import Permission, Role, effective_permis
 def test_role_grants_exactly_its_contract_operations(key: str, allowed: str) -> None:
     role = Role(key)
     assert role.label == key.replace("-", " ").title()
-    assert effective_permissions([role]) == set(allowed.split())
+    assert effective_permissions([role]) == set(allowed.split()) | EVERY_ACCOUNT_PERMISSIONS
 
 
-def test_independent_roles_combine_and_empty_assignments_have_no_working_rights() -> None:
-    assert effective_permissions([]) == set()
+def test_independent_roles_combine_and_empty_assignments_only_view_adapters() -> None:
+    assert effective_permissions([]) == {"read-adapters", "read-adapter-builds"}
+    assert {"read-adapters", "read-adapter-builds"} == EVERY_ACCOUNT_PERMISSIONS
     assert effective_permissions([Role.ADAPTER_MANAGER, Role.CREDENTIAL_MANAGER]) == {
         "read-adapters",
         "read-adapter-builds",

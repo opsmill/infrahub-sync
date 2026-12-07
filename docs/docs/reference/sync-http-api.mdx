@@ -119,8 +119,9 @@ with their keys:
 | Account Manager | `account-manager` | `manage-accounts`, `request-roles` |
 
 Only an administrator holds `read-events`, `decide-role-requests`, `promote-administrators`,
-`manage-adapter-sources`, `delete-adapter-versions` and `handoff-account`. An account with no role
-can call `GET /me`, the `/me/tokens` and `/me/password` routes, and `POST /auth/sign-out`. The
+`manage-adapter-sources`, `delete-adapter-versions` and `handoff-account`. Every account except
+`worker` holds `read-adapters` and `read-adapter-builds`, with or without a role. An account with no
+role can also call `GET /me`, the `/me/tokens` and `/me/password` routes, and `POST /auth/sign-out`. The
 `worker` account holds no role and no permission; it calls only the [worker routes](#worker-routes).
 
 A request without the permission of its route answers `403`, code `forbidden`. For a run or a
@@ -1812,7 +1813,8 @@ pages with `offset` reads the first page again.
 {"actor": "automation@example.com", "administrator": false, "handoff_required_for": [], "roles": ["planner"], "permissions": ["cancel-plan", "manage-plan-schedules", "plan", "read-configurations", "read-plan-schedules", "read-plans", "read-runs"], "approval_required": true, "source_builds": true}
 ```
 
-`roles` and `permissions` are empty lists for an account with no role. `handoff_required_for`
+For an account with no role, `roles` is an empty list and `permissions` holds only
+`read-adapter-builds` and `read-adapters`. `handoff_required_for`
 lists the roles that wait for a credential handoff; see
 [Role changes and requests](#role-changes-and-requests).
 

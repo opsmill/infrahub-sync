@@ -16,7 +16,7 @@ Role keys are stable lower-case wire values. Role unions are additive. Administr
 | account-manager | Ordinary account administration and own pending requests | Manage ordinary accounts, grant held roles, request elevated grants and self changes |
 | Administrator | All human reads | All human mutations, approve/decline elevated requests and promotions. Environment-managed protections still apply. |
 
-Restrict the deployment-wide event stream to Administrator unless an existing permission-scoped query can restrict the records to the resources the caller may inspect. Personal reads/writes include sign-in/out, identity, own password and own tokens. Public actor labels are names. Never return worker bundles, decrypted credential values or raw internal objects through an operator read.
+Every human account, with or without a role, reads the adapters, their versions, history and build jobs (`read-adapters`, `read-adapter-builds`), as before roles existed; the `worker` account does not. Restrict the deployment-wide event stream to Administrator unless an existing permission-scoped query can restrict the records to the resources the caller may inspect. Personal reads/writes include sign-in/out, identity, own password and own tokens. Public actor labels are names. Never return worker bundles, decrypted credential values or raw internal objects through an operator read.
 
 ## Proposed API and client changes
 

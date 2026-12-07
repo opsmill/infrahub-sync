@@ -552,7 +552,8 @@ export function AdaptersPage() {
   if (!canRead)
     return (
       <PageMessage alert title="Adapter access required">
-        Ask for the Configuration Manager or Adapter Manager role to view adapters.
+        This Sync API does not let your account view adapters. Every signed-in account can view them
+        on a Sync API with built-in roles.
       </PageMessage>
     );
 

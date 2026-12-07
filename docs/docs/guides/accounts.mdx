@@ -42,7 +42,9 @@ How roles combine and what they do not cover:
   role limited to one configuration.
 - Each role acts on the runs of every account: an Approver approves a plan that another account
   created, and an Applier applies it.
-- An account with no role can sign in and out, run `infrahub-sync whoami`, change its own
+- Every signed-in account, with or without a role, can view the adapters, their versions, their
+  history and their build jobs.
+- An account with no role can also sign in and out, run `infrahub-sync whoami`, change its own
   password and manage its own API tokens. Every other request is refused with `403 forbidden`.
 - An administrator can perform every operation of every role.
 - Some operations need an administrator, whatever the roles of the account:

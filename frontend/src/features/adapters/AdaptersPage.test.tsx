@@ -153,7 +153,7 @@ function mockApi({
   administrator = true,
   permissions = administrator
     ? ["read-adapters", "manage-adapters", "read-adapter-builds", "manage-adapter-sources"]
-    : ["read-adapters"],
+    : ["read-adapters", "read-adapter-builds"],
   sourceBuilds = true,
   prebuiltInstalls = true,
   adapters = ADAPTERS,
@@ -945,7 +945,8 @@ describe("AdaptersPage, prebuilt-only mode", () => {
 
 describe("AdaptersPage, another account", () => {
   it("views the list and the sources of the active versions, with no control", async () => {
-    const api = mockApi({ administrator: false });
+    // An account without build reads, as on a Sync API that grants them to fewer accounts.
+    const api = mockApi({ administrator: false, permissions: ["read-adapters"] });
     await show("/adapters?build=restricted", { administrator: false });
     expect(api.gets).not.toContain("/adapter-builds/{build_job_id}");
 

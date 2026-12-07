@@ -14,6 +14,7 @@ pytest.importorskip("prefect")
 import uvicorn
 from fastapi import FastAPI
 
+from infrahub_sync.account_roles import EVERY_ACCOUNT_PERMISSIONS
 from infrahub_sync.client import RoleChangeRequest, SyncClient
 from infrahub_sync.service.auth import StoreAccountResolver
 from infrahub_sync.service.permissions import Permission, Role
@@ -64,7 +65,7 @@ def test_already_issued_credentials_report_live_assignments(role_accounts: RoleA
         assert response.json()["actor"] == "alice"
         return response.json()
 
-    assert identity()["permissions"] == []
+    assert identity()["permissions"] == ["read-adapter-builds", "read-adapters"]
     assert api.store.set_account_role(account_id, Role.CREDENTIAL_MANAGER, granted=True)
     assert api.store.set_account_role(account_id, Role.ADAPTER_MANAGER, granted=True)
     current = identity()
@@ -77,7 +78,12 @@ def test_already_issued_credentials_report_live_assignments(role_accounts: RoleA
         "read-credentials",
     ]
     assert api.store.set_account_role(account_id, Role.ADAPTER_MANAGER, granted=False)
-    assert identity()["permissions"] == ["manage-credentials", "read-credentials"]
+    assert identity()["permissions"] == [
+        "manage-credentials",
+        "read-adapter-builds",
+        "read-adapters",
+        "read-credentials",
+    ]
 
 
 def test_background_actor_uses_the_same_live_rights(role_accounts: RoleAccounts) -> None:
@@ -92,7 +98,7 @@ def test_background_actor_uses_the_same_live_rights(role_accounts: RoleAccounts)
     assert api.store.set_account_role(actor, Role.APPLIER, granted=False)
     principal = resolver.principal_of(actor)
     assert principal is not None
-    assert not principal.permissions
+    assert principal.permissions == {"read-adapters", "read-adapter-builds"}
     assert api.store.disable_account(actor)
     assert resolver.principal_of(actor) is None
     worker = resolver.principal_of(api.identifier("worker"))
@@ -121,7 +127,7 @@ def test_direct_role_decision_changes_existing_http_access(role_accounts: RoleAc
     assert api.call("POST", url, {**admin, "Idempotency-Key": "second"}, json=revoke).status_code == 200
     assert api.call("POST", url, {**admin, "Idempotency-Key": "first"}, json=grant).json() == answer.json()
     assert api.call("GET", "/configs", subject).status_code == 403
-    assert api.call("GET", "/me", subject).json()["permissions"] == []
+    assert api.call("GET", "/me", subject).json()["permissions"] == ["read-adapter-builds", "read-adapters"]
     changes = [e for e in api.events() if e.event_type == "infrahub_sync.account.role_changed"]
     assert sorted(e.operation for e in changes) == ["grant-viewer", "revoke-viewer"]
     assert all(e.actor == api.identifier("admin") for e in changes)
@@ -211,14 +217,14 @@ def test_grant_and_revoke_over_loopback_http(
             with SyncClient(address, ADMIN_TOKEN) as admin:
                 session = admin.sign_in("alice", PASSWORD)
                 with SyncClient(address, session.token) as alice:
-                    assert alice.me().permissions == ()
+                    assert set(alice.me().permissions) == EVERY_ACCOUNT_PERMISSIONS
                     grant = RoleChangeRequest(role=Role.VIEWER, action="grant")
                     assert admin.change_account_role("alice", grant, idempotency_key="first").state == "applied"
                     assert Permission.READ_RUNS in alice.me().permissions
                     assert admin.get_account("alice").roles == (Role.VIEWER,)
                     revoke = RoleChangeRequest(role=Role.VIEWER, action="revoke")
                     assert admin.change_account_role("alice", revoke).state == "applied"
-                    assert alice.me().permissions == ()
+                    assert set(alice.me().permissions) == EVERY_ACCOUNT_PERMISSIONS
         finally:
             server.should_exit = True
             thread.join(timeout=10)
