@@ -1,0 +1,22 @@
+infrahub_sync/product_store/store.py
+  s_f029e0e96f516c::t_eaad7775e2eb4e 1132-1134,3859
+  s_f029e0e96f516c::t_29428e7abedacc 1139,3860-3862
+tests/product_store/test_schedules.py
+  s_f029e0e96f516c::t_28b814d009b872 1330-1361
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "eaec8b3982138b9b54359b16991547a35aa1c70d",
+  "prompts": {},
+  "sessions": {
+    "s_f029e0e96f516c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f5607306-e3e7-4a52-bd7f-4f555dc38226",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
