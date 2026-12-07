@@ -80,6 +80,9 @@ type Options = {
   schedule?: string;
 };
 
+/** The answers of the open page's Sync API; a test changes them to change what the API answers. */
+let endpoints: Record<string, unknown> = {};
+
 function openPage(permissions: Permissions, options: Options = {}) {
   vi.stubGlobal("matchMedia", () => ({
     matches: true,
@@ -167,7 +170,7 @@ function openPage(permissions: Permissions, options: Options = {}) {
     ? [{ purpose: options.stage, submitted_at: at, terminal_at: null, flow_run_id: "stage-1" }]
     : [];
   const config = { config_id: "inventory", name: "Inventory", latest_version: 1 };
-  const endpoints: Record<string, unknown> = {
+  endpoints = {
     "/me": {
       actor: "alice",
       administrator: false,
@@ -269,6 +272,20 @@ it.each([
   await screen.findByRole("heading", { name: "Inventory" });
   expect(Boolean(screen.queryByRole("button", { name: "Cancel run" }))).toBe(allowed);
   expect(screen.queryByRole("button", { name: "Withdraw plan" })).toBeNull();
+});
+
+it("keeps the stage an open cancel dialog was opened for after the stage ends", async () => {
+  const paths = openPage(plans, { stage: "plan" });
+  fireEvent.click(await screen.findByRole("button", { name: "Cancel run" }));
+  const dialog = await screen.findByRole("dialog");
+  within(dialog).getByRole("heading", { name: "Cancel the plan in progress" });
+  const ended = endpoints["/runs/run-1"] as { run: Record<string, unknown> };
+  endpoints["/runs/run-1"] = { ...ended, run: { ...ended.run, phase: "planned" }, orchestration: [] };
+  await act(() => queryClient.invalidateQueries());
+  await within(dialog).findByText("The plan ended while this dialog was open.");
+  within(dialog).getByRole("heading", { name: "Cancel the plan in progress" });
+  fireEvent.click(within(dialog).getByRole("button", { name: "Cancel plan" }));
+  expect(paths.filter((path) => path === "/runs/run-1/cancel")).toHaveLength(0);
 });
 
 it("allows self-approval until the next request reports revocation", async () => {

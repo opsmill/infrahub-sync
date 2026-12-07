@@ -642,9 +642,13 @@ export function CancelDialog({
   const cancel = useCancelRun();
   const [key, renew] = useIdempotencyKey();
   const [reason, setReason] = useState("");
-  const noun = entry && (STAGE_NOUN[entry.purpose] ?? entry.purpose);
+  // The dialog keeps the stage it was opened for. When that stage ends, or a stage starts on a
+  // plan opened for withdrawal, the request would act on something the user did not confirm.
+  const [opened] = useState(entry);
+  const changed = entry?.flow_run_id !== opened?.flow_run_id;
+  const noun = opened && (STAGE_NOUN[opened.purpose] ?? opened.purpose);
   const writing =
-    entry?.purpose === "apply" || entry?.purpose === "sync" || entry?.purpose === "resume";
+    opened?.purpose === "apply" || opened?.purpose === "sync" || opened?.purpose === "resume";
   const title = noun ? `Cancel the ${noun} in progress` : "Withdraw this plan";
   const submitLabel = noun ? `Cancel ${noun}` : "Withdraw plan";
 
@@ -694,7 +698,13 @@ export function CancelDialog({
       submitVariant="danger"
       pendingLabel="Requesting cancellation"
       isPending={cancel.isPending}
-      dismissLabel={entry ? "Keep running" : "Keep plan"}
+      isDisabled={changed}
+      disabledReason={
+        noun
+          ? `The ${noun} ended while this dialog was open.`
+          : "A stage started on this run while this dialog was open."
+      }
+      dismissLabel={changed ? "Close" : opened ? "Keep running" : "Keep plan"}
       autoFocusDismiss
       submitOnEnter={false}
       onSubmit={() =>
