@@ -1,0 +1,27 @@
+dev/specs/031-registered-adapters/tasks.md
+  s_a92f64a5701aea::t_39ee343795a72c 2226-2227,2248-2252
+infrahub_sync/service/adapter_preheat.py
+  s_a92f64a5701aea::t_68103e32eb77e9 253,255-257,263
+tests/adapter_files/test_manifest.py
+  s_a92f64a5701aea::t_38b325377688b5 248,253-254
+tests/integration/test_adapter_preheat_postgresql.py
+  s_a92f64a5701aea::t_80abc53baf4f1e 11,18-22
+tests/service/test_adapter_preheat.py
+  s_a92f64a5701aea::t_20dbdbad7dcb86 270-289
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "0796b1c4dda3301cb5f9e877c0cac066291e0c0f",
+  "prompts": {},
+  "sessions": {
+    "s_a92f64a5701aea": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b6646cdc-761f-49ae-8ecb-fd1a240d5946",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
