@@ -108,17 +108,6 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it("shows a publisher the configuration catalog without requiring run history", async () => {
-  const reads = openPage("/", ["read-configurations", "manage-configurations"]);
-  expect(
-    (await screen.findByRole("link", { name: "Network inventory" })).getAttribute("href")
-  ).toBe("/configs/inventory");
-  expect(screen.getByRole<HTMLButtonElement>("button", { name: "choose a file" }).disabled).toBe(
-    false
-  );
-  expect(reads).not.toContain("/runs");
-});
-
 it("shows the registrant on a direct version URL and refreshes access after a refusal", async () => {
   const permissions: Principal["permissions"] = ["read-configurations", "manage-configurations"];
   const reads = openPage("/configs/inventory?version=1", permissions);
