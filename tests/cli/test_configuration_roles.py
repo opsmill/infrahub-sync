@@ -12,6 +12,8 @@ from typer.testing import CliRunner
 
 pytest.importorskip("fastapi")
 pytest.importorskip("prefect")
+# The Sync service, which `tests.service` imports, needs the `service` extra (Python 3.11+).
+pytest.importorskip("psycopg")
 
 import uvicorn
 from fastapi import FastAPI
