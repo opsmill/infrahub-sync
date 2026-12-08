@@ -32,7 +32,7 @@ each phase ends with `uv run invoke tests.tests-unit`. Each user-visible change 
 
 ## Phase 1: Setup
 
-- [ ] T001 Record the Infrahub fingerprints before any product change (step 0, FR-015, SC-002): create
+- [X] T001 Record the Infrahub fingerprints before any product change (step 0, FR-015, SC-002): create
   `tests/runtime_schema/test_infrahub_fingerprint_unchanged.py`, which computes
   `compute_consumed_schema_fingerprint` and the plan checksum for a named list of Infrahub fixtures and compares them
   with values captured on the current branch head. The list includes the snapshots of
