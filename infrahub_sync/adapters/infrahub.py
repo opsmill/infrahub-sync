@@ -1042,7 +1042,7 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):
 
         sdk_config = infrahub_sdk_config(settings, url=infrahub_url, token=infrahub_token, branch=infrahub_branch)
         self.client = InfrahubClientSync(address=infrahub_url, config=Config(**sdk_config))
-        # `parallel_read_kinds` of 3.0.0a7 has no effect: registration warns about it.
+        # `parallel_read_kinds` of 3.0.0a7 has no effect: a valid list registers and is ignored.
         self.pagination_size = infrahub_pagination_size(settings.get("pagination_size", INFRAHUB_PAGINATION_SIZE))
         self.parallel_reads = infrahub_parallel_reads(settings.get("parallel_reads", True)) and _SDK_SUPPORTS_ONLY
 
