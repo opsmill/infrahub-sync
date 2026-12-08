@@ -1,1 +1,1 @@
-The product store records each registered version of an adapter in the new table `adapter_versions`, and the object store holds each adapter file under `adapters/<name>/<version>/<sha256>/file`.
+The product store records each installed version of an adapter in the new table `adapter_versions`, and its source in the new table `adapter_version_sources`. Nothing is written to the object store for an adapter version.

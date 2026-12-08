@@ -4,31 +4,30 @@ title: Write an adapter
 
 This page is for an author who writes a source adapter outside OpsMill, or who extends an adapter
 that OpsMill maintains, and installs it in a Sync deployment. It describes the files of an adapter
-project, how Sync builds an adapter file from them, how an administrator installs the result, and what
-a build refuses.
+project, how an administrator installs it from a Git repository, and what an install refuses.
 
-A source adapter reaches a deployment as an adapter file: one zip archive that holds the code of one
-version of the adapter, its declaration, and the third-party libraries that Sync does not provide. You
-do not build that archive by hand. You write an adapter project, and the build code of Sync turns it
-into an adapter file:
+A source adapter reaches a deployment from Git. You write an adapter project, commit it to a Git
+repository that the Sync API reaches over HTTPS, and an administrator installs one version of it from
+a tag or a full commit SHA:
 
-- A worker of the deployment builds it, when an administrator installs from the project directory or
-  from a Git repository.
-- `infrahub-sync adapters build` builds it on your computer, for a site whose worker cannot reach a
-  package index.
+- During the install request, the Sync API reads the project from the repository, checks it as data,
+  reads the metadata of each locked wheel from its package index, and stores the files of the project
+  in its database as the stored source of the version.
+- Each sync worker installs the version from that stored source: it installs the wheels of the lock
+  with `uv`, each checked against the SHA-256 that the lock records, into a directory of its own.
 
-No code of your project runs during a build. The build reads `pyproject.toml`, `uv.lock` and the
-declaration as data, installs the libraries of the lock from wheels whose SHA-256 the lock records,
-and copies the package of your adapter as files. It runs no build backend and imports nothing. The
-first import of your adapter is in a run of a configuration that names it.
+No code of your project runs during an install. The Sync API reads `pyproject.toml`, `uv.lock` and the
+declaration as data. The worker installs binary wheels only, runs no build backend and imports nothing.
+The first import of your adapter is in a run of a configuration that names it.
 
 ## What you need
 
-- The `uv` program, to lock the project and to run `infrahub-sync adapters build`.
-- The `infrahub-sync` command of the Sync release that the deployment runs, for `adapters build`, and
-  an administrator account of that deployment for `adapters install`.
-- A package index that holds every library of your lock as a wheel for Linux and for the Python
-  version of the Sync image. The default is the public Python Package Index.
+- The `uv` program, to lock the project.
+- A Git repository that the Sync API reaches over HTTPS, and an administrator account of the deployment
+  for `adapters install`.
+- A package index that holds every library of your lock as a wheel for Linux, for both processor types
+  `x86_64` and `aarch64`, and for the Python version of the Sync image. The default is the public Python
+  Package Index.
 
 ## The layout of a project
 
@@ -37,15 +36,15 @@ netbox-acme/
 ├── pyproject.toml               # the name, the version and the dependencies, as static values
 ├── uv.lock                      # the versions and the SHA-256 of every library
 ├── infrahub-sync-adapter.json   # the declaration of the adapter
-├── infrahub_sync_netbox_acme/   # the package of the adapter: the one directory that the build copies
+├── infrahub_sync_netbox_acme/   # the package of the adapter: the one directory that the install reads
 │   ├── __init__.py
 │   └── adapter.py
-└── tests/                       # your tests; the build does not read them
+└── tests/                       # your tests; the install does not read them
 ```
 
-A build reads four things from the project, and nothing else: `pyproject.toml`, `uv.lock`,
+An install reads four things from the project, and nothing else: `pyproject.toml`, `uv.lock`,
 `infrahub-sync-adapter.json` and the package that the declaration names in `entry`. Tests, a changelog
-and other files of the directory stay out of the adapter file.
+and other files of the directory are not read and not stored.
 
 ### `pyproject.toml`
 
@@ -64,7 +63,7 @@ requires = ["hatchling==1.33.0"]
 build-backend = "hatchling.build"
 ```
 
-- State `name`, `version` and `dependencies` as static values. A build refuses a value listed in
+- State `name`, `version` and `dependencies` as static values. An install refuses a value listed in
   `dynamic`, because only a build backend could compute it, and no build backend runs.
 - Require `infrahub-sync` with the range of Sync versions that the adapter supports, and the client
   library of the source system with its range. Sync compares a pre-release of 3.0 with the range as a
@@ -72,9 +71,9 @@ build-backend = "hatchling.build"
   of OpsMill, also accepts the pre-releases of 3.0.
 - The Sync image runs Python 3.13. The adapter projects of OpsMill declare
   `requires-python = ">=3.11,<3.14"`.
-- `[build-system]` serves your own work with the project, such as `uv sync`. The build of an adapter
-  file does not run it.
-- The build reads no `[tool.uv]` table and no `uv.toml`. Keep them for your own development, for example
+- `[build-system]` serves your own work with the project, such as `uv sync`. An install does not run
+  it.
+- An install reads no `[tool.uv]` table and no `uv.toml`. Keep them for your own development, for example
   `[tool.uv.sources]` to take `infrahub-sync` from a local checkout.
 
 ### The declaration, `infrahub-sync-adapter.json`
@@ -98,7 +97,6 @@ each configuration package that names the adapter against it.
     "adapter": "infrahub_sync_netbox_acme.adapter:NetboxAcmeAdapter",
     "model": "infrahub_sync_netbox_acme.adapter:NetboxAcmeModel"
   },
-  "credential_environment_hints": ["NETBOX_TOKEN"],
   "request_error_modules": ["pynetbox."]
 }
 ```
@@ -107,8 +105,8 @@ each configuration package that names the adapter against it.
   `-` and `_`, starting with a letter.
 - `version` equals the version of `pyproject.toml`, and `sync_versions` equals the range of
   `infrahub-sync`.
-- Leave out `python_tag` and `platform`: the build derives both from the libraries that the file
-  carries.
+- Leave out `python_tag` and `platform`: each sync worker states both for the directory that it
+  installs.
 - `roles` is `["source"]`. The Infrahub adapter is the only destination, and it is part of Sync.
 - `allowed_settings` is the closed set of settings that a package may state, and
   `credential_setting_paths` the settings that hold a credential. `credential_fields` says which field
@@ -136,13 +134,13 @@ the values released from its stored credential. The source still receives its ow
 ## The libraries that Sync provides, and the lock
 
 The Sync image provides `infrahub-sync` and every library that it requires, such as `diffsync`,
-`structlog`, `httpx` and `requests`, each at one version. An adapter file does not carry these
-libraries: the build leaves them out, and the install refuses a file that carries one of them. The
-file carries every other library of the lock.
+`structlog`, `httpx` and `requests`, each at one version. A sync worker does not install these
+libraries for an adapter: the adapter uses the versions of Sync. The worker installs every other
+library of the lock.
 
 Each Sync release attaches the list of the libraries that it provides, with their versions, as
 `provided_libraries.json` to its GitHub release. A library of your lock that requires a provided library
-must accept the version that Sync provides, or the install refuses the file with
+must accept the version that Sync provides, or the install refuses the version with
 `adapter-library-version`. Lock the project with each provided library at that version:
 
 ```bash
@@ -151,210 +149,117 @@ uv lock --upgrade-package 'httpx==<version that Sync provides>' \
 ```
 
 Name each library of `provided_libraries.json` this way. The option sets the version for this run of
-`uv lock` only, so the project records no constraint. In the repository of Sync,
-`uv run invoke adapters.lock` runs this command for each maintained adapter project.
+`uv lock` only, so the project records no constraint.
 
-Commit `uv.lock`. Run `uv lock` again after each change of `dependencies`: a build refuses a project
+Commit `uv.lock`. Run `uv lock` again after each change of `dependencies`: an install refuses a project
 with no lock, and a lock that does not agree with `pyproject.toml`.
 
-Each library of the lock must be available as a wheel for Linux, for the processor type of the worker
-(`x86_64` or `aarch64`) and for the Python version of the image, and the lock must record its SHA-256.
-The build compiles no source distribution.
-
-To try a lock against a package index of your own before you publish a library, the [development
-stack](../development-stack.mdx#lock-a-project-against-the-package-index) runs a local package index.
-
-## Check and build the adapter file on your computer
-
-```bash
-infrahub-sync adapters build ./netbox-acme --output ./dist
-```
-
-The command runs the same build code as a worker. It reads the project as a source archive, installs
-the wheels of the lock with `uv`, each checked against its SHA-256, and writes the adapter file in a
-new process with no network and no environment. It applies the checks of an install that need no
-Sync API, then prints the path of the file and its SHA-256. When a step fails, it prints the code and
-the cause, exits with the code 1 and writes no file. The time limit of the command is 600 seconds.
-
-- `--platform` is the processor type of the Sync image: `linux_x86_64` or `linux_aarch64`. It defaults
-  to the processor type of your computer. A file whose libraries hold no compiled code states the
-  platform `any` and fits both.
-- `--python-tag` is the Python of the Sync image, such as `cp313`. It defaults to the tag of the image
-  of the Sync release of the command.
-- `--index` is the main package index, the public Python Package Index by default, and
-  `--additional-index` adds another index; repeat it for several. Each is an `https://` address with no
-  user name and no password.
-- `uv` trusts the certificates of the file that `SSL_CERT_FILE` names.
+Each library of the lock must be available as a wheel for Linux, for both processor types of the image
+(`x86_64` and `aarch64`) and for the Python version of the image, and the lock must record its SHA-256.
+The install reads the metadata of each locked wheel for both processor types, so it refuses a lock that
+lacks a wheel for one of them even when every worker of the deployment has the other type. No worker
+compiles a source distribution.
 
 ## Install the adapter
 
-An administrator installs the adapter. The install validates each configuration whose source names
-the adapter, makes the new version active for every configuration, and records it in the history of
-the adapter. [Manage adapter versions](./managing-adapters.mdx#install-an-adapter-version) describes the
-answer, the exit codes and the configurations that are not valid.
-
-Check first. `--check` validates the configurations with the declaration and changes nothing; for a
-source it builds nothing and says that the libraries were not checked:
-
-```bash
-infrahub-sync adapters install ./netbox-acme --check --reason "check the site lookup"
-```
-
-### From the project directory
-
-```bash
-infrahub-sync adapters install ./netbox-acme --reason "fix of the site lookup"
-```
-
-The command packs `pyproject.toml`, `uv.lock`, the declaration and the package of the adapter into a
-source archive, and refuses a project with no `uv.lock` before it sends anything. The Sync API stores
-the archive and a build job, and a worker builds the adapter file and installs it.
-
-### From a Git repository
-
-An administrator records the repository once as an adapter source, with its `https://` address and an
-optional access token:
+An administrator installs the adapter from a Git repository. The repository is recorded once as an
+adapter source, with its `https://` address and an optional access token:
 
 ```bash
 infrahub-sync adapters sources create acme --address https://git.example.com/network/sync-adapters
+infrahub-sync adapters install --source acme --ref v1.2.0 --directory netbox-acme --check \
+  --reason "check release 1.2.0"
 infrahub-sync adapters install --source acme --ref v1.2.0 --directory netbox-acme --reason "release 1.2.0"
 ```
 
 - `--ref` is a tag or a full commit SHA of 40 lower-case hexadecimal characters. A branch is never read.
   A tag name holds letters, digits and `._+/-` only.
-- The directory option names the directory of the repository that holds the project; the root by
-  default.
-- The worker reads the repository with `git` at the stored address, and sends the token to that
+- The directory option names the directory of the repository that holds the project. It is
+  required.
+- The Sync API reads the repository with `git` at the stored address, and sends the token to that
   address only. The history of the adapter records the adapter source, the reference, the directory
-  and the commit that the worker read.
+  and the commit that the Sync API read.
+- `--check` fetches the project and runs every check of an install, and stores nothing.
 
-### The states of a build job
+The install validates each configuration whose source names the adapter, makes the new version active
+for every configuration, and records it in the history of the adapter. The command waits for the answer
+of the one request; the fetch has a time limit of 600 seconds.
+[Manage adapter versions](./managing-adapters.mdx#install-an-adapter-version) describes the answer, the
+exit codes and the configurations that are not valid.
 
-The command prints the identifier of the build job, then each state once: `waiting`, `building`, and
-`built` or `failed`. A `built` job holds the result of the install, which can still refuse the file. A
-`failed` job names its cause and changes no active version. With `--no-wait`, read the job later with
-`infrahub-sync adapters build-status <build job> --wait`.
-[Follow a build job](./managing-adapters.mdx#follow-a-build-job) lists every cause.
-
-### Make another version active
-
-An administrator returns to an earlier version, or moves to a newer kept version, with an activation.
-It builds nothing and needs no network:
-
-```bash
-infrahub-sync adapters activate netbox-acme 1.1.0 --check --reason "1.2.0 refuses the site filter"
-infrahub-sync adapters activate netbox-acme 1.1.0 --reason "1.2.0 refuses the site filter"
-```
-
-Sync keeps the files of the five versions installed most recently and of the active version. A version
-never changes: to change the adapter, give it a new version in `pyproject.toml` and in the declaration.
+A version never changes: to change the adapter, give it a new version in `pyproject.toml` and in the
+declaration. To go back to an earlier version, an administrator installs its tag or commit again.
 
 ## Extend an adapter that OpsMill maintains
 
-OpsMill publishes each maintained adapter to the Python Package Index as `infrahub-sync-<name>`, for
-example `infrahub-sync-netbox`. To change what a maintained adapter does, write a project of your own
-that requires the published package and subclasses its classes:
+The adapters that OpsMill maintains are not published to the Python Package Index, so a project of your
+own cannot require one of them as a library. A lock that takes a library from a Git repository, a local
+path or an address is refused with `adapter-source-local-path`.
 
-```toml
-[project]
-name = "infrahub-sync-netbox-acme"
-version = "1.0.0"
-requires-python = ">=3.11,<3.14"
-dependencies = [
-    "infrahub-sync>=3.0.0a1,<4",
-    "infrahub-sync-netbox>=1.0,<2",
-]
-```
+An adapter source is any Git repository that an administrator records with an `https://` address, a
+fork included. To change what a maintained adapter does, fork the repository that holds it, change the
+project in your fork, and have an administrator record the fork as an adapter source and install from a
+tag or a commit of the fork:
 
-```python
-from infrahub_sync_netbox.adapter import NetboxAdapter, NetboxModel
-
-
-class NetboxAcmeAdapter(NetboxAdapter):
-    type = "NetboxAcme"
-
-
-class NetboxAcmeModel(NetboxModel):
-    pass
-```
-
-- Give the adapter a name of its own in the declaration, such as `netbox-acme`. The name of an adapter
-  that the Sync image carries is reserved: a project directory or another repository under that name is
-  refused with `adapter-name-reserved`, and so is a prebuilt file unless the administrator adds
-  `--allow-reserved-name`. That option is for the files of an OpsMill adapter release at a site with no
-  network, and would install your file in place of the maintained adapter for every configuration.
-- The adapter file of your project carries the maintained package and its client library, at the
-  versions of your lock.
-- A configuration package names your adapter in `source.name`, so its runs load your adapter, and the
+- Give the adapter a name of its own in the declaration and in `pyproject.toml`, such as `netbox-acme`.
+  A configuration package names your adapter in `source.name`, so its runs load your adapter, and the
   configurations that name the maintained adapter are not changed.
+- An install of your fork under the name of the maintained adapter, such as `netbox`, makes your
+  version the active version of that adapter for every configuration that names it. Only the name
+  `infrahub` is refused, with `adapter-name-reserved`.
 
-The generic REST API adapter is part of Sync. A project that builds on it subclasses
-`GenericrestapiAdapter` of `infrahub_sync.adapters.genericrestapi`, and requires `infrahub-sync` only.
+The generic REST API adapter left the Sync package: it is a project of `opsmill/infrahub-sync-adapters`.
+A project that builds on it requires its package, `infrahub-sync-genericrestapi`, from a package index
+that the deployment reads, because an install refuses a library from a local path or from Git.
 
-## Build a prebuilt file for a site with no network
+## What an install refuses
 
-A worker that cannot reach a package index cannot build from a source. Build the adapter file on a
-computer with network, for the processor type of the Sync image of the site, then install the file
-there:
-
-```bash
-infrahub-sync adapters build ./netbox-acme --platform linux_x86_64 --output ./dist
-infrahub-sync adapters install --file ./dist/<file>.adapter.zip --reason "release 1.2.0"
-```
-
-A prebuilt file goes through the same checks, validation, activation and history as a file that a
-worker built. An operator of such a site can set `INFRAHUB_SYNC_SOURCE_BUILDS=false` on the Sync API,
-which refuses installs and checks from a source.
-
-## What a build refuses
-
-A build refuses a project, and names the cause, when:
+An install refuses a project, stores nothing, and names the cause, when:
 
 - the package of the adapter holds compiled code (`.so`, `.pyd`, `.dylib`, `.dll`):
   `adapter-source-compiled-code`. An adapter with compiled code of its own is not supported in Sync 3.0.
-  Compiled code in a library that the file carries is accepted. The install also refuses a prebuilt file
-  whose adapter package holds compiled code, with `adapter-compiled-code-not-supported`.
+  Compiled code in a library of the lock is accepted.
 - `pyproject.toml` states `installer-arguments` in `[tool.infrahub-sync.adapter-build]`:
   `adapter-source-installer-arguments`. A project cannot name a package index or a file location. The
-  caller names the indexes: the build worker settings of a deployment, and `--index` and
-  `--additional-index` for `adapters build`.
-- the lock takes a library that the file would carry from a local path, a Git repository or an address:
-  `adapter-source-local-path`. Publish that library to a package index, require it with a version
-  range, and lock the project again. The path to `infrahub-sync` itself is accepted, because the file
-  does not carry Sync.
-- `pyproject.toml` lists `version` or `dependencies` in `dynamic`, or the source holds a file other than
-  the three root files and the package of the adapter: `adapter-source-invalid`.
+  deployment names the indexes, in the settings of the Sync API and of each sync worker.
+- the lock takes a library from a local path, a Git repository or an address:
+  `adapter-source-local-path`, and the message names the library. Publish that library to a package
+  index, require it with a version range, and lock the project again. The path to `infrahub-sync`
+  itself is accepted, because the worker does not install Sync.
+- `pyproject.toml` lists `version` or `dependencies` in `dynamic`, or the project breaks another rule of
+  a source: `adapter-source-invalid`.
 - the project has no `uv.lock`, or the lock does not agree with `pyproject.toml`:
   `adapter-source-lock-missing` or `adapter-source-lock-unreadable`.
-- a library of the lock has no wheel for the target, or no SHA-256 in the lock:
+- the stored source would be larger than `INFRAHUB_SYNC_ADAPTER_SOURCE_MAX_BYTES`, 16 MiB by default:
+  `adapter-source-too-large`.
+- a library of the lock has no wheel for one of the two processor types, or no SHA-256 in the lock:
   `adapter-library-no-wheel` or `adapter-library-no-hash`. Choose a version of the library that has such
   a wheel.
+- a wheel of the package index has another SHA-256 than the lock records, or its metadata cannot be
+  read: `adapter-library-hash-mismatch` or `adapter-library-metadata-unreadable`.
+- the declaration names `infrahub`: `adapter-name-reserved`.
+
+[Manage adapter versions](./managing-adapters.mdx#install-an-adapter-version) lists every cause.
 
 ### A library from another package index: `ipfabricsync`
 
 The maintained `ipfabricsync` adapter requires the library `urllib3-future`. The public Python Package
-Index holds that library only in a form that an adapter file refuses, so the lock of `ipfabricsync`
-takes its version `+isolation` from the isolation index of its project,
-`https://jawah.github.io/urllib3.future/isolation/simple/`. The project cannot
-add the index to a build, so the caller adds it:
+Index holds that library only in a form that replaces the `urllib3` library of Sync, so the lock of
+`ipfabricsync` takes its version `+isolation` from the isolation index of its project,
+`https://jawah.github.io/urllib3.future/isolation/simple/`. The project cannot name the index, so the
+deployment adds it to `INFRAHUB_SYNC_RUNTIME_EXTRA_INDEX_URLS` on the Sync API and on each sync worker:
 
-- A deployment builds `ipfabricsync` from source only after its operator adds the isolation index to
-  `INFRAHUB_SYNC_BUILD_EXTRA_INDEX_URLS` on the build worker:
-
-  ```bash
-  INFRAHUB_SYNC_BUILD_EXTRA_INDEX_URLS=https://jawah.github.io/urllib3.future/isolation/simple/
-  ```
-
-- `adapters build` takes it with `--additional-index`.
-- The `ipfabricsync` version that the Sync image carries runs without it: the image was built with that
-  index.
+```bash
+INFRAHUB_SYNC_RUNTIME_EXTRA_INDEX_URLS=https://jawah.github.io/urllib3.future/isolation/simple/
+```
 
 A project of your own whose lock takes a library from another index works the same way: the
-operator adds the index to the build worker, and the SHA-256 values of your lock bind each file.
+operator adds the index to the Sync API and to the sync workers, and the SHA-256 values of your lock
+bind each file.
 
 ## Related pages
 
-- [Manage adapter versions](./managing-adapters.mdx): install, activate, remove, adapter sources and
-  build worker settings.
+- [Manage adapter versions](./managing-adapters.mdx): install, adapter sources, the package index
+  settings and the installed versions on the sync workers.
 - [Local adapters](./local-adapters.mdx): adapter code during development.
 - [The `infrahub-sync adapters` commands](../reference/cli.mdx#infrahub-sync-adapters)

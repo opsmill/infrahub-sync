@@ -20,6 +20,8 @@ Infrahub is an open-source infrastructure management platform that combines a ve
 
 This adapter uses the [Infrahub SDK](https://pypi.org/project/infrahub-sdk), which is included as a dependency of infrahub-sync.
 
+The Infrahub adapter is part of the Sync package, in `infrahub_sync/adapters/infrahub.py`. An administrator installs nothing for it: a run uses the module of the Sync release that runs it, and `adapters list` shows no version of it. An install of an adapter named `infrahub` is refused with `adapter-name-reserved`. The other adapters are installed from Git, as [Manage adapter versions](./managing-adapters.mdx) describes.
+
 ## Sync directions supported
 
 - Destination: Infrahub is currently the only destination for a registered run that can plan or apply. The Sync worker reads the destination schema before it plans, and Infrahub is the only adapter that supports that read. The worker refuses any other destination before it reads a schema.

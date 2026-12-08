@@ -8,14 +8,14 @@ title: "Adapter anatomy"
 
 An adapter defines two classes: an **adapter class** that loads and writes objects, and a
 **model class** that the generated models inherit. A source adapter lives in a project of its own
-under `adapters/<name>/`, in the module `infrahub_sync_<name>/adapter.py`, next to its declaration
-`infrahub-sync-adapter.json`. The project is built into an adapter file that an administrator
-registers through the Sync API. The Infrahub adapter is the exception: it is part of the Sync
+under `adapters/<name>/` of `opsmill/infrahub-sync-adapters`, in the module `infrahub_sync_<name>/adapter.py`, next to its declaration
+`infrahub-sync-adapter.json`. An administrator installs a version of the project from a Git
+repository, an adapter source, through the Sync API. The Infrahub adapter is the exception: it is part of the Sync
 package, in `infrahub_sync/adapters/infrahub.py`, and is the only destination.
-`adapters/netbox/infrahub_sync_netbox/adapter.py` is the reference example;
+`adapters/netbox/infrahub_sync_netbox/adapter.py` of that repository is the reference example;
 `examples/custom_adapter/custom_adapter_src/custom_adapter.py` is a minimal from-scratch one.
 
-The registered Sync service runs only registered adapter files and the Infrahub adapter. A module
+The registered Sync service runs only installed adapter versions and the Infrahub adapter. A module
 outside them can be loaded during local development only; see
 [How the class is found](#how-the-class-is-found).
 
@@ -132,8 +132,8 @@ The refusal names the adapter class before any write reaches the destination. Th
 `isinstance` check against the protocol, so it verifies that both members are **present**, never
 that their signatures match: a wrong signature surfaces at the first operation instead.
 Other commands, including plan review, are unaffected. `infrahub` is the only adapter that
-implements the surface. An adapter file states the role `source` only, so no registered adapter can
-be a destination.
+implements the surface. The declaration of an installed adapter states the role `source` only, so no
+installed adapter can be a destination.
 
 An implementation must execute the single recorded operation convergently (a re-apply must not
 duplicate), return the destination node id, resolve every relationship peer through the
@@ -210,9 +210,10 @@ Registration refuses a package that sets `source.adapter`, with the finding
 `adapter-override-not-supported`, and a package that sets `destination.adapter` or
 `adapters_path` (`infrahub_sync/configuration/models.py`).
 
-A run of a registered configuration loads the classes in `adapter_files/loading.py`: it verifies
-the adapter file of the adapter version that the configuration uses, unpacks it, appends the
-directory to the import path and imports the two classes that `entry` of the declaration names.
+A run of a registered configuration loads the classes in `adapter_files/loading.py`: it takes the
+installed directory of the adapter version that the configuration uses, or installs it from the stored
+source and the locked wheels when the sync worker does not have it, checks the directory against its
+manifest, appends the directory to the import path and imports the two classes that `entry` of the declaration names.
 It refuses the run when a class was not loaded from that directory. The destination is the Infrahub
 adapter, imported by name
 ([ADR 0061](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/dev/adr/0061-only-registered-code-runs-in-a-run.md)).

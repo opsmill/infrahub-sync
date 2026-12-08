@@ -12,9 +12,9 @@ The worker gets the values of the stored credential that the block names from th
 
 ## Requirements
 
-The `genericrestapi` adapter is part of the Sync package, next to the Infrahub adapter, in `infrahub_sync/adapters/genericrestapi.py`. It has no adapter file and no adapter version: an administrator installs nothing, and a run uses the version of the Sync release that runs it. The adapter has no vendor client: it sends its requests with the shared REST client of the Sync package and with `requests`, which Sync provides. The Device42, LibreNMS, Observium and PeeringDB pages use this adapter.
+The `genericrestapi` adapter is an adapter project of its own, in [`adapters/genericrestapi/`](https://github.com/opsmill/infrahub-sync-adapters/tree/001-adapters-workspace/adapters/genericrestapi) of the `opsmill/infrahub-sync-adapters` repository. It left the Sync package. The adapter has no vendor client: it sends its requests with the shared REST client of the Sync package and with `requests`, which Sync provides. The Device42, LibreNMS, Observium and PeeringDB pages use this adapter.
 
-The name `genericrestapi` is reserved: an install of an adapter file, a source archive or an adapter source under this name is refused with `adapter-name-reserved`. The [Peering Manager](./peering-manager.mdx) and [Webex](./webex.mdx) adapters subclass the classes of this adapter, and their adapter files do not carry it.
+The Sync image carries no `genericrestapi` adapter. An administrator installs a version from Git, as [Manage adapter versions](./managing-adapters.mdx#install-an-adapter-version) describes. Without an active version, the Sync API refuses to register a configuration whose source names `genericrestapi`, with the finding `missing-adapter`, and runs are refused with `adapter-not-installed`. The [Peering Manager](./peering-manager.mdx) and [Webex](./webex.mdx) adapters subclass the classes of this adapter, and their projects name it as a dependency.
 
 ## Sync directions supported
 
@@ -182,4 +182,4 @@ The [LibreNMS](./librenms.mdx), [Observium](./observium.mdx), [Device42](./devic
 
 ## For adapter developers
 
-The Peering Manager adapter extends this adapter's classes. To write an adapter for the repository, see [Adding an adapter](../development/guides/adding-an-adapter.md). Sync provides `genericrestapi` and `infrahub`. Every other source needs an active adapter version in the Sync API. See [Local adapters](./local-adapters.mdx).
+The Peering Manager adapter extends this adapter's classes. To write an adapter for the repository, see [Adding an adapter](../development/guides/adding-an-adapter.md). Sync provides only the `infrahub` adapter. Every other source, `genericrestapi` included, needs an active adapter version in the Sync API. See [Local adapters](./local-adapters.mdx).

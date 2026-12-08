@@ -17,7 +17,6 @@ Before publishing, ensure:
 - You have write access to the repository
 - The `PYPI_TOKEN` secret is configured in repository settings
 - The `GH_INFRAHUB_BOT_TOKEN` secret is configured (for automated releases)
-- For the adapter packages: a PyPI administrator of OpsMill has created the PyPI project `infrahub-sync-<name>` of each adapter project under `adapters/`, and the `PYPI_TOKEN` secret can upload to each of them. A token that is limited to the `infrahub-sync` project cannot. Without this, the upload of the adapter packages fails (see [Releasing one maintained adapter](#releasing-one-maintained-adapter))
 
 ## Method 1: Automated release (recommended)
 
@@ -58,7 +57,7 @@ Leave **version** empty to have the labels on the pull requests merged since the
 `trigger-push-stable.yml` then:
 
 1. Resolves the version — from the input if you gave one, otherwise from the merged PR labels
-2. Updates `pyproject.toml` with the new version, regenerates `uv.lock`, writes `infrahub_sync/provided_libraries.json` (`invoke adapters.provided-libraries`), and runs `uv lock` in each project under `adapters/` (`invoke adapters.lock`). Each adapter lock records the version of `infrahub-sync` and holds each library that Sync provides at the version that the file states, and the file states the version, so a bump without them fails the `adapters` CI job and `tests/test_provided_libraries.py`
+2. Updates `pyproject.toml` with the new version, regenerates `uv.lock`, writes `infrahub_sync/provided_libraries.json` (`invoke adapters.provided-libraries`). The file states the version, so a bump without it fails `tests/test_provided_libraries.py`
 3. Assembles `CHANGELOG.md` from the news fragments with towncrier, consuming them
 4. Opens a `chore(release): {VERSION}` pull request from `release/{VERSION}` into `main`
 
@@ -77,9 +76,9 @@ Merging it triggers `release-publish.yml`, which:
 Publishing that Release triggers `trigger-release.yml`, which runs `workflow-publish.yml`:
 
 1. Publishes `infrahub-sync` to PyPI
-2. Publishes the package `infrahub-sync-<name>` of each adapter project under `adapters/` whose version PyPI does not hold yet. A version that an adapter release or an earlier Sync release published is left as it is
-3. Builds, signs and publishes the image, and adds a "Container image" section to the release notes
-4. Adds a "Maintained adapters" section to the release notes, described in [Release notes](#release-notes), and attaches the adapter list of the image of each processor type, `image_adapters.linux-amd64.json` and `image_adapters.linux-arm64.json`. It refuses a list whose adapters or versions are not those of the adapter projects at the release tag
+2. Builds, signs and publishes the image, and adds a "Container image" section to the release notes
+
+The adapters are released in `opsmill/infrahub-sync-adapters`, not from this repository.
 
 A release is only ever cut by merging a `release/*` pull request: `release-publish.yml` refuses to tag a commit that is not one, so a hand-edited version on `main` cannot publish anything on its own.
 
@@ -96,14 +95,14 @@ Update the version in `pyproject.toml`:
 ```bash
 # Edit pyproject.toml and update the version field
 uv lock
-uv run invoke adapters.provided-libraries adapters.lock
+uv run invoke adapters.provided-libraries
 ```
 
 Commit the changes on a branch and merge them through a pull request:
 
 ```bash
 git switch -c chore/release-X.Y.Z
-git add pyproject.toml uv.lock adapters/*/uv.lock infrahub_sync/provided_libraries.json
+git add pyproject.toml uv.lock infrahub_sync/provided_libraries.json
 git commit -m "chore(release): X.Y.Z"
 git push origin chore/release-X.Y.Z
 ```
@@ -151,56 +150,16 @@ The seven fragment types come from `[tool.towncrier]` in `pyproject.toml`: `secu
 
 Labels no longer shape the release notes — they only decide the version bump (see Step 1 above).
 
-After the image is published, `workflow-publish.yml` adds a "Maintained adapters" section to the notes of a Sync release:
+## Releasing Sync with the list of maintained adapters
 
-- The adapter versions that the image carries, as `/opt/infrahub-sync/image_adapters.json` in the image of each processor type lists them. A version that differs between linux/amd64 and linux/arm64 is shown for each.
-- The released adapter versions that this release no longer runs. These are the versions of the adapter releases, at the tags `adapters/<name>/<version>`. Each one is checked with the file attached to its GitHub release (the `py3-any` file, or the linux/amd64 file) and with `provided_libraries.json` of this release, by the rule that refuses a run: the declaration does not include this Sync version, or a carried library requires a version of a library that this release does not provide. Each version is shown with the cause that a run reports.
+From 3.0, the Sync package carries `infrahub_sync/maintained_adapters.json`: for each adapter that OpsMill maintains in `https://github.com/opsmill/infrahub-sync-adapters`, the name, the repository, the directory, the tag (`<name>/v<version>`) and the full commit SHA of the version that this Sync release installs. A start of the Sync API installs a listed version when a new deployment needs the Infrahub adapter, or when the active version came from the listed repository and directory and cannot run under the new Sync release. The list ships empty until the adapters of that repository have release tags.
 
-`invoke release.adapter-notes-section` writes the section. A version that only a Sync release published to PyPI has no adapter release and is not checked. No check runs before an upgrade; an administrator reads this section (spec 031, decision K).
+A Sync release follows four steps:
 
-## Releasing one maintained adapter
-
-A maintained adapter is a project under `adapters/`. Releasing one adapter changes the version of that adapter only: the Sync version, the image and the other adapters stay as they are. An administrator then installs the new version from an adapter source of this repository, at its release tag; a site with no network installs the attached adapter file with `infrahub-sync adapters install --file FILE --allow-reserved-name`; or the administrator waits for the next image, which carries it.
-
-### Prerequisite
-
-A PyPI administrator of OpsMill creates the PyPI project `infrahub-sync-<name>` for the adapter, and lets the `PYPI_TOKEN` secret upload to it. The adapter packages use the same mechanism as `infrahub-sync`: `uv build`, then `uv publish` with that token.
-
-### The release tag
-
-The release tag of one adapter version is `adapters/<name>/<version>`, for example `adapters/netbox/1.5.0`. It never starts with a digit, so it is never read as a tag of Sync: `trigger-push-stable.yml` reads the previous Sync tag among the tags that start with a digit, `release-publish.yml` ignores a tag that is not a version, and `trigger-release.yml` does not publish Sync for a release at an adapter tag.
-
-### Step 1: Change the version of the adapter
-
-Through a pull request into `main`, set the new version in `adapters/<name>/pyproject.toml` (`[project] version`) and in `adapters/<name>/infrahub-sync-adapter.json` (`version`). The version is a canonical PEP 440 version with no epoch, no local part and no development part: the image gives its own adapter files the development version `<version>.dev0+g<checksum>`. A pre-release version, such as `1.5.0rc1`, gives a GitHub pre-release.
-
-### Step 2: Dispatch the adapter release
-
-Run **Actions → Release one adapter → Run workflow** with `main` selected as the branch, the adapter, and the version of Step 1. `trigger-adapter-release.yml` then:
-
-1. Refuses a branch other than `main`, an adapter that is not a project under `adapters/`, a version that differs from the version of the project or of its declaration, and a tag that exists already (`invoke release.check-adapter-release`)
-2. Builds the prebuilt adapter files with the build code of the worker (`infrahub-sync adapters build`), for linux_x86_64 and linux_aarch64 and for the Python of the image (`cp313`), with `https://jawah.github.io/urllib3.future/isolation/simple/` as an additional package index. An adapter that carries no compiled library gives one `py3-any` file, attached once
-3. Publishes `infrahub-sync-<name>` to PyPI through `workflow-publish.yml`, which builds no image in this mode. When PyPI holds that version already, it is not uploaded again
-4. Creates the tag `adapters/<name>/<version>` and a GitHub release at it, with the prebuilt adapter files attached. The release never becomes GitHub's latest release, because `workflow-publish.yml` reads the latest release to decide the `latest` tag of the image
-
-A refused check or build stops the run before anything is published. When the PyPI upload fails, no tag is created; dispatch again after the cause is fixed.
-
-### Installing a released adapter version
-
-An administrator installs the version from an adapter source with the address `https://github.com/opsmill/infrahub-sync` (or the clone address `https://github.com/opsmill/infrahub-sync.git`), the reference `adapters/<name>/<version>` and the directory `adapters/<name>`. At a site with no network, the administrator downloads the attached file for the processor type of the image on a computer with network, copies it to the site, and installs it with the option `--allow-reserved-name`, because the name of a maintained adapter is reserved:
-
-```bash
-infrahub-sync adapters install --file netbox-1.5.0-py3-any.adapter.zip --allow-reserved-name \
-  --reason "NetBox adapter 1.5.0, from the release adapters/netbox/1.5.0"
-```
-
-Without the option, the install is refused with `adapter-name-reserved`. With it, Sync does not check where the file comes from: the command prints a warning, and the history entry and the event record the install as a prebuilt file under a reserved name.
-
-From a source, a name that the image carries is installed only from an adapter source with this address, at a tag of this repository, never at a commit identifier alone. Any tag of the repository is accepted, a Sync release tag (`3.1.0`) included: a version that only a Sync release published has no adapter tag, and is installed at the tag of that Sync release.
-
-### Releasing Sync after an adapter release
-
-When **version** is left empty, `trigger-push-stable.yml` computes the next version with `patrickjahns/version-drafter-action`. That action counts from the most recently published GitHub release, which can be an adapter release, and it reads the version out of the adapter tag: after `adapters/netbox/1.5.0` it would compute `1.5.1` for Sync. The workflow refuses to prepare a release in that case and asks for the version. Fill in **version** when you dispatch the release preparation after an adapter release.
+1. The release branch fixes `infrahub_sync/provided_libraries.json`, the libraries and their versions that this Sync release provides to adapters.
+2. A workflow of `opsmill/infrahub-sync-adapters` locks each adapter again against those versions, runs its tests, and tags each adapter whose lock changed.
+3. The release pull request updates `infrahub_sync/maintained_adapters.json` with the new tags and commits. The check reads each listed adapter at its commit and runs `version_causes` under the libraries of `provided_libraries.json`, with the requirements that the package index gives for each locked wheel (`listed_version_causes` in `infrahub_sync/service/maintained_adapters.py`). A release whose list gives a cause is not published. Until the list has entries, the unit tests run the check (`tests/test_maintained_adapters_release_check.py`); the CI job that runs it over the real entries is added with the first entries.
+4. Sync is published to PyPI and the image is built, as in the methods above.
 
 ## Verifying a release
 
@@ -255,6 +214,5 @@ Ensure PRs have appropriate labels before merging. If labels are missing, the ve
 | `release-label-check.yml` | PR into `main` (`pull_request_target`) | Requires exactly one `changes/*` release bump label; runs as defined on `main`, so changes to it apply only after merge |
 | `trigger-push-stable.yml` | Dispatched on `main` | Resolves the version, bumps `pyproject.toml`, assembles the changelog, opens the release pull request |
 | `release-publish.yml` | Push to `main` | Tags and publishes the GitHub Release when a `release/*` pull request lands |
-| `trigger-release.yml` | GitHub Release published | Invokes the publish workflow; does nothing for a release at an adapter tag |
-| `workflow-publish.yml` | Reusable (`workflow_dispatch`) | Builds and publishes the package, the adapter packages and the image, and adds the image and adapter sections to the release notes; invoked by `trigger-release.yml`, and by `trigger-adapter-release.yml` for one adapter package |
-| `trigger-adapter-release.yml` | Dispatched on `main` | Releases one maintained adapter: checks it, builds its prebuilt files, publishes its package, and creates its tag and GitHub release |
+| `trigger-release.yml` | GitHub Release published | Invokes the publish workflow |
+| `workflow-publish.yml` | Reusable (`workflow_dispatch`) | Builds and publishes the package and the image, and adds the image section to the release notes; invoked by `trigger-release.yml` |

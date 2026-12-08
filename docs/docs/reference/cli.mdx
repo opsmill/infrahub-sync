@@ -54,7 +54,7 @@ $ infrahub-sync [OPTIONS] COMMAND [ARGS]...
 * `tokens`: List, create and delete the API tokens of...
 * `accounts`: Manage local accounts.
 * `credentials`: List and view stored credentials.
-* `adapters`: Build an adapter file, and list and view...
+* `adapters`: Install adapters from their Git...
 
 ## `infrahub-sync login`
 
@@ -233,8 +233,7 @@ $ infrahub-sync verify [OPTIONS] {run_id}
 
 Show the account of the API token or the saved session, and the settings of the Sync API that it reads.
 
-The command prints the account, whether it is an administrator, whether approval is required, and
-whether the Sync API builds adapters from source (`source_builds`).
+The command prints the account, whether it is an administrator, and whether approval is required.
 
 **Usage**:
 
@@ -443,15 +442,12 @@ Convert a v1 or v2 config.yml into a V3 configuration package.
 
 
 The command reads the declaration of the source adapter, which states the
-settings the adapter accepts and its credentials. With --adapter-file, it
-reads the declaration from that adapter file and opens no connection to
-the Sync API; no code of the file runs. Otherwise it reads the declaration
-of the active version of the adapter, with the address and the token of
-every other command. The Infrahub adapter is part of Sync: a configuration
-whose source is Infrahub needs neither, and the command refuses
---adapter-file for it. A source adapter that has no active version in the
-Sync API is refused. An administrator can install it with
-`infrahub-sync adapters install`, or you can pass --adapter-file with its adapter file.
+settings the adapter accepts and its credentials: the declaration of the
+active version of the adapter in the Sync API, read with the address and
+the token of every other command. The Infrahub adapter is part of Sync: a
+configuration whose source is Infrahub needs no Sync API. A source adapter
+that has no active version in the Sync API is refused. An administrator
+can install it with `infrahub-sync adapters install`.
 
 
 The command never prints or reads a credential value. With --live-schema
@@ -492,8 +488,7 @@ Exit status 1 also when:
 - --output names the input file, even with --force
 - there is no terminal and --yes is not given
 - the package cannot be written
-- the Sync API cannot be reached or refuses the request, and
-  --adapter-file is not given
+- the Sync API cannot be reached or refuses the request
 - no registered version of the source adapter supports the version of the
   Sync API
 
@@ -503,11 +498,7 @@ Exit status 2 when:
 - PATH is not valid YAML
 - PATH is not a v1 or v2 configuration
 - the directory of the output file does not exist
-- the Sync API address or token is missing or invalid, and --adapter-file
-  is not given
-- the --adapter-file file cannot be read, is not an adapter file, or
-  declares another adapter than the source of config.yml
-- --adapter-file is given and the source of config.yml is `infrahub`
+- the Sync API address or token is missing or invalid
 
 **Usage**:
 
@@ -521,7 +512,6 @@ $ infrahub-sync configs convert [OPTIONS] {path}
 
 **Options**:
 
-* `--adapter-file <path>`: Read the declaration of the source adapter from this adapter file, and not from the Sync API. No code of the file runs.
 * `--output <path>`: Where to write the package. Defaults to package.yml next to PATH.
 * `--force`: Replace an existing output file.
 * `--yes`: Write without asking.
@@ -676,7 +666,7 @@ person: whether it started, its cause, the result of its check, where it resumed
 Then `trigger_type` is `manual` for a run a person started and `scheduled` for a run a schedule started; a
 scheduled run also shows its `schedule_id` and `scheduled_start_at`, the start time of the cadence.
 A run that loaded the adapter of its source adds an `adapter:` line after `prefect_flow_run_url`, with the
-name, the version and the SHA-256 of the adapter file that the run verified. The line stays as it is after
+name, the version and the SHA-256 of the installed adapter directory that the run verified. The line stays as it is after
 the adapter version is removed.
 A run with a stage that received the values of a stored credential adds a `Credentials used:` section, with one
 line per stage and block: `&lt;stage&gt; &lt;block&gt;: &lt;name&gt; revision &lt;number&gt;`. The name and the revision are the ones
@@ -846,7 +836,7 @@ $ infrahub-sync schedules list [OPTIONS]
 Show every field of a schedule: its state, the reason of a stopped schedule, its last run and the count of
 consecutive failed runs. A stopped schedule adds a warning with the action its reason needs. A schedule whose
 latest run was refused for its adapter adds a warning that names the configuration and the cause, and says
-that the schedule waits for an install or an activation when one of these repairs that cause.
+that the schedule waits for an install when an install repairs that cause.
 
 **Usage**:
 
@@ -1019,6 +1009,12 @@ Before you run it, an administrator stores the credentials that the configuratio
 infrahub-sync credentials create netbox-token
 
 infrahub-sync credentials create infrahub-token
+
+An administrator also installs the NetBox adapter from an adapter source, for example:
+
+infrahub-sync adapters install --source &lt;adapter source&gt; --ref &lt;tag or commit&gt; --directory adapters/netbox --reason &quot;NetBox demo&quot;
+
+The registration of the configuration is refused while no version of the NetBox adapter is installed.
 
 Use an Infrahub that holds no other schema.
 
@@ -1518,7 +1514,7 @@ $ infrahub-sync credentials delete [OPTIONS] {name}
 
 ## `infrahub-sync adapters`
 
-Build an adapter file, and list and view the adapters of the Sync API with their active version, their history and their build jobs. Installing or activating an adapter version, and removing a kept version, need an administrator.
+Install adapters from their Git repositories, and list and view the adapters of the Sync API with their active version and their history. Installing or removing an adapter version needs an administrator.
 
 **Usage**:
 
@@ -1535,21 +1531,20 @@ $ infrahub-sync adapters [OPTIONS] COMMAND [ARGS]...
 * `list`: List the adapters, one row for each: the...
 * `show`: View an adapter: its active version, its...
 * `history`: View the history of an adapter: each...
-* `install`: Install an adapter version and make it...
-* `build-status`: View the state of a build job and, once it...
-* `activate`: Make a kept version of an adapter active...
-* `remove`: Remove the file of a kept adapter version...
-* `build`: Build the adapter file of an adapter...
+* `install`: Install an adapter version from an adapter...
+* `remove`: Remove an adapter version that is not...
 * `sources`: List, view, create and delete the adapter...
 
 ### `infrahub-sync adapters list`
 
 List the adapters, one row for each: the active version, its origin, its support and the counts.
 
-The columns are the name, the active version, its origin (`from the Sync image`, or `installed by
-an administrator` with the kind of its source), whether it supports the version of this Sync API
-(`supported` or `not-supported`), the number of kept versions, the number of configurations whose
-latest version names the adapter, and the newer version that a start added, when there is one.
+The columns are the name, the active version, its origin (`installed by an administrator` with
+the kind of its source), whether it supports the version of this Sync API (`supported` or
+`not-supported`), the number of sync workers that have it ready (`ready on N workers`), the
+number of kept versions, and the number of configurations whose latest
+version names the adapter. A row ends with the install of the listed version that a start
+could not make, when there is one (`pending &lt;install|migration&gt; &lt;version&gt;: &lt;cause&gt;`).
 The rows are ordered by name. When more adapters follow, the command prints the cursor of the
 next page on standard error.
 
@@ -1571,11 +1566,13 @@ $ infrahub-sync adapters list [OPTIONS]
 
 View an adapter: its active version, its versions, and the configurations that are not valid.
 
-Without VERSION, the command prints the active version with its origin and source, the newer
-version that a start added, one line for each version, kept or removed, and one line for each
+Without VERSION, the command prints the active version with its origin and source and the
+number of sync workers that have it ready, the install of the listed version that a start could
+not make with its cause, when there is one, one line for each version, kept or removed, with
+the number of sync workers that have it ready, and one line for each
 configuration version that is not valid with the active version. With VERSION, it prints the
 fields of that version, whether it is active and kept, and with --declaration the declaration of
-the adapter file as JSON after the fields.
+that version as JSON after the fields.
 
 **Usage**:
 
@@ -1590,18 +1587,17 @@ $ infrahub-sync adapters show [OPTIONS] {name} [version]
 
 **Options**:
 
-* `--declaration`: With VERSION, also print the declaration of the adapter file as JSON.
+* `--declaration`: With VERSION, also print the declaration of that version as JSON.
 * `--json`: Print the answer of the Sync API as JSON.
 * `--help`: Show this message and exit.
 
 ### `infrahub-sync adapters history`
 
-View the history of an adapter: each install, activation and activation by a start, newest first.
+View the history of an adapter: each install and each install by a start, newest first.
 
 One row for each entry: the time, the action, the version, the version active before, the
 account, the source, whether the file is still kept, the number of configurations that were not
-valid, and the reason. The source of a prebuilt file installed under a reserved name with
-`adapters install --file --allow-reserved-name` reads &quot;file under a reserved name&quot;.
+valid, and the reason, which is empty for an entry without one.
 
 **Usage**:
 
@@ -1622,122 +1618,37 @@ $ infrahub-sync adapters history [OPTIONS] {name}
 
 ### `infrahub-sync adapters install`
 
-Install an adapter version and make it active for every configuration. Needs an administrator.
+Install an adapter version from an adapter source and make it active for every configuration. Needs an administrator.
 
-Give exactly one of DIRECTORY, --file and --source. With DIRECTORY, the command packs the adapter project
-into a source archive (pyproject.toml, uv.lock, infrahub-sync-adapter.json and the package of the
-adapter; nothing else) and sends it. A project with no uv.lock is refused before any request.
-The Sync API stores the archive with a build job, and a worker builds the adapter file and
-installs it. The command prints the identifier of the build job, then waits and prints each
-state of the job once; with --no-wait it exits after the identifier, and `adapters build-status`
-reads the result later.
+The command names an adapter source with --source, a tag or a full commit SHA with --ref, and with
+--directory the directory of the repository that holds the project. It sends no token and no
+address. During the request, the Sync API reads the repository at the address stored with the
+adapter source, with the token stored with it, checks the source and the metadata of each locked
+library, stores the source and installs the version. There is no build job to wait for. An
+adapter named `infrahub` is part of Sync, so the install is refused with adapter-name-reserved.
 
-With DIRECTORY or --source, with or without --check, the command first reads whether the Sync API
-builds from source (`GET /api/me`). In prebuilt-only mode (INFRAHUB_SYNC_SOURCE_BUILDS=false on the
-Sync API), it exits with the code 1 and adapter-source-builds-disabled, and packs and sends nothing.
-
-With --file, the command sends a prebuilt adapter file, for example one that `adapters build`
-made for a site with no network. No build job runs. A file whose declaration names an adapter of
-the Sync image, such as a file attached to an adapter release, is refused with
-adapter-name-reserved unless --allow-reserved-name is given. With it, the Sync API accepts the
-file, the history entry and the event record &quot;prebuilt file under a reserved name&quot;, and the
-command prints a warning: Sync does not check where the file comes from, so its origin is taken
-on trust. `infrahub` and `genericrestapi` are refused with it too.
-
-With --source, the command names an adapter source, a tag or a commit with --ref, and with
---directory the directory of the repository that holds the project. It sends no token: a worker
-reads the repository at the address stored with the adapter source, builds the adapter file and
-installs it, and the command follows the build job as for DIRECTORY. A reserved adapter name,
-one that the Sync image carries, is installed only from the OpsMill repository
-(https://github.com/opsmill/infrahub-sync) at one of its tags; a commit identifier or another
-address ends the job with adapter-name-reserved.
-
-The Sync API checks the file, validates the configurations whose source names the adapter, and
-makes the version active, also when some configurations are not valid with it. The command
-prints the name, the version, the checksum, the version that was active before, one line for
-each configuration that is not valid with the versions and the schedules that name them, one
-`finding:` line for each finding, and the counts. It exits with the code 0 when the version is
-active, also with configurations that are not valid, and prints the warning on standard error
-too. It exits with the code 1 when the Sync API refuses the install, or the build job fails,
-with the code and the cause. With --check, nothing changes; for a DIRECTORY or --source the
-declaration is read and nothing is built, and for --source a worker runs the check as a build job
-whose record is kept, marked as a check. Without --yes and without --check, the command asks for
-confirmation.
-
-**Usage**:
-
-```console
-$ infrahub-sync adapters install [OPTIONS] [directory]
-```
-
-**Arguments**:
-
-* `directory`: Directory of an adapter project to install from its source: pyproject.toml, uv.lock, infrahub-sync-adapter.json and the package of the adapter.
-
-**Options**:
-
-* `--file <file>`: A prebuilt adapter file to install.
-* `--source <str>`: Name of an adapter source (`infrahub-sync adapters sources list`) to install from, with --ref. The command sends no token and no address.
-* `--ref <str>`: With --source: the tag or the full commit SHA to read. A reserved adapter name is installed only from the OpsMill repository at one of its tags.
-* `--directory <str>`: With --source: the directory of the repository that holds the project; its root by default.
-* `--reason <str>`: Why the version is installed. The history entry and the event record it.  [required]
-* `--check`: Validate the configurations and print the result, and change nothing.
-* `--yes`: Change the active version without asking for confirmation.
-* `--no-wait`: Print the identifier of the build job and exit; `infrahub-sync adapters build-status` reads it later.
-* `--idempotency-key <str>`: Key of this request. A new key is generated and printed when omitted. Running the command again with the same key returns the first answer.
-* `--json`: Print the answer of the Sync API as JSON.
-* `--allow-reserved-name`: With --file: accept a file whose declaration names an adapter of the Sync image, such as a file attached to an adapter release, for a site with no network. Sync does not check where the file comes from, so its origin is taken on trust; the history entry and the event record it. `infrahub` and `genericrestapi` stay refused.
-* `--help`: Show this message and exit.
-
-### `infrahub-sync adapters build-status`
-
-View the state of a build job and, once it has one, the result of its install.
-
-The command prints the identifier, the state and the adapter of the job. Once the job is built
-or failed, it prints the result as `adapters install` does, and exits the same way: with the
-code 1 when the job failed or the install was refused. With --wait, it waits until the job ends
-and prints each state once.
-
-**Usage**:
-
-```console
-$ infrahub-sync adapters build-status [OPTIONS] {build_job_id}
-```
-
-**Arguments**:
-
-* `build_job_id`: Identifier of the build job, as `adapters install` printed it.  [required]
-
-**Options**:
-
-* `--wait`: Wait until the build job is built or failed.
-* `--json`: Print the answer of the Sync API as JSON.
-* `--help`: Show this message and exit.
-
-### `infrahub-sync adapters activate`
-
-Make a kept version of an adapter active for every configuration. Needs an administrator.
-
-The version can be an earlier one, a newer one, or one that a start added. The Sync API builds
-nothing and reads no address outside the deployment. The command prints the result as `adapters
-install` does, and exits the same way. When the file of the version was removed, an install of
-the same version stores it again. With --check, nothing changes. Without --yes and without
+The Sync API validates the configurations whose source names the adapter, and makes the version
+active, also when some configurations are not valid with it. The command prints the name, the
+version, the checksum, the version that was active before, one line for each configuration that
+is not valid with the versions and the schedules that name them, one `finding:` line for each
+finding, and the counts. It exits with the code 0 when the version is active, also with
+configurations that are not valid, and prints the warning on standard error too. It exits with
+the code 1 when the Sync API refuses the install, with the code and the cause. With --check, the
+Sync API fetches the source and runs every check, and changes nothing. Without --yes and without
 --check, the command asks for confirmation.
 
 **Usage**:
 
 ```console
-$ infrahub-sync adapters activate [OPTIONS] {name} {version}
+$ infrahub-sync adapters install [OPTIONS]
 ```
-
-**Arguments**:
-
-* `name`: Name of the adapter, as a configuration package names it in `source.name`.  [required]
-* `version`: The kept version of the adapter to make active, for example 1.4.0.  [required]
 
 **Options**:
 
-* `--reason <str>`: Why the version is made active. The history entry and the event record it.  [required]
+* `--source <str>`: Name of an adapter source (`infrahub-sync adapters sources list`) to install from, with --ref. The command sends no token and no address.  [required]
+* `--ref <str>`: The tag or the full commit SHA to read.  [required]
+* `--directory <str>`: The directory of the repository that holds the project, for example adapters/netbox.  [required]
+* `--reason <str>`: Optional: why the version is installed. The history entry and the event record it.
 * `--check`: Validate the configurations and print the result, and change nothing.
 * `--yes`: Change the active version without asking for confirmation.
 * `--idempotency-key <str>`: Key of this request. A new key is generated and printed when omitted. Running the command again with the same key returns the first answer.
@@ -1746,15 +1657,16 @@ $ infrahub-sync adapters activate [OPTIONS] {name} {version}
 
 ### `infrahub-sync adapters remove`
 
-Remove the file of a kept adapter version that is not active. Needs an administrator.
+Remove an adapter version that is not active, with its stored source. Needs an administrator.
 
-The Sync API keeps the record of the version and its history, so earlier runs and
-configuration versions still show its name and version, and deletes the adapter file. The
-removal cannot be reversed without the file: installing the same file again stores it again.
+The Sync API removes the stored source of the version and keeps the record of the version, its
+history and the run records, so earlier runs and configuration versions still show its name and
+version. A saved plan or an interrupted write of the version does not stop the removal: a later
+`verify`, `apply` or `runs resume` of it is refused with `adapter-version-removed`, and a new plan
+is needed. A stage that is running finishes. Installing the same source again stores it again.
 
 The active version is refused: the command prints that it cannot be removed, names
-`infrahub-sync adapters activate` and `infrahub-sync adapters install`, and exits with the
-code 1; nothing is removed.
+`infrahub-sync adapters install`, and exits with the code 1; nothing is removed.
 
 Without --yes, the command asks for confirmation. When standard input is not a terminal, it
 sends no request and exits with the code 2.
@@ -1772,48 +1684,14 @@ $ infrahub-sync adapters remove [OPTIONS] {name} {version}
 
 **Options**:
 
-* `--reason <str>`: Why the adapter version is removed. The event of the removal records it.  [required]
+* `--reason <str>`: Optional: why the adapter version is removed. The event of the removal records it.
 * `--yes`: Remove without asking for confirmation.
 * `--idempotency-key <str>`: Key of this request. A new key is generated and printed when omitted. Running the command again with the same key returns the first answer.
 * `--help`: Show this message and exit.
 
-### `infrahub-sync adapters build`
-
-Build the adapter file of an adapter project, with the build code of a worker, on this computer.
-
-The command makes a prebuilt adapter file on a computer with network, for a site with no network.
-It needs the program `uv`, and no Sync API. It reads the project with the rules of a source
-archive, and refuses a project with no `uv.lock`, a lock that does not agree with
-`pyproject.toml`, a local path dependency, `installer-arguments` and compiled code in the package
-of the adapter. It installs the wheels of the lock with `uv`, each checked against the SHA-256 that
-the lock records, for the target of `--platform` and `--python-tag`, then writes the file in a new
-process with no network and no environment. No code of the project runs, and nothing is imported.
-It applies the checks of an install that need no Sync API, then prints the path of the file and
-its SHA-256 checksum. When a step fails, it prints the code and the cause, exits with the code 1
-and writes no file. `uv` trusts the certificates of the file that `SSL_CERT_FILE` names.
-
-**Usage**:
-
-```console
-$ infrahub-sync adapters build [OPTIONS] {directory}
-```
-
-**Arguments**:
-
-* `directory`: Directory of the adapter project: pyproject.toml, uv.lock, infrahub-sync-adapter.json and the package that entry of the declaration names.  [required]
-
-**Options**:
-
-* `--output <directory>`: Directory that the adapter file is written into. Defaults to the current directory.  [default: .]
-* `--platform <str>`: Processor type of the Sync image that the file is built for: linux_x86_64 or linux_aarch64. Defaults to the processor type of this computer. A file with no compiled library states `any`.
-* `--python-tag <str>`: Python of the Sync image that the file is built for, as a CPython tag such as cp313. Defaults to the tag of the Sync image of this release. A file with no compiled library states `py3`.
-* `--index <str>`: Main package index of the download step, an https:// address with no user name and no password. Defaults to the public Python Package Index.
-* `--additional-index <str>`: Additional package index of the download step, an https:// address with no user name and no password. Repeat the option for several indexes. A project cannot name an index.
-* `--help`: Show this message and exit.
-
 ### `infrahub-sync adapters sources`
 
-List, view, create and delete the adapter sources, and change their token. An adapter source is a Git repository that a build reads: a name, an https:// address and an optional access token. Needs an administrator. No command prints a token.
+List, view, create and delete the adapter sources, and change their token. An adapter source is a Git repository that an install reads: a name, an https:// address and an optional access token. Needs an administrator. No command prints a token.
 
 **Usage**:
 
@@ -1923,8 +1801,8 @@ $ infrahub-sync adapters sources set-token [OPTIONS] {name}
 
 Delete an adapter source and its token. Needs an administrator.
 
-The Sync API refuses the deletion while a build job of the adapter source is waiting or
-building. The build jobs and the history keep its name and its address.
+An adapter version installed from the adapter source keeps running from its stored source. The
+adapter list and the history keep its name and its address.
 
 **Usage**:
 

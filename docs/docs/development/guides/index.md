@@ -11,8 +11,8 @@ how the system works, see [Knowledge](../knowledge/index.md).
 ### Adapters
 
 - [Adding an adapter](adding-an-adapter.md) — the procedure for adding a maintained source
-  adapter to this repository: the project under `adapters/`, its declaration, its tests, its
-  adapter file and a plan in a development deployment.
+  adapter to `opsmill/infrahub-sync-adapters`: the project under `adapters/`, its declaration, its tests, its
+  install from Git and a plan in a development deployment.
 - [Testing an adapter](testing-an-adapter.md) — how to write and run an adapter's unit and
   integration tests.
 - [Write an adapter](../../adapters/authoring-adapters.mdx) — the public guide for an author outside
@@ -27,6 +27,8 @@ how the system works, see [Knowledge](../knowledge/index.md).
   the S, M, and L NetBox tiers.
 - [Run a NetBox benchmark cell](netbox-benchmark-runner.md) — comparing v2 and v3 syncs
   and reading validated result records.
+- [Capture web interface screenshots](capture-ui-screenshots.md) — check and regenerate the
+  illustrative UI images in the user guide with a local Playwright browser.
 
 ### Releases
 

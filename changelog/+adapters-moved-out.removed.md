@@ -1,0 +1,4 @@
+The maintained source adapters left this repository: their projects, their tests and their release are in `opsmill/infrahub-sync-adapters`, and an administrator installs each one from Git. What changes:
+
+- The generic REST API adapter (`genericrestapi`) is no longer part of the Sync package. A configuration whose source names `genericrestapi` needs an installed version of that adapter, like every other source adapter: without one, registration gives the finding `missing-adapter` and a run is refused with `adapter-not-installed`. Only the name `infrahub` stays reserved.
+- `invoke dev.demo` installs the NetBox adapter from `https://github.com/opsmill/infrahub-sync-adapters.git` at a pinned commit, which needs network access, and reads a token for that repository from `INFRAHUB_SYNC_DEV_ADAPTER_SOURCE_TOKEN` while the repository is private.

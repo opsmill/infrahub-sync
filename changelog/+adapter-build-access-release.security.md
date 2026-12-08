@@ -1,1 +1,0 @@
-The build access route now releases only an adapter source token to the worker that took the build job. Package index credentials stay on the dedicated build worker and are never returned by the Sync API.

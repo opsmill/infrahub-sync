@@ -4,61 +4,55 @@ title: Local adapters
 
 import ReferenceLink from "../../src/components/Card";
 
-Sync provides the `infrahub` and `genericrestapi` adapters. For other sources, the worker verifies the
-checksum of the active adapter file named by the configuration and loads the adapter from it. It never loads an adapter from a file path, from the working directory, from
+Sync provides the `infrahub` adapter. For every other source, the worker loads the active version of the adapter that the configuration names, from the
+directory where it installed that version from its stored source, after it compared the directory with
+its manifest. It never loads an adapter from a file path, from the working directory, from
 `INFRAHUB_SYNC_ADAPTER_PATHS`, or from a package installed next to Sync. This page describes what
 adapter code you can still run on your own computer while you write an adapter, and how you test it
 in a deployment.
 
 ## Adapters of your own in a registered package
 
-For a source other than `infrahub` or `genericrestapi`, a registered package must name an
-adapter that has an active version in the Sync API. Registration
-refuses any other name with the finding `missing-adapter`. It also refuses a package that sets
-`source.adapter`, with the finding `adapter-override-not-supported`, or `destination.adapter`, so a
-package cannot choose the code of its adapter. Installing your adapter next to Sync does not add its
-name.
+For a source other than `infrahub`, a registered package must name an adapter that has an active
+version in the Sync API. Registration refuses any other name with the finding `missing-adapter`. It also
+refuses a package that sets `source.adapter`, with the finding `adapter-override-not-supported`, or
+`destination.adapter`, so a package cannot choose the code of its adapter. Installing your adapter next
+to Sync does not add its name.
 
-To run an adapter of your own in a deployment, write it as an adapter project and have an
-administrator install it, from the project directory, from a Git repository, or as a prebuilt file.
-[Write an adapter](./authoring-adapters.mdx) describes the project and the install. Choose a name of your own.
-The built-in names are reserved for Sync, and the names of image adapters have [special install rules](./managing-adapters.mdx#reserved-adapter-names).
+To run an adapter of your own in a deployment, write it as an adapter project, push it to an HTTPS Git
+repository, and have an administrator install it from that repository at a tag or a commit.
+[Write an adapter](./authoring-adapters.mdx) describes the project and the install. The name `infrahub`
+is reserved for the adapter that is part of Sync.
 
-[Manage adapter versions](./managing-adapters.mdx) describes how an administrator installs, activates
-and removes adapter versions.
+[Manage adapter versions](./managing-adapters.mdx) describes how an administrator installs adapter
+versions and records adapter sources.
 
 ## Test an adapter in a development deployment
 
 An adapter is a project of its own: a `pyproject.toml`, a `uv.lock` and the source of its declaration,
 `infrahub-sync-adapter.json`, in the root of the project. The adapters that OpsMill maintains are under
-`adapters/<name>/` in the repository. You test an adapter by running `plan` with it in a local
-development deployment. How the adapter file reaches that deployment depends on its name.
+`adapters/<name>/` in the `opsmill/infrahub-sync-adapters` repository. You test an
+adapter by running `plan` with it in a local development deployment.
 
-An adapter whose name is not the name of an adapter that OpsMill maintains is installed from its
-project directory. A worker of the deployment builds the adapter file:
+The Sync API of that deployment installs the adapter from a Git repository, so commit the project to a
+repository that the Sync API reaches over HTTPS, record that repository once as an adapter source, and
+install from a tag or a full commit SHA:
 
 ```bash
-infrahub-sync adapters install <project directory> --reason "test the adapter"
+infrahub-sync adapters sources create mine --address https://git.example.com/me/sync-adapters
+infrahub-sync adapters install --source mine --ref <commit> --directory <project directory> \
+  --reason "test the adapter"
 infrahub-sync configs register <package> --reason "test the adapter"
 infrahub-sync plan --config-id <configuration> --version 1 --branch <branch> --reason "test the adapter"
 ```
 
-- The build worker reads the libraries of the lock from its package index settings, the
-  public Python Package Index by default. The development stack also runs a package index of its own;
-  see [Use the package index of the stack](../development-stack.mdx#use-the-package-index-of-the-stack).
-- `infrahub-sync adapters build <project directory>` runs the same build code on your computer, with no
-  Sync API, and writes the file; `adapters install --file` installs it. See
-  [`infrahub-sync adapters build`](../reference/cli.mdx#infrahub-sync-adapters-build).
+- The Sync API reads the libraries of the lock from its package index settings, the public Python
+  Package Index by default, and each sync worker installs them from its own settings.
+- The [development stack](../development-stack.mdx) serves no Git repository of its own: push the
+  project to a repository that the stack reaches over HTTPS.
 - A version never changes. After you change the adapter, give it a new version before you install it
-  again.
-
-An adapter that the Sync image carries, such as `netbox`, cannot be installed from a project directory
-or a prebuilt file: its name is reserved. A development image builds the
-adapter file of each project under `adapters/` from the source of the checkout, with a development
-version that changes when the source changes, such as `1.0.0.dev0+g5c67bcf5`. When the deployment
-starts, the bootstrap job adds these files as kept versions, or makes one active when the adapter has no active version that can run. After you change a maintained adapter, build the
-development image again (`uv run invoke dev.build`), start the deployment, and make the new
-development version active with `infrahub-sync adapters activate`.
+  again: an install of the same name and version with another checksum is refused with
+  `adapter-version-exists`.
 
 The developer guide [Adding an adapter](../development/guides/adding-an-adapter.md) describes the
 project of a maintained adapter.

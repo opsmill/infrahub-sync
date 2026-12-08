@@ -1,6 +1,6 @@
 # 62. An adapter has one active version, with history and activation of kept versions
 
-**Status**: Accepted
+**Status**: Accepted; partly superseded on 2026-12-07 by [ADR 0067](0067-adapters-are-installed-from-git-and-stored-in-the-product-store.md), [ADR 0068](0068-the-last-installed-version-is-active-and-a-release-migrates-its-pinned-adapters.md) and [ADR 0069](0069-the-infrahub-and-generic-rest-adapters-leave-the-sync-package.md)
 **Date**: 2026-11-30, implementation notes 2026-12-01
 **Source**: `dev/specs/031-registered-adapters/spec.md` (Clarifications of 2026-11-30, FR-013 to FR-017,
 FR-022 to FR-026c, FR-032, FR-041a to FR-044, FR-051 to FR-059), `dev/specs/031-registered-adapters/research.md`

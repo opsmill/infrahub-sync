@@ -1,6 +1,6 @@
 # 61. Only registered code runs in a run
 
-**Status**: Accepted
+**Status**: Accepted; partly superseded on 2026-12-07 by [ADR 0067](0067-adapters-are-installed-from-git-and-stored-in-the-product-store.md), [ADR 0068](0068-the-last-installed-version-is-active-and-a-release-migrates-its-pinned-adapters.md), [ADR 0069](0069-the-infrahub-and-generic-rest-adapters-leave-the-sync-package.md) and [ADR 0070](0070-sync-workers-pre-heat-on-a-notification-and-check-a-local-manifest.md)
 **Date**: 2026-11-26
 **Source**: `dev/specs/031-registered-adapters/spec.md` (FR-015, FR-026 to FR-030f, FR-032a),
 `dev/specs/031-registered-adapters/research.md` (R3, R10, R15, R23, R24, R25),

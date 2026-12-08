@@ -80,7 +80,7 @@ store at plan time, which holds the same records after a warm read as after a fu
 A source that does not inherit `DiffSyncMixin` keeps the earlier warm path
 (`apply_changed_rows`) and snapshot shape: it records no load report. A warm destination read
 does not record `destination_identity_ambiguities`. Neither the Infrahub adapter nor an adapter
-project under `adapters/` defines `safe_cursor_before_load` or `list_changed_records`, so no source
+project of `opsmill/infrahub-sync-adapters` defines `safe_cursor_before_load` or `list_changed_records`, so no source
 reads warm today.
 
 `CursorState` (also in `cache/cursors.py`) carries the tier and the saved value (a timestamp

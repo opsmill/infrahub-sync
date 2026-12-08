@@ -151,8 +151,7 @@ run that reaches `FAILED` with:
 
 ```text
 RunExecutionError: Failed to initialize the Sync Instance: Error initializing
-InfrahubAdapter: Both url and token must be specified! Set the runner-environment
-variables INFRAHUB_ADDRESS and INFRAHUB_API_TOKEN.
+InfrahubAdapter: Both url and token must be specified!
 ```
 
 That is the single most common way to get stuck here. Exporting the credentials in

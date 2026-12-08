@@ -110,10 +110,9 @@ workflow in this repository adds a `stable` tag.
 
 ### Verify the result
 
-When the run finishes, check the image from any host:
+When the run finishes, pull and verify the public image from any host:
 
 ```sh
-docker login registry.opsmill.io
 docker pull registry.opsmill.io/opsmill/infrahub-sync:dispatch-test
 docker buildx imagetools inspect registry.opsmill.io/opsmill/infrahub-sync:dispatch-test
 cosign verify registry.opsmill.io/opsmill/infrahub-sync:dispatch-test \
@@ -129,7 +128,6 @@ cosign verify-attestation --type cyclonedx \
   registry.opsmill.io/opsmill/infrahub-sync:dispatch-test
 ```
 
-The `docker login` step is needed until 3.0.0.
 Expect these results:
 
 - the manifest list holds `linux/amd64` and `linux/arm64`, or only the

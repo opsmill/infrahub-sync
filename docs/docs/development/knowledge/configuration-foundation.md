@@ -55,10 +55,8 @@ records the decision. The parts in `infrahub_sync/configuration/` are:
 Outside a registered package, `select_runtime_credential` still reads the adapter's environment
 variables, such as `NETBOX_TOKEN`, before the setting. The adapter code names the variables in
 each call. `run_remote_request`, the entry point of the retired direct Prefect flow, uses that branch: it builds its instance from
-a v2 file without the registered marker. When a credential is missing, the message names the
-variables that `credential_environment_hints` of the adapter's declaration lists
-(`_missing_credential_hint` in `infrahub_sync/execution.py`). The Sync service and its worker never
-take that branch for a registered package.
+a v2 file without the registered marker. The Sync service and its worker never take that branch
+for a registered package.
 
 ### The removed credential format
 
@@ -150,7 +148,8 @@ Credential paths must be inside the allowed setting set. It never contains clien
 credentials, or orchestration objects. `infrahub_sync/adapter_files/declaration.py` reads it with
 two models, and the contract is `dev/specs/031-registered-adapters/contracts/adapter-file.md`:
 
-- `AdapterFileDeclaration` reads the `infrahub-sync-adapter.json` of an adapter file. It states the
+- `AdapterFileDeclaration` reads the `infrahub-sync-adapter.json` of an adapter project, from the
+  source that an install fetches from Git or from the installed directory of a version. It states the
   role `source` only, and states a version, the Sync versions it supports, its tags and its entry.
 - `PackagedDeclaration` reads a declaration stored in the Sync package. The only one is
   `infrahub_sync/adapters/infrahub.adapter.json`, the declaration of the Infrahub adapter, which

@@ -27,7 +27,7 @@ Treat it as a shape reference and a deterministic source fixture:
 | `examples/custom_adapter/package.yml` | The registry envelope that wraps `config.yml` |
 
 To use this example in a registered run, give `mockdb` its own adapter project and declaration,
-have an administrator install and activate a version, and remove the `source.adapter` override from the package.
+have an administrator install a version from Git, and remove the `source.adapter` override from the package.
 
 [Adding an adapter](../../docs/docs/development/guides/adding-an-adapter.md) covers the project
 layout, build and installation. [Run a sync](../../docs/docs/running-a-sync.mdx) walks through

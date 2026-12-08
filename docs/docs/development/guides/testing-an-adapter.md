@@ -10,12 +10,14 @@ Step-by-step guide for writing and running the tests of a source adapter. It cov
 mocking, fixtures and commands. [Testing adapters](../guidelines/testing-adapters.md) defines what
 coverage is required.
 
-A source adapter is a project under `adapters/<name>/`, so its tests are in two places:
+A source adapter is a project under `adapters/<name>/` of `opsmill/infrahub-sync-adapters`, so its tests
+are in that repository:
 
 - The unit tests of the adapter are in `adapters/<name>/tests/` and run in the environment of the
   project, with its own lock and its vendor client.
-- The test of the adapter file is `tests/adapters_parity/test_<name>_project.py` at the repository
-  root. It builds the file and checks the plan that the file gives.
+- The parity tests, which check the plan that the adapter gives from recorded source data, were removed
+  from this repository with the projects. Spec 031 (T279) moves them to `opsmill/infrahub-sync-adapters`;
+  when that repository holds them is not known. This repository holds no test of an adapter project.
 
 The Infrahub adapter is part of the Sync package. Its tests stay in `tests/adapters/`. An adapter
 written outside OpsMill keeps its tests in its own project;
@@ -138,40 +140,15 @@ uv run ruff format --check .
 uv run ty check
 ```
 
-The job `adapters` of `.github/workflows/workflow-tests.yml` runs `uv sync --locked` and
-`uv run --locked pytest` in each project, with Python 3.13. The unit tier of the repository root,
-`uv run invoke tests.tests-unit`, does not collect the tests of a project.
+Which CI jobs of `opsmill/infrahub-sync-adapters` run the tests of each project is not known: its branch
+`001-adapters-workspace` has only a release workflow.
 
-#### Step 7: Write the test of the adapter file
+#### Step 7: Write the parity tests
 
-Add `tests/adapters_parity/test_<name>_project.py`, with the shared parts of
-`tests/adapters_parity/harness.py`. Copy the module of a maintained adapter whose vendor client
-works the same way, and change the names, the recorded responses of the source and the
-configuration. The module has two groups of tests:
-
-- Tests with no marker read files of the repository only and run in the unit tier, for example the
-  facts of the declaration and the range of the vendor client in `pyproject.toml`.
-- Tests with the marker `network` build the adapter file, so the installer reads the package index
-  for the vendor client. They check the file, load its classes in a new process, and assert the plan
-  rows, the plan problems and the plan fingerprint
-  ([ADR 0007](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/dev/adr/0007-canonical-plan-fingerprint-as-equivalence-oracle.md))
-  from recorded source data.
-
-`answer_requests` of the harness replaces the transport of `requests`, so the vendor client runs
-unchanged and receives the recorded JSON response of each URL path. It answers `GET` requests only,
-through `requests` only. An adapter whose client uses `httpx` needs another function of the same
-kind.
-
-Run the module from the root environment:
-
-```bash
-uv run pytest -m "not network" tests/adapters_parity/test_mysystem_project.py   # the tests with no marker
-uv run pytest -m network tests/adapters_parity/test_mysystem_project.py         # the tests that build the file
-```
-
-The job `adapters` runs the tests marked `network` for each project. The unit tier leaves them out,
-so run them locally before each change of a project. On a computer that is not Linux x86_64 or
-aarch64 with Python 3.13, the tests that load compiled code from the file are skipped.
+The parity tests of a project assert the plan rows, the plan problems and the plan fingerprint
+([ADR 0007](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/dev/adr/0007-canonical-plan-fingerprint-as-equivalence-oracle.md))
+from recorded source data. `opsmill/infrahub-sync-adapters` does not yet describe how to write them
+(spec 031, T279). Until it does, the unit tests of steps 1 to 5 are the tests of the project.
 
 ### Integration tests
 
@@ -197,7 +174,6 @@ proves anything.
 ### Verification
 
 - `uv run --locked pytest` passes in the project directory, with no live system and no credentials.
-- The tests marked `network` of `tests/adapters_parity/test_<name>_project.py` pass.
 - `uv run ruff check .` and `uv run ty check` are clean in the project directory.
 
 ### Quality checklist
@@ -207,7 +183,7 @@ proves anything.
 - [ ] Filters and transforms covered.
 - [ ] Cursor methods covered (tier, change filter, existing ids) if the adapter is incremental.
 - [ ] Edge cases covered: empty, pagination, 401/403, timeout, unknown model.
-- [ ] The test of the adapter file asserts the plan from recorded source data.
+- [ ] A test asserts the plan from recorded source data, when the adapters repository has parity tests.
 - [ ] Live tests marked `@pytest.mark.integration` under `tests/integration/`.
 
 ### Related resources

@@ -23,7 +23,6 @@ this page use that release name, in the namespace `infrahub-sync`.
 | --- | --- | --- |
 | `infrahub-sync-api` | Deployment, Service | The Sync API. The CLI sends its requests here. |
 | `infrahub-sync-worker` | Deployment | The Sync worker, which runs plans and applies. |
-| `infrahub-sync-build-worker` | Deployment to add to the chart | A separate worker for adapter builds. See [Build worker deployment](#build-worker-deployment). |
 | `infrahub-sync-prefect-server` | Deployment, Service | The Prefect API, from the Sync image. It hands runs to the worker and serves no UI. |
 | `infrahub-sync-bootstrap-<hash>` | Job | Creates the bucket, the Prefect work pool, the Prefect deployment and the product schema, then writes the bootstrap record: the Sync version and the work pool name it set up. |
 | `infrahub-sync-postgresql` | StatefulSet, Service | PostgreSQL, with the product database and the Prefect database. |
@@ -125,19 +124,6 @@ which Sync release will contain them.
 - The `infrahub-sync` CLI on your workstation, to call the Sync API through a port forward. Read
   [Install the CLI](./installation.mdx#install-the-cli). You can also run the CLI in the cluster
   from the Sync image, as [Call the Sync API](#call-the-sync-api) describes.
-- Until the 3.0.0 release, a registry login. The registry serves the Sync image only to invited
-  testers until then; read [Run the container image](./installation.mdx#run-the-container-image).
-  Kubernetes pulls the image with an image pull Secret that holds that login:
-
-  ```bash
-  kubectl create namespace infrahub-sync
-  kubectl -n infrahub-sync create secret docker-registry opsmill-registry \
-    --docker-server=registry.opsmill.io \
-    --docker-username=<username> \
-    --docker-password=<password>
-  ```
-
-  Name the Secret in `imagePullSecrets`. The chart applies it to every pod of the release.
 
 :::note
 The chart is not in the registry until an Infrahub Sync release whose image holds the Prefect
@@ -147,7 +133,13 @@ server and the start check is published. Until then, install the chart from a ch
 in that checkout, and leave out `--version`.
 :::
 
-## Create the credentials Secret
+## Create the namespace and credentials Secret
+
+Create the namespace first:
+
+```bash
+kubectl create namespace infrahub-sync
+```
 
 The chart refuses to render without credentials, and no value has a default credential. Create
 one Secret that holds them and name it in `credentials.existingSecret`. Each key of the Secret
@@ -230,8 +222,6 @@ Write the values that stay the same for every upgrade into a file, for example `
 ```yaml
 credentials:
   existingSecret: infrahub-sync
-imagePullSecrets:
-  - name: opsmill-registry
 ```
 
 Then install:
@@ -307,7 +297,7 @@ ends. The command takes the token from the variable that `read -rs` set:
 read -rs INFRAHUB_SYNC_API_TOKEN && export INFRAHUB_SYNC_API_TOKEN
 kubectl -n infrahub-sync run infrahub-sync-cli --rm -it --restart=Never \
   --image=registry.opsmill.io/opsmill/infrahub-sync:<version> \
-  --overrides='{"apiVersion":"v1","spec":{"enableServiceLinks":false,"imagePullSecrets":[{"name":"opsmill-registry"}]}}' \
+  --overrides='{"apiVersion":"v1","spec":{"enableServiceLinks":false}}' \
   --env=INFRAHUB_SYNC_API_URL=http://infrahub-sync-api:8000 \
   --env=INFRAHUB_SYNC_API_TOKEN="$INFRAHUB_SYNC_API_TOKEN" \
   --command -- infrahub-sync whoami
@@ -419,21 +409,21 @@ kubectl -n infrahub-sync rollout restart deployment/infrahub-sync-api deployment
 The Prefect server runs with its UI off. `prefectServer.uiEnabled` turns the UI on, but the
 chart creates no route to it.
 
-### Settings for adapter files {#adapter-files}
+### Settings for adapter installs {#adapter-files}
 
-The chart has no `settings` value for the settings of adapter files, so the Sync API and the worker
+The chart has no `settings` value for the settings of adapter installs, so the Sync API and the worker
 run with their defaults. To change one, set it through `api.extraEnv` and `worker.extraEnv`, on each
 process that reads it:
 
 | Variable | Default | Read by |
 | --- | --- | --- |
-| `INFRAHUB_SYNC_ADAPTER_FILE_MAX_BYTES` | 64 MiB | Sync API, worker |
-| `INFRAHUB_SYNC_ADAPTER_UNPACKED_MAX_BYTES` | 256 MiB | Sync API, worker |
-| `INFRAHUB_SYNC_ADAPTER_MAX_MEMBERS` | 40000 | Sync API, worker |
-| `INFRAHUB_SYNC_ADAPTER_CACHE_MAX_BYTES` | 256 MiB | worker |
+| `INFRAHUB_SYNC_ADAPTER_UNPACKED_MAX_BYTES` | 256 MiB, for the directory of one installed version | Sync API, worker |
+| `INFRAHUB_SYNC_ADAPTER_MAX_MEMBERS` | 40000 files in the directory of one installed version | Sync API, worker |
 | `INFRAHUB_SYNC_ADAPTER_UNPACK_DIR` | unset: the scratch directory of each run | worker |
-| `INFRAHUB_SYNC_ADAPTER_SOURCE_MAX_BYTES` | 16 MiB | Sync API, worker |
-| `INFRAHUB_SYNC_BUILD_TIMEOUT_SECONDS` | 600 seconds | worker, Sync API |
+| `INFRAHUB_SYNC_ADAPTER_SOURCE_MAX_BYTES` | 16 MiB, for the stored source of one version | Sync API |
+| `INFRAHUB_SYNC_RUNTIME_INDEX_URL` | unset: the public index, `https://pypi.org/simple/` | Sync API, worker |
+| `INFRAHUB_SYNC_RUNTIME_EXTRA_INDEX_URLS` | unset | Sync API, worker |
+| `INFRAHUB_SYNC_RUNTIME_NETRC_FILE` | unset | Sync API, worker |
 
 ```yaml
 api:
@@ -447,88 +437,68 @@ worker:
 ```
 
 [Manage adapter versions](./adapters/managing-adapters.mdx#settings-of-the-deployment-for-adapter-files)
-describes each setting. Set a limit to the same value on both processes: the Sync API applies it at
-registration, and the worker applies it again when it unpacks a file.
+describes each setting. Set a limit to the same value on both processes: the Sync API applies it
+during an install, and the worker applies it again when it installs the version.
 
-An adapter file with compiled code, such as `ipfabricsync` and `msgraphsync`, loads only from a
-directory on a mount that allows loading compiled code. The worker checks the mount before it unpacks
-such a file, and refuses the run with `adapter-unpack-dir-noexec` when the mount does not allow it.
-The chart source that this page was checked against mounts the three scratch directories of the worker
-as `emptyDir` volumes in memory, with no size limit, and does not set
-`INFRAHUB_SYNC_ADAPTER_UNPACK_DIR`. Whether these volumes allow loading compiled code on a cluster is
-not known. One `emptyDir` volume with a size limit for this directory is planned for the chart; the
-chart version that will contain it is not known.
+### Installed adapter versions on the worker {#installed-adapter-versions}
 
-### The network of an adapter build {#adapter-build-network}
+Each worker installs every active adapter version into `INFRAHUB_SYNC_ADAPTER_UNPACK_DIR`, from the
+stored source of the version and the package indexes, and keeps the cache of `uv` beside the
+installed versions. It removes the directory of a version that is no longer active and that no run
+uses, after each install pass and every 60 seconds. It does not remove anything from the cache of
+`uv`, which grows with each new library version. The [Compose
+deployment](./compose-deployment.mdx#adapter-unpack-directory) describes the same behavior.
 
-When an administrator installs an adapter from its source, the dedicated build worker uses the
-`git` and `uv` programs of the image. It reaches the HTTPS address of the adapter source and the
-package indexes configured in its environment, including file addresses that index pages give.
-The Sync API reaches none of them for a build. Limit the build worker pod's network with a policy
-that permits those hosts. Both steps trust the certificates of [a private certificate
-authority](#trust-a-private-certificate-authority).
+An adapter with compiled code, such as `ipfabricsync` and `msgraphsync`, loads only from a directory
+on a mount that allows loading compiled code. The worker checks the mount and refuses the run with
+`adapter-unpack-dir-noexec` when the mount does not allow it. The chart source that this page was
+checked against mounts the three scratch directories of the worker as `emptyDir` volumes in memory,
+with no size limit, and does not set `INFRAHUB_SYNC_ADAPTER_UNPACK_DIR`. Whether these volumes allow
+loading compiled code on a cluster is not known.
 
-The adapter versions that the image carries need no build and no network, and the `ipfabricsync`
-version of the image runs with the default package index. To build `ipfabricsync` from source, set
-`INFRAHUB_SYNC_BUILD_EXTRA_INDEX_URLS` on the build worker to include
-`https://jawah.github.io/urllib3.future/isolation/simple/`.
+A worker marks the directory that a run uses with a `flock` lock. The lock holds between processes
+and containers that share one file system on one node; it does not hold between nodes on a network
+file system. Give each worker pod a volume of its own, or a volume that only pods of one node
+share. Do not mount one `ReadWriteMany` volume in worker pods on several nodes.
 
-### Build worker deployment {#build-worker-deployment}
+### The network of an adapter install {#adapter-install-network}
 
-The chart in `opsmill/infrahub-helm` must add a second worker Deployment. Run the same image as
-the Sync worker with `python -m infrahub_sync.service.worker --pool infrahub-sync-build --role build`.
-Set `INFRAHUB_SYNC_BUILD_WORK_POOL` to that pool for the bootstrap and Sync API. Give the build
-worker the worker token, API address, object store settings, and CA directory. Give only the build
-worker `INFRAHUB_SYNC_BUILD_INDEX_URL`, `INFRAHUB_SYNC_BUILD_EXTRA_INDEX_URLS`, and
-`INFRAHUB_SYNC_BUILD_NETRC_FILE`; mount a Secret with the `netrc` file at that path. The Sync worker
-must not receive these three settings or the Secret. Set `INFRAHUB_SYNC_SOURCE_BUILDS=false` on
-the Sync API when the deployment accepts only prebuilt adapter files.
+When an administrator installs an adapter version from an adapter source, the Sync API reaches the
+HTTPS address of the adapter source with the `git` program of the image, follows no redirect, and
+stops the fetch after 600 seconds. It then reads the metadata of each locked wheel from the package
+indexes. The Sync API stores the source in the product database. Each worker installs the version
+from the stored source with the `uv` program of the image, and reaches the package indexes and the
+file addresses that index pages give; it never reaches the Git server. An install fails when a
+package index cannot be reached, with the cause `adapter-package-index-unavailable`.
 
-Pass `HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY` and their lower-case forms to both workers when a proxy
-is needed. Include the Sync API, object store, Prefect, and directly reached sync sources and
-destinations in `NO_PROXY`. A sync run inherits the Sync worker's environment. Restart the build
-worker after changing its index, `netrc` Secret, proxy, or CA ConfigMap; no image rebuild is needed.
-For OpenShift, a CA ConfigMap can use the label `config.openshift.io/inject-trusted-cabundle: "true"`;
-mount its files at `INFRAHUB_SYNC_CA_DIRECTORY` on the build worker.
+Limit the network of the Sync API pod and the worker pods with a policy that permits those hosts.
+Both trust the certificates of [a private certificate authority](#trust-a-private-certificate-authority).
+Pass `HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY` and their lower-case forms to both when a proxy is
+needed. Include the Sync API, object store, Prefect, and directly reached sync sources and
+destinations in `NO_PROXY`. A sync run inherits the environment of the worker.
 
-For example, the build worker template can mount a Secret and a CA ConfigMap, alongside its
-existing worker token, API, Prefect, and object store settings:
+For a private index, create a Secret with a `netrc` file that holds a `machine` entry for each index
+host, mount it in the Sync API pod and the worker pods, and set `INFRAHUB_SYNC_RUNTIME_NETRC_FILE` to
+its path. Any installed adapter can read this file, because adapter code runs as the same user as the
+worker. Give the `netrc` file an account that can only read the index.
 
-```yaml
-containers:
-  - name: build-worker
-    command: ["python", "-m", "infrahub_sync.service.worker", "--pool", "infrahub-sync-build", "--role", "build"]
-    env:
-      - name: INFRAHUB_SYNC_BUILD_INDEX_URL
-        value: https://pypi.internal.example.com/simple/
-      - name: INFRAHUB_SYNC_BUILD_NETRC_FILE
-        value: /run/secrets/build-netrc
-      - name: INFRAHUB_SYNC_CA_DIRECTORY
-        value: /etc/infrahub-sync/ca
-      - name: HTTPS_PROXY
-        value: http://proxy.internal.example.com:3128
-      - name: NO_PROXY
-        value: sync-api,object-store,prefect-server,infrahub-server
-    volumeMounts:
-      - name: build-netrc
-        mountPath: /run/secrets/build-netrc
-        subPath: build.netrc
-        readOnly: true
-      - name: ca
-        mountPath: /etc/infrahub-sync/ca
-        readOnly: true
-volumes:
-  - name: build-netrc
-    secret:
-      secretName: infrahub-sync-build-netrc
-  - name: ca
-    configMap:
-      name: infrahub-sync-ca
-```
+The lock of `ipfabricsync` takes `urllib3-future` from
+`https://jawah.github.io/urllib3.future/isolation/simple/`. Before you install `ipfabricsync`, add that
+address to `INFRAHUB_SYNC_RUNTIME_EXTRA_INDEX_URLS` on the Sync API and the worker.
 
-Add `INFRAHUB_SYNC_BUILD_EXTRA_INDEX_URLS` to the build worker's `env` when another index is
-needed. Create the Secret with a `build.netrc` key and a `machine` entry for each private index
-host. The Secret and the build settings are absent from the Sync worker Deployment.
+### Changes that the chart needs {#changes-that-the-chart-needs}
+
+The chart of `opsmill/infrahub-helm` must change for this release; that change is made in that
+repository, and the chart version that will contain it is not known:
+
+- No build worker Deployment. The build worker, its `--role build` option, its work pool and its
+  settings (`INFRAHUB_SYNC_BUILD_*`) are removed from Sync, and the worker accepts no role option.
+- One volume for the installed adapter versions of the worker, mounted without `noexec`, with
+  `INFRAHUB_SYNC_ADAPTER_UNPACK_DIR` set to its path. A volume on disk keeps the installed versions
+  across a restart of the pod; an `emptyDir` volume loses them, and the worker installs them again.
+  The `flock` limit above applies to the volume.
+- The package index settings and the `netrc` Secret on the Sync API and the worker, as described in
+  [The network of an adapter install](#adapter-install-network).
 
 ## Use your own PostgreSQL
 

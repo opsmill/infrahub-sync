@@ -1,1 +1,1 @@
-The worker logs one line for each run that loads a registered adapter file, with the time to read, hash, unpack and import the file, and the line `adapter not loaded for the run` with the cause code and the steps that completed for a run that is refused.
+The worker logs one line for each run that loads an installed adapter version, with whether the version was ready, the time to install it when it was not, and the time to check and import it, and the line `adapter not loaded for the run` with the cause code and the steps that completed for a run that is refused.
