@@ -119,6 +119,27 @@ def test_a_setting_that_the_destination_version_does_not_allow_is_an_error_and_w
     assert _rows(tmp_path, version.config_id) == before
 
 
+def test_a_configuration_whose_source_and_destination_name_the_same_adapter_is_valid_for_the_destination(
+    projection: ProductProjection, tmp_path: Path
+) -> None:
+    """The declaration of the destination version also answers for the source, which has the same name."""
+    _install(projection, tmp_path)
+    data = package_data("to-target")
+    data["configuration"]["source"] = {"name": TARGET, "settings": {"url": "https://source.example.com"}}
+    data["configuration"]["destination"] = {"name": TARGET, "settings": {"url": "https://target.example.com"}}
+    version = projection.create_configuration(
+        ConfigurationPackage.model_validate(data),
+        registered_by=ADMIN,
+        declarations=cast("Any", RegistrationDeclarations()),
+    )
+    before = _rows(tmp_path, version.config_id)
+
+    validation = projection.validate_version_for_destination(version.config_id, 1, adapter=_V100)
+
+    assert validation.errors == ()
+    assert _rows(tmp_path, version.config_id) == sorted([*before, ("destination", TARGET, "1.0.0")])
+
+
 def test_a_destination_version_that_does_not_state_the_role_destination_is_an_error(
     tmp_path: Path,
 ) -> None:

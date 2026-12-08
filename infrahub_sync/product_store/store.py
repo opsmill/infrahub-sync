@@ -7319,7 +7319,8 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
         written. A stored version that this Sync cannot read as a package gives one error finding.
         Each package is validated with the declaration of the active version of its destination
         adapter when that adapter is not part of Sync (spec 036, FR-010); ``declarations`` gives
-        every other one.
+        every other one. The findings of such a destination block are left out: that block is
+        validated with its own adapter version (``_source_findings``).
         """
         packages: dict[tuple[str, int], ConfigurationPackage] = {}
         found: dict[tuple[str, int], tuple[ValidationFinding, ...]] = {}
@@ -7343,12 +7344,15 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
         if named:
             held = credential_statements.lock_and_read_fields(cursor, self._sql, tuple(named))
         for pair, package in packages.items():
-            validation = validate_for_adapter(
+            validation = _source_findings(
                 package,
-                declaration,
-                declarations=_with_installed_destination(cursor, self._sql, package, declarations),
-                stored_fields=held.get,
-                secrets=secrets,
+                validate_for_adapter(
+                    package,
+                    declaration,
+                    declarations=_with_installed_destination(cursor, self._sql, package, declarations),
+                    stored_fields=held.get,
+                    secrets=secrets,
+                ),
             )
             found[pair] = tuple(validation.findings)
         return found
@@ -7781,12 +7785,16 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
                 msg = f"configuration {config_id!r} version {registry_version} or adapter {adapter.name!r} is unknown"
                 raise LookupError(msg)
             package = parse_stored_configuration_package(_configuration_version_from_row(row).declared_content).package
+            installed = adapter_statements.declaration_of(used)
+            # The declaration given for the source answers for every block of its name: a source
+            # that names the destination adapter gets the installed one too, so the destination
+            # block is not judged as an adapter without a declaration.
             validation = _destination_findings(
                 self._validated_package(
                     cursor,
                     package,
-                    None,
-                    _WithDestinationDeclaration(adapter_statements.declaration_of(used), declarations),
+                    installed if package.configuration.source.name == adapter.name else None,
+                    _WithDestinationDeclaration(installed, declarations),
                 )
             )
             if validation.valid:
@@ -7817,7 +7825,8 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
         The caller holds the lock of the active version. The validation row is inserted when the
         result has no error finding. A destination adapter that is not part of Sync gets the
         declaration of its active version, read in this transaction (spec 036, FR-010);
-        ``declarations`` gives every other one.
+        ``declarations`` gives every other one. The findings of such a destination block are left
+        out: ``validate_version_for_destination`` validates it with its own version (T281).
         """
         cursor.execute(self._sql(_SELECT_CONFIGURATION_VERSION), (config_id, registry_version))
         row = cursor.fetchone()
@@ -7827,8 +7836,15 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
         package = parse_stored_configuration_package(_configuration_version_from_row(row).declared_content).package
         used = adapter_statements.read_adapter_version(cursor, self._sql, adapter.adapter_name, adapter.adapter_version)
         declaration = None if used is None else adapter_statements.declaration_of(used)
-        validation = self._validated_package(
-            cursor, package, declaration, _with_installed_destination(cursor, self._sql, package, declarations), secrets
+        validation = _source_findings(
+            package,
+            self._validated_package(
+                cursor,
+                package,
+                declaration,
+                _with_installed_destination(cursor, self._sql, package, declarations),
+                secrets,
+            ),
         )
         if validation.valid:
             adapter_statements.record_validation(
@@ -11510,16 +11526,36 @@ class _WithDestinationDeclaration:
         return self._destination if name == self._destination.name else self._others.get(name)
 
 
+def _of_destination(location: str) -> bool:
+    """Return whether a finding location is in the destination block of a package."""
+    return location == _DESTINATION_LOCATION or location.startswith(f"{_DESTINATION_LOCATION}/")
+
+
 def _destination_findings(validation: AdapterValidation) -> AdapterValidation:
     """Keep the findings of the destination block: the source is validated with its own adapter version."""
-
-    def of_destination(location: str) -> bool:
-        return location == _DESTINATION_LOCATION or location.startswith(f"{_DESTINATION_LOCATION}/")
-
     return AdapterValidation(
-        findings=tuple(finding for finding in validation.findings if of_destination(finding.location)),
+        findings=tuple(finding for finding in validation.findings if _of_destination(finding.location)),
         stored_credentials=tuple(
-            item for item in validation.stored_credentials if of_destination(item.finding.location)
+            item for item in validation.stored_credentials if _of_destination(item.finding.location)
+        ),
+    )
+
+
+def _source_findings(package: ConfigurationPackage, validation: AdapterValidation) -> AdapterValidation:
+    """Leave out the findings of the destination block when the destination is an installed adapter.
+
+    Such a destination block is validated with its own adapter version, and recorded with the role
+    ``destination`` (``validate_version_for_destination``, spec 031, T281), so it does not fail the
+    validation of the source adapter version. Every other finding stays, those of the mapping
+    included. The destination block of an adapter that is part of Sync has no adapter version, so
+    its findings stay too.
+    """
+    if package.configuration.destination.name in SYNC_ADAPTER_NAMES:
+        return validation
+    return AdapterValidation(
+        findings=tuple(finding for finding in validation.findings if not _of_destination(finding.location)),
+        stored_credentials=tuple(
+            item for item in validation.stored_credentials if not _of_destination(item.finding.location)
         ),
     )
 

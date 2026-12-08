@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from infrahub_sync.configuration import schema_validation
+from infrahub_sync.configuration.capabilities import PACKAGED_DECLARATIONS
 from infrahub_sync.configuration.schema_validation import DestinationSchemaOptions
 from infrahub_sync.product_store import RunAdapterUse
 from infrahub_sync.product_store import configs as configs_service
@@ -31,12 +32,22 @@ from tests.helpers.installed_destination import (
     install_peeringmanager,
     source_only_declaration,
 )
-from tests.product_store.sample_adapters import SAMPLE, install_samples, sample_package_data
+from tests.product_store.sample_adapters import (
+    ADMIN,
+    SAMPLE,
+    SAMPLE_SOURCE,
+    install_sample,
+    install_samples,
+    new_sample_version,
+    sample_package_data,
+    sample_stored_source,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
     from pathlib import Path
 
+    from infrahub_sync.adapter_files.declaration import AdapterDeclaration
     from infrahub_sync.product_store import ActiveVersion, AdapterVersion, ProductProjection
 
 pytestmark = pytest.mark.registered_declarations_only
@@ -208,3 +219,72 @@ def test_a_requested_delete_is_an_unsupported_destination_write(
     ]
     (unsupported,) = (finding for finding in check.findings if finding.code == "unsupported-destination-write")
     assert unsupported.message.endswith(": delete")
+
+
+def _newer_peeringmanager_without_verify_ssl(projection: ProductProjection) -> None:
+    newer = destination_declaration()
+    newer.update(version="3.0.0", allowed_settings=["url", "token", "username", "password", "auth_method"])
+    install_peeringmanager(projection, newer)
+
+
+def test_the_source_validation_of_a_stored_version_leaves_out_the_installed_destination_block(
+    projection: ProductProjection,
+) -> None:
+    """The destination block of an installed destination adapter is validated with its own version (T281).
+
+    The stored version registered with `peeringmanager` 2.0.0, which allows `verify_ssl`; 3.0.0 does not.
+    The validation with the newer source version 1.2.0 names no finding of the destination block, so a
+    destination problem is not reported as a problem of the source adapter.
+    """
+    install_peeringmanager(projection)
+    registered = configs_service.register(package=_package(verify_ssl=False), projection=projection)
+    _newer_peeringmanager_without_verify_ssl(projection)
+    install_sample(projection, "1.1.0", as_version="1.2.0")
+
+    validation = projection.validate_version_for_adapter(
+        registered.version.config_id, registered.version.registry_version, declarations=PACKAGED_DECLARATIONS
+    )
+
+    assert validation is not None
+    assert [(finding.code, finding.location) for finding in validation.findings] == []
+    stored = projection.lookup_configuration_version(registered.version.config_id, 1).value
+    assert stored is not None
+    assert (SAMPLE, "1.2.0") in [(ref.name, ref.version) for ref in stored.validated_with]
+
+
+def test_the_source_validation_of_a_stored_version_keeps_the_infrahub_destination_block(
+    projection: ProductProjection,
+) -> None:
+    """An Infrahub destination has no destination adapter version, so the source validation judges its block.
+
+    Both the install of a newer source version and the later validation of the stored version report
+    the destination block that the declarations given to them refuse.
+    """
+    registered = configs_service.register(package=sample_package_data("to-infrahub"), projection=projection)
+    infrahub = PACKAGED_DECLARATIONS.get("infrahub")
+    assert infrahub is not None
+    # The destination block of the package sets `url`.
+    narrowed = infrahub.model_copy(
+        update={"allowed_settings": tuple(name for name in infrahub.allowed_settings if name != "url")}
+    )
+
+    class _Narrowed:
+        def get(self, name: str) -> AdapterDeclaration | None:  # noqa: PLR6301 - the method of the protocol
+            return narrowed if name == "infrahub" else PACKAGED_DECLARATIONS.get(name)
+
+    installed = projection.install_adapter_version(
+        new_sample_version("1.1.0", as_version="1.2.0"),
+        stored_source=sample_stored_source("1.1.0", as_version="1.2.0"),
+        actor=ADMIN,
+        reason=None,
+        source=SAMPLE_SOURCE,
+        declarations=_Narrowed(),
+    )
+    validation = projection.validate_version_for_adapter(
+        registered.version.config_id, registered.version.registry_version, declarations=_Narrowed()
+    )
+
+    assert [item.config_id for item in installed.configurations_not_valid] == [registered.version.config_id]
+    assert validation is not None
+    assert validation.errors
+    assert {finding.location.split("/")[2] for finding in validation.errors} == {"destination"}
