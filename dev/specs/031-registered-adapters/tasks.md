@@ -1679,6 +1679,8 @@ Tasks of earlier phases that this phase removes or replaces carry a line "Supers
 - Open on 2026-12-08: T274 (the CI check of the list), T282 (the Infrahub adapter stays in
   `infrahub_sync/adapters/infrahub.py`) and T291. Blocked
   until the interface of the Infrahub module is decided: T276, T277, T278, T280, T281 and T283.
+  *Changed on 2026-12-08:* T280 and T281 are done for any destination outside Sync, with the working assumptions of
+  T276 and T278; the Infrahub adapter stays in the Sync package.
 
 **Independent test**: in a development stack, an administrator installs the NetBox adapter from a Git repository at
 a tag; each sync worker has the version ready before the first plan; the plan runs with no build worker, no adapter
@@ -2628,9 +2630,15 @@ This step depends on work outside this phase; see "Dependencies of Phase 14 outs
     the run reads the destination settings with the declaration of that version.
   - `infrahub_sync/service/service.py`: the refusal `adapter-version-removed` reads the destination row too.
   - `infrahub_sync/product_store/store.py` and `run_adapter_uses.py`: a `role` argument; no schema change.
-  Left open: the Infrahub adapter moves with T282, and the Sync API install and pre-heat of it with T283. A plan of
-  a destination outside Sync still stops at the schema read (`_require_admitted_destination`), which spec 036 step 5
-  replaces with the read through the adapter class. `PeerResolver` of `write_surface.py` is spec 036 step 8.
+  Not done, and named by no other open task: the install and the pre-heat of the Infrahub adapter by the Sync API
+  (`infrahub_sync/service/app.py`, T254), and with it the `sync-api` row of `adapter_worker_readiness` that T251 records as
+  "is written from T281"; there is no installed Infrahub adapter to pre-heat while the Infrahub adapter stays in the
+  Sync package. Left open for other tasks: the Infrahub adapter moves with T282. A plan of a destination outside Sync
+  still stops at the schema read (`_require_admitted_destination`), which spec 036 step 5 replaces with the read
+  through the adapter class. `PeerResolver` of `write_surface.py` is spec 036 step 8. The credential release
+  (`infrahub_sync/service/credential_actions.py:650`) reads the destination fields from the declarations of the Sync
+  package, so an installed destination that names a stored credential is not covered (spec 036 step 3 changes
+  `RegistryDeclarationSource`).
 - [ ] T282 Empty the Sync package of adapters: remove `infrahub_sync/adapters/` (the Infrahub module and
   `genericrestapi`), `SYNC_ADAPTER_NAMES` (`infrahub_sync/adapter_files/declaration.py:41`) and the skip of the Sync
   package adapters (`infrahub_sync/adapter_files/loading.py:435`, `infrahub_sync/configuration/capabilities.py:809`,

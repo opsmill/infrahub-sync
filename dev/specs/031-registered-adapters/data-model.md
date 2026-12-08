@@ -458,6 +458,9 @@ Rules:
 ## `run_adapter_uses`
 
 What a run loaded. One row for each adapter that a run loaded, the Infrahub adapter included (FR-023).
+*Changed on 2026-12-08 (T281):* while the Infrahub adapter is part of the Sync package, no run loads it and no row
+names it; a run has a `source` row for an installed source adapter and a `destination` row for an installed
+destination adapter.
 
 *Changed on 2026-12-07 (FR-023, FR-093, handoff "Migration"):* a run records the commit SHA and the SHA-256 of the
 lock in place of, or next to, the checksum of an adapter file. Which of the two is not known.
