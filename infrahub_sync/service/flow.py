@@ -1117,9 +1117,10 @@ class _RunDeclarationsWithDestination:
         return self._destination if name == self._destination.name else self._run.get(name)
 
 
-def _loaded_destination(
+def _loaded_destination(  # pylint: disable=too-many-arguments
     projection: ProductProjection,
     run_id: str,
+    version: tuple[str, int],
     package: ConfigurationPackage,
     *,
     stage: str,
@@ -1129,8 +1130,10 @@ def _loaded_destination(
     """Load the installed destination adapter version of a stage, or nothing for the destination `infrahub`.
 
     A `plan` and a `sync` load the active version and record it; an `apply`, a `resume` and a
-    `verify` load the version that the plan recorded (spec 031, T281). The loading settings are
-    read only for a destination outside Sync, so an Infrahub run reads none, as before.
+    `verify` load the version that the plan recorded (spec 031, T281). A `plan` and a `sync` also
+    validate the configuration version `version` (configuration ID and registry version) with the
+    destination version once (T278). The loading settings are read only for a destination outside
+    Sync, so an Infrahub run reads none, as before.
 
     Raises:
         AdapterLoadError: the stage cannot load the destination adapter version of its run.
@@ -1144,6 +1147,9 @@ def _loaded_destination(
         scratch=scratch,
         settings=_settings_for_run(run_id, credentials),
         recorded=stage in _RECORDED_DESTINATION_STAGES,
+        config_id=version[0],
+        registry_version=version[1],
+        declarations=_DECLARATIONS,
     )
 
 
@@ -1179,7 +1185,7 @@ def _run_adapters(  # pylint: disable=too-many-arguments
             declarations=_DECLARATIONS,
         )
     destination = _loaded_destination(
-        projection, run_id, package, stage=stage, scratch=scratch, credentials=credentials
+        projection, run_id, version, package, stage=stage, scratch=scratch, credentials=credentials
     )
     return loaded, destination
 

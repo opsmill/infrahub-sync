@@ -24,10 +24,16 @@ pytest.importorskip("prefect")
 from infrahub_sync.adapter_files import loading as loading_module
 from infrahub_sync.adapter_files.loading import AdapterLoadError, release_loaded_adapters
 from infrahub_sync.configuration import ConfigurationPackage
-from infrahub_sync.configuration.capabilities import PACKAGED_DECLARATIONS
+from infrahub_sync.product_store.models import AdapterVersionRef
 from infrahub_sync.product_store.run_adapter_uses import DESTINATION_ROLE
 from infrahub_sync.service import flow as service_flow
-from tests.adapter_files.destination_adapters import TARGET, TARGET_MODULE, destination_adapter_file
+from tests.adapter_files.destination_adapters import (
+    TARGET,
+    TARGET_MODULE,
+    RegistrationDeclarations,
+    declare_destination_role,
+    destination_adapter_file,
+)
 from tests.product_store.sample_adapters import ADMIN, SAMPLE, install_adapter_file
 from tests.service.test_flow_adapter_loading import Site, _CountedCredentials, _flow
 from tests.service.test_flow_adapter_loading import prefect_harness as prefect_harness  # noqa: PLC0414 - the fixture
@@ -36,27 +42,10 @@ from tests.service.test_flow_adapter_loading import site as site  # noqa: PLC041
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
-    from infrahub_sync.adapter_files.declaration import AdapterDeclaration
     from infrahub_sync.product_store import ConfigurationVersion
 
 RUN_ID = "run-destination-flow"
 _SAMPLE_MODULE = "infrahub_sync_sample"
-
-
-class _RegistrationDeclarations:
-    """The declarations that register a configuration whose destination is the test adapter.
-
-    An adapter file of this Sync version states the role ``source`` only, so registration finds no
-    destination declaration for it until spec 036. The test registers with a copy of the Infrahub
-    declaration under the name of the test adapter; the run reads the installed declaration.
-    """
-
-    def get(self, name: str) -> AdapterDeclaration | None:  # noqa: PLR6301 - the method of the protocol
-        if name == TARGET:
-            infrahub = PACKAGED_DECLARATIONS.get("infrahub")
-            assert infrahub is not None
-            return infrahub.model_copy(update={"name": TARGET})
-        return PACKAGED_DECLARATIONS.get(name)
 
 
 class _PlanBuiltError(Exception):
@@ -89,7 +78,7 @@ def _configuration(site: Site) -> ConfigurationVersion:
     return site.projection.create_configuration(
         ConfigurationPackage.model_validate(data),
         registered_by=ADMIN,
-        declarations=cast("Any", _RegistrationDeclarations()),
+        declarations=cast("Any", RegistrationDeclarations()),
     )
 
 
@@ -104,8 +93,13 @@ def _loaded_version(call: dict[str, Any]) -> str:
 
 
 @pytest.fixture
-def destination_site(site: Site) -> Iterator[Site]:  # pylint: disable=redefined-outer-name
-    """The site of the flow tests, with nothing of either test adapter left in the process afterwards."""
+def destination_site(site: Site, monkeypatch: pytest.MonkeyPatch) -> Iterator[Site]:  # pylint: disable=redefined-outer-name
+    """The site of the flow tests, with nothing of either test adapter left in the process afterwards.
+
+    The declaration of the test destination adapter states the role `destination` too, as spec 036
+    step 1 allows, so a plan validates its configuration version with it.
+    """
+    declare_destination_role(monkeypatch)
     yield site
     release_loaded_adapters()
     assert not [name for name in sys.modules if name.split(".")[0] in {TARGET_MODULE, _SAMPLE_MODULE}]
@@ -249,7 +243,40 @@ def test_a_run_whose_destination_adapter_version_cannot_load_records_the_destina
     assert (failure["failure_type"], failure["reason"]) == ("adapter_unavailable", "adapter-sync-version-unsupported")
     assert failure["adapter"] == {"name": TARGET, "version": "1.0.0"}
     assert failure["system"] == {"role": "destination", "adapter": TARGET}
-    assert TARGET in failure["cause"]
-    assert failure["next_action"]
+    assert f"The destination adapter {TARGET} 1.0.0" in failure["cause"]
+    assert "plan again" in failure["next_action"]
     assert _CountedCredentials.requests == 0
     assert site.projection.read_run_adapter_use(RUN_ID, role=DESTINATION_ROLE) is None
+
+
+def test_a_plan_validates_its_configuration_version_with_the_destination_version(
+    destination_site: Site, built: list[dict[str, Any]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The row with the role `destination` is tested in `tests/product_store/test_destination_validation.py`."""
+    site = destination_site
+    _install_target(site, "1.0.0")
+    version = _configuration(site)
+    site.run(version, RUN_ID)
+    calls: list[tuple[str, int, AdapterVersionRef, bool]] = []
+    validate = site.projection.validate_version_for_destination
+
+    def counted(config_id: str, registry_version: int, **keywords: Any) -> Any:  # noqa: ANN401
+        result = validate(config_id, registry_version, **keywords)
+        calls.append((config_id, registry_version, keywords["adapter"], result.valid))
+        return result
+
+    monkeypatch.setattr(site.projection, "validate_version_for_destination", counted)
+
+    _stage(site, version, "plan")
+    release_loaded_adapters()
+    _stage(site, version, "apply", model_scope="destination")
+
+    assert built
+    # The plan validates once; the apply loads the version that the plan validated.
+    assert calls == [
+        (version.config_id, version.registry_version, AdapterVersionRef(name=TARGET, version="1.0.0"), True)
+    ]
+    rows = site.projection.lookup_configuration_version(version.config_id, version.registry_version).value
+    assert rows is not None
+    # The source rows that a configuration version shows are unchanged.
+    assert [ref.name for ref in rows.validated_with] == [SAMPLE]

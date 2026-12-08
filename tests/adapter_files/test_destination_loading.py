@@ -15,7 +15,7 @@ from __future__ import annotations
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 
@@ -32,7 +32,13 @@ from infrahub_sync.product_store import ProductProjection, ProductRun
 from infrahub_sync.product_store.run_adapter_uses import DESTINATION_ROLE, SOURCE_ROLE
 from infrahub_sync.product_store.store import FileArtifactStore, SQLiteRunStore
 from tests.adapter_files.archives import project_adapter_file
-from tests.adapter_files.destination_adapters import TARGET, TARGET_MODULE, destination_adapter_file
+from tests.adapter_files.destination_adapters import (
+    TARGET,
+    TARGET_MODULE,
+    RegistrationDeclarations,
+    declare_destination_role,
+    destination_adapter_file,
+)
 from tests.conftest import SAMPLE_ADAPTER_PROJECTS
 from tests.product_store.sample_adapters import (
     ADMIN,
@@ -386,3 +392,87 @@ def test_a_destination_whose_top_level_module_clashes_with_the_source_never_gets
     assert not isinstance(failed.value, AdapterLoadError)
     assert failed.value.error_type == "AdapterEntryOutsideDirectoryError"
     assert sys.modules[source.adapter_class.__module__].__name__.startswith(SAMPLE_MODULE)
+
+
+# --- The configuration version is validated with the destination version (T278, decided 2026-12-08) ---
+
+
+def _registered(site: Site, **settings: Any) -> tuple[ConfigurationPackage, Any]:  # noqa: ANN401
+    """Register a configuration whose destination is the test adapter, and return its package and version."""
+    install_adapter_file(site.projection, project_adapter_file(SAMPLE_ADAPTER_PROJECTS / "1.0.0"))
+    data = sample_package_data("to-target")
+    data["configuration"]["destination"] = {
+        "name": TARGET,
+        "settings": {"url": "https://target.example.com", **settings},
+    }
+    version = site.projection.create_configuration(
+        ConfigurationPackage.model_validate(data),
+        registered_by=ADMIN,
+        declarations=cast("Any", RegistrationDeclarations()),
+    )
+    return parse_stored_configuration_package(version.declared_content).package, version
+
+
+def test_a_plan_validates_its_configuration_version_with_the_destination_version_once(
+    site: Site, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    declare_destination_role(monkeypatch)
+    site.install("1.0.0")
+    package, version = _registered(site)
+    site.run()
+    validated: list[object] = []
+    validate = site.projection.validate_version_for_destination
+
+    def counted(*arguments: Any, **keywords: Any) -> Any:  # noqa: ANN401
+        result = validate(*arguments, **keywords)
+        validated.append(result)
+        return result
+
+    monkeypatch.setattr(site.projection, "validate_version_for_destination", counted)
+
+    loaded = site.load(package, config_id=version.config_id, registry_version=version.registry_version)
+
+    assert loaded.version == "1.0.0"
+    assert len(validated) == 1
+    # A saved-plan stage loads the version that the plan validated and validates nothing.
+    release_loaded_adapters()
+    site.load(package, recorded=True, config_id=version.config_id, registry_version=version.registry_version)
+    assert len(validated) == 1
+
+
+def test_a_plan_whose_configuration_version_is_not_valid_for_the_destination_version_is_refused(
+    site: Site, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    declare_destination_role(monkeypatch)
+    site.install("1.0.0", allowed_settings=("url",))
+    package, version = _registered(site, branch="main")
+    site.run()
+
+    refused = _refusal(site, package, config_id=version.config_id, registry_version=version.registry_version)
+
+    assert (refused.code, refused.adapter_name, refused.adapter_version, refused.role) == (
+        "adapter-version-not-validated",
+        TARGET,
+        "1.0.0",
+        DESTINATION_ROLE,
+    )
+    assert refused.findings == (("undeclared-setting", "/configuration/destination/settings/branch"),)
+    assert site.projection.read_run_adapter_use(RUN_ID, role=DESTINATION_ROLE) is None
+    assert not [name for name in sys.modules if name.split(".")[0] == TARGET_MODULE]
+
+
+def test_a_saved_plan_stage_whose_recorded_checksum_differs_from_the_version_is_refused(site: Site) -> None:
+    row = site.install("1.0.0")
+    site.run()
+    site.projection.record_run_adapter_use(
+        RUN_ID, adapter_name=TARGET, adapter_version="1.0.0", sha256_hex="f" * 64, role=DESTINATION_ROLE
+    )
+    assert row.sha256 != "f" * 64
+
+    refused = _refusal(site, _package(), recorded=True)
+
+    assert (refused.code, refused.adapter_name, refused.adapter_version) == (
+        "adapter-checksum-mismatch",
+        TARGET,
+        "1.0.0",
+    )

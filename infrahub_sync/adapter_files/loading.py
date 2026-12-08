@@ -52,8 +52,11 @@ steps 3 and 5 to 8 and the role ``destination`` in ``run_adapter_uses`` (T281). 
 version and record it. An apply, a ``verify`` and a resume load the version that the plan recorded,
 also after a newer install, so that the plan is applied with the code that built it; a removed
 version, or one that this Sync version does not run, is refused with the cause code of step 3. A
-load with no run, for a check that has no run, records nothing. The validation of step 4 is made
-for the source only: no row of ``configuration_version_adapters`` names a destination (T278).
+load with no run, for a check that has no run, records nothing. A plan and a sync also validate the
+configuration version with the destination version, once, as step 4 does for the source: a pass is
+recorded in ``configuration_version_adapters`` with the role ``destination``, and an error finding
+of the destination block refuses the run (``adapter-version-not-validated``). The recorded version
+is not validated again by an apply, a ``verify`` or a resume (T278, decided on 2026-12-08).
 
 The directories of a source and of a destination are both appended to the import path. Step 8
 checks that the module of each class comes from the directory of its own version, so two adapters
@@ -334,6 +337,18 @@ class AdapterLoadStore(Protocol):
         """Validate a configuration version with the active version of its adapter, and record a pass."""
         ...
 
+    def validate_version_for_destination(
+        self,
+        config_id: str,
+        registry_version: int,
+        *,
+        adapter: AdapterVersionRef,
+        declarations: DeclarationSource | None = None,
+        now: datetime | None = None,
+    ) -> AdapterValidation:
+        """Validate a configuration version with one destination adapter version, once, and record a pass."""
+        ...
+
     def record_run_adapter_use(  # pylint: disable=too-many-arguments
         self,
         run_id: str,
@@ -514,6 +529,9 @@ def load_destination_adapter(  # pylint: disable=too-many-arguments
     scratch: Path,
     settings: AdapterLoadSettings,
     recorded: bool = False,
+    config_id: str | None = None,
+    registry_version: int | None = None,
+    declarations: DeclarationSource | None = None,
     sync_version: str | None = None,
     provided: ProvidedLibraries | None = None,
 ) -> LoadedAdapter | None:
@@ -528,7 +546,12 @@ def load_destination_adapter(  # pylint: disable=too-many-arguments
 
     With ``recorded`` true, for an apply, a ``verify`` or a resume of the run ``run_id``, the
     version that the plan of the run recorded with the role ``destination`` is loaded, whatever
-    version is active (spec 031, T278, working assumption of 2026-12-08).
+    version is active (spec 031, T278, decided by the product owner on 2026-12-08).
+
+    With ``recorded`` false and ``config_id`` and ``registry_version`` given, the configuration
+    version is validated with the active destination version before its directory is used, and a
+    pass is recorded once (``validate_version_for_destination``). ``declarations`` gives the
+    declarations of the other adapters to that validation.
 
     ``package`` is the stored package whose checksum the caller verified. ``scratch``,
     ``settings``, ``sync_version`` and ``provided`` are those of :func:`load_registered_adapter`.
@@ -538,10 +561,12 @@ def load_destination_adapter(  # pylint: disable=too-many-arguments
     Raises:
         ValueError: ``recorded`` is true and ``run_id`` is ``None``.
         AdapterLoadError: ``adapter-not-installed`` when a plan finds no active
-            version; ``adapter-version-changed`` when the run recorded another adapter, or no
-            destination version, before this stage; ``adapter-version-removed`` and
-            ``adapter-sync-version-unsupported`` when the version cannot run (step 3); and the
-            other cause codes of steps 3 and 5 to 8.
+            version; ``adapter-version-not-validated`` when the configuration version has an
+            error finding for the destination version; ``adapter-version-changed`` when the run
+            recorded another adapter, or no destination version, before this stage;
+            ``adapter-version-removed``, ``adapter-sync-version-unsupported`` and
+            ``adapter-checksum-mismatch`` when the recorded version cannot run; and the other
+            cause codes of steps 3 and 5 to 8.
         AdapterLoadStepError: a store, database or internal error; it holds the class of the
             error and not its text.
     """
@@ -564,6 +589,8 @@ def load_destination_adapter(  # pylint: disable=too-many-arguments
             else _active_destination_version(store, destination.name)
         )
         _require_usable(version, sync_version or installed_sync_version(), provided)
+        if not recorded and config_id is not None and registry_version is not None:
+            _require_valid_for_destination(store, version, config_id, registry_version, declarations)
         times.step("check")
         loaded = _loaded(
             store, version, run_id=run_id, scratch=scratch, settings=settings, times=times, role=DESTINATION_ROLE
@@ -595,6 +622,32 @@ def _active_destination_version(store: AdapterLoadStore, adapter_name: str) -> A
     return version
 
 
+def _require_valid_for_destination(
+    store: AdapterLoadStore,
+    version: AdapterVersion,
+    config_id: str,
+    registry_version: int,
+    declarations: DeclarationSource | None,
+) -> None:
+    """Refuse a configuration version with an error finding for the destination version, as step 4 does.
+
+    The refusal holds the code and the location of each finding, and no message.
+    """
+    validation = store.validate_version_for_destination(
+        config_id,
+        registry_version,
+        adapter=AdapterVersionRef(name=version.adapter_name, version=version.adapter_version),
+        declarations=declarations,
+    )
+    if not validation.valid:
+        raise AdapterLoadError(
+            code="adapter-version-not-validated",
+            adapter_name=version.adapter_name,
+            adapter_version=version.adapter_version,
+            findings=tuple((finding.code, finding.location) for finding in validation.errors),
+        )
+
+
 def _recorded_destination_version(store: AdapterLoadStore, run_id: str, adapter_name: str) -> AdapterVersion:
     """Return the destination adapter version that the plan of a run recorded.
 
@@ -602,7 +655,8 @@ def _recorded_destination_version(store: AdapterLoadStore, run_id: str, adapter_
         AdapterLoadError: ``adapter-version-changed`` when the run recorded no destination version,
             or one of another adapter: the plan was not built with an installed version of this
             adapter, and the next action is a new plan. ``adapter-version-removed`` when the row of
-            the version is gone.
+            the version is gone. ``adapter-checksum-mismatch`` when the version row holds another
+            checksum than the one that the plan recorded.
     """
     used = store.read_run_adapter_use(run_id, role=DESTINATION_ROLE)
     if used is None or used.adapter_name != adapter_name:
@@ -612,6 +666,10 @@ def _recorded_destination_version(store: AdapterLoadStore, run_id: str, adapter_
         # The row of an adapter version is never deleted; read as removed if it ever is.
         raise AdapterLoadError(
             code="adapter-version-removed", adapter_name=adapter_name, adapter_version=used.adapter_version
+        )
+    if version.sha256 != used.sha256:
+        raise AdapterLoadError(
+            code="adapter-checksum-mismatch", adapter_name=adapter_name, adapter_version=used.adapter_version
         )
     return version
 
