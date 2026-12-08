@@ -1132,8 +1132,12 @@ def _conversion_declarations(ctx: typer.Context, source_name: str, destination_n
     read = [name for name in dict.fromkeys((source_name, destination_name)) if needs_declaration(name)]
     if not read:
         return ConversionDeclarations()
-    adapters = f"{read[0]} adapter" if len(read) == 1 else f"{read[0]} and {read[1]} adapters"
-    hint = f"configs convert reads the declaration of the {adapters} from the Sync API"
+    adapters = (
+        f"declaration of the {read[0]} adapter"
+        if len(read) == 1
+        else (f"declarations of the {read[0]} and {read[1]} adapters")
+    )
+    hint = f"configs convert reads the {adapters} from the Sync API"
     with _client_errors(hint=lambda _: hint):
         client = _client(ctx)
         try:

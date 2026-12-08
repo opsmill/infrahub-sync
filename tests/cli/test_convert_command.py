@@ -710,6 +710,21 @@ def test_a_netbox_source_and_a_peering_manager_destination_read_both_declaration
     ]
 
 
+def test_a_refused_request_for_two_declarations_names_both_adapters(tmp_path: Path, sync_api: FakeSyncAPI) -> None:
+    sync_api.answers[LIST_ROUTE] = sync_api.error(401, "unauthenticated")
+    source = tmp_path / "config.yml"
+    data = yaml.safe_load(NETBOX_EXAMPLE.read_text(encoding="utf-8"))
+    data["destination"] = {"name": "peeringmanager", "settings": {"url": "https://peering.example.com"}}
+    source.write_text(yaml.safe_dump(data), encoding="utf-8")
+
+    code, _, stderr = _convert(str(source), "--yes")
+
+    assert code == 1
+    assert stderr.splitlines()[-1] == (
+        "hint: configs convert reads the declarations of the netbox and peeringmanager adapters from the Sync API"
+    )
+
+
 def test_an_infrahub_destination_still_gets_the_live_schema_fill(
     config_file: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
