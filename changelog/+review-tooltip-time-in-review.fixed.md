@@ -1,1 +1,1 @@
-On a run page, the tooltip of a finished Review step labels the time between the saved plan and the apply request "Time in review" instead of "In review", so it no longer reads as if the plan is still waiting for review.
+On a run page, the tooltip of a finished Review step labels its duration "Time in review" instead of "In review", so it no longer reads as if the plan is still waiting for review. A Review step finishes when the apply is requested, when the saved plan fails its check, or when a newer plan replaces it.
