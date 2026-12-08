@@ -29,7 +29,7 @@ without branches records `branch: None`. The adapter exposes it as `destination_
 
 ## Registered destination classes (new, run only)
 
-The twin of `RegisteredSourceClasses` (`infrahub_sync/runtime_schema/worker.py:88`): `adapter_class`, `model_base`,
+The same shape as `RegisteredSourceClasses` (`infrahub_sync/runtime_schema/worker.py:88`): `adapter_class`, `model_base`,
 `declaration`. Given to `build_runtime_model_plan` by the test harness now, and by the loader of spec 031 T281
 later.
 
@@ -45,9 +45,10 @@ later.
 `FailureType` (`infrahub_sync/client/models.py:1478`) gains `destination_unavailable` (an HTTP 429 or 5xx answer to a write). It is a
 destination type (`_DESTINATION_TYPES`) and its next action names a resume (`_RESUMABLE_TYPES`).
 
-## Destination check job (new table)
+## Destination check job (new table, blocked on the product owner)
 
-One row for each queued check of a configuration against its destination schema.
+One row for each queued check of a configuration against its destination schema. This table exists only if the
+product owner approves the Principle VI amendment of research R8; otherwise a run record for each check replaces it.
 
 | Column | Type | Rule |
 | --- | --- | --- |
@@ -57,8 +58,8 @@ One row for each queued check of a configuration against its destination schema.
 | `branch` | text, nullable | Null for a destination without branches. |
 | `requested_by` | text | The account that started the check. |
 | `state` | `queued`, `running`, `done`, `failed` | `queued` to `running` at claim, then `done` or `failed`. |
-| `claim_verifier` | text, nullable | Verifier of the claim proof, as for a run execution (spec 032 FR-004). Never the proof. |
-| `claim_expires_at` | timestamp, nullable | A claim that expires returns the job to `queued`. |
+| `claim_verifier` (only if the Principle VI amendment is approved) | text, nullable | Verifier of the claim proof, as for a run execution (spec 032 FR-004). Never the proof. |
+| `claim_expires_at` (same condition) | timestamp, nullable | A claim that expires returns the job to `queued`. |
 | `result` | JSON, nullable | Findings, `destination_schema_fingerprint`, `destination_read`; the body of today's answer. |
 | `failure` | text, nullable | A failure type when the job failed. |
 | `created_at`, `finished_at` | timestamps | `finished_at` set at `done` or `failed`. |

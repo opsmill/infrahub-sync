@@ -105,10 +105,9 @@ Each entry gives the decision, why, and what else was considered. The design lea
 
 ## R9. Passing the destination classes to a run before T281
 
-- **Decision**: a `registered_destination` parameter of `build_runtime_model_plan`, the twin of
+- **Decision**: a `registered_destination` parameter of `build_runtime_model_plan`, next to
   `registered_source` (`infrahub_sync/runtime_schema/worker.py:88`).
-- **Why**: the design says 036 tests with the destination classes passed in directly. The parameter is the seam
-  that T281 fills, so 036 does not build the loading.
+- **Why**: the design says 036 tests with the destination classes passed in directly. T281 then fills the parameter, so 036 does not build the loading.
 
 ## R10. The plan fingerprint of an Infrahub destination
 

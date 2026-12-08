@@ -68,8 +68,9 @@ package review page, six documents and one ADR.
 | VI. Security | Conflict, deferred | Principle VI allows a credential release only "through the worker route that releases the values of a run in progress". The worker job of step 9b needs the stored destination credential and is not a run. Step 9b is blocked until the product owner approves the amendment proposed in research R8; nothing in steps 0 to 8 releases a credential. Failure messages carry no response body or adapter exception text (FR-020). |
 | VII. Simplicity | Pass | No declaration field for branches: only Infrahub has branches (research R5). The peer resolver Protocol has two real implementers (Infrahub and the Django REST Framework base of the adapters specification). |
 
-Re-check after design: no change. The new failure type `destination_unavailable` and the HTTP shape of the check
-job are contract changes, recorded in [contracts/](./contracts/).
+Re-check after design and critique: rows I and VI need the product owner (research R8, R11); the plan blocks step 9
+on row VI and asks for row I. The new failure type `destination_unavailable` and the HTTP shape of the check job are
+contract changes, recorded in [contracts/](./contracts/).
 
 ## Project Structure
 
@@ -130,8 +131,9 @@ tests/                                  # alongside each step
 ## Order of implementation
 
 The design's order applies: the contract first, starting with the parts least likely to conflict with PR #465;
-then the worker-job check and the documents. Steps 0 to 7 can start now. Step 8 touches a file that PR #465 also
-changes. Step 10 waits for spec 031 T281. Step 9 is last of the unblocked steps (design, "Order", item 3).
+then the worker-job check and the documents. Steps 0 to 8 and 11 can start now; steps 5 and 8 touch files that
+PR #465 also changes. Step 9 waits for the product owner's decision on Principle VI (research R8), and for T281 for
+a destination outside Sync. Step 10 waits for spec 031 T281.
 
 0. **Record the Infrahub fingerprints before any change.** Compute the schema fingerprint and the plan checksum of
    Infrahub fixtures and store them as expected values of a new test, which lists them by name. The list includes
@@ -169,7 +171,7 @@ changes. Step 10 waits for spec 031 T281. Step 9 is last of the unblocked steps 
    `branch-review` schedule for a destination without branches in `service/schedule_admission.py` and at schedule
    creation, with the code `destination-has-no-branches`. Report `destination.settings.branch` for such a
    destination in `configuration/validation.py` with the code `destination-branch-unsupported`.
-5. **Run seams for a destination outside Sync.** In `infrahub_sync/runtime_schema/worker.py`, add a
+5. **Run parameters for a destination outside Sync.** In `infrahub_sync/runtime_schema/worker.py`, add a
    `registered_destination` parameter to `build_runtime_model_plan`, beside `registered_source`, holding the
    destination adapter class, its model base and its declaration. When it is given, the run uses its
    `read_destination_schema` as the accessor and skips `_registered_destination_classes`; when the class has no such
@@ -178,7 +180,10 @@ changes. Step 10 waits for spec 031 T281. Step 9 is last of the unblocked steps 
    `infrahub_sync/plan/destination_only_peer.py`, read the human-friendly ID from the runtime snapshot only when the
    run has a `registered_destination`; an Infrahub run keeps reading the adapter's `schema` attribute (FR-016), so
    the Infrahub result cannot change.
-6. **HTTP write failures.** In `infrahub_sync/service/failure_cause.py`, when the explicit chain holds
+6. **HTTP write failures.** In `infrahub_sync/potenda/__init__.py`, add `requests.RequestException` and
+   `httpx.HTTPError` to `OPERATIONAL_APPLY_FAILURES` (lines 82-86), so that a failed HTTP write is recorded as a
+   failed operation with its partial apply record (lines 1292-1306) instead of propagating as a defect (FR-018a).
+   In `infrahub_sync/service/failure_cause.py`, when the explicit chain holds
    `OperationApplyFailedError` and the full chain holds an HTTP status at any depth, map it as FR-019 says (see
    [contracts/failure-types.md](./contracts/failure-types.md)). Add `destination_unavailable` to `FailureType`
    (`infrahub_sync/client/models.py:1478`), to `_DESTINATION_TYPES` and to `_RESUMABLE_TYPES`, and regenerate
@@ -199,18 +204,11 @@ changes. Step 10 waits for spec 031 T281. Step 9 is last of the unblocked steps 
    `typing.Protocol` with `remember` and `resolve`). `infrahub_sync/plan/write_surface.py` imports it instead of
    `infrahub_sync.adapters.infrahub.PeerResolver`. A static test checks that the Infrahub class satisfies it. This
    line is also in T281's list: tell the session on PR #465 and rebase on it.
-9. **The schema check as a worker job.** Split in two:
-   - **9a, can start now:** the contract, the product-store table, the routes that answer `202`, `GET
-     /configs/checks/{check_id}`, the command line and the page, with a worker stage that reads an Infrahub
-     destination without a stored credential (a package that names none) and refuses any other job with
-     `credential-release-not-approved`.
-   - **9b, blocked on the product owner's approval of the Principle VI amendment (research R8), and on spec 031
-     T281 for a destination outside Sync:** the claim proof, the credential release to a claimed job, and the
-     load of a destination outside Sync.
-
-   Until 9b ships, the synchronous check of today stays in place for an Infrahub destination that names a stored
-   credential, and a destination outside Sync answers `destination_read: "not_read"` with the reason `worker`
-   (step 2). See [contracts/destination-check-job.md](./contracts/destination-check-job.md)
+9. **The schema check as a worker job. Blocked on the product owner (research R8), and on spec 031 T281 for a
+   destination outside Sync.** If the product owner approves the Principle VI amendment, the job is built as below.
+   If not, the fallback of R8 (a run record for each check) replaces the table, and this step is planned again.
+   Until then, step 2 gives the interim answer: the synchronous check of today stays for Infrahub, and a destination
+   outside Sync answers `destination_read: "not_read"` with the reason `worker`. See [contracts/destination-check-job.md](./contracts/destination-check-job.md)
    and research R8. The two `/validate` routes queue a job when destination checks are requested (`branch` for
    Infrahub, or the new `destination=true` for any destination) and answer `202` with the job. A new `GET /configs/checks/{check_id}` returns its state and, when done, the same result body as
    today. The service flow gains the stage `destination-check`, which a sync worker runs: it claims the job with a

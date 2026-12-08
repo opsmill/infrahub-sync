@@ -13,14 +13,14 @@ stays 1.
 
 ## Install refusals
 
-All are refused with the existing code `adapter-declaration-invalid` and the field name:
+The first three are refused with the existing code `adapter-declaration-invalid` and the field name:
 
 | Declaration | Field | Message |
 | --- | --- | --- |
 | role `destination` and `destination_schema_read` not `true` | `destination_schema_read` | must be true for an adapter with the role destination |
 | `destination_schema_read: true` without the role `destination` | `destination_schema_read` | can be true only with the role destination |
 | write operations without the role `destination` | `destination_write_operations` | can be stated only with the role destination |
-| name `infrahub` | `name` | unchanged (spec 031 T276) |
+| name `infrahub` | `name` | unchanged: refused with `adapter-name-reserved` (`infrahub_sync/service/adapter_checks.py:46`, spec 031 T276) |
 
 ## Registration and configuration check
 

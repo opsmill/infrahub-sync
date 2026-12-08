@@ -57,8 +57,8 @@ each phase ends with `uv run invoke tests.tests-unit`. Each user-visible change 
   `["source", "destination"]` parse; `destination_write_operations` defaults to `[]` and
   `destination_schema_read` to `false`; refused with `adapter-declaration-invalid` and the field name: the role
   `destination` without `destination_schema_read: true`; `destination_schema_read: true` without the role
-  `destination`; write operations without the role `destination`; duplicate write operations; an install named
-  `infrahub` (unchanged). The packaged declaration `infrahub_sync/adapters/infrahub.adapter.json` still parses with
+  `destination`; write operations without the role `destination`; duplicate write operations. An install named
+  `infrahub` is still refused with `adapter-name-reserved` (`infrahub_sync/service/adapter_checks.py:46`). The packaged declaration `infrahub_sync/adapters/infrahub.adapter.json` still parses with
   `parse_packaged_declaration`. Every declaration in `tests/fixtures/` that parses today still parses to the same
   facts.
 - [ ] T004 Implement T003 in `infrahub_sync/adapter_files/declaration.py` (step 1): move `destination_write_operations`
@@ -100,8 +100,12 @@ acceptance scenarios of User Story 3 against stored declarations, with no adapte
   each case. `validated` still names the source version only (R3).
 - [ ] T009 [US3] Implement T008 in `infrahub_sync/product_store/adapter_versions.py` (`RegistryDeclarationSource`,
   lines 530-590; step 3): read the active version of the destination adapter when the destination name is not in
-  `SYNC_ADAPTER_NAMES` and differs from the source; `for_package` takes the destination name.
-  Update the callers of `RegistryDeclarationSource.for_package` (`grep -rn for_package infrahub_sync`).
+  `SYNC_ADAPTER_NAMES` and differs from the source; `for_package` takes the destination name. Do the same in
+  `declarations_of_configuration` (lines 597-623), which the credential release and the run use
+  (`infrahub_sync/service/service.py:620`, `infrahub_sync/service/credential_actions.py:650`), so that a stored
+  credential of a `peeringmanager` destination is released with the fields of its declaration. Update the callers of
+  `RegistryDeclarationSource.for_package` (`infrahub_sync/product_store/store.py:7932`, `:7948`). Test the credential
+  release case in `tests/service/test_worker_credentials_route.py`.
 - [ ] T010 [P] [US3] Test destinations without branches (FR-012, FR-013) in
   `tests/configuration/test_destination_branches.py` and `tests/service/test_schedule_admission.py`:
   `destination_has_branches("infrahub")` is true and false for `peeringmanager` and for `my-infrahub`;
@@ -129,7 +133,7 @@ passes.
 Independent test: plan, apply, `verify` and resume with the test destination of T002 passed to the run directly.
 The run through the installed adapter version is T029, blocked on T281.
 
-- [ ] T012 [P] [US1] Test the run seam (FR-003, FR-004, FR-008, FR-014) in
+- [ ] T012 [P] [US1] Test the run parameter `registered_destination` (FR-003, FR-004, FR-008, FR-014) in
   `tests/runtime_schema/test_registered_destination.py`: `build_runtime_model_plan` with
   `registered_destination` set to the T002 classes reads the schema through `read_destination_schema` with
   `branch=None`, records a schema fingerprint that changes when the snapshot changes, and skips
@@ -188,8 +192,13 @@ Independent test: the acceptance scenarios of User Story 4 with the T002 destina
   400 to 599 raised by the T002 destination during apply, as `requests.HTTPError` and `httpx.HTTPStatusError`,
   directly and wrapped in an adapter exception: 401 and 403 unchanged; 404 `destination_peer_missing`; 429 and 5xx
   `destination_unavailable` with a next action that names a resume; every other 4xx `destination_rejected_write`;
-  none `internal_error`. A read failure with the same statuses keeps its current class.
-- [ ] T021 [US4] Implement T020 in `infrahub_sync/service/failure_cause.py` (step 6): an HTTP status found anywhere in
+  none `internal_error`. A read failure with the same statuses keeps its current class. In
+  `tests/plan/test_external_destination_apply.py`, a `requests.HTTPError`, a `requests.Timeout` and an
+  `httpx.HTTPStatusError` raised by `apply_planned_operation` are recorded as a failed operation with the partial
+  apply record (FR-018a), and the run can be resumed.
+- [ ] T021 [US4] Implement T020 (step 6): add `requests.RequestException` and `httpx.HTTPError` to
+  `OPERATIONAL_APPLY_FAILURES` in `infrahub_sync/potenda/__init__.py` (lines 82-86); then, in
+  `infrahub_sync/service/failure_cause.py`, an HTTP status found anywhere in
   the cause chain, when the explicit chain holds `OperationApplyFailedError`, maps as the contract says; add
   `destination_unavailable` to `_DESTINATION_TYPES` and `_RESUMABLE_TYPES` (line 507); add it to `FailureType` in
   `infrahub_sync/client/models.py:1478` and its docstring; regenerate `frontend/src/api/types.generated.ts`; add it to
@@ -228,10 +237,12 @@ Independent test: the acceptance scenarios of User Story 5 with a fake Sync API 
 
 ---
 
-## Phase 8: User Story 6 - Check a configuration against its destination as a worker job, part 9a (Priority: P3)
+## Phase 8: User Story 6 - Check a configuration against its destination as a worker job (Priority: P3), blocked on the product owner
 
-Part 9a only: no credential release. Independent test: acceptance scenarios 1, 3, 4, 5 and 6 of User Story 6 for a
-package that names no stored credential.
+Blocked on the product owner's decision on the Principle VI amendment (research R8): if it is refused, a run record
+for each check replaces the table, and T027, T028 and T032 are written again. Until then, T007 gives the interim
+answer (`destination_read: "not_read"`, reason `worker`) and the Infrahub check stays synchronous. Independent test:
+the acceptance scenarios of User Story 6.
 
 - [ ] T027 [P] [US6] Test the job (FR-022, SC-006; [contracts/destination-check-job.md](./contracts/destination-check-job.md))
   in `tests/service/test_destination_check_job.py` and `tests/product_store/test_destination_check_jobs.py`: both
@@ -239,14 +250,13 @@ package that names no stored credential.
   `branch` or `destination=true` is given; `200` as today otherwise; `branch` for a destination without branches is
   `422 destination-has-no-branches`; `GET /configs/checks/{check_id}` returns `queued`, `running`, `done` with the
   same body as today's synchronous answer for the same Infrahub package and branch, and `failed` with a failure type;
-  `worker_seen: false` with no live worker; `404 check-not-found`; only the starter or an administrator reads it; a
-  job whose package names a stored credential is refused with `credential-release-not-approved` and the synchronous
-  check runs instead; the table works on SQLite and PostgreSQL; old jobs are removed with old run records.
-- [ ] T028 [US6] Implement T027 (step 9a): the table and its store methods in `infrahub_sync/product_store/`
+  `worker_seen: false` with no live worker; `404 check-not-found`; only the starter or an administrator reads it;
+  the table works on SQLite and PostgreSQL; old jobs are removed with old run records.
+- [ ] T028 [US6] Implement T027 (step 9), with T032: the table and its store methods in `infrahub_sync/product_store/`
   (`store.py`, `configs.py`, a migration as the other tables do), the routes in
   `infrahub_sync/service/config_routes.py` (lines 833 and 910, and the new `GET`), the stage `destination-check` in
-  `infrahub_sync/service/flow.py` (`ServiceStage`, line 262) that reads an Infrahub destination without a stored
-  credential and runs `collect_destination_schema_findings`, the client methods in
+  `infrahub_sync/service/flow.py` (`ServiceStage`, line 262) that loads the destination adapter, reads the schema
+  and runs `collect_destination_schema_findings`, the client methods in
   `infrahub_sync/client/client.py` (lines 529, 549) and models, `--destination` and the wait in
   `infrahub_sync/cli.py` (`configs validate`, line 948; `configs check`, line 1119), and the queued and running
   states in `frontend/src/features/configurations/PackageReview.tsx` and `package-review.ts` with tests in
@@ -272,11 +282,11 @@ package that names no stored credential.
 
 ### Blocked on the product owner (Principle VI amendment, research R8) and on T281
 
-- [ ] T032 [US6] Part 9b: amend constitution Principle VI in `.specify/memory/constitution.md` with the text that the
+- [ ] T032 [US6] With T028: amend constitution Principle VI in `.specify/memory/constitution.md` with the text that the
   product owner approves (MINOR version), then add the claim proof of a check job (verifier only, expiry), the
   release of the destination credential to that claim in `infrahub_sync/service/credential_routes.py` (lines
-  177-188), the load of a destination outside Sync in the `destination-check` stage, and remove the synchronous
-  fallback of T028. Test claim, expiry, wrong job, cross-job proof and audit in
+  177-188), the load of a destination outside Sync in the `destination-check` stage (after T281), and remove the
+  synchronous check and the interim answer of T007. Test claim, expiry, wrong job, cross-job proof and audit in
   `tests/service/test_destination_check_job.py` and `tests/service/test_worker_credentials_route.py`.
 
 ### Waiting for the product owner's confirmation (no code)
@@ -320,7 +330,7 @@ package that names no stored credential.
 - Phase 4: T012 before T013; T014 after T013; T016 in parallel with T014; T017 last in the phase ([#465]).
 - Phase 5 after Phases 3 and 4.
 - Phases 6 and 7 depend only on Phase 2 and T002, and can run in parallel with Phases 3 to 5.
-- Phase 8 depends on Phase 2 and T011 (the branch rules); it is the last unblocked phase (design, "Order").
+- Phase 8 waits for the product owner (research R8); it also depends on Phase 2 and T011 (the branch rules).
 - Phase 9: T029 to T031 wait for T281; T032 waits for the product owner and T281; T033 can be sent at any time.
 - Phase 10 after the phases it documents; T039 last.
 
@@ -328,7 +338,7 @@ package that names no stored credential.
 
 - T002 with T001.
 - T008, T010 in parallel; then T009, T011.
-- T020, T022, T025, T027 are test tasks in different files and can be written in parallel once Phase 2 is done.
+- T020, T022 and T025 are test tasks in different files and can be written in parallel once Phase 2 is done.
 - T034 to T037 in parallel.
 
 ## Implementation Strategy
@@ -336,7 +346,7 @@ package that names no stored credential.
 1. Setup and foundational phases, then US3 and US1 with the destination passed in directly: this is the smallest
    delivery that proves the contract (T001 to T019).
 2. US4 and US5 next; they are independent of each other.
-3. US6 part 9a last among the unblocked work.
+3. The documents (Phase 10) for what is built.
 4. When PR #465 lands T281: T029 to T031, then the live quickstart.
-5. When the product owner answers: T032 and T033.
+5. When the product owner answers: T027, T028 and T032 (or their run-record replacement), and T033.
 6. Rebase on PR #465 before and after each [#465] task, and on 035 when the stacks meet.

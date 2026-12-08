@@ -24,8 +24,14 @@ OpenAPI reader and the Django REST Framework destination base are a separate spe
 `opsmill/infrahub-sync-adapters`. The loading of an installed destination adapter version for a run is built by
 PR #465 (spec 031 T281, decision 11), not here.
 
-Not decided yet, and outside this specification: spec 031 T276 (how Sync recognises the installed Infrahub adapter)
-and T278 (where a plan records the destination adapter version, and the cause code when that version cannot run).
+Not decided yet:
+
+- spec 031 T276 (how Sync recognises the installed Infrahub adapter) and T278 (where a plan records the destination
+  adapter version, and the cause code when that version cannot run), outside this specification;
+- whether the product owner amends constitution Principle VI so that a sync worker can receive a stored credential
+  for a destination check job (User Story 6 waits for this);
+- whether the product owner confirms that a `default-branch` schedule writes directly to a destination without
+  branches (constitution Principle I).
 
 ## Background: what Sync does today, on `feat/git-only-adapter-alpha`
 
@@ -58,6 +64,12 @@ Each reference below was checked against this branch.
   schema (`infrahub_sync/cli.py:1076-1086`).
 - A destination always has a branch: `effective_destination_branch` returns `main` when nothing else is set
   (`infrahub_sync/configuration/runtime.py:20-32`).
+- An exception raised by `apply_planned_operation` is recorded as a failed operation, with the partial apply record
+  and a next action, only when it is a Sync plan error or an Infrahub SDK error
+  (`infrahub_sync/potenda/__init__.py:82-86`, `OPERATIONAL_APPLY_FAILURES`). Any other exception, such as a
+  `requests.HTTPError`, propagates as a defect.
+- Configuration validation refuses Peering Manager as a destination only through the role check of its declaration
+  (`infrahub_sync/configuration/validation.py:464`); no other refusal of Peering Manager remains on this branch.
 - The failure of a run is classified by exception type. HTTP 401 and 403, timeouts and connection failures are
   classified for any HTTP library (`infrahub_sync/service/failure_cause.py:190-273`). A rejected write is classified
   only when the cause is a GraphQL error (`infrahub_sync/service/failure_cause.py:374-377`).
@@ -334,7 +346,9 @@ the page. Check that the Sync API process imports no adapter code.
   operation, peers)`, the `DestinationNodeReader` methods that `verify` and resume use, and a
   `destination_binding` attribute holding a `DestinationBindingRecord` (address, and `branch: None` without
   branches), which the plan checksum covers (`infrahub_sync/potenda/__init__.py:1027`). Sync MUST refuse a run whose
-  destination gives no binding.
+  destination gives no binding. A peer that cannot be resolved MUST be reported with `PeerNotFoundError` or
+  `PeerAmbiguousError` from `infrahub_sync/plan/errors.py`, and a failed write with an exception of `requests` or
+  `httpx`, or a subclass of `PlanArtifactError`.
 - **FR-005**: Sync MUST define the peer resolver as an adapter-neutral Protocol in `infrahub_sync/plan/`, with
   `remember(kind, identity, node_id)` and `resolve(*, peer_kind, identity, referring_operation_id)`, the signatures
   of the class at `infrahub_sync/adapters/infrahub.py:468`, and type the write surface with it. The Infrahub class
@@ -389,6 +403,9 @@ the page. Check that the Sync API process imports no adapter code.
 
 #### Failures of HTTP writes
 
+- **FR-018a**: Sync MUST record a `requests.RequestException` or an `httpx.HTTPError` raised by
+  `apply_planned_operation` as a failed operation, with its partial apply record and next action, as it records an
+  Infrahub SDK error today (`OPERATIONAL_APPLY_FAILURES`), so that the run can be resumed and classified.
 - **FR-019**: A failed write of a planned operation whose cause chain carries an HTTP status code MUST be classified:
   - 401 and 403 as `token_rejected` and `permission_missing`, as today;
   - 404 as `destination_peer_missing`, with the next action "plan again";
