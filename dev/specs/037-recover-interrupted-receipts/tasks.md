@@ -24,8 +24,8 @@ starts with tests that fail.
 
 ## Phase 1: Setup
 
-- [ ] T001 Merge the current head of `origin/feat/adapter-runtime-and-browser-session` into this branch (`git fetch origin` then `git merge origin/feat/adapter-runtime-and-browser-session`). That branch has moved past `82cd69d55`; it is about to drop Python 3.10 and to replace `timezone.utc` with `UTC` across about 200 files, so new code follows whichever form the merged branch uses. If the merge has conflicts outside `dev/specs/037-recover-interrupted-receipts/`, stop and report them.
-- [ ] T002 Run `uv sync --extra dev --extra prefect --extra service` and `uv run invoke tests.tests-unit` once, and record the number of passing tests in `dev/specs/037-recover-interrupted-receipts/opsmill-implement-report.md` as the baseline for SC-004.
+- [X] T001 Merge the current head of `origin/feat/adapter-runtime-and-browser-session` into this branch (`git fetch origin` then `git merge origin/feat/adapter-runtime-and-browser-session`). That branch has moved past `82cd69d55`; it is about to drop Python 3.10 and to replace `timezone.utc` with `UTC` across about 200 files, so new code follows whichever form the merged branch uses. If the merge has conflicts outside `dev/specs/037-recover-interrupted-receipts/`, stop and report them.
+- [X] T002 Run `uv sync --extra dev --extra prefect --extra service` and `uv run invoke tests.tests-unit` once, and record the number of passing tests in `dev/specs/037-recover-interrupted-receipts/opsmill-implement-report.md` as the baseline for SC-004.
 
 ## Phase 2: Foundational (claim time, reclaim and fence — blocks every story)
 
