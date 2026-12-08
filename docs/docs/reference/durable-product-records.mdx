@@ -406,9 +406,11 @@ or `configs check` and `--branch` or `--destination`, is one row of `destination
   ended), or the failure type.
 
 The package of a check of an unregistered package is cleared when the job ends. A row that ended,
-or that no worker claimed, more than seven days ago is removed with its package when a new row is
-written. A new check of the same account for the same configuration version, or the same package,
-ends the earlier queued or running check with the failure `replaced`. The store creates the table on an
+that no worker claimed, or whose worker claim ended, more than seven days ago is removed with its
+package when a new row is written. A worker whose claim ended records no end. Once the flow run of
+a new check is submitted, the new check of the same account, of the same kind, for the same
+configuration version, or the same package, ends the earlier queued or running check with the
+failure `replaced`. The store creates the table on an
 existing database; it adds no column to another table.
 
 ## Artifact publication and lookup
