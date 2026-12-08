@@ -57,8 +57,9 @@ Every commit ends with `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`
    (`feat/git-only-adapter-alpha`) already uses 0067 to 0070 and also amends the constitution,
    so the number skips them and the version bump is checked again when either branch merges. ADR 0037 is superseded by it; ADR
    0052 and ADR 0056 are amended by it for their approval parts. Both ADR indexes list it.
-2. **Service rules.** Remove `REQUIRE_APPROVAL_ENV`, `approval_required()` and its validation
-   from `service/settings.py`; the `approval-required-for-sync` refusal and the apply and resume
+2. **Service rules.** Remove the start-up validation of the variable from
+   `validate_settings` in `service/settings.py` (the function `approval_required()` and
+   `REQUIRE_APPROVAL_ENV` stay until Task 4, because Tasks 3 and 4 still call them); the `approval-required-for-sync` refusal and the apply and resume
    approval check from `service/service.py`; the `approval-missing` branch from
    `service/liveness.py` and `service/resume_view.py`; `"approval-missing"` from
    `AutomaticResumeReason`. Tests first: apply, sync and automatic resume succeed with the old
@@ -73,7 +74,9 @@ Every commit ends with `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`
    `already-approved` replay, the route permission entry, the `approve` mapping of
    `run_operation_permission`, the credential admission entry, `SERVICE_ANSWERED_OPERATIONS` and
    the receipt exemption, `RunApproval` and its helpers, the run resource's `approval` field, the
-   four columns, `record_approval`, every read of the columns and the approval event. Add the
+   four columns, `record_approval`, every read of the columns and the approval event. Remove
+   `approval_required` from `/me` in `service/app.py`, then delete `approval_required()` and
+   `REQUIRE_APPROVAL_ENV` from `service/settings.py`, which have no caller left (critique E1). Add the
    four columns to `_COLUMNS_REMOVED_SINCE_AN_EARLIER_BUILD` (R1). Tests first: 404 on the route,
    no `approval` on a run, no `approval_required` on `/me`, no approval column in `product_runs`,
    and a database with the four columns refused at start-up with a message that names
