@@ -1,0 +1,25 @@
+infrahub_sync/product_store/store.py
+  s_715001323f65d5::t_7122dc331940a7 2546-2548,2594-2596,2607-2610,2619,2622-2626
+dev/specs/037-recover-interrupted-receipts/tasks.md
+  s_715001323f65d5::t_7447f346e5c3a4 74
+tests/product_store/test_contract.py
+  s_715001323f65d5::t_5f697df22c8d65 2508-2527
+tests/service/test_interrupted_run_submission.py
+  s_715001323f65d5::t_5f697df22c8d65 11-12
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "44fceeb3a9732100d49c21ffaf95ec552ceb7046",
+  "prompts": {},
+  "sessions": {
+    "s_715001323f65d5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fc38f036-0db8-4300-b189-9084bca2efa4",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
