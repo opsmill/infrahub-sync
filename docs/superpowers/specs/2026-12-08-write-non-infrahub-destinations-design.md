@@ -197,11 +197,11 @@ A destination adapter outside Sync:
   `_registered_destination_classes` (`worker.py:209-223`) and makes plan, apply, `verify` and resume load the installed
   destination adapter version, for any destination. 036 does not build this. Until it lands, 036 tests its Sync-side
   changes with the destination classes passed in directly. Two points for T281 that project 2 needs:
-  - a source and a destination that both live outside Sync load in one process, so their import paths must not clash
-    (`loading.py` step 6 appends each directory after Sync's modules);
-  - the destination adapter version is pinned by the plan (decision 9). If T278 records the version in the checksummed
-    plan content, the plan fingerprint of an Infrahub destination changes, which is an anti-goal of this design.
-    Recording it outside that content, for example in `run_adapter_uses`, avoids this.
+    - a source and a destination that both live outside Sync load in one process, so their import paths must not clash
+      (`loading.py` step 6 appends each directory after Sync's modules);
+    - the destination adapter version is pinned by the plan (decision 9). If T278 records the version in the checksummed
+      plan content, the plan fingerprint of an Infrahub destination changes, which is an anti-goal of this design.
+      Recording it outside that content, for example in `run_adapter_uses`, avoids this.
 - **The capabilities invariant.** Change `capabilities.py:130` and `schema_validation.py:438-440`: in the Sync API
   process, the declared yes/no field sets `destination_schema_validation` without a schema-read function. Only a
   process that has loaded the adapter holds the function.
@@ -248,15 +248,15 @@ A destination adapter outside Sync:
   where those helpers go.
 - **Shared OpenAPI reader.** Reads a drf-spectacular OpenAPI 3 document and returns a `DestinationSchemaSnapshot` in the
   Infrahub shape:
-  - each mapped endpoint becomes a kind;
-  - attributes take kinds from `ATTRIBUTE_TYPE_DOMAIN`;
-  - foreign keys become relationships to the peer kind;
-  - read-only fields are marked not writable;
-  - identity comes from the mapping's `identifiers` in the configuration and is written into the snapshot as the kind's
-    `human_friendly_id`, so that `writable_convergence_reason` passes (it reads `human_friendly_id` and
-    `uniqueness_constraints`, `plan/keying.py:218-219`). *My call:* the snapshot then depends on the configuration, and
-    the plan fingerprint (`runtime_schema/projection.py:160`) changes when the identifiers change. That is accepted,
-    because a change of identifiers changes the plan anyway.
+    - each mapped endpoint becomes a kind;
+    - attributes take kinds from `ATTRIBUTE_TYPE_DOMAIN`;
+    - foreign keys become relationships to the peer kind;
+    - read-only fields are marked not writable;
+    - identity comes from the mapping's `identifiers` in the configuration and is written into the snapshot as the kind's
+      `human_friendly_id`, so that `writable_convergence_reason` passes (it reads `human_friendly_id` and
+      `uniqueness_constraints`, `plan/keying.py:218-219`). *My call:* the snapshot then depends on the configuration, and
+      the plan fingerprint (`runtime_schema/projection.py:160`) changes when the identifiers change. That is accepted,
+      because a change of identifiers changes the plan anyway.
   The reader uses the request component of each schema (for example `WritableX` or `XRequest`) for what is writable and
   the response component for what is read. The builder checks how the live Peering Manager document names them.
 - **Django REST Framework destination base.** A base class that implements the contract above for a tool built on
@@ -296,9 +296,9 @@ My call, from the user's answer on test targets:
   035 when the stacks meet.
 - **Codex session on #465.** It moves the Infrahub module out of Sync. 036 does not edit `infrahub_sync/adapters/`. The
   user relays to it, because this session cannot message it:
-  - spec 031 T281 loads any destination adapter, not only Infrahub (decision 11);
-  - the Infrahub module adopts the fixed-name schema-read method and the `PeerResolver` Protocol when it moves;
-  - spec 031 T276 and T278 need the product owner's decision.
+    - spec 031 T281 loads any destination adapter, not only Infrahub (decision 11);
+    - the Infrahub module adopts the fixed-name schema-read method and the `PeerResolver` Protocol when it moves;
+    - spec 031 T276 and T278 need the product owner's decision.
 - CI filters `pull_request` events on `develop`, `feature/v3-develop`, `stable` and `main`, so a pull request based on
   a stacked branch may get no CI after its first run (Hivemind note, 2026-12-07).
 
