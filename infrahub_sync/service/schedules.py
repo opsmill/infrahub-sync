@@ -1217,6 +1217,12 @@ class ScheduleService:  # pylint: disable=too-many-instance-attributes
 
         A replay also runs the match with Prefect, so a request that was answered with
         ``orchestration-unavailable`` hands the schedule to Prefect when it is sent again.
+
+        A stored body that still says ``prefect_synced`` false was not replaced after a match
+        that succeeded: the process stopped before the replacement, or the match failed. After a
+        match that succeeds, the replay replaces it with the body read after the match, as
+        :meth:`_matched_answer` does, and returns that body; later replays return it unchanged
+        (research R5). A body that says ``prefect_synced`` true is returned unchanged.
         """
         existing = self._projection.lookup_mutation(receipt.actor, receipt.key_digest).value
         if existing is None:
@@ -1231,10 +1237,20 @@ class ScheduleService:  # pylint: disable=too-many-instance-attributes
             self._require_management(context.of(schedule), schedule.operation)
         self._require_management(context, existing.response_body.get("operation", "sync"))
         self._audit(context if schedule is None else context.of(schedule), "replayed")
-        failure = await self._match()
+        if schedule is None or existing.response_body.get("prefect_synced") is not False:
+            failure = await self._match()
+            if failure is not None:
+                raise self._unavailable(failure, existing.receipt_id)
+            return existing.response_status, existing.response_body
+        failure, current = await self._after_match(context.of(schedule))
         if failure is not None:
             raise self._unavailable(failure, existing.receipt_id)
-        return existing.response_status, existing.response_body
+        completed = self._projection.replace_accepted_response_body(
+            existing.receipt_id, response_body=self._resource(current), secrets=self._secrets
+        )
+        assert completed.response_status is not None
+        assert completed.response_body is not None
+        return completed.response_status, completed.response_body
 
     def _reserve(self, receipt: MutationReceipt, context: _Request) -> MutationReceipt:
         """Reserve the receipt and make this request its one caller in progress.

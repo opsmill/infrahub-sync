@@ -273,10 +273,10 @@ def _assert_prefect_matches(api: ScheduleApi, operation: _Operation, schedule_id
         assert api.orchestration.by_slug(schedule_id).active is (stored.state == "active")
 
 
-def test_interrupted_schedule_request_before_the_match_returns_the_stored_answer_and_matches(
+def test_interrupted_schedule_request_before_the_match_matches_and_replaces_the_body(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, operation: _Operation
 ) -> None:
-    """The process stops after the commit, before the match: the stored answer says that Prefect has not matched."""
+    """The process stops after the commit, before the match: the retry matches and completes the stored body."""
     api = _api(tmp_path, monkeypatch, reclaim_age=None)
     target = operation.prepare(api)
     receipts = _Receipts(api, monkeypatch)
@@ -296,19 +296,21 @@ def test_interrupted_schedule_request_before_the_match_returns_the_stored_answer
     matches = _Matches(monkeypatch)
 
     retry = operation.send(api, target)
+    replay = operation.send(api, target)
 
     assert retry.status_code == operation.status, retry.text
-    assert _without_owner(retry.json()) == _without_owner(stored.response_body)
-    assert retry.json()["prefect_synced"] is False
-    assert matches.count == 1
+    assert retry.json()["prefect_synced"] is True
+    assert _without_owner(receipts.current().response_body) == _without_owner(retry.json())
+    assert replay.json() == retry.json()
+    assert matches.count == 2
     assert _events(api, operation) == 1
     _assert_prefect_matches(api, operation, schedule_id)
 
 
-def test_interrupted_schedule_request_before_the_body_replacement_returns_the_first_body_and_matches_again(
+def test_interrupted_schedule_request_before_the_body_replacement_matches_again_and_replaces_the_body(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, operation: _Operation
 ) -> None:
-    """The process stops after the match, before the stored body is replaced: the retry returns the first body."""
+    """The process stops after the match, before the stored body is replaced: the retry replaces it and returns it."""
     api = _api(tmp_path, monkeypatch, reclaim_age=None)
     target = operation.prepare(api)
     receipts = _Receipts(api, monkeypatch)
@@ -326,11 +328,13 @@ def test_interrupted_schedule_request_before_the_body_replacement_returns_the_fi
     assert stored.response_body["prefect_synced"] is False
 
     retry = operation.send(api, target)
+    replay = operation.send(api, target)
 
     assert retry.status_code == operation.status, retry.text
-    assert _without_owner(retry.json()) == _without_owner(stored.response_body)
-    assert retry.json()["prefect_synced"] is False
-    assert matches.count == 2
+    assert retry.json()["prefect_synced"] is True
+    assert _without_owner(receipts.current().response_body) == _without_owner(retry.json())
+    assert replay.json() == retry.json()
+    assert matches.count == 3
     assert _events(api, operation) == 1
     _assert_prefect_matches(api, operation, schedule_id)
 
