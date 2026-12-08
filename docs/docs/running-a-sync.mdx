@@ -671,6 +671,30 @@ hint: Nothing was rolled back: the operations applied before this one stay writt
 
 The `hint:` line is shortened here. The error code and message come from Infrahub and vary.
 
+When the destination is not Infrahub and it answers a write with an HTTP error status, the
+failure type says what to do next:
+
+- 400, 409, 422 and the other 4xx statuses not listed here: `destination_rejected_write`. The
+  destination refused the data of the write. Fix the cause, then plan again.
+- 401 and 403: `token_rejected` and `permission_missing`, as for Infrahub.
+- 404: `destination_peer_missing`. The node, or a peer that the operation refers to, does not
+  exist at the destination. Plan again.
+- 429 and 500 to 599: `destination_unavailable`. The destination did not process the write. Check
+  that it is running and accepts requests. When the run keeps its saved plan, the `hint:` line
+  ends with `infrahub-sync verify` and `infrahub-sync runs resume`, so the rest of the plan is
+  written without a new plan.
+
+The `cause:` line names the destination adapter and the status code, for example:
+
+```text
+apply failed: OperationApplyFailedError
+failure type: destination_unavailable (destination peeringmanager)
+cause: The destination (peeringmanager) did not process a write to InfraAutonomousSystem (HTTP 503)
+```
+
+The failure record and the failure message never hold the response body of the destination or
+the text of an exception of the adapter, because these can hold a token or the data that was sent.
+
 The [Sync HTTP API reference](./reference/sync-http-api.mdx#read-why-a-stage-failed) lists
 each failure type and each field of the failure record. The record holds only these fields and
 fixed text: it never holds the text of another error, so it holds no credential. `runs results

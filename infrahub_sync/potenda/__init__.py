@@ -9,6 +9,8 @@ from datetime import UTC
 from operator import methodcaller
 from typing import TYPE_CHECKING, Any, cast
 
+import httpx
+import requests
 import structlog
 
 # The one costly module-level import: apply's exception boundary must name the SDK's errors.
@@ -16,7 +18,7 @@ from infrahub_sdk.exceptions import Error as InfrahubSDKError
 from infrahub_sdk.exceptions import GraphQLError, ServerNotResponsiveError
 
 from infrahub_sync import DiffSyncMixin, resolve_effective_diffsync_flags
-from infrahub_sync.infrahub_errors import classify_infrahub_error
+from infrahub_sync.infrahub_errors import cause_chain, classify_infrahub_error
 from infrahub_sync.load_report import source_record_id
 
 # These plan imports are cheap; imports that reach pyarrow stay deferred below.
@@ -73,17 +75,22 @@ logger = structlog.get_logger(__name__)
 #     than a defect when some other caller provokes it.
 #   * `InfrahubSDKError` — the destination library's own base, and therefore its transport,
 #     authentication, GraphQL and object-validation rejections.
+#   * `requests.RequestException` and `httpx.HTTPError` — the HTTP client errors of a destination
+#     outside Sync (spec 036, FR-018a): a refused write, a timeout or a connection failure. The
+#     adapter contract allows only these, or a `PlanArtifactError` whose cause chain holds one.
 #
 # Everything else — `TypeError`, `AttributeError`, `KeyError` after an SDK shape change, a bare
 # `AssertionError` — is a **defect**, and a defect wrapped in this taxonomy advises an operator
 # to repair a destination that is working while hiding the traceback that would diagnose it. So
-# it escapes unchanged, carrying the partial record. Deliberately narrow: an `httpx` error the
-# SDK failed to translate escapes as a defect rather than being wrapped on suspicion — the run
-# still records what was written, and mislabelling a defect as a refusal is the worse failure.
+# it escapes unchanged, carrying the partial record. Mislabelling a defect as a refusal is the
+# worse failure. The text of an HTTP client error can hold the address, the request or the
+# response body, so `_operational_failure_summary` renders only its type name and status code.
 OPERATIONAL_APPLY_FAILURES: tuple[type[Exception], ...] = (
     PlanArtifactError,
     SkippedDeleteOperation,
     InfrahubSDKError,
+    requests.RequestException,
+    httpx.HTTPError,
 )
 
 
@@ -338,13 +345,40 @@ def _report_progress(progress: ApplyProgressObserver | None, report: Callable[[A
         return False
 
 
-def _operational_failure_summary(exc: Exception) -> str:
+def _http_status_in_chain(exc: BaseException) -> int | None:
+    """The first HTTP status code that a `requests` or `httpx` error of the cause chain carries, else `None`.
+
+    An adapter may raise its own exception from the error of its HTTP client, so every link is
+    read, through `__cause__` and `__context__`. Only the typed `response.status_code` is read.
+    """
+    for link in cause_chain(exc):
+        if isinstance(link, (requests.HTTPError, httpx.HTTPStatusError)):
+            status = getattr(link.response, "status_code", None)
+            if isinstance(status, int) and not isinstance(status, bool):
+                return status
+    return None
+
+
+def _defined_in_sync(exc: BaseException) -> bool:
+    """Whether the class of `exc` is defined in a module of the `infrahub_sync` package."""
+    module = type(exc).__module__
+    return module == "infrahub_sync" or module.startswith("infrahub_sync.")
+
+
+def _operational_failure_summary(
+    exc: Exception, *, destination: str | None = None, operation_id: str | None = None
+) -> str:
     """Return stable operator context without rendering untrusted SDK/server text.
 
     SDK exceptions can embed a complete GraphQL request or response body in
     ``str(exc)``.  The exception remains chained for an explicitly requested
     developer traceback, while normal CLI output receives only its category, or for a refused
     token or a missing permission the classification, which quotes only the permission (FR-008).
+
+    A failed write whose cause chain holds an HTTP status code renders the destination adapter
+    `destination`, the status code, the type name of `exc` and the operation `operation_id`
+    (spec 036, FR-020). Any other exception whose class is not defined in Sync renders its type
+    name only: its text can hold the response body, a request header or a token.
     """
     if (classification := classify_infrahub_error(exc)) is not None:
         return classification.describe()  # Every `AuthenticationError` is classified here.
@@ -354,6 +388,16 @@ def _operational_failure_summary(exc: Exception) -> str:
         return _uniqueness_refusal_summary(exc) or "a destination GraphQL rejection (GraphQLError)"
     if isinstance(exc, InfrahubSDKError):
         return f"a destination SDK failure ({type(exc).__name__})"
+    return _foreign_failure_summary(exc, destination=destination, operation_id=operation_id)
+
+
+def _foreign_failure_summary(exc: Exception, *, destination: str | None, operation_id: str | None) -> str:
+    """The summary of a failure that is not an Infrahub SDK error (`_operational_failure_summary`)."""
+    if (status := _http_status_in_chain(exc)) is not None:
+        summary = f"{destination or 'the destination'} answered HTTP {status} ({type(exc).__name__})"
+        return f"{summary} for operation {operation_id}" if operation_id else summary
+    if not _defined_in_sync(exc):
+        return f"a destination failure ({type(exc).__name__})"
     # PlanArtifactError and SkippedDeleteOperation are in-tree, purpose-built
     # operator errors. Their detail identifies the affected peer or plan field
     # and is not SDK/server response text.
@@ -1313,9 +1357,14 @@ class Potenda:
                         exc.apply_record = partial  # ty: ignore[unresolved-attribute]
                         raise
                     reach, next_action = _failure_reach_and_remedy(exc, record=partial)
+                    summary = _operational_failure_summary(
+                        exc,
+                        destination=_side_adapter_name(self.config, "destination", self.destination),
+                        operation_id=operation.operation_id,
+                    )
                     msg = (
                         f"Applying operation {operation.operation_id!r} of run {run_id!r} to the destination "
-                        f"failed with {_operational_failure_summary(exc)}. The {len(applied)} operation(s) "
+                        f"failed with {summary}. The {len(applied)} operation(s) "
                         f"applied before it stay written, and {reach}."
                     )
                     raise OperationApplyFailedError(msg, apply_record=partial, next_action=next_action) from exc

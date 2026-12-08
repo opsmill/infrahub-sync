@@ -21,6 +21,8 @@ The scenarios, by number in spec.md:
 6. a changed snapshot between plan and apply is refused as schema drift.
 
 And FR-004: a destination class without `destination_binding` is refused before the plan is saved.
+And FR-018a: a failed HTTP write is a failed operation with its partial apply record, and the run
+resumes after it.
 """
 
 from __future__ import annotations
@@ -29,9 +31,10 @@ import copy
 from typing import TYPE_CHECKING, Any, ClassVar
 
 import pytest
+import requests
 
 from infrahub_sync.plan.destination_check import reported_operations, verification_report
-from infrahub_sync.plan.errors import PlanVerificationError
+from infrahub_sync.plan.errors import OperationApplyFailedError, PlanVerificationError
 from infrahub_sync.plan.models import DestinationBindingRecord
 from infrahub_sync.plan.reader import load_plan_artifact
 from infrahub_sync.plan.writer import PLAN_DIR_NAME
@@ -47,6 +50,7 @@ from tests.helpers.external_destination import (
     InMemoryStore,
     PeeringmanagerAdapter,
     StoredNode,
+    write_error,
 )
 from tests.helpers.registered_destination import (
     peeringmanager_declarations,
@@ -58,7 +62,7 @@ from tests.plan.ownership_fixtures import granted_ownership
 from tests.test_potenda_plan_artifact import _FakeAdapter, _FakeDiff, _FakeElement, _FakeRecord
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Callable, Mapping
     from pathlib import Path
 
     from infrahub_sync import SyncInstance
@@ -84,6 +88,10 @@ class _PlannedPeeringmanager(PeeringmanagerAdapter):
     shared_store: ClassVar[InMemoryStore]
     snapshot: ClassVar[Mapping[str, Any]]
     instances: ClassVar[list[_PlannedPeeringmanager]]
+    # A write failure for every instance: the error `write_failure` builds is raised by the write
+    # that follows `fail_after` successful writes of one instance. `None` writes every operation.
+    write_failure: ClassVar[Callable[[], Exception] | None] = None
+    fail_after: ClassVar[int] = 0
 
     def __init__(self, **kwargs: Any) -> None:  # noqa: ANN401 - the keyword arguments of a DiffSync adapter
         super().__init__(store=self.shared_store)
@@ -112,6 +120,9 @@ class _PlannedPeeringmanager(PeeringmanagerAdapter):
         return _Recording(self.store)
 
     def apply_planned_operation(self, *, operation: PlannedOperation, peers: InMemoryPeerResolver) -> str:
+        failure = type(self).write_failure
+        if failure is not None and len(self.written) == self.fail_after:
+            raise failure()
         node_id = super().apply_planned_operation(operation=operation, peers=peers)
         self.written.append(operation.operation_id)
         return node_id
@@ -393,6 +404,51 @@ def test_an_apply_stopped_after_two_operations_resumes_without_writing_them_agai
     assert list(record.applied_operations) == resumed_destination.written
     created_after_stop = sum(o.action == "create" for o in operations[2:])
     assert len(destination_class.shared_store.nodes) == nodes_after_stop + created_after_stop
+    assert set(_verify(destination_class, run_dir).values()) == {"matches"}
+
+
+# --- FR-018a: a failed HTTP write ------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "write_failure",
+    [
+        pytest.param(lambda: write_error(422), id="requests-http-error"),
+        pytest.param(lambda: requests.ReadTimeout("the write timed out"), id="requests-timeout"),
+        pytest.param(lambda: write_error(503, client="httpx"), id="httpx-http-status-error"),
+    ],
+)
+def test_a_failed_http_write_is_a_failed_operation_with_its_partial_record_and_the_run_resumes(
+    tmp_path: Path, destination_class: type[_PlannedPeeringmanager], write_failure: Callable[[], Exception]
+) -> None:
+    instance, run_dir = _plan(tmp_path, destination_class)
+    loaded = load_plan_artifact(run_dir)
+    operations = loaded.operations
+    destination_class.write_failure = write_failure
+    destination_class.fail_after = 2
+
+    first = _applier(instance, tmp_path)
+    with pytest.raises(OperationApplyFailedError) as failed:
+        first.apply_plan(ownership=granted_ownership(), expected_checksum=loaded.manifest.plan_checksum)
+
+    record = failed.value.apply_record
+    assert list(record.applied_operations) == [operation.operation_id for operation in operations[:2]]
+    assert record.failed_operation == operations[2].operation_id
+    assert record.failed_operation_detail is not None
+    assert record.failed_operation_detail["kind"] == operations[2].kind
+    assert type(failed.value.__cause__) is type(write_failure())
+
+    destination_class.write_failure = None
+    resumed = _applier(instance, tmp_path)
+    resumed.apply_plan(
+        ownership=granted_ownership(),
+        expected_checksum=loaded.manifest.plan_checksum,
+        start_after=len(record.applied_operations) - 1,
+    )
+
+    resumed_destination = resumed.engine.destination
+    assert isinstance(resumed_destination, _PlannedPeeringmanager)
+    assert resumed_destination.written == [operation.operation_id for operation in operations[2:]]
     assert set(_verify(destination_class, run_dir).values()) == {"matches"}
 
 

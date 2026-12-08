@@ -16,7 +16,11 @@ A test that needs a failed write sets the HTTP status code the next writes answe
     destination.fail_writes_with(422)
 
 Each write then raises `requests.HTTPError` carrying a `requests.Response` with that status code, as
-the HTTP client of a real adapter does, and leaves the store unchanged.
+the HTTP client of a real adapter does, and leaves the store unchanged. `client="httpx"` raises
+`httpx.HTTPStatusError` instead, and `wrapped=True` raises the adapter's own exception
+(`PeeringmanagerWriteError` or `PeeringmanagerHTTPXWriteError`) from that HTTP error, as an adapter
+that wraps the errors of its HTTP client does. `write_error` builds the same exceptions without an
+adapter instance.
 
 The declaration document of this adapter is `tests/fixtures/declarations/peeringmanager-destination.json`.
 """
@@ -26,8 +30,9 @@ from __future__ import annotations
 import copy
 import itertools
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, ClassVar
+from typing import TYPE_CHECKING, Any, ClassVar, Literal
 
+import httpx
 import requests
 
 from infrahub_sync.plan.canonical import canonical_json_bytes
@@ -95,6 +100,40 @@ def http_error(status_code: int) -> requests.HTTPError:
     response.status_code = status_code
     response.url = DESTINATION_URL
     return requests.HTTPError(f"{status_code} Error for url: {DESTINATION_URL}", response=response)
+
+
+def httpx_error(status_code: int) -> httpx.HTTPStatusError:
+    """An `httpx.HTTPStatusError` carrying a response with `status_code`, as `raise_for_status` raises it."""
+    request = httpx.Request("POST", f"{DESTINATION_URL}/api/peering/autonomous-systems/")
+    response = httpx.Response(status_code, request=request)
+    return httpx.HTTPStatusError(f"{status_code} Error for url: {request.url}", request=request, response=response)
+
+
+class PeeringmanagerWriteError(requests.RequestException):
+    """The adapter's own exception for a failed write, raised from the `requests` error it wraps."""
+
+
+class PeeringmanagerHTTPXWriteError(httpx.HTTPError):
+    """The adapter's own exception for a failed write, raised from the `httpx` error it wraps."""
+
+
+HTTPClient = Literal["requests", "httpx"]
+
+
+def write_error(
+    status_code: int, *, client: HTTPClient = "requests", wrapped: bool = False, text: str = "the write failed"
+) -> Exception:
+    """The exception a failed write raises: the HTTP client's error, or the adapter's own exception from it.
+
+    `text` is the message of the adapter's exception, which a real adapter can fill with the
+    response body or the request it sent.
+    """
+    inner: Exception = http_error(status_code) if client == "requests" else httpx_error(status_code)
+    if not wrapped:
+        return inner
+    outer: Exception = PeeringmanagerWriteError(text) if client == "requests" else PeeringmanagerHTTPXWriteError(text)
+    outer.__cause__ = inner
+    return outer
 
 
 @dataclass
@@ -171,6 +210,8 @@ class PeeringmanagerAdapter:
         self.store = InMemoryStore() if store is None else store
         self.destination_binding = DestinationBindingRecord(url=url, branch=None)
         self.write_failure_status: int | None = None
+        self.write_failure_client: HTTPClient = "requests"
+        self.write_failure_wrapped = False
         self.write_attempts = 0
 
     @classmethod
@@ -179,9 +220,13 @@ class PeeringmanagerAdapter:
         del package, branch
         return copy.deepcopy(SCHEMA_SNAPSHOT)
 
-    def fail_writes_with(self, status_code: int | None) -> None:
-        """Make every next write raise `requests.HTTPError` with `status_code`; `None` lets writes succeed."""
+    def fail_writes_with(
+        self, status_code: int | None, *, client: HTTPClient = "requests", wrapped: bool = False
+    ) -> None:
+        """Make every next write raise the error of `write_error` with `status_code`; `None` lets writes succeed."""
         self.write_failure_status = status_code
+        self.write_failure_client = client
+        self.write_failure_wrapped = wrapped
 
     def new_peer_resolver(self) -> InMemoryPeerResolver:
         """Build the peer resolver for one apply."""
@@ -196,7 +241,8 @@ class PeeringmanagerAdapter:
 
         Raises:
             SkippedDeleteOperation: the operation is a delete, which this destination does not write.
-            requests.HTTPError: a write failure was set with `fail_writes_with`, or an update names no node.
+            requests.HTTPError: an update names no node, or a write failure was set with `fail_writes_with`
+                (which can also raise `httpx.HTTPStatusError` or the adapter's own exception).
             PeerNotFoundError: a planned peer matches no node.
             PeerAmbiguousError: a planned peer matches more than one node.
         """
@@ -204,7 +250,9 @@ class PeeringmanagerAdapter:
             raise SkippedDeleteOperation(operation.operation_id)
         self.write_attempts += 1
         if self.write_failure_status is not None:
-            raise http_error(self.write_failure_status)
+            raise write_error(
+                self.write_failure_status, client=self.write_failure_client, wrapped=self.write_failure_wrapped
+            )
         resolved = {
             reference.field: self._resolve_reference(reference, peers, operation.operation_id)
             for reference in operation.relationships or ()

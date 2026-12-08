@@ -3,13 +3,14 @@
 - Spec 012 FR-001: a destination schema read failure records a cause and a next action the
   reader acts on.
 - Spec 007 T046: each failure type records its `failure_type` and the fields of FR-014.
+- Spec 036 T020: a failed write answered with an HTTP status records the failure type of FR-019.
 """
 
 from __future__ import annotations
 
 import json
 import ssl
-from typing import TYPE_CHECKING, Any, get_args
+from typing import TYPE_CHECKING, Any, Literal, get_args
 
 import httpx
 import pytest
@@ -40,7 +41,17 @@ from infrahub_sync.service.failure_cause import (
     operator_cause,
     resumable_next_action,
 )
-from tests.service.failure_cases import APPLIED_OPERATION, CASES, FAILED_OPERATION, NEUTRAL_TEXT, SOURCE, FailureCase
+from tests.helpers.external_destination import http_error, httpx_error
+from tests.service.failure_cases import (
+    APPLIED_OPERATION,
+    CASES,
+    FAILED_OPERATION,
+    HTTP_WRITE_OPERATION,
+    NEUTRAL_TEXT,
+    SOURCE,
+    FailureCase,
+    failed_http_write,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -778,3 +789,128 @@ def test_a_store_error_of_the_loading_step_is_an_ordinary_failure_with_its_class
     assert _MARKER not in json.dumps(evidence, default=str)
     assert _MARKER not in str(failed)
     assert _MARKER not in caplog.text
+
+
+# Spec 036 T020 (FR-019, SC-004, contracts/failure-types.md): a write that a destination outside
+# Sync answered with an HTTP status. The test destination `peeringmanager` raises the error during
+# apply, through `requests` or `httpx`, directly or wrapped in the adapter's own exception.
+
+_HTTP_ERROR_STATUSES = range(400, 600)
+_HTTP_WRITE_FORMS = [
+    pytest.param("requests", False, id="requests"),
+    pytest.param("requests", True, id="requests-wrapped"),
+    pytest.param("httpx", False, id="httpx"),
+    pytest.param("httpx", True, id="httpx-wrapped"),
+]
+_PEERINGMANAGER = {"role": "destination", "adapter": "peeringmanager"}
+
+
+def _expected_write_failure_type(status: int) -> str:
+    """The failure type that contracts/failure-types.md gives a failed write answered with `status`."""
+    if status == 401:
+        return "token_rejected"
+    if status == 403:
+        return "permission_missing"
+    if status == 404:
+        return "destination_peer_missing"
+    if status == 429 or status >= 500:
+        return "destination_unavailable"
+    return "destination_rejected_write"
+
+
+@pytest.mark.parametrize(("client", "wrapped"), _HTTP_WRITE_FORMS)
+@pytest.mark.parametrize("status", _HTTP_ERROR_STATUSES)
+def test_every_http_status_of_a_failed_write_has_its_failure_type(
+    status: int,
+    client: Literal["requests", "httpx"],
+    wrapped: bool,  # noqa: FBT001
+) -> None:
+    exc = failed_http_write(status, client=client, wrapped=wrapped)
+
+    recorded = failure_record("apply", exc, destination_adapter="peeringmanager", declarations=PACKAGED_DECLARATIONS)
+
+    assert recorded["failure_type"] == _expected_write_failure_type(status)
+    assert recorded["failure_type"] != "internal_error"
+    assert recorded["system"] == _PEERINGMANAGER
+    if status not in {401, 403}:
+        assert f"HTTP {status}" in recorded["cause"]
+        assert recorded["node_kind"] == HTTP_WRITE_OPERATION.kind
+
+
+@pytest.mark.parametrize(("client", "wrapped"), _HTTP_WRITE_FORMS)
+@pytest.mark.parametrize("status", [429, 500, 502, 503, 504, 599])
+def test_a_write_that_the_destination_did_not_process_names_a_resume(
+    status: int,
+    client: Literal["requests", "httpx"],
+    wrapped: bool,  # noqa: FBT001
+) -> None:
+    exc = failed_http_write(status, client=client, wrapped=wrapped)
+
+    recorded = failure_record(
+        "apply", exc, destination_adapter="peeringmanager", resumable=True, declarations=PACKAGED_DECLARATIONS
+    )
+
+    assert recorded["failure_type"] == "destination_unavailable"
+    assert recorded["next_action"].startswith("Check that peeringmanager is running and accepts requests")
+    assert recorded["next_action"].endswith(_VERIFY_AND_RESUME_ENDING)
+    assert resumable_next_action(exc, (), declarations=PACKAGED_DECLARATIONS) == {
+        "next_action": RESUMABLE_WRITE_NEXT_ACTION
+    }
+
+
+@pytest.mark.parametrize("status", [400, 404, 409, 422])
+def test_a_rejected_write_or_a_missing_node_names_a_new_plan_and_no_resume(status: int) -> None:
+    """A resume would send the same payload, or refer to the same missing node, again."""
+    exc = failed_http_write(status)
+
+    recorded = failure_record(
+        "apply", exc, destination_adapter="peeringmanager", resumable=True, declarations=PACKAGED_DECLARATIONS
+    )
+
+    assert "runs resume" not in (recorded.get("next_action") or "")
+    assert resumable_next_action(exc, (), declarations=PACKAGED_DECLARATIONS) == {}
+
+
+@pytest.mark.parametrize(
+    ("status", "names_a_resume"),
+    [
+        pytest.param(503, True, id="503-resumes"),
+        pytest.param(429, True, id="429-resumes"),
+        pytest.param(422, False, id="422-plans-again"),
+        pytest.param(404, False, id="404-plans-again"),
+    ],
+)
+def test_the_recorded_next_action_of_a_failed_http_write_on_a_run_that_keeps_its_plan(
+    failure_evidence: Callable[..., dict[str, Any]],
+    status: int,
+    names_a_resume: bool,  # noqa: FBT001
+) -> None:
+    """The record the worker writes: the next action of the wrapper, or the resume that replaces it."""
+    exc = failed_http_write(status)
+
+    evidence = failure_evidence("apply", exc, outcome="ambiguous", record=None, secrets=(), resumable=True)
+
+    assert evidence["failure_type"] == _expected_write_failure_type(status)
+    assert ("runs resume" in evidence["next_action"]) is names_a_resume
+    if not names_a_resume:
+        assert "`plan`" in evidence["next_action"]
+
+
+@pytest.mark.parametrize("role", ["source", "destination"])
+@pytest.mark.parametrize("client", ["requests", "httpx"])
+@pytest.mark.parametrize("status", _HTTP_ERROR_STATUSES)
+def test_a_read_failure_with_an_http_status_keeps_its_failure_type(
+    status: int, client: Literal["requests", "httpx"], role: Literal["source", "destination"]
+) -> None:
+    """Only a failed write maps the new statuses: a side read keeps the class it records today."""
+    inner = http_error(status) if client == "requests" else httpx_error(status)
+    exc = _from(SideLoadError("read failed", role=role, adapter="peeringmanager"), inner)
+
+    recorded = failure_record("plan", exc, destination_adapter="peeringmanager", declarations=PACKAGED_DECLARATIONS)
+
+    expected = {401: "token_rejected", 403: "permission_missing"}.get(status, "internal_error")
+    assert recorded["failure_type"] == expected
+
+
+def test_destination_unavailable_is_a_failure_type_of_the_http_api() -> None:
+    assert "destination_unavailable" in FAILURE_TYPES

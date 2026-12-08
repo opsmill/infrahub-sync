@@ -176,9 +176,15 @@ def resumable_next_action(
     operation that wrote nothing keep their own advice. The link is the one `operator_cause`
     takes its next action from. A failure whose fix is in the source data or the configuration
     (`_SOURCE_FIX_TYPES`) keeps the new-plan advice of its template, as `_templates` does: a
-    resume would apply the same saved plan again. `declarations` is what `failure_class` takes.
+    resume would apply the same saved plan again. A failed write that the destination answered
+    with an HTTP status keeps the new-plan advice too, unless its failure type is resumable
+    (`destination_unavailable`): a rejected payload or a missing node is refused again by a resume
+    (spec 036, FR-019). `declarations` is what `failure_class` takes.
     """
-    if _classify(exc, declarations).failure_type in _SOURCE_FIX_TYPES:
+    classified = _classify(exc, declarations)
+    if classified.failure_type in _SOURCE_FIX_TYPES:
+        return {}
+    if classified.http_status is not None and classified.failure_type not in _RESUMABLE_TYPES:
         return {}
     links = cause_chain(exc, follow_context=False)
     link = next((link for link in links if isinstance(link, PlanArtifactError) and link.next_action), None)
@@ -201,6 +207,7 @@ def resumable_next_action(
 # | `httpx` (infrahub, ipfabricsync, slurpitsync) | `httpx.TimeoutException` | `system_timeout` |
 # | `httpx` | `httpx.TransportError` | `system_unreachable` |
 # | `httpx` | `httpx.HTTPStatusError` with `response.status_code` 401 or 403 | `token_rejected`, `permission_missing` |
+# | `requests`, `httpx` (a failed write only) | any other status from 400 to 599 | see `_http_write_failure_type` |
 # | infrahub-sdk (infrahub) | `ServerNotResponsiveError` | `system_timeout` |
 # | infrahub-sdk (infrahub) | `ServerNotReachableError` | `system_unreachable` |
 # | infrahub-sdk (infrahub) | `AuthenticationError`, a GraphQL permission denial | `token_rejected`, `permission_missing` |
@@ -275,10 +282,55 @@ def _transport_failure_type(
 
 @dataclass(frozen=True, slots=True)
 class _Classified:
-    """The failure type, and the link of the chain that decided it."""
+    """The failure type, the link of the chain that decided it, and the HTTP status of a failed write.
+
+    `http_status` is set only when the status code of a failed write decided the failure type
+    (`_http_write_failure_type`).
+    """
 
     failure_type: FailureType
     link: BaseException | None = None
+    http_status: int | None = None
+
+
+# The failure types of a failed write whose cause chain holds an HTTP status code (spec 036,
+# FR-019, contracts/failure-types.md). 401 and 403 are decided before, by
+# `_transport_failure_type`, as for every other stage.
+#
+# | Status code | Failure type |
+# | --- | --- |
+# | 404 | `destination_peer_missing` |
+# | 429, 500 to 599 | `destination_unavailable` |
+# | every other 4xx | `destination_rejected_write` |
+_NOT_FOUND_STATUS = 404
+_TOO_MANY_REQUESTS_STATUS = 429
+_CLIENT_ERROR_STATUSES = range(400, 500)
+_SERVER_ERROR_STATUSES = range(500, 600)
+
+
+def _http_write_failure_type(status: int) -> FailureType | None:
+    """The failure type of a write that the destination answered with `status`, else `None`."""
+    if status == _NOT_FOUND_STATUS:
+        return "destination_peer_missing"
+    if status == _TOO_MANY_REQUESTS_STATUS or status in _SERVER_ERROR_STATUSES:
+        return "destination_unavailable"
+    if status in _CLIENT_ERROR_STATUSES:
+        return "destination_rejected_write"
+    return None
+
+
+def _http_write_status(exc: BaseException, declarations: ListedDeclarationSource) -> int | None:
+    """The first HTTP status code of the whole cause chain, at any depth, else `None`.
+
+    An adapter may raise its own exception from the error of its HTTP client, so the status is
+    looked for in every link, through `__cause__` and `__context__`.
+    """
+    request_error_modules = _request_error_modules(declarations)
+    for link in cause_chain(exc):
+        status = _http_status(link, request_error_modules)
+        if status is not None:
+            return status
+    return None
 
 
 # The typed Sync errors, in the order they decide a failure type. Each one is found on the
@@ -371,17 +423,32 @@ def _classify(exc: BaseException, declarations: ListedDeclarationSource) -> _Cla
     transport = _transport_failure_type(tuple(cause_chain(exc)), declarations)
     if transport is not None:
         return _Classified(transport)
-    if any(isinstance(link, OperationApplyFailedError) for link in explicit) and any(
-        isinstance(link, GraphQLError) for link in cause_chain(exc)
-    ):
-        return _Classified("destination_rejected_write")
+    if any(isinstance(link, OperationApplyFailedError) for link in explicit):
+        written = _classify_failed_write(exc, declarations)
+        if written is not None:
+            return written
     return _Classified("internal_error")
+
+
+def _classify_failed_write(exc: BaseException, declarations: ListedDeclarationSource) -> _Classified | None:
+    """The failure type of a failed write that the destination answered, else `None`.
+
+    Infrahub's GraphQL rejection first, then an HTTP status at any depth of the chain (spec 036,
+    FR-019). The caller calls it only for a failed write: a read failure with the same status keeps
+    its class.
+    """
+    if any(isinstance(link, GraphQLError) for link in cause_chain(exc)):
+        return _Classified("destination_rejected_write")
+    status = _http_write_status(exc, declarations)
+    failure_type = None if status is None else _http_write_failure_type(status)
+    return None if failure_type is None else _Classified(failure_type, http_status=status)
 
 
 # The failure types whose failure involves the destination even when no side read failed.
 _DESTINATION_TYPES: frozenset[str] = frozenset(
     {
         "destination_rejected_write",
+        "destination_unavailable",
         "destination_peer_missing",
         "destination_peer_ambiguous",
         "destination_schema_unavailable",
@@ -435,6 +502,12 @@ def _where(system: dict[str, str] | None) -> str:
 _Template = tuple[str | None, str | None]
 
 
+def _http_status_text(fields: dict[str, Any]) -> str:
+    """The status code of a failed write in parentheses, such as `(HTTP 422)`, else an empty string."""
+    status = fields.get("http_status")
+    return f" (HTTP {status})" if status is not None else ""
+
+
 def _rejected_write_template(fields: dict[str, Any], _where: str, _adapter: str) -> _Template:
     cause = "Infrahub rejected a write"
     if fields["node_kind"]:
@@ -443,7 +516,28 @@ def _rejected_write_template(fields: dict[str, Any], _where: str, _adapter: str)
         cause += f" attribute {fields['attribute']}"
     if fields["error_code"]:
         cause += f" ({fields['error_code']})"
-    return cause, None
+    return cause + _http_status_text(fields), None
+
+
+def _peer_missing_template(fields: dict[str, Any], where: str, _adapter: str) -> _Template:
+    """A peer that matches no node, or a write that the destination answered with HTTP 404."""
+    if fields.get("http_status") is None:
+        return f"No {fields['node_kind']} node at the destination matches a peer that the operation refers to", None
+    target = f" to {fields['node_kind']}" if fields["node_kind"] else ""
+    return (
+        f"{where} answered a write{target} with HTTP 404: the node, or a peer that the operation refers to, "
+        "does not exist at the destination",
+        None,
+    )
+
+
+def _unavailable_template(fields: dict[str, Any], where: str, adapter: str) -> _Template:
+    """A write that the destination did not process: HTTP 429 or a server error."""
+    target = f" to {fields['node_kind']}" if fields["node_kind"] else ""
+    return (
+        f"{where} did not process a write{target}{_http_status_text(fields)}",
+        f"Check that {adapter} is running and accepts requests, {_PLAN_AGAIN}",
+    )
 
 
 def _guard_contended_template(fields: dict[str, Any], _where: str, _adapter: str) -> _Template:
@@ -514,6 +608,7 @@ _RESUMABLE_TYPES = frozenset(
         "credential_missing",
         "credential_unavailable",
         "write_guard_contended",
+        "destination_unavailable",
     }
 )
 # The failure types whose fix is in a source record or a transform: a new plan is needed even on
@@ -557,10 +652,8 @@ _TEMPLATES: dict[str, Callable[[dict[str, Any], str, str], _Template]] = {
         "A credential that the configuration references is missing or not usable",
         f"Set the credential that the configuration references, {_PLAN_AGAIN}",
     ),
-    "destination_peer_missing": lambda fields, _where, _adapter: (
-        f"No {fields['node_kind']} node at the destination matches a peer that the operation refers to",
-        None,
-    ),
+    "destination_unavailable": _unavailable_template,
+    "destination_peer_missing": _peer_missing_template,
     "destination_peer_ambiguous": lambda fields, _where, _adapter: (
         f"More than one {fields['node_kind']} node at the destination matches a peer that the operation refers to",
         None,
@@ -886,7 +979,16 @@ def _record_reference(link: BaseException | None) -> dict[str, Any] | None:
     return {"kind": kind, "source_id": _name(link.source_id)}
 
 
-def _node_kind(classified: _Classified, written: Any) -> str | None:
+def _failed_operation_kind(exc: BaseException) -> str | None:
+    """The kind of the operation that a failed write names (`OperationApplyFailedError`), else `None`."""
+    failed = next(
+        (link for link in cause_chain(exc, follow_context=False) if isinstance(link, OperationApplyFailedError)), None
+    )
+    detail = None if failed is None else failed.apply_record.failed_operation_detail
+    return _name(detail.get("kind")) if isinstance(detail, dict) else None
+
+
+def _node_kind(classified: _Classified, written: Any, exc: BaseException) -> str | None:
     link = classified.link
     if isinstance(link, (PeerNotFoundError, PeerAmbiguousError)):
         return _name(getattr(link, "peer_kind", None))
@@ -894,6 +996,9 @@ def _node_kind(classified: _Classified, written: Any) -> str | None:
         return _name(link.kind)
     if written is not None:
         return written.node_kind
+    if classified.http_status is not None:
+        # A failed HTTP write names no kind of its own: the record names the kind of the operation.
+        return _failed_operation_kind(exc)
     return None
 
 
@@ -944,7 +1049,7 @@ def failure_record(
             exc, failure_type, destination_adapter=_name(destination_adapter) or APPLY_DESTINATION_ADAPTER
         ),
         "error_code": written.error_code if written else None,
-        "node_kind": _node_kind(classified, written),
+        "node_kind": _node_kind(classified, written, exc),
         "attribute": written.attribute if written else None,
         "infrahub_message": (
             quotable_text(
@@ -958,7 +1063,12 @@ def failure_record(
         "field": field_name,
         "active_run_id": _name(active_run_id) if failure_type == "write_guard_contended" else None,
     }
-    cause, next_action = _templates({**fields, "active_run_ended": active_run_ended}, resumable=resumable, link=link)
+    # The status code of a failed HTTP write fills the cause; it is not a field of the record.
+    cause, next_action = _templates(
+        {**fields, "active_run_ended": active_run_ended, "http_status": classified.http_status},
+        resumable=resumable,
+        link=link,
+    )
     recorded = dict(fields)
     if cause:
         recorded["cause"] = _recordable(cause, secrets)

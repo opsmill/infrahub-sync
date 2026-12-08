@@ -1440,6 +1440,7 @@ class PlanResource(_ResourceModel):
 
 FailureType = Literal[
     "destination_rejected_write",
+    "destination_unavailable",
     "system_unreachable",
     "system_timeout",
     "token_rejected",
@@ -1480,6 +1481,11 @@ configuration (spec 031): `reason` of the record holds the cause code.
 
 `write_guard_contended` is a write that did not start because another writer held the
 configuration's write guard for the whole wait (ADR 0010).
+
+`destination_unavailable` is a write that the destination did not process: it answered HTTP 429
+or a status from 500 to 599 (spec 036, FR-019). A failed write answered with another status maps
+to an existing type: 404 to `destination_peer_missing`, and any other 4xx except 401 and 403 to
+`destination_rejected_write`.
 """
 
 FAILURE_TYPES: tuple[FailureType, ...] = get_args(FailureType)

@@ -120,10 +120,12 @@ def test_a_load_report_lists_entries_per_kind_and_filtered_records() -> None:
 def test_the_failure_type_names() -> None:
     # 17 from spec 007 and later, seven for the branch review of a scheduled run (spec 021), one
     # for a stage that could not get its stored credential values (spec 027), one for a write
-    # whose configuration write guard another run held (INFP-647), and one for a run that could
-    # not load its registered adapter (spec 031).
-    assert len(FAILURE_TYPES) == 27
+    # whose configuration write guard another run held (INFP-647), one for a run that could
+    # not load its registered adapter (spec 031), and one for a write that the destination did not
+    # process (spec 036).
+    assert len(FAILURE_TYPES) == 28
     assert "adapter_unavailable" in FAILURE_TYPES
+    assert "destination_unavailable" in FAILURE_TYPES
     assert "credential_unavailable" in FAILURE_TYPES
     assert "left_out_review_required" in FAILURE_TYPES
     assert "write_guard_contended" in FAILURE_TYPES

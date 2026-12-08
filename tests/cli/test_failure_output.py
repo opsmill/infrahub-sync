@@ -7,15 +7,21 @@ existing `_display` guard, so a control character is printed escaped.
 The records are the examples of contracts/sync-api.md "Failure record". contracts/cli.md gives
 the lines of a rejected write; the lines of a source failure follow the same pattern. The
 contract gives no line for `record` and `field`, so they are not checked here.
+
+The message of a failed write to a destination outside Sync (spec 036, FR-020) is checked on the
+error that the apply raises, against the test destination `peeringmanager`.
 """
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, ClassVar
 
 import pytest
+import requests
 
 from infrahub_sync.client import ResultsResource
+from infrahub_sync.plan.errors import OperationApplyFailedError, PlanArtifactError
+from infrahub_sync.plan.reader import load_plan_artifact
 from tests.cli.test_client_commands import (
     CHECKSUM,
     _invoke,
@@ -24,8 +30,13 @@ from tests.cli.test_client_commands import (
     _terminal,
     client,  # noqa: F401 - the fixture is used by name.
 )
+from tests.helpers.external_destination import SCHEMA_SNAPSHOT, InMemoryStore, StoredNode, write_error
+from tests.plan.ownership_fixtures import granted_ownership
+from tests.plan.test_external_destination_apply import _applier, _plan, _PlannedPeeringmanager
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+    from pathlib import Path
     from unittest.mock import MagicMock
 
 
@@ -247,3 +258,75 @@ def test_a_contended_write_whose_holder_write_ended_prints_how_to_release_the_gu
         f"hint: {_ENDED_NEXT_ACTION}",
     ]
     assert "wait for it to finish" not in output
+
+
+# Spec 036 T024 (FR-020, contracts/failure-types.md "Message"): the message of a failed write to a
+# destination outside Sync names the destination adapter, the HTTP status code, the exception type
+# and the operation, and holds no text of an exception that Sync does not define.
+
+_ADAPTER_CANARY = "pm-token-0b7c9e2f4a6d"
+_RESPONSE_BODY = '{"asn": ["autonomous system with this ASN already exists."]}'
+
+
+class _AdapterRefusalError(PlanArtifactError):
+    """A refusal that an adapter outside Sync defines, whose text holds a token."""
+
+    next_action = "Fix the destination, then plan again."
+
+
+def _failed_apply(tmp_path: Path, write_failure: Callable[[], Exception]) -> tuple[str, str]:
+    """Plan and apply against the test destination `peeringmanager`; return the message and the failed operation."""
+
+    class _Failing(_PlannedPeeringmanager):
+        shared_store = InMemoryStore()
+        snapshot = SCHEMA_SNAPSHOT
+        instances: ClassVar[list[_PlannedPeeringmanager]] = []
+
+    # The autonomous system that the plan updates, as in `tests/plan/test_external_destination_apply.py`.
+    _Failing.shared_store.nodes[_Failing.shared_store.new_id()] = StoredNode(
+        kind="InfraAutonomousSystem", identity={"asn": 64501}, attributes={"asn": 64501, "name": "Old name"}
+    )
+    _Failing.write_failure = write_failure
+    instance, run_dir = _plan(tmp_path, _Failing)
+    manifest = load_plan_artifact(run_dir).manifest
+    with pytest.raises(OperationApplyFailedError) as failed:
+        _applier(instance, tmp_path).apply_plan(ownership=granted_ownership(), expected_checksum=manifest.plan_checksum)
+    failed_operation = failed.value.apply_record.failed_operation
+    assert failed_operation is not None
+    return str(failed.value), failed_operation
+
+
+def test_a_failed_http_write_names_the_destination_the_status_the_type_and_the_operation(tmp_path: Path) -> None:
+    message, operation = _failed_apply(
+        tmp_path, lambda: write_error(422, wrapped=True, text=f"token={_ADAPTER_CANARY} body={_RESPONSE_BODY}")
+    )
+
+    assert f"peeringmanager answered HTTP 422 (PeeringmanagerWriteError) for operation {operation}" in message
+    assert _ADAPTER_CANARY not in message
+    assert _RESPONSE_BODY not in message
+    assert "already exists" not in message
+
+
+def test_a_failed_httpx_write_does_not_render_the_address_of_the_request(tmp_path: Path) -> None:
+    message, operation = _failed_apply(tmp_path, lambda: write_error(503, client="httpx"))
+
+    assert f"peeringmanager answered HTTP 503 (HTTPStatusError) for operation {operation}" in message
+    assert "peering-manager.invalid" not in message
+
+
+@pytest.mark.parametrize(
+    ("write_failure", "type_name"),
+    [
+        pytest.param(lambda: requests.ReadTimeout(f"timed out, token={_ADAPTER_CANARY}"), "ReadTimeout", id="timeout"),
+        pytest.param(
+            lambda: _AdapterRefusalError(f"refused: token={_ADAPTER_CANARY}"), "_AdapterRefusalError", id="refusal"
+        ),
+    ],
+)
+def test_an_exception_that_sync_does_not_define_renders_only_its_type_name(
+    tmp_path: Path, write_failure: Callable[[], Exception], type_name: str
+) -> None:
+    message, _operation = _failed_apply(tmp_path, write_failure)
+
+    assert f"a destination failure ({type_name})" in message
+    assert _ADAPTER_CANARY not in message

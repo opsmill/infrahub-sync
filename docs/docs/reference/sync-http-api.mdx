@@ -1942,8 +1942,14 @@ is `null` or absent:
       version that its configuration uses; see
       [The adapter that a run loads](#the-adapter-that-a-run-loads));
     - reading a source record: `record_load_failed`, `transform_failed`;
-    - the destination's answer: `destination_rejected_write`, `destination_peer_missing`,
-      `destination_peer_ambiguous`, `lineage_refused`, `destination_schema_unavailable`;
+    - the destination's answer: `destination_rejected_write`, `destination_unavailable`,
+      `destination_peer_missing`, `destination_peer_ambiguous`, `lineage_refused`,
+      `destination_schema_unavailable`. A write that the destination answered with an HTTP status
+      maps as follows: 401 to `token_rejected`, 403 to `permission_missing`, 404 to
+      `destination_peer_missing`, 429 and 500 to 599 to `destination_unavailable` (the destination
+      did not process the write; the next action of a run that keeps its saved plan is a resume),
+      and every other status from 400 to 499 to `destination_rejected_write`. The cause names the
+      status code;
     - the checks of a saved plan: `verification_failed`, `apply_refused`;
     - a `sync` that stopped after its plan for a review of the left-out records:
       `left_out_review_required`;
@@ -1957,7 +1963,9 @@ is `null` or absent:
 - `system`: `{"role": "source" or "destination", "adapter": <name>}`.
 - `error_code`, `node_kind`, `attribute` and `infrahub_message`: Infrahub's error code, node
   kind, field name and message of a rejected write. `infrahub_message` is set only for
-  `destination_rejected_write`.
+  `destination_rejected_write` from Infrahub. For a write that the destination answered with an
+  HTTP status other than 401 or 403, `node_kind` is the kind of the failed operation and the other
+  three fields are `null`.
 - `record` and `field`: the source record (`kind`, `identity`, `source_id`) and the field that a
   load or transform failure names.
 - `operations_total` and `failed_operation_detail`: for a stopped apply, the number of

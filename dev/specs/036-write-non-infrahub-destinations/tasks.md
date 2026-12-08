@@ -193,7 +193,7 @@ Independent test: T001, plus the payload check.
 
 Independent test: the acceptance scenarios of User Story 4 with the T002 destination.
 
-- [ ] T020 [P] [US4] Test the classification (FR-019, SC-004; [contracts/failure-types.md](./contracts/failure-types.md))
+- [X] T020 [P] [US4] Test the classification (FR-019, SC-004; [contracts/failure-types.md](./contracts/failure-types.md))
   in `tests/service/test_failure_cause.py` and `tests/service/failure_cases.py`, parametrized over every status from
   400 to 599 raised by the T002 destination during apply, as `requests.HTTPError` and `httpx.HTTPStatusError`,
   directly and wrapped in an adapter exception: 401 and 403 unchanged; 404 `destination_peer_missing`; 429 and 5xx
@@ -202,7 +202,7 @@ Independent test: the acceptance scenarios of User Story 4 with the T002 destina
   `tests/plan/test_external_destination_apply.py`, a `requests.HTTPError`, a `requests.Timeout` and an
   `httpx.HTTPStatusError` raised by `apply_planned_operation` are recorded as a failed operation with the partial
   apply record (FR-018a), and the run can be resumed.
-- [ ] T021 [US4] Implement T020 (step 6): add `requests.RequestException` and `httpx.HTTPError` to
+- [X] T021 [US4] Implement T020 (step 6): add `requests.RequestException` and `httpx.HTTPError` to
   `OPERATIONAL_APPLY_FAILURES` in `infrahub_sync/potenda/__init__.py` (lines 82-86); then, in
   `infrahub_sync/service/failure_cause.py`, an HTTP status found anywhere in
   the cause chain, when the explicit chain holds `OperationApplyFailedError`, maps as the contract says; add
@@ -216,7 +216,7 @@ Independent test: the acceptance scenarios of User Story 4 with the T002 destina
   `infrahub_sync/service/flow.py` (lines 2003-2011), and make `_rejected_write_template`
   (`infrahub_sync/service/failure_cause.py:439`) name that destination. `APPLY_DESTINATION_ADAPTER` (line 82) stays
   the default for callers that have no configuration.
-- [ ] T024 [US4] Test and implement the message of a failed HTTP write (FR-020) in `infrahub_sync/potenda/__init__.py`
+- [X] T024 [US4] Test and implement the message of a failed HTTP write (FR-020) in `infrahub_sync/potenda/__init__.py`
   (`_operational_failure_summary`, lines 340-359): look for an HTTP status in the cause chain and render the
   destination, the status code, the exception type name and the operation; for an exception whose module is not
   part of `infrahub_sync`, render only its type name. Test in `tests/cli/test_failure_output.py` with an adapter
