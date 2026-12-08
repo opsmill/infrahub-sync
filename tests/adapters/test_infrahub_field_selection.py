@@ -548,6 +548,36 @@ def test_model_loader_prefetches_after_a_generic_read_stored_peers_of_an_impleme
     assert client.all.call_args_list[-1].kwargs.get("prefetch_relationships") is True
 
 
+@pytest.mark.parametrize(
+    ("kind_read", "selection"),
+    [
+        pytest.param(
+            "InfraDevice",
+            {"only": ["name", "serial", "site"], "prefetch_relationships": True},
+            id="a-prefetch-replaces-an-implementing-kind",
+        ),
+        pytest.param("InfraSite", {"only": ["name"]}, id="a-read-of-an-implementing-kind"),
+    ],
+)
+def test_a_generic_stops_counting_as_read_in_full_when_an_implementing_kind_is_stored_again(
+    kind_read: str, selection: dict[str, Any]
+) -> None:
+    """A relationship to a generic resolves its peers under the kinds implementing it.
+
+    Once a read stores nodes of one of those kinds again, the generic read earlier no longer
+    describes what the store holds for it.
+    """
+    adapter = _adapter("destination", MagicMock())
+    adapter.schema["InfraGenericSite"] = SITE_GENERIC_SCHEMA
+    adapter._kinds_read_in_full().update({"InfraGenericSite", "InfraGenericDevice"})
+
+    adapter._record_full_read(kind_read, selection)
+
+    assert "InfraGenericSite" not in adapter._kinds_read_in_full()
+    # A generic that the read does not concern stays recorded.
+    assert ("InfraGenericDevice" in adapter._kinds_read_in_full()) is (kind_read != "InfraDevice")
+
+
 def test_model_loader_prefetches_when_the_peer_kind_was_only_read_incrementally() -> None:
     """An incremental read stores only the changed nodes of a kind, not every node."""
     client = MagicMock()

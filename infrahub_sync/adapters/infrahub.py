@@ -592,24 +592,44 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):
         the node, as a reference without attributes for those it does not name. So after such
         a read, the peer kinds of every relationship of `model_name` no longer count as read
         in full. A read with `only` and without prefetch stores no peer.
+
+        A generic counts as read in full only while the store holds what its read stored for
+        the kinds implementing it, so it stops counting once a read stores nodes of one of
+        those kinds again, `model_name` included.
         """
         kinds = self._kinds_read_in_full()
-        kinds.add(model_name)
-        if "only" in selection and not selection.get("prefetch_relationships"):
-            return
+        stores_peers = not ("only" in selection and not selection.get("prefetch_relationships"))
         schema = self.schema.get(model_name)
-        if schema is None:
+        if stores_peers and schema is None:
             kinds.clear()
             return
+        replaced = self._peer_kinds(schema) if stores_peers and schema is not None else set()
+        kinds.difference_update(replaced)
+        stored_again = {model_name, *replaced}
+        for kind in list(kinds):
+            kind_schema = self.schema.get(kind)
+            if isinstance(kind_schema, GenericSchemaAPI) and not stored_again.isdisjoint(kind_schema.used_by):
+                kinds.discard(kind)
+        if model_name not in replaced:
+            kinds.add(model_name)
+
+    def _peer_kinds(self, schema: MainSchemaTypesAPI) -> set[str]:
+        """Return the kinds whose nodes a read of `schema` that stores peers can store.
+
+        For a generic, the relationships of every kind implementing it count, and a generic
+        peer kind comes with the kinds implementing it.
+        """
         schemas = [schema]
         if isinstance(schema, GenericSchemaAPI):
             schemas.extend(self.schema[kind] for kind in schema.used_by if kind in self.schema)
+        peer_kinds: set[str] = set()
         for node_schema in schemas:
             for rel_schema in node_schema.relationships:
-                kinds.discard(rel_schema.peer)
+                peer_kinds.add(rel_schema.peer)
                 peer_schema = self.schema.get(rel_schema.peer)
                 if isinstance(peer_schema, GenericSchemaAPI):
-                    kinds.difference_update(peer_schema.used_by)
+                    peer_kinds.update(peer_schema.used_by)
+        return peer_kinds
 
     def _kinds_read_in_full(self) -> set[str]:
         """Return the kinds whose every node `model_loader` read into the SDK store.
