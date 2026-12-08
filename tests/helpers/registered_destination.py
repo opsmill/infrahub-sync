@@ -1,7 +1,8 @@
 """Give a run the test destination `peeringmanager` as its run parameter `registered_destination` (spec 036).
 
-Until spec 031 T281 loads an installed destination adapter version for a run, a test passes the
-destination classes to `build_runtime_model_plan` directly::
+A run fills `registered_destination` from the destination adapter version that it loaded (spec 031,
+T281). A test that does not install the adapter passes the destination classes to
+`build_runtime_model_plan` directly::
 
     package = peeringmanager_package()
     instance = peeringmanager_instance(package, tmp_path)

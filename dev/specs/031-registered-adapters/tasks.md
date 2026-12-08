@@ -2599,7 +2599,8 @@ This step depends on work outside this phase; see "Dependencies of Phase 14 outs
   names; the Infrahub adapter stays in the Sync package (T282), so the four uses of the Infrahub module are unchanged
   and are not tested with an installed Infrahub adapter. The tests use a destination adapter that each test writes
   and installs (`tests/adapter_files/destination_adapters.py`), whose declaration states the role `source`, the only
-  role that an adapter file accepts until spec 036 step 1:
+  role that an adapter file accepted before spec 036 step 1 (on the spec 036 branch, `schema_read=True` writes a
+  declaration with the role `destination` and a class that reads its schema):
   - `tests/adapter_files/test_destination_loading.py`: a plan loads and records the active version; apply, verify
     and resume load the recorded version after a newer install, and are refused for a removed version, a version
     that this Sync version does not run, and a run with no destination row; a load with no run records nothing; an
@@ -2655,13 +2656,20 @@ This step depends on work outside this phase; see "Dependencies of Phase 14 outs
     `test_a_module_that_was_not_loaded_from_the_directory_fails_with_no_cause_code` pins it. A cause code for the
     clash needs a decision. A library that both directories hold is imported once, from the first directory.
   - The stored-credential release of an installed destination (`infrahub_sync/service/credential_actions.py:650`) is
-    left to spec 036, which adds the destination declaration there.
+    done on the spec 036 branch, stacked on this one on 2026-12-08: `declarations_of_configuration` gives the
+    destination the declaration of the version that the run recorded with the role `destination`, or else of its
+    active version, and the release and the worker read their fields with it
+    (`tests/service/test_worker_credentials_route.py`,
+    `test_a_run_whose_installed_destination_names_a_stored_credential_gets_the_fields_of_the_version_it_loaded`).
+    The wrapper `_RunDeclarationsWithDestination` of `flow.py` is removed: the store gives the same declaration.
   Left for T282 and T283 (*recorded on 2026-12-08 at the request of the user*): the install and the pre-heat of the
   Infrahub adapter by the Sync API (`infrahub_sync/service/app.py`, T254), and with them the `sync-api` row of
   `adapter_worker_readiness` that T251 records as "written from T281". There is no installed Infrahub adapter to
-  pre-heat while the Infrahub adapter stays in the Sync package; it moves with T282. A plan of a destination outside Sync
-  still stops at the schema read (`_require_admitted_destination`), which spec 036 step 5 replaces with the read
-  through the adapter class. `PeerResolver` of `write_surface.py` is spec 036 step 8.
+  pre-heat while the Infrahub adapter stays in the Sync package; it moves with T282. On the spec 036 branch, stacked on
+  this one on 2026-12-08, a plan of a destination outside Sync reads its schema through the class method
+  `read_destination_schema` of the loaded adapter class (spec 036 step 5), `PeerResolver` is the Protocol of spec 036
+  step 8, the scheduled-start check loads the destination with `run_id=None` (spec 036 T030), and a failure is
+  classified with the declaration of the recorded destination version (spec 036 T029).
 - [ ] T282 Empty the Sync package of adapters: remove `infrahub_sync/adapters/` (the Infrahub module and
   `genericrestapi`), `SYNC_ADAPTER_NAMES` (`infrahub_sync/adapter_files/declaration.py:41`) and the skip of the Sync
   package adapters (`infrahub_sync/adapter_files/loading.py:435`, `infrahub_sync/configuration/capabilities.py:809`,

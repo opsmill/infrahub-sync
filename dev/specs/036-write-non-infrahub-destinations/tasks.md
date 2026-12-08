@@ -10,14 +10,16 @@ checks.
 
 **Organization**: a setup phase that records the Infrahub fingerprints and adds a test destination adapter; a
 foundational phase for the declaration facts and the capabilities invariant; one phase for each user story in the
-order of plan.md; a phase of tasks blocked on spec 031 T281 or on the product owner; a final phase for documents.
+order of plan.md; a phase of tasks that waited for spec 031 T281 or wait for the product owner; a final phase for
+documents.
 
 ## Format: `[ID] [P?] [Story] Description`
 
 - **[P]**: can run in parallel (different files, no dependency on an unfinished task)
 - **[Story]**: US1 to US6 from [spec.md](./spec.md)
 - **[#465]**: the task changes a file that PR #465 (spec 031 T281) also changes. Change only the lines the task
-  needs, run it after the other unblocked tasks of its phase, and rebase on PR #465 before and after it.
+  needs, run it after the other unblocked tasks of its phase, and rebase on PR #465 before and after it. Since
+  2026-12-08 this branch is stacked on the T281 branch (`031-t281-load-destination-adapter`).
 
 ## Path Conventions
 
@@ -131,7 +133,7 @@ passes.
 ## Phase 4: User Story 1 - Write a saved plan to Peering Manager (Priority: P1)
 
 Independent test: plan, apply, `verify` and resume with the test destination of T002 passed to the run directly.
-The run through the installed adapter version is T029, blocked on T281.
+The run through the installed adapter version is T029, done on 2026-12-08 after the rebase onto T281.
 
 - [X] T012 [P] [US1] Test the run parameter `registered_destination` (FR-003, FR-004, FR-008, FR-014) in
   `tests/runtime_schema/test_registered_destination.py`: `build_runtime_model_plan` with
@@ -145,6 +147,8 @@ The run through the installed adapter version is T029, blocked on T281.
   `read_destination_schema` as the accessor and `destination_branch` for the branch and the `nobranch` mapping
   (lines 294-307), and do not call `_registered_destination_classes` (line 286). Do not change line 71 or
   `_registered_destination_classes` itself; T281 replaces them.
+  Note 2026-12-08: after the rebase onto T281, `_destination_classes` of T281 gives the classes on both paths, and
+  `RegisteredDestinationClasses` is defined once.
 - [X] T014 [P] [US1] Test plan, apply, `verify` and resume with the test destination (US1 scenarios 1 to 6) in
   `tests/plan/test_external_destination_apply.py`: the plan has create and update operations and a binding with
   `branch: None`; apply writes each operation through `apply_planned_operation` and resolves peers through the
@@ -275,7 +279,7 @@ the acceptance scenarios of User Story 6.
 
 ## Phase 9: Blocked tasks
 
-### Blocked on spec 031 T281 (PR #465)
+### Waited for spec 031 T281 (PR #465); T031 waits for the Peering Manager adapter
 
 - [X] T029 [US1] [#465] Pass the loaded destination to the run (step 10): in `infrahub_sync/service/flow.py`, give
   `build_runtime_model_plan` the `registered_destination` that the loader of T281 returns, and include the loaded
@@ -302,12 +306,13 @@ the acceptance scenarios of User Story 6.
   to 7), after the adapters specification delivers the Peering Manager adapter, and record each step with its time
   in `quickstart-results.md` (SC-001).
 
-### Blocked on the product owner (Principle VI amendment, research R8) and on T281
+### Blocked on the product owner (Principle VI amendment, research R8)
 
 - [ ] T032 [US6] With T028: amend constitution Principle VI in `.specify/memory/constitution.md` with the text that the
   product owner approves (MINOR version), then add the claim proof of a check job (verifier only, expiry), the
   release of the destination credential to that claim in `infrahub_sync/service/credential_routes.py` (lines
-  177-188), the load of a destination outside Sync in the `destination-check` stage (after T281), and remove the
+  177-188), the load of a destination outside Sync in the `destination-check` stage (with `load_destination_adapter`
+  of T281 and `run_id=None`, as T030 does), and remove the
   synchronous check and the interim answer of T007. Test claim, expiry, wrong job, cross-job proof and audit in
   `tests/service/test_destination_check_job.py` and `tests/service/test_worker_credentials_route.py`.
 
@@ -359,7 +364,8 @@ the acceptance scenarios of User Story 6.
 - Phase 5 after Phases 3 and 4.
 - Phases 6 and 7 depend only on Phase 2 and T002, and can run in parallel with Phases 3 to 5.
 - Phase 8 waits for the product owner (research R8); it also depends on Phase 2 and T011 (the branch rules).
-- Phase 9: T029 to T031 wait for T281; T032 waits for the product owner and T281; T033 can be sent at any time.
+- Phase 9: T029 and T030 are done (2026-12-08, after the rebase onto T281); T031 waits for the Peering Manager
+  adapter of `opsmill/infrahub-sync-adapters`; T032 waits for the product owner; T033 is done.
 - Phase 10 after the phases it documents; T039 last.
 
 ### Parallel opportunities
@@ -375,6 +381,7 @@ the acceptance scenarios of User Story 6.
    delivery that proves the contract (T001 to T019).
 2. US4 and US5 next; they are independent of each other.
 3. The documents (Phase 10) for what is built.
-4. When PR #465 lands T281: T029 to T031, then the live quickstart.
+4. T029 and T030 are done on the T281 stack (2026-12-08); T031, the live quickstart, waits for the Peering Manager
+   adapter.
 5. When the product owner answers: T027, T028 and T032 (or their run-record replacement), and T033.
 6. Rebase on PR #465 before and after each [#465] task, and on 035 when the stacks meet.

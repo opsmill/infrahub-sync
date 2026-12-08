@@ -156,9 +156,11 @@ def declare_destination_role(monkeypatch: pytest.MonkeyPatch, name: str = TARGET
 class RegistrationDeclarations:
     """The declarations that register a configuration whose destination is the test adapter.
 
-    Registration reads no installed destination declaration until spec 036 step 3. The test
-    registers with a copy of the Infrahub declaration under the name of the test adapter; the run
-    reads and validates with the installed declaration.
+    Registration validates the destination with the active version of an installed destination
+    adapter when there is one (spec 036, FR-010), so a test that installs the adapter before it
+    registers is validated with that version. These declarations give a copy of the Infrahub
+    declaration under the name of the test adapter for the other names; the run reads and validates
+    with the installed declaration.
     """
 
     def get(self, name: str) -> AdapterDeclaration | None:  # noqa: PLR6301 - the method of the protocol

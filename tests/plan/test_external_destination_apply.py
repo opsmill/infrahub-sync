@@ -1,8 +1,8 @@
 """Plan, apply, `verify` and resume with a destination outside Sync (spec 036, User Story 1, T014).
 
 The destination is the test adapter `peeringmanager` of `tests/helpers/external_destination.py`,
-given to the run as its run parameter `registered_destination` (until spec 031 T281 loads an
-installed adapter version). It has no branches and writes to an in-memory store that every
+given to the run as its run parameter `registered_destination`, which a run fills from the
+destination adapter version that it loaded (spec 031, T281). It has no branches and writes to an in-memory store that every
 adapter instance of one test shares, so the plan, the apply, `verify` and the resume each build
 their own instance, as the stages of a run do.
 
