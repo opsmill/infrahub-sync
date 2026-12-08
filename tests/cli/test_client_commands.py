@@ -1529,7 +1529,7 @@ def _assert_no_terminal_controls(rendered: str) -> None:
 
 
 def test_runs_plan_detail_escapes_terminal_controls_in_source_values(client: MagicMock) -> None:
-    """A source-derived value must not be able to rewrite the lines a reviewer approves."""
+    """A source-derived value must not be able to rewrite the lines a reviewer reads."""
     forged = f"edge\x1b[1A\x1b[2K\rop-forged create Device name=fake\t\n\x9b2K\x7f{_RLO}evil{_LRI}x{_INVISIBLES}"
     plan = _plan()
     operation = plan.operations[0].model_copy(

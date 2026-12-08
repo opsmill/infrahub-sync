@@ -5,20 +5,25 @@ The owner is an account of the product store. A test disables it to make the own
 
 from __future__ import annotations
 
+import logging
 import sqlite3
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import pytest
 
 pytest.importorskip("prefect")
 pytest.importorskip("fastapi")
 
+from infrahub_sync.product_store import ProductStoreProviderError
+from infrahub_sync.service import schedules
 from infrahub_sync.service.auth import Principal, StoreAccountResolver
 from tests.service.accounts import IDLE_SECONDS
 from tests.service.schedule_fixtures import ADMIN_TOKEN, ScheduleApi, restarted, schedule_api
 
 if TYPE_CHECKING:
     from pathlib import Path
+
+    from infrahub_sync.product_store import ScheduleRecord
 
 # Whether the owner's account is enabled when the API process starts again.
 WITH_OWNER = True
@@ -171,6 +176,76 @@ def test_a_second_resume_of_the_stopped_schedule_writes_no_second_stop(
     assert response.status_code == 409, response.text
     assert again.event_types().count("infrahub_sync.schedule.stopped") == 1
     assert again.stored(schedule_id).state == "stopped"
+
+
+def test_a_resume_that_stops_a_paused_schedule_saves_the_stop_in_one_write(
+    api: ScheduleApi, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A schedule must never be left active with no reason when the second of two writes fails."""
+    schedule_id = api.create()["schedule_id"]
+    assert api.post(schedule_id, "pause").status_code == 200
+    again = _restart(api, monkeypatch, WITHOUT_OWNER)
+    writes: list[tuple[str, str | None, int]] = []
+    update = again.projection.update_schedule
+
+    def recorded(schedule: ScheduleRecord, **settings: Any) -> ScheduleRecord:  # noqa: ANN401 - passes them on.
+        writes.append((schedule.state, schedule.state_reason, len(settings.get("events", ()))))
+        return update(schedule, **settings)
+
+    monkeypatch.setattr(again.projection, "update_schedule", recorded)
+
+    response = again.post(schedule_id, "resume", ADMIN_TOKEN)
+
+    assert response.status_code == 409, response.text
+    assert writes == [("stopped", "owner-not-found", 1)]
+
+
+def _store_fails(api: ScheduleApi, monkeypatch: pytest.MonkeyPatch, times: int) -> list[int]:
+    """Make the list of schedules fail ``times`` times with a store error, then work; return the calls."""
+    calls: list[int] = []
+    real = api.projection.list_schedules
+
+    def flaky(*args: Any, **kwargs: Any) -> Any:  # noqa: ANN401 - passes the page through.
+        calls.append(len(calls))
+        if len(calls) <= times:
+            raise ProductStoreProviderError
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(api.projection, "list_schedules", flaky)
+    monkeypatch.setattr(schedules, "_STOP_RETRY_SECONDS", 0)
+    return calls
+
+
+def test_a_start_retries_the_stop_step_after_a_store_error(api: ScheduleApi, monkeypatch: pytest.MonkeyPatch) -> None:
+    schedule_id = api.create()["schedule_id"]
+    api.disable("owner")
+    calls = _store_fails(api, monkeypatch, 2)
+
+    again = _restart(api, monkeypatch, WITHOUT_OWNER)
+
+    # Two attempts failed, and the third stopped the schedule.
+    assert len(calls) > 2
+    stored = again.stored(schedule_id)
+    assert (stored.state, stored.state_reason) == ("stopped", "owner-not-found")
+    assert again.orchestration.by_slug(schedule_id).active is False
+
+
+def test_a_start_whose_stop_step_keeps_failing_logs_an_error(
+    api: ScheduleApi, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    schedule_id = api.create()["schedule_id"]
+    api.disable("owner")
+    calls = _store_fails(api, monkeypatch, 100)
+
+    with caplog.at_level(logging.WARNING, logger=schedules.__name__):
+        again = _restart(api, monkeypatch, WITHOUT_OWNER)
+
+    # The match with Prefect is skipped, so Prefect does not turn on a schedule that should be stopped.
+    assert len(calls) == schedules._STOP_ATTEMPTS
+    assert again.stored(schedule_id).state == "active"
+    failed = [record for record in caplog.records if record.getMessage().startswith("schedules.stop_failed")]
+    assert [record.levelno for record in failed] == [logging.ERROR]
+    assert "error_class=ProductStoreProviderError" in failed[0].getMessage()
 
 
 def test_a_resume_of_a_paused_schedule_whose_owner_exists_makes_it_active(

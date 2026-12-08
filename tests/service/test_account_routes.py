@@ -699,6 +699,20 @@ def test_past_records_of_a_deleted_account_display_one_placeholder(api: AccountA
     assert all("alice" not in answer.text for answer in answers)
 
 
+def test_a_plan_of_a_deleted_account_is_applied_by_an_administrator(api: AccountApi, root: dict[str, str]) -> None:
+    """Scenario 2 of User Story 3: the plan of a deleted account stays, and another account applies it."""
+    alice = api.identifier("alice")
+    run_id = _planned_run(api, alice)
+
+    assert _delete(api, "alice", root).status_code == 200
+    applied = _mutate(api, root, run_id, "apply", "apply-1")
+
+    assert applied.status_code == 202, applied.text
+    after = api.store.lookup_run(run_id).value
+    assert after is not None
+    assert after.actor == alice
+
+
 def test_a_write_made_with_a_principal_resolved_before_the_deletion_displays_the_placeholder(
     api: AccountApi, root: dict[str, str]
 ) -> None:

@@ -755,7 +755,7 @@ _POSTGRESQL_SCHEMA_INITIALIZATION_RETRY_CODES = _POSTGRESQL_SCHEMA_CONFLICT_CODE
 # reserves through `reserve_resume`, and its unresolved receipt blocks every other stage.
 _ARBITRATED_OPERATIONS = ("plan", "verify", "apply", "sync", "resume")
 # Another unresolved receipt of an arbitrated stage on the run. Built from the tuple above, so
-# an operation the service answers itself, such as ``cancel``, is outside it without a second list.
+# an operation outside the set, such as ``cancel``, is left out without a second list.
 _SELECT_UNRESOLVED_ARBITRATED_RECEIPT = (
     "SELECT 1 FROM mutation_receipts WHERE run_id = ? AND receipt_id <> ? AND state <> 'accepted' "  # noqa: S608 - placeholders only.
     f"AND operation IN ({', '.join('?' for _ in _ARBITRATED_OPERATIONS)})"
@@ -4271,18 +4271,6 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
         if cursor.rowcount != 1:
             msg = f"Mutation receipt {receipt_id!r} is unavailable for completion"
             raise ValueError(msg)
-
-    def _unfinished_execution_purpose(self, cursor: _Cursor, run_id: str) -> str | None:
-        """Return the stage of the run's latest unfinished execution, or None when every execution finished."""
-        cursor.execute(
-            self._sql(
-                "SELECT purpose FROM prefect_executions WHERE run_id = ? AND terminal_at IS NULL "
-                "ORDER BY position DESC LIMIT 1"
-            ),
-            (run_id,),
-        )
-        row = cursor.fetchone()
-        return None if row is None else str(row[0])
 
     def complete_mutation(
         self,

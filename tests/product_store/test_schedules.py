@@ -808,6 +808,30 @@ def test_any_other_decision_on_the_waiting_start_ends_the_wait(projection: Produ
         _skip(projection, schedule, _FIRST_START, cause="queued")
 
 
+def test_a_start_refused_for_its_owner_stops_the_schedule_in_the_admission(projection: ProductProjection) -> None:
+    """The worker's check of the owner: the start creates no run, and the schedule stops with its events."""
+    schedule = _created(projection, overlap_policy="queue", prefect_synced=True)
+    _skip(projection, schedule, _FIRST_START, cause="queued")
+    # An administrator disables the owner's account while a start waits.
+    assert projection.disable_account(schedule.owner)
+    start = _FIRST_START + _DAY
+    skipped = _start_event(schedule, start, outcome="skipped-owner-not-found")
+    stopped = _start_event(schedule, start, outcome="owner-not-found").model_copy(
+        update={"event_type": "infrahub_sync.schedule.stopped", "details": None}
+    )
+
+    result = _skip(projection, schedule, start, cause="owner-not-found", events=(skipped, stopped))
+
+    assert (result.started, result.cause) == (False, "owner-not-found")
+    stored = _stored(projection, schedule.schedule_id)
+    assert (stored.state, stored.state_reason, stored.prefect_synced) == ("stopped", "owner-not-found", False)
+    assert (stored.waiting_start_at, stored.last_start_at) == (None, start)
+    assert stored.updated_at == start + timedelta(seconds=1)
+    assert projection.list_runs(RunFilters(schedule_id=schedule.schedule_id)).items == ()
+    # The two events have one time, so their order is not part of the check.
+    assert {item.event_id for item in _schedule_events(projection, schedule)} == {skipped.event_id, stopped.event_id}
+
+
 def test_a_decision_made_from_another_waiting_start_is_refused(projection: ProductProjection) -> None:
     schedule = _created(projection, overlap_policy="queue")
     _skip(projection, schedule, _FIRST_START, cause="queued")

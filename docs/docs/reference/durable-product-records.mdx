@@ -313,6 +313,7 @@ transaction. A run that ends as failed, interrupted or ambiguous counts as a fai
 `sync` refused for its adapter (failure type `adapter_unavailable`), which leaves the count as it is. At the
 fifth failed run in a row, the same transaction stops the schedule and saves
 its `infrahub_sync.schedule.stopped` event.
+
 The table `schedule_branches` holds one row for each run with branch review: the schedule, the
 run, the branch, the proposed change once the run opened one, the state and, for a replaced row,
 the run that replaced it. The states are:
