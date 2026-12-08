@@ -7,7 +7,7 @@ means "the relationship becomes empty". Every plan this release writes is saved 
   on a field that is part of the operation identity.
 - In a format 4 plan a one-peer reference still holds exactly one peer.
 - The plan checksum covers the emptied reference and the format version.
-- Format 4 plans are still read, verified, approved by checksum, applied and resumed (FR-012).
+- Format 4 plans are still read, verified, applied by checksum and resumed (FR-012).
 - A format 6 plan is refused by `runs plan`, `verify`, apply and resume before any operation is
   read, with a message that names the version found and the supported versions (FR-011).
 """

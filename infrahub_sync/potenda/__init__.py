@@ -1083,8 +1083,8 @@ class Potenda:
         FR-019's `plan/`-directory verdict is settled first, on its own. The artifact is then
         read from disk exactly once — or supplied by a caller that has already read it, so a
         caller with its own pre-apply check answers it about these bytes rather than a second
-        read — and verification, the approval comparison, parsing and the loop below all
-        consume that one `RawPlanArtifact`, so the bytes verified and approved are the bytes
+        read — and verification, the checksum comparison, parsing and the loop below all
+        consume that one `RawPlanArtifact`, so the bytes verified and reviewed are the bytes
         applied (DBR-006, DBA-004). Verification is one gate over those raw bytes, the write-surface check
         included, and it **precedes** the parse: FR-009 requires the format-version gate to
         report that the remaining checks were not evaluated, and a co-occurring tear to be
@@ -1111,10 +1111,10 @@ class Potenda:
                 parsed configuration by the default rule (FR-011, AD013).
             artifact: The plan artifact's bytes, when the caller has already read them.
                 `None` reads them here. Either way it is read once per apply.
-            expected_checksum: An approved plan checksum the artifact must hash to. The
+            expected_checksum: The reviewed plan checksum the artifact must hash to. The
                 **authoritative** answer to `--expected-checksum`, because it is given about
                 the bytes this call applies; a caller's earlier check is a fast path, not a
-                substitute. `None` asks for no approval comparison at all.
+                substitute. `None` asks for no checksum comparison at all.
             confirm_left_out: The person confirmed that they reviewed the records the plan
                 leaves out. Required when the plan's report leaves out any record, and
                 ignored otherwise (spec 007 FR-010, FR-011).
@@ -1171,8 +1171,8 @@ class Potenda:
         require_plan_directory(self.run_dir)
 
         # The one read — the caller's, when it has already read the artifact for a check of its
-        # own. Verification, the approval comparison, parsing and the loop below all consume this
-        # object, so the bytes verified and approved are the bytes applied and nothing re-reads
+        # own. Verification, the checksum comparison, parsing and the loop below all consume this
+        # object, so the bytes verified and reviewed are the bytes applied and nothing re-reads
         # the disk between the gate and the writes (DBR-006, DBA-004).
         raw = read_plan_artifact_bytes(self.run_dir) if artifact is None else artifact
 
@@ -1373,7 +1373,7 @@ class Potenda:
         whether the plan would apply now. The checks read the destination (its lineage, and
         for Infrahub its schema) but never write to it.
 
-        `expected_checksum=None` skips only the approval comparison. Every other check runs.
+        `expected_checksum=None` skips only the checksum comparison. Every other check runs.
         A check that does not apply to this destination — the planned-field check outside
         Infrahub, the lineage check for a destination that records no lineage — is skipped
         and not reported as passed.
@@ -1412,10 +1412,10 @@ class Potenda:
         if failures:
             raise _plan_refusal(failures, run_id=run_id)
 
-        # The operator's approval, decided about the bytes above and therefore the bytes applied.
-        # **After** the gate so FR-009's evaluate-all disclosure still reaches an operator whose
-        # artifact is torn as well as unapproved, and **before** the parse and the loop so a plan
-        # that is not the approved one is refused with nothing written. A caller's earlier check
+        # The checksum the operator reviewed, compared with the bytes above and therefore the bytes
+        # applied. **After** the gate so FR-009's evaluate-all disclosure still reaches an operator
+        # whose artifact is torn as well as not the reviewed one, and **before** the parse and the
+        # loop so a plan that is not the reviewed one is refused with nothing written. A caller's earlier check
         # is a fast path that spares building a destination; this one is what decides.
         if expected_checksum is not None:
             refusal = expected_checksum_refusal(

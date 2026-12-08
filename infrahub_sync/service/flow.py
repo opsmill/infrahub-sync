@@ -222,7 +222,7 @@ DESTINATION_RECHECK_SECONDS = 60
 # The schema read reasons of a destination that does not answer yet: no connection, a server
 # error or no answer in time. A refused token or a missing branch does not wait.
 _NOT_READY_REASONS = frozenset({"timeout", "unreachable"})
-_REGISTERED_PLAN_CHECKSUM_MISMATCH = "registered saved plan checksum does not match the approved expected_checksum"
+_REGISTERED_PLAN_CHECKSUM_MISMATCH = "registered saved plan checksum does not match the reviewed expected_checksum"
 _WORKER_BINDING_PARAMETERS_INVALID = "service worker configuration binding parameters must all be present"
 # The one refusal of a run that names no registered configuration, whichever stage it asks for
 # and whether the worker parameters or the stored run lack the binding.
@@ -458,9 +458,9 @@ def _verify_registered_apply(
 ) -> PlanManifest:
     """Verify a retained artifact before the apply path can construct a destination.
 
-    Returns the verified manifest. Its `plan_checksum` must already be the operator's
-    approved value, which is the same value the later `PlanApplier` read is given: one
-    approval gates both reads, so bytes swapped between them cannot reach the write loop.
+    Returns the verified manifest. Its `plan_checksum` must already be the checksum the
+    operator reviewed, which is the same value the later `PlanApplier` read is given: one
+    checksum gates both reads, so bytes swapped between them cannot reach the write loop.
     """
     artifact = read_plan_artifact_bytes(resolve_run_directory(instance.name, run_id, base_directory=base_directory))
     failures = verify_plan(artifact=artifact, run_id=run_id, config_version=resolve_config_version(instance))
@@ -1549,12 +1549,12 @@ def _execute_stage(  # pylint: disable=too-many-arguments,too-many-positional-ar
         # same checks in the same order, and never the plan stage or the source (spec 016
         # FR-010, FR-011, FR-017).
         run_directory = scratch.run_directory(instance.name, run_id)
-        # The plan this apply was approved for, resolved and validated whole before any
+        # The plan whose checksum this apply names, resolved and validated whole before any
         # adapter factory exists. A checkpoint that is absent, oversized, corrupt,
         # digest-mismatched, or another run's refuses here, having contacted nothing.
         rehydrate_plan_checkpoint(projection, run_id, destination=run_directory)
         # Deterministic next, and still outside the guard: a run whose rehydrated artifact
-        # does not match its binding or the operator's approved checksum is refused without
+        # does not match its binding or the checksum the operator reviewed is refused without
         # making another writer wait.
         manifest = _verify_registered_apply(
             instance=instance,
@@ -1620,7 +1620,7 @@ def _execute_stage(  # pylint: disable=too-many-arguments,too-many-positional-ar
             baseline=_baseline_writeback(manifest),
         )
     else:
-        # One guard across planning, verification, and the write it approves: a plan
+        # One guard across planning, verification, and the write that follows: a plan
         # generated outside it could go stale behind another writer before being applied.
         with _configuration_write_guard(parameter_binding[0], run_id) as guard:
             ownership = ProvenWriteOwnership(prove=guard.require_ownership, tracker=tracker)

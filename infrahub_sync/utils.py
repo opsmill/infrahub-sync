@@ -386,7 +386,7 @@ class PlanApplier:
         that expose no binding, skip the check.
 
         `expected_checksum` travels to the engine rather than being answered here, so the
-        operator's approval is decided against the artifact the apply loop consumes.
+        checksum the operator reviewed is compared with the artifact the apply loop consumes.
         `ownership` travels with it, required and without a default, because this seam
         assembles the apply and an apply assembled without a write-ownership boundary is
         an unguarded write. `progress` and `start_after` travel to the engine unchanged
