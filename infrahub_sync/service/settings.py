@@ -1,9 +1,8 @@
 """Service-wide settings of the Sync API that admission reads per request.
 
-``INFRAHUB_SYNC_REQUIRE_APPROVAL`` makes ``apply`` refuse a run without a matching approval and
-makes ``sync`` refuse to start. It is read again for every request, so a restart with a new value
-takes effect without touching stored runs, and it is validated once when the application is created,
-so a malformed value stops the service instead of silently meaning "off".
+``INFRAHUB_SYNC_REQUIRE_APPROVAL`` is no longer validated when the application is created, and no
+value of it stops the service: ``apply``, ``sync`` and ``runs resume`` need no approved plan (spec 035).
+Schedule admission still reads it until a later change of spec 035 removes it.
 
 ``INFRAHUB_SYNC_WEB_DIRECTORY`` names the directory of the built web interface. It is read once,
 when the service application is built, and never stops the service: a value that names no usable
@@ -26,7 +25,7 @@ module contains a value.
 
 ``INFRAHUB_SYNC_AUTOMATIC_RESUME`` makes the Sync service resume an interrupted ``apply`` without a
 person. It is off unless set, it is read again each time an ``apply`` is found interrupted, and it
-is validated once when the application is created, like ``INFRAHUB_SYNC_REQUIRE_APPROVAL``.
+is validated once when the application is created.
 
 ``INFRAHUB_SYNC_ADAPTER_FILE_MAX_BYTES``,
 ``INFRAHUB_SYNC_ADAPTER_UNPACKED_MAX_BYTES`` and ``INFRAHUB_SYNC_ADAPTER_MAX_MEMBERS`` are the limits
@@ -645,7 +644,6 @@ def validate_settings() -> None:
     Raises:
         ValueError: A setting holds a value that is not accepted; the message names the variable.
     """
-    approval_required()
     automatic_resume_enabled()
     source_builds_enabled()
     prebuilt_installs_enabled()

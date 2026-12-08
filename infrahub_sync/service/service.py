@@ -127,7 +127,6 @@ from .resume_view import (
 )
 from .run_log import page as log_page
 from .run_log import sync_lines
-from .settings import approval_required
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -532,20 +531,6 @@ class RunService:  # pylint: disable=too-many-public-methods  # the routes and t
                 registry_version=request.registry_version,
                 branch=destination_branch,
             )
-        if request.operation == "sync" and approval_required():
-            raise self._refusal(
-                409,
-                "approval-required-for-sync",
-                "this Sync API requires an approved plan before any write, so sync is refused; "
-                "run plan, approve and apply instead",
-                actor=principal.actor,
-                operation="sync",
-                reason=request.reason,
-                outcome="refused-approval-required",
-                config_id=request.config_id,
-                registry_version=request.registry_version,
-                branch=destination_branch,
-            )
 
         run = ProductRun(
             run_id=run_id,
@@ -731,10 +716,6 @@ class RunService:  # pylint: disable=too-many-public-methods  # the routes and t
             body=body,
         )
         if existing is not None:
-            if existing.state != "accepted" and approval_required():
-                # A receipt reserved before the setting was turned on, whose submission failed,
-                # resumes into a submission: it must pass the approval check first (FR-015).
-                self._require_matching_approval(run, request, principal)
             return await self._resume_or_replay(existing, parameters, principal, request.reason)
         self._require_non_secret_parameters(
             principal.actor,
@@ -745,8 +726,6 @@ class RunService:  # pylint: disable=too-many-public-methods  # the routes and t
         )
         self._require_write_confirmation(run_id, request, principal, "apply")
         self._refuse_cancelled(run, principal, "apply", request.reason)
-        if approval_required():
-            self._require_matching_approval(run, request, principal)
         self._require_supported_run_configuration(run, "apply")
         plan = self._plan(run_id)
         if not plan.checksum_ok or plan.checksum != request.expected_checksum:
@@ -780,7 +759,7 @@ class RunService:  # pylint: disable=too-many-public-methods  # the routes and t
         """Accept a resume of an interrupted write from the run's saved position (spec 016).
 
         The checks are `apply`'s, in the same order: authorization, non-secret parameters,
-        `confirm_writes`, a cancelled run, approval, the supported configuration, the checksum
+        `confirm_writes`, a cancelled run, the supported configuration, the checksum
         and the left-out confirmation (FR-011, FR-018). The store then decides, on the run's
         locked row, whether the run is resumable, whether a `verify` passed after its latest
         interruption and whether another resume is unfinished (FR-012, FR-013). Every request,
@@ -809,8 +788,6 @@ class RunService:  # pylint: disable=too-many-public-methods  # the routes and t
             run, principal, idempotency_key, operation=operation, reason=request.reason, body=body
         )
         if existing is not None:
-            if existing.state != "accepted" and approval_required():
-                self._require_matching_approval(run, request, principal, operation=operation)
             return await self._resume_or_replay(existing, parameters, principal, request.reason)
         self._require_non_secret_parameters(principal.actor, operation, request.reason, run_id=run_id)
         self._require_write_confirmation(run_id, request, principal, operation)
@@ -830,8 +807,6 @@ class RunService:  # pylint: disable=too-many-public-methods  # the routes and t
                 reason=request.reason,
                 outcome="refused-run-not-resumable",
             )
-        if approval_required():
-            self._require_matching_approval(run, request, principal, operation=operation)
         self._require_supported_run_configuration(run, operation)
         try:
             plan = self._plan(run_id)
@@ -1124,48 +1099,6 @@ class RunService:  # pylint: disable=too-many-public-methods  # the routes and t
             run_id=run_id,
             secrets=self._secrets,
             left_out=left_out,
-        )
-
-    def _require_matching_approval(
-        self,
-        run: ProductRun,
-        request: ApplyRunRequest | ResumeRunRequest,
-        principal: Principal,
-        *,
-        operation: str = "apply",
-    ) -> None:
-        """Refuse an ``apply`` or a ``resume`` whose run has no approval, or an approval of another checksum.
-
-        Called only when ``INFRAHUB_SYNC_REQUIRE_APPROVAL`` is on, before the receipt is reserved,
-        so a refusal submits nothing.
-
-        Raises:
-            ServiceAPIError: ``409 approval-required`` or ``409 approval-checksum-mismatch``.
-        """
-        approval = run.approval
-        if approval is not None and approval.plan_checksum == request.expected_checksum:
-            return
-        self._audit(
-            run.run_id,
-            actor=principal.actor,
-            operation=operation,
-            reason=request.reason,
-            outcome="refused-approval-required",
-        )
-        if approval is None:
-            raise self._error(
-                409,
-                "approval-required",
-                f"this Sync API requires an approved plan before {operation}; approve the plan with "
-                f"`infrahub-sync approve {run.run_id} --expected-checksum {request.expected_checksum}`",
-                run_id=run.run_id,
-            )
-        raise self._error(
-            409,
-            "approval-checksum-mismatch",
-            f"expected_checksum {request.expected_checksum} does not match the approved checksum "
-            f"{approval.plan_checksum}",
-            run_id=run.run_id,
         )
 
     async def approve_run(

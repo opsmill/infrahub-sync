@@ -1513,6 +1513,50 @@ def test_confirmed_sync_reserves_its_write_admission_and_replays(
     assert [parameters["stage"] for parameters, _ in orchestration.submissions] == ["sync"]
 
 
+def test_apply_without_approval_when_old_setting_is_set(
+    service_api: tuple[TestClient, ProductProjection, _FakeOrchestration], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec 035: the checksum of the reviewed plan is enough; the removed approval setting is not read."""
+    monkeypatch.setenv("INFRAHUB_SYNC_REQUIRE_APPROVAL", "true")
+    client, projection, orchestration = service_api
+    run_id = _create(client).json()["run"]["run_id"]
+    plan = _publish_plan(projection, run_id)
+    _settle_open_executions(projection, run_id)
+
+    applied = client.post(
+        f"/runs/{run_id}/apply",
+        headers={**AUTH, "Idempotency-Key": "apply-without-approval"},
+        json={"expected_checksum": plan.checksum, "reason": "reviewed plan", "confirm_writes": True},
+    )
+
+    assert applied.status_code == 202
+    assert [parameters["stage"] for parameters, _ in orchestration.submissions] == ["plan", "apply"]
+
+
+def test_sync_when_old_setting_is_set(
+    service_api: tuple[TestClient, ProductProjection, _FakeOrchestration], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec 035: a confirmed sync is accepted whatever the removed approval setting holds."""
+    monkeypatch.setenv("INFRAHUB_SYNC_REQUIRE_APPROVAL", "true")
+    client, _, orchestration = service_api
+    version = client.app.state.run_binding
+
+    accepted = client.post(
+        "/runs",
+        headers={"Authorization": f"Bearer {OWNER_TOKEN}", "Idempotency-Key": "sync-without-approval"},
+        json={
+            "operation": "sync",
+            "config_id": version.config_id,
+            "registry_version": version.registry_version,
+            "confirm_writes": True,
+            "reason": "reviewed sync",
+        },
+    )
+
+    assert accepted.status_code == 202
+    assert [parameters["stage"] for parameters, _ in orchestration.submissions] == ["sync"]
+
+
 @pytest.mark.parametrize(
     ("actor", "token"),
     [

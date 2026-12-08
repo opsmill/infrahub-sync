@@ -642,7 +642,7 @@ def create_app(
     names from the list of the image (spec 031, FR-020). A test passes its own.
 
     Raises:
-        ValueError: A service setting such as ``INFRAHUB_SYNC_REQUIRE_APPROVAL`` holds a value that
+        ValueError: A service setting such as ``INFRAHUB_SYNC_AUTOMATIC_RESUME`` holds a value that
             is not accepted, so the service does not start.
     """
     validate_settings()

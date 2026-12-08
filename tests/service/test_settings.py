@@ -85,3 +85,12 @@ def test_validate_settings_accepts_the_health_defaults(monkeypatch: pytest.Monke
     monkeypatch.delenv(HEALTH_MIN_WORKERS_ENV, raising=False)
 
     validate_settings()
+
+
+def test_service_starts_with_old_setting_invalid_value(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Spec 035: the removed plan approval setting is not read, so no value of it stops the service."""
+    monkeypatch.setenv("INFRAHUB_SYNC_REQUIRE_APPROVAL", "maybe")
+    monkeypatch.delenv(HEALTH_CHECK_TIMEOUT_ENV, raising=False)
+    monkeypatch.delenv(HEALTH_MIN_WORKERS_ENV, raising=False)
+
+    validate_settings()
