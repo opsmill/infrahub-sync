@@ -1,0 +1,22 @@
+tests/service/test_flow_destination_loading.py
+  s_0d23ea8744f689::t_b70c6442eccb03 1-224
+  s_0d23ea8744f689::t_66eec2e1136891 225
+infrahub_sync/service/flow.py
+  s_0d23ea8744f689::t_67ca040042502f 35,39-40,53,132,262-264,1104-1149,1190-1195,1235,1243,1247-1249,1256-1258,1286-1294
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "17360f04efab06f8c33096bc4b21835dcf5bea94",
+  "prompts": {},
+  "sessions": {
+    "s_0d23ea8744f689": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5e430f5b-a0de-4ff1-8af8-4f2a92870eaa",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
