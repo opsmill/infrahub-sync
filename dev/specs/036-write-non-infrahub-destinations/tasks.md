@@ -300,7 +300,9 @@ the acceptance scenarios of User Story 6.
   checks the class with `registered_destination_schema_read` (the worker function, now public) and reads with
   `destination_branch` under `destination_token(None)`; what it loaded is released before it returns. With no
   claimed execution the check installs nothing (T241), so a worker that does not hold the version waits for
-  nothing. The tests are in `tests/service/test_flow_destination_loading.py`, beside the installed test destination
+  nothing. The check looks for the directory below `INFRAHUB_SYNC_ADAPTER_UNPACK_DIR`, or else below the temporary
+  directory of the process, while a stage keeps it below its own scratch root when the variable is not set: without
+  the variable, the check usually finds no directory and the start waits for nothing. The tests are in `tests/service/test_flow_destination_loading.py`, beside the installed test destination
   of T281, and not in `tests/service/test_flow_and_prefect.py`.
 - [ ] T031 [US1] Run the live quickstart against the Peering Manager demo ([quickstart.md](./quickstart.md), steps 1
   to 7), after the adapters specification delivers the Peering Manager adapter, and record each step with its time

@@ -965,7 +965,8 @@ def _installed_destination_not_ready(projection: ProductProjection, package: Con
     through the class method `read_destination_schema` of its adapter class, with the branch of
     `destination_branch` (`None` for a destination without branches) and no token: no run exists
     yet, so the Sync API releases no value. With no claimed execution, the check installs nothing
-    (T241): a worker that does not hold the directory of the version yet does not read the
+    (T241): a worker that does not hold the directory of the version yet, below
+    `INFRAHUB_SYNC_ADAPTER_UNPACK_DIR` or else below the temporary directory, does not read the
     destination, and the start waits for nothing. A destination that cannot be loaded or read for
     any other reason waits for nothing either: its run records the failure. What the check loaded
     leaves the process before it returns.

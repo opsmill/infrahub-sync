@@ -2643,7 +2643,9 @@ This step depends on work outside this phase; see "Dependencies of Phase 14 outs
     and cases in `tests/adapter_files/test_destination_loading.py` and `tests/service/test_flow_destination_loading.py`.
     Not done: an install of a destination version and a registration do not validate the configurations whose
     destination names the adapter, so their rows are written by the first plan; `validated_with` of a configuration
-    version and the routes that read it show the source rows only.
+    version and the routes that read it show the source rows only. On the spec 036 branch (stacked on 2026-12-08), a
+    registration and the source validation read the active destination declaration too (spec 036, FR-010), but they
+    write no row with the role `destination`.
   - Added on 2026-12-08: a saved-plan stage of the worker accepts a destination version that the expiry task removed,
     as the Sync API admits a verify of a withdrawn plan whose version expired (the behaviour of the source row). The
     worker loads the directory that it still holds; a worker without it refuses the stage with
