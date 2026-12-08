@@ -1059,9 +1059,9 @@ def _validated(
 # The three `destination_read` values that are not a read failure reason.
 DESTINATION_READ_NOT_REQUESTED = "not_requested"
 DESTINATION_READ_OK = "read"
-# A branch was given, but the destination adapter is unknown or declares no schema read, so
-# nothing was read; a finding names the reason. No current destination reaches this: the core
-# check refuses an unknown adapter and every adapter without a schema read as a destination.
+# A branch was given, but nothing was read. Either the destination adapter is unknown or
+# declares no schema read, and a finding names the reason; or it declares the schema read and
+# this process holds no schema read for it, and `not_read_reason` is `worker` (spec 036, FR-022).
 DESTINATION_READ_NOT_READ = "not_read"
 
 

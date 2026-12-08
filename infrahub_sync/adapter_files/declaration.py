@@ -585,7 +585,9 @@ def declared_capabilities(
     """Return the configuration facts of ``declaration`` in the form that validation reads.
 
     The accessors are code, which a declaration cannot carry. The caller gives them for the
-    Infrahub adapter. The rules that the declaration names are not part of the facts: validation
+    Infrahub adapter. A declaration that states ``destination_schema_read`` gives schema validation
+    without an accessor: only a process that has loaded the adapter reads the schema (spec 036,
+    FR-006). The rules that the declaration names are not part of the facts: validation
     applies them with :func:`apply_rules`.
 
     Raises:
@@ -594,14 +596,13 @@ def declared_capabilities(
     # pylint: disable-next=import-outside-toplevel
     from infrahub_sync.configuration.capabilities import AdapterConfigurationCapabilities
 
-    write_operations = declaration.destination_write_operations if isinstance(declaration, PackagedDeclaration) else ()
     return AdapterConfigurationCapabilities(
         adapter_name=declaration.name,
         roles=frozenset(declaration.roles),
         allowed_settings=frozenset(declaration.allowed_settings),
         credential_setting_paths=declaration.credential_setting_paths,
-        supported_destination_write_operations=frozenset(write_operations),
-        destination_schema_validation=destination_schema_accessor is not None,
+        supported_destination_write_operations=frozenset(declaration.destination_write_operations),
+        destination_schema_validation=declaration.destination_schema_read or destination_schema_accessor is not None,
         destination_schema_accessor=destination_schema_accessor,
         destination_access_accessor=destination_access_accessor,
         incremental_extraction=declaration.incremental_extraction,

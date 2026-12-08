@@ -66,18 +66,18 @@ each phase ends with `uv run invoke tests.tests-unit`. Each user-visible change 
   `_require_source_only` of `AdapterFileDeclaration` (lines 367-373) with validators for the accepted role lists and
   the FR-002 rules, on `AdapterFileDeclaration` only; keep `PackagedDeclaration._require_packaged_roles` and
   `_require_destination_role`; `format_version` stays 1. Update the module docstring (lines 1-12).
-- [ ] T005 Test the capabilities invariant (FR-006, FR-007, FR-009) in
+- [X] T005 Test the capabilities invariant (FR-006, FR-007, FR-009) in
   `tests/configuration/test_destination_capabilities.py`: a declaration with `destination_schema_read: true` and no
   accessor gives `destination_schema_validation: true`; an accessor without the declared field (the packaged Infrahub
   declaration with its `ADAPTER_CODE` entry) gives `true`; neither gives `false`; write operations come from an
   installed declaration as well as a packaged one; `DestinationSchemaAccessor` accepts `None` as the branch.
-- [ ] T006 Implement T005 (step 2): in `infrahub_sync/adapter_files/declaration.py` `declared_capabilities` (lines
+- [X] T006 Implement T005 (step 2): in `infrahub_sync/adapter_files/declaration.py` `declared_capabilities` (lines
   536-565), pass `declaration.destination_write_operations` for every declaration and set
   `destination_schema_validation = declaration.destination_schema_read or destination_schema_accessor is not None`;
   in `infrahub_sync/configuration/capabilities.py`, change the rule at line 130 to "an accessor implies validation"
   and the type at line 42 to `Callable[[ConfigurationPackage, str | None], Mapping[str, Any]]`. `ADAPTER_CODE`
   (line 844) stays.
-- [ ] T007 Test and implement the configuration check of a destination that declares the read but has no accessor in
+- [X] T007 Test and implement the configuration check of a destination that declares the read but has no accessor in
   this process (step 2, FR-022 fallback): in `infrahub_sync/configuration/schema_validation.py` (lines 438-450), such
   a destination is not read; the result says `destination_read: "not_read"` with the reason `worker`, and no error
   finding is added. Test in `tests/configuration/test_schema_validation.py`.

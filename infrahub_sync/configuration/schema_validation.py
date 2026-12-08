@@ -80,6 +80,8 @@ _CODE_DESTINATION_SCHEMA_READ_FAILED = "destination-schema-read-failed"
 _CODE_DESTINATION_SCHEMA_UNSUPPORTED_SEMANTICS = "destination-schema-unsupported-semantics"
 _CODE_DESTINATION_SCHEMA_VALIDATION_UNSUPPORTED = "destination-schema-validation-unsupported"
 _CODE_UNSUPPORTED_DESTINATION_WRITE = "unsupported-destination-write"
+# Spec 036, FR-022: the destination schema is read by a worker that loads the adapter.
+_NOT_READ_WORKER = "worker"
 # Spec 007 FR-034: a literal Dropdown value outside the attribute's choices.
 _CODE_DESTINATION_DROPDOWN_VALUE_NOT_IN_CHOICES = "destination-dropdown-value-not-in-choices"
 # Spec 007 FR-036: what the import account may do on the branch, and the source or owner it names.
@@ -137,12 +139,18 @@ class DestinationSchemaValidation:
     read failed, or when the access read failed. In the last case the schema was read, so
     ``schema_fingerprint`` can be set, and ``read_failure_reason`` holds the access read's
     reason.
+
+    ``not_read_reason`` says why no read ran when the destination declares the schema read:
+    ``worker`` when this process holds no schema read for it (spec 036, FR-022). A destination
+    outside Sync is read only by a process that has loaded its adapter, so the check adds no
+    finding for it. ``None`` otherwise.
     """
 
     findings: tuple[ValidationFinding, ...]
     schema_fingerprint: str | None
     read_failure_reason: str | None = None
     schema_read: bool = False
+    not_read_reason: str | None = None
 
 
 def resolve_declared_destination_branch(package: ConfigurationPackage) -> str:
@@ -434,11 +442,15 @@ def collect_destination_schema_findings(
         )
     fingerprint: str | None = None
     read_failure_reason: str | None = None
+    not_read_reason: str | None = None
     schema_read = False
-    # The registration-time invariant on the seam makes the accessor and the declaration
-    # one fact, so presence of the accessor is the declaration.
+    # An accessor implies the declaration. A destination that declares the read without an
+    # accessor in this process is read by a worker that loads its adapter (spec 036, FR-022);
+    # until that job exists, it is not read here.
     accessor = capabilities.destination_schema_accessor
-    if accessor is None:
+    if accessor is None and capabilities.destination_schema_validation:
+        not_read_reason = _NOT_READ_WORKER
+    elif accessor is None:
         findings.append(
             _finding(
                 code=_CODE_DESTINATION_SCHEMA_VALIDATION_UNSUPPORTED,
@@ -496,4 +508,5 @@ def collect_destination_schema_findings(
         schema_fingerprint=fingerprint,
         read_failure_reason=read_failure_reason,
         schema_read=schema_read and read_failure_reason is None,
+        not_read_reason=not_read_reason,
     )
