@@ -76,8 +76,11 @@ ones the task keeps:
 
 Every parameter of `complete_mutation` has a caller in `infrahub_sync`: `event` (run submission,
 cancel refusal), `events` (schedules), `secrets` (run submission, install check, schedules) and
-`claimed_at` (install check, schedules). Every function, class and constant that this branch added
-under `infrahub_sync` has at least one caller.
+`claimed_at` (install check, schedules). The optional parameters that this branch added
+(`answer`, `event_for`, `body_for`) each have a caller in `infrahub_sync`. For the functions,
+classes and constants that this branch added under `infrahub_sync`, a count of the name in the
+source files of `infrahub_sync` (comments included) found none that appears only at its
+definition. A dead-code tool was not run.
 
 ## Configuration answer without `mutation_id`
 
@@ -111,9 +114,18 @@ Date: 2026-12-08, Python 3.11.
 1. `uv run pytest tests/service -k "interrupted" -q`: 171 passed, 4338 deselected.
 2. `uv run pytest tests/service -k "in_progress" -q`: 30 passed, 4479 deselected.
 3. `uv run invoke tests.tests-unit`: 14357 passed, 0 failed. Against the T002 baseline of 14171
-   passed, 186 more tests pass and none fails (SC-004). No existing test of replay,
-   `idempotency-conflict` or `idempotency-in-progress` changed its expected result, except that the
-   two configuration tests above now also check `mutation_id`.
+   passed, 186 more tests pass and none fails (SC-004). `git diff fc7092c09..HEAD --diff-filter=M
+   -- tests` shows that the expected results of existing tests changed in one file only,
+   `tests/service/test_config_routes.py`, for the behaviour that the contract changes on purpose
+   (row "First attempt failed with an error in a live process"):
+   - a configuration request that fails with a `503` now releases its receipt for every error
+     family, so the retry runs again (`retry.status_code == status`, events
+     `["unavailable", "unavailable"]`) instead of answering `409 idempotency-in-progress`;
+   - a failure that occurs after the commit now replays the stored answer
+     (`receipt.state == "accepted"`) instead of answering `409 idempotency-in-progress`.
+
+   No other existing test of replay, `idempotency-conflict` or `idempotency-in-progress` changed
+   its expected result. The two configuration tests above also check `mutation_id` now.
 4. PostgreSQL: not run, because `PRODUCT_STORE_TEST_POSTGRESQL_DSN` is not set. The row lock of the
    fence is tested on SQLite only in this environment.
 5. Gates: `invoke format`, `invoke lint` and `ruff check .` passed, as listed above.
