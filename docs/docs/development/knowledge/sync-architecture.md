@@ -250,9 +250,10 @@ records why the flow does not return the state.
 
 ### Mutation receipts and a retry after a stop
 
-A request that takes an `Idempotency-Key` reserves a mutation receipt (`reserve_mutation`), then
-claims it (`claim_mutation`) before it changes anything. The claim sets the receipt to
-`processing` and returns the claim time. A retry with the same key and content receives the
+A request that takes an `Idempotency-Key` reserves a mutation receipt (`reserve_mutation`).
+Every such request except a run start and the run actions (described at the end of this section)
+then claims the receipt (`claim_mutation`) before it changes anything. The claim sets the receipt
+to `processing` and returns the claim time. A retry with the same key and content receives the
 stored answer once the receipt is `accepted`. Three rules make a retry after a stop of the Sync
 API safe ([issue 469](https://github.com/opsmill/infrahub-sync/issues/469)):
 
@@ -271,10 +272,12 @@ API safe ([issue 469](https://github.com/opsmill/infrahub-sync/issues/469)):
    of the receipt. The claim time is written in UTC with microseconds, so text order is time
    order on SQLite and PostgreSQL.
 3. **Every failure releases the receipt.** Each service calls `release_mutation` with its claim
-   time in a `finally` block unless the answer was stored. The release returns the receipt to
-   `reserved` only while it still holds that claim time, so a late failure of a first attempt
-   leaves the claim of a newer attempt in place. A stop that is not an `Exception` releases the
-   receipt too.
+   time in a `finally` block unless the answer was stored, so an error or a stop that is not an
+   `Exception` inside a running process lets the same key run again at once. The release returns
+   the receipt to `reserved` only while it still holds that claim time, so a late failure of a
+   first attempt leaves the claim of a newer attempt in place. Only a process that ends without
+   running its `finally` blocks, for example a killed container, leaves the receipt
+   `processing`; rule 2 frees it after the reclaim age.
 
 A request that answers without a store write keeps `complete_mutation`, which stores the answer
 only while the receipt holds the claim time when one is passed: `adapters install --check`, a
