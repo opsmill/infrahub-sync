@@ -1,0 +1,124 @@
+docs/docs/compose-deployment.mdx
+  s_715001323f65d5::t_0088207004ca0c 677-678
+docs/docs/reference/sync-http-api.mdx
+  s_715001323f65d5::t_0088207004ca0c 783-784,865
+tasks/dev.py
+  s_715001323f65d5::t_0088207004ca0c 946-957,1357-1374,1377-1386,1393-1394,1407-1410,1608
+tests/adapter_files/package_index.py
+  s_715001323f65d5::t_0088207004ca0c 21,199-200,228-237
+dev/adr/0052-a-scheduled-write-to-a-branch-that-sync-creates-needs-no-approval.md
+  s_715001323f65d5::t_0088207004ca0c 106
+infrahub_sync/service/adapter_source_install.py
+  s_715001323f65d5::t_0088207004ca0c 55-56,159,199-200,205,214,239,268-269,271-275,284
+infrahub_sync/configuration/conversion_declarations.py
+  s_715001323f65d5::t_0088207004ca0c 65-66,103-104,115
+docs/docs/development/knowledge/repository-tour.md
+  s_715001323f65d5::t_0088207004ca0c 495
+docs/docs/development/guides/adding-an-adapter.md
+  s_715001323f65d5::t_0088207004ca0c 426-428
+tests/adapter_files/test_installed_directories.py
+  s_715001323f65d5::t_0088207004ca0c 14,227-252
+  s_715001323f65d5::t_ca7c075bee6271 253-254
+tests/service/test_adapter_install.py
+  s_715001323f65d5::t_0088207004ca0c 28,32,339-370
+tests/service/test_adapter_removal_route.py
+  s_715001323f65d5::t_0088207004ca0c 494-521
+tests/service/test_bootstrap_adapters.py
+  s_715001323f65d5::t_0088207004ca0c 18,477-478,480,482-484,494-503,506-511,513,517,519-524
+infrahub_sync/service/adapter_access_actions.py
+  s_715001323f65d5::t_74f08dab6675ce 574-579,582,584,594-596
+tests/service/test_interrupted_adapter_sources.py
+  s_715001323f65d5::t_e27cda070cb001 37,197,227,254,275
+  s_715001323f65d5::t_13ecd0bf2ece78 5-6
+tests/adapter_files/test_wheel_metadata.py
+  s_715001323f65d5::t_0088207004ca0c 21,33,263-311
+  s_715001323f65d5::t_3a3e08a2921f78 312-313
+tests/service/test_adapter_install_adapter_source.py
+  s_715001323f65d5::t_0088207004ca0c 20,32,37,698-728,918-945
+tests/service/test_interrupted_adapter_install.py
+  s_715001323f65d5::t_a887c49fe44242 5-6
+  s_715001323f65d5::t_e27cda070cb001 39,182,208,228,280,307
+infrahub_sync/cli_accounts.py
+  s_715001323f65d5::t_0088207004ca0c 656-657
+docs/docs/development/guidelines/testing-tiers.md
+  s_715001323f65d5::t_0088207004ca0c 593-599
+docs/docs/adapters/authoring-adapters.mdx
+  s_715001323f65d5::t_0088207004ca0c 187
+docs/docs/reference/cli.mdx
+  s_715001323f65d5::t_0088207004ca0c 1403-1404
+infrahub_sync/service/adapter_bootstrap.py
+  s_715001323f65d5::t_0088207004ca0c 9-11,37,229-238
+tests/dev_stack/conftest.py
+  s_715001323f65d5::t_0088207004ca0c 112-116
+  s_715001323f65d5::t_c2150bc46578b6 111
+infrahub_sync/adapter_files/wheel_metadata.py
+  s_715001323f65d5::t_0088207004ca0c 53,181-199,201-206,208-215,219-220,234-240,244-249,251-259,446,453-454,460,477-479
+dev/adr/0057-the-sync-api-stores-credentials-and-releases-them-to-the-worker-account.md
+  s_715001323f65d5::t_0088207004ca0c 247
+tests/service/test_interrupted_adapter_removal.py
+  s_715001323f65d5::t_77a6e38681e901 5-6
+  s_715001323f65d5::t_e27cda070cb001 28,117,144,173,197
+tests/dev_stack/test_dev_tasks.py
+  s_715001323f65d5::t_0088207004ca0c 468-525
+infrahub_sync/service/adapter_actions.py
+  s_715001323f65d5::t_74f08dab6675ce 486-491,494,496,501-503
+  s_715001323f65d5::t_0088207004ca0c 1026-1028,1030
+infrahub_sync/service/account_actions.py
+  s_715001323f65d5::t_0088207004ca0c 847-854
+infrahub_sync/product_store/accounts.py
+  s_715001323f65d5::t_0088207004ca0c 213-219
+development/README.md
+  s_715001323f65d5::t_0088207004ca0c 33-34
+tests/service/test_role_accounts.py
+  s_715001323f65d5::t_0088207004ca0c 19,477-502
+tests/adapter_files/test_process_group.py
+  s_715001323f65d5::t_0088207004ca0c 85-94
+tests/product_store/receipt_helpers.py
+  s_715001323f65d5::t_e27cda070cb001 11,39-41,45-60
+  s_715001323f65d5::t_4287d2bd34a0d2 61-62
+infrahub_sync/service/adapter_removal.py
+  s_715001323f65d5::t_74f08dab6675ce 167-171,183,185,197
+  s_715001323f65d5::t_0088207004ca0c 172,195-196
+.github/workflows/workflow-tests.yml
+  s_715001323f65d5::t_0088207004ca0c 69-73
+infrahub_sync/adapter_files/process_group.py
+  s_715001323f65d5::t_0088207004ca0c 119-122
+infrahub_sync/product_store/store.py
+  s_715001323f65d5::t_0088207004ca0c 6094-6160,6162-6165
+docs/docs/adapters/managing-adapters.mdx
+  s_715001323f65d5::t_0088207004ca0c 182-183,432-435,473-475,513-519
+infrahub_sync/adapter_files/unpacked_copies.py
+  s_715001323f65d5::t_0088207004ca0c 42-44,281-285,296-297,300-306,308
+AGENTS.md
+  s_715001323f65d5::t_0088207004ca0c 111
+docs/docs/adapters/git-runtime.md
+  s_715001323f65d5::t_0088207004ca0c 43-44
+infrahub_sync/client/client.py
+  s_715001323f65d5::t_0088207004ca0c 131-132
+tests/service/test_adapter_sources.py
+  s_715001323f65d5::t_0088207004ca0c 312-335
+dev/adr/0067-adapters-are-installed-from-git-and-stored-in-the-product-store.md
+  s_715001323f65d5::t_0088207004ca0c 152-153
+docs/docs/kubernetes-deployment.mdx
+  s_715001323f65d5::t_0088207004ca0c 456,458-459
+changelog/+adapter-install-adapter-source.added.md
+  s_715001323f65d5::t_0088207004ca0c 1
+dev/adr/0027-an-interrupted-apply-resumes-from-its-saved-position.md
+  s_715001323f65d5::t_0088207004ca0c 3
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "f99fd4cfceb4d47ad2d8929be50635e3a6175022",
+  "prompts": {},
+  "sessions": {
+    "s_715001323f65d5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fc38f036-0db8-4300-b189-9084bca2efa4",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
