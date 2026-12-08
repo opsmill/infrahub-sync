@@ -1,0 +1,19 @@
+tests/product_store/test_destination_declaration_source.py
+  s_0d23ea8744f689::t_a88e607bdb006a 16,124
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "2fdf0fa81b8d2c2e98e29451401c3cc62fc8fd95",
+  "prompts": {},
+  "sessions": {
+    "s_0d23ea8744f689": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5e430f5b-a0de-4ff1-8af8-4f2a92870eaa",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
