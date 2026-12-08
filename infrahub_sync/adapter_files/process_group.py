@@ -116,7 +116,10 @@ def _run(
             stdin=stdin,
             stdout=stdout,
             stderr=subprocess.PIPE,
-            text=True,
+            # git and uv may write a message in another encoding: a byte that is not UTF-8 becomes
+            # U+FFFD, so the caller refuses the program's failure instead of raising here.
+            encoding="utf-8",
+            errors="replace",
             start_new_session=True,
         )
     except OSError as error:

@@ -82,3 +82,13 @@ def test_a_passed_deadline_starts_nothing(tmp_path: Path) -> None:
 def test_a_missing_program_is_named(tmp_path: Path) -> None:
     with pytest.raises(ProgramNotStartedError, match="no-such-program"):
         run_in_process_group([str(tmp_path / "no-such-program")], env={}, cwd=tmp_path, deadline=Deadline.after(5))
+
+
+def test_output_that_is_not_utf8_is_read_with_replacement_characters(tmp_path: Path) -> None:
+    """A message of git or uv in another encoding must not raise: the install refuses it as a program failure."""
+    program = "import sys; sys.stdout.buffer.write(b'out \\xff'); sys.stderr.buffer.write(b'fatal: \\xe9chec')"
+
+    finished = run_in_process_group([sys.executable, "-c", program], env={}, cwd=tmp_path, deadline=Deadline.after(30))
+
+    assert finished.stdout == "out �"
+    assert finished.stderr == "fatal: �chec"
