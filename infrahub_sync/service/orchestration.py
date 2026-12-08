@@ -92,7 +92,8 @@ class OrchestrationUnavailableError(RuntimeError):
 
 # What `PrefectOrchestration.submit` raises when the orchestrator does not confirm a submission: a Prefect
 # error (`ParameterTypeError` among them), a failed or late request, a deployment that does not exist, an
-# executor that is shut down, and a value that the flow definition or Prefect refuses when the request is built.
+# executor that is shut down, and a value that Prefect refuses when the request is built (a pydantic
+# `ValidationError` is a `ValueError`). A `TypeError` is left out: the caller builds the parameters, so it is a defect.
 SUBMIT_ERRORS: Final[tuple[type[Exception], ...]] = (
     PrefectException,
     httpx.HTTPError,
@@ -101,7 +102,6 @@ SUBMIT_ERRORS: Final[tuple[type[Exception], ...]] = (
     ExecutorClosedError,
     OrchestrationUnavailableError,
     ValueError,
-    TypeError,
 )
 
 

@@ -165,8 +165,9 @@ The adapter class provides:
 
 - the class method `read_destination_schema(package, branch)`. It returns the destination schema
   snapshot: kinds, attributes, relationships, `human_friendly_id` and `uniqueness_constraints`. It
-  raises `DestinationSchemaReadError` for a read that fails. `branch` is `None`, because only an
-  Infrahub destination has branches. Sync calls it without building an adapter instance, inside the
+  raises `DestinationSchemaReadError` for a read that fails. Sync keeps only the `reason` of that
+  error: its message and its `detail` reach no finding and no failure record. `branch` is `None`,
+  because only an Infrahub destination has branches. Sync calls it without building an adapter instance, inside the
   context manager `destination_token` of `infrahub_sync.configuration.capabilities`, which holds the
   token of the destination's stored credential. Sync does not yet offer a public function that an
   adapter outside Sync calls to read that token.

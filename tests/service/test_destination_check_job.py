@@ -1077,3 +1077,37 @@ def test_an_adapter_that_cannot_be_loaded_still_fails_a_job_without_an_error_fin
         )
 
     assert failed.value.failure == "adapter_unavailable"
+
+
+def test_a_check_that_cannot_run_after_a_failed_load_keeps_the_failure_of_the_load(
+    checks: Checks, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    install_samples(checks.api.store, "1.1.0")
+    install_peeringmanager(checks.api.store)
+    data = sample_package_data("to-peering-manager")
+    data["configuration"]["destination"] = {"name": PEERINGMANAGER, "settings": {"url": "https://pm.example"}}
+    queued = checks.check_package({"destination": "true"}, package=data).json()
+    job = checks.api.store.read_destination_check(queued["check_id"])
+    assert job is not None
+
+    def refuse_load(*_args: object, **_kwargs: object) -> object:
+        msg = "the adapter cannot be loaded"
+        raise ValueError(msg)
+
+    def refuse_check(**_kwargs: object) -> object:
+        raise configs.ConfigsInternalError
+
+    monkeypatch.setattr(destination_check_job, "load_destination_adapter", refuse_load)
+    monkeypatch.setattr(destination_check_job.configs, "check_package", refuse_check)
+
+    with pytest.raises(DestinationCheckFailedError) as failed:
+        run_destination_check(
+            checks.api.store,
+            job,
+            flow_run_id=FLOW_RUN_ID,
+            scratch=Path("/nonexistent"),
+            settings=cast("Any", None),
+            secrets=[],
+        )
+
+    assert failed.value.failure == "adapter_unavailable"

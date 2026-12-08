@@ -214,8 +214,12 @@ def run_destination_check(  # pylint: disable=too-many-arguments
         try:
             schema_read = _schema_read(projection, package, scratch=scratch, settings=settings)
         except DestinationCheckFailedError as failed:
-            # No credential is asked for: nothing reads the destination.
-            unread = _checked(projection, job, DestinationSchemaOptions(branch=job.branch), secrets)
+            # No credential is asked for: nothing reads the destination. A check that cannot run
+            # either keeps the failure of the load, the cause the person can act on.
+            try:
+                unread = _checked(projection, job, DestinationSchemaOptions(branch=job.branch), secrets)
+            except DestinationCheckFailedError:
+                raise failed from None
             if not any(finding.get("severity") == "error" for finding in unread["findings"]):
                 raise failed from None
             return unread
