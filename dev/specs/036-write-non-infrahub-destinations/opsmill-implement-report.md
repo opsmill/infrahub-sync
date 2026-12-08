@@ -50,7 +50,9 @@ The orchestrator ran each chunk's tests again after the chunk ended. All runs ar
 | `tests/test_potenda_check_plan.py` | unit | `uv run pytest tests/test_potenda_check_plan.py -q` | 2026-12-08T16:59:38Z | n/a | `12 passed in 0.37s` |
 | `tests/service/test_failure_cause.py`, `tests/plan/test_external_destination_apply.py`, `tests/service/test_flow_and_prefect.py`, `tests/cli/test_failure_output.py`, and T001 | unit | `env -u FORCE_COLOR uv run pytest <files> -q` | 2026-12-08T17:41:22Z | `FORCE_COLOR` unset; a temporary Prefect server is started by the tests | `1918 passed, 1 warning in 6.69s` |
 | `tests/configuration/test_conversion.py`, `tests/configuration/test_conversion_declarations.py`, `tests/cli/test_convert_command.py`, and T001 | unit | `env -u FORCE_COLOR uv run pytest <files> -q` | 2026-12-08T18:06:06Z | `FORCE_COLOR` unset | `320 passed in 1.74s` |
-| Full unit tier (includes the other modified tests: `tests/adapter_files/test_declaration.py`, `tests/configuration/test_validation_core.py`, `tests/configuration/test_conversion_examples.py`, `tests/configuration/test_conversion_live_schema.py`, `tests/adapter_files/test_names.py`, `tests/plan/test_report_models.py`, `tests/service/test_run_log_next_step.py`) | unit | `env -u FORCE_COLOR uv run invoke tests.tests-unit` | 2026-12-08T18:18:18Z | `FORCE_COLOR` unset | `15936 passed, 5 skipped, 6 xfailed` |
+| Review fixes: the ten test files listed under "Review findings" | unit (SQLite legs) | `env -u FORCE_COLOR uv run pytest <files> -q -p no:randomly` | 2026-12-08T20:12:03Z | `FORCE_COLOR` unset; the PostgreSQL legs did not run | `2190 passed, 1 warning in 5.48s` |
+| Full unit tier after the review fixes | unit | `env -u FORCE_COLOR uv run invoke tests.tests-unit` | 2026-12-08T20:11:56Z | `FORCE_COLOR` unset | `15975 passed, 5 skipped, 6 xfailed, 168 warnings in 145.93s` |
+| Full unit tier before the review fixes (includes the other modified tests: `tests/adapter_files/test_declaration.py`, `tests/configuration/test_validation_core.py`, `tests/configuration/test_conversion_examples.py`, `tests/configuration/test_conversion_live_schema.py`, `tests/adapter_files/test_names.py`, `tests/plan/test_report_models.py`, `tests/service/test_run_log_next_step.py`) | unit | `env -u FORCE_COLOR uv run invoke tests.tests-unit` | 2026-12-08T18:18:18Z | `FORCE_COLOR` unset | `15936 passed, 5 skipped, 6 xfailed` |
 
 ## Review findings
 
@@ -75,7 +77,23 @@ Evidence after the fixes, at head `f01c18a32`:
 
 - `uv run invoke lint` exited with 0 at 2026-12-08T20:08:32Z. `ty` printed 40 warnings and no error.
 - `env -u FORCE_COLOR uv run invoke tests.tests-unit` printed `15975 passed, 5 skipped, 6 xfailed, 168 warnings in 145.93s` at 2026-12-08T20:11:56Z.
-- The targeted tests of the fixes, together with T001, printed `2190 passed, 1 warning in 5.48s` at 2026-12-08T20:12:03Z.
+- The targeted tests of the fixes, together with T001, printed `2190 passed, 1 warning in 5.48s` at 2026-12-08T20:12:03Z. The command was `env -u FORCE_COLOR uv run pytest <files> -q -p no:randomly`, on these files:
+  - `tests/runtime_schema/test_infrahub_fingerprint_unchanged.py`
+  - `tests/service/test_schedules_adapter_validation.py`
+  - `tests/service/test_declarations_of_run.py`
+  - `tests/service/test_failure_declarations.py`
+  - `tests/runtime_schema/test_registered_destination.py`
+  - `tests/cache/test_apply_plan.py`
+  - `tests/cli/test_failure_output.py`
+  - `tests/configuration/test_conversion.py`
+  - `tests/plan/test_external_destination_apply.py`
+  - `tests/service/test_failure_cause.py`
+- `uv run invoke docs.docusaurus` exited with 0 at 2026-12-08T20:15:47Z and printed `[SUCCESS] Generated static files in "build".`
+
+Limits of this review:
+
+- The seven fix commits, `541dc7696` to `f01c18a32`, were not reviewed again.
+- Step 6 of `plan.md` still names `requests.RequestException` and `httpx.HTTPError`. This run left the plan as it was written. spec.md (FR-018a) and the contract hold the narrowed classes.
 
 ## Autonomous decisions
 
@@ -86,6 +104,7 @@ Evidence after the fixes, at head `f01c18a32`:
 - This run did not rebase on PR #465 around the `[#465]` tasks (T013, T017), although tasks.md asks for it. The lead's rules forbid a rebase.
 - The checkpoint-commit skill says to run `git add -A`. Instead, every commit names its paths explicitly, as the lead's rules require.
 - The chunk reports did not come back through the hand-back channel, so the orchestrator checked each chunk itself.
+- The chunk 1 subagent ran `uv sync --all-groups --all-extras` because the worktree lacked pytest-cov and xdist. `uv.lock` did not change.
 - The Hivemind memory server could not be reached for most of the run, so no notes were written to it.
 
 ## Suggested next steps
