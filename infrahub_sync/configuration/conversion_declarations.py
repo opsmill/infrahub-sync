@@ -63,7 +63,7 @@ class ConversionDeclarations:
     """The declarations one conversion reads: the source adapter's, then the Sync package's.
 
     ``source`` is the declaration of the source adapter read from the Sync API, or ``None`` when
-    the source adapter has no active version. ``registered`` names
+    the Sync API holds none for it: the Infrahub adapter, or an adapter with no active version. ``registered`` names
     the adapters that have an active version in the Sync API; :meth:`names` lists them with the Sync package's,
     for a refusal of a name that none of them holds.
     """
