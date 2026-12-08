@@ -1,0 +1,19 @@
+dev/specs/037-recover-interrupted-receipts/opsmill-implement-report.md
+  s_715001323f65d5::t_bd1c3c4f74dcd8 205-206,226
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "0951d72e0110b263caff565da47d707ca9201d80",
+  "prompts": {},
+  "sessions": {
+    "s_715001323f65d5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fc38f036-0db8-4300-b189-9084bca2efa4",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
