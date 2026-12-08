@@ -18,7 +18,7 @@ from infrahub_sdk.node import InfrahubNodeSync
 
 # The SDK sets this marker on nodes a query with `only` returns; no public API builds one offline.
 from infrahub_sdk.node._only import OnlyMarker  # noqa: PLC2701
-from infrahub_sdk.schema import BranchSchema, GenericSchemaAPI, NodeSchemaAPI
+from infrahub_sdk.schema import BranchSchema, GenericSchemaAPI, NodeSchemaAPI, RelationshipSchemaAPI
 
 from infrahub_sync import (
     SchemaMappingField,
@@ -29,7 +29,13 @@ from infrahub_sync import (
     SyncConfig,
 )
 from infrahub_sync.adapters import infrahub as infrahub_adapter
-from infrahub_sync.adapters.infrahub import InfrahubAdapter, InfrahubModel, _field_selection  # noqa: PLC2701
+from infrahub_sync.adapters.infrahub import (
+    InfrahubAdapter,
+    InfrahubModel,
+    _field_selection,  # noqa: PLC2701
+    _peers_in_store,  # noqa: PLC2701
+)
+from infrahub_sync.cache.cursors import CursorState, CursorTier
 
 SITE_SCHEMA = NodeSchemaAPI.model_validate(
     {
@@ -317,6 +323,156 @@ def test_read_stores_peers_so_conversion_sends_no_other_request(
     fetch.assert_not_called()
     sites = {item.get_unique_id(): item.get_attrs()["site"] for item in adapter.get_all("InfraDevice")}
     assert sites == {"leaf1": "paris", "leaf2": "lyon"}
+
+
+def _site_only_edge(site_id: str, name: str) -> dict[str, Any]:
+    """A site as a read with `only=["name"]` returns it: no `description`."""
+    return {"node": {"id": site_id, "__typename": "InfraSite", "display_label": name, "name": {"value": name}}}
+
+
+def _device_edge_with_site_reference(device_id: str, name: str, site_id: str) -> dict[str, Any]:
+    """A device as a read without prefetch returns it: the site is a reference, not a node."""
+    return {
+        "node": {
+            "id": device_id,
+            "__typename": "InfraDevice",
+            "display_label": name,
+            "name": {"value": name},
+            "serial": {"value": f"SN-{name}"},
+            "site": {"node": {"id": site_id, "hfid": None, "display_label": None, "__typename": "InfraSite"}},
+        }
+    }
+
+
+def _answer_per_kind(query: str, **_: Any) -> dict[str, Any]:  # noqa: ANN401
+    """Answer a read of sites or of devices, each kind with its own canned page."""
+    if query.split("{")[1].strip().startswith("InfraSite"):
+        sites = [_site_only_edge("site-1", "paris"), _site_only_edge("site-2", "lyon")]
+        return {"InfraSite": {"count": 2, "edges": sites}}
+    return {
+        "InfraDevice": {
+            "count": 2,
+            "edges": [
+                _device_edge_with_site_reference("device-1", "leaf1", "site-1"),
+                _device_edge_with_site_reference("device-2", "leaf2", "site-2"),
+            ],
+        }
+    }
+
+
+@TARGETS
+def test_read_after_its_peer_kind_skips_prefetch_and_resolves_peers_from_the_store(target: str) -> None:
+    """Sites are read in full before devices, so the store already holds every site.
+
+    The device read must not prefetch the sites again, and the conversion must still
+    resolve each site from the store without another request.
+    """
+    adapter, execute, fetch = _adapter_with_canned_devices(target)
+    execute.side_effect = _answer_per_kind
+
+    adapter.model_loader("InfraSite", InfraSite)
+    adapter.model_loader("InfraDevice", InfraDevice)
+
+    assert execute.call_count == 2
+    device_query = _query(execute)
+    assert "InfraDevice" in device_query
+    # Without prefetch, the site is a reference: its attributes are not asked for again.
+    assert "description" not in device_query
+    assert "name { value } description" not in device_query
+    fetch.assert_not_called()
+    sites = {item.get_unique_id(): item.get_attrs()["site"] for item in adapter.get_all("InfraDevice")}
+    assert sites == {"leaf1": "paris", "leaf2": "lyon"}
+
+
+@TARGETS
+def test_model_loader_skips_prefetch_when_the_peer_kind_was_read_in_full(target: str) -> None:
+    client = MagicMock()
+    client.all.return_value = []
+    adapter = _adapter(target, client)
+
+    adapter.model_loader("InfraSite", InfraSite)
+    adapter.model_loader("InfraDevice", InfraDevice)
+
+    assert client.all.call_args_list[-1].kwargs == {
+        "kind": "InfraDevice",
+        "populate_store": True,
+        "only": ["name", "serial", "site"],
+    }
+
+
+def test_model_loader_prefetches_when_the_peer_kind_was_only_read_incrementally() -> None:
+    """An incremental read stores only the changed nodes of a kind, not every node."""
+    client = MagicMock()
+    client.all.return_value = []
+    client.filters.return_value = []
+    adapter = _adapter("destination", client)
+
+    list(adapter.list_changed_since("InfraSite", CursorState(tier=CursorTier.TIMESTAMP, value="2026-01-01T00:00:00Z")))
+    adapter.model_loader("InfraDevice", InfraDevice)
+
+    client.all.assert_called_once_with(
+        kind="InfraDevice", populate_store=True, only=["name", "serial", "site"], prefetch_relationships=True
+    )
+
+
+def test_model_loader_keeps_include_without_prefetch_on_an_old_sdk_after_the_peer_kind(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(infrahub_adapter, "_SDK_SUPPORTS_ONLY", False)
+    client = MagicMock()
+    client.all.return_value = []
+    adapter = _adapter("destination", client)
+
+    adapter.model_loader("InfraSite", InfraSite)
+    adapter.model_loader("InfraDevice", InfraDevice)
+
+    assert client.all.call_args_list[-1].kwargs == {
+        "kind": "InfraDevice",
+        "populate_store": True,
+        "include": ["serial", "site"],
+    }
+
+
+def _relationship(peer: str) -> RelationshipSchemaAPI:
+    return RelationshipSchemaAPI.model_validate({"name": peer.lower(), "peer": peer, "cardinality": "one"})
+
+
+SITE_GENERIC_SCHEMA = GenericSchemaAPI.model_validate(
+    {"name": "GenericSite", "namespace": "Infra", "used_by": ["InfraSite", "InfraBuilding"]}
+)
+
+
+@pytest.mark.parametrize(
+    ("relationships", "kinds_read", "expected"),
+    [
+        pytest.param([("InfraSite", SITE_SCHEMA)], {"InfraSite"}, True, id="node-peer-read"),
+        pytest.param([("InfraSite", SITE_SCHEMA)], set(), False, id="node-peer-not-read"),
+        pytest.param(
+            [("InfraSite", SITE_SCHEMA), ("InfraDevice", DEVICE_SCHEMA)],
+            {"InfraSite"},
+            False,
+            id="one-peer-read-one-not",
+        ),
+        pytest.param([("InfraGenericSite", SITE_GENERIC_SCHEMA)], {"InfraGenericSite"}, True, id="generic-read"),
+        pytest.param(
+            [("InfraGenericSite", SITE_GENERIC_SCHEMA)],
+            {"InfraSite", "InfraBuilding"},
+            True,
+            id="every-implementing-kind-read",
+        ),
+        pytest.param(
+            [("InfraGenericSite", SITE_GENERIC_SCHEMA)], {"InfraSite"}, False, id="one-implementing-kind-not-read"
+        ),
+        pytest.param([], set(), True, id="no-relationship"),
+    ],
+)
+def test_peers_in_store(
+    relationships: list[tuple[str, Any]],
+    kinds_read: set[str],
+    expected: bool,  # noqa: FBT001
+) -> None:
+    pairs = [(_relationship(peer), peer_schema) for peer, peer_schema in relationships]
+    assert _peers_in_store(pairs, kinds_read) is expected
 
 
 def test_source_read_with_only_feeds_filters_and_transforms_the_peer_data() -> None:
