@@ -2008,7 +2008,9 @@ curl --request POST http://127.0.0.1:8000/api/runs \
   }'
 ```
 
-`branch` and `confirm_writes` are also accepted. `POST /runs` accepts only this registered
+`branch` and `confirm_writes` are also accepted. Only an Infrahub destination has branches: for a
+configuration whose destination is another adapter, a request that names a `branch` is refused with
+`422 destination-has-no-branches`, and the run stores no destination branch. `POST /runs` accepts only this registered
 form — `config_id`, `registry_version`, `branch`, `confirm_writes`, and `reason` — and
 forbids extra fields; it does not accept a `sync_name` or `configuration_reference` form.
 A legacy, directory-resolved configuration has no route: the
@@ -2486,6 +2488,7 @@ The schedule routes answer these refusals:
 | 422 | `schedule-cron-invalid` | The cron expression is not valid or does not have five fields. |
 | 422 | `schedule-timezone-invalid` | The time zone name is not known. |
 | 422 | `schedule-left-out-not-applicable` | `write_when_left_out` is `true` and `write_target` is `branch-review`. |
+| 422 | `destination-has-no-branches` | `write_target` is `branch-review` and the destination of the configuration version is not Infrahub. Only an Infrahub destination has branches, so a run cannot write to a branch for review. Use the write target `default-branch`. |
 | 422 | `schedule-setting-not-available` | The write target is not turned on in this build. |
 | 422 | `secret-parameter-refused` | A request field holds a credential. |
 | 422 | `credential-not-found` | A create, or a change that pins another version, names a version whose adapter blocks name a stored credential that does not exist. The message lists the missing names and the command that creates each one. |
@@ -2677,7 +2680,7 @@ refused. Other errors have no `details` field.
 | `404` | The Sync run, schedule (`schedule-not-found`) or run-owned artifact does not exist, or a list filter names an unknown configuration (`configuration-not-found`) or configuration version (`configuration-version-not-found`). |
 | `409` | Idempotency conflict, missing confirmation, an apply of a plan that leaves out records without `confirm_left_out` (`left-out-confirmation-required`), stale checksum, non-cancellable execution, a run that cannot admit another stage (`run-execution-conflict`), or a cancelled write whose outcome is uncertain (`cancellation-ambiguous`). For a registration or a new version: a package whose name another configuration already has (`configuration-name-in-use`). For a cancelled run: an `apply` (`run-cancelled`), or a second cancel (`run-already-cancelled`). A verify, apply or resume of a scheduled run with branch review (`scheduled-run-not-appliable`). The refusals of a schedule request are listed in [Schedules](#schedules). |
 | `410` | The retained plan or artifact has expired, or the orchestrator no longer holds a flow run whose log `GET /runs/{run_id}/logs` reads (`log-expired`). |
-| `422` | Invalid request schema or query parameter (`request-invalid`), a list cursor that does not decode or was issued for another list or other filters (`invalid-cursor`), missing idempotency key, or a secret-bearing flow parameter. |
+| `422` | Invalid request schema or query parameter (`request-invalid`), a list cursor that does not decode or was issued for another list or other filters (`invalid-cursor`), missing idempotency key, or a secret-bearing flow parameter. A `POST /runs` that names a `branch` for a destination other than Infrahub (`destination-has-no-branches`). A registration, a new version or a check whose package sets `destination.settings.branch` for a destination other than Infrahub reports the finding `destination-branch-unsupported`. |
 | `503` | Submission, live orchestration detail, or retained data cannot be confirmed or retrieved, or the orchestrator cannot be reached to read a run's log (`log-unavailable`). For the account routes: a password check or hash that waited more than 5 seconds for a place, or for another check of the same account name (`sign-in-busy`). |
 
 Error messages name "the orchestrator", not Prefect, and never hold its address.

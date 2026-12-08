@@ -39,6 +39,7 @@ from infrahub_sync.configuration.removed_credential_format import (
     CREDENTIAL_FORMAT_REMOVED_REASON,
     STORED_VERSION_FORMAT_REMOVED_MESSAGE,
 )
+from infrahub_sync.configuration.runtime import destination_has_branches
 from infrahub_sync.execution import LiveSecretValues, collect_secret_values, redact
 from infrahub_sync.plan.canonical import canonical_json_bytes
 from infrahub_sync.product_store import (
@@ -376,6 +377,14 @@ def _held_by_slug(
 
 
 @dataclass(frozen=True, slots=True)
+class _Destination:
+    """The destination adapter of a configuration version, and the branch that the version declares or ``None``."""
+
+    name: str
+    declared_branch: str | None
+
+
+@dataclass(frozen=True, slots=True)
 class _Request:
     """What every event and refusal of one schedule request names."""
 
@@ -618,13 +627,13 @@ class ScheduleService:  # pylint: disable=too-many-instance-attributes
         # Checked before the configuration is read, so a caller can ask whether a write target is
         # delivered without registering a configuration first.
         self._require_delivered(context, write_target=write_target)
-        declared_branch = self._declared_branch(context, request.config_id, request.registry_version)
+        destination = self._destination_of(context, request.config_id, request.registry_version)
         self._require_cadence(context, request.cron, request.timezone)
         self._require_write_settings(
             context,
             write_target=write_target,
             write_when_left_out=request.write_when_left_out,
-            declared_branch=declared_branch,
+            destination=destination,
         )
         self._require_valid_for_adapter(context, request.config_id, request.registry_version)
         reserved = self._reserve(receipt, context)
@@ -735,13 +744,13 @@ class ScheduleService:  # pylint: disable=too-many-instance-attributes
                 # turns it off (FR-004); a request that turns it on as well is refused below.
                 merged["write_when_left_out"] = False
             self._refuse_secret_values(target, cron=request.cron, timezone=request.timezone)
-            declared_branch = self._declared_branch(target, schedule.config_id, merged["registry_version"])
+            destination = self._destination_of(target, schedule.config_id, merged["registry_version"])
             self._require_cadence(target, merged["cron"], merged["timezone"])
             self._require_write_settings(
                 target,
                 write_target=merged["write_target"],
                 write_when_left_out=merged["write_when_left_out"],
-                declared_branch=declared_branch,
+                destination=destination,
             )
             self._require_delivered(target, write_target=request.write_target)
             if request.registry_version is not None:
@@ -1423,8 +1432,8 @@ class ScheduleService:  # pylint: disable=too-many-instance-attributes
                 context, 422, "secret-parameter-refused", _secret_message(name), outcome="refused-secret-parameter"
             )
 
-    def _declared_branch(self, context: _Request, config_id: str, registry_version: int) -> str | None:
-        """Return the destination branch that the configuration version declares, or ``None``.
+    def _destination_of(self, context: _Request, config_id: str, registry_version: int) -> _Destination:
+        """Return the destination adapter of the configuration version and the branch it declares.
 
         Raises:
             ServiceAPIError: ``404 configuration-version-not-found``, ``422
@@ -1452,8 +1461,11 @@ class ScheduleService:  # pylint: disable=too-many-instance-attributes
             raise self._refusal(
                 context, 503, "configuration-version-invalid", "the registered configuration version is invalid"
             ) from None
-        declared = (package.configuration.destination.settings or {}).get("branch")
-        return declared if isinstance(declared, str) and declared else None
+        destination = package.configuration.destination
+        declared = (destination.settings or {}).get("branch")
+        return _Destination(
+            name=destination.name, declared_branch=declared if isinstance(declared, str) and declared else None
+        )
 
     def _require_valid_for_adapter(self, context: _Request, config_id: str, registry_version: int) -> None:
         """Validate a configuration version with the active version of its adapter (spec 031, FR-026b).
@@ -1506,10 +1518,22 @@ class ScheduleService:  # pylint: disable=too-many-instance-attributes
             raise self._refusal(context, 422, _cadence_code(error), error.reason) from None
 
     def _require_write_settings(
-        self, context: _Request, *, write_target: str | None, write_when_left_out: bool, declared_branch: str | None
+        self, context: _Request, *, write_target: str | None, write_when_left_out: bool, destination: _Destination
     ) -> None:
-        """Refuse a write target that the configuration version does not allow."""
-        if write_target == "branch-review" and declared_branch is not None:
+        """Refuse a write target that the configuration version does not allow.
+
+        A run with branch review writes to a new branch of the destination, so a destination
+        without branches refuses it (spec 036, FR-013).
+        """
+        if write_target == "branch-review" and not destination_has_branches(destination.name):
+            raise self._refusal(
+                context,
+                422,
+                "destination-has-no-branches",
+                f"the destination adapter {destination.name!r} has no branches, so a run with branch review "
+                "cannot write to a branch for review; use the write target default-branch",
+            )
+        if write_target == "branch-review" and destination.declared_branch is not None:
             raise self._refusal(
                 context,
                 409,

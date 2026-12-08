@@ -1,0 +1,1 @@
+Only an Infrahub destination has branches. For a configuration whose destination is another adapter, the Sync API refuses a schedule with the write target `branch-review` and a run request that names a branch, with `422 destination-has-no-branches`, and registration reports `destination.settings.branch` with the finding `destination-branch-unsupported`.

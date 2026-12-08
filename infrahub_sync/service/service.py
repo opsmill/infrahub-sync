@@ -39,7 +39,8 @@ from infrahub_sync.configuration.removed_credential_format import (
     CREDENTIAL_FORMAT_REMOVED_REASON,
     STORED_VERSION_FORMAT_REMOVED_MESSAGE,
 )
-from infrahub_sync.configuration.runtime import effective_destination_branch
+from infrahub_sync.configuration.runtime import destination_branch as resolve_destination_branch
+from infrahub_sync.configuration.runtime import destination_has_branches
 from infrahub_sync.configuration.storage import UNSUPPORTED_STORE_MESSAGE, UNSUPPORTED_STORE_REASON
 from infrahub_sync.execution import LiveSecretValues, collect_secret_values, redact, sanitize_exception_chain
 from infrahub_sync.plan.canonical import canonical_json_bytes
@@ -521,9 +522,23 @@ class RunService:  # pylint: disable=too-many-public-methods  # the routes and t
             request.config_id, request.registry_version, stage=request.operation
         )
         sync_name = package.configuration.name
+        destination = package.configuration.destination
+        if request.branch is not None and not destination_has_branches(destination.name):
+            raise self._refusal(
+                422,
+                "destination-has-no-branches",
+                f"the destination adapter {destination.name!r} has no branches; send the request without a branch",
+                actor=principal.actor,
+                operation=request.operation,
+                reason=request.reason,
+                outcome="refused-destination-has-no-branches",
+                config_id=request.config_id,
+                registry_version=request.registry_version,
+            )
         # The worker resolves the branch it plans and writes against through the same function,
-        # so the stored branch is the saved plan's destination branch.
-        destination_branch = effective_destination_branch(package.configuration.destination.settings, request.branch)
+        # so the stored branch is the saved plan's destination branch. A destination without
+        # branches has none (spec 036, FR-012).
+        destination_branch = resolve_destination_branch(destination.settings, destination.name, request.branch)
         if request.operation == "sync" and not request.confirm_writes:
             raise self._refusal(
                 409,

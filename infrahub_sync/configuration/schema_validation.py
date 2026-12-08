@@ -65,7 +65,7 @@ from .capabilities import (
     find_adapter_capabilities,
 )
 from .models import ValidationFinding, sort_findings
-from .runtime import effective_destination_branch
+from .runtime import destination_branch, destination_has_branches
 from .validation import _finding_message
 
 if TYPE_CHECKING:
@@ -153,14 +153,15 @@ class DestinationSchemaValidation:
     not_read_reason: str | None = None
 
 
-def resolve_declared_destination_branch(package: ConfigurationPackage) -> str:
+def resolve_declared_destination_branch(package: ConfigurationPackage) -> str | None:
     """Resolve the destination branch validation reads, through the shared rule.
 
     Validation judges declared content and has no run request, so it passes no run
-    branch: the result is the declared branch or ``"main"``. Execution calls the same
-    resolver with the run's branch.
+    branch: the result is the declared branch or ``"main"``, and ``None`` for a destination
+    without branches (spec 036, FR-012). Execution calls the same resolver with the run's branch.
     """
-    return effective_destination_branch(package.configuration.destination.settings, None)
+    destination = package.configuration.destination
+    return destination_branch(destination.settings, destination.name, None)
 
 
 def _finding(*, code: str, location: str, message: str) -> ValidationFinding:
@@ -311,16 +312,17 @@ def _dropdown_findings(package: ConfigurationPackage, normalized: DestinationSch
 
 
 def _access_findings(
-    package: ConfigurationPackage, accessor: DestinationAccessAccessor | None, branch: str
+    package: ConfigurationPackage, accessor: DestinationAccessAccessor | None, branch: str | None
 ) -> tuple[list[ValidationFinding], str | None]:
     """Report the permissions the import account lacks on `branch` and the lineage names it cannot use.
 
     Spec 007 FR-036: one finding per mapped kind the account cannot view, create or update,
     and one per named `source` or `owner` that the account cannot look up, that matches no
     node, or that matches more than one node. The second value is the read failure reason
-    when the access read raised, else ``None``.
+    when the access read raised, else ``None``. The access of an account is read on a branch,
+    so a destination without branches (``branch`` is ``None``) reads none.
     """
-    if accessor is None:
+    if accessor is None or branch is None:
         return [], None
     try:
         access = accessor(package, branch)
@@ -460,7 +462,9 @@ def collect_destination_schema_findings(
         )
     else:
         branch = (
-            options.branch if options is not None and options.branch else resolve_declared_destination_branch(package)
+            options.branch
+            if options is not None and options.branch and destination_has_branches(destination.name)
+            else resolve_declared_destination_branch(package)
         )
         try:
             token = _stored_destination_token(package, options, declarations)

@@ -106,7 +106,7 @@ acceptance scenarios of User Story 3 against stored declarations, with no adapte
   credential of a `peeringmanager` destination is released with the fields of its declaration. Update the callers of
   `RegistryDeclarationSource.for_package` (`infrahub_sync/product_store/store.py:7932`, `:7948`). Test the credential
   release case in `tests/service/test_worker_credentials_route.py`.
-- [ ] T010 [P] [US3] Test destinations without branches (FR-012, FR-013) in
+- [X] T010 [P] [US3] Test destinations without branches (FR-012, FR-013) in
   `tests/configuration/test_destination_branches.py` and `tests/service/test_schedule_admission.py`:
   `destination_has_branches("infrahub")` is true and false for `peeringmanager` and for `my-infrahub`;
   `destination_branch` returns `None` for `peeringmanager` and the result of `effective_destination_branch` for
@@ -114,7 +114,7 @@ acceptance scenarios of User Story 3 against stored declarations, with no adapte
   destination-has-no-branches`; a run request that names a branch for `peeringmanager` is refused with
   `destination-has-no-branches`; `destination.settings.branch` on a `peeringmanager` destination gives the finding
   `destination-branch-unsupported` at `/configuration/destination/settings/branch`.
-- [ ] T011 [US3] Implement T010 (step 4): add `destination_has_branches(name)` (exact name `infrahub`) and
+- [X] T011 [US3] Implement T010 (step 4): add `destination_has_branches(name)` (exact name `infrahub`) and
   `destination_branch(settings, name, run_branch) -> str | None` to `infrahub_sync/configuration/runtime.py`, keeping
   `effective_destination_branch` unchanged; use `destination_branch` in `infrahub_sync/configuration/schema_validation.py:148`,
   `infrahub_sync/service/service.py:482` (refuse a branch for a destination without branches),

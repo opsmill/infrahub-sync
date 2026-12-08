@@ -19,11 +19,13 @@ import json
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from infrahub_sync.adapter_files.declaration import parse_declaration
 from infrahub_sync.adapter_files.libraries import PURE_PLATFORM, PURE_PYTHON_TAG
 from infrahub_sync.product_store import InstallSource, NewAdapterVersion
 from infrahub_sync.product_store.adapter_sources_stored import pack_source
 
 if TYPE_CHECKING:
+    from infrahub_sync.adapter_files.declaration import AdapterFileDeclaration
     from infrahub_sync.product_store import AdapterAction, ProductProjection
 
 PEERINGMANAGER = "peeringmanager"
@@ -57,6 +59,11 @@ def _read(path: Path) -> dict[str, Any]:
 def destination_declaration() -> dict[str, Any]:
     """Return the declaration that states the role `destination`, `create` and `update`, and the schema read."""
     return _read(DESTINATION_DECLARATION)
+
+
+def parsed_destination_declaration() -> AdapterFileDeclaration:
+    """Return the destination declaration as registration parses it, for a test that gives declarations directly."""
+    return parse_declaration(json.dumps(destination_declaration()).encode())
 
 
 def source_only_declaration() -> dict[str, Any]:

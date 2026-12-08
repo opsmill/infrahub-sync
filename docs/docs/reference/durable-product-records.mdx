@@ -48,7 +48,7 @@ not.
 
 The `code` is the stable part of a finding. The message wording and the printed layout may
 change; the code will not. Four enumerations are emitted: the declared-content core's
-thirteen error codes below, the three stored credential codes, the nine destination-schema codes
+fourteen error codes below, the three stored credential codes, the nine destination-schema codes
 (emitted only when `validate` is given an explicit destination-schema opt-in), and the
 three warning-channel codes. When two checks of the declared-content core reach the same
 pointer, the first to judge it is the one that reports.
@@ -59,6 +59,7 @@ pointer, the first to judge it is the one that reports.
 | `adapter-role-mismatch` | The adapter named for this role cannot serve it — most often a source-only adapter declared as the destination. | `/configuration/source` or `/configuration/destination` |
 | `adapter-validator-finding` | The adapter's own configuration check failed, or handed back something unusable. Nothing the adapter said is carried into the message, so read the adapter's own findings for detail. | `/configuration/<role>` |
 | `credential-not-used` | The block names a stored credential with `credential`, but its adapter and `auth_method` use none, for example `auth_method: none`. Remove `credential`. | `/configuration/<role>/credential` |
+| `destination-branch-unsupported` | The package sets `destination.settings.branch`, but the destination is not Infrahub. Only the destination adapter named `infrahub` has branches. Remove `destination.settings.branch`. | `/configuration/destination/settings/branch` |
 | `endpoint-not-absolute` | A `url` or `base_url` setting is not an absolute `http` or `https` URL. | the setting |
 | `endpoint-not-relative` | An `api_endpoint` or `endpoint` setting carries a scheme or a host. It names a path beneath the absolute URL, not a second address. | the setting |
 | `finding-limit-reached` | The package carries more than 256 defects and the rest were not reported. It is reported first, not last, and it is counted as a finding: when it fires the reported set holds 257 items, not 256. Its severity is the highest one among the findings it stands for: `error` when any suppressed finding is an error, `warning` when they are all warnings — so a cut can neither hide an error nor invent one. | the whole package |
