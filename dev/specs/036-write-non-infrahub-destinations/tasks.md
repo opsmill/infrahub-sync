@@ -166,6 +166,12 @@ The run through the installed adapter version is T029, blocked on T281.
   it. Add `tests/plan/test_peer_resolver_protocol.py`, which checks with `ty` and at runtime that
   `infrahub_sync.adapters.infrahub.PeerResolver` and the T002 resolver satisfy the Protocol. Tell the session on
   PR #465 (through the user) before committing.
+  Partly blocked: the Protocol and its test are done. The import change at `write_surface.py:23` is not made,
+  because with it `ty` refuses `InfrahubAdapter` as a `PlannedWriteDestination`
+  (`tests/adapters/test_infrahub_planned_write.py`, `_statically_conforms`): the adapter types the parameter
+  `peers` of `apply_planned_operation` with its own resolver class, which is narrower than the Protocol. The
+  fix is that annotation in `infrahub_sync/adapters/infrahub.py`, which this specification does not change; the
+  import change waits for it (PR #465, or the move of the Infrahub module).
 
 **Checkpoint**: the P1 path works with a destination passed in directly; T001 passes.
 
