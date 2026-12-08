@@ -1,0 +1,373 @@
+tests/service/test_sign_in.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 14,58
+tests/adapter_files/git_server.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 26
+infrahub_sync/service/schedule_cadence.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 13,98
+tests/service/test_stage_scratch.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 11,86
+tests/service/test_prefect_wording.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 16,95,134
+infrahub_sync/service/orchestration.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 6,41
+tests/service/test_read_progress.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 10,39
+tests/runtime_schema/test_worker_path.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 8,674,704
+tests/service/test_liveness_policy.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 6,110,131,201,239,276,318,367,444,497,585,620,642,650,667,685,703,747,813,848,904,909,926,970,1040,1051,1063,1077
+tests/adapter_files/package_index.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 36,105
+tests/client/test_wait.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 5,13
+tests/product_store/test_side_read_columns.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 8,107
+tests/service/test_apply_guard.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 13,426
+infrahub_sync/product_store/adapter_installs.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 29,351
+infrahub_sync/service/paging.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 24,119,141
+tests/service/test_registered_schema_guard.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 17,192,199
+tests/service/test_schedule_admission.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 11,41-42,88,335
+tests/service/test_automatic_resume.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 6,70,489,527,1051,1063,1242,1568
+infrahub_sync/service/apply_guard.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 30-31,466
+tests/service/test_prefect_scheduler_creates_flow_runs.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 13,40
+tests/service/test_orchestration_logs.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 5,26
+infrahub_sync/service/health.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 28,262
+infrahub_sync/plan/writer.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 27,319
+tests/service/test_admin_account.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 11,50
+tests/product_store/test_internal_artifacts.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 5,85
+infrahub_sync/product_store/worker_readiness.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 19,110
+tests/service/test_flow_and_prefect.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 5,10,215,246,1764,1773,1821
+tests/service/test_adapter_events.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 6,17
+infrahub_sync/service/events.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 10,205,295,365,438,513,550,587
+tests/client/test_credential_methods.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 11,30
+infrahub_sync/product_store/models.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 10,145,376
+tests/cli/test_account_commands.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 7,32,180-185
+tests/cli/test_client_commands.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 10,80,1084
+tests/cli/test_runs_resume.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 13,45-46,323
+tests/service/test_status_observation_budget.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 16,48
+tests/service/test_worker_run_binding.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 12,53,60
+tests/product_store/test_stored_credentials.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 17,46
+tests/adapter_files/test_loading.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 23,98,594
+tests/service/test_verify_destination.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 17,182,189
+tests/product_store/test_plan_step_column.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 7,134
+tests/service/test_apply_versus_verify_race.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 24,56
+tests/cache/test_safe_watermarks.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 6,37,126
+tests/product_store/test_stopped_sync_admission.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 30,57,130,156,184,257,316,346,368
+infrahub_sync/service/apply_progress.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 28,52
+infrahub_sync/service/adapter_preheat.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 37,122
+infrahub_sync/service/maintained_adapters.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 22,243
+tests/service/test_failure_cause_credentials.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 27,127,175
+tests/plan/test_canonical.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 14,42
+tests/product_store/test_apply_progress.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 7,31,89
+tests/product_store/test_account_deletion.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 18,35
+infrahub_sync/product_store/adapter_sources.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 25,110
+development/bench/runtime.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 14
+tests/service/test_verify_destination_report.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 19,51
+infrahub_sync/product_store/run_adapter_uses.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 16,38
+tests/product_store/test_resume_admissions.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 22,52,98,249,287,513
+tests/service/execution_fixtures.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 14,56
+infrahub_sync/service/flow.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 16,638,819,1481,1595,1692,1775,1822,2057,2185,2196,2539,2825
+tests/service/test_start_check.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 12,39
+tests/service/test_installed_flow_identity.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 36-37
+tests/client/test_client.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 6,48,1088-1089,1109,1239
+tests/plan/test_verify.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 18,51
+tests/integration/test_managed_write_guard_live.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 54
+tests/service/test_adapter_history_route.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 12,35
+tests/product_store/test_sizing.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 3,39
+infrahub_sync/service/schedule_admission.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 14,171
+tests/service/test_sync_checkpoint_order.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 14,155,162
+development/bench/records.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 302
+scripts/capture_ui_screenshots.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 17,37
+tests/service/test_orchestration_pool.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 5,19
+tests/product_store/test_receipt_kinds.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 11,24
+infrahub_sync/service/schedules.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 16,432
+tests/product_store/test_configuration_baseline.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 15,41,117,138,158,378
+tests/service/test_managed_write_guard.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 18,134,192,201,392,402,512,534,569,591,594,596
+tests/cache/test_destination_local_id_snapshot.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 21,139
+tests/cli/test_credentials_command.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 8,32
+tests/service/test_plan_report_routes.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 20,69
+tests/service/test_schedule_automatic_resume.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 13,100,171,346
+tests/service/prefect_launch.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 12
+tests/product_store/test_credential_admission.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 18,39,312,318
+tests/client/test_models.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 6,124,280,292,334,373,436,438-439,698-699,728,731,857
+tests/service/test_service_worker.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 7,10,416
+tests/cli/test_schedule_commands.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 7,38
+tests/dev_stack/conftest.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 23
+tests/service/test_sync_left_out_stop.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 22,132,160,168
+tests/service/test_paging.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 7,146-147
+tests/service/test_account_resolver.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 9,30
+tests/service/test_schedule_takeover.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 11,56
+tests/service/test_prefect_creates_the_next_start.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 19,62,73,90
+tests/product_store/test_contract.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 14,294,551,559,606,619,961,1121,1200,1208,1232,1255,1294-1296,1302,1358,1375,1391,1439,1457,1491,1528,1570,1611,1648,1664,1717,1843,1911,1961,2012,2061,2097,2127,2168,2229,2272,2321,2364,2393,2440,2607,2922,3066-3067,3082,3135,3733,3789,3799,3900,3950-3952,3966,3972,3978,4550,4958,5032,5235,5280,5532-5534,5562,5914
+tests/runtime_schema/test_registered_execution.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 19,503
+infrahub_sync/service/service.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 15,403,499,949,1804,1885,2196
+tests/service/test_failure_without_traceback.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 13,89
+tests/client/test_account_client.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 7,35
+infrahub_sync/adapters/infrahub.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 7,935,957
+tests/service/test_stage_stored_credentials.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 18,101,130,262,296,455
+tests/service/test_resume_run.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 25,214,219,247,253,333,421,547,605,611,735,741,843,891,916,1039,1043,1244,1459
+infrahub_sync/product_store/store.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 14,544,4402,4685,5689,7788,7815,7857,7863,7883,7922,8068,8081,8150,8181,8188,8192,9604,9661,9758,9952,9961,9970,10712,10983
+tests/product_store/test_postgresql_isolation.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 13,17,418,488,530
+tests/plan/test_review.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 22,396
+tests/service/test_event_transactions.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 11,37
+infrahub_sync/product_store/adapter_versions.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 20,156
+tests/service/test_released_value_redaction.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 18,448
+tests/service/test_apply_left_out_confirmation.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 19,289,302
+tests/service/test_http_api.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 10,325,358,459,486,637,868,1075,1121,1181,1252,1637,1938,2026,2105,2938,2996
+tests/service/test_apply_progress_observer.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 10,28
+tests/cli/test_adapters_command.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 12,31
+tests/service/test_worker_configuration_directory.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 11,51
+tests/product_store/test_configs_service.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 14,269-271,295-297
+infrahub_sync/product_store/adapter_sources_stored.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 27,210
+tests/product_store/test_adapter_removal.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 25,118
+tests/service/test_run_roles.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 6,184
+infrahub_sync/product_store/stored_credentials.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 25,199
+infrahub_sync/product_store/accounts.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 22,255
+tests/plan/test_source_identity_collision.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 6,240,303
+tests/integration/test_isolated_worker_handoff_integration.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 32,225,243
+tests/product_store/sample_adapters.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 15,38
+tests/cache/test_incremental_engine.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 1,95,128,164
+tests/product_store/test_accounts.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 12,38
+tests/cache/test_parquet_io.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 5,57,68
+tests/service/test_run_logs_route.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 6,39
+tests/service/test_adapter_removal_route.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 21,113
+tests/product_store/test_bootstrap_record.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 12,31-32
+tests/service/test_schedule_left_out.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 12,333
+tests/client/test_schedules.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 6,28,383
+tests/plan/test_models.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 13,546
+tests/service/test_bootstrap_adapters.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 20,68
+tests/service/test_schedule_missed_starts.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 12,42-43,86,430
+tests/client/test_adapters.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 11,41
+tests/service/test_run_artifact.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 12,27
+tests/service/test_apply_checkpoint_order.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 16,176,183,364,371
+infrahub_sync/service/config_routes.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 4,588
+tests/service/health_fixtures.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 8,61
+tests/service/test_worker_proposed_change_states_route.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 21,83
+tests/service/account_api.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 19,52
+tests/compose/test_external_store.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 559
+tests/plan/test_checksum.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 20,209
+tests/product_store/test_audit_event_migration.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 11,31
+tests/service/test_registered_plan_apply.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 6,71,78,293,300
+tests/service/test_run_log.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 6,15
+tests/service/test_worker_route_boundary.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 26,52
+tests/service/test_plan_step.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 12,47
+infrahub_sync/service/plan_step.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 21,46
+infrahub_sync/execution.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 40,914,1367
+tests/service/test_artifact_confidentiality.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 6,112
+tests/integration/test_service_storage_integration.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 6,59,89,125,148,164
+tests/configuration/test_conversion_declarations.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 5,75
+tests/service/test_flow_adapter_loading.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 18,150,520,726,738
+tests/product_store/test_schedules.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 17,73-74,1496
+development/netbox/datasets/netbox_api.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 6
+infrahub_sync/cli_accounts.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 20,246
+tests/service/test_trust_store.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 31
+tests/integration/test_infrahub_lineage_integration.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 70,599,1279
+tests/service/test_sync_store_policy.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 6,59,134,207,238
+tests/product_store/test_write_admission.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 22,51,122,241,293,299,539,545,583,614,649,679,697,874,905
+tests/adapter_files/connect_proxy.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 17
+tests/service/test_worker_claim.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 7,10,84,176,334
+tests/product_store/test_credential_deletion.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 19,44
+tests/service/test_events_route.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 6,49,297,420
+infrahub_sync/client/client.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 12
+tests/configuration/test_contracts.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 13,711
+tests/service/test_run_log_next_step.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 12,110,293,515,783
+infrahub_sync/service/auth.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 15,111
+tests/service/test_plan_checkpoint.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 12,64,354
+tests/service/test_adapter_preheat.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 22,62-63
+tests/product_store/test_adapter_versions.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 19,60,949
+tests/service/test_account_presentation.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 12,70
+infrahub_sync/service/read_progress.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 14,45
+infrahub_sync/cache/paths.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 7,69
+tests/service/test_cancel_planned_run.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 9,137,163,180,200,460
+tests/cli/test_login_commands.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 7,32
+tests/service/test_schedule_branch_review.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 16,56
+tests/cache/test_incremental_helpers.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 133,141
+tests/product_store/test_automatic_resumes.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 13,39,126
+infrahub_sync/service/liveness.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 8,320
+tests/service/test_worker_account.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 12,61
+tests/product_store/test_account_roles.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 6,57
+tests/product_store/test_sign_in_attempts.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 11,31
+tests/service/test_health_adapters.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 20,68,547,574
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "64a0079f0cc24ef88942d0fc8520d2018921e3b7",
+  "prompts": {},
+  "sessions": {
+    "s_a92f64a5701aea": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b6646cdc-761f-49ae-8ecb-fd1a240d5946",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
