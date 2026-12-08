@@ -1,0 +1,32 @@
+infrahub_sync/service/settings.py
+  s_f029e0e96f516c::t_a185379d45c8b9 3-5,28
+tests/service/test_settings.py
+  s_f029e0e96f516c::t_3915c3defa6aab 88-96
+infrahub_sync/service/service.py
+  s_f029e0e96f516c::t_e25fc21ae0beed 762
+infrahub_sync/service/app.py
+  s_f029e0e96f516c::t_a185379d45c8b9 645
+tests/service/test_resume_run.py
+  s_f029e0e96f516c::t_e4c000f4d2bb6a 180
+  s_f029e0e96f516c::t_c769e36b3a6ef6 240
+tests/service/test_http_api.py
+  s_f029e0e96f516c::t_3915c3defa6aab 1516-1559
+dev/specs/035-remove-plan-approval/tasks.md
+  s_f029e0e96f516c::t_3691a8741fda08 42-44
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "af75d41c8532e523e1aa5b66e84e3523daaf6f26",
+  "prompts": {},
+  "sessions": {
+    "s_f029e0e96f516c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f5607306-e3e7-4a52-bd7f-4f555dc38226",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
