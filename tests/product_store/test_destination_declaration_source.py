@@ -13,7 +13,7 @@ copies of the adapter projects that `tests/conftest.py` otherwise adds.
 from __future__ import annotations
 
 import sys
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -121,7 +121,7 @@ class _RunThatLoaded:
             adapter_name=SAMPLE,
             adapter_version="1.0.0",
             sha256="0" * 64,
-            recorded_at=datetime(2026, 12, 8, tzinfo=timezone.utc),
+            recorded_at=datetime(2026, 12, 8, tzinfo=UTC),
         )
 
 
