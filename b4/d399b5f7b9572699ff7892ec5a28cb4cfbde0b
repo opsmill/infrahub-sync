@@ -1,0 +1,89 @@
+tests/test_maintained_adapters_release_check.py
+  s_a92f64a5701aea::t_629801bd0b69a5 1-133
+  s_a92f64a5701aea::t_3be5227f7c6872 134-135
+infrahub_sync/product_store/pending_installs.py
+  s_a92f64a5701aea::t_7473efddebd604 1-110
+infrahub_sync/service/adapter_bootstrap.py
+  s_a92f64a5701aea::t_2530beb0ac1d09 1,3-23,31-52,58-264
+  s_a92f64a5701aea::t_589da85b144779 265-269
+RELEASING.md
+  s_a92f64a5701aea::t_eef5c144a991c3 205-215
+dev/specs/031-registered-adapters/contracts/cli.md
+  s_a92f64a5701aea::t_3b18c606ddd6bb 51-52,81-83,244-246
+dev/specs/031-registered-adapters/contracts/http-api.md
+  s_a92f64a5701aea::t_9ad89a2b700302 80-84,826-830,904-908
+dev/specs/031-registered-adapters/contracts/web-interface.md
+  s_a92f64a5701aea::t_86e748b1c7ff2d 97-98
+dev/specs/031-registered-adapters/data-model.md
+  s_a92f64a5701aea::t_e5e9b56c4223a6 549-566
+dev/specs/031-registered-adapters/tasks.md
+  s_a92f64a5701aea::t_4698553d500e56 2253,2259-2262,2373,2378-2384,2389-2396,2408,2411-2413,2428,2440-2452,2464,2472-2479,2486-2491,2496-2499
+frontend/src/api/types.generated.ts
+  s_a92f64a5701aea::t_c3b53499ef59f6 1162-1163,1348,1439-1440,1450,1697-1701,1727-1730,2701-2754
+frontend/src/domain/adapters.test.ts
+  s_a92f64a5701aea::t_09f3b10e61a0a1 19,87,117,123-129,213-216,221,234,237
+frontend/src/domain/adapters.ts
+  s_a92f64a5701aea::t_5419f4efd47b94 8-12,31
+frontend/src/features/adapters/AdaptersPage.test.tsx
+  s_a92f64a5701aea::t_2e027a78dc8e7a 22,57,107,376-379,382,384,408,427-450,504
+frontend/src/features/adapters/AdaptersPage.tsx
+  s_a92f64a5701aea::t_5ae043c401243d 128-129,176-183
+infrahub_sync/adapter_files/loading.py
+  s_a92f64a5701aea::t_a1d1e6b55347e5 127,192-193,204,211,308-311,733-740,761-763
+infrahub_sync/cli_adapters.py
+  s_a92f64a5701aea::t_ea9d8329d1c781 38,262-266,278,302-303,337-338,385-389
+infrahub_sync/client/__init__.py
+  s_a92f64a5701aea::t_3a9033e7932997 33,137
+infrahub_sync/client/models.py
+  s_a92f64a5701aea::t_5eac79c0ae444d 799-808,825-829,844-845,856-862,865,870-875,878,886,1915-1932,1934,1940
+infrahub_sync/product_store/store.py
+  s_a92f64a5701aea::t_a55789951edb4e 57,171,418,1863-1868,6421-6423,6569-6583,8805-8816
+infrahub_sync/service/adapter_actions.py
+  s_a92f64a5701aea::t_bfd371dbe7e721 78,97,139,281,283,300,347-360,379-384,408,547,601-705,819-845
+infrahub_sync/service/adapter_health.py
+  s_a92f64a5701aea::t_b0cb25a2864c2f 11-13,16-17,40,49,72-75,147-156,171,179-180
+infrahub_sync/service/adapter_models.py
+  s_a92f64a5701aea::t_72c927bce9073c 82-99,105-106,113
+infrahub_sync/service/app.py
+  s_a92f64a5701aea::t_1e6c28a99cd4a1 3-4,8,36,42,62,537-568,573,592-596,619,641-645,651-664,667-669,752,911
+infrahub_sync/service/failure_cause.py
+  s_a92f64a5701aea::t_6b1a27c52ff03a 680-683,705-706,763-768
+infrahub_sync/service/maintained_adapters.py
+  s_a92f64a5701aea::t_09bea365cdfd14 9-11,22,24,30-34,39,164-245
+infrahub_sync/service/serve.py
+  s_a92f64a5701aea::t_f0f0f4aa461802 36,304-306,315
+tests/adapter_files/test_loading.py
+  s_a92f64a5701aea::t_3d96c6161e5be1 41,542-571
+tests/cli/test_adapter_source_names.py
+  s_a92f64a5701aea::t_1b336d56f34d02 28,67
+tests/cli/test_adapters_command.py
+  s_a92f64a5701aea::t_53ab80e96bfa5a 173-206
+tests/compose/test_bootstrap_idempotence.py
+  s_a92f64a5701aea::t_ed2ddd7f74ef40 110-123,142,172-178
+tests/fixtures/adapter_source_names.json
+  s_a92f64a5701aea::t_5d0c9646c70a1b 15,17
+tests/service/test_adapter_install.py
+  s_a92f64a5701aea::t_16bf764e36108c 154
+tests/service/test_bootstrap_adapters.py
+  s_a92f64a5701aea::t_fb875dee76888d 1,7-11,16-18,22,29,32-46,49-50,52-55,58,60-62,65,238-606
+tests/service/test_failure_cause.py
+  s_a92f64a5701aea::t_16c9ab3aa1aabc 629-646
+tests/service/test_health_adapters.py
+  s_a92f64a5701aea::t_8c589fbd60e390 36,127,129,131-138,326-360,475-477,581,641,675-676,699-702,803-805
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "b4d399b5f7b9572699ff7892ec5a28cb4cfbde0b",
+  "prompts": {},
+  "sessions": {
+    "s_a92f64a5701aea": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b6646cdc-761f-49ae-8ecb-fd1a240d5946",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
