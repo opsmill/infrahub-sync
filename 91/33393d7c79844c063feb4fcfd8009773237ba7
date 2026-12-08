@@ -1,0 +1,54 @@
+changelog/+convert-installed-destination.changed.md
+  s_0d23ea8744f689::t_b1847d310b3547 1
+infrahub_sync/configuration/conversion.py
+  s_0d23ea8744f689::t_3e14eeea77f863 433-445
+  s_a6acd33c745d86::t_70b54fa738df5e 495-498,501-502,548
+infrahub_sync/configuration/conversion_live_schema.py
+  s_0d23ea8744f689::t_34375ca9e5869d 81-83
+dev/specs/036-write-non-infrahub-destinations/tasks.md
+  s_0d23ea8744f689::t_cb230029fede74 231,236
+tests/adapter_files/test_names.py
+  s_0d23ea8744f689::t_b8cfaf94d4223a 5-6,25-26
+docs/docs/development/knowledge/v2-configuration-conversion.md
+  s_a6acd33c745d86::t_e096cf09dcb71c 27,33-34,36-38,40-46
+docs/docs/reference/cli.mdx
+  s_a6acd33c745d86::t_66f96c3d0391a2 444-451,455-460,478,494-495,521-522
+infrahub_sync/cli.py
+  s_a6acd33c745d86::t_65b3cc8f78ae01 8,33,86,88,1094-1112,1114,1119-1120,1122-1124,1126-1127,1129-1130,1134,1203,1208-1211,1217-1224,1228-1233,1251,1267-1268,1279,1289,1305
+infrahub_sync/configuration/conversion_declarations.py
+  s_a6acd33c745d86::t_df3e73bfee9cfb 1,6-9,21-26,70,72-76,83,87,94-95,97-100,106,110-111,113-114,116,119-122,124-130,133,139-150,152,154-155,157,160
+tests/cli/test_convert_command.py
+  s_a6acd33c745d86::t_b601189c53d91a 20,24,594-597,626,633,651-729
+tests/configuration/test_conversion.py
+  s_a6acd33c745d86::t_2fac5d7507bf74 6,15,32,39-53,1100-1101,1165-1222
+tests/configuration/test_conversion_declarations.py
+  s_a6acd33c745d86::t_85c61487a84d36 1-5,9-10,16,29-35,38,62-67,70-71,80-86,149-243
+tests/configuration/test_conversion_examples.py
+  s_a6acd33c745d86::t_d479a502fb942e 5-7,31,34,66,180-197
+tests/configuration/test_conversion_live_schema.py
+  s_a6acd33c745d86::t_069b46bcf4bef7 13,21,197-211
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "9133393d7c79844c063feb4fcfd8009773237ba7",
+  "prompts": {},
+  "sessions": {
+    "s_0d23ea8744f689": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5e430f5b-a0de-4ff1-8af8-4f2a92870eaa",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    },
+    "s_a6acd33c745d86": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-abackport-only-957dc0169c11f00c",
+        "model": "unknown"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
