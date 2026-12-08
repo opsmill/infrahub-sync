@@ -337,7 +337,8 @@ omits `order:`, Infrahub Sync derives the write order from the mapping reference
 `infrahub-sync sync --config-id <config-id> --version <version> --branch netbox-import
 --reason "..."` is the one-step alternative: it calculates and writes a new plan in the
 same run, with no stop for review. Choose it once you trust the mapping and no longer need
-to review each plan before it writes.
+to review each plan before it writes. It asks you to confirm the destination branch before it
+starts.
 
 Run the same `plan` again to confirm the branch matches NetBox. After a successful import,
 the plan lists no creates, apart from records that other users added to the demo in the

@@ -687,6 +687,7 @@ def test_sync_no_wait_returns_service_identity_without_polling(client: MagicMock
     result = _invoke(
         client,
         "sync",
+        "--yes",
         "--config-id",
         "edge-sync",
         "--version",
@@ -717,7 +718,7 @@ def test_sync_no_wait_returns_service_identity_without_polling(client: MagicMock
 @pytest.mark.parametrize(
     "command",
     [
-        ("sync", "--config-id", "edge-sync", "--version", "1", "--reason", "sync inventory"),
+        ("sync", "--yes", "--config-id", "edge-sync", "--version", "1", "--reason", "sync inventory"),
         ("apply", "service-run-1", "--expected-checksum", CHECKSUM, "--reason", "apply plan"),
     ],
 )
@@ -741,7 +742,7 @@ def test_completed_writes_stay_successful_when_the_plan_cannot_be_read(
     client.wait_for_run.side_effect = None
     client.get_plan.side_effect = error
     arguments = (
-        ("--config-id", "edge-sync", "--version", "1")
+        ("--yes", "--config-id", "edge-sync", "--version", "1")
         if operation == "sync"
         else ("service-run-1", "--expected-checksum", CHECKSUM)
     )
@@ -932,7 +933,7 @@ def _terminal(phase: str) -> RunTerminalError:
     ("arguments", "stage"),
     [
         (("diff", "--config-id", "edge-sync", "--version", "1", "--reason", "review"), "plan"),
-        (("sync", "--config-id", "edge-sync", "--version", "1", "--reason", "sync now"), "sync"),
+        (("sync", "--yes", "--config-id", "edge-sync", "--version", "1", "--reason", "sync now"), "sync"),
         (("apply", "service-run-1", "--expected-checksum", CHECKSUM, "--reason", "apply reviewed plan"), "apply"),
         (("verify", "service-run-1"), "verify"),
     ],
@@ -1095,7 +1096,7 @@ def test_only_runs_show_prints_the_side_reads(client: MagicMock, command: Litera
     getattr(client, command).return_value = _with_reads(_run(operation=command), reads)
     arguments = {
         "plan": ("--config-id", "edge-sync", "--version", "1", "--reason", "review", "--no-wait"),
-        "sync": ("--config-id", "edge-sync", "--version", "1", "--reason", "sync", "--no-wait"),
+        "sync": ("--yes", "--config-id", "edge-sync", "--version", "1", "--reason", "sync", "--no-wait"),
         "apply": ("service-run-1", "--expected-checksum", CHECKSUM, "--reason", "apply", "--no-wait"),
     }[command]
 
@@ -1773,6 +1774,7 @@ def test_wait_timeout_preserves_run_and_last_product_state(client: MagicMock) ->
     result = _invoke(
         client,
         "sync",
+        "--yes",
         "--config-id",
         "edge-sync",
         "--version",
@@ -1794,6 +1796,7 @@ def test_invalid_wait_input_maps_to_exit_two(client: MagicMock, argument: str) -
     result = _invoke(
         client,
         "sync",
+        "--yes",
         "--config-id",
         "edge-sync",
         "--version",
@@ -1820,6 +1823,7 @@ def test_keyboard_interrupt_stops_only_the_local_wait(client: MagicMock) -> None
     result = _invoke(
         client,
         "sync",
+        "--yes",
         "--config-id",
         "edge-sync",
         "--version",
@@ -1847,6 +1851,7 @@ def test_wait_transport_error_prints_last_observed_product_state(client: MagicMo
     result = _invoke(
         client,
         "sync",
+        "--yes",
         "--config-id",
         "edge-sync",
         "--version",
@@ -1867,6 +1872,7 @@ def test_mutation_transport_failure_still_discloses_the_retry_key(client: MagicM
     result = _invoke(
         client,
         "sync",
+        "--yes",
         "--config-id",
         "edge-sync",
         "--version",
@@ -2025,7 +2031,7 @@ def test_removed_credential_format_refusal_names_what_replaces_it(
         pytest.param(("plan", "--config", "edge-sync", "--version", "1"), "plan", id="plan"),
         pytest.param(("verify", "service-run-1"), "verify", id="verify"),
         pytest.param(("runs", "cancel", "service-run-1", "--yes"), "cancel_run", id="runs-cancel"),
-        pytest.param(("sync", "--config-id", "edge-sync", "--version", "1"), "sync", id="sync"),
+        pytest.param(("sync", "--yes", "--config-id", "edge-sync", "--version", "1"), "sync", id="sync"),
         pytest.param(("apply", "service-run-1", "--expected-checksum", CHECKSUM), "apply", id="apply"),
     ],
 )
@@ -2671,7 +2677,7 @@ _RESOLVING_COMMANDS = [
         id="plan",
     ),
     pytest.param(
-        ("sync", "--config-id", "{config}", "--version", "1", "--no-wait"),
+        ("sync", "--yes", "--config-id", "{config}", "--version", "1", "--no-wait"),
         lambda client: client.sync.call_args.args[0].config_id,
         lambda client: client.sync,
         id="sync",
@@ -2915,6 +2921,7 @@ def test_a_client_input_error_for_another_argument_prints_no_hint(client: MagicM
     result = _invoke(
         client,
         "sync",
+        "--yes",
         "--config-id",
         "edge-sync",
         "--version",
@@ -3546,3 +3553,69 @@ def test_configs_versions_prints_the_adapter_versions_that_each_version_was_vali
         "validated_with: netbox 1.4.0, netbox 1.5.0",
         "validated_with: <none>",
     ]
+
+
+def _sync_version(settings: dict[str, Any]) -> ConfigurationVersionResource:
+    return _version().model_copy(
+        update={
+            "declared_content": {
+                "name": "edge-sync",
+                "configuration": {"destination": {"name": "infrahub", "settings": settings}},
+            }
+        }
+    )
+
+
+def test_sync_without_yes_refuses_when_not_interactive(client: MagicMock) -> None:
+    result = _invoke(client, "sync", "--config-id", "edge-sync", "--version", "1")
+
+    assert result.exit_code == 2
+    assert "--yes" in result.stderr
+    client.sync.assert_not_called()
+
+
+@pytest.mark.parametrize(("answer", "written"), [("y\n", True), ("n\n", False)])
+def test_sync_prompts_with_the_destination_branch_when_interactive(
+    client: MagicMock, monkeypatch: pytest.MonkeyPatch, answer: str, *, written: bool
+) -> None:
+    monkeypatch.setattr("infrahub_sync.cli._stdin_is_interactive", lambda: True)
+    client.get_config_version.return_value = _sync_version({"url": "http://infrahub:8000"})
+    client.wait_for_run.return_value = _run(operation="sync", terminal=("completed", "succeeded"))
+    client.wait_for_run.side_effect = None
+
+    result = RUNNER.invoke(
+        app,
+        ["sync", "--config-id", "edge-sync", "--version", "1", "--branch", "import"],
+        obj={"client": client},
+        input=answer,
+    )
+
+    assert "Write to branch import of infrahub at http://infrahub:8000?" in result.output
+    assert client.sync.called is written
+    assert result.exit_code == (0 if written else 1), result.output
+
+
+def test_sync_prompt_names_the_branch_the_version_declares(client: MagicMock, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("infrahub_sync.cli._stdin_is_interactive", lambda: True)
+    client.get_config_version.return_value = _sync_version({"url": "http://infrahub:8000", "branch": "declared"})
+
+    result = RUNNER.invoke(
+        app,
+        ["sync", "--config-id", "edge-sync", "--version", "1", "--branch", "typed"],
+        obj={"client": client},
+        input="n\n",
+    )
+
+    assert "Write to branch declared of infrahub" in result.output
+    client.sync.assert_not_called()
+
+
+def test_sync_with_yes_asks_nothing_and_reads_no_version(client: MagicMock) -> None:
+    client.wait_for_run.return_value = _run(operation="sync", terminal=("completed", "succeeded"))
+    client.wait_for_run.side_effect = None
+
+    result = _invoke(client, "sync", "--yes", "--config-id", "edge-sync", "--version", "1")
+
+    assert result.exit_code == 0, result.output
+    client.sync.assert_called_once()
+    client.get_config_version.assert_not_called()

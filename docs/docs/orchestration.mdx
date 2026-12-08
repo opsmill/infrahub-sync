@@ -481,8 +481,9 @@ run a CLI command on a schedule and capture its output can start that command. S
 
 ### Cron
 
-A cron entry submits `infrahub-sync sync --config-id <id> --version <version> --reason
-"scheduled sync"` at the times of the entry. Output and exit codes are captured by your normal
+A cron entry submits `infrahub-sync sync --yes --config-id <id> --version <version> --reason
+"scheduled sync"` at the times of the entry. A cron entry has no terminal, so `--yes` replaces the
+confirmation that `sync` asks for. Output and exit codes are captured by your normal
 cron logging.
 
 **When this works well:**

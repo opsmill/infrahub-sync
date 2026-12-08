@@ -101,6 +101,7 @@ from infrahub_sync.configuration.removed_credential_format import (
     CREDENTIAL_FORMAT_REMOVED_REASON,
     STORED_VERSION_FORMAT_REMOVED_MESSAGE,
 )
+from infrahub_sync.configuration.runtime import effective_destination_branch
 from infrahub_sync.configuration.storage import UNSUPPORTED_STORE_MESSAGE, UNSUPPORTED_STORE_REASON
 from infrahub_sync.demo import prepare as demo_prepare
 from infrahub_sync.demo.errors import DemoError
@@ -2109,9 +2110,12 @@ def _admit_run(
     wait: bool,
     wait_timeout: float,
     poll_interval: float,
+    confirm: Callable[[SyncClient, str], None] | None = None,
 ) -> tuple[SyncClient, RunResource]:
     client = _waiting_client(ctx, wait_timeout=wait_timeout, poll_interval=poll_interval)
     config_id = _config_id(ctx, config)
+    if confirm is not None:
+        confirm(client, config_id)
 
     def submit(key: str) -> RunResource:
         request = _operation_request(
@@ -2136,6 +2140,28 @@ def _admit_run(
         _echo_stage_failure(client, error.run_id, stage=operation)
         raise
     return client, completed
+
+
+def _sync_confirmation(client: SyncClient, config_id: str, version: int, branch: str | None) -> str:
+    """Name the destination and the branch that a sync of this version writes to, as the web interface does.
+
+    The branch resolves as the worker resolves it: the branch the version declares, then --branch,
+    then ``main``.
+    """
+    declared = client.get_config_version(config_id, version).declared_content
+    configuration = declared.get("configuration")
+    destination = configuration.get("destination") if isinstance(configuration, dict) else None
+    destination = destination if isinstance(destination, dict) else {}
+    settings = destination.get("settings")
+    settings = settings if isinstance(settings, dict) else {}
+    target = effective_destination_branch(settings, branch)
+    name = destination.get("name") or "the destination"
+    address = settings.get("url") or settings.get("base_url")
+    where = f"{name} at {address}" if isinstance(address, str) and address else str(name)
+    return (
+        f"Write to branch {_display(target)} of {_display(where)}? "
+        "The sync plans and writes in one run, with no review of the plan."
+    )
 
 
 @app.command("plan")
@@ -2195,8 +2221,24 @@ def sync_cmd(
     wait: bool = typer.Option(True, "--wait/--no-wait", help="Wait for this run's execution."),  # noqa: FBT003
     wait_timeout: float = typer.Option(DEFAULT_WAIT_TIMEOUT, "--wait-timeout", help="Bounded wait in seconds."),
     poll_interval: float = typer.Option(DEFAULT_POLL_INTERVAL, "--poll-interval", help="Poll interval in seconds."),
+    yes: bool = typer.Option(False, "--yes", help="Write without asking for confirmation."),  # noqa: FBT003
 ) -> None:
-    """Create a confirmed synchronization run."""
+    """Plan and write to the destination in one run, after a confirmation that names the destination branch."""
+
+    def confirm(client: SyncClient, config_id: str) -> None:
+        if yes:
+            return
+        if not _stdin_is_interactive():
+            typer.echo(
+                "error: sync needs --yes when standard input is not interactive, "
+                "because it writes to the destination without a reviewed plan",
+                err=True,
+            )
+            raise typer.Exit(2)
+        if not typer.confirm(_sync_confirmation(client, config_id, version, branch), default=False):
+            typer.echo("nothing written", err=True)
+            raise typer.Exit(1)
+
     with _client_errors():
         client, completed = _admit_run(
             ctx,
@@ -2209,6 +2251,7 @@ def sync_cmd(
             wait=wait,
             wait_timeout=wait_timeout,
             poll_interval=poll_interval,
+            confirm=confirm,
         )
         if wait:
             _echo_run(completed)

@@ -41,7 +41,7 @@ $ infrahub-sync [OPTIONS] COMMAND [ARGS]...
 * `logout`: Sign out: end the session saved for this...
 * `password`: Change the password of your account.
 * `plan`: Create a plan run and review its saved...
-* `sync`: Create a confirmed synchronization run.
+* `sync`: Plan and write to the destination in one...
 * `apply`: Apply a service-owned plan after binding...
 * `verify`: Check that the named run&#x27;s saved plan...
 * `whoami`: Show the account of the API token or the...
@@ -135,7 +135,7 @@ $ infrahub-sync plan [OPTIONS]
 
 ## `infrahub-sync sync`
 
-Create a confirmed synchronization run.
+Plan and write to the destination in one run, after a confirmation that names the destination branch.
 
 **Usage**:
 
@@ -153,6 +153,7 @@ $ infrahub-sync sync [OPTIONS]
 * `--wait / --no-wait`: Wait for this run&#x27;s execution.  [default: wait]
 * `--wait-timeout <float>`: Bounded wait in seconds.  [default: 1800.0]
 * `--poll-interval <float>`: Poll interval in seconds.  [default: 2.0]
+* `--yes`: Write without asking for confirmation.
 * `--help`: Show this message and exit.
 
 ## `infrahub-sync apply`

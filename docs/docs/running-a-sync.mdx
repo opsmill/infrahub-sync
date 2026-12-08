@@ -962,8 +962,14 @@ configuration with a new `config_id`.
 
 ```bash
 infrahub-sync sync --config-id CONFIG_ID --version 1 --branch BRANCH \
-  --reason "scheduled synchronization"
+  --reason "inventory synchronization"
 ```
+
+Before it sends the run, `sync` asks you to confirm the destination and the branch it writes to,
+for example `Write to branch BRANCH of infrahub at http://infrahub:8000?`. The branch is the one the
+version declares, then `--branch`, then `main`, as the worker resolves it. Answer `y` to send
+the run. Any other answer sends nothing and exits with the code 1. In a script or a cron entry,
+where no one can answer, pass `--yes`: without it, `sync` sends nothing and exits with the code 2.
 
 The worker saves the plan before the first write, so you can read it afterwards with
 `runs plan`. `sync` does not apply a plan that you reviewed earlier; it creates a new one. To

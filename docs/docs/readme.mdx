@@ -63,7 +63,8 @@ page links the documentation as of that candidate.
    exactly the reviewed plan.
 
 `infrahub-sync sync --config-id <id> --version <version> --reason <reason>` calculates a
-plan and writes it in one run, with no stop for review.
+plan and writes it in one run, with no stop for review. It first asks you to confirm the
+destination branch; a script passes `--yes`.
 
 When `order` is omitted, the write order comes from the mapping's references. A plan
 records destination objects that have no match in the source as deletes, and apply never
