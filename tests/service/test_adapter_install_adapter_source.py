@@ -710,7 +710,8 @@ def test_the_package_index_reads_share_the_time_limit_of_the_install(
     real_read = adapter_actions.read_repository
 
     def reading_the_whole_limit(*arguments: Any, **keywords: Any) -> Any:  # noqa: ANN401 - the arguments of the reader
-        tree = real_read(*arguments, **{**keywords, "deadline": Deadline.after(600)})
+        keywords["deadline"] = Deadline.after(600)
+        tree = real_read(*arguments, **keywords)
         time.sleep(1.2)
         return tree
 
