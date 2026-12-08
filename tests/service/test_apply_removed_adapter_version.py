@@ -196,7 +196,7 @@ def test_an_apply_of_a_plan_whose_destination_adapter_version_was_removed_is_ref
     service_api: _API,  # noqa: F811 - the imported fixture.
     sample_adapter_files: dict[str, Path],
 ) -> None:
-    """Working assumption of 2026-12-08 (T278): the refusal of a removed source version, for the destination row."""
+    """Decided on 2026-12-08 (T278): the refusal of a removed source version, for the destination row."""
     client, projection, orchestration = service_api
     run_id = _planned_run(service_api, left_out=0)
     _run_uses_a_removed_version(projection, run_id, sample_adapter_files, role=DESTINATION_ROLE)

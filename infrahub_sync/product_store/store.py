@@ -10043,7 +10043,7 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
         """Record the adapter version that a run loaded for ``role``, and return the row of the run (FR-023).
 
         ``role`` is ``source`` by default, or ``destination`` for the destination adapter version
-        that a plan loaded (spec 031, T278 and T281, working assumption of 2026-12-08).
+        that a plan loaded (spec 031, T278 and T281, decided by the product owner on 2026-12-08).
 
         The process of the run calls this after it checked the directory of the version against
         its manifest and before it reads the source. The row holds copies of the name, the

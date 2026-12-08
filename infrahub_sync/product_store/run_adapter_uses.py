@@ -31,7 +31,7 @@ SOURCE_ROLE = "source"
 DESTINATION_ROLE = "destination"
 """The role of the row of the destination adapter version that a plan loaded (spec 031, T278, T281).
 
-Working assumption of 2026-12-08, not confirmed by the product owner. A run whose destination is
+Decided by the product owner on 2026-12-08. A run whose destination is
 the Infrahub adapter of the Sync package loads nothing for it, so it has no such row.
 """
 

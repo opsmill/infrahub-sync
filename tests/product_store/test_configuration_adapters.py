@@ -554,7 +554,7 @@ def test_a_run_records_what_it_loaded_once_and_the_row_is_read_alone_and_in_a_ba
 def test_a_run_records_its_destination_adapter_version_in_a_row_of_its_own_beside_the_source(
     projection: ProductProjection,
 ) -> None:
-    """Spec 031 T278, working assumption of 2026-12-08: the role ``destination`` of ``run_adapter_uses``."""
+    """Spec 031 T278, decided on 2026-12-08: the role ``destination`` of ``run_adapter_uses``."""
     projection.create_run(
         ProductRun(
             run_id="run-uses-003",

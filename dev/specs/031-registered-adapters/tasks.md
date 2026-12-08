@@ -1679,8 +1679,8 @@ Tasks of earlier phases that this phase removes or replaces carry a line "Supers
 - Open on 2026-12-08: T274 (the CI check of the list), T282 (the Infrahub adapter stays in
   `infrahub_sync/adapters/infrahub.py`) and T291. Blocked
   until the interface of the Infrahub module is decided: T276, T277, T278, T280, T281 and T283.
-  *Changed on 2026-12-08:* T280 and T281 are done for any destination outside Sync, with the working assumptions of
-  T276 and T278; the Infrahub adapter stays in the Sync package.
+  *Changed on 2026-12-08:* T276 and T278 are decided, and T280 and T281 are done for any destination outside Sync;
+  the Infrahub adapter stays in the Sync package.
 
 **Independent test**: in a development stack, an administrator installs the NetBox adapter from a Git repository at
 a tag; each sync worker has the version ready before the first plan; the plan runs with no build worker, no adapter
@@ -2547,31 +2547,36 @@ official adapters that cannot run; a start with no network completes and retries
 
 This step depends on work outside this phase; see "Dependencies of Phase 14 outside this phase".
 
-- [ ] T276 Decide with the product owner how Sync recognises the Infrahub adapter, whose declaration states the role
+- [X] T276 Decide with the product owner how Sync recognises the Infrahub adapter, whose declaration states the role
   `destination`: by its name, or by its address and directory (spec.md, Open Questions; data-model.md). FR-011
   *Decided on 2026-12-07 by the advisor during the unattended run, not confirmed by the product owner:* Blocked with the cut-over: see the Blocked section of overnight-2026-12-07.md. Until then, an install named `infrahub` stays refused.
-  *Working assumption of 2026-12-08, not confirmed by the product owner (applied by T281):* Sync recognises the
-  Infrahub adapter by its name `infrahub` (`SYNC_ADAPTER_NAMES`). A destination with that name loads nothing and runs
-  the Infrahub adapter of the Sync package; any other destination name loads its installed version.
+  *Decided on 2026-12-08 by the product owner:* Sync recognises the Infrahub adapter by its name `infrahub`
+  (`SYNC_ADAPTER_NAMES`). An administrator who installs another adapter under that name is responsible for it. A
+  destination with that name loads nothing and runs the Infrahub adapter of the Sync package; any other destination
+  name loads its installed version (T281). An install named `infrahub` stays refused while the Infrahub adapter is
+  part of the Sync package.
 - [ ] T277 Confirm the default of the plan for the installed directory of the Infrahub adapter in the Sync API: the
   disk volume of T224, of its own and with execution allowed (plan.md, steps 26 and 32: "default, to confirm during
   implementation"). FR-030a names the volume of the sync worker only. If the default does not hold, stop and ask the
   product owner before T281. FR-030a, FR-092
   *Blocked on 2026-12-08:* waits for the interface of the Infrahub module (T276, T278). The Sync API installs no
   Infrahub adapter yet.
-- [ ] T278 Decide with the product owner where a plan records the Infrahub adapter version, in `run_adapter_uses` or
+- [X] T278 Decide with the product owner where a plan records the Infrahub adapter version, in `run_adapter_uses` or
   with the plan; the cause code of an apply refused because that version cannot run; and whether the destination
   gets rows in `configuration_version_adapters` and `run_adapter_uses` with the role `destination` (data-model.md;
   `contracts/http-api.md`). FR-022b, FR-023, FR-093
   *Decided on 2026-12-07 by the advisor during the unattended run, not confirmed by the product owner:* Blocked with the cut-over: see the Blocked section of overnight-2026-12-07.md.
-  *Working assumption of 2026-12-08, not confirmed by the product owner (applied by T281):* the destination adapter
-  version that a plan loaded is recorded in `run_adapter_uses` with the role `destination`; the source keeps its row
-  with the role `source`. The table already had the column `role` and the key `(run_id, role)`, so no migration.
-  The version is outside the checksummed plan content: the checksum and the schema fingerprint of an Infrahub plan
-  are unchanged. A verify, apply or resume whose recorded destination version was removed is refused with the existing
-  cause code `adapter-version-removed`, and one whose version this Sync version does not run (`sync_versions`) with
-  `adapter-sync-version-unsupported`. No cause code is added. The destination gets no row in
-  `configuration_version_adapters`: a run validates its configuration version with the source adapter version only.
+  *Decided on 2026-12-08 by the product owner (applied by T281):*
+  1. The destination adapter version that a plan loaded is recorded in `run_adapter_uses` with the role
+     `destination`; the source keeps its row with the role `source`. The plan content and its checksum do not
+     change: the checksum and the schema fingerprint of an Infrahub plan are pinned by a test.
+  2. When that version cannot run, the existing cause codes are reused: `adapter-version-removed`,
+     `adapter-sync-version-unsupported` and `adapter-checksum-mismatch`. The message names the destination adapter
+     and asks for a new plan. No cause code is added.
+  3. The destination gets a row in `configuration_version_adapters` with the role `destination`: a plan or a sync
+     validates its configuration version once with the destination adapter version that it loads, as the source is
+     validated, and an error finding of the destination block refuses the run with `adapter-version-not-validated`.
+  Both tables already had the column `role` and a key that holds it, so there is no migration.
 - [X] T279 Decide with the product owner how the parity tests of SC-002 run against the projects of
   `opsmill/infrahub-sync-adapters` once `adapters/` leaves this repository (plan.md, step 32). SC-002
   *Decided on 2026-12-07 by the advisor during the unattended run, not confirmed by the product owner:* Blocked with the cut-over: see the Blocked section of overnight-2026-12-07.md.
@@ -2618,7 +2623,7 @@ This step depends on work outside this phase; see "Dependencies of Phase 14 outs
   T254); verify, apply and
   resume load the recorded version (`infrahub_sync/service/flow.py`). FR-002, FR-026, FR-068, FR-092, FR-093
   *Blocked on 2026-12-08:* waits for T276 to T278 and T280.
-  *Done on 2026-12-08, in the scope that the user decided, with the working assumptions of T276 and T278:*
+  *Done on 2026-12-08, in the scope that the user decided, as T276 and T278 decide:*
   - `infrahub_sync/adapter_files/loading.py`: `load_destination_adapter` loads the destination adapter that a
     configuration names, through the steps of the source (the checks of step 3, the installed directory, the import
     path, the row and the import). A plan or a sync loads the active version and records it with the role
@@ -2630,6 +2635,14 @@ This step depends on work outside this phase; see "Dependencies of Phase 14 outs
     the run reads the destination settings with the declaration of that version.
   - `infrahub_sync/service/service.py`: the refusal `adapter-version-removed` reads the destination row too.
   - `infrahub_sync/product_store/store.py` and `run_adapter_uses.py`: a `role` argument; no schema change.
+  - Added on 2026-12-08 for T278 point 3: `validate_version_for_destination` (`store.py`) and a `role` argument of
+    `record_validation` and `read_validations` (`adapter_versions.py`); a plan and a sync validate with the
+    destination version (`loading.py`); an apply, a verify or a resume refuses a version row whose checksum differs
+    from the recorded one (`adapter-checksum-mismatch`). Tests: `tests/product_store/test_destination_validation.py`,
+    and cases in `tests/adapter_files/test_destination_loading.py` and `tests/service/test_flow_destination_loading.py`.
+    Not done: an install of a destination version and a registration do not validate the configurations whose
+    destination names the adapter, so their rows are written by the first plan; `validated_with` of a configuration
+    version and the routes that read it show the source rows only.
   Not done, and named by no other open task: the install and the pre-heat of the Infrahub adapter by the Sync API
   (`infrahub_sync/service/app.py`, T254), and with it the `sync-api` row of `adapter_worker_readiness` that T251 records as
   "is written from T281"; there is no installed Infrahub adapter to pre-heat while the Infrahub adapter stays in the
