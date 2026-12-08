@@ -256,8 +256,7 @@ hand in the same way.
    `credential-field-missing`. That command replaces every field of the credential. Create or change the credentials, then run
    `infrahub-sync configs register package.yml` again.
 
-   Then review the first plan before you apply it. When the Sync API requires approval, approve
-   the plan with `infrahub-sync approve` before `apply`; `sync` is refused in that mode. See
+   Then review the first plan before you apply it with its checksum. See
    [Run a sync](./running-a-sync.mdx).
 
 Before it writes, the command runs every registration check that needs no connection, so a

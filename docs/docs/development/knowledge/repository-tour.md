@@ -21,7 +21,7 @@ not exist at the pinned revision, so they are named by path without a link.
 
 | Route | Purpose | Modules |
 |---|---|---|
-| Registered V3 execution | Register a configuration package with the Sync API, plan, review and approve destination writes. | [`infrahub_sync/service/`][src-infrahub-sync-service], [`infrahub_sync/product_store/`][src-infrahub-sync-product-store], [`infrahub_sync/configuration/`][src-infrahub-sync-configuration] |
+| Registered V3 execution | Register a configuration package with the Sync API, plan, review and apply destination writes. | [`infrahub_sync/service/`][src-infrahub-sync-service], [`infrahub_sync/product_store/`][src-infrahub-sync-product-store], [`infrahub_sync/configuration/`][src-infrahub-sync-configuration] |
 | Internal generation and local plugins | Render DiffSync modules and load filesystem adapters during adapter development. | [`infrahub_sync/generator/`][src-infrahub-sync-generator], [`infrahub_sync/plugin_loader.py`][src-infrahub-sync-plugin-loader-py] |
 | Direct Prefect planning (retired in 3.0) | Refuse every request. Before, it ran a read-only plan for a configuration in a local directory, without the Sync API. | [`infrahub_sync/orchestration/flow.py`][route-direct-flow], [`run_remote_request`][route-remote-request] |
 
@@ -60,7 +60,7 @@ behavior.
   in the CLI, not in `SyncClient`, so a script that uses the client as a library reads no file.
 
 The command surface is `configs` (including the local `configs convert`), `runs`, `plan`,
-`verify`, `approve`, `sync`, `apply`, `events`, `whoami`, `login`, `logout`, `password`, `tokens`,
+`verify`, `sync`, `apply`, `events`, `whoami`, `login`, `logout`, `password`, `tokens`,
 `accounts`, `credentials`, `schedules`, `demo` and `adapters` (including the local
 `adapters build`). See the
 [CLI reference](../../reference/cli.mdx) for every option.

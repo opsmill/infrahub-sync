@@ -16,7 +16,7 @@ and
 ### Record the account identifier, never the name
 
 Write `Principal.actor`, which holds the account identifier (`acct_` and 32 hexadecimal
-characters), in every record that says who acted: runs, approvals, configuration versions,
+characters), in every record that says who acted: runs, configuration versions,
 audit events and stored answers. Compare identifiers in every rights check. Do not write
 `Principal.name` to the store.
 
@@ -28,7 +28,8 @@ the same name would match it and receive the rights of the deleted account on th
 ### Return an account identifier only in a field that `AccountNameMiddleware` presents
 
 `AccountNameMiddleware` replaces an account identifier with the account name only in the fields
-`actor`, `approved_by` and `registered_by`, and in the `id` of a resource of kind `account`.
+of `ACCOUNT_FIELDS` in `infrahub_sync/service/presentation.py`, such as `actor` and
+`registered_by`, and in the `id` of a resource of kind `account`.
 
 - Name a new answer field that holds an account identifier with one of these names, or add its
   name to `ACCOUNT_FIELDS` in `infrahub_sync/service/presentation.py`.

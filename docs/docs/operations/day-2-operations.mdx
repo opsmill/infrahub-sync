@@ -259,7 +259,6 @@ plan or run `runs resume` yourself. The reason codes are in `GET /runs/{run_id}`
 | Code | Reason |
 | --- | --- |
 | `not-resumable` | `runs resume` would refuse the run: it has no saved plan, it was cancelled, or it is a scheduled run with branch review. Create a new plan. |
-| `approval-missing` | The Sync API requires an approved plan and the run has no approval. Approve the run, then run `verify` and `runs resume`. |
 | `no-progress` | The previous automatic resume of the run did not move the progress marker forward. |
 | `limit-reached` | The run already received 3 automatic resumes. |
 | `check-failed` | The check failed, for example because the destination was unreachable, or it did not compare the operations of the interrupted write with the destination. The reason names the cause. |
@@ -278,8 +277,8 @@ plan or run `runs resume` yourself. The reason codes are in `GET /runs/{run_id}`
 - The check reads at most 2,000 uncertain operations. A node that differs among the operations
   it left out is not found, and the resume writes the plan's values over it. The block of
   `runs show` prints the count as `not checked`.
-- Every condition of `runs resume` applies: the checksum, the checks before the first write, the
-  approval when the Sync API requires one, and the confirmation of left-out records. The
+- Every condition of `runs resume` applies: the checksum, the checks before the first write and the
+  confirmation of left-out records. The
   confirmation is taken from the interrupted write: an `apply` or a resume confirmed it, a
   scheduled `sync` follows the schedule's `write_when_left_out`, and a manual `sync` did not
   confirm it.

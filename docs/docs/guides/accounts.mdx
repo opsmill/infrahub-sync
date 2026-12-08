@@ -5,7 +5,7 @@ title: Manage accounts
 Each person and each script that calls the Sync API acts as an account. An account has a name,
 a password, the administrator level or not, and a set of built-in roles. A person signs in with
 the name and password; a script presents an API token that an account created. The Sync API
-records each run, approval and change with the name of the account that made it.
+records each run and change with the name of the account that made it.
 
 Every account can view and run syncs. Its roles add the management of configurations,
 adapters, stored credentials and accounts; see [Built-in roles](#built-in-roles). An
@@ -25,7 +25,7 @@ the value of a stored credential, and can run syncs:
 - view configurations and their versions, runs, saved plans and their problems, results, logs,
   artifacts, schedules, events, adapters with their versions and history, and the names and
   fields of stored credentials;
-- create a plan, verify it, approve it (its own plan included), apply it, resume an interrupted
+- create a plan, verify it, apply it, resume an interrupted
   run and run `sync`, on the runs of every account;
 - cancel the running stage of any account's run, and withdraw a finished plan;
 - create, change, pause, resume, delete and take over plan schedules and write schedules;
@@ -75,7 +75,7 @@ syncs need no role, so every account keeps the operations it had before the upgr
 Two things change for accounts that are not administrators:
 
 - Before the upgrade, only the account that created a run, or an administrator, could verify,
-  approve, apply or cancel it. After the upgrade, every account can act on the runs of every
+  apply or cancel it. After the upgrade, every account can act on the runs of every
   account.
 - Before the upgrade, only an administrator could register configurations, install adapters, and
   manage stored credentials and accounts. After the upgrade, an administrator can grant these
@@ -275,8 +275,8 @@ You can open the same Sync address in another tab or window in this browser prof
 signed in. You can also close and reopen the browser while the session is valid. Select
 **Sign out** in any tab to sign out of all of them. The same session limits apply as in the CLI. The web interface has no field for an API token.
 
-The pages name the account that started a run, the account that approved a plan and the account
-that registered a configuration version.
+The pages name the account that started a run and the account that registered a configuration
+version.
 
 ## Manage accounts in the web interface
 
@@ -488,7 +488,7 @@ infrahub-sync accounts disable alice
 
 From the next request, the Sync API refuses the password, every session and every API token of
 the account. It deletes the account's tokens and sessions. A run that is in progress continues.
-Records of past runs, approvals and changes keep showing the account name, and the name stays
+Records of past runs and changes keep showing the account name, and the name stays
 taken.
 
 To let the person sign in again:
@@ -548,14 +548,14 @@ What a deletion removes:
 
 What a deletion does not change:
 
-- The past runs, approvals, audit events and configuration versions of the account stay. Each
+- The past runs, audit events and configuration versions of the account stay. Each
   displays `Deleted account` followed by a short identifier, the same on every record of that
   account and different for each deleted account.
-- An approval that the account recorded stays valid, and another account can apply the plan.
+- A plan that the account created stays, and another account can apply it.
 - A run of the account that is in progress continues, and another account can cancel its
   stage.
-- Text that a person typed keeps the name if it holds it, such as the reason of a run, of an
-  approval or of an account action.
+- Text that a person typed keeps the name if it holds it, such as the reason of a run or of an
+  account action.
 - Log lines are not rewritten.
 - The session file of a CLI that signed in as the account keeps the account name on that
   workstation, until `infrahub-sync logout` removes the entry, or until the next command removes

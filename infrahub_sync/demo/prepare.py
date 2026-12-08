@@ -3,8 +3,7 @@
 The steps run in that order, and a schema load or a branch creation that fails stops the
 preparation before anything is registered. The branch step runs only when a branch is named.
 The registration is idempotent: a package the configuration already holds answers `unchanged`,
-with that version, and other addresses add a version. Nothing here plans, applies, approves or
-reads the Sync API's approval setting.
+with that version, and other addresses add a version. Nothing here plans or applies.
 """
 
 from __future__ import annotations

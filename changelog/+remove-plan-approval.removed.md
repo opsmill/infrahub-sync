@@ -1,0 +1,1 @@
+Removed plan approval: the `approve` command, `POST /runs/{run_id}/approve`, `INFRAHUB_SYNC_REQUIRE_APPROVAL` and `approval_required`. Review a plan, then apply its checksum. A product database created by an earlier alpha is refused and must be created again. Upgrade the CLI and the Sync API together.

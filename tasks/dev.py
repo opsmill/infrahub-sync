@@ -1741,7 +1741,7 @@ def dev_demo(context: Context) -> None:
     host, from this checkout: it loads the demo schema into the local Infrahub and registers the
     NetBox configuration with the addresses the worker uses. The tokens pass in that command's
     environment, never as arguments. Running it again changes nothing and says so. It never
-    plans, applies or approves.
+    plans or applies.
     """
     settings = _start_settings(context, "", "demo")
     environment = _demo_environment(settings)

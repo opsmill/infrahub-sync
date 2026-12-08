@@ -162,13 +162,11 @@ _WRITE_WHEN_LEFT_OUT_HELP = (
 _PLAN_ONLY_HELP = "Each run saves a plan for review and writes nothing: no branch, no proposed change."
 _WRITE_TO_DEFAULT_BRANCH_HELP = (
     "Write each run to the branch that a sync run of the configuration writes to, with no proposed change. "
-    "Without this option each run writes to a new branch and opens a proposed change for review. A Sync API "
-    "that requires an approved plan refuses it."
+    "Without this option each run writes to a new branch and opens a proposed change for review."
 )
 _WRITE_TARGET_CHANGE_HELP = (
     "Change where each run writes: to the branch that a sync run of the configuration writes to, or to a new "
-    "branch with a proposed change for review. A Sync API that requires an approved plan refuses the default "
-    "branch."
+    "branch with a proposed change for review."
 )
 # Characters a terminal acts on or a reader cannot see: every code point in the Unicode
 # categories Cc (C0 and C1 controls, DEL), Cf (bidirectional overrides and isolates,
@@ -3227,7 +3225,7 @@ def schedules_create(  # pylint: disable=too-many-arguments
 
     By default each run writes to a new branch and opens a proposed change for review in Infrahub.
     With `--write-to-default-branch`, each run writes to the branch that a `sync` run of the
-    configuration writes to; a Sync API that requires an approved plan refuses it. With `--plan-only`,
+    configuration writes to. With `--plan-only`,
     each run saves a plan and writes nothing, and the command takes no write option. The Sync API
     validates the cron expression and the time zone. The output shows the schedule with `next_start_at`.
     """
@@ -3567,7 +3565,7 @@ def demo_prepare_netbox_cmd(
 
     Add `host.docker.internal:host-gateway` to the worker's `extra_hosts`, or give an address the worker resolves.
 
-    A second run with the same addresses changes nothing. It never plans, applies or approves.
+    A second run with the same addresses changes nothing. It never plans or applies.
     """
     token = os.environ.get(INFRAHUB_TOKEN_VARIABLE, "")
     if not token:
