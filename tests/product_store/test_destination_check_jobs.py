@@ -235,7 +235,7 @@ def test_a_failed_check_records_its_failure_type(projection: ProductProjection) 
     _claimed(projection)
 
     assert projection.finish_destination_check(
-        "chk-1", worker_id=_WORKER, flow_run_id=_FLOW_RUN, proof=_PROOF, failure="adapter_unavailable"
+        "chk-1", worker_id=_WORKER, flow_run_id=_FLOW_RUN, proof=_PROOF, failure="adapter_unavailable", ended_at=_NOW
     )
 
     job = projection.read_destination_check("chk-1")
@@ -283,9 +283,11 @@ def test_a_check_that_no_worker_claimed_is_removed_after_the_retention(projectio
     assert projection.read_destination_check("chk-recent") is not None
 
 
-def _version_job(actor: str, check_id: str, registry_version: int = 1) -> DestinationCheckJob:
+def _version_job(
+    actor: str, check_id: str, registry_version: int = 1, *, created_at: datetime = _NOW
+) -> DestinationCheckJob:
     return replace(
-        _job(actor, check_id),
+        _job(actor, check_id, created_at=created_at),
         kind="version",
         config_id="cfg-1",
         registry_version=registry_version,
@@ -293,38 +295,50 @@ def _version_job(actor: str, check_id: str, registry_version: int = 1) -> Destin
     )
 
 
+def _submitted(projection: ProductProjection, job: DestinationCheckJob) -> int:
+    """Write ``job`` and replace the checks it supersedes, as the Sync API does once its flow run is submitted."""
+    projection.create_destination_check(job, now=job.created_at)
+    return projection.replace_earlier_destination_checks(job, now=job.created_at)
+
+
+def _state(projection: ProductProjection, check_id: str) -> tuple[str, str | None]:
+    job = projection.read_destination_check(check_id)
+    assert job is not None
+    return job.state, job.failure
+
+
 def test_a_new_check_replaces_the_earlier_open_check_of_the_same_person_and_version(
     projection: ProductProjection,
 ) -> None:
     actor = _manager(projection)
     other = _manager(projection, "other")
-    projection.create_destination_check(_version_job(actor, "chk-queued"), now=_NOW)
-    projection.create_destination_check(_version_job(actor, "chk-running"), now=_NOW)
+    _submitted(projection, _version_job(actor, "chk-queued"))
+    _submitted(projection, _version_job(actor, "chk-running", created_at=_NOW + timedelta(seconds=1)))
     _claimed(projection, "chk-running")
-    projection.create_destination_check(_version_job(actor, "chk-done"), now=_NOW)
+    _submitted(projection, _version_job(actor, "chk-done", created_at=_NOW + timedelta(seconds=2)))
     claimed_and_done = projection.claim_destination_check(
         "chk-done", worker_id=_WORKER, flow_run_id="flow-done", proof=SecretStr("done-proof"), claimed_at=_NOW
     )
     assert claimed_and_done
     assert projection.finish_destination_check(
-        "chk-done", worker_id=_WORKER, flow_run_id="flow-done", proof=SecretStr("done-proof"), result={"findings": []}
+        "chk-done",
+        worker_id=_WORKER,
+        flow_run_id="flow-done",
+        proof=SecretStr("done-proof"),
+        result={"findings": []},
+        ended_at=_NOW,
     )
-    projection.create_destination_check(_version_job(actor, "chk-other-version", registry_version=2), now=_NOW)
-    projection.create_destination_check(_version_job(other, "chk-other-person"), now=_NOW)
+    _submitted(projection, _version_job(actor, "chk-other-version", registry_version=2))
+    _submitted(projection, _version_job(other, "chk-other-person"))
 
-    projection.create_destination_check(_version_job(actor, "chk-latest"), now=_NOW)
+    _submitted(projection, _version_job(actor, "chk-latest", created_at=_NOW + timedelta(seconds=3)))
 
-    def state(check_id: str) -> tuple[str, str | None]:
-        job = projection.read_destination_check(check_id)
-        assert job is not None
-        return job.state, job.failure
-
-    assert state("chk-queued") == ("failed", "replaced")
-    assert state("chk-running") == ("failed", "replaced")
-    assert state("chk-done") == ("done", None)
-    assert state("chk-other-version") == ("queued", None)
-    assert state("chk-other-person") == ("queued", None)
-    assert state("chk-latest") == ("queued", None)
+    assert _state(projection, "chk-queued") == ("failed", "replaced")
+    assert _state(projection, "chk-running") == ("failed", "replaced")
+    assert _state(projection, "chk-done") == ("done", None)
+    assert _state(projection, "chk-other-version") == ("queued", None)
+    assert _state(projection, "chk-other-person") == ("queued", None)
+    assert _state(projection, "chk-latest") == ("queued", None)
     # The replaced running job receives no credential, cannot finish, and a queued one cannot be claimed.
     assert (
         projection.authorize_destination_check_release(
@@ -333,7 +347,7 @@ def test_a_new_check_replaces_the_earlier_open_check_of_the_same_person_and_vers
         is None
     )
     assert not projection.finish_destination_check(
-        "chk-running", worker_id=_WORKER, flow_run_id=_FLOW_RUN, proof=_PROOF, result={"findings": []}
+        "chk-running", worker_id=_WORKER, flow_run_id=_FLOW_RUN, proof=_PROOF, result={"findings": []}, ended_at=_NOW
     )
     assert not projection.claim_destination_check(
         "chk-queued", worker_id=_WORKER, flow_run_id="flow-late", proof=SecretStr("late"), claimed_at=_NOW
@@ -342,10 +356,10 @@ def test_a_new_check_replaces_the_earlier_open_check_of_the_same_person_and_vers
 
 def test_a_new_check_of_a_package_replaces_the_earlier_check_of_the_same_package(projection: ProductProjection) -> None:
     actor = _manager(projection)
-    projection.create_destination_check(_job(actor, "chk-first", checksum="a" * 64), now=_NOW)
-    projection.create_destination_check(_job(actor, "chk-other", checksum="b" * 64), now=_NOW)
+    _submitted(projection, _job(actor, "chk-first", checksum="a" * 64))
+    _submitted(projection, _job(actor, "chk-other", checksum="b" * 64))
 
-    projection.create_destination_check(_job(actor, "chk-second", checksum="a" * 64), now=_NOW)
+    _submitted(projection, _job(actor, "chk-second", checksum="a" * 64, created_at=_NOW + timedelta(seconds=1)))
 
     first = projection.read_destination_check("chk-first")
     other = projection.read_destination_check("chk-other")
@@ -353,3 +367,91 @@ def test_a_new_check_of_a_package_replaces_the_earlier_check_of_the_same_package
     assert other is not None
     assert (first.state, first.failure, first.package) == ("failed", "replaced", None)
     assert other.state == "queued"
+
+
+def test_writing_a_check_replaces_nothing_before_its_submission(projection: ProductProjection) -> None:
+    """The Sync API replaces the earlier check only after the flow run of the new one is submitted."""
+    actor = _manager(projection)
+    _submitted(projection, _version_job(actor, "chk-first"))
+
+    projection.create_destination_check(_version_job(actor, "chk-second", created_at=_NOW + timedelta(seconds=1)))
+
+    assert _state(projection, "chk-first") == ("queued", None)
+
+
+def test_a_version_check_does_not_replace_a_package_check_with_the_same_checksum(
+    projection: ProductProjection,
+) -> None:
+    actor = _manager(projection)
+    _submitted(projection, _job(actor, "chk-package", checksum="a" * 64))
+
+    replaced = _submitted(
+        projection,
+        replace(_version_job(actor, "chk-version", created_at=_NOW + timedelta(seconds=1)), package_checksum="a" * 64),
+    )
+
+    assert replaced == 0
+    assert _state(projection, "chk-package") == ("queued", None)
+
+
+def test_an_earlier_check_does_not_replace_a_later_one(projection: ProductProjection) -> None:
+    """Two checks submitted at the same time: the replacement of the earlier one, run last, ends nothing."""
+    actor = _manager(projection)
+    earlier = _version_job(actor, "chk-earlier")
+    later = _version_job(actor, "chk-later", created_at=_NOW + timedelta(seconds=1))
+    projection.create_destination_check(earlier, now=_NOW)
+    projection.create_destination_check(later, now=_NOW)
+
+    assert projection.replace_earlier_destination_checks(later, now=_NOW) == 1
+    assert projection.replace_earlier_destination_checks(earlier, now=_NOW) == 0
+    assert _state(projection, "chk-earlier") == ("failed", "replaced")
+    assert _state(projection, "chk-later") == ("queued", None)
+
+
+def test_a_check_that_ended_replaces_nothing(projection: ProductProjection) -> None:
+    actor = _manager(projection)
+    _submitted(projection, _version_job(actor, "chk-first"))
+    later = _version_job(actor, "chk-later", created_at=_NOW + timedelta(seconds=1))
+    projection.create_destination_check(later, now=_NOW)
+    assert projection.fail_destination_check(
+        "chk-later", from_state="queued", failure="orchestration_unavailable", ended_at=_NOW
+    )
+
+    assert projection.replace_earlier_destination_checks(later, now=_NOW) == 0
+    assert _state(projection, "chk-first") == ("queued", None)
+
+
+def test_a_running_check_whose_claim_ended_before_the_retention_is_removed(projection: ProductProjection) -> None:
+    """A worker that stopped during a check records no end; its row is removed like an ended one."""
+    actor = _manager(projection)
+    long_ago = _NOW - timedelta(seconds=CHECK_RETENTION_SECONDS + CHECK_CLAIM_SECONDS + 60)
+    projection.create_destination_check(_job(actor, "chk-abandoned", created_at=long_ago), now=long_ago)
+    assert projection.claim_destination_check(
+        "chk-abandoned", worker_id=_WORKER, flow_run_id=_FLOW_RUN, proof=_PROOF, claimed_at=long_ago
+    )
+    recent = _NOW - timedelta(seconds=60)
+    projection.create_destination_check(_job(actor, "chk-running", created_at=recent), now=recent)
+    assert projection.claim_destination_check(
+        "chk-running", worker_id=_WORKER, flow_run_id="flow-running", proof=SecretStr("running"), claimed_at=recent
+    )
+
+    projection.create_destination_check(_job(actor, "chk-new"), now=_NOW)
+
+    assert projection.read_destination_check("chk-abandoned") is None
+    assert _state(projection, "chk-running") == ("running", None)
+
+
+def test_a_claim_that_expired_records_no_end(projection: ProductProjection) -> None:
+    actor = _manager(projection)
+    projection.create_destination_check(_job(actor), now=_NOW)
+    _claimed(projection)
+
+    assert not projection.finish_destination_check(
+        "chk-1",
+        worker_id=_WORKER,
+        flow_run_id=_FLOW_RUN,
+        proof=_PROOF,
+        result={"findings": []},
+        ended_at=_NOW + timedelta(seconds=CHECK_CLAIM_SECONDS),
+    )
+    assert _state(projection, "chk-1") == ("running", None)

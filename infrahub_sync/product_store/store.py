@@ -2016,6 +2016,8 @@ class _RunStore(Protocol):  # pylint: disable=too-many-public-methods
 
     def create_destination_check(self, job: DestinationCheckJob, *, remove_ended_before: datetime) -> None: ...
 
+    def replace_earlier_destination_checks(self, job: DestinationCheckJob, *, ended_at: datetime) -> int: ...
+
     def read_destination_check(self, check_id: str) -> DestinationCheckJob | None: ...
 
     def claim_destination_check(  # pylint: disable=too-many-arguments
@@ -7397,6 +7399,11 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
         with self._transaction() as cursor:
             check_statements.create_check(cursor, self._sql, job, remove_ended_before=remove_ended_before)
 
+    def replace_earlier_destination_checks(self, job: DestinationCheckJob, *, ended_at: datetime) -> int:
+        """End the earlier open checks that ``job`` supersedes with ``replaced``; return how many ended."""
+        with self._transaction() as cursor:
+            return check_statements.replace_earlier_checks(cursor, self._sql, job, ended_at=ended_at)
+
     def read_destination_check(self, check_id: str) -> DestinationCheckJob | None:
         """Return one destination check, or ``None``."""
         with self._reading() as cursor:
@@ -10074,12 +10081,23 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
     def create_destination_check(self, job: DestinationCheckJob, *, now: datetime | None = None) -> None:
         """Write a queued destination check (spec 036, FR-022).
 
-        The same write removes the checks that ended more than ``CHECK_RETENTION_SECONDS`` before ``now``.
+        The same write removes the checks that ended, that no worker claimed, or whose claim ended, more
+        than ``CHECK_RETENTION_SECONDS`` before ``now``. It replaces no earlier check: see
+        :meth:`replace_earlier_destination_checks`.
         """
         at = _now(now)
         self._records.create_destination_check(
             job, remove_ended_before=at - timedelta(seconds=check_statements.CHECK_RETENTION_SECONDS)
         )
+
+    def replace_earlier_destination_checks(self, job: DestinationCheckJob, *, now: datetime | None = None) -> int:
+        """End the earlier open checks of the same account, kind and target that ``job`` supersedes (spec 036, FR-022).
+
+        The Sync API calls it once the flow run of ``job`` is submitted, so a check that could not be
+        submitted replaces nothing. Each replaced check ends as ``failed`` with ``replaced``. Returns how
+        many ended.
+        """
+        return self._records.replace_earlier_destination_checks(job, ended_at=_now(now))
 
     def read_destination_check(self, check_id: str) -> DestinationCheckJob | None:
         """Return one destination check, or ``None`` (spec 036, FR-022)."""

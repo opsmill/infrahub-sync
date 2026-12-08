@@ -339,6 +339,42 @@ def test_a_submission_that_fails_fails_the_job(checks: Checks, monkeypatch: pyte
     assert (job.state, job.failure) == ("failed", "orchestration_unavailable")
 
 
+def test_a_submission_that_fails_leaves_the_earlier_check_open(checks: Checks, monkeypatch: pytest.MonkeyPatch) -> None:
+    earlier = checks.check_package({"branch": "main"}).json()["check_id"]
+
+    async def refuse(  # noqa: RUF029 - it replaces an asynchronous method.
+        _self: object, parameters: dict[str, object], *, idempotency_key: str
+    ) -> Submission:
+        del parameters, idempotency_key
+        msg = "the orchestrator is down"
+        raise ConnectionError(msg)
+
+    monkeypatch.setattr(account_api.Orchestration, "submit", refuse)
+
+    assert checks.check_package({"branch": "main"}).status_code == 503
+    assert checks.read(earlier).json()["state"] == "queued"
+
+
+def test_an_error_that_is_not_one_of_the_orchestrator_is_not_reported_as_one(
+    checks: Checks, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class _DefectError(Exception):
+        pass
+
+    async def defect(  # noqa: RUF029 - it replaces an asynchronous method.
+        _self: object, parameters: dict[str, object], *, idempotency_key: str
+    ) -> Submission:
+        del parameters, idempotency_key
+        raise _DefectError
+
+    monkeypatch.setattr(account_api.Orchestration, "submit", defect)
+
+    response = checks.check_package({"branch": "main"})
+
+    # The defect reaches the handler of unhandled errors, not the refusal of an unreachable orchestrator.
+    assert response.json()["error"]["code"] == "service-unavailable"
+
+
 # --- the state of a job ----------------------------------------------------------------------
 
 

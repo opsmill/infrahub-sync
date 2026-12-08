@@ -12,10 +12,10 @@ checks that package; a check of a registered version holds the configuration and
 result holds the findings of the check, which the Sync API redacts again when it pages them. No row holds a
 credential value, a response body or the text of an exception.
 
-A row that ended, or that no worker claimed, more than :data:`CHECK_RETENTION_SECONDS` ago is removed with its
-package when a new row is written. The product store removes no run record, so the check jobs have their own
-retention. A new check replaces the open check of the same account for the same configuration version or package:
-that check ends with the failure ``replaced``.
+A row that ended, that no worker claimed, or whose claim ended, more than :data:`CHECK_RETENTION_SECONDS` ago is
+removed with its package when a new row is written. The product store removes no run record, so the check jobs have their own
+retention. A new check, once its flow run is submitted, replaces the open check of the same account and kind for the same
+configuration version or package: that check ends with the failure ``replaced``.
 
 ``store.py`` holds the transactions; this module holds what they execute with their cursor, as
 ``pending_installs.py`` does.
@@ -98,25 +98,32 @@ _FIELDS: Final = (
 )
 _SELECT: Final = f"SELECT {', '.join(_FIELDS)} FROM {TABLE} WHERE check_id = ?"  # noqa: S608 - module constants only.
 _INSERT: Final = f"INSERT INTO {TABLE} ({', '.join(_FIELDS)}) VALUES ({', '.join('?' for _ in _FIELDS)})"  # noqa: S608 - module constants only.
+# A running row whose claim ended before the cutoff is removed too: its worker stopped without recording an end,
+# and the Sync API fails such a row only when someone reads it.
 _DELETE_OLD: Final = (
     f"DELETE FROM {TABLE} WHERE (ended_at IS NOT NULL AND ended_at < ?) "  # noqa: S608 - module constants only.
-    "OR (state = 'queued' AND created_at < ?)"
+    "OR (state = 'queued' AND created_at < ?) OR (state = 'running' AND claim_expires_at < ?)"
 )
-# The open checks of the same person for the same configuration version, or the same package, that a new check
-# replaces (decided by the product owner on 2026-12-08).
+# The open checks of the same person, of the same kind, for the same configuration version or the same package,
+# that a new check replaces (decided by the product owner on 2026-12-08). Only a check created before the new one
+# is replaced, and only while the new one is open, so two checks submitted at the same time do not replace each
+# other: the later one, by its creation time and then its identifier, stays.
 _REPLACE: Final = (
     f"UPDATE {TABLE} SET state = 'failed', failure = 'replaced', ended_at = ?, package = NULL "  # noqa: S608 - module constants only.
-    "WHERE actor = ? AND state IN ('queued', 'running') AND check_id <> ? AND ("
-    "(kind = 'version' AND config_id = ? AND registry_version = ?) OR (kind = 'package' AND package_checksum = ?))"
+    "WHERE actor = ? AND state IN ('queued', 'running') AND check_id <> ? AND kind = ? "
+    "AND (created_at < ? OR (created_at = ? AND check_id < ?)) AND ("
+    "(kind = 'version' AND config_id = ? AND registry_version = ?) OR (kind = 'package' AND package_checksum = ?)) "
+    f"AND EXISTS (SELECT 1 FROM {TABLE} AS newer WHERE newer.check_id = ? AND newer.state IN ('queued', 'running'))"
 )
 _CLAIM: Final = (
     f"UPDATE {TABLE} SET state = 'running', claimed_at = ?, claim_expires_at = ?, "  # noqa: S608 - module constants only.
     "claiming_worker_id = ?, flow_run_id = ?, verifier = ? WHERE check_id = ? AND state = 'queued'"
 )
 _CLAIMED: Final = "check_id = ? AND state = 'running' AND claiming_worker_id = ? AND flow_run_id = ? AND verifier = ?"
+# A claim that expired records no end: the Sync API reads that check as failed with `check_expired`.
 _FINISH: Final = (
     f"UPDATE {TABLE} SET state = ?, ended_at = ?, result = ?, failure = ?, package = NULL "  # noqa: S608 - module constants only.
-    f"WHERE {_CLAIMED}"
+    f"WHERE {_CLAIMED} AND claim_expires_at > ?"
 )
 _FAIL_UNCLAIMED: Final = (
     f"UPDATE {TABLE} SET state = 'failed', ended_at = ?, failure = ?, package = NULL "  # noqa: S608 - module constants only.
@@ -237,26 +244,14 @@ def holds_claim(
 
 
 def create_check(cursor: _Cursor, sql: Sql, job: DestinationCheckJob, *, remove_ended_before: datetime) -> None:
-    """Write a new queued row, replace the open checks it supersedes, and remove the old rows.
+    """Write a new queued row and remove the old rows.
 
-    A row that ended, or that no worker claimed, before ``remove_ended_before`` is removed with its
-    package. An earlier queued or running check of the same account for the same configuration
-    version (or, for an unregistered package, the same package checksum) ends as ``failed`` with the
-    failure ``replaced``: a worker can no longer claim it, receive its credential or record its result.
+    A row that ended, that no worker claimed, or whose claim ended, before ``remove_ended_before`` is
+    removed with its package. The earlier checks that the new one replaces stay open until
+    :func:`replace_earlier_checks` runs, once the flow run of the new check is submitted.
     """
     cutoff = stored_time(remove_ended_before)
-    cursor.execute(sql(_DELETE_OLD), (cutoff, cutoff))
-    cursor.execute(
-        sql(_REPLACE),
-        (
-            stored_time(job.created_at),
-            job.actor,
-            job.check_id,
-            job.config_id,
-            job.registry_version,
-            job.package_checksum,
-        ),
-    )
+    cursor.execute(sql(_DELETE_OLD), (cutoff, cutoff, cutoff))
     cursor.execute(
         sql(_INSERT),
         (
@@ -284,6 +279,34 @@ def create_check(cursor: _Cursor, sql: Sql, job: DestinationCheckJob, *, remove_
             job.failure,
         ),
     )
+
+
+def replace_earlier_checks(cursor: _Cursor, sql: Sql, job: DestinationCheckJob, *, ended_at: datetime) -> int:
+    """End the open checks that ``job`` supersedes with the failure ``replaced``, and return how many.
+
+    An earlier queued or running check of the same account and the same kind, for the same
+    configuration version (or, for an unregistered package, the same package checksum), ends as
+    ``failed``: a worker can no longer claim it, receive its credential or record its result. Nothing
+    changes when ``job`` is no longer open.
+    """
+    created = stored_time(job.created_at)
+    cursor.execute(
+        sql(_REPLACE),
+        (
+            stored_time(ended_at),
+            job.actor,
+            job.check_id,
+            job.kind,
+            created,
+            created,
+            job.check_id,
+            job.config_id,
+            job.registry_version,
+            job.package_checksum,
+            job.check_id,
+        ),
+    )
+    return cursor.rowcount
 
 
 def read_check(cursor: _Cursor, sql: Sql, check_id: str, *, lock: bool = False) -> DestinationCheckJob | None:
@@ -326,11 +349,24 @@ def finish_check(  # pylint: disable=too-many-arguments
     result: Mapping[str, Any] | None,
     failure: CheckFailure | None,
 ) -> bool:
-    """End a running check of this claim with its result or its failure; ``False`` when the claim is not held."""
+    """End a running check of this claim with its result or its failure.
+
+    ``False`` when the claim is not held, or when it expired before ``ended_at``.
+    """
     state = "failed" if failure is not None else "done"
     cursor.execute(
         sql(_FINISH),
-        (state, stored_time(ended_at), _dumped(result), failure, check_id, worker_id, flow_run_id, verifier),
+        (
+            state,
+            stored_time(ended_at),
+            _dumped(result),
+            failure,
+            check_id,
+            worker_id,
+            flow_run_id,
+            verifier,
+            stored_time(ended_at),
+        ),
     )
     return cursor.rowcount == 1
 

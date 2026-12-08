@@ -10,9 +10,11 @@ from uuid import UUID
 
 import httpx
 from opsmill_prefect_extras.executors import (
+    ExecutorClosedError,
     IdempotentWorkflowExecutor,
     RemoteExecutionClient,
     RemoteWorkflowExecutor,
+    WorkflowNotFoundError,
 )
 from opsmill_prefect_extras.workflows import WorkflowDefinition
 from prefect.client.schemas.actions import DeploymentScheduleCreate
@@ -86,6 +88,21 @@ class OrchestrationUnavailableError(RuntimeError):
     def __init__(self, message: str, *, error_class: str | None = None) -> None:
         super().__init__(message)
         self.error_class = error_class
+
+
+# What `PrefectOrchestration.submit` raises when the orchestrator does not confirm a submission: a Prefect
+# error (`ParameterTypeError` among them), a failed or late request, a deployment that does not exist, an
+# executor that is shut down, and a value that the flow definition or Prefect refuses when the request is built.
+SUBMIT_ERRORS: Final[tuple[type[Exception], ...]] = (
+    PrefectException,
+    httpx.HTTPError,
+    OSError,
+    WorkflowNotFoundError,
+    ExecutorClosedError,
+    OrchestrationUnavailableError,
+    ValueError,
+    TypeError,
+)
 
 
 @dataclass(frozen=True)

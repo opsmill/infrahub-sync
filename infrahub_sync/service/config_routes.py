@@ -60,6 +60,7 @@ from .events import (
     config_event,
 )
 from .models import ConfigErrorEnvelope, ConfigMutationRequest, ErrorEnvelope
+from .orchestration import SUBMIT_ERRORS
 from .paging import (
     DEFAULT_LIMIT,
     MAX_LIMIT,
@@ -212,6 +213,13 @@ def _registrable_document(document: str) -> dict[str, Any]:
     if _is_v2_configuration(content):
         raise ConfigurationAPIError(422, "validation", reason=V2_CONFIGURATION_REASON)
     return content
+
+
+class NoCheckSubmitterError(RuntimeError):
+    """No function submits the flow run of a destination check job: the Sync API refuses it as the orchestrator."""
+
+    def __init__(self) -> None:
+        super().__init__("no submitter of destination checks is configured")
 
 
 class ConfigurationAPIError(Exception):
@@ -728,17 +736,21 @@ class ConfigurationRoutes:
         )
 
     def _queue(self, job: DestinationCheckJob, *, configuration_name: str | None) -> None:
-        """Write the job, then submit its flow run; a submission that fails ends the job."""
+        """Write the job, submit its flow run, then replace the earlier checks that it supersedes.
+
+        A submission that fails ends the job, and the earlier checks stay as they are. Only the
+        errors of the orchestrator, and a missing submitter, are translated; any other error is
+        not one of the orchestrator and propagates.
+        """
         self._projection.create_destination_check(job, now=job.created_at)
         parameters: dict[str, object] = {"stage": DESTINATION_CHECK_STAGE, "check_id": job.check_id}
         if configuration_name:
             parameters["configuration_name"] = configuration_name
         try:
             if self._submit_check is None:
-                msg = "no submitter of destination checks is configured"
-                raise RuntimeError(msg)  # noqa: TRY301 - the same refusal as an orchestrator error
+                raise NoCheckSubmitterError  # noqa: TRY301 - the same refusal as an orchestrator error
             self._submit_check(parameters, job.check_id)
-        except Exception as exc:  # noqa: BLE001 - remote boundary, translated without its text
+        except (NoCheckSubmitterError, *SUBMIT_ERRORS) as exc:
             self._projection.fail_destination_check(
                 job.check_id, from_state="queued", failure="orchestration_unavailable", ended_at=self._clock()
             )
@@ -748,6 +760,7 @@ class ConfigurationRoutes:
                 f"the orchestrator could not confirm the destination check ({type(exc).__name__})",
                 details={"check_id": job.check_id},
             ) from None
+        self._projection.replace_earlier_destination_checks(job, now=self._clock())
 
     def _queued_answer(self, job: DestinationCheckJob, findings: Sequence[ValidationFinding]) -> dict[str, Any]:
         body = DestinationCheckQueuedResource.model_validate(
