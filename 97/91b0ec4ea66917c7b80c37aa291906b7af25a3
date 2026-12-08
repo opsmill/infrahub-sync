@@ -1,0 +1,24 @@
+dev/specs/036-write-non-infrahub-destinations/tasks.md
+  s_0d23ea8744f689::t_2853c2ceaf2abe 35
+tests/runtime_schema/test_infrahub_fingerprint_unchanged.py
+  s_0d23ea8744f689::t_6d243bfac116f2 45-51
+  s_0d23ea8744f689::t_3c4dce3688be17 1-44,52-183,190-295
+  s_0d23ea8744f689::t_e9a259e6915a2e 189
+  s_0d23ea8744f689::t_584129811eead1 184-188
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "9791b0ec4ea66917c7b80c37aa291906b7af25a3",
+  "prompts": {},
+  "sessions": {
+    "s_0d23ea8744f689": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5e430f5b-a0de-4ff1-8af8-4f2a92870eaa",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
