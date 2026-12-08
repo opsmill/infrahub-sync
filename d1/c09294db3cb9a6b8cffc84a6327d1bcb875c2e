@@ -1,0 +1,249 @@
+docs/docs/adapters/genericrestapi.mdx
+  s_a92f64a5701aea::t_b4da3f091a598d 15,17
+tests/dev_stack/test_git_server.py
+  s_a92f64a5701aea::t_c0e611fa91fefa 1-144
+  s_a92f64a5701aea::t_a3a98a1a75633e 145-151
+development/git_server.py
+  s_a92f64a5701aea::t_afb8ed9c001ac7 1-119
+  s_a92f64a5701aea::t_75e513c96effea 120-121
+docs/docs/adapters/infrahub.mdx
+  s_a92f64a5701aea::t_dbcb051c1b9816 23-24
+tasks/git_server.py
+  s_a92f64a5701aea::t_341cb32fbeab47 1-118
+docs/docs/adapters/git-runtime.md
+  s_a92f64a5701aea::t_5591904a5b8459 2,5-8,10,13,17,19-34,39-67,69-70,72-75,77-79,81,83-86,88-90,92,94-98,100-102,104,106-110,112-115,119-125,127-131
+docs/docs/adapters/managing-adapters.mdx
+  s_a92f64a5701aea::t_d5a186f2fe8d54 5-10,14-15,17-20,26-29,31-33,38-41,50-52,54,58-59,62-63,67-85,99,102,104-117,119,121-122,126-132,136-138,142-143,151-163,165-171,173-178,182,184-186,188-189,191,193-195,197,199-200,204-208,211-212,214-220,223-225,227,229-232,234-236,239-241,244,246-248,250-255,257-258,262-265,287-290,294-296,298,300,302-308,310-312,314-317,319-321,323,325-328,330-375,384-390,392,394,402,404-407,413-428,432-433,435-438,441-444,455-457,462-464,468-470,491
+dev/specs/031-registered-adapters/quickstart.md
+  s_a92f64a5701aea::t_7b74f7976dd156 4-11,16-27,29-34,36-40,45-46,48-49,54-59,61,63-64,67-73,76-113,117-120,125-129,132,134-137,139,141-142,146-147,149-151,155-162,165-168,170-172,174,178-180,183-188,190-193,195,198,201,204
+.gitignore
+  s_a92f64a5701aea::t_265e613885b2a9 50
+AGENTS.md
+  s_a92f64a5701aea::t_8d5f98e19f2187 97,103-104,112,118-119,121,238,240,287
+README.md
+  s_a92f64a5701aea::t_2ff994e82342ba 208-209
+adapters/README.md
+  s_a92f64a5701aea::t_bd2a7fa0795776 6-8,82-84,207-209,211,213-215,226-227,286-288
+adapters/msgraphsync/README.md
+  s_a92f64a5701aea::t_fa746502ef2604 3,9
+adapters/webex/README.md
+  s_a92f64a5701aea::t_078819c1605c37 3,9
+changelog/+aci-adapter-file-only.removed.md
+  s_a92f64a5701aea::t_1b2021188d307a 1,3,5
+changelog/+adapter-active-version.added.md
+  s_a92f64a5701aea::t_5c3bbe8389325d 1
+changelog/+adapter-compiled-code-refused.added.md
+  s_a92f64a5701aea::t_1338ee602cc078 1
+changelog/+adapter-git-source-reader.housekeeping.md
+  s_a92f64a5701aea::t_70ab7db1cdd63c 1
+changelog/+adapter-install-adapter-source.added.md
+  s_a92f64a5701aea::t_5771a3fa38684e 1
+changelog/+adapter-loading-times.added.md
+  s_a92f64a5701aea::t_854200373a74b0 1
+changelog/+adapter-lock-walk.housekeeping.md
+  s_a92f64a5701aea::t_933d76a5cebd4d 1
+changelog/+adapter-move-schedule-races.fixed.md
+  s_a92f64a5701aea::t_5075389e209e57 1
+changelog/+adapter-release-workflow.added.md
+  s_a92f64a5701aea::t_230cf78b530b74 1
+changelog/+adapter-signature-removed.removed.md
+  s_a92f64a5701aea::t_cf61547052b17c 1
+changelog/+adapter-source-archive.housekeeping.md
+  s_a92f64a5701aea::t_ddb6ad0c964b00 1
+changelog/+adapter-sources.added.md
+  s_a92f64a5701aea::t_1b9707b0de9ddb 1
+changelog/+adapter-unpack-mount.fixed.md
+  s_a92f64a5701aea::t_f0ef09e06ca531 1
+changelog/+adapter-unpack-noexec-check.changed.md
+  s_a92f64a5701aea::t_3b3bfab3a7bb68 1
+changelog/+adapter-version-store.housekeeping.md
+  s_a92f64a5701aea::t_9a225ed1f54048 1
+changelog/+adapters-installed-from-git.changed.md
+  s_a92f64a5701aea::t_af05d2daa13055 1-9
+changelog/+adapters-register.added.md
+  s_a92f64a5701aea::t_b4eb6e876a36f0 1
+changelog/+adapters-web-page.added.md
+  s_a92f64a5701aea::t_06802be9229439 1,7
+changelog/+configs-convert-adapter-declaration.changed.md
+  s_a92f64a5701aea::t_36b589efa5cbef 1
+changelog/+configuration-adapter-version.added.md
+  s_a92f64a5701aea::t_04d24b2d5eafff 1
+changelog/+credential-release-proof.security.md
+  s_a92f64a5701aea::t_3bbdf4c689e9fa 1
+changelog/+dev-stack-git-server.housekeeping.md
+  s_a92f64a5701aea::t_f1ebaaf789e26a 1
+changelog/+genericrestapi-in-sync-package.changed.md
+  s_a92f64a5701aea::t_6f73587c59a585 1
+changelog/+git-adapter-runtime.changed.md
+  s_a92f64a5701aea::t_890ad1b5d7c3ad 1
+changelog/+health-adapters.added.md
+  s_a92f64a5701aea::t_b320ba3b3c63a8 1
+changelog/+ipfabricsync-adapter-file-only.removed.md
+  s_a92f64a5701aea::t_30c54db3aeb3e3 1,3-4,6
+changelog/+msgraphsync-adapter-file-only.removed.md
+  s_a92f64a5701aea::t_c22a1771787f9f 1,3-4,6
+changelog/+nautobot-adapter-file-only.removed.md
+  s_a92f64a5701aea::t_582f9e83605529 1,3,5
+changelog/+netbox-adapter-file-only.removed.md
+  s_a92f64a5701aea::t_c165acce3e0a4c 1,3,5
+changelog/+peeringmanager-adapter-file-only.removed.md
+  s_a92f64a5701aea::t_8766ef7217c8b2 1,3,5
+changelog/+peeringmanager-adapter-project.housekeeping.md
+  s_a92f64a5701aea::t_a8427cc9cd66c2 1
+changelog/+prefect-worker-default-parameters.fixed.md
+  s_a92f64a5701aea::t_1be40d26a55aee 1
+changelog/+prometheus-adapter-file-only.removed.md
+  s_a92f64a5701aea::t_4300d6992af3d3 1,3,5
+changelog/+registered-adapter-review-fixes.fixed.md
+  s_a92f64a5701aea::t_1cb6ba26ad8c1c 1
+changelog/+registered-adapter-wording.changed.md
+  s_a92f64a5701aea::t_c18c1957b7e93f 1
+changelog/+runs-load-registered-adapters.added.md
+  s_a92f64a5701aea::t_24ba69233b1a18 1
+changelog/+schedule-adapter-refusals.changed.md
+  s_a92f64a5701aea::t_6d6d17387a71de 1
+changelog/+slurpitsync-adapter-file-only.removed.md
+  s_a92f64a5701aea::t_6688d488f2c758 1,3-4,6
+changelog/+source-adapter-fallback.removed.md
+  s_a92f64a5701aea::t_ab1e2761cbc9dd 1,3-4
+changelog/+webex-adapter-file-only.removed.md
+  s_a92f64a5701aea::t_e36e6367674331 1,3-4,6
+changelog/+webex-adapter-project.housekeeping.md
+  s_a92f64a5701aea::t_8f1c60d20ca107 1
+dev/adr/0067-adapters-are-installed-from-git-and-stored-in-the-product-store.md
+  s_a92f64a5701aea::t_ce874f0c19d2f7 4,139-162
+dev/adr/0068-the-last-installed-version-is-active-and-a-release-migrates-its-pinned-adapters.md
+  s_a92f64a5701aea::t_2945d795f7079f 4,137-161
+dev/adr/0069-the-infrahub-and-generic-rest-adapters-leave-the-sync-package.md
+  s_a92f64a5701aea::t_8e0252096a99dc 4,113-126
+dev/adr/0070-sync-workers-pre-heat-on-a-notification-and-check-a-local-manifest.md
+  s_a92f64a5701aea::t_78dc0edb9e4335 4,88-114
+dev/specs/031-registered-adapters/contracts/cli.md
+  s_a92f64a5701aea::t_585406368a5c90 349-360
+dev/specs/031-registered-adapters/quickstart-results.md
+  s_a92f64a5701aea::t_80b8afff1da167 2605-2613
+dev/specs/031-registered-adapters/spec.md
+  s_a92f64a5701aea::t_588b97917c1f46 2236-2239,2241-2243
+dev/specs/031-registered-adapters/tasks.md
+  s_a92f64a5701aea::t_24465e3410e96d 2564,2568-2569,2572-2573,2581-2582,2590-2591,2600-2601,2607,2612-2613,2615-2616,2626,2630
+development/docker-compose.yml
+  s_a92f64a5701aea::t_9439548f1cd1a5 30-35,405-428,431-436,439,443,445-449
+docs/docs/adapters/aci.mdx
+  s_a92f64a5701aea::t_ba7cae82278209 23,25
+docs/docs/adapters/authoring-adapters.mdx
+  s_a92f64a5701aea::t_0160f9338cfeb5 7,9-11,13-17,19-21,25-30,39,42,45,47,66,74-76,108-109,137-139,143,153,155,158-162,166-167,171-172,178-180,182-183,185-189,191-192,196-198,200-203,205-206,208-210,212-214,216,218,222,225-231,234-236,239-243,248-251,253-255,258-259,263-264
+docs/docs/adapters/choosing-an-adapter.mdx
+  s_a92f64a5701aea::t_d45dac1f11b450 70
+docs/docs/adapters/device42.mdx
+  s_a92f64a5701aea::t_6e07d00eeae274 9
+docs/docs/adapters/ipfabric.mdx
+  s_a92f64a5701aea::t_518c33703dcd52 25,27,29,31,65
+docs/docs/adapters/librenms.mdx
+  s_a92f64a5701aea::t_a0e08972622e68 9
+docs/docs/adapters/local-adapters.mdx
+  s_a92f64a5701aea::t_2a24692b5b343c 7-10,17-21,23-26,28-29,35-36,38-40,43-45,50-53,55-56
+docs/docs/adapters/msgraphsync.mdx
+  s_a92f64a5701aea::t_054d35399f86d2 9,11,13,40,43,125,290,387,410
+docs/docs/adapters/nautobot.mdx
+  s_a92f64a5701aea::t_5d42527cc6b45b 23,25
+docs/docs/adapters/netbox.mdx
+  s_a92f64a5701aea::t_8c02a9a47dca6c 21,23
+docs/docs/adapters/observium.mdx
+  s_a92f64a5701aea::t_89814009764189 9
+docs/docs/adapters/peering-manager.mdx
+  s_a92f64a5701aea::t_49fda97b744e4a 21,23
+docs/docs/adapters/peeringdb.mdx
+  s_a92f64a5701aea::t_a8df231ccb37c2 9
+docs/docs/adapters/prometheus.mdx
+  s_a92f64a5701aea::t_39593bd6afa093 24,27
+docs/docs/adapters/slurpit.mdx
+  s_a92f64a5701aea::t_73ee0710831592 23,25,105-106
+docs/docs/adapters/webex.mdx
+  s_a92f64a5701aea::t_e7f4ad0aeafde6 7,9,11,80,86,201
+docs/docs/compose-deployment.mdx
+  s_a92f64a5701aea::t_0bc4a6bbcb86eb 10,70-73,108,173,429-433,592,594-599,601-602,607-608,611-643,646-653,670,672-673,675,677-678,680-683,686-713,718-721,1154
+docs/docs/configuration-package.mdx
+  s_a92f64a5701aea::t_a3a9a9df8d68f7 348
+docs/docs/container-image.mdx
+  s_a92f64a5701aea::t_76fd2ebc8be3d5 85-86,93,110,112-115,117-123,149-150
+docs/docs/contributing.mdx
+  s_a92f64a5701aea::t_08d7050476cf98 346-348
+docs/docs/custom-certificates.mdx
+  s_a92f64a5701aea::t_6fdb331447a7a6 5,44-55
+docs/docs/development-stack.mdx
+  s_a92f64a5701aea::t_33d70e417f578a 56-57,101,103-104,225-226,387-389,405,469,471-498,502-503,509-510,513-514,517-522,524,526,528-532,534-535,701-702,713
+docs/docs/development/guidelines/testing-tiers.md
+  s_a92f64a5701aea::t_9ef64c146ff298 132-133,442,624,626-627,633-639,641-644,655
+docs/docs/development/guidelines/writing-an-adapter.md
+  s_a92f64a5701aea::t_c46bcc6d28b684 119-120,149
+docs/docs/development/guides/adding-an-adapter.md
+  s_a92f64a5701aea::t_6209c499d979e3 11-17,19-20,24-25,27-31,41-43,47,70,85-86,95-98,209,216,245,258-259,300-301,303,305-310,313-314,317-320,322-324,330,332,334,338-341,345-346,411-418,420-422,424-426,432-438,440-442,453,466
+docs/docs/development/guides/index.md
+  s_a92f64a5701aea::t_ec745ba8dba148 15
+docs/docs/development/guides/testing-an-adapter.md
+  s_a92f64a5701aea::t_7af4a4bf268edb 18-20
+docs/docs/development/knowledge/adapter-anatomy.md
+  s_a92f64a5701aea::t_7987e18de002d7 12-13,18,135-136,213-216
+docs/docs/development/knowledge/configuration-foundation.md
+  s_a92f64a5701aea::t_d523e9f651a6e0 151-152
+docs/docs/development/knowledge/image-publishing.md
+  s_a92f64a5701aea::t_a843f89518f698 38
+docs/docs/development/knowledge/repository-tour.md
+  s_a92f64a5701aea::t_faa56c62d2a14d 38,52-54,63,101,285-289,291-293,297,338,457-458,464-468,470-471,475-476,478-479,481-491,495-498,500-505,512-515,517,520,523-527,535,568
+docs/docs/kubernetes-deployment.mdx
+  s_a92f64a5701aea::t_d3a071e488b0ab 421,423,429-430,432-435,449-510
+docs/docs/orchestration.mdx
+  s_a92f64a5701aea::t_a9d3cea2882d29 251-254
+docs/docs/readme.mdx
+  s_a92f64a5701aea::t_fcbf37ea89201f 125-127
+docs/docs/reference/cli.mdx
+  s_a92f64a5701aea::t_1376866ba198aa 1013-1018,1517,1545-1546,1569-1570,1769-1770
+docs/docs/reference/sync-http-api.mdx
+  s_a92f64a5701aea::t_14831fc9779147 50-53,293,414-420,425,428,431-437,449,453,456-457,461-471,473-479,495-496,500-502,506-507,510-513,515,517-519,521-531,533-534,565,571,583-585,587-591,593-595,602-604,619,621-622,625-632,637-638,642-644,647-691,711,721,723-724,729-738,743-756,758-764,768,779-784,1021-1024,1065,1070-1075,1083-1086,1097-1099,1103-1107,1116,1118-1121,1125-1127,1130,1136-1137,1406,1485,1566,1570-1571,1740,2425,2427-2428
+docs/docs/tutorials/nautobot-to-existing-infrahub.mdx
+  s_a92f64a5701aea::t_80da2bee110564 273-274
+docs/docs/tutorials/try-the-netbox-demo.mdx
+  s_a92f64a5701aea::t_ff17821743621d 133-134
+docs/docs/v2-to-v3.mdx
+  s_a92f64a5701aea::t_4b9949c0833e9e 27
+examples/custom_adapter/README.md
+  s_a92f64a5701aea::t_14ec5dc7eb1831 30
+examples/msgraphsync_to_infrahub/README.md
+  s_a92f64a5701aea::t_894da24ecbe785 15-16
+examples/netbox_to_infrahub/README.md
+  s_a92f64a5701aea::t_56964267e1924f 7
+examples/webex_to_infrahub/README.md
+  s_a92f64a5701aea::t_52007c1a0a0666 14-15
+infrahub_sync/cli.py
+  s_a92f64a5701aea::t_3cd5fd43e943dd 3516-3521
+infrahub_sync/cli_adapters.py
+  s_a92f64a5701aea::t_033f5a9906fed2 49
+tasks/adapters.py
+  s_a92f64a5701aea::t_da959233a2a116 495-497,500-501,570,579,611
+tasks/dev.py
+  s_a92f64a5701aea::t_603c4b7b89145d 15-16,18-29,85-86,125-126,128,263-264,270,274,276,286,290,294,298,790-792,797,1033-1035,1038-1039,1041-1043,1045-1049,1308,1312-1313,1317,1331,1356,1358,1470,1637-1697,1729-1734,1743,1745
+tests/dev_stack/conftest.py
+  s_a92f64a5701aea::t_f0a6f33079a362 1,4,8-11,18,49-52,61,91-116,119-120,124,126,130-134
+tests/dev_stack/test_deps_mode.py
+  s_a92f64a5701aea::t_46cc0dbcb2ef1d 80,581,587-588,595,601-602
+tests/dev_stack/test_dev_tasks.py
+  s_a92f64a5701aea::t_c92505d3d6f483 22,437,817,829-830,861,865,885,1241,1249-1250,1257,1260-1263,1267-1268,1274-1275,1279-1280,1284,1292-1293,1296-1310,1312-1338,1344,1346,1367,1379
+tests/dev_stack/test_profiles.py
+  s_a92f64a5701aea::t_af1da3d430a008 7-8,64-65,68-79
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "d1c09294db3cb9a6b8cffc84a6327d1bcb875c2e",
+  "prompts": {},
+  "sessions": {
+    "s_a92f64a5701aea": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b6646cdc-761f-49ae-8ecb-fd1a240d5946",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
