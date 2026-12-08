@@ -183,3 +183,65 @@ def test_interrupted_submission_retry_reuses_the_prefect_key_and_answers_once(
     assert _accepted_events(projection, run_id, operation) == 1
     completed = _receipt(projection)
     assert (completed.state, completed.response_status, completed.flow_run_id) == ("accepted", 202, flow_run_id)
+
+
+def _cancel(client: TestClient, run_id: str, key: str) -> Response:
+    headers = {"Authorization": f"Bearer {OWNER_TOKEN}", "Idempotency-Key": key}
+    return client.post(f"/runs/{run_id}/cancel", headers=headers, json={"reason": "stop the interrupted apply"})
+
+
+def _stopped_apply(api: _API, monkeypatch: pytest.MonkeyPatch) -> tuple[Callable[[], Response], str, str]:
+    """Stop an ``apply`` after its execution is recorded; return the request, the run and its apply flow run."""
+    _client, projection, _orchestration = api
+    send = _request_for(api, "apply")
+    _stop_after_the_execution_is_recorded(api, monkeypatch, send)
+    stopped = _receipt(projection)
+    assert stopped.run_id is not None
+    (flow_run_id,) = _executions(projection, stopped.run_id, "apply")
+    return send, stopped.run_id, flow_run_id
+
+
+def test_cancel_after_the_interrupted_apply_retry_is_not_refused(
+    service_api: _API, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Once the ``apply`` retry has completed its receipt, a ``runs cancel`` cancels the apply (FR-008, US4).
+
+    The cancel uses its own key. It is not refused with ``run-execution-conflict``: it answers ``202``
+    and asks Prefect to cancel the apply flow run.
+    """
+    client, projection, orchestration = service_api
+    send, run_id, flow_run_id = _stopped_apply(service_api, monkeypatch)
+    retry = send()
+    assert retry.status_code == 202, retry.text
+    assert _receipt(projection).state == "accepted"
+
+    cancelled = _cancel(client, run_id, "cancel-after-the-apply-retry")
+
+    assert cancelled.status_code == 202, cancelled.text
+    assert "error" not in cancelled.json()
+    assert orchestration.cancelled == [flow_run_id]
+
+
+def test_cancel_before_the_interrupted_apply_retry_is_not_refused(
+    service_api: _API, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Observed today: a ``runs cancel`` sent before the ``apply`` retry is not refused either (FR-008).
+
+    The apply receipt is still ``reserved``. The cancel answers ``202``, not ``run-execution-conflict``,
+    because ``_other_receipt_unresolved`` does not check a cancel (research R7). It records the
+    cancellation request on the apply flow run and asks Prefect to cancel it. The apply receipt stays
+    ``reserved``: the cancel does not complete it.
+    """
+    client, projection, orchestration = service_api
+    _send, run_id, flow_run_id = _stopped_apply(service_api, monkeypatch)
+
+    cancelled = _cancel(client, run_id, "cancel-before-the-apply-retry")
+
+    assert cancelled.status_code == 202, cancelled.text
+    assert "error" not in cancelled.json()
+    assert orchestration.cancelled == [flow_run_id]
+    assert _receipt(projection).state == "reserved"
+    run = projection.lookup_run(run_id).value
+    assert run is not None
+    (link,) = [link for link in run.prefect_executions if link.flow_run_id == flow_run_id]
+    assert link.cancellation_requested_at is not None

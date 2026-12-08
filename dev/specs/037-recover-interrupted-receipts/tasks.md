@@ -85,7 +85,7 @@ starts with tests that fail.
 
 **Goal**: FR-008, research R7.
 
-- [ ] T019 [US4] Test in `tests/service/test_interrupted_run_submission.py` (same file as T017, run after it): after a stop of an `apply` between `add_prefect_execution` and `complete_mutation`, a `runs cancel` on the run is not refused with `run-execution-conflict` once the `apply` retry has completed its receipt. No code change expected.
+- [X] T019 [US4] Test in `tests/service/test_interrupted_run_submission.py` (same file as T017, run after it): after a stop of an `apply` between `add_prefect_execution` and `complete_mutation`, a `runs cancel` on the run is not refused with `run-execution-conflict` once the `apply` retry has completed its receipt. No code change expected.
 
 ## Phase 7: Polish and cross-cutting concerns
 
