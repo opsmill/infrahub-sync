@@ -504,10 +504,9 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):
         element = next((el for el in self.config.schema_mapping if el.name == model_name), None)
         if element:
             # Retrieve all nodes corresponding to model_name (list of InfrahubNodeSync)
-            nodes = self.client.all(
-                kind=model_name, populate_store=True, **self._model_field_selection(model_name, model)
-            )
-            self._kinds_read_in_full().add(model_name)
+            selection = self._model_field_selection(model_name, model)
+            nodes = self.client.all(kind=model_name, populate_store=True, **selection)
+            self._record_full_read(model_name, selection)
 
             # Transform the list of InfrahubNodeSync into a list of (node, dict) tuples
             node_dict_pairs = [(node, self.infrahub_node_to_diffsync(node=node)) for node in nodes]
@@ -583,6 +582,34 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):
                 # the conversion would fetch each peer missing from the store with one request.
                 return {**selection, "prefetch_relationships": True}
         return {"include": list(model._attributes)}
+
+    def _record_full_read(self, model_name: str, selection: Mapping[str, Any]) -> None:
+        """Record that every node of `model_name` is in the SDK store, after its read.
+
+        A read that stores peers can replace the stored nodes of other kinds read in full
+        earlier: a prefetch stores peer copies with the default fields of the peer kind, and
+        an `include` read that names a relationship stores a peer for every relationship of
+        the node, as a reference without attributes for those it does not name. So after such
+        a read, the peer kinds of every relationship of `model_name` no longer count as read
+        in full. A read with `only` and without prefetch stores no peer.
+        """
+        kinds = self._kinds_read_in_full()
+        kinds.add(model_name)
+        if "only" in selection and not selection.get("prefetch_relationships"):
+            return
+        schema = self.schema.get(model_name)
+        if schema is None:
+            kinds.clear()
+            return
+        schemas = [schema]
+        if isinstance(schema, GenericSchemaAPI):
+            schemas.extend(self.schema[kind] for kind in schema.used_by if kind in self.schema)
+        for node_schema in schemas:
+            for rel_schema in node_schema.relationships:
+                kinds.discard(rel_schema.peer)
+                peer_schema = self.schema.get(rel_schema.peer)
+                if isinstance(peer_schema, GenericSchemaAPI):
+                    kinds.difference_update(peer_schema.used_by)
 
     def _kinds_read_in_full(self) -> set[str]:
         """Return the kinds whose every node `model_loader` read into the SDK store.
