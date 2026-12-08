@@ -30,7 +30,8 @@ and each says what it will write before writing. `dev.preview` runs `dev.seed` i
 - `dev.seed` loads the example schema, creates the `InfraDevice` named `core01` on `main`,
   then forks the `preview-smoke` branch from it. Running it again on a stack that already holds
   the branch changes nothing.
-- `dev.smoke` seeds, then runs the smoke suite (`tests/dev_stack/smoke/`, `pytest -m smoke`).
+- `dev.smoke` seeds, installs the NetBox adapter as `dev.demo` does, then runs the smoke suite
+  (`tests/dev_stack/smoke/`, `pytest -m smoke`).
   That suite mutates `core01` on `main` and creates and applies real Sync runs against
   `preview-smoke`.
 

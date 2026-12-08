@@ -465,6 +465,35 @@ def test_dev_smoke_seeds_then_runs_the_suite_against_the_dev_stack(
     assert fake.envs[-1] == {dev.SMOKE_STACK_VARIABLE: "dev"}
 
 
+def test_dev_smoke_installs_the_netbox_adapter_before_the_suite(
+    context: Context, fake: FakeDocker, credential_store: CredentialStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The NetBox package rows register a package whose source is `netbox`, which needs an installed version."""
+    monkeypatch.setattr(dev, "_infrahub_reachable", lambda _address: True)
+    monkeypatch.setattr(dev, "load_smoke_dataset", lambda _context, _address, _token: None)
+    monkeypatch.delenv(dev.DEMO_ADAPTER_TOKEN_VARIABLE, raising=False)
+
+    _body(dev.dev_smoke)(context)
+
+    installs = [call for call in credential_store.calls if call[0] == "install"]
+    assert installs == [("install", "opsmill", f"{dev.DEMO_ADAPTER_COMMIT} {dev.DEMO_ADAPTER_DIRECTORY}")]
+    assert ("http://127.0.0.1:8001", digest(dev.API_TOKEN)) in credential_store.opened
+    assert fake.commands[-1] == dev.SMOKE_COMMAND
+
+
+def test_dev_smoke_stops_before_the_suite_when_the_install_is_refused(
+    context: Context, fake: FakeDocker, credential_store: CredentialStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(dev, "_infrahub_reachable", lambda _address: True)
+    monkeypatch.setattr(dev, "load_smoke_dataset", lambda _context, _address, _token: None)
+    credential_store.install_refusal = (502, "adapter-git-unavailable")
+
+    with pytest.raises(dev.DevStackError, match=r"502 adapter-git-unavailable"):
+        _body(dev.dev_smoke)(context)
+
+    assert dev.SMOKE_COMMAND not in fake.commands
+
+
 # The smoke suite writes, so it runs only against the stack that `dev.smoke` names (spec 031,
 # FR-070): the container that publishes the Sync API port must belong to that Compose project.
 @pytest.mark.parametrize(
