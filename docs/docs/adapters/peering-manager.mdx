@@ -33,14 +33,12 @@ A run of a Peering Manager configuration loads the active version of the adapter
 
 Registration reads the declaration of the active version of the `peeringmanager` adapter. What it does with a package that names `peeringmanager` as its destination depends on that declaration:
 
-- When the declaration states the role `destination`, `destination_write_operations` and `destination_schema_read: true`, the Sync API registers the package and checks it. The check reads no Peering Manager schema in the Sync API, and answers `destination_read: not_read` when you request the destination check with `--branch`.
+- When the declaration states the role `destination`, `destination_write_operations` and `destination_schema_read: true`, the Sync API registers the package and checks it. With `configs check --destination` or `configs validate --destination`, a sync worker loads the active version of the adapter and reads the Peering Manager schema; the Sync API reads none. `--branch` is refused with `destination-has-no-branches`.
 - When the declaration states the role `source` only, the Sync API refuses the package with the role finding of the destination.
 
 A version of the adapter that declares the role `destination` comes from a separate specification in `opsmill/infrahub-sync-adapters`. Whether a released version of the adapter declares it is not stated in this repository: run `infrahub-sync adapters show peeringmanager <version> --declaration` for the active version and read `roles` in the declaration it prints.
 
-A run that writes to Peering Manager is not available yet. The Sync worker loads an installed destination adapter version only after the adapter loader of spec 031 lands. Until then, the worker refuses the run before it reads the destination schema.
-
-When it is available, the writes follow the saved plan, as for Infrahub: `plan`, `apply`, `verify` and `runs resume`. Peering Manager has no branches, so these rules apply now:
+The Sync worker loads the installed destination adapter version that a run uses (spec 031, T281). A run that writes to Peering Manager needs an adapter version that declares the role `destination`; the run against a live Peering Manager has not been tested yet. The writes follow the saved plan, as for Infrahub: `plan`, `apply`, `verify` and `runs resume`. Peering Manager has no branches, so these rules apply:
 
 - The package declares no `destination.settings.branch`. Registration reports it with `destination-branch-unsupported`.
 - A run request that names a branch, and a schedule with the write target `branch-review`, are refused with `destination-has-no-branches`. There is no branch review and no proposed change review outside Infrahub.

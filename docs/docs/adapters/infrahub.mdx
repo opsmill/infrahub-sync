@@ -24,7 +24,7 @@ The Infrahub adapter is part of the Sync package, in `infrahub_sync/adapters/inf
 
 ## Sync directions supported
 
-- Destination: Infrahub is currently the only destination for a registered run that can plan or apply. The Sync worker reads the destination schema before it plans, and loads no installed destination adapter yet, so it refuses any other destination before it reads a schema. The Sync API already registers and checks a configuration whose destination is an installed adapter that declares the role `destination`, such as a Peering Manager version that declares it. A run through such an adapter is planned and waits for the adapter loader of spec 031.
+- Destination: The Sync worker reads the Infrahub destination schema before it plans, with the schema read of the Sync package. Another destination is an installed adapter that declares the role `destination`, such as a Peering Manager version that declares it: the worker loads that adapter version and reads its schema through `read_destination_schema`. The configuration check that reads the destination schema (`configs validate --branch`, `configs check --branch`, or the package review step of the web interface) also runs in a sync worker, for Infrahub as for any other destination; the Sync API reads no destination schema.
 - Source: Infrahub can also be the source. The destination is then another Infrahub branch or instance.
 
 A single package moves data one way, from its source to its destination.

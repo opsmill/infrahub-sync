@@ -473,9 +473,11 @@ propagates as a defect. Make the adapter wait and retry a 429 answer as its `Ret
 says: Sync does not retry a write.
 
 The Sync API, the registration and the install never import the adapter. The configuration check
-of a destination that states `destination_schema_read: true` therefore reads no destination schema
-and answers `destination_read: not_read`. A check that runs in a sync worker and reads the schema
-is planned, and waits for a decision of the product owner on constitution principle VI.
+that reads the destination schema (`configs validate` or `configs check` with `--destination`, or the
+package review step of the web interface) runs as a destination check job in a sync worker. The
+worker loads the active version of the adapter with no run and calls `read_destination_schema`,
+with the stored credential that the destination names, which the Sync API releases to that job only
+(constitution 4.1.0, principle VI).
 
 ### Run the adapter in a development deployment
 

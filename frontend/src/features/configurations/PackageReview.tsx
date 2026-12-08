@@ -167,6 +167,8 @@ export function PackageReview({
   const [preparing, setPreparing] = useState(false);
   const [outcome, setOutcome] = useState<Outcome>();
   const controller = useRef<AbortController>(undefined);
+  /** The destination adapter of the package; only `infrahub` has branches (spec 036, FR-012). */
+  const destinationName = useRef<string>(undefined);
 
   const runCheck = (b: string | null) => {
     controller.current?.abort();
@@ -176,7 +178,14 @@ export function PackageReview({
     check.mutate(
       {
         params: {
-          query: { limit: String(REVIEW_FINDINGS_LIMIT), ...(b === null ? {} : { branch: b }) },
+          query: {
+            limit: String(REVIEW_FINDINGS_LIMIT),
+            ...(b === null
+              ? {}
+              : destinationName.current === undefined || destinationName.current === "infrahub"
+                ? { branch: b }
+                : { destination: "true" }),
+          },
         },
         body: { document },
         signal: c.signal,
@@ -187,6 +196,7 @@ export function PackageReview({
           setLastCheck(data);
           // The first check gives the package's own branch; the second validates against it.
           if (b === null) {
+            destinationName.current = declaredContent(data).configuration.destination?.name;
             const declared = defaultBranch(declaredContent(data));
             setBranch(declared);
             runCheck(declared);

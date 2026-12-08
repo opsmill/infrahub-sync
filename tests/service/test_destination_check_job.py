@@ -32,6 +32,7 @@ from infrahub_sync.account_roles import Role
 from infrahub_sync.adapter_files.declaration import parse_declaration
 from infrahub_sync.configuration import capabilities as capabilities_module
 from infrahub_sync.configuration.capabilities import PACKAGED_DECLARATIONS
+from infrahub_sync.configuration.models import ValidationFinding
 from infrahub_sync.configuration.schema_validation import DestinationSchemaOptions
 from infrahub_sync.product_store import configs
 from infrahub_sync.product_store.claim_proof import CLAIM_HEADER
@@ -50,6 +51,8 @@ from tests.service import account_api
 from tests.service.account_api import ADMIN_TOKEN, AccountApi, bearer, build_account_api
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
+
     from httpx import Response
 
     from infrahub_sync.configuration import ConfigurationPackage
@@ -791,3 +794,77 @@ def test_a_flow_run_of_a_check_with_a_run_is_refused(checks: Checks, flow_worker
     )
 
     assert outcome.is_failed()
+
+
+def test_the_stage_redacts_the_secrets_of_the_worker_environment(
+    checks: Checks, flow_worker: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A finding that repeats a secret of the worker's environment is stored redacted, as a run's would be."""
+    environment_secret = "worker-environment-marker-token-5b2e"  # noqa: S105 - a test value, not a secret.
+    monkeypatch.setenv("INFRAHUB_API_TOKEN", environment_secret)
+    check_id = checks.check_package({"branch": "main"}).json()["check_id"]
+
+    def run(projection: object, job: Any, **kwargs: Any) -> dict[str, Any]:  # noqa: ANN401
+        del projection, job
+        finding = ValidationFinding(
+            code="destination-schema-read-failed",
+            severity="error",
+            location="/configuration/destination",
+            message=f"the destination refused the token {environment_secret}",
+        )
+        return {"findings": [configs.redact_finding(finding, kwargs["secrets"]).model_dump(mode="json")]}
+
+    monkeypatch.setattr(flow_worker, "run_destination_check", run)
+
+    flow_worker._destination_check(check_id, "destination-check", run_id=None, schedule_id=None, secrets=[])
+
+    job = checks.api.store.read_destination_check(check_id)
+    assert job is not None
+    assert job.state == "done"
+    stored = environment_secret in json.dumps(job.result)
+    assert not stored
+
+
+@pytest.fixture
+def prefect_harness(tmp_path_factory: pytest.TempPathFactory) -> Iterator[None]:
+    """Run flows against a throwaway Prefect backend, with Prefect's files in a temporary home."""
+    from prefect.testing.utilities import prefect_test_harness
+
+    home = tmp_path_factory.mktemp("prefect-home")
+    with pytest.MonkeyPatch.context() as patcher:
+        patcher.setenv("PREFECT_HOME", str(home))
+        patcher.setenv("PREFECT_LOCAL_STORAGE_PATH", str(home / "storage"))
+        with prefect_test_harness():
+            yield
+
+
+@pytest.mark.usefixtures("prefect_harness")
+def test_the_service_flow_runs_a_destination_check_from_its_parameters(
+    checks: Checks, flow_worker: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The flow entry accepts the stage `destination-check` and `check_id`, as the Sync API submits them."""
+    check_id = checks.check_package({"branch": "main"}).json()["check_id"]
+    monkeypatch.setattr(
+        flow_worker,
+        "run_destination_check",
+        lambda *_args, **_kwargs: {"findings": [], "destination_read": "read"},
+    )
+    # Inside a Prefect flow run the identifier comes from Prefect; the worker identity check stays patched.
+    monkeypatch.setattr(flow_worker, "_prefect_flow_run_id", lambda: FLOW_RUN_ID)
+
+    state = flow_worker.service_sync_run(
+        stage="destination-check", check_id=check_id, configuration_name="inventory", return_state=True
+    )
+
+    assert state.is_completed(), state.message
+    assert state.result() == {"check_id": check_id, "state": "done"}
+    job = checks.api.store.read_destination_check(check_id)
+    assert job is not None
+    assert job.state == "done"
+
+
+@pytest.mark.usefixtures("prefect_harness")
+def test_the_service_flow_refuses_a_destination_check_without_its_identifier(flow_worker: ModuleType) -> None:
+    state = flow_worker.service_sync_run(stage="destination-check", return_state=True)
+
+    assert state.is_failed()

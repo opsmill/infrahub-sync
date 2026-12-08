@@ -457,3 +457,84 @@ describe("PackageRegistration with a destination check job", () => {
     ).toBeTruthy();
   }, 10_000);
 });
+
+describe("PackageRegistration with a destination without branches", () => {
+  afterEach(() => {
+    clearToken(getToken());
+    vi.unstubAllGlobals();
+  });
+
+  it("asks for the destination check with destination=true and no branch", async () => {
+    vi.stubGlobal("matchMedia", () => ({
+      matches: true,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    }));
+    const declared = {
+      format_version: 1,
+      configuration: {
+        name: "peering",
+        source: { name: "infrahub", settings: {} },
+        destination: { name: "peeringmanager", settings: { url: "https://pm.example" } },
+        schema_mapping: [],
+      },
+    };
+    const page = {
+      package_checksum: "b".repeat(64),
+      name: "peering",
+      declared_content: declared,
+      destination_read: "not_requested",
+      destination_schema_fingerprint: null,
+      findings: [],
+      offset: 0,
+      limit: 256,
+      total_findings: 0,
+      next_offset: null,
+    };
+    const checks: URLSearchParams[] = [];
+    vi.stubGlobal("fetch", async (request: Request) => {
+      const url = new URL(request.url);
+      if (request.method === "POST" && url.pathname === "/api/configs/validate") {
+        checks.push(url.searchParams);
+        return checks.length === 1
+          ? Response.json(page)
+          : Response.json(
+              { ...page, check_id: `chk-${"f".repeat(32)}`, state: "queued" },
+              { status: 202 }
+            );
+      }
+      if (url.pathname.startsWith("/api/configs/checks/")) {
+        return Response.json({
+          check_id: `chk-${"f".repeat(32)}`,
+          state: "queued",
+          created_at: "2026-12-08T10:00:00Z",
+          worker_seen: true,
+        });
+      }
+      if (url.pathname === "/api/configs") return Response.json({ items: [], next_cursor: null });
+      return new Promise<Response>(() => {});
+    });
+    setToken("browser-test-session");
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false, staleTime: Number.POSITIVE_INFINITY } },
+    });
+    client.setQueryData(meQuery().queryKey, {
+      administrator: false,
+      permissions: ["manage-configurations"],
+    } as never);
+    render(
+      <QueryClientProvider client={client}>
+        <PackageRegistration action="Register a configuration" target={{ kind: "configuration" }} />
+      </QueryClientProvider>
+    );
+    const input = document.querySelector<HTMLInputElement>('input[type="file"]');
+    if (!input) throw new Error("no file input");
+    fireEvent.change(input, {
+      target: { files: [new File([JSON.stringify(declared)], "peering.json")] },
+    });
+
+    expect(await screen.findByText("Waiting for a sync worker…")).toBeTruthy();
+    expect(checks[1].get("destination")).toBe("true");
+    expect(checks[1].has("branch")).toBe(false);
+  });
+});

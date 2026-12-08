@@ -372,10 +372,10 @@ A source adapter whose active version does not declare the role `source` is refu
 at `source.name`.
 
 When the active version declares the role `destination`, the command converts the file, and
-the Sync API registers the package. A run that writes to Peering Manager is not available yet: the
-Sync worker loads an installed destination adapter version only after the adapter loader of spec
-031 lands. Peering Manager has no branches, so there is no branch review and no proposed change
-review for it. See [Peering Manager as a destination](./adapters/peering-manager.mdx#peering-manager-as-a-destination).
+the Sync API registers the package. A run that writes to Peering Manager needs an adapter version
+that declares the role `destination`; the Sync worker loads the installed destination adapter
+version that the run uses. Peering Manager has no branches, so there is no branch review and no
+proposed change review for it. See [Peering Manager as a destination](./adapters/peering-manager.mdx#peering-manager-as-a-destination).
 
 ### Check of the first V3 plan against data that V2 wrote
 

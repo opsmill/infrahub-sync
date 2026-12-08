@@ -2678,6 +2678,9 @@ def _destination_check(
         return _refused_flow_run(lines, f"destination check {check_id} is not queued; nothing was checked")
     job = projection.read_destination_check(check_id)
     assert job is not None
+    # As a stage of a run does after its claim: the secrets of the worker's own environment join the
+    # registry, so the findings and the lines of the check are redacted with them too.
+    merge_secret_values(secrets, collect_secret_values())
     result: dict[str, Any] | None = None
     failure: CheckFailure | None = None
     try:

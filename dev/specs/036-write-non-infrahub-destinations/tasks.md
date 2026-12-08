@@ -253,11 +253,12 @@ Independent test: the acceptance scenarios of User Story 5 with a fake Sync API 
 ## Phase 8: User Story 6 - Check a configuration against its destination as a worker job (Priority: P3)
 
 The product owner amended Principle VI to version 4.1.0 on 2026-12-08 (research R8) and decided that every
-destination, Infrahub included, runs this check as a worker job. The interim answer of T007
-(`destination_read: "not_read"`, reason `worker`) and the synchronous Infrahub check are removed. Independent test:
-the acceptance scenarios of User Story 6.
+destination, Infrahub included, runs this check as a worker job. The synchronous Infrahub check is removed, and the
+Sync API no longer reaches the interim answer of T007 (`destination_read: "not_read"`, reason `worker`): it passes no
+destination options, and the worker passes the schema read of the adapter it loaded. Independent test: the
+acceptance scenarios of User Story 6.
 
-- [x] T027 [P] [US6] Test the job (FR-022, SC-006; [contracts/destination-check-job.md](./contracts/destination-check-job.md))
+- [X] T027 [P] [US6] Test the job (FR-022, SC-006; [contracts/destination-check-job.md](./contracts/destination-check-job.md))
   in `tests/service/test_destination_check_job.py` and `tests/product_store/test_destination_check_jobs.py`: both
   `/validate` routes answer `202` with `check_id`, `state: "queued"` and the findings that read no destination when
   `branch` or `destination=true` is given; `200` as today otherwise; `branch` for a destination without branches is
@@ -265,7 +266,7 @@ the acceptance scenarios of User Story 6.
   same body as today's synchronous answer for the same Infrahub package and branch, and `failed` with a failure type;
   `worker_seen: false` with no live worker; `404 check-not-found`; only the starter or an administrator reads it;
   the table works on SQLite and PostgreSQL; old jobs are removed with old run records.
-- [x] T028 [US6] Implement T027 (step 9), with T032: the table and its store methods in `infrahub_sync/product_store/`
+- [X] T028 [US6] Implement T027 (step 9), with T032: the table and its store methods in `infrahub_sync/product_store/`
   (`store.py`, `configs.py`, a migration as the other tables do), the routes in
   `infrahub_sync/service/config_routes.py` (lines 833 and 910, and the new `GET`), the stage `destination-check` in
   `infrahub_sync/service/flow.py` (`ServiceStage`, line 262) that loads the destination adapter, reads the schema
@@ -320,7 +321,7 @@ the acceptance scenarios of User Story 6.
 
 ### Principle VI amendment (research R8), approved by the product owner on 2026-12-08
 
-- [x] T032 [US6] With T028: amend constitution Principle VI in `.specify/memory/constitution.md` with the text that the
+- [X] T032 [US6] With T028: amend constitution Principle VI in `.specify/memory/constitution.md` with the text that the
   product owner approves (MINOR version), then add the claim proof of a check job (verifier only, expiry), the
   release of the destination credential to that claim in `infrahub_sync/service/credential_routes.py` (lines
   177-188), the load of a destination outside Sync in the `destination-check` stage (with `load_destination_adapter`
