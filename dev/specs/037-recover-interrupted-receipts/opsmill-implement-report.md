@@ -33,8 +33,9 @@ None. Every task in `tasks.md` is `[X]`.
 
 ## 3. Local-pass evidence
 
-All runs on macOS, Python 3.11, SQLite, `uv sync --extra dev --extra prefect --extra service`.
-PostgreSQL legs did not run: `PRODUCT_STORE_TEST_POSTGRESQL_DSN` is not set (see §5).
+All runs on macOS, Python 3.11, `uv sync --extra dev --extra prefect --extra service`. Service tests
+run on SQLite. The PostgreSQL legs ran afterwards against a disposable `postgres:16-alpine` container
+(the image of `docker-compose.yml`), see the last row.
 
 | Test id | Type | Run command | Passed at (ISO 8601) | Environment context | Verbatim pass line |
 | --- | --- | --- | --- | --- | --- |
@@ -51,6 +52,7 @@ PostgreSQL legs did not run: `PRODUCT_STORE_TEST_POSTGRESQL_DSN` is not set (see
 | `tests/service/test_receipt_in_progress.py` (2) | unit (service, HTTP API, threads) | see install row | 2026-12-08T22:02:30Z | SQLite, loopback servers | `PASSED tests/service/test_receipt_in_progress.py::test_install_in_progress_is_reclaimed_after_the_reclaim_age_and_its_late_commit_fails` |
 | Modified: `tests/service/test_config_routes.py` (6 tests), `tests/product_store/test_configs_service.py` (1), `tests/service/test_http_api.py` (1), `tests/service/schedule_fixtures.py` (fixture) | unit | 10-file run and full tier | 2026-12-08T22:19:13Z | SQLite | `14357 passed, 6 skipped, 6 xfailed, 168 warnings in 135.15s (0:02:15)` |
 | Full unit tier | unit | `uv run invoke tests.tests-unit` | 2026-12-08T22:19:13Z | SQLite | `14357 passed, 6 skipped, 6 xfailed, 168 warnings in 135.15s (0:02:15)` |
+| PostgreSQL legs of `tests/product_store` (incl. `test_receipt_claims.py[postgresql]`, `test_contract.py`, `test_write_admission.py`, `test_schedules.py`, `test_stored_credentials.py`) and `tests/service/test_apply_versus_verify_race.py` | integration (PostgreSQL) | `PRODUCT_STORE_TEST_POSTGRESQL_DSN=postgresql://…@127.0.0.1:55437/… uv run pytest tests/product_store tests/service/test_apply_versus_verify_race.py tests/service/test_health_postgresql.py -m integration -q -p no:randomly` | 2026-12-08T22:49:47Z | `postgres:16-alpine@sha256:cf78e766…` container, removed after the run | `603 passed, 1914 deselected, 1 warning in 205.20s (0:03:25)` |
 
 No E2E or integration test was added. The full tier ran before the review fixes of
 `f45147c30`; the files those fixes touch were run again afterwards (the `945 passed` run).
@@ -82,19 +84,16 @@ so the diff holds only this spec's changes).
   store call.
 - **Chunk merges:** the run cancel and run submission tasks (T016, T017) ran as one chunk; the
   fixes found by T017 and T019 ran as separate clean-context agents.
-- **PostgreSQL not exercised:** no `PRODUCT_STORE_TEST_POSTGRESQL_DSN` here. The row lock of the
-  claim check is tested on SQLite and on the emulated PostgreSQL store only.
+- **PostgreSQL:** no local server existed, so the PostgreSQL legs ran against a disposable
+  `postgres:16-alpine` container on port 55437, removed afterwards: 603 passed.
 - **Review triage:** two `nit` findings deferred as described in §4.
 
 ## 6. Suggested next steps
 
-1. Run the PostgreSQL store tests where `PRODUCT_STORE_TEST_POSTGRESQL_DSN` is available, in
-   particular `tests/product_store/test_receipt_claims.py`.
-2. Decide on the two deferred review findings (configuration read-back `503`, schedule replay body).
-3. Merge the PR #463 head again before pushing, and agree the merge order with the T281 and 036
+1. Merge the PR #463 head again before pushing, and agree the merge order with the T281 and 036
    branches (`031-t281-load-destination-adapter`, `036-write-non-infrahub-destinations`), which do
    not touch the receipt functions.
-4. Push the branch and open the pull request when you ask for it.
+2. Push the branch and open the pull request.
 
 ## Details recorded during the run
 
