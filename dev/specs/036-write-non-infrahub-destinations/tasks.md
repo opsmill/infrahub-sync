@@ -277,10 +277,17 @@ the acceptance scenarios of User Story 6.
 
 ### Blocked on spec 031 T281 (PR #465)
 
-- [ ] T029 [US1] [#465] Pass the loaded destination to the run (step 10): in `infrahub_sync/service/flow.py`, give
+- [X] T029 [US1] [#465] Pass the loaded destination to the run (step 10): in `infrahub_sync/service/flow.py`, give
   `build_runtime_model_plan` the `registered_destination` that the loader of T281 returns, and include the loaded
   destination declaration in the run declarations (`_DECLARATIONS`, line 251; `_DeclarationsWithLoadedAdapter`,
   line 1849) so that failures are classified with it. Test in `tests/service/test_flow_adapter_loading.py`.
+  Done 2026-12-08, after this branch was rebased onto T281. T281 already gives `build_runtime_model_plan` the
+  `registered_destination` of the loaded version and reads the stage settings with its declaration
+  (`_run_adapters`, `_RunDeclarationsWithDestination`); `tests/service/test_flow_destination_loading.py` tests it.
+  Added: a failure is classified with the declaration of the destination version that the run recorded with the
+  role `destination`, or else of the active version (`_destination_declaration`), so an apply after a newer install
+  is classified with the request errors of the version that it loaded. Test in
+  `tests/service/test_failure_declarations.py`.
 - [ ] T030 [US1] [#465] Load the destination in the check that delays a scheduled start (FR-018): in
   `_destination_not_ready` (`infrahub_sync/service/flow.py:899-938`), load the destination adapter version through
   the loader of T281 with no run recorded, and call its `read_destination_schema` with `destination_branch` and no

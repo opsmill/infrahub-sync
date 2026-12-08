@@ -130,6 +130,7 @@ from infrahub_sync.product_store.adapter_versions import (
 )
 from infrahub_sync.product_store.claim_proof import current_claim_proof, worker_claim_scope
 from infrahub_sync.product_store.models import BranchReviewKeptCause
+from infrahub_sync.product_store.run_adapter_uses import DESTINATION_ROLE
 from infrahub_sync.runtime_schema import (
     STAGE_RUNTIME_MODEL_SCOPE,
     RegisteredDestinationClasses,
@@ -2001,8 +2002,9 @@ def _failure_declarations(
     """Return the declarations that classify the failure of a run.
 
     They are the declarations of the Sync package, with the declaration of the adapter version that
-    the run recorded (`run_adapter_uses`) when it loaded one, and the declaration of the active
-    version of the destination adapter `destination` when it is not part of Sync (spec 036). A run
+    the run recorded (`run_adapter_uses`) when it loaded one, and, for a destination adapter
+    `destination` that is not part of Sync (spec 036), the declaration of the version that the run
+    recorded for its destination, or else of its active version (spec 031, T281). A run
     that loaded none and has no such destination, or a stored declaration that cannot be read,
     gives the declarations of the Sync package alone for that adapter. A read of the product store
     that fails gives them too: the failure record is best effort, and this read must not cost the
@@ -2023,21 +2025,29 @@ def _failure_declarations(
         and destination not in SYNC_ADAPTER_NAMES
         and destination not in {declaration.name for declaration in loaded}
     ):
-        declaration = _active_destination_declaration(projection, destination)
+        declaration = _destination_declaration(projection, run_id, destination)
         if declaration is not None:
             loaded.append(declaration)
     return _DeclarationsWithLoadedAdapter(*loaded) if loaded else _DECLARATIONS
 
 
-def _active_destination_declaration(projection: ProductProjection, destination: str) -> AdapterDeclaration | None:
-    """Return the declaration of the active version of an installed destination adapter, else `None`.
+def _destination_declaration(projection: ProductProjection, run_id: str, destination: str) -> AdapterDeclaration | None:
+    """Return the declaration of the destination adapter version of a failed run, else `None`.
 
-    A best-effort read for `_failure_declarations`: no active version, a stored document that is not
-    a declaration, and a read of the product store that fails give `None`.
+    The version is the one that the run recorded with the role `destination`, which an apply, a
+    resume and a verify load also after a newer install (spec 031, T281), or else the active version
+    of the installed destination adapter. A best-effort read for `_failure_declarations`: no
+    version, a stored document that is not a declaration, and a read of the product store that
+    fails give `None`.
     """
     try:
-        active = active_adapter_version(projection, destination)
-        return None if active is None else declaration_of(active)
+        used = projection.read_run_adapter_use(run_id, role=DESTINATION_ROLE)
+        version = (
+            projection.read_adapter_version(used.adapter_name, used.adapter_version)
+            if used is not None and used.adapter_name == destination
+            else active_adapter_version(projection, destination)
+        )
+        return None if version is None else declaration_of(version)
     except (ValueError, TypeError):
         # `AdapterDeclarationError` is a `ValueError`; a stored document that is not a mapping
         # gives a `TypeError` or a `ValueError`.

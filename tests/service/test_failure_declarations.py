@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, cast
 
@@ -23,7 +24,8 @@ pytest.importorskip("prefect")
 from infrahub_sync.adapter_files.libraries import PURE_PLATFORM, PURE_PYTHON_TAG
 from infrahub_sync.configuration import ConfigurationPackageParseError
 from infrahub_sync.plan.errors import PlanArtifactError
-from infrahub_sync.product_store import ProductStoreProviderError
+from infrahub_sync.product_store import ProductRun, ProductStoreProviderError
+from infrahub_sync.product_store.run_adapter_uses import DESTINATION_ROLE, SOURCE_ROLE
 from infrahub_sync.product_store.store import local_product_projection
 from infrahub_sync.service import flow as service_flow
 from infrahub_sync.service.failure_cause import failure_class
@@ -63,8 +65,10 @@ class _Projection:
         self._recorded = recorded
         self._declaration = declaration if declaration is not None else _stored_declaration(name)
 
-    def read_run_adapter_use(self, run_id: str) -> object | None:
+    def read_run_adapter_use(self, run_id: str, role: str = SOURCE_ROLE) -> object | None:
         del run_id
+        if role != SOURCE_ROLE:
+            return None
         return SimpleNamespace(adapter_name=self._name, adapter_version="1.0.0") if self._recorded else None
 
     def read_adapter_version(self, adapter_name: str, adapter_version: str) -> object:
@@ -144,6 +148,44 @@ def test_without_the_destination_adapter_the_refused_write_has_no_status(
 
     assert declarations is service_flow._DECLARATIONS
     assert failure_class(_refused_write(), declarations=declarations) == "internal_error"
+
+
+def test_a_refused_write_is_classified_with_the_destination_version_that_the_run_recorded(tmp_path: Path) -> None:
+    """After a newer install, the failure of an apply is classified with the version that the plan recorded.
+
+    Spec 036 T029 with spec 031 T281: an apply loads the destination version that its plan recorded
+    with the role `destination`, so its failure is classified with the request errors of that version
+    and not with those of the active one.
+    """
+    projection = local_product_projection(tmp_path.resolve())
+    recorded = destination_declaration()
+    recorded["request_error_modules"] = ["pynetbox."]
+    installed = install_peeringmanager(projection, recorded).version
+    assert installed is not None
+    projection.create_run(
+        ProductRun(
+            run_id="run-to-peering",
+            operation="apply",
+            configuration_reference="sha256:configuration",
+            actor="owner",
+            started_at=datetime(2026, 12, 8, 9, 0, tzinfo=UTC),
+            phase="accepted",
+        )
+    )
+    projection.record_run_adapter_use(
+        "run-to-peering",
+        adapter_name=PEERINGMANAGER,
+        adapter_version=installed.adapter_version,
+        sha256_hex=installed.sha256,
+        role=DESTINATION_ROLE,
+    )
+    newer = destination_declaration()
+    newer.update(version="9.0.0", request_error_modules=[])
+    install_peeringmanager(projection, newer)
+
+    declarations = service_flow._failure_declarations(projection, "run-to-peering", PEERINGMANAGER)
+
+    assert failure_class(_refused_write(), declarations=declarations) == "destination_rejected_write"
 
 
 class _RecordedSourceAndDestination(_Projection):
