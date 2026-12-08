@@ -24,6 +24,8 @@ from infrahub_sync.client import (
     ConfigurationPage,
     ConfigurationVersionPage,
     CreateRunRequest,
+    DestinationCheckFailedError,
+    DestinationCheckPendingError,
     EventPage,
     EventResource,
     NotSyncAPIError,
@@ -1444,21 +1446,123 @@ def test_check_package_posts_exactly_one_field_without_an_idempotency_key(
 ) -> None:
     """contracts/sync-api.md: `POST /api/configs/validate` takes one of `package` and `document`."""
     requests: list[httpx.Request] = []
-    client = _list_client({None: _package_check(destination_read="read")}, requests)
+    client = _list_client({None: _package_check()}, requests)
 
-    report = client.check_package(
-        PackageCheckRequest.model_validate(request_fields), offset=2, limit=3, branch="review"
-    )
+    report = client.check_package(PackageCheckRequest.model_validate(request_fields), offset=2, limit=3)
 
     (request,) = requests
     assert (request.method, request.url.path) == ("POST", "/api/configs/validate")
-    assert dict(request.url.params) == {"offset": "2", "limit": "3", "branch": "review"}
+    assert dict(request.url.params) == {"offset": "2", "limit": "3"}
     assert json.loads(request.content) == body
     assert "Idempotency-Key" not in request.headers
     assert request.headers["Authorization"] == f"Bearer {TOKEN}"
     assert isinstance(report, PackageCheckResource)
-    assert report.destination_read == "read"
     assert [finding.code for finding in report.findings] == ["finding"]
+
+
+_CHECK_ID = "chk-" + "d" * 32
+
+
+def _check_client(states: list[dict[str, object]], requests: list[httpx.Request]) -> SyncClient:
+    """Answer a validation with a queued destination check job, then each read of the job with ``states``."""
+    answers = iter(states)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/api/version":
+            return httpx.Response(200, json=_version())
+        requests.append(request)
+        if request.method == "POST":
+            queued = {key: value for key, value in _package_check().items() if key in {"package_checksum", "findings"}}
+            body = {**queued, "check_id": _CHECK_ID, "state": "queued", "offset": 0, "limit": 256}
+            return httpx.Response(202, json={**body, "total_findings": 1, "next_offset": None})
+        return httpx.Response(200, json=next(answers))
+
+    return SyncClient("https://example.test", TOKEN, transport=httpx.MockTransport(handler))
+
+
+def _check_state(state: str, **extra: object) -> dict[str, object]:
+    return {"check_id": _CHECK_ID, "state": state, "created_at": "2026-12-08T10:00:00Z", **extra}
+
+
+def test_check_package_with_a_branch_queues_a_job_and_returns_its_result() -> None:
+    """Spec 036, FR-022: the client queues the job, reads it until it is done, and returns the result."""
+    requests: list[httpx.Request] = []
+    client = _check_client(
+        [
+            _check_state("queued", worker_seen=True),
+            _check_state("done", package_check=_package_check(destination_read="read")),
+        ],
+        requests,
+    )
+
+    report = client.check_package(
+        PackageCheckRequest(package={"format_version": 1}), offset=2, limit=3, branch="review", wait_seconds=5
+    )
+
+    assert report.destination_read == "read"
+    assert [(request.method, request.url.path) for request in requests] == [
+        ("POST", "/api/configs/validate"),
+        ("GET", f"/api/configs/checks/{_CHECK_ID}"),
+        ("GET", f"/api/configs/checks/{_CHECK_ID}"),
+    ]
+    assert dict(requests[0].url.params) == {"offset": "2", "limit": "3", "branch": "review"}
+
+
+def test_validate_config_with_destination_sends_destination_true() -> None:
+    requests: list[httpx.Request] = []
+    version_check = {
+        "config_id": "cfg",
+        "registry_version": 1,
+        "package_checksum": "b" * 64,
+        "findings": [],
+        "offset": 0,
+        "limit": 256,
+        "total_findings": 0,
+        "next_offset": None,
+    }
+    client = _check_client([_check_state("done", version_check=version_check)], requests)
+
+    report = client.validate_config("cfg", 1, destination=True)
+
+    assert report.total_findings == 0
+    assert dict(requests[0].url.params) == {"offset": "0", "limit": "256", "destination": "true"}
+
+
+def test_a_check_that_does_not_end_in_time_raises_with_its_identifier(monkeypatch: pytest.MonkeyPatch) -> None:
+    requests: list[httpx.Request] = []
+    client = _check_client([_check_state("queued", worker_seen=False)] * 10, requests)
+    monkeypatch.setattr("infrahub_sync.client.client.sleep", lambda _seconds: None)
+    times = iter([0.0, 0.0, 10.0, 10.0, 10.0])
+    monkeypatch.setattr("infrahub_sync.client.client.monotonic", lambda: next(times))
+
+    with pytest.raises(DestinationCheckPendingError) as pending:
+        client.check_package(PackageCheckRequest(package={"format_version": 1}), branch="main", wait_seconds=5)
+
+    assert (pending.value.check_id, pending.value.state, pending.value.worker_seen) == (_CHECK_ID, "queued", False)
+
+
+def test_a_failed_check_raises_with_its_failure_type() -> None:
+    requests: list[httpx.Request] = []
+    client = _check_client(
+        [_check_state("failed", failure="credential_unavailable", message="the sync worker could not get it")],
+        requests,
+    )
+
+    with pytest.raises(DestinationCheckFailedError) as failed:
+        client.validate_config("cfg", 1, branch="main")
+
+    assert failed.value.failure == "credential_unavailable"
+
+
+def test_read_destination_check_pages_the_result() -> None:
+    requests: list[httpx.Request] = []
+    client = _check_client([_check_state("done", package_check=_package_check())], requests)
+
+    client.read_destination_check(_CHECK_ID, offset=4, limit=2)
+
+    assert dict(requests[0].url.params) == {"offset": "4", "limit": "2"}
+    with pytest.raises(ClientInputError):
+        client.read_destination_check("not-a-check")
 
 
 def test_check_package_without_a_branch_sends_no_branch() -> None:

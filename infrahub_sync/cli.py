@@ -44,6 +44,8 @@ from infrahub_sync.client import (
     ConfigsAPIError,
     CreateRunRequest,
     CreateScheduleRequest,
+    DestinationCheckFailedError,
+    DestinationCheckPendingError,
     NotSyncAPIError,
     PackageCheckRequest,
     PackageCheckResource,
@@ -66,6 +68,7 @@ from infrahub_sync.client import (
     ValidationReportResource,
     VerifyRunRequest,
 )
+from infrahub_sync.client.client import DESTINATION_CHECK_WAIT_SECONDS
 from infrahub_sync.client.errors import CONFIGURATION_NAME_IN_USE, configuration_name_in_use_message
 from infrahub_sync.client.models import (
     LOG_STAGES,
@@ -395,6 +398,24 @@ def _error_fields(error: SyncClientError) -> tuple[str, tuple[tuple[str, object]
                 ("mutation_id", error.mutation_id),
             ),
         )
+    elif isinstance(error, DestinationCheckPendingError):
+        result = (
+            "destination-check-pending",
+            (
+                ("check_id", error.check_id),
+                ("state", error.state),
+                ("worker_seen", error.worker_seen),
+            ),
+        )
+    elif isinstance(error, DestinationCheckFailedError):
+        result = (
+            "destination-check-failed",
+            (
+                ("check_id", error.check_id),
+                ("failure", error.failure),
+                ("detail", error.detail),
+            ),
+        )
     elif isinstance(error, RunWaitTimeoutError):
         result = (
             "run-wait-timeout",
@@ -538,7 +559,8 @@ def _echo_client_error(error: SyncClientError) -> int:
     label, fields = _error_fields(error)
     typer.echo(f"error: {label}", err=True)
     _echo_fields(fields, err=True)
-    return 2 if isinstance(error, ClientInputError) else 1
+    # A destination check that did not end before the wait exits 2: the check identifier reads it later.
+    return 2 if isinstance(error, (ClientInputError, DestinationCheckPendingError)) else 1
 
 
 def _request(model: type[Any], **values: object) -> Any:
@@ -967,18 +989,43 @@ def configs_validate(
         "--branch",
         help=(
             "Also check the mapping and the import account's permissions against this Infrahub "
-            "branch, read with the destination's stored credential. Exits 1 when a finding on the returned page is "
-            "an error; read every page with --offset to check them all."
+            "branch. A sync worker reads the destination with its stored credential. Exits 1 when a finding on "
+            "the returned page is an error; read every page with --offset to check them all."
+        ),
+    ),
+    destination: bool = typer.Option(
+        False,  # noqa: FBT003
+        "--destination",
+        help=(
+            "Also check the mapping against the destination schema, for any destination. A sync worker reads "
+            "the destination; required for a destination without branches."
+        ),
+    ),
+    wait_seconds: float = typer.Option(
+        DESTINATION_CHECK_WAIT_SECONDS,
+        "--wait-seconds",
+        min=1,
+        help=(
+            "How long to wait for the sync worker that reads the destination. When the wait ends first, the "
+            "command prints the check identifier and exits 2."
         ),
     ),
 ) -> None:
     """Validate a registered configuration version."""
     with _client_errors():
         config_id = _config_id(ctx, config)
-        if branch is None:
+        if branch is None and not destination:
             _echo_validation(_client(ctx).validate_config(config_id, version, offset=offset, limit=limit))
             return
-        report = _client(ctx).validate_config(config_id, version, offset=offset, limit=limit, branch=branch)
+        report = _client(ctx).validate_config(
+            config_id,
+            version,
+            offset=offset,
+            limit=limit,
+            branch=branch,
+            destination=destination,
+            wait_seconds=wait_seconds,
+        )
         _echo_validation(report)
     # contracts/cli.md (spec 007): with a branch, an error finding on the page exits 1.
     if any(finding.severity == "error" for finding in report.findings):
@@ -1160,8 +1207,25 @@ def configs_check(
         "--branch",
         help=(
             "Also check the mapping and the import account's permissions against this Infrahub "
-            "branch, read with the destination's stored credential. `destination_read` says whether the service read "
-            "the branch's schema."
+            "branch. A sync worker reads the destination with its stored credential; `destination_read` says "
+            "whether the branch's schema was read."
+        ),
+    ),
+    destination: bool = typer.Option(
+        False,  # noqa: FBT003
+        "--destination",
+        help=(
+            "Also check the mapping against the destination schema, for any destination. A sync worker reads "
+            "the destination; required for a destination without branches."
+        ),
+    ),
+    wait_seconds: float = typer.Option(
+        DESTINATION_CHECK_WAIT_SECONDS,
+        "--wait-seconds",
+        min=1,
+        help=(
+            "How long to wait for the sync worker that reads the destination. When the wait ends first, the "
+            "command prints the check identifier and exits 2."
         ),
     ),
 ) -> None:
@@ -1174,7 +1238,15 @@ def configs_check(
     with _client_errors():
         request = cast("PackageCheckRequest", _request(PackageCheckRequest, package=_package(package)))
         client = _client(ctx)
-        report = client.check_package(request, offset=offset, limit=limit, branch=branch)
+        check_id: str | None = None
+        if branch is None and not destination:
+            report = client.check_package(request, offset=offset, limit=limit)
+        else:
+            # Spec 036, FR-022: one destination check job; its later pages are read from the job.
+            check_id = client.start_package_check(
+                request, offset=offset, limit=limit, branch=branch, destination=destination
+            ).check_id
+            report = _finished_package_check(client, check_id, wait_seconds)
         _echo_package_check(report)
         # contracts/sync-api.md (spec 025, decision D-10): an error finding exits 1, on whichever
         # page it is, so `configs check pkg && configs register pkg` never registers one.
@@ -1184,11 +1256,38 @@ def configs_check(
             if page.next_offset <= page_offset:
                 raise ProtocolError(_CHECK_PACKAGE)
             page_offset = page.next_offset
-            page = client.check_package(request, offset=page_offset, limit=limit, branch=branch)
+            page = (
+                client.check_package(request, offset=page_offset, limit=limit)
+                if check_id is None
+                else _package_check_page(client, check_id, page_offset, limit)
+            )
     if _has_error_finding(page):
         if page is not report:
             typer.echo(f"error findings start on a later page: run again with --offset {page.offset}", err=True)
         raise typer.Exit(code=1)
+
+
+def _finished_package_check(client: SyncClient, check_id: str, wait_seconds: float) -> PackageCheckResource:
+    """Wait for the destination check job of a package and return the first page of its result.
+
+    Raises:
+        DestinationCheckPendingError: the job did not end before the wait ended.
+        DestinationCheckFailedError: the job ended without a result.
+    """
+    latest = client.wait_for_destination_check(check_id, wait_seconds=wait_seconds)
+    if latest.state == "failed":
+        raise DestinationCheckFailedError(check_id, failure=latest.failure or "internal_error", detail=latest.message)
+    if latest.state != "done" or latest.package_check is None:
+        raise DestinationCheckPendingError(check_id, state=latest.state, worker_seen=latest.worker_seen)
+    return latest.package_check
+
+
+def _package_check_page(client: SyncClient, check_id: str, offset: int, limit: int) -> PackageCheckResource:
+    """Return one page of the findings of a finished destination check job."""
+    page = client.read_destination_check(check_id, offset=offset, limit=limit).package_check
+    if page is None:
+        raise ProtocolError(_CHECK_PACKAGE)
+    return page
 
 
 def _has_error_finding(report: PackageCheckResource) -> bool:

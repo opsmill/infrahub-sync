@@ -757,7 +757,9 @@ class ConfigurationRoutes:
         )
         return body.model_dump(mode="json")
 
-    def read_check(self, principal: Principal, check_id: str) -> DestinationCheckResource:
+    def read_check(
+        self, principal: Principal, check_id: str, *, offset: int | None = None, limit: int | None = None
+    ) -> DestinationCheckResource:
         """Return the state of one destination check job, and its result when it is done.
 
         Only the account that started the check, or an administrator, reads it; for any other
@@ -780,9 +782,9 @@ class ConfigurationRoutes:
             )
         ):
             job = self._projection.read_destination_check(check_id) or job
-        return DestinationCheckResource.model_validate(self._check_body(job))
+        return DestinationCheckResource.model_validate(self._check_body(job, offset=offset, limit=limit))
 
-    def _check_body(self, job: DestinationCheckJob) -> dict[str, Any]:
+    def _check_body(self, job: DestinationCheckJob, *, offset: int | None, limit: int | None) -> dict[str, Any]:
         body: dict[str, Any] = {"check_id": job.check_id, "state": job.state, "created_at": job.created_at}
         if job.state == "queued":
             body["worker_seen"] = any(row.role == "sync-worker" for row in self._projection.read_worker_readiness())
@@ -797,7 +799,14 @@ class ConfigurationRoutes:
         if job.state == "done" and job.result is not None:
             result = dict(job.result)
             findings = tuple(ValidationFinding.model_validate(item) for item in result.pop("findings", ()))
-            page = {**result, **self._findings_page(findings, offset=job.page_offset, limit=job.page_limit)}
+            page = {
+                **result,
+                **self._findings_page(
+                    findings,
+                    offset=job.page_offset if offset is None else offset,
+                    limit=job.page_limit if limit is None else limit,
+                ),
+            }
             if job.kind == "package":
                 body["package_check"] = page
             else:
@@ -1186,12 +1195,25 @@ def configuration_router(routes: ConfigurationRoutes, authenticate: Any, idempot
     def read_check(
         check_id: Annotated[str, APIPath(pattern=CHECK_ID_PATTERN)],
         principal: Annotated[Principal, Depends(authenticate)],
+        offset: Annotated[str | None, page_offset] = None,
+        limit: Annotated[str | None, page_limit] = None,
     ) -> DestinationCheckResource:
         """Return the state of a destination check job, and its result when it is done (spec 036, FR-022).
 
-        Only the account that started the check, or an administrator, reads it.
+        Only the account that started the check, or an administrator, reads it. The findings of the
+        result are paged as the request that queued the check asked, unless ``offset`` or ``limit``
+        is given.
         """
-        return routes.read_check(principal, check_id)
+        return routes.read_check(
+            principal,
+            check_id,
+            offset=None if offset is None else parse_bounded_integer(offset, minimum=0, maximum=MAX_REGISTRY_VERSION),
+            limit=(
+                None
+                if limit is None
+                else parse_bounded_integer(limit, minimum=1, maximum=_MAX_VALIDATION_FINDINGS_PAGE)
+            ),
+        )
 
     @router.post("/configs/{config_id}/versions", status_code=201, responses=_MUTATION_ERRORS)
     def create_version(

@@ -207,3 +207,31 @@ class RunTerminalError(SyncClientError):
         self.phase = phase
         self.outcome = outcome
         super().__init__("the accepted Sync run ended without success")
+
+
+class DestinationCheckPendingError(SyncClientError):
+    """Report a destination check job that did not end before the wait ended (spec 036, FR-022).
+
+    ``state`` is ``queued`` or ``running``; ``worker_seen`` is ``False`` when the check is queued and no
+    sync worker reported that it runs.
+    """
+
+    def __init__(self, check_id: str, *, state: str, worker_seen: bool | None) -> None:
+        self.check_id = check_id
+        self.state = state
+        self.worker_seen = worker_seen
+        super().__init__("the destination check did not end before the wait ended")
+
+
+class DestinationCheckFailedError(SyncClientError):
+    """Report a destination check job that ended without a result (spec 036, FR-022).
+
+    ``failure`` is the failure type of the job and ``detail`` its message, which holds no text of the
+    destination.
+    """
+
+    def __init__(self, check_id: str, *, failure: str, detail: str | None) -> None:
+        self.check_id = check_id
+        self.failure = failure
+        self.detail = detail
+        super().__init__(f"the destination check failed ({failure})")
