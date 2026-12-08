@@ -23,6 +23,7 @@ from __future__ import annotations
 import sqlite3
 import sys
 import threading
+from contextlib import closing
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -130,7 +131,7 @@ def _move_claim_back(site: _Site, tmp_path: Path, age: timedelta) -> None:
     """Write the claim time of the receipt ``age`` earlier than now, as if that time had passed."""
     receipt_id = site.receipt().receipt_id
     claimed = (datetime.now(UTC) - age).isoformat(timespec="microseconds")
-    with sqlite3.connect(tmp_path.resolve() / "sync" / "product-records.sqlite3") as connection:
+    with closing(sqlite3.connect(tmp_path.resolve() / "sync" / "product-records.sqlite3")) as connection, connection:
         changed = connection.execute(
             "UPDATE mutation_receipts SET updated_at = ? WHERE receipt_id = ? AND state = 'processing'",
             (claimed, receipt_id),

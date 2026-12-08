@@ -37,11 +37,17 @@ Code path:
   which the install answers `502 adapter-package-index-unavailable`.
 
 Does 15 minutes exceed the longest install: yes, with a margin of about 5 minutes. The fetch and
-the index reads stop at 600 seconds. The overrun past the deadline is at most one wait of the
-connection, which is bounded by the remaining time of the deadline. The steps after the fetch are
-not under the deadline: the check of the stored libraries and the store transaction that saves the
-install. They read and write local data only, so the sources give no reason to expect them to take
-the remaining 300 seconds, but no limit bounds them. `MUTATION_RECEIPT_RECLAIM_AGE` (900 seconds)
+the index reads stop at 600 seconds, with one exception: `_Reader.get` sets the request timeout to
+`min(timeout, remaining)` when the request starts, and httpx applies it to each read of the
+connection, so a read that starts just before the deadline can end up to `DEFAULT_TIMEOUT_SECONDS`
+(30 seconds) after it. Some steps are not under the deadline:
+
+- `check_source` and `pack_source`, between the Git read and the index reads;
+- the check of the stored libraries against each image target, after the index reads;
+- the store transaction that saves the install.
+
+They read and write local data only, so the sources give no reason to expect them to take the
+remaining 270 seconds, but no limit bounds them. `MUTATION_RECEIPT_RECLAIM_AGE` (900 seconds)
 is therefore longer than the longest install that the code bounds.
 
 Tests (`tests/service/test_receipt_in_progress.py`): the store keeps the default reclaim age, and
