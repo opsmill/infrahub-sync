@@ -1,0 +1,26 @@
+docs/superpowers/specs/2026-12-08-write-non-infrahub-destinations-design.md
+  s_0d23ea8744f689::t_39ec06d9527d50 286-288
+  s_0d23ea8744f689::t_b9e0e132a1deeb 67-70,72-78
+  s_0d23ea8744f689::t_b287414e587ba3 208-215
+  s_0d23ea8744f689::t_ee464fd6c59668 298-301
+  s_0d23ea8744f689::t_3f3270ae014d15 58-60
+  s_0d23ea8744f689::t_7f5c06b49476bb 269-271
+  s_0d23ea8744f689::t_647ef44e17e1d8 202-204
+  s_0d23ea8744f689::t_34b0dbeba6d8cc 196-201
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "141887d52cecae0895d1c2e82bcace2d6dd6eb56",
+  "prompts": {},
+  "sessions": {
+    "s_0d23ea8744f689": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5e430f5b-a0de-4ff1-8af8-4f2a92870eaa",
+        "model": "unknown"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
