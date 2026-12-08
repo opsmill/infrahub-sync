@@ -467,14 +467,16 @@ class AdapterActions:
             return replayed
         projection = self._access.projection
         receipt_id = self._claim(mutation, f"adapter-source:{body.adapter_source}")
+        # The receipt is released on every exit but an answer, a stop that is not an `Exception`
+        # included, so a retry with the same key runs again instead of answering
+        # `409 idempotency-in-progress` (issue 469).
+        answered = False
         try:
             status, content = self._install_adapter_source(principal, body)
-        except ServiceAPIError:
-            projection.release_mutation(receipt_id, secrets=self._secrets)
-            raise
-        except Exception:
-            projection.release_mutation(receipt_id, secrets=self._secrets)
-            raise
+            answered = True
+        finally:
+            if not answered:
+                projection.release_mutation(receipt_id, secrets=self._secrets)
         completed = projection.complete_mutation(
             receipt_id, response_status=status, response_body=content, flow_run_id=None, secrets=self._secrets
         )

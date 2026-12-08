@@ -146,6 +146,10 @@ class AdapterRemovals:
         _require_matching(stored, receipt)
         if stored.state == "accepted" or not projection.claim_mutation(stored.receipt_id, secrets=self._secrets):
             raise ServiceAPIError(409, "idempotency-in-progress", _IN_PROGRESS_MESSAGE, mutation_id=stored.receipt_id)
+        # The receipt is released on every exit but an answer, a stop that is not an `Exception`
+        # included, so a retry with the same key runs again instead of answering
+        # `409 idempotency-in-progress` (issue 469).
+        removed = False
         try:
             change = projection.remove_adapter_version(
                 name,
@@ -155,16 +159,15 @@ class AdapterRemovals:
                 event_for=_removed_event(request, now),
                 secrets=self._secrets,
             )
+            removed = True
         except AdapterVersionNotFoundError:
-            projection.release_mutation(stored.receipt_id, secrets=self._secrets)
             raise self._refusal(request, 404, "adapter-version-not-found", _NOT_FOUND_MESSAGE) from None
         except AdapterVersionActiveError as error:
-            projection.release_mutation(stored.receipt_id, secrets=self._secrets)
             message = _ACTIVE_MESSAGE.format(version=error.version.adapter_version, name=error.version.adapter_name)
             raise self._refusal(request, 409, "adapter-version-active", message) from None
-        except Exception:
-            projection.release_mutation(stored.receipt_id, secrets=self._secrets)
-            raise
+        finally:
+            if not removed:
+                projection.release_mutation(stored.receipt_id, secrets=self._secrets)
         completed = projection.complete_mutation(
             stored.receipt_id,
             response_status=_REMOVED_STATUS,

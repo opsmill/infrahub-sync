@@ -914,3 +914,31 @@ def test_private_git_install_recovers_on_a_new_worker_and_reuses_the_verified_co
     # No run reached the Git server (FR-030, T244).
     assert len(git_server.authorizations) == requests_after_install
     assert TOKEN not in store_dump(site.root)
+
+
+class _Stopped(BaseException):
+    """Stands in for a stop that is not an `Exception`, such as a cancellation or an interrupt."""
+
+
+def test_a_stop_during_the_install_releases_its_retry_key(
+    site: Site, repository: TestRepository, git_server: GitServer, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Issue 469: a receipt left in progress would answer the retry `409 idempotency-in-progress`."""
+    repository.commit(marker_project())
+    repository.tag("v1.0.0")
+    site.create_source("acme", git_server.address(), TOKEN)
+    real_fetch = adapter_actions.fetch_and_check
+    stops = [_Stopped()]
+
+    def stopping_once(**keywords: Any) -> Any:  # noqa: ANN401 - the arguments of the fetch
+        if stops:
+            raise stops.pop()
+        return real_fetch(**keywords)
+
+    monkeypatch.setattr(adapter_actions, "fetch_and_check", stopping_once)
+
+    with pytest.raises(_Stopped):
+        site.install(key="stopped")
+    retried = site.install(key="stopped")
+
+    assert retried.status_code == 201, retried.text

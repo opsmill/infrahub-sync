@@ -557,11 +557,16 @@ class AdapterAccessActions:
         _require_matching(stored, receipt)
         if stored.state == "accepted" or not projection.claim_mutation(stored.receipt_id, secrets=secrets):
             raise ServiceAPIError(409, "idempotency-in-progress", _IN_PROGRESS_MESSAGE, mutation_id=stored.receipt_id)
+        # The receipt is released on every exit but an answer, a stop that is not an `Exception`
+        # included, so a retry with the same key runs again instead of answering
+        # `409 idempotency-in-progress` (issue 469).
+        answered = False
         try:
             answer = act(now)
-        except Exception:
-            projection.release_mutation(stored.receipt_id, secrets=secrets)
-            raise
+            answered = True
+        finally:
+            if not answered:
+                projection.release_mutation(stored.receipt_id, secrets=secrets)
         completed = projection.complete_mutation(
             stored.receipt_id, response_status=status, response_body=answer, flow_run_id=None, secrets=secrets
         )
