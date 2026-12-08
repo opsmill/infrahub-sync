@@ -384,6 +384,91 @@ def test_read_after_its_peer_kind_skips_prefetch_and_resolves_peers_from_the_sto
     assert sites == {"leaf1": "paris", "leaf2": "lyon"}
 
 
+RACK_SCHEMA = NodeSchemaAPI.model_validate(
+    {
+        "name": "Rack",
+        "namespace": "Infra",
+        "attributes": [{"name": "name", "kind": "Text"}],
+        "relationships": [
+            {"name": "site", "peer": "InfraSite", "cardinality": "one", "optional": True},
+            {"name": "device", "peer": "InfraDevice", "cardinality": "one", "optional": True},
+        ],
+    }
+)
+
+
+class InfraRack(InfrahubModel):
+    """DiffSync model of a rack, keyed on its name, with a site and a device."""
+
+    _modelname = "InfraRack"
+    _identifiers = ("name",)
+    _attributes = ("site", "device")
+
+    name: str
+    site: str | None = None
+    device: str | None = None
+
+
+def _answer_with_rack_prefetch(query: str, **_: Any) -> dict[str, Any]:  # noqa: ANN401
+    """Answer sites, then a rack with its peers prefetched, then devices whose sites are references."""
+    kind = query.split("{")[1].strip().split("(")[0].split()[0]
+    if kind == "InfraRack":
+        rack = {
+            "id": "rack-1",
+            "__typename": "InfraRack",
+            "display_label": "r1",
+            "name": {"value": "r1"},
+            # The prefetched site replaces the site read in full: it holds the default fields.
+            "site": _site_edge("site-1", "paris"),
+            "device": _device_edge("device-1", "leaf1", "site-1", "paris"),
+        }
+        return {"InfraRack": {"count": 1, "edges": [{"node": rack}]}}
+    return _answer_per_kind(query)
+
+
+def test_prefetched_peer_that_replaces_a_stored_node_still_resolves() -> None:
+    """A read that prefetches a kind already in the store replaces those stored nodes with peer copies.
+
+    A peer copy holds the default fields of its kind, which include every attribute and every
+    relationship of cardinality one, so a later read that skips prefetch still resolves it.
+    """
+    adapter, execute, fetch = _adapter_with_canned_devices("destination")
+    adapter.client.schema.set_cache(
+        BranchSchema(
+            hash="test", nodes={"InfraSite": SITE_SCHEMA, "InfraDevice": DEVICE_SCHEMA, "InfraRack": RACK_SCHEMA}
+        ),
+        branch="main",
+    )
+    adapter.schema["InfraRack"] = RACK_SCHEMA
+    adapter.InfraRack = InfraRack  # ty: ignore[unresolved-attribute]
+    adapter.config.schema_mapping.append(
+        SchemaMappingModel(
+            name="InfraRack",
+            mapping="dcim.racks",
+            identifiers=["name"],
+            fields=[
+                SchemaMappingField(name="name", mapping="name"),
+                SchemaMappingField(name="site", mapping="site", reference="InfraSite"),
+                SchemaMappingField(name="device", mapping="device", reference="InfraDevice"),
+            ],
+        )
+    )
+    execute.side_effect = _answer_with_rack_prefetch
+
+    adapter.model_loader("InfraSite", InfraSite)
+    site_read_in_full = adapter.client.store.get(key="site-1", kind="InfraSite")
+    # Devices are not read yet, so the rack read prefetches its peers, sites included.
+    adapter.model_loader("InfraRack", InfraRack)
+    assert adapter.client.store.get(key="site-1", kind="InfraSite") is not site_read_in_full
+    adapter.model_loader("InfraDevice", InfraDevice)
+
+    assert "description" not in _query(execute)
+    fetch.assert_not_called()
+    assert adapter.get("InfraRack", "r1").get_attrs() == {"site": "paris", "device": "leaf1"}
+    sites = {item.get_unique_id(): item.get_attrs()["site"] for item in adapter.get_all("InfraDevice")}
+    assert sites == {"leaf1": "paris", "leaf2": "lyon"}
+
+
 @TARGETS
 def test_model_loader_skips_prefetch_when_the_peer_kind_was_read_in_full(target: str) -> None:
     client = MagicMock()
