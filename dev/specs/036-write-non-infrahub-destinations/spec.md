@@ -121,15 +121,23 @@ consequence of the design, not new scope.
   request), because no existing type describes it. The adapter waits and retries a 429 as its `Retry-After` header
   says; Sync classifies the answer that is left when the adapter gives up.
 - A schedule with the write target `default-branch` for a destination without branches writes to the destination
-  directly, and creating the schedule is its approval, as for Infrahub's default branch. This reading of
-  constitution Principle I waits for the product owner's confirmation, or for the Principle I amendment of project
-  1 (035).
+  directly, and creating the schedule is its approval, as for Infrahub's default branch. The product owner
+  confirmed this reading of constitution Principle I on 2026-12-08; see the next section.
 - A destination outside Sync gets no permission check before apply in this delivery. A token that cannot write is
   found at apply and recorded as `permission_missing`.
 - The destination check job of User Story 6 needs the stored destination credential on a sync worker. Constitution
   Principle VI allows a release only to a run in progress, so this part waits for the product owner to approve an
   amendment of Principle VI (proposed in [research.md](./research.md), R8). Until then, a destination check of a
   destination outside Sync reads nothing and says that the read runs in a worker.
+
+### Decided by the product owner (2026-12-08)
+
+- Principle I for a schedule of a destination without branches (task T033, research R11): the schedule writes
+  directly to the destination, which Sync treats like Infrahub's default branch. Creating the schedule needs the
+  explicit choice of the write target `default-branch` (`infrahub-sync schedules create --write-to-default-branch`).
+  Creating the schedule is the human approval, as constitution 4.0.0 Principle I and
+  [ADR 0071](../../adr/0071-plan-approval-is-removed.md) state for Infrahub's default branch. Without that choice
+  the request means branch review, and the Sync API refuses it with `destination-has-no-branches` (FR-013).
 
 ## User Scenarios & Testing *(mandatory)*
 

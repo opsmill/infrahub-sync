@@ -696,6 +696,24 @@ def test_a_branch_review_schedule_of_a_destination_without_branches_is_refused(a
     assert listed.json()["items"] == []
 
 
+def test_a_schedule_of_a_destination_without_branches_needs_the_explicit_default_branch(api: ScheduleApi) -> None:
+    """Spec 036, T033: without `--write-to-default-branch`, the CLI sends no write target, which means branch review.
+
+    The product owner decided on 2026-12-08 that such a schedule writes directly to the destination, so its
+    creation needs the explicit choice of the default branch; creating it is the human approval.
+    """
+    config_id = _to_peering_manager(api)
+
+    refused = api.client.post("/schedules", json=api.body(config_id=config_id), headers=headers())
+
+    assert refused.status_code == 422, refused.text
+    assert refused.json()["error"]["code"] == "destination-has-no-branches"
+    listed = api.client.get("/schedules", headers={"Authorization": f"Bearer {OWNER_TOKEN}"})
+    assert listed.json()["items"] == []
+    created = api.create(config_id=config_id, write_target="default-branch")
+    assert created["write_target"] == "default-branch"
+
+
 def test_a_change_to_branch_review_of_a_destination_without_branches_is_refused(api: ScheduleApi) -> None:
     config_id = _to_peering_manager(api)
     schedule_id = api.create(config_id=config_id, write_target="default-branch")["schedule_id"]

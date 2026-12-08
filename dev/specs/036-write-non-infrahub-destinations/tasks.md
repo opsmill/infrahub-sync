@@ -297,9 +297,15 @@ the acceptance scenarios of User Story 6.
 
 ### Waiting for the product owner's confirmation (no code)
 
-- [ ] T033 Ask the product owner, through the user, to confirm the reading of Principle I for a schedule that writes
+- [x] T033 Ask the product owner, through the user, to confirm the reading of Principle I for a schedule that writes
   directly to a destination without branches (R11), or to cover it in the 035 amendment. Record the answer in
   spec.md, "Clarifications".
+  Done 2026-12-08: the product owner confirmed the reading. The schedule writes directly to the destination, its
+  creation needs `--write-to-default-branch`, and creating it is the human approval (constitution 4.0.0, ADR 0071).
+  Recorded in spec.md, "Decided by the product owner (2026-12-08)". The Sync API already refused a creation
+  without the explicit choice; the test
+  `test_a_schedule_of_a_destination_without_branches_needs_the_explicit_default_branch` in
+  `tests/service/test_schedule_admission.py` checks it.
 
 ---
 
