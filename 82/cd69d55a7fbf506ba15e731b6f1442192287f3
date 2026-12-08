@@ -1,0 +1,22 @@
+tests/dev_stack/smoke/test_config_lifecycle.py
+  s_f029e0e96f516c::t_b4e60dea1e3d58 243-244
+  s_f029e0e96f516c::t_b5caae5fcc3ab6 275-280,321
+tests/dev_stack/smoke/test_netbox_package.py
+  s_f029e0e96f516c::t_b4e60dea1e3d58 371-374,386
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "82cd69d55a7fbf506ba15e731b6f1442192287f3",
+  "prompts": {},
+  "sessions": {
+    "s_f029e0e96f516c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f5607306-e3e7-4a52-bd7f-4f555dc38226",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
