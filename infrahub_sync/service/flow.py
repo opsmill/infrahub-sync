@@ -32,10 +32,12 @@ from prefect.runtime import flow_run as current_flow_run
 from prefect.states import AwaitingRetry, Completed, Failed, State
 from pydantic_core import to_json
 
-from infrahub_sync.adapter_files.declaration import AdapterDeclaration, AdapterDeclarationError
+from infrahub_sync.adapter_files.declaration import SYNC_ADAPTER_NAMES, AdapterDeclaration, AdapterDeclarationError
 from infrahub_sync.adapter_files.loading import (
     AdapterLoadError,
     AdapterLoadSettings,
+    LoadedAdapter,
+    load_destination_adapter,
     load_registered_adapter,
     release_loaded_adapters,
 )
@@ -48,6 +50,7 @@ from infrahub_sync.configuration import (
 )
 from infrahub_sync.configuration.capabilities import (
     PACKAGED_DECLARATIONS,
+    DeclarationSource,
     DestinationSchemaReadError,
     ListedDeclarationSource,
     destination_token,
@@ -126,6 +129,7 @@ from infrahub_sync.product_store.claim_proof import current_claim_proof, worker_
 from infrahub_sync.product_store.models import BranchReviewKeptCause
 from infrahub_sync.runtime_schema import (
     STAGE_RUNTIME_MODEL_SCOPE,
+    RegisteredDestinationClasses,
     RegisteredSourceClasses,
     RuntimeModelPlan,
     RuntimeModelScope,
@@ -255,6 +259,9 @@ _WRITE_STAGES = ("apply", "sync", "resume")
 # an interrupted `sync` is the same stage: the `sync` saved its plan and checksum before its
 # apply part, so the resume never plans again or reads the source (FR-017, research R9).
 _SAVED_PLAN_WRITE_STAGES = ("apply", "resume")
+# The stages that use the plan of an earlier stage of the run, so they load the destination adapter
+# version that the plan recorded, not the active one (spec 031, T281).
+_RECORDED_DESTINATION_STAGES = ("apply", "resume", "verify")
 # Every stage the service worker runs. A `resume` applies the rest of an interrupted run's
 # saved plan (spec 016).
 ServiceStage = Literal["plan", "verify", "apply", "sync", "resume"]
@@ -1094,6 +1101,52 @@ def _declarations_of_run(projection: ProductProjection, source_name: str, run_id
         ) from None
 
 
+class _RunDeclarationsWithDestination:
+    """The declarations of a run, with the declaration of the destination adapter version that it loaded.
+
+    `RegistryDeclarationSource` gives the declaration of the source adapter version and, for every
+    other name, the declarations of the Sync package, which hold no destination outside Sync.
+    """
+
+    def __init__(self, run: DeclarationSource, destination: AdapterDeclaration) -> None:
+        self._run = run
+        self._destination = destination
+
+    def get(self, name: str) -> AdapterDeclaration | None:
+        """Return the declaration of the loaded destination for its name, and the one of the run otherwise."""
+        return self._destination if name == self._destination.name else self._run.get(name)
+
+
+def _loaded_destination(
+    projection: ProductProjection,
+    run_id: str,
+    package: ConfigurationPackage,
+    *,
+    stage: str,
+    scratch: Path,
+    credentials: _RunCredentials | None,
+) -> LoadedAdapter | None:
+    """Load the installed destination adapter version of a stage, or nothing for the destination `infrahub`.
+
+    A `plan` and a `sync` load the active version and record it; an `apply`, a `resume` and a
+    `verify` load the version that the plan recorded (spec 031, T281). The loading settings are
+    read only for a destination outside Sync, so an Infrahub run reads none, as before.
+
+    Raises:
+        AdapterLoadError: the stage cannot load the destination adapter version of its run.
+    """
+    if package.configuration.destination.name in SYNC_ADAPTER_NAMES:
+        return None
+    return load_destination_adapter(
+        projection,
+        run_id=run_id,
+        package=package,
+        scratch=scratch,
+        settings=_settings_for_run(run_id, credentials),
+        recorded=stage in _RECORDED_DESTINATION_STAGES,
+    )
+
+
 def _worker_execution_context(
     run_id: str,
     binding: tuple[str, int, str],
@@ -1134,6 +1187,12 @@ def _worker_execution_context(
     active version is refused with `adapter-not-installed`, because the Sync package holds no
     source adapter.
 
+    Every stage loads the destination adapter version of its run, at the same point: the active
+    version for a `plan` and a `sync`, which record it, and the version that the plan recorded for
+    an `apply`, a `resume` and a `verify` (spec 031, T281). A destination that names the Infrahub
+    adapter loads nothing. The first context of a stage loads it, with the scratch root of the
+    stage; a later context of the same stage gets the first result.
+
     Raises:
         AdapterLoadError: the run cannot load the adapter version of its configuration.
     """
@@ -1173,6 +1232,7 @@ def _worker_execution_context(
     # Before the request for the stored credentials: a run whose adapter cannot be verified
     # receives no credential value (spec 031, FR-027).
     loaded = None
+    stage_scratch = scratch if scratch is not None else Path(gettempdir())
     if STAGE_RUNTIME_MODEL_SCOPE.get(stage) == "both":
         loaded = load_registered_adapter(
             projection,
@@ -1180,17 +1240,22 @@ def _worker_execution_context(
             config_id=config_id,
             registry_version=registry_version,
             package=package,
-            scratch=scratch if scratch is not None else Path(gettempdir()),
+            scratch=stage_scratch,
             settings=_settings_for_run(run_id, credentials),
             declarations=_DECLARATIONS,
         )
+    destination = _loaded_destination(
+        projection, run_id, package, stage=stage, scratch=stage_scratch, credentials=credentials
+    )
     # The declaration of the adapter version that the run recorded (spec 031, research R12).
     # Before a run records one: the declaration of the active version of the adapter. The
     # Infrahub adapter and the destination: the declaration of the Sync package. Read before
     # the request for the stored credentials, as the loading step is: an apply, a resume and a
     # verify load no adapter file, so this is where they meet a stored declaration that
     # cannot be read (FR-030e).
-    declarations = _declarations_of_run(projection, package.configuration.source.name, run_id)
+    declarations: DeclarationSource = _declarations_of_run(projection, package.configuration.source.name, run_id)
+    if destination is not None:
+        declarations = _RunDeclarationsWithDestination(declarations, destination.declaration)
     released: dict[str, Mapping[str, Mapping[str, str]]] = {}
     if named_credentials(package, STAGE_CREDENTIAL_BLOCKS.get(stage, CREDENTIAL_BLOCKS)):
         if credentials is None:
@@ -1217,6 +1282,15 @@ def _worker_execution_context(
                 None
                 if loaded is None
                 else RegisteredSourceClasses(adapter_class=loaded.adapter_class, model_base=loaded.model_base)
+            ),
+            registered_destination=(
+                None
+                if destination is None
+                else RegisteredDestinationClasses(
+                    adapter_class=destination.adapter_class,
+                    model_base=destination.model_base,
+                    declaration=destination.declaration,
+                )
             ),
         )
     return projection, instance, package.configuration.name
