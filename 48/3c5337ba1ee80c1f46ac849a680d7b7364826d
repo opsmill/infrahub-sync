@@ -1,0 +1,19 @@
+changelog/+review-tooltip-time-in-review.fixed.md
+  s_32844f5646f05c::t_b61d6486c797d2 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "483c5337ba1ee80c1f46ac849a680d7b7364826d",
+  "prompts": {},
+  "sessions": {
+    "s_32844f5646f05c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "67f88b86-215a-491d-87ed-c2775d1cc7ff",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
