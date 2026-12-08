@@ -7,7 +7,9 @@ base, and no library.
 
 The declaration states the role ``source``: an adapter file of this Sync version accepts no other
 role. Spec 036 step 1 lets a declaration state the role ``destination``. The loading step does not
-read the roles, so the test adapter stands for a destination adapter.
+read the roles. The validation of a configuration version with the destination adapter version
+does: :func:`declare_destination_role` gives the stored declaration of the test adapter the role
+``destination`` too, in place of spec 036 step 1.
 
 The name is not the name of a maintained adapter (``tests.declaration_sources.PROJECT_ADAPTER_NAMES``),
 so no declaration of the Sync package answers for it.
@@ -18,11 +20,17 @@ from __future__ import annotations
 import json
 from typing import TYPE_CHECKING
 
+from infrahub_sync.configuration.capabilities import PACKAGED_DECLARATIONS
+from infrahub_sync.product_store import adapter_versions
 from tests.adapter_files.archives import project_adapter_file
 from tests.conftest import SAMPLE_ADAPTER_PROJECTS
 
 if TYPE_CHECKING:
     from pathlib import Path
+
+    import pytest
+
+    from infrahub_sync.adapter_files.declaration import AdapterDeclaration
 
 TARGET = "target"
 """The name of the test destination adapter."""
@@ -84,3 +92,37 @@ def destination_adapter_file(
         _ADAPTER_MODULE.format(version=version, prefix=prefix), encoding="utf-8"
     )
     return project_adapter_file(project)
+
+
+def declare_destination_role(monkeypatch: pytest.MonkeyPatch, name: str = TARGET) -> None:
+    """Read the stored declaration of the adapter ``name`` with the roles ``source`` and ``destination``.
+
+    Every reader of a stored declaration goes through ``declaration_of_document``. The copy is not
+    validated again, so it holds a role that an adapter file of this Sync version cannot state.
+    """
+    parse = adapter_versions.declaration_of_document
+
+    def with_destination(document: object) -> object:
+        declaration = parse(document)  # ty: ignore[invalid-argument-type] - the stored document
+        if declaration.name != name:
+            return declaration
+        return declaration.model_copy(update={"roles": ("source", "destination")})
+
+    monkeypatch.setattr(adapter_versions, "declaration_of_document", with_destination)
+
+
+class RegistrationDeclarations:
+    """The declarations that register a configuration whose destination is the test adapter.
+
+    Registration reads no installed destination declaration until spec 036 step 3. The test
+    registers with a copy of the Infrahub declaration under the name of the test adapter; the run
+    reads and validates with the installed declaration.
+    """
+
+    def get(self, name: str) -> AdapterDeclaration | None:  # noqa: PLR6301 - the method of the protocol
+        """Return the copy for the test adapter, and the declaration of the Sync package otherwise."""
+        if name == TARGET:
+            infrahub = PACKAGED_DECLARATIONS.get("infrahub")
+            assert infrahub is not None
+            return infrahub.model_copy(update={"name": TARGET})
+        return PACKAGED_DECLARATIONS.get(name)

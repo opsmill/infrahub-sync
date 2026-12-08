@@ -354,7 +354,12 @@ def newest_supported_version(cursor: _Cursor, sql: Sql, adapter_name: str, sync_
 # ``run_adapter_uses`` are in ``product_store/run_adapter_uses.py``.
 
 SOURCE_ROLE: Final = "source"
-"""The one role that a row of ``configuration_version_adapters`` holds in this specification."""
+"""The role of a row of ``configuration_version_adapters`` for the adapter that the source names."""
+DESTINATION_ROLE: Final = "destination"
+"""The role of a row for the destination adapter version that a run validated with (spec 031, T278, T281).
+
+Decided by the product owner on 2026-12-08. The Infrahub adapter of the Sync package gets no row.
+"""
 
 # Serializes, on PostgreSQL, the transactions that read whether an adapter has a registered version
 # and the registrations of a version of that adapter: no row exists to lock before the first
@@ -416,29 +421,36 @@ def has_registered_version(cursor: _Cursor, sql: Sql, adapter_name: str) -> bool
     return cursor.fetchone() is not None
 
 
-def record_validation(
-    cursor: _Cursor, sql: Sql, *, config_id: str, registry_version: int, adapter: ValidatedAdapter, now: datetime
+def record_validation(  # pylint: disable=too-many-arguments
+    cursor: _Cursor,
+    sql: Sql,
+    *,
+    config_id: str,
+    registry_version: int,
+    adapter: ValidatedAdapter,
+    now: datetime,
+    role: str = SOURCE_ROLE,
 ) -> None:
-    """Record that a configuration version was validated with an adapter version (FR-022a).
+    """Record that a configuration version was validated with an adapter version for ``role`` (FR-022a).
 
     A pair that is recorded already stays as it is: a row is never updated.
     """
     cursor.execute(
         sql(_INSERT_VALIDATION),
-        (config_id, registry_version, SOURCE_ROLE, adapter.adapter_name, adapter.adapter_version, _utc_iso(now)),
+        (config_id, registry_version, role, adapter.adapter_name, adapter.adapter_version, _utc_iso(now)),
     )
 
 
 def read_validations(
-    cursor: _Cursor, sql: Sql, config_id: str, registry_version: int | None = None
+    cursor: _Cursor, sql: Sql, config_id: str, registry_version: int | None = None, role: str = SOURCE_ROLE
 ) -> dict[int, tuple[AdapterVersionRef, ...]]:
-    """Return, by configuration version, each adapter version that it was validated with.
+    """Return, by configuration version, each adapter version that it was validated with for ``role``.
 
     With ``registry_version``, only that version is read. The adapter versions of one
     configuration version are in the order of versions.
     """
     statement = _SELECT_VALIDATIONS
-    parameters: list[Any] = [config_id, SOURCE_ROLE]
+    parameters: list[Any] = [config_id, role]
     if registry_version is not None:
         statement += _VALIDATIONS_OF_VERSION
         parameters.append(registry_version)

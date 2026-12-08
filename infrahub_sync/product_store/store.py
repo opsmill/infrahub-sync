@@ -2051,6 +2051,16 @@ class _RunStore(Protocol):  # pylint: disable=too-many-public-methods
         expected: AdapterVersionRef | None = None,
     ) -> AdapterValidation | None: ...
 
+    def validate_version_for_destination(
+        self,
+        config_id: str,
+        registry_version: int,
+        *,
+        adapter: AdapterVersionRef,
+        declarations: DeclarationSource,
+        now: datetime | None = None,
+    ) -> AdapterValidation: ...
+
     def record_run_adapter_use(  # pylint: disable=too-many-arguments
         self,
         run_id: str,
@@ -7578,6 +7588,59 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
                 cursor, config_id, registry_version, current, declarations, secrets=secrets, now=_now(now)
             )
 
+    def validate_version_for_destination(
+        self,
+        config_id: str,
+        registry_version: int,
+        *,
+        adapter: AdapterVersionRef,
+        declarations: DeclarationSource,
+        now: datetime | None = None,
+    ) -> AdapterValidation:
+        """Validate a configuration version with one destination adapter version, and record a pass.
+
+        A pair recorded already is not validated again, and the result has no finding. Otherwise
+        one transaction locks the stored credentials that the package names, validates the
+        package with the declaration of ``adapter`` as the declaration of its destination, keeps
+        the findings of the destination block only, and records the row with the role
+        ``destination`` when none is an error (spec 031, T278 and T281).
+
+        Raises:
+            LookupError: the configuration version or the adapter version does not exist.
+            ConfigurationPackageParseError: the stored content is not a package.
+        """
+        role = adapter_statements.DESTINATION_ROLE
+        with self._transaction() as cursor:
+            recorded = adapter_statements.read_validations(cursor, self._sql, config_id, registry_version, role)
+            if adapter in recorded.get(registry_version, ()):
+                return AdapterValidation(findings=())
+            cursor.execute(self._sql(_SELECT_CONFIGURATION_VERSION), (config_id, registry_version))
+            row = cursor.fetchone()
+            used = adapter_statements.read_adapter_version(cursor, self._sql, adapter.name, adapter.version)
+            if row is None or used is None:
+                msg = f"configuration {config_id!r} version {registry_version} or adapter {adapter.name!r} is unknown"
+                raise LookupError(msg)
+            package = parse_stored_configuration_package(_configuration_version_from_row(row).declared_content).package
+            validation = _destination_findings(
+                self._validated_package(
+                    cursor,
+                    package,
+                    None,
+                    _WithDestinationDeclaration(adapter_statements.declaration_of(used), declarations),
+                )
+            )
+            if validation.valid:
+                adapter_statements.record_validation(
+                    cursor,
+                    self._sql,
+                    config_id=config_id,
+                    registry_version=registry_version,
+                    adapter=ValidatedAdapter(adapter.name, adapter.version),
+                    now=_now(now),
+                    role=role,
+                )
+            return validation
+
     def _validate_stored_version(  # pylint: disable=too-many-arguments,too-many-positional-arguments
         self,
         cursor: _Cursor,
@@ -9936,6 +9999,35 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
             expected=expected,
         )
 
+    def validate_version_for_destination(
+        self,
+        config_id: str,
+        registry_version: int,
+        *,
+        adapter: AdapterVersionRef,
+        declarations: DeclarationSource | None = None,
+        now: datetime | None = None,
+    ) -> AdapterValidation:
+        """Validate a configuration version with one destination adapter version, once, and record a pass.
+
+        The destination counterpart of :meth:`validate_version_for_adapter` (spec 031, T278 and
+        T281, decided by the product owner on 2026-12-08): the row of
+        ``configuration_version_adapters`` has the role ``destination``. Only the findings of the
+        destination block are kept. ``declarations`` gives the other declarations; without it, the
+        declarations stored in the Sync package are used.
+
+        Raises:
+            LookupError: the configuration version or the adapter version does not exist.
+            ConfigurationPackageParseError: the stored content is not a package.
+        """
+        return self._records.validate_version_for_destination(
+            config_id,
+            registry_version,
+            adapter=adapter,
+            declarations=PACKAGED_DECLARATIONS if declarations is None else declarations,
+            now=now,
+        )
+
     def record_run_adapter_use(  # pylint: disable=too-many-arguments
         self,
         run_id: str,
@@ -11123,6 +11215,35 @@ def _redacted_source(source: InstallSource, secrets: Sequence[str]) -> InstallSo
     if not secrets:
         return source
     return replace(source, details={key: _redact_value(value, secrets) for key, value in source.details.items()})
+
+
+_DESTINATION_LOCATION = "/configuration/destination"
+
+
+class _WithDestinationDeclaration:
+    """The declarations of a caller, with one installed declaration for the adapter of its name (T281)."""
+
+    def __init__(self, destination: AdapterDeclaration, others: DeclarationSource) -> None:
+        self._destination = destination
+        self._others = others
+
+    def get(self, name: str) -> AdapterDeclaration | None:
+        """Return the installed declaration for its name, and the caller's one for any other name."""
+        return self._destination if name == self._destination.name else self._others.get(name)
+
+
+def _destination_findings(validation: AdapterValidation) -> AdapterValidation:
+    """Keep the findings of the destination block: the source is validated with its own adapter version."""
+
+    def of_destination(location: str) -> bool:
+        return location == _DESTINATION_LOCATION or location.startswith(f"{_DESTINATION_LOCATION}/")
+
+    return AdapterValidation(
+        findings=tuple(finding for finding in validation.findings if of_destination(finding.location)),
+        stored_credentials=tuple(
+            item for item in validation.stored_credentials if of_destination(item.finding.location)
+        ),
+    )
 
 
 def _active_ref(active: ActiveVersion) -> AdapterVersionRef:
