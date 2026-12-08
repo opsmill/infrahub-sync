@@ -90,7 +90,7 @@ created again, for example with `invoke dev.destroy`.
 | FR-10 | Reword the plan and apply messages that say "approved" about Sync approval so they describe the checksum the person reviewed. No behaviour change. |
 | FR-11 | Amend the constitution to 2.0.0 with the Principle I meaning of human approval in the design: the checksum for `apply` and `runs resume`; the interactive confirmation or `--yes` for a `sync`; the schedule's creation with `--write-to-default-branch` for a default-branch schedule; the proposed change merge for branch review; the interrupted run's own write for automatic resume. Update the review rule that flags "`sync` runs without approval". |
 | FR-12 | Add an architecture decision record for the removal. Mark ADR 0037 superseded and the approval parts of ADR 0052 and ADR 0056 amended by the new record, with links. Do not delete them. |
-| FR-13 | Remove approval from user and developer documentation under `docs/docs/` (except release notes), `AGENTS.md`, the demo, the UI screenshot fixtures and `tasks/dev.py`. Drop `settings.requireApproval` from the Kubernetes page. Say on the upgrade page that approval was removed and an earlier alpha database is created again. Regenerate the CLI reference. Remove approval from the active text of spec 034. Add one changelog fragment of type `removed`. |
+| FR-13 | Remove approval from user and developer documentation under `docs/docs/` (except release notes), `AGENTS.md`, the demo, the UI screenshot fixtures and `tasks/dev.py`. Drop `settings.requireApproval` from the Kubernetes page. Say on the upgrade page that approval was removed and an earlier alpha database is created again. Regenerate the CLI reference. Add one changelog fragment of type `removed`. Specs under `dev/specs/` other than this one, the V2 documentation under `docs/versioned_docs/` and the released changelog are records of earlier work and are not edited. |
 | FR-14 | Keep unchanged: the saved plan and its checksum, `verify`, `apply --expected-checksum`, resume, `--confirm-left-out`, `--write-to-default-branch`, branch-review schedules, Infrahub's proposed change state `approved` and the start outcome `skipped-approved-change-open`, and the role request decision `approve` / `decline`. |
 | FR-15 | Leave no trace kept "for history" or "for compatibility": no read-only field, deprecated alias, warning about the old setting, or enumeration value that only old records carry. |
 
@@ -107,10 +107,13 @@ created again, for example with `invoke dev.destroy`.
 - **SC-01** With `INFRAHUB_SYNC_REQUIRE_APPROVAL=true` set, an apply by checksum, a `sync`, a
   resume, an automatic resume and a default-branch schedule start each succeed with zero approval
   steps.
-- **SC-02** A search of the tracked files for "approv", outside archived specs, the changelog,
-  release notes and the three superseded or amended ADRs, finds only: the new ADR, the
-  constitution's history, Infrahub's proposed change state `approved` and
-  `skipped-approved-change-open`, and the role request `approve` / `decline`.
+- **SC-02** A search of the tracked files for "approv", outside the records listed in FR-13 and
+  the three superseded or amended ADRs, finds zero mentions of Sync plan approval. Every
+  remaining mention belongs to a meaning listed in `research.md` as one that stays, for
+  example: the constitution's term "human approval" and its history, "(human approval
+  required)" on CLI lines of `AGENTS.md`, Infrahub's proposed change state `approved` and
+  `skipped-approved-change-open`, the role request `approve` / `decline`, and agent tooling
+  under `.specify/` and `.agents/` about a person approving an agent's work.
 - **SC-03** `infrahub-sync --help`, `configs --help` and `runs --help` list no `approve` command.
 - **SC-04** Every role request test passes, and the full unit tier, lint and the frontend checks
   pass.
@@ -125,7 +128,10 @@ created again, for example with `invoke dev.destroy`.
   required.
 - The Helm chart lives in another repository. Removing `settings.requireApproval` from the chart
   is a follow-up there.
-- Archived specs under `dev/specs/archive/` and released changelog entries are not edited.
+- Specs under `dev/specs/` (archived or not, except this one), released changelog entries and the
+  V2 documentation are not edited. They record what was built at the time. The design named only
+  `dev/specs/archive/`; the active specs 017 to 034 were added because they record finished work
+  in the same way.
 - This work starts from branch `034-delegate-account-roles` (PR #466) and is rebased onto
   `feature/v3-develop` after that PR merges. The design said to start after the merge; starting
   from the PR branch was chosen so the work can begin now, with the same files.
