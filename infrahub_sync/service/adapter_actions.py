@@ -743,7 +743,7 @@ class AdapterActions:
         Raises:
             ServiceAPIError: a refusal of the request; see :meth:`AdapterRemovals.remove`.
         """
-        removals = AdapterRemovals(self._access, resource=self.resource, secrets=self._secrets)
+        removals = AdapterRemovals(self._access, resource=self._resource, secrets=self._secrets)
         return removals.remove(principal, name, version, reason, idempotency_key)
 
     # ------------------------------------------------------------------

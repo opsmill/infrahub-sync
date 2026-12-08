@@ -1933,7 +1933,7 @@ class _RunStore(Protocol):  # pylint: disable=too-many-public-methods
         event_for: Callable[[AdapterVersionChange], AuditEvent] | None = None,
     ) -> AdapterVersionChange: ...
 
-    def remove_adapter_version(
+    def remove_adapter_version(  # pylint: disable=too-many-arguments
         self,
         adapter_name: str,
         adapter_version: str,
@@ -1941,6 +1941,7 @@ class _RunStore(Protocol):  # pylint: disable=too-many-public-methods
         actor: str,
         now: datetime | None = None,
         event_for: Callable[[AdapterVersionChange], AuditEvent] | None = None,
+        answer: ReceiptAnswer[install_statements.AdapterRemoval] | None = None,
     ) -> AdapterVersionChange: ...
 
     def install_adapter_version(
@@ -6683,7 +6684,7 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
                 self._insert_event(cursor, event_for(change))
             return change
 
-    def remove_adapter_version(
+    def remove_adapter_version(  # pylint: disable=too-many-arguments
         self,
         adapter_name: str,
         adapter_version: str,
@@ -6691,19 +6692,29 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
         actor: str,
         now: datetime | None = None,
         event_for: Callable[[AdapterVersionChange], AuditEvent] | None = None,
+        answer: ReceiptAnswer[install_statements.AdapterRemoval] | None = None,
     ) -> AdapterVersionChange:
         """Remove an adapter version that is not active, with its stored source, and write the event, in one transaction.
 
         The transaction locks the adapter name, then the row of its active version, then the row
         of the version, as an install does. No history entry changes (FR-044).
 
+        With ``answer``, the transaction first locks the claimed receipt and checks its claim
+        time, and at its end stores the answer on the receipt (spec 037). The answer is built from
+        the change, the active version and the readiness rows that the transaction read.
+
         Raises:
             AdapterVersionNotFoundError: no row exists for the key.
             AdapterVersionActiveError: the version is the active version. Nothing was written.
+            ReceiptClaimLostError: ``answer`` is set and the receipt no longer holds its claim
+                time. Nothing was written.
         """
         with self._transaction() as cursor:
+            if answer is not None:
+                self._lock_claimed_receipt(cursor, answer)
             self._lock_adapter_name(cursor, adapter_name)
             active = install_statements.lock_active_version(cursor, self._sql, adapter_name)
+            active_version = None if active is None else active.adapter_version
             change = install_statements.remove_kept_version(
                 cursor,
                 self._sql,
@@ -6711,10 +6722,19 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
                 adapter_version,
                 actor=actor,
                 now=_now(now),
-                active_version=None if active is None else active.adapter_version,
+                active_version=active_version,
             )
             if event_for is not None and change.changed:
                 self._insert_event(cursor, event_for(change))
+            if answer is not None:
+                answered_at = _now(None)
+                readiness = readiness_statements.read_readiness(
+                    cursor,
+                    self._sql,
+                    fresh_after=answered_at - timedelta(seconds=readiness_statements.READINESS_STALE_SECONDS),
+                )
+                written = install_statements.AdapterRemoval(change, active_version, readiness)
+                self._store_receipt_answer(cursor, answer, written, updated_at=answered_at)
             return change
 
     def install_adapter_version(  # pylint: disable=too-many-arguments,too-many-locals
@@ -9276,6 +9296,7 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
         actor: str,
         now: datetime | None = None,
         event_for: Callable[[AdapterVersionChange], AuditEvent] | None = None,
+        answer: ReceiptAnswer[install_statements.AdapterRemoval] | None = None,
         secrets: Sequence[str] = (),
     ) -> AdapterVersionChange:
         """Remove one adapter version that is not active (spec 031, decision of the product owner of 2026-12-08).
@@ -9293,10 +9314,16 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
         A version that is removed already is returned with the outcome ``unchanged``: no event
         is written.
 
+        With ``answer``, the answer of the request is stored on its claimed receipt in the same
+        transaction, redacted with ``secrets`` (spec 037). Its ``body_for`` runs inside the open
+        transaction and must make no store call.
+
         Raises:
             AdapterVersionNotFoundError: no row exists for the name and the version.
             AdapterVersionActiveError: the version is the active version of its adapter. Nothing
                 was written.
+            ReceiptClaimLostError: ``answer`` is set and a newer attempt claimed the receipt.
+                Nothing was written.
         """
         return self._records.remove_adapter_version(
             adapter_name,
@@ -9304,6 +9331,7 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
             actor=actor,
             now=now,
             event_for=_redacted_change_event_for(event_for, secrets),
+            answer=_redacted_receipt_answer(answer, secrets),
         )
 
     def install_adapter_version(  # pylint: disable=too-many-arguments
