@@ -1,0 +1,21 @@
+dev/adr/0049-sign-in-uses-local-accounts-and-the-environment-defines-admin.md
+  s_f029e0e96f516c::t_7c96a62aa4c085 142-145,149-151
+dev/adr/0066-built-in-roles-grant-the-operations-of-an-account.md
+  s_f029e0e96f516c::t_da6b64e9165e7d 54-55
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "c61622d674ccb040adf0988b29c78a99c27fbb08",
+  "prompts": {},
+  "sessions": {
+    "s_f029e0e96f516c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f5607306-e3e7-4a52-bd7f-4f555dc38226",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
