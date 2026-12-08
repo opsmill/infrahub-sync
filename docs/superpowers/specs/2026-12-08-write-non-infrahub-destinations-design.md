@@ -51,28 +51,51 @@ During this design, on 2026-12-08:
 3. **Where the OpenAPI reader lives.** In the adapters repository, as a shared module that Peering Manager, NetBox and
    Nautobot import. Sync holds no OpenAPI code.
 4. **Sync base.** Branch 036 from `feat/git-only-adapter-alpha`. Rebase on project 1 (035) when the two stacks meet,
-   once 035 is merged into `feat/adapter-runtime-and-browser-session`.
+   once 035 is merged into `feat/adapter-runtime-and-browser-session`. *Updated later on 2026-12-08:* #465 and 035
+   (#471) are both merged into `feat/adapter-runtime-and-browser-session`, and 036 is rebased onto its tip
+   (55c8cbd90). 036 is pushed after the user's xhigh review, without a pull request.
 5. **Adapters base.** In `opsmill/infrahub-sync-adapters`, stack on PR #1 (`001-adapters-workspace`) as GitHub stacked
    pull requests, reusing genericrestapi from there.
 6. **Start now.** Sync-side changes start now and do not edit the Infrahub module files (`infrahub_sync/adapters/`),
    which a Codex session is moving on #465. Confirmed again with the full list of files that 036 changes (see "Sync
    spec"), several of which the Codex session also changes: start with the parts least likely to conflict and rebase
-   often on #465.
+   often on #465. *Updated later on 2026-12-08:* the Codex move has ended, and the user allowed one edit under
+   `infrahub_sync/adapters/`: the `peers` parameter of `apply_planned_operation` in `infrahub.py` is typed with the
+   `PeerResolver` Protocol, so that the Infrahub adapter satisfies the write surface (T017). An earlier claim of this
+   design that `infrahub.py` needed no change was wrong.
 7. **How an adapter supplies the schema read.** A method with a fixed name on the adapter class, not a function named in
    the declaration (the user: "we should be able to have a normalized name from the adapter class"). The declaration
    carries only a yes/no fact, so the Sync API and the registration can check it without importing adapter code.
 8. **The schema check started from the configuration page** runs as a worker job, because the Sync API process cannot
-   import adapter code.
+   import adapter code. *Updated later on 2026-12-08:* this applies to every destination, Infrahub included ("everybody
+   in worker or in the API, but not mixed"): the Sync image carries no vendor client (spec 031 FR-004), so only a worker
+   can run an adapter's schema read. The interim synchronous check for an Infrahub destination with a stored credential
+   goes away. Because the worker needs the stored credential, constitution Principle VI is amended (version 4.1.0): a
+   stored credential may also be released to a sync worker that holds an active claim of a destination check job that
+   an administrator started, limited to the credential that the checked destination names (proposed text in
+   spec 036 `research.md`, R8).
+13. **Principle I for a destination without branches (spec 036 T033).** Under constitution 4.0.0, a schedule for such a
+    destination writes directly to it, needs the explicit `--write-to-default-branch` choice, and its creation is the
+    human approval (ADR 0071). No amendment.
 9. **Destination adapter version.** The plan records the destination adapter version that built it. Apply, `verify`
    and resume load that version, also after a newer install. This matches spec 031 T280
    (`dev/specs/031-registered-adapters/tasks.md:2556-2558`). The cause code when that version cannot run, and where the
    version is recorded, are spec 031 T278, which is not decided yet. Today a removed version is refused with
-   `adapter-version-removed` (`adapter_files/loading.py:677`).
+   `adapter-version-removed` (`adapter_files/loading.py:677`). *Decided later on 2026-12-08 (spec 031 T278):* the
+   destination version is recorded in a `destination` row of `run_adapter_uses`, outside the checksummed plan content;
+   the existing cause codes are reused (`adapter-version-removed`, `adapter-sync-version-unsupported`,
+   `adapter-checksum-mismatch`); and a configuration version is validated once against the destination adapter
+   version, recorded in a `destination` row of `configuration_version_adapters`. Spec 031 T276: Sync recognizes the
+   Infrahub adapter by its name `infrahub`; an administrator who installs another adapter under that name is
+   responsible for it.
 10. **Schema reads before a run.** The check that delays a scheduled start until the destination answers
     (`service/flow.py:899-938`) loads the destination adapter version and calls its schema-read method, as a run does.
 11. **Who builds destination loading.** #465 builds the loading of an installed destination adapter version (spec 031
     T281) for any destination that the configuration names, not only Infrahub. 036 uses it and does not build it. The
-    user relays the contract to the Codex session and settles spec 031 T276 and T278.
+    user relays the contract to the Codex session and settles spec 031 T276 and T278. *Changed later on 2026-12-08:*
+    #465 was merged without T281 and its session stopped, and the session of spec 037 declined it. This session builds
+    T281 on branch `031-t281-load-destination-adapter`, from `feat/adapter-runtime-and-browser-session`; 036 is
+    rebased onto it. T282 and T283 are not part of it.
 12. **The v2-to-v3 converter.** For a destination other than Infrahub, the converter removes its refusal and converts
     without the live schema. The live schema only fills in Infrahub IP namespaces (`cli.py:1076-1086`), and the command
     line has no access to installed adapter versions. The destination schema is checked at the first plan.
@@ -294,11 +317,12 @@ My call, from the user's answer on test targets:
 
 - **Project 1 (infrahub-sync-d7, `035-remove-plan-approval`).** Both change service and schedules code. Rebase 036 on
   035 when the stacks meet.
-- **Codex session on #465.** It moves the Infrahub module out of Sync. 036 does not edit `infrahub_sync/adapters/`. The
-  user relays to it, because this session cannot message it:
-    - spec 031 T281 loads any destination adapter, not only Infrahub (decision 11);
-    - the Infrahub module adopts the fixed-name schema-read method and the `PeerResolver` Protocol when it moves;
-    - spec 031 T276 and T278 need the product owner's decision.
+- **Codex session on #465.** *Ended on 2026-12-08:* #465 is merged and its session stopped. Whoever moves the Infrahub
+  module later (spec 031 T282) adopts the fixed-name schema-read method and the `PeerResolver` Protocol.
+- **Spec 037 (infrahub-sync-d7, `037-recover-interrupted-receipts`).** It changes `claim_mutation`, `release_mutation`,
+  `complete_mutation` and the store writes, including `create_configuration` and `add_configuration_version`. T281
+  avoids those functions; its store changes are a `role` argument on the adapter-use and validation records and one new
+  method, with no schema change.
 - CI filters `pull_request` events on `develop`, `feature/v3-develop`, `stable` and `main`, so a pull request based on
   a stacked branch may get no CI after its first run (Hivemind note, 2026-12-07).
 
