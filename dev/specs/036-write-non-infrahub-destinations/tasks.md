@@ -305,23 +305,23 @@ the acceptance scenarios of User Story 6.
 
 ## Phase 10: Polish and documents
 
-- [ ] T034 [P] Write `dev/adr/0072-destination-adapters-read-their-schema-through-a-class-method.md` (FR-024): the
+- [X] T034 [P] Write `dev/adr/0072-destination-adapters-read-their-schema-through-a-class-method.md` (FR-024): the
   method `read_destination_schema`, the field `destination_schema_read`, the capabilities invariant, the peer
   resolver Protocol and the worker-job check, with the alternatives of research R1, R2, R4 and R8. Add it to
   `dev/adr/README.md`.
-- [ ] T035 [P] Update [ADR 0002](../../adr/0002-planned-write-destination-protocol.md) (the adapter-neutral peer
+- [X] T035 [P] Update [ADR 0002](../../adr/0002-planned-write-destination-protocol.md) (the adapter-neutral peer
   resolver) and [ADR 0014](../../adr/0014-v3-writes-through-saved-plan-apply.md) (writes to destinations other than
   Infrahub) with a dated follow-up section each (FR-023).
-- [ ] T036 [P] Update `docs/docs/development/guides/adding-an-adapter.md` and `docs/docs/adapters/authoring-adapters.mdx`
+- [X] T036 [P] Update `docs/docs/development/guides/adding-an-adapter.md` and `docs/docs/adapters/authoring-adapters.mdx`
   with the destination contract of [contracts/destination-adapter.md](./contracts/destination-adapter.md) (FR-023).
-- [ ] T037 [P] Update `docs/docs/adapters/infrahub.mdx`, `docs/docs/adapters/peering-manager.mdx` and
+- [X] T037 [P] Update `docs/docs/adapters/infrahub.mdx`, `docs/docs/adapters/peering-manager.mdx` and
   `docs/docs/v2-to-v3.mdx`: Peering Manager as a destination, no branches and no branch review outside Infrahub, the
   converter keeps a Peering Manager destination (FR-023). Build with `uv run invoke docs.docusaurus` and lint with
   `rumdl`.
-- [ ] T038 Add the changelog fragments under `changelog/` for the destination contract, the new failure type, the
+- [X] T038 Add the changelog fragments under `changelog/` for the destination contract, the new failure type, the
   converter and the branch refusals; run `uv run invoke docs.generate` for the command-line changes; run the
   command-line sanity checks of the constitution.
-- [ ] T039 Final check: T001 passes, `uv run invoke lint` is clean with no `ty` override, `uv run invoke
+- [X] T039 Final check: T001 passes, `uv run invoke lint` is clean with no `ty` override, `uv run invoke
   tests.tests-unit` passes, no change under `infrahub_sync/adapters/` (`git diff --stat
   feat/git-only-adapter-alpha -- infrahub_sync/adapters/` is empty).
 
