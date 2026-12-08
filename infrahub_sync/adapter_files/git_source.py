@@ -456,7 +456,9 @@ def read_repository(  # pylint: disable=too-many-arguments
         raise _failed(git, "init", created, _FAILED, "the worker could not make the repository of the read")
     git = _Git(git_program, environment, repository, deadline, secrets)
     is_commit = _COMMIT.fullmatch(reference) is not None
-    tagged = not is_commit and _tag_exists(git, address, reference)
+    # `ls-remote` runs for a commit too: it reports a repository that cannot be read or refuses the token
+    # as unavailable, so a failed fetch of a commit afterwards means that the commit does not exist.
+    tagged = _tag_exists(git, address, reference) and not is_commit
     if not tagged and not is_commit:
         raise GitReadError(REFERENCE_NOT_FOUND, _NOT_FOUND_MESSAGE.format(reference=reference))
     commit = _fetch(git, address, reference, tag=tagged)

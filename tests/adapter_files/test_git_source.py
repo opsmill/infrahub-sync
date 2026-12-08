@@ -194,6 +194,7 @@ def test_a_reference_that_the_repository_does_not_hold_is_not_found(
     assert raised.value.code == REFERENCE_NOT_FOUND
 
 
+@pytest.mark.parametrize("by_commit", [False, True], ids=["tag", "commit"])
 @pytest.mark.parametrize("token", ["another-token-1d2f", None], ids=["refused-token", "no-token"])
 def test_a_refused_token_makes_the_repository_unavailable_and_no_message_holds_it(  # noqa: PLR0913, PLR0917
     repository: TestRepository,
@@ -202,12 +203,14 @@ def test_a_refused_token_makes_the_repository_unavailable_and_no_message_holds_i
     tmp_path: Path,
     caplog: pytest.LogCaptureFixture,
     token: str | None,
+    by_commit: bool,  # noqa: FBT001
 ) -> None:
-    repository.commit(_project())
+    commit = repository.commit(_project())
     repository.tag("v1.0.0")
 
+    # A commit reference is not a tag, yet a refused token still makes the repository unavailable, not the commit unknown.
     with caplog.at_level(logging.DEBUG), pytest.raises(GitReadError) as raised:
-        _read(server, bundle, tmp_path / "work", "v1.0.0", token=token)
+        _read(server, bundle, tmp_path / "work", commit if by_commit else "v1.0.0", token=token)
 
     assert raised.value.code == GIT_UNAVAILABLE
     for value in (TOKEN, "another-token-1d2f"):
