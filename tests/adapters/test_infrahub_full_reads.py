@@ -5,13 +5,18 @@ from __future__ import annotations
 import ast
 from inspect import signature
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 from unittest.mock import patch
 
 import pytest
 import yaml
 from infrahub_sdk import Config, InfrahubClientSync
-from infrahub_sdk.schema.main import NodeSchemaAPI
+from infrahub_sdk.exceptions import FieldNotLoadedError
+from infrahub_sdk.node import InfrahubNodeSync
+from infrahub_sdk.schema import BranchSchema, MainSchemaTypesAPI
+from infrahub_sdk.schema.main import GenericSchemaAPI, NodeSchemaAPI
+from pydantic import ValidationError
 
 import infrahub_sync.adapters.infrahub as infrahub_module
 from infrahub_sync import SchemaMappingField, SchemaMappingModel, SyncAdapter, SyncConfig
@@ -74,11 +79,11 @@ def _adapter(role: str, settings: dict[str, Any] | None = None, *, limit: int = 
 
 
 def _read(adapter: InfrahubAdapter, kind: str) -> dict[str, Any]:
-    """Run the full read of `kind` and return the keywords of its one `client.all` call and the page size."""
+    """Run the full read of `kind` and return the keywords of its one `client.all` call."""
     seen: dict[str, Any] = {}
 
     def fetch(**keywords: Any) -> list[Any]:  # noqa: ANN401 -- the keywords of the SDK
-        seen.update(keywords, page_size=adapter.client.pagination_size, readers=adapter.client.max_concurrent_execution)
+        seen.update(keywords)
         return []
 
     with patch.object(adapter.client, "all", side_effect=fetch):
@@ -86,50 +91,101 @@ def _read(adapter: InfrahubAdapter, kind: str) -> dict[str, Any]:
     return seen
 
 
+class _ConfigClient:
+    """The SDK client the constructor builds, holding the page settings of its `Config`."""
+
+    def __init__(self, address: str, config: Config) -> None:
+        self.address = address
+        self.pagination_size = config.pagination_size
+        self.max_concurrent_execution = config.max_concurrent_execution
+        self.schema = SimpleNamespace(all=lambda **_: {})
+
+
+def _configured(monkeypatch: pytest.MonkeyPatch, settings: dict[str, Any], **environment: str) -> InfrahubAdapter:
+    """Build an adapter through its constructor and the SDK `Config`, with the given SDK variables."""
+    monkeypatch.setattr(infrahub_module, "InfrahubClientSync", _ConfigClient)
+    for name in ("INFRAHUB_PAGINATION_SIZE", "INFRAHUB_MAX_CONCURRENT_EXECUTION"):
+        monkeypatch.delenv(name, raising=False)
+    for name, value in environment.items():
+        monkeypatch.setenv(name, value)
+    adapter_config = SyncAdapter(
+        name="infrahub", settings={"url": "http://infrahub.test", "token": "unused", **settings}
+    )
+    config = SyncConfig(name="t", source=SyncAdapter(name="netbox"), destination=adapter_config, schema_mapping=[])
+    return InfrahubAdapter(target="destination", adapter=adapter_config, config=config)
+
+
+def test_the_default_page_size_is_500_with_five_pages_at_a_time(monkeypatch: pytest.MonkeyPatch) -> None:
+    adapter = _configured(monkeypatch, {})
+
+    assert (adapter.client.pagination_size, adapter.client.max_concurrent_execution) == (500, 5)
+    assert adapter.parallel_reads is True
+
+
+def test_settings_set_the_page_size_and_the_concurrency(monkeypatch: pytest.MonkeyPatch) -> None:
+    adapter = _configured(monkeypatch, {"pagination_size": 200, "max_concurrent_execution": 8})
+
+    assert (adapter.client.pagination_size, adapter.client.max_concurrent_execution) == (200, 8)
+
+
+def test_a_concurrency_of_one_reads_pages_in_sequence(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert _configured(monkeypatch, {"max_concurrent_execution": 1}).parallel_reads is False
+
+
+def test_the_sdk_variables_apply_when_no_setting_is_given(monkeypatch: pytest.MonkeyPatch) -> None:
+    adapter = _configured(monkeypatch, {}, INFRAHUB_PAGINATION_SIZE="75", INFRAHUB_MAX_CONCURRENT_EXECUTION="1")
+
+    assert adapter.client.pagination_size == 75
+    assert adapter.parallel_reads is False
+
+
+def test_a_setting_takes_precedence_over_the_sdk_variable(monkeypatch: pytest.MonkeyPatch) -> None:
+    adapter = _configured(
+        monkeypatch,
+        {"pagination_size": 300, "max_concurrent_execution": 2},
+        INFRAHUB_PAGINATION_SIZE="75",
+        INFRAHUB_MAX_CONCURRENT_EXECUTION="9",
+    )
+
+    assert (adapter.client.pagination_size, adapter.client.max_concurrent_execution) == (300, 2)
+
+
+def test_an_empty_page_size_variable_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
+    with pytest.raises(ValidationError, match="pagination_size"):
+        _configured(monkeypatch, {}, INFRAHUB_PAGINATION_SIZE="")
+
+
+@pytest.mark.parametrize("name", ["pagination_size", "max_concurrent_execution"])
+@pytest.mark.parametrize("value", [0, -1, "500", 2.5, True])
+def test_an_invalid_setting_is_refused(monkeypatch: pytest.MonkeyPatch, name: str, value: object) -> None:
+    with pytest.raises(ValueError, match=f"'{name}' must be an integer of at least 1"):
+        _configured(monkeypatch, {name: value})
+
+
+def test_parallel_reads_are_off_when_the_sdk_lacks_them(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(infrahub_module, "_SDK_SUPPORTS_PARALLEL", False)
+
+    assert _configured(monkeypatch, {}).parallel_reads is False
+
+
 @pytest.mark.parametrize("role", ["source", "destination"])
 @pytest.mark.parametrize("kind", KINDS)
-def test_every_full_read_selects_its_fields_and_reads_pages_in_parallel_by_default(role: str, kind: str) -> None:
-    adapter = _adapter(role)
-
-    read = _read(adapter, kind)
+def test_every_full_read_selects_its_fields_and_reads_pages_in_parallel(role: str, kind: str) -> None:
+    read = _read(_adapter(role), kind)
 
     assert read["only"]
     assert "include" not in read
     assert read["parallel"] is True
-    assert read["page_size"] == 500
-    assert read["readers"] == 4
 
 
 def test_the_source_reads_only_the_fields_the_mapping_converts() -> None:
     """Filters and transforms run on the converted record, so the source needs no other field."""
-    read = _read(_adapter("source"), "BenchMember")
-
-    assert read["only"] == ["name", "bundle"]
+    assert _read(_adapter("source"), "BenchMember")["only"] == ["name", "bundle"]
 
 
 @pytest.mark.parametrize("role", ["source", "destination"])
-def test_a_page_size_setting_applies_to_the_full_read_only(role: str) -> None:
-    adapter = _adapter(role, {"pagination_size": 120})
-    before = adapter.client.pagination_size
-
-    read = _read(adapter, "BenchDevice")
-
-    assert read["page_size"] == 120
-    assert adapter.client.pagination_size == before
-
-
-@pytest.mark.parametrize(
-    ("settings", "limit"),
-    [({"parallel_reads": False}, 8), ({}, 1)],
-    ids=["turned-off", "one-reader"],
-)
-@pytest.mark.parametrize("role", ["source", "destination"])
-def test_parallel_pages_can_be_turned_off(role: str, settings: dict[str, Any], limit: int) -> None:
-    adapter = _adapter(role, settings, limit=limit)
-
-    read = _read(adapter, "BenchMember")
-
-    assert read.get("parallel", False) is False
+def test_a_concurrency_of_one_reads_every_full_read_in_sequence(role: str) -> None:
+    assert "parallel" not in _read(_adapter(role, limit=1), "BenchMember")
 
 
 def test_the_deprecated_kind_list_no_longer_limits_parallel_pages() -> None:
@@ -138,17 +194,18 @@ def test_the_deprecated_kind_list_no_longer_limits_parallel_pages() -> None:
     assert _read(adapter, "BenchDevice")["parallel"] is True
 
 
-@pytest.mark.parametrize("limit", [2, 8])
-def test_the_number_of_page_readers_is_capped_at_four_during_the_read_only(limit: int) -> None:
-    adapter = _adapter("source", limit=limit)
+def test_the_id_scan_of_the_incremental_cache_reads_pages_in_parallel() -> None:
+    adapter = _adapter("source")
 
-    assert _read(adapter, "BenchDevice")["readers"] == min(limit, 4)
-    assert adapter.client.max_concurrent_execution == limit
+    with patch.object(adapter.client, "all", return_value=[]) as fetch:
+        list(adapter.list_existing_ids("BenchDevice"))
+
+    assert fetch.call_args.kwargs["parallel"] is True
 
 
 @pytest.mark.parametrize("role", ["source", "destination"])
 def test_no_read_combines_parallel_pages_with_a_limit_or_an_offset(role: str) -> None:
-    """opsmill/infrahub-sdk-python#1583: a parallel read with `limit` or `offset` returns wrong pages."""
+    """opsmill/infrahub-sdk-python#1583: a parallel read with `limit` or `offset` reads every page."""
     adapter = _adapter(role)
     calls: list[dict[str, Any]] = []
 
@@ -164,14 +221,23 @@ def test_no_read_combines_parallel_pages_with_a_limit_or_an_offset(role: str) ->
         adapter.load()
         list(adapter.list_existing_ids("BenchDevice"))
 
-    assert calls
     parallel = [call for call in calls if call.get("parallel")]
     assert parallel
-    assert all(call.get("limit") is None and call.get("offset") is None for call in parallel)
+    assert all("limit" not in call and "offset" not in call for call in parallel)
 
 
-def test_one_function_of_the_adapter_asks_for_parallel_pages_and_it_takes_no_limit() -> None:
-    """Every `parallel` keyword goes through the full read, which accepts no `limit` and no `offset`."""
+@pytest.mark.parametrize("keyword", ["limit", "offset"])
+def test_a_parallel_read_with_a_limit_or_an_offset_is_refused(keyword: str) -> None:
+    adapter = _adapter("destination")
+
+    with patch.object(adapter.client, "all") as fetch, pytest.raises(ValueError, match="limit or offset"):
+        adapter._read_all("BenchDevice", **{keyword: 10})
+
+    fetch.assert_not_called()
+
+
+def test_only_the_full_read_asks_for_parallel_pages() -> None:
+    """Every `parallel` keyword of the adapter goes through `_read_all`, which refuses `limit` and `offset`."""
     tree = ast.parse(Path(infrahub_module.__file__).read_text(encoding="utf-8"))
     setters = {
         function.name
@@ -181,7 +247,129 @@ def test_one_function_of_the_adapter_asks_for_parallel_pages_and_it_takes_no_lim
         if (isinstance(node, ast.keyword) and node.arg == "parallel")
         or (isinstance(node, ast.Constant) and node.value == "parallel")
     }
-    assert setters == {"_read_all_nodes"}
-    parameters = signature(InfrahubAdapter._read_all_nodes).parameters
-    assert "limit" not in parameters
-    assert "offset" not in parameters
+    assert setters == {"_read_all"}
+
+
+_GENERIC_LOCATION = {
+    "name": "GenericLocation",
+    "namespace": "Infra",
+    "attributes": [{"name": "description", "kind": "Text", "optional": True}],
+    "used_by": ["InfraLocationSite"],
+}
+_LOCATION_SITE = {
+    "name": "LocationSite",
+    "namespace": "Infra",
+    "inherit_from": ["InfraGenericLocation"],
+    "attributes": [
+        {"name": "description", "kind": "Text", "optional": True, "inherited": True},
+        # Defined on the concrete kind only: a peer built from the generic's fields lacks it.
+        {"name": "name", "kind": "Text"},
+    ],
+}
+_LOCATED_DEVICE = {
+    "name": "LocatedDevice",
+    "namespace": "Infra",
+    "attributes": [{"name": "name", "kind": "Text"}],
+    "relationships": [{"name": "location", "peer": "InfraGenericLocation", "cardinality": "one", "optional": True}],
+}
+
+
+@pytest.mark.parametrize("stored", [False, True], ids=["missing-from-the-store", "stored-without-its-name"])
+@pytest.mark.parametrize("role", ["source", "destination"])
+def test_a_generic_peer_without_its_concrete_identifier_is_fetched_again(role: str, *, stored: bool) -> None:
+    """A device read with `only` holds its location as a peer built from the generic's fields.
+
+    The site's identifier, `name`, is defined on the concrete kind only, so the peer lacks it.
+    The conversion must fetch the site again instead of failing on a field the read did not fetch.
+    """
+    schemas: dict[str, MainSchemaTypesAPI] = {
+        "InfraGenericLocation": GenericSchemaAPI.model_validate(_GENERIC_LOCATION),
+        "InfraLocationSite": NodeSchemaAPI.model_validate(_LOCATION_SITE),
+        "InfraLocatedDevice": NodeSchemaAPI.model_validate(_LOCATED_DEVICE),
+    }
+    client = InfrahubClientSync(address="http://localhost", config=Config(api_token=None, max_concurrent_execution=1))
+    client.schema.set_cache(BranchSchema(hash="test", nodes=schemas), branch="main")
+    adapter_config = SyncAdapter(name="infrahub", settings={"url": "http://localhost", "token": "unused"})
+    other = SyncAdapter(name="netbox")
+    config = SyncConfig(
+        name="generic-peer",
+        source=adapter_config if role == "source" else other,
+        destination=adapter_config if role == "destination" else other,
+        schema_mapping=[
+            SchemaMappingModel(
+                name="InfraLocationSite",
+                mapping="InfraLocationSite",
+                identifiers=["name"],
+                fields=[SchemaMappingField(name="name", mapping="name")],
+            ),
+            SchemaMappingModel(
+                name="InfraLocatedDevice",
+                mapping="InfraLocatedDevice",
+                identifiers=["name"],
+                fields=[
+                    SchemaMappingField(name="name", mapping="name"),
+                    SchemaMappingField(name="location", mapping="location", reference="InfraLocationSite"),
+                ],
+            ),
+        ],
+    )
+    with (
+        patch("infrahub_sync.adapters.infrahub.InfrahubClientSync", return_value=client),
+        patch.object(client.schema, "all", return_value=schemas),
+    ):
+        adapter = InfrahubAdapter(target=role, adapter=adapter_config, config=config)
+    snapshot = normalize_destination_schema(_normalized_schema_snapshot(adapter.schema))
+    bind_runtime_models(
+        adapter, build_runtime_models(snapshot=snapshot, configuration=adapter.config, model_base=InfrahubModel)
+    )
+    location = {
+        "node": {
+            "id": "site-1",
+            "hfid": None,
+            "display_label": "paris",
+            "__typename": "InfraLocationSite",
+            "description": {"value": "main site"},
+        }
+    }
+    device = {
+        "id": "device-1",
+        "__typename": "InfraLocatedDevice",
+        "display_label": "leaf1",
+        "name": {"value": "leaf1"},
+        "location": location,
+    }
+
+    site = {"id": "site-1", "__typename": "InfraLocationSite", "display_label": "paris", "name": {"value": "paris"}}
+
+    def answer(*, query: str, **_: Any) -> dict[str, Any]:  # noqa: ANN401 -- the keywords of the SDK
+        # A read of the device, then the read of its missing location by its concrete kind.
+        if "InfraLocationSite" in query:
+            return {"InfraLocationSite": {"count": 1, "edges": [{"node": site}]}}
+        return {"InfraLocatedDevice": {"count": 1, "edges": [{"node": device}]}}
+
+    def fetch_again(**keywords: Any) -> InfrahubNodeSync:  # noqa: ANN401 -- the keywords of the SDK
+        node = InfrahubNodeSync(client=client, schema=schemas["InfraLocationSite"], data=site)
+        client.store.set(node=node)
+        assert keywords["id"] == "site-1"
+        return node
+
+    with (
+        patch.object(client, "execute_graphql", side_effect=answer),
+        patch.object(client, "get", side_effect=fetch_again) as fetch,
+    ):
+        if stored:
+            # A read that selected the generic's fields only stored the site without `name`.
+            without_name = {key: value for key, value in site.items() if key != "name"}
+            with patch.dict(site, without_name, clear=True):
+                client.all(kind="InfraLocationSite", only=["description"], populate_store=True)
+            stored_site = client.store.get(key="site-1", kind="InfraLocationSite")
+            with pytest.raises(FieldNotLoadedError):
+                _ = stored_site.name.value  # ty: ignore[unresolved-attribute]  # an attribute of the site
+        adapter.model_loader("InfraLocatedDevice", adapter.InfraLocatedDevice)  # ty: ignore[unresolved-attribute]
+        fetched_again = [call.kwargs["id"] for call in fetch.call_args_list]
+
+    (loaded,) = adapter.get_all("InfraLocatedDevice")
+    assert loaded.get_attrs()["location"] == "paris"
+    # Missing from the store, the site is read by its concrete kind with its name; stored
+    # without its name, it is fetched again once.
+    assert fetched_again == (["site-1"] if stored else [])

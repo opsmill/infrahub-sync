@@ -92,10 +92,10 @@ CAPABILITY_FACTS: dict[str, dict[str, Any]] = {
         "roles": {"source", "destination"},
         "allowed_settings": {
             "branch",
+            "max_concurrent_execution",
             "owner",
             "pagination_size",
             "parallel_read_kinds",
-            "parallel_reads",
             "protect",
             "source",
             "token",

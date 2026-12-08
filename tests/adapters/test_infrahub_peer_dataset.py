@@ -27,13 +27,15 @@ from infrahub_sync.runtime_schema.worker import bind_runtime_models
 DATASET = Path(__file__).resolve().parents[2] / "development/bench/datasets/peer-rescue"
 
 
-def _adapter(*, limit: int = 5, member_component: bool = False) -> InfrahubAdapter:
+def _adapter(*, limit: int = 1, member_component: bool = False) -> InfrahubAdapter:
     schemas = [
         NodeSchemaAPI.model_validate(row) for row in yaml.safe_load((DATASET / "schema.yml").read_text())["nodes"]
     ]
     if member_component:
         member = next(schema for schema in schemas if schema.kind == "BenchMember")
         member.get_relationship(name="bundle").kind = RelationshipKind.COMPONENT
+    # One page reader: the stand-in GraphQL answers no count query, which a parallel read sends
+    # first. `test_infrahub_full_reads.py` covers parallel reads.
     client = InfrahubClientSync(
         address="http://localhost", config=Config(api_token=None, max_concurrent_execution=limit)
     )
@@ -42,9 +44,7 @@ def _adapter(*, limit: int = 5, member_component: bool = False) -> InfrahubAdapt
         source=SyncAdapter(name="netbox"),
         destination=SyncAdapter(
             name="infrahub",
-            # The stand-in GraphQL answers no count query, which a parallel read sends first;
-            # `test_infrahub_full_reads.py` covers parallel reads.
-            settings={"url": "http://localhost", "token": "unused", "parallel_reads": False},
+            settings={"url": "http://localhost", "token": "unused"},
         ),
         schema_mapping=[
             SchemaMappingModel(
