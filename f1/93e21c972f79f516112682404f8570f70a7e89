@@ -1,0 +1,44 @@
+tests/service/test_account_routes.py
+  s_f029e0e96f516c::t_98f8cbba4fa624 704-705,713
+  s_f029e0e96f516c::t_19c4de1ba0874c 702-703,706-712,714-715
+infrahub_sync/product_store/store.py
+  s_f029e0e96f516c::t_0567eb3bf30e91 758
+tests/cli/test_client_commands.py
+  s_f029e0e96f516c::t_50ca47157abd4c 1532
+tests/service/test_schedule_owner.py
+  s_f029e0e96f516c::t_ebdcfe36bd8b20 221
+  s_f029e0e96f516c::t_76018f20f074aa 8,10,17-18,26
+  s_f029e0e96f516c::t_5719bb546353c1 222,226-227
+  s_f029e0e96f516c::t_92685336527ba5 181-220,223-225,228-236,238-250
+  s_f029e0e96f516c::t_9eba79d59f8da2 237
+  s_32844f5646f05c::t_635daef6f09ea0 27
+tests/product_store/test_schedules.py
+  s_f029e0e96f516c::t_3a333554c27458 815-816
+  s_f029e0e96f516c::t_8e885a366e0614 811-814,817-834
+docs/docs/reference/durable-product-records.mdx
+  s_f029e0e96f516c::t_5c54c18c21eeb8 316
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "f193e21c972f79f516112682404f8570f70a7e89",
+  "prompts": {},
+  "sessions": {
+    "s_32844f5646f05c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "67f88b86-215a-491d-87ed-c2775d1cc7ff",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    },
+    "s_f029e0e96f516c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f5607306-e3e7-4a52-bd7f-4f555dc38226",
+        "model": "unknown"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
