@@ -1,0 +1,1 @@
+On a run page, the first column of the **Credentials used** table is named **System and credential** instead of **Block and credential**, because each row names the source or the destination that read the credential.
