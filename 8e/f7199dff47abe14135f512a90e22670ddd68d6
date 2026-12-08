@@ -1,0 +1,23 @@
+docs/docs/development/guides/adding-an-adapter.md
+  s_0d23ea8744f689::t_be817b9e0b52b7 458-459
+docs/docs/adapters/peering-manager.mdx
+  s_0d23ea8744f689::t_203c3023fe2567 47-48
+dev/specs/036-write-non-infrahub-destinations/quickstart-results.md
+  s_0d23ea8744f689::t_f89e910acde661 36-37
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "8ef7199dff47abe14135f512a90e22670ddd68d6",
+  "prompts": {},
+  "sessions": {
+    "s_0d23ea8744f689": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5e430f5b-a0de-4ff1-8af8-4f2a92870eaa",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
