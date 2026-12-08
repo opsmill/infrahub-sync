@@ -2525,6 +2525,46 @@ def test_same_receipt_appending_its_own_flow_run_again_is_a_duplicate(provider: 
     assert [execution.flow_run_id for execution in stored.prefect_executions] == ["flow-001"]
 
 
+def test_same_receipt_appending_its_own_flow_run_during_a_cancellation_is_a_duplicate(
+    provider: ProductProjection,
+) -> None:
+    """A retried submission is recognised before the active-cancellation check; a new append is still refused.
+
+    Spec 037, FR-001: the receipt's own execution is already recorded, so its retry is the same request,
+    even after a ``runs cancel`` asked Prefect to cancel that execution.
+    """
+    now = datetime(2026, 8, 29, 12, tzinfo=UTC)
+    link = PrefectExecutionLink(flow_run_id="flow-001", purpose="plan", attempt=1, submitted_at=now)
+    provider.create_run(_run())
+    receipt = _receipt("m-retried-append", run_id="run-001", client_key="retried-append-key", operation="plan")
+    provider.reserve_mutation(receipt)
+    provider.add_prefect_execution("run-001", link, receipt_id=receipt.receipt_id, allocate_attempt=True)
+    cancel = _receipt("m-cancel", client_key="cancel-key", operation="cancel", target_run_id="run-001")
+    provider.reserve_mutation(cancel)
+    assert provider.claim_mutation(cancel.receipt_id)
+    assert provider.request_execution_cancellation(
+        "run-001",
+        "flow-001",
+        requested_at=now,
+        recovery_deadline_at=now + timedelta(seconds=30),
+        recovery_seconds=30,
+        expected_latest_position=0,
+        receipt_id=cancel.receipt_id,
+    )
+
+    with pytest.raises(DuplicatePrefectExecutionError, match="already linked"):
+        provider.add_prefect_execution("run-001", link, receipt_id=receipt.receipt_id, allocate_attempt=True)
+
+    other = _receipt("m-new-append", run_id="run-001", client_key="new-append-key", operation="plan")
+    provider.reserve_mutation(other)
+    new_link = PrefectExecutionLink(flow_run_id="flow-002", purpose="plan", attempt=1, submitted_at=now)
+    with pytest.raises(WriteAdmissionConflictError, match="active execution cancellation"):
+        provider.add_prefect_execution("run-001", new_link, receipt_id=other.receipt_id, allocate_attempt=True)
+    stored = provider.lookup_run("run-001").value
+    assert stored is not None
+    assert [execution.flow_run_id for execution in stored.prefect_executions] == ["flow-001"]
+
+
 def test_prefect_position_conflict_retries_without_misreporting_a_duplicate(tmp_path: Path) -> None:
     records = _PositionConflictOnceSQLiteStore(tmp_path / "records.sqlite3")
     projection = ProductProjection(records, FileArtifactStore(tmp_path / "objects"))

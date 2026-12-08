@@ -2534,6 +2534,9 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
                         self._sql("UPDATE product_runs SET run_id = run_id WHERE run_id = ?"),
                         (run_id,),
                     )
+                    # The receipt's own execution, appended again by a retried submission, is the
+                    # same request: recognise it before refusing new appends (spec 037, FR-001).
+                    self._raise_if_own_execution(cursor, run_id, receipt_id, link.flow_run_id)
                     cursor.execute(
                         self._sql(
                             "SELECT 1 FROM prefect_executions WHERE run_id = ? AND terminal_at IS NULL "
@@ -2590,6 +2593,26 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
                 raise RuntimeError(msg) from last_conflict
         msg = "Prefect execution allocation loop exited unexpectedly"
         raise AssertionError(msg)
+
+    def _raise_if_own_execution(self, cursor: _Cursor, run_id: str, receipt_id: str, flow_run_id: str) -> None:
+        """Raise `DuplicatePrefectExecutionError` when this unresolved receipt already appended this flow run.
+
+        A submission stopped after its append and retried with the same Prefect key gets the same
+        flow run back. The check runs before every admission and cancellation check, so the retry is
+        answered as the request it repeats even after a ``runs cancel`` (spec 037, FR-001, FR-004).
+        """
+        cursor.execute(
+            self._sql(
+                "SELECT 1 FROM prefect_executions AS execution JOIN mutation_receipts AS receipt "
+                "ON receipt.receipt_id = execution.mutation_receipt_id "
+                "WHERE execution.mutation_receipt_id = ? AND execution.run_id = ? AND execution.flow_run_id = ? "
+                "AND receipt.run_id = ? AND receipt.state <> 'accepted'"
+            ),
+            (receipt_id, run_id, flow_run_id, run_id),
+        )
+        if cursor.fetchone() is not None:
+            msg = f"Prefect flow-run ID {flow_run_id!r} is already linked to Sync run {run_id!r}"
+            raise DuplicatePrefectExecutionError(msg)
 
     def _require_append_owner(
         self, cursor: _Cursor, run_id: str, receipt_id: str, *, purpose: str, flow_run_id: str

@@ -245,3 +245,36 @@ def test_cancel_before_the_interrupted_apply_retry_is_not_refused(
     assert run is not None
     (link,) = [link for link in run.prefect_executions if link.flow_run_id == flow_run_id]
     assert link.cancellation_requested_at is not None
+
+
+def test_interrupted_apply_retried_after_a_cancel_answers_the_saved_change(
+    service_api: _API, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The ``apply`` retry with its own key, sent after a ``runs cancel``, answers ``202`` (FR-001, FR-008).
+
+    The apply stopped after its execution was recorded; the cancel then asked Prefect to cancel that
+    execution. The retry is the same request, so it is not refused by the active cancellation: it completes
+    its receipt with the run as it is now, with one accepted event, no second flow run and no second
+    execution. A second retry replays the same answer.
+    """
+    client, projection, orchestration = service_api
+    send, run_id, flow_run_id = _stopped_apply(service_api, monkeypatch)
+    cancelled = _cancel(client, run_id, "cancel-before-the-apply-retry")
+    assert cancelled.status_code == 202, cancelled.text
+    flow_runs = len(orchestration.by_key)
+
+    retry = send()
+
+    assert retry.status_code == 202, retry.text
+    assert len(orchestration.by_key) == flow_runs
+    assert _executions(projection, run_id, "apply") == [flow_run_id]
+    assert retry.json()["orchestration"][-1]["flow_run_id"] == flow_run_id
+    assert _accepted_events(projection, run_id, "apply") == 1
+    completed = _receipt(projection)
+    assert (completed.state, completed.response_status, completed.flow_run_id) == ("accepted", 202, flow_run_id)
+
+    replay = send()
+
+    assert (replay.status_code, replay.json()) == (202, retry.json())
+    assert _executions(projection, run_id, "apply") == [flow_run_id]
+    assert _accepted_events(projection, run_id, "apply") == 1
