@@ -1,0 +1,21 @@
+infrahub_sync/service/schedules.py
+  s_715001323f65d5::t_fa871f6e65ef84 639-641,686
+tests/service/test_interrupted_schedules.py
+  s_715001323f65d5::t_f22c0b86738ed2 33,599-615
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "5fe8a906e89e72db4fe25c6e00407d885eadbf56",
+  "prompts": {},
+  "sessions": {
+    "s_715001323f65d5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fc38f036-0db8-4300-b189-9084bca2efa4",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
