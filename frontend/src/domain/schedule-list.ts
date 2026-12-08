@@ -47,8 +47,6 @@ export function needsAction(s: Schedule): NeedsAction | null {
     switch (s.state_reason) {
       case "owner-not-found":
         return { text, step: "Take over", target: "schedule" };
-      case "approval-required":
-        return { text, step: "Change the write target", target: "schedule" };
       default:
         // A stop reason the web interface does not know offers no action: open the schedule.
         return {

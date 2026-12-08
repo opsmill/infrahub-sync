@@ -1148,10 +1148,6 @@ const SCHEDULE_ERRORS: Record<string, { title: string; detail?: string }> = {
     detail:
       "A configuration has one schedule that is not deleted. Change or delete that schedule from the Schedules page.",
   },
-  "approval-required-for-schedule": {
-    title: "This Sync service requires an approved plan before any write",
-    detail: "A schedule cannot write to the default branch here. Choose Branch review.",
-  },
   "schedule-branch-declared": {
     title: "The configuration version declares its own destination branch",
     detail:

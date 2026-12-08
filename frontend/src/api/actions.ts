@@ -34,11 +34,6 @@ export function useVerifyRun() {
   return $api.useMutation("post", "/runs/{run_id}/verify", { onSettled: invalidate });
 }
 
-export function useApproveRun() {
-  const invalidate = useInvalidate();
-  return $api.useMutation("post", "/runs/{run_id}/approve", { onSettled: invalidate });
-}
-
 export function useApplyRun() {
   const invalidate = useInvalidate();
   return $api.useMutation("post", "/runs/{run_id}/apply", { onSettled: invalidate });

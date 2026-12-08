@@ -26,11 +26,6 @@ describe("describeScheduleError", () => {
     ["schedule-changed", 409, "Another change was saved at the same time. Save again."],
     ["schedule-name-in-use", 409, "A schedule with this name exists"],
     [
-      "approval-required-for-schedule",
-      409,
-      "This Sync service requires an approved plan before any write",
-    ],
-    [
       "schedule-branch-declared",
       409,
       "The configuration version declares its own destination branch",

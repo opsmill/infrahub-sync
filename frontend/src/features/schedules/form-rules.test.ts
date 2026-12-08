@@ -20,7 +20,6 @@ describe("fieldRefusal", () => {
     ["schedule-timezone-invalid", 422, "timezone"],
     ["schedule-name-in-use", 409, "name"],
     ["schedule-exists-for-configuration", 409, "config_id"],
-    ["approval-required-for-schedule", 409, "write_target"],
     ["schedule-branch-declared", 409, "write_target"],
     ["schedule-left-out-not-applicable", 422, "write_when_left_out"],
     ["configuration-version-not-found", 404, "registry_version"],
@@ -29,7 +28,6 @@ describe("fieldRefusal", () => {
   });
 
   it.each([
-    "approval-required-for-schedule",
     "schedule-branch-declared",
   ])("shows the Sync API message for the write target refusal %s", (code) => {
     expect(fieldRefusal(envelope(code, 409))?.detail).toBe("The sync api message");

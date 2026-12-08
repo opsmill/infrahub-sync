@@ -152,7 +152,7 @@ export function StartRunDialog({
   const [key, renewKey] = useIdempotencyKey();
   const me = useQuery(meQuery()).data;
   const canPlan = hasPermission(me, "plan");
-  const canSync = !target.planOnly && hasPermission(me, "sync") && !me?.approval_required;
+  const canSync = !target.planOnly && hasPermission(me, "sync");
   const [selectedOperation, setOperation] = useState<"plan" | "sync">();
   // A choice that the account loses while the dialog is open falls back to an allowed one.
   const operation =

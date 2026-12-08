@@ -113,7 +113,7 @@ export function useConfigurationDetail(
   return {
     canReadRuns,
     canPlan: hasPermission(me, "plan"),
-    canSync: hasPermission(me, "sync") && !me?.approval_required,
+    canSync: hasPermission(me, "sync"),
     // Either read permission is enough: the Sync API lists only the schedules the account reads.
     canReadSchedules: canReadSchedules(me),
     configId,

@@ -73,12 +73,7 @@ interface Sent {
 }
 
 /** Opens the page of `stored` as the account `actor` with `permissions`; returns the requests sent. */
-function openPage(
-  actor: string,
-  permissions: Permissions,
-  stored: Schedule,
-  approvalRequired = false
-) {
+function openPage(actor: string, permissions: Permissions, stored: Schedule) {
   vi.stubGlobal("matchMedia", () => ({
     matches: false,
     addEventListener: vi.fn(),
@@ -106,7 +101,7 @@ function openPage(
     history: createMemoryHistory({ initialEntries: ["/schedules/s-1"] }),
   });
   const endpoints: Record<string, unknown> = {
-    "/me": { actor, administrator: false, permissions, approval_required: approvalRequired },
+    "/me": { actor, administrator: false, permissions },
     "/schedules/s-1": stored,
     "/configs": { items: [{ config_id: "inventory", name: "Inventory", latest_version: 1 }] },
     "/configs/inventory/versions": { items: [{ registry_version: 1 }], next_cursor: null },
@@ -219,31 +214,16 @@ it("does not let an account that manages plan schedules only make a plan schedul
 });
 
 it.each([
-  [
-    "writes to the default branch while the Sync API requires approval",
-    "default-branch",
-    true,
-    true,
-  ],
-  ["writes to a review branch while the Sync API requires approval", "branch-review", true, false],
-  [
-    "writes to the default branch while the Sync API requires no approval",
-    "default-branch",
-    false,
-    false,
-  ],
-] as const)("says whether a schedule whose owner is not found stays stopped after a take-over when it %s", async (_, writeTarget, approvalRequired, staysStopped) => {
+  "default-branch",
+  "branch-review",
+] as const)("does not say that a schedule whose owner is not found stays stopped after a take-over when it writes to %s", async (writeTarget) => {
   openPage(
     "bob",
     [...reads, ...managesWrite],
-    schedule({ state: "stopped", state_reason: "owner-not-found", write_target: writeTarget }),
-    approvalRequired
+    schedule({ state: "stopped", state_reason: "owner-not-found", write_target: writeTarget })
   );
   fireEvent.click(await screen.findByRole("button", { name: "Take over" }));
   const dialog = await screen.findByRole("dialog");
   await within(dialog).findByText("bob");
-  const note = within(dialog).queryByText(
-    /The schedule stays stopped: it writes to the default branch/
-  );
-  expect(note !== null).toBe(staysStopped);
+  expect(within(dialog).queryByText(/The schedule stays stopped/)).toBeNull();
 });

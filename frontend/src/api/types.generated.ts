@@ -56,7 +56,7 @@ export interface paths {
         };
         /**
          * Get Me
-         * @description Return the caller's actor name, administrator flag, the approval setting and whether source builds are on; performs no other action.
+         * @description Return the caller's actor name, administrator flag and whether source builds are on; performs no other action.
          */
         get: operations["get_me_me_get"];
         put?: never;
@@ -501,26 +501,6 @@ export interface paths {
          * @description Make the eligible caller responsible for future starts of this schedule.
          */
         post: operations["take_over_schedule_schedules__schedule_id__take_over_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/runs/{run_id}/approve": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Approve Run
-         * @description Record approval of the run's saved plan without applying it; submits no execution.
-         */
-        post: operations["approve_run_runs__run_id__approve_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2064,64 +2044,6 @@ export interface components {
             reason?: string | null;
         };
         /**
-         * ApproveRunRequest
-         * @description Request approval of a run's saved plan, bound to the reviewed checksum, without applying it.
-         */
-        ApproveRunRequest: {
-            /** Expected Checksum */
-            expected_checksum: string;
-            /** Reason */
-            reason?: string | null;
-        };
-        /**
-         * ApprovedPlanSummaryResource
-         * @description The counts of the plan an approval covers: creates, updates and recorded deletes.
-         */
-        ApprovedPlanSummaryResource: {
-            /** Creates */
-            creates: number;
-            /** Updates */
-            updates: number;
-            /** Deletes Recorded */
-            deletes_recorded: number;
-        } & {
-            [key: string]: unknown;
-        };
-        /**
-         * ApprovedRunResource
-         * @description The approve response: the run with its approval, and the counts of the plan approved.
-         */
-        ApprovedRunResource: {
-            run: components["schemas"]["PublicRunResource"];
-            /** Orchestration */
-            orchestration: components["schemas"]["OrchestrationSummary"][];
-            apply_progress?: components["schemas"]["ApplyProgressResource"] | null;
-            /**
-             * Resumes
-             * @default []
-             */
-            resumes: components["schemas"]["ResumeResource"][];
-            /**
-             * Credentials Used
-             * @default []
-             */
-            credentials_used: components["schemas"]["CredentialUsedResource"][];
-            /**
-             * Automatic Resumes
-             * @default []
-             */
-            automatic_resumes: components["schemas"]["AutomaticResumeResource"][];
-            /**
-             * Automatic Resume Count
-             * @default 0
-             */
-            automatic_resume_count: number;
-            adapter?: components["schemas"]["RunAdapterResource"] | null;
-            plan_summary: components["schemas"]["ApprovedPlanSummaryResource"];
-        } & {
-            [key: string]: unknown;
-        };
-        /**
          * ArtifactListResource
          * @description List the artifact references owned by one run.
          */
@@ -3299,10 +3221,9 @@ export interface components {
         };
         /**
          * PrincipalResource
-         * @description Name the authenticated caller, whether it is an administrator, whether the site requires approval, and whether it builds from source.
+         * @description Name the authenticated caller, whether it is an administrator, and whether the site builds from source.
          *
-         *     ``approval_required`` defaults to ``False`` for a Sync API that predates the setting, since such a
-         *     service never requires approval. ``source_builds`` is the value of ``INFRAHUB_SYNC_SOURCE_BUILDS``
+         *     ``source_builds`` is the value of ``INFRAHUB_SYNC_SOURCE_BUILDS``
          *     that the Sync API read when it started (spec 031, FR-068b); it defaults to ``True`` for a Sync API
          *     that predates the setting, since such a service has no prebuilt-only mode.
          */
@@ -3326,11 +3247,6 @@ export interface components {
              * @default []
              */
             permissions: components["schemas"]["Permission"][];
-            /**
-             * Approval Required
-             * @default false
-             */
-            approval_required: boolean;
             /**
              * Source Builds
              * @default true
@@ -3429,7 +3345,6 @@ export interface components {
             reconciliation_required: boolean;
             /** Destination Branch */
             destination_branch?: string | null;
-            approval?: components["schemas"]["RunApprovalResource"] | null;
             /**
              * Trigger Type
              * @default manual
@@ -3701,25 +3616,6 @@ export interface components {
             version: string;
             /** Sha256 */
             sha256: string;
-        } & {
-            [key: string]: unknown;
-        };
-        /**
-         * RunApprovalResource
-         * @description The one recorded approval of a run's saved plan: who approved which checksum, and when.
-         */
-        RunApprovalResource: {
-            /** Approved By */
-            approved_by: string;
-            /**
-             * Approved At
-             * Format: date-time
-             */
-            approved_at: string;
-            /** Plan Checksum */
-            plan_checksum: string;
-            /** Reason */
-            reason?: string | null;
         } & {
             [key: string]: unknown;
         };
@@ -6338,97 +6234,6 @@ export interface operations {
             };
             /** @description Conflict */
             409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-            /** @description Unprocessable Content */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-            /** @description Service Unavailable */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-        };
-    };
-    approve_run_runs__run_id__approve_post: {
-        parameters: {
-            query?: never;
-            header?: {
-                "Idempotency-Key"?: string | null;
-            };
-            path: {
-                run_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ApproveRunRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApprovedRunResource"];
-                };
-            };
-            /** @description Unauthorized */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-            /** @description Forbidden */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-            /** @description Not Found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-            /** @description Conflict */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-            /** @description Gone */
-            410: {
                 headers: {
                     [name: string]: unknown;
                 };

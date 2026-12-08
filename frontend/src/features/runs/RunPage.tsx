@@ -16,7 +16,7 @@ import {
   runsQuery,
 } from "#/api/queries";
 import type { Run, RunResource } from "#/api/types";
-import { ArrowRightIcon, PlusIcon, StateIcon } from "#/components/icons";
+import { ArrowRightIcon, PlusIcon } from "#/components/icons";
 import {
   Bar,
   CODE_CHIP,
@@ -51,7 +51,6 @@ import { usePlanDownload } from "./plan-download";
 import {
   ApplyButton,
   ApplyWithPlan,
-  ApproveWithPlan,
   CancelDialog,
   ResumeWithPlan,
   resumeLabel,
@@ -289,10 +288,9 @@ function MetaLine({
   );
 }
 
-type Dialog = "verify" | "approve" | "apply" | "resume" | "cancel" | "plan" | null;
+type Dialog = "verify" | "apply" | "resume" | "cancel" | "plan" | null;
 
 const ACTION_ACCESS: Record<Exclude<Dialog, null>, string> = {
-  approve: "Your account does not have permission to approve this plan. Ask an administrator.",
   apply: "Your account does not have permission to apply this plan. Ask an administrator.",
   verify: "Your account does not have permission to check this plan. Ask an administrator.",
   resume: "Your account does not have permission to resume this write. Ask an administrator.",
@@ -495,7 +493,7 @@ export function RunPage({ runId }: { runId: string }) {
         : (stage === "apply" || stage === "sync" || stage === "resume") &&
           hasPermission(me, "cancel-write"));
   // An interrupted write can be resumed from its saved position once a check passed after the
-  // interruption, and, when the Sync service requires approval, once its plan is approved.
+  // interruption.
   const progress = resource.apply_progress;
   const resumable =
     Boolean(progress?.resumable) && !refreshError && !planExpired && run.phase !== "cancelled";
@@ -504,26 +502,10 @@ export function RunPage({ runId }: { runId: string }) {
     (reviewable && !newer && !isVerified(run) && !planExpired) || resumeNeedsCheck;
   const applicable =
     reviewable && executable > 0 && hasPlan && !planExpired && download.plan?.checksum_ok !== false;
-  // A Sync service that requires approval refuses an apply of an unapproved plan, so Approve
-  // replaces Apply until the plan is approved.
-  const needsApproval = me?.approval_required === true && !run.approval;
-  const wouldApprove =
-    ((!open &&
-      run.phase === "planned" &&
-      !refreshError &&
-      hasPlan &&
-      !planExpired &&
-      !planRefused) ||
-      resumable) &&
-    !run.approval;
-  const wouldApply = applicable && !needsApproval;
   // While Sync decides or carries out an automatic resume, the run offers no resume of its own
   // (spec 030 contracts/cli-and-web.md); after a decision not to resume, it does again.
   const wouldResume =
-    resumable &&
-    !resumeNeedsCheck &&
-    !needsApproval &&
-    !automaticResumePending(resource.automatic_resumes);
+    resumable && !resumeNeedsCheck && !automaticResumePending(resource.automatic_resumes);
   const planVariant: "primary" | "outline" | undefined =
     !configId || running || latestVersion === undefined
       ? undefined
@@ -585,11 +567,7 @@ export function RunPage({ runId }: { runId: string }) {
   ) : undefined;
 
   const actionUnavailable =
-    dialog &&
-    (dialog === "cancel"
-      ? !canCancel
-      : // Approving a plan needs the apply permission, for as long as Sync keeps plan approval.
-        !hasPermission(me, dialog === "approve" ? "apply" : dialog));
+    dialog && (dialog === "cancel" ? !canCancel : !hasPermission(me, dialog));
   const close = () => setDialog(null);
   const focusHeading = () => requestAnimationFrame(() => headingRef.current?.focus());
 
@@ -658,28 +636,7 @@ export function RunPage({ runId }: { runId: string }) {
                 Check the plan
               </Button>
             )}
-            {(applicable || resumable) && run.approval && (
-              <p className="flex items-center gap-1.5 text-foreground-muted text-sm">
-                <StateIcon state="insync" className="size-3.5 shrink-0 text-success" />
-                <span>
-                  Plan approved by{" "}
-                  <span className="[overflow-wrap:anywhere]">{run.approval.approved_by}</span>{" "}
-                  <When iso={run.approval.approved_at} />
-                </span>
-              </p>
-            )}
-            {hasPermission(me, "apply") && wouldApprove && (
-              <Button
-                variant={
-                  needsApproval && !(wrote || newer) && !resumeNeedsCheck ? "primary" : "outline"
-                }
-                size="sm"
-                onPress={() => setDialog("approve")}
-              >
-                Approve the plan
-              </Button>
-            )}
-            {hasPermission(me, "apply") && wouldApply && (
+            {hasPermission(me, "apply") && applicable && (
               <ApplyButton
                 label={`Apply ${fmt(executable)} ${executable === 1 ? "change" : "changes"}`}
                 variant={wrote || newer ? "outline" : "primary"}
@@ -741,9 +698,6 @@ export function RunPage({ runId }: { runId: string }) {
       </div>
       {dialog === "verify" && hasPermission(me, "verify") && (
         <VerifyDialog run={run} onClose={close} onDone={focusHeading} />
-      )}
-      {dialog === "approve" && hasPermission(me, "apply") && (
-        <ApproveWithPlan run={run} onClose={close} onDone={focusHeading} />
       )}
       {dialog === "resume" && hasPermission(me, "resume") && (
         <ResumeWithPlan
