@@ -368,6 +368,9 @@ error: config.yml cannot be converted (1 reason)
   destination.name        peeringmanager                      the peeringmanager adapter does not declare the role destination
 ```
 
+A source adapter whose active version does not declare the role `source` is refused the same way,
+at `source.name`.
+
 When the active version declares the role `destination`, the command converts the file, and
 the Sync API registers the package. A run that writes to Peering Manager is not available yet: the
 Sync worker loads an installed destination adapter version only after the adapter loader of spec

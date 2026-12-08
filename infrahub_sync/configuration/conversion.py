@@ -493,13 +493,13 @@ def _convert_adapter(
     converted: dict[str, Any] = {"name": name}
     capabilities = find_adapter_capabilities(name, declarations=report.declarations)
     # The declarations hold the declaration of the active version of the source adapter and of a
-    # destination adapter other than Infrahub (spec 036, FR-021). A destination is refused only when
-    # its declaration does not state the role ``destination``; its schema is checked at the first plan.
+    # destination adapter other than Infrahub (spec 036, FR-021). An adapter is refused when its
+    # declaration does not state the role of its block; a destination schema is checked at the first plan.
     if capabilities is None:
         reason = _not_registered_reason(name, report.declarations.names())
         report.refusals.append(RefusalEntry(f"{role}.name", reason, name))
-    elif role == "destination" and "destination" not in capabilities.roles:
-        report.refusals.append(RefusalEntry(f"{role}.name", _destination_reason(name), name))
+    elif role not in capabilities.roles:
+        report.refusals.append(RefusalEntry(f"{role}.name", _role_reason(name, role), name))
     adapter = block.get("adapter")
     if adapter is not None:
         if capabilities is not None and _is_bundled_module(adapter, name):
@@ -544,8 +544,8 @@ def _not_registered_reason(name: str, known: Iterable[str]) -> str:
     return f"{name} is not a registered adapter; the known adapters are {', '.join(sorted(known))}"
 
 
-def _destination_reason(name: str) -> str:
-    return f"the {name} adapter does not declare the role destination"
+def _role_reason(name: str, role: AdapterRole) -> str:
+    return f"the {name} adapter does not declare the role {role}"
 
 
 def _printable(value: object) -> str | None:

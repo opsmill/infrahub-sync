@@ -1209,6 +1209,18 @@ def test_a_destination_whose_declaration_states_only_the_role_source_is_refused_
     ]
 
 
+def test_a_source_whose_declaration_states_only_the_role_destination_is_refused_for_the_role() -> None:
+    destination_only = project_declaration("netbox").model_copy(update={"roles": ("destination",)})
+    declarations = ConversionDeclarations(destination_only, destination=parsed_destination_declaration())
+
+    result = convert_v2_configuration(_to_peeringmanager(), {}, declarations=declarations)
+
+    assert result.package is None
+    assert [(item.location, item.value, item.reason) for item in result.refusals] == [
+        ("source.name", "netbox", "the netbox adapter does not declare the role source")
+    ]
+
+
 def test_a_destination_with_no_declaration_is_not_a_registered_adapter() -> None:
     """A Peering Manager destination with no active version is refused as the source would be."""
     declarations = ConversionDeclarations(project_declaration("netbox"), fallback=InMemoryDeclarationSource())
