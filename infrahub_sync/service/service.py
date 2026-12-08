@@ -66,6 +66,7 @@ from infrahub_sync.product_store.models import (
     RUN_ALREADY_CANCELLED_MESSAGE,
     RUN_CANCELLED_MESSAGE,
 )
+from infrahub_sync.product_store.run_adapter_uses import DESTINATION_ROLE, SOURCE_ROLE
 
 from .auth import Principal
 from .credentials import contains_token_prefix
@@ -1037,25 +1038,29 @@ class RunService:  # pylint: disable=too-many-public-methods  # the routes and t
         version the expiry task removed (``sync:expiry``): the expiry task keeps the version of
         each run that can still be verified, applied or resumed, and does not change (FR-096).
 
+        The source row and the destination row of ``run_adapter_uses`` are both read (spec 031,
+        T281): a plan of an installed destination adapter is applied with the version that built it.
+
         Raises:
             ServiceAPIError: ``409 adapter-version-removed``.
         """
-        used = self._projection.read_run_adapter_use(run.run_id)
-        if used is None:
-            return
-        version = self._projection.read_adapter_version(used.adapter_name, used.adapter_version)
-        if version is None or version.state != "removed" or version.removed_by == EXPIRY_ACTOR:
-            return
-        raise self._refusal(
-            409,
-            ADAPTER_VERSION_REMOVED_REASON,
-            ADAPTER_VERSION_REMOVED_MESSAGE.format(name=used.adapter_name, version=used.adapter_version),
-            run_id=run.run_id,
-            actor=principal.actor,
-            operation=operation,
-            reason=reason,
-            outcome=f"refused-{ADAPTER_VERSION_REMOVED_REASON}",
-        )
+        for role in (SOURCE_ROLE, DESTINATION_ROLE):
+            used = self._projection.read_run_adapter_use(run.run_id, role=role)
+            if used is None:
+                continue
+            version = self._projection.read_adapter_version(used.adapter_name, used.adapter_version)
+            if version is None or version.state != "removed" or version.removed_by == EXPIRY_ACTOR:
+                continue
+            raise self._refusal(
+                409,
+                ADAPTER_VERSION_REMOVED_REASON,
+                ADAPTER_VERSION_REMOVED_MESSAGE.format(name=used.adapter_name, version=used.adapter_version),
+                run_id=run.run_id,
+                actor=principal.actor,
+                operation=operation,
+                reason=reason,
+                outcome=f"refused-{ADAPTER_VERSION_REMOVED_REASON}",
+            )
 
     def _refuse_scheduled_branch_review(
         self, run: ProductRun, principal: Principal, operation: str, reason: str | None

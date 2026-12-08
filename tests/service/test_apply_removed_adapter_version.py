@@ -19,6 +19,7 @@ pytest.importorskip("opsmill_prefect_extras")
 pytest.importorskip("fastapi")
 
 from infrahub_sync.product_store.adapter_installs import EXPIRY_ACTOR
+from infrahub_sync.product_store.run_adapter_uses import DESTINATION_ROLE, SOURCE_ROLE
 from tests.product_store.sample_adapters import ADMIN, SAMPLE, T0, install_adapter_file
 from tests.service.test_apply_left_out_confirmation import _apply, _planned_run
 from tests.service.test_http_api import AUTH, service_api  # noqa: F401 - the fixture is used by name.
@@ -42,8 +43,10 @@ _API = tuple["TestClient", "ProductProjection", "_FakeOrchestration"]
 _REMOVED = "adapter-version-removed"
 
 
-def _run_uses_a_removed_version(projection: ProductProjection, run_id: str, files: dict[str, Path]) -> None:
-    """Record that the run loaded 1.0.0 of the test adapter, then make 1.1.0 active and remove 1.0.0."""
+def _run_uses_a_removed_version(
+    projection: ProductProjection, run_id: str, files: dict[str, Path], *, role: str = SOURCE_ROLE
+) -> None:
+    """Record that the run loaded 1.0.0 of the test adapter for ``role``, then make 1.1.0 active and remove 1.0.0."""
     first = install_adapter_file(projection, files["1.0.0"]).version
     assert first is not None
     projection.record_run_adapter_use(
@@ -53,6 +56,7 @@ def _run_uses_a_removed_version(projection: ProductProjection, run_id: str, file
         sha256_hex=first.sha256,
         git_commit=first.git_commit,
         lock_sha256=first.lock_sha256,
+        role=role,
     )
     install_adapter_file(projection, files["1.1.0"], now=T0 + timedelta(hours=1))
     # The run is unfinished, so the install kept the stored source of 1.0.0.
@@ -183,3 +187,41 @@ def test_a_verify_of_a_withdrawn_plan_whose_version_the_expiry_task_removed_is_n
 
     assert response.status_code == 202, response.text
     assert _stages(orchestration) == ["plan", "verify"]
+
+
+# --- The destination adapter version of the plan (spec 031, T281) ---------------------------------
+
+
+def test_an_apply_of_a_plan_whose_destination_adapter_version_was_removed_is_refused(
+    service_api: _API,  # noqa: F811 - the imported fixture.
+    sample_adapter_files: dict[str, Path],
+) -> None:
+    """Working assumption of 2026-12-08 (T278): the refusal of a removed source version, for the destination row."""
+    client, projection, orchestration = service_api
+    run_id = _planned_run(service_api, left_out=0)
+    _run_uses_a_removed_version(projection, run_id, sample_adapter_files, role=DESTINATION_ROLE)
+    assert projection.read_run_adapter_use(run_id) is None
+
+    refused = _apply(client, run_id, "apply-destination-removed")
+
+    assert refused.status_code == 409, refused.text
+    _assert_removed_refusal(refused.json())
+    assert _stages(orchestration) == ["plan"]
+    assert _outcomes(projection, run_id, "apply") == ["refused-adapter-version-removed"]
+
+
+def test_a_resume_of_a_write_whose_destination_adapter_version_was_removed_is_refused(
+    service_api: _API,  # noqa: F811 - the imported fixture.
+    sample_adapter_files: dict[str, Path],
+) -> None:
+    client, projection, orchestration = service_api
+    run_id = _interrupted_run(service_api)
+    _verified(service_api, run_id)
+    _run_uses_a_removed_version(projection, run_id, sample_adapter_files, role=DESTINATION_ROLE)
+
+    refused = _resume(client, run_id, key="resume-destination-removed")
+
+    assert refused.status_code == 409, refused.text
+    _assert_removed_refusal(refused.json())
+    assert _resume_submissions(orchestration) == []
+    assert _resume_outcomes(projection, run_id) == ["refused-adapter-version-removed"]
