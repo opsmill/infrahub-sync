@@ -180,9 +180,12 @@ a destination outside Sync. Step 10 waits for spec 031 T281.
    `infrahub_sync/plan/destination_only_peer.py`, read the human-friendly ID from the runtime snapshot only when the
    run has a `registered_destination`; an Infrahub run keeps reading the adapter's `schema` attribute (FR-016), so
    the Infrahub result cannot change.
-6. **HTTP write failures.** In `infrahub_sync/potenda/__init__.py`, add `requests.RequestException` and
-   `httpx.HTTPError` to `OPERATIONAL_APPLY_FAILURES` (lines 82-86), so that a failed HTTP write is recorded as a
-   failed operation with its partial apply record (lines 1292-1306) instead of propagating as a defect (FR-018a).
+6. **HTTP write failures.** In `infrahub_sync/potenda/__init__.py`, add `EXTERNAL_DESTINATION_HTTP_FAILURES`:
+   `requests.HTTPError`, `requests.ConnectionError`, `requests.Timeout`, `httpx.HTTPStatusError`,
+   `httpx.NetworkError` and `httpx.TimeoutException`. Only for a destination other than Infrahub, the apply adds
+   them to `OPERATIONAL_APPLY_FAILURES`, so that a failed HTTP write is recorded as a failed operation with its
+   partial apply record instead of propagating as a defect (FR-018a). For the Infrahub destination these errors stay
+   defects, and any other error of `requests` or `httpx` is a defect for every destination.
    In `infrahub_sync/service/failure_cause.py`, when the explicit chain holds
    `OperationApplyFailedError` and the full chain holds an HTTP status at any depth, map it as FR-019 says (see
    [contracts/failure-types.md](./contracts/failure-types.md)). Add `destination_unavailable` to `FailureType`
