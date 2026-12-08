@@ -63,25 +63,7 @@ The refusal of a management request names the roles that allow it, for example
 To view your own roles and the permissions they give, run `infrahub-sync whoami`, or open
 **My account** in the web interface. `whoami` prints the `roles` and `permissions` lines.
 
-## Accounts after an upgrade to roles
-
-An upgrade to a Sync release with roles removes no access from any account. Viewing and running
-syncs need no role, so every account keeps the operations it had before the upgrade:
-
-- Every account starts with no role. It keeps its sign-in, its sessions and its API tokens.
-- An administrator keeps the administrator level.
-- The `admin` and `worker` accounts keep their fixed rights.
-
-Two things change for accounts that are not administrators:
-
-- Before the upgrade, only the account that created a run, or an administrator, could verify,
-  apply or cancel it. After the upgrade, every account can act on the runs of every
-  account.
-- Before the upgrade, only an administrator could register configurations, install adapters, and
-  manage stored credentials and accounts. After the upgrade, an administrator can grant these
-  operations to other accounts with the four roles.
-
-A role change stays in force when the Sync API restarts. An account created after the upgrade also starts with no role.
+A new account starts with no role. A role change stays in force when the Sync API restarts.
 
 ## Grant and revoke a role
 

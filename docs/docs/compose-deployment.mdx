@@ -261,15 +261,6 @@ A variable exported in your shell overrides the same name in `.env`. An exported
 start, or unset it.
 :::
 
-### Upgrade from a release without account roles
-
-An upgrade to a release with roles removes no access from any account. Every account starts
-with no role, and keeps viewing, planning, applying and managing schedules; its schedules keep
-running. After the upgrade, grant Configuration Manager, Adapter Manager, Credential Manager or
-Account Manager to the accounts that manage these resources, as
-[Accounts after an upgrade to roles](./guides/accounts.mdx#accounts-after-an-upgrade-to-roles)
-describes.
-
 ### Upgrade from a release that read `INFRAHUB_SYNC_SERVICE_BEARER_TOKENS`
 
 Earlier releases defined the Sync API callers in
@@ -1669,14 +1660,6 @@ again. For the development stack, run `uv run invoke dev.destroy`, then start it
 
 Upgrade the CLI and the Sync API together. A CLI of an earlier alpha still offers `approve`, and
 the Sync API answers `404` to it.
-
-### Configurations registered with an earlier alpha
-
-A configuration registered with an earlier alpha release holds no adapter version of its own. When
-you keep the volumes, each run of such a configuration loads the active version of the adapter that
-its source names, as
-[Upgrade an alpha deployment](./adapters/managing-adapters.mdx#upgrade-an-alpha-deployment)
-describes. Refused scheduled runs do not stop their schedule.
 
 ## When the outcome of a write is uncertain
 

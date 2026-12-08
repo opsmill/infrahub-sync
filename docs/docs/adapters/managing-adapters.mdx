@@ -475,7 +475,9 @@ Package Index holds that library only in a form that an adapter file refuses.
 
 ## The network of a build {#network-of-a-build}
 
-Only two steps of a build job reach the network, and both run in the worker:
+The build worker uses the public Python Package Index by default, and reads it only when an
+Adapter Manager or an administrator installs from a source. Only two steps of a build job reach
+the network, and both run in the worker:
 
 - The read of an adapter source reaches the address of the adapter source over HTTPS. `git` follows no
   redirect, so it reaches no other host.
@@ -614,35 +616,6 @@ warn about it and name the configuration and the cause code:
 No run refused for its adapter counts toward stopping a schedule, whatever its cause. An install or an
 activation does not start a stopped schedule again. [A stopped
 schedule](../orchestration.mdx#a-stopped-schedule) describes the other reasons a schedule stops.
-
-## Upgrade an alpha deployment {#upgrade-an-alpha-deployment}
-
-An alpha release of Sync 3.0 ran the source adapters from the Sync package. From this release, each
-source adapter other than `genericrestapi` is an adapter file. The first start after the upgrade finds
-no active version of any adapter, so it installs the version of each adapter that the image carries and
-makes it active, with no action from the administrator and no network. Run
-`infrahub-sync adapters list` after the upgrade to view the active versions, and
-`infrahub-sync adapters history <name>` to view the entry `start` of each.
-
-The build worker uses the public Python Package Index by default, and reads it only when an
-Adapter Manager or an administrator installs from a source. The build worker reaches a package index and an adapter
-source only for a build, as [The network of a build](#network-of-a-build) describes.
-
-A configuration registered with an alpha release of Sync 3.0 holds no adapter version of its own, and
-none is needed. After the upgrade, each run loads the active version of the adapter that its source
-names:
-
-- When the adapter has no active version, the run is refused with `adapter-not-installed`.
-- When the configuration version has no recorded validation with the active version, the run validates
-  it first. A version with an error finding is refused with `adapter-version-not-validated`, and the
-  failure record lists the code and the location of each finding. Register a corrected configuration
-  version with `infrahub-sync configs version`, and change its schedule to that version with
-  `infrahub-sync schedules change`.
-- A stored configuration version that sets `source.adapter` is refused with
-  `adapter-override-not-supported`. Register a new configuration version without that setting.
-
-Scheduled runs that are refused for their adapter appear in the run list and do not stop their
-schedule.
 
 ## Related pages
 

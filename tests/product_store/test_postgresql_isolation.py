@@ -503,15 +503,15 @@ def _withdraw_race_receipt(run_id: str, operation: str) -> Any:  # noqa: ANN401 
     )
 
 
-def _race_against_withdrawal(competitor: str) -> list[dict[str, Any]]:
-    """Race ``cancel_planned_run`` against a competing request of the same run, several rounds.
+def _race_withdrawal_against_apply() -> list[dict[str, Any]]:
+    """Race ``cancel_planned_run`` against an apply of the same run, several rounds.
 
-    The competitor reserves its receipt inside the race, as the service does, so either side
-    can reach the run's row first. Returns one record per round: whether the withdrawal and
-    the competitor succeeded, the competitor's stored refusal code, and the run's final state.
+    The apply reserves its receipt inside the race, as the service does, so either side can
+    reach the run's row first. Returns one record per round: whether the withdrawal and the
+    apply succeeded, the apply's stored refusal code, and the run's final state.
     """
     schema = postgresql_isolation.isolated_schema(
-        postgresql_isolation.dsn_or_skip(f"the concurrent withdraw-versus-{competitor} PostgreSQL case")
+        postgresql_isolation.dsn_or_skip("the concurrent withdraw-versus-apply PostgreSQL case")
     )
     # pylint: disable-next=import-outside-toplevel,import-error
     import psycopg  # ty: ignore[unresolved-import] - TODO: optional service dependency
@@ -534,7 +534,7 @@ def _race_against_withdrawal(competitor: str) -> list[dict[str, Any]]:
     try:
         setup = PostgreSQLRunStore(connect)
         for round_index in range(_WITHDRAW_RACE_ROUNDS):
-            run_id = f"run-withdraw-{competitor}-{round_index}"
+            run_id = f"run-withdraw-apply-{round_index}"
             setup.create(
                 ProductRun(
                     run_id=run_id,
@@ -560,21 +560,21 @@ def _race_against_withdrawal(competitor: str) -> list[dict[str, Any]]:
                     run_id, cancel, {"run": {"run_id": run_id}}, cancelled_at=now, updated_at=now
                 )
 
-            def compete(
+            def apply(
                 run_id: str = run_id,
                 stores: list[Any] = stores,
                 barrier: Barrier = barrier,
             ) -> Any:  # noqa: ANN401
                 barrier.wait()
                 reserved, _created = stores[1].reserve_mutation(
-                    _withdraw_race_receipt(run_id, competitor), None, admit_write=True
+                    _withdraw_race_receipt(run_id, "apply"), None, admit_write=True
                 )
                 return reserved
 
             with ThreadPoolExecutor(max_workers=2) as executor:
                 withdrawn = executor.submit(withdraw)
-                competed = executor.submit(compete)
-                withdrew, receipt = withdrawn.result(), competed.result()
+                applying = executor.submit(apply)
+                withdrew, receipt = withdrawn.result(), applying.result()
             stored = setup.lookup(run_id).value
             assert stored is not None
             succeeded = receipt.state == "reserved" or receipt.response_status == 200
@@ -582,8 +582,8 @@ def _race_against_withdrawal(competitor: str) -> list[dict[str, Any]]:
             rounds.append(
                 {
                     "withdrawn": withdrew,
-                    "competitor": succeeded,
-                    "competitor_code": None if succeeded else body.get("error", {}).get("code"),
+                    "applied": succeeded,
+                    "apply_code": None if succeeded else body.get("error", {}).get("code"),
                     "phase": stored.phase,
                 }
             )
@@ -595,11 +595,11 @@ def _race_against_withdrawal(competitor: str) -> list[dict[str, Any]]:
 @pytest.mark.integration
 def test_postgresql_a_concurrent_withdrawal_and_apply_never_both_succeed() -> None:
     """The withdrawal and the apply reservation serialize on the run's row: exactly one succeeds each round."""
-    rounds = _race_against_withdrawal("apply")
+    rounds = _race_withdrawal_against_apply()
 
     assert len(rounds) == _WITHDRAW_RACE_ROUNDS
     for record in rounds:
-        assert record["withdrawn"] != record["competitor"], rounds
+        assert record["withdrawn"] != record["applied"], rounds
         assert (record["phase"] == "cancelled") is record["withdrawn"], rounds
-        if not record["competitor"]:
-            assert record["competitor_code"] == "run-execution-conflict", rounds
+        if not record["applied"]:
+            assert record["apply_code"] == "run-execution-conflict", rounds
