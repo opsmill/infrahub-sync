@@ -81,12 +81,13 @@ class _RecordingContext:
         self.commands.append(command)
 
 
-@pytest.mark.parametrize("version", [(3, 10), (3, 13)], ids=["py310", "py313"])
+@pytest.mark.parametrize("service", [False, True], ids=["base-install", "service"])
 def test_the_unit_command_excludes_compose_and_keeps_the_plugin(
-    monkeypatch: pytest.MonkeyPatch, version: tuple[int, int]
+    monkeypatch: pytest.MonkeyPatch,
+    service: bool,  # noqa: FBT001 -- a pytest parameter
 ) -> None:
     """`tests.tests-unit` deselects every live marker and never turns the testcontainers plugin off."""
-    monkeypatch.setattr(tests_tasks.sys, "version_info", version)
+    monkeypatch.setattr(tests_tasks, "_service_runtimes_installed", lambda: service)
     context = _RecordingContext()
 
     tests_tasks.tests_unit.body(context)  # ty: ignore[unresolved-attribute]  # the task body, without the Context type check
@@ -101,6 +102,7 @@ def test_the_unit_command_excludes_compose_and_keeps_the_plugin(
     }
     assert PLUGIN_NAME not in command
     assert "no:" not in command
+    assert ("--ignore=tests/service" in command) is not service
 
 
 @pytest.mark.parametrize(

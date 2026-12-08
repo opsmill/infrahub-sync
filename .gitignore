@@ -33,7 +33,7 @@ venv/
 credentials.json
 # Runtime state of the removed preview stack, which an older checkout may have left.
 .preview/
-# Development stack runtime state: the Python 3.10 check environments and smoke evidence.
+# Development stack runtime state, such as smoke evidence.
 .dev/
 # Local NetBox environment for the saved-plan apply integration test: the shipped defaults
 # stay tracked despite the repository-wide *.env rule; personal overrides do not.

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import sqlite3
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, cast
 
@@ -85,7 +85,7 @@ def _error(response: Response) -> dict[str, Any]:
 
 
 def _time(value: str) -> datetime:
-    return datetime.fromisoformat(value.replace("Z", "+00:00"))
+    return datetime.fromisoformat(value)
 
 
 # ---------------------------------------------------------------------------
@@ -185,7 +185,7 @@ def test_the_served_api_delivers_both_write_targets(monkeypatch: pytest.MonkeyPa
 
 
 def test_create_applies_the_defaults_and_returns_the_next_start(api: ScheduleApi) -> None:
-    before = datetime.now(timezone.utc)
+    before = datetime.now(UTC)
 
     response = api.client.post(
         "/schedules",
@@ -227,7 +227,7 @@ def test_create_applies_the_defaults_and_returns_the_next_start(api: ScheduleApi
 
 
 def test_create_computes_the_next_start_in_the_time_zone_of_the_schedule(api: ScheduleApi) -> None:
-    before = datetime.now(timezone.utc)
+    before = datetime.now(UTC)
 
     body = api.create(cron="0 2 * * *", timezone="Europe/Paris")
 
@@ -356,7 +356,7 @@ def test_view_returns_the_resource_and_an_unknown_schedule_is_not_found(api: Sch
 def test_view_holds_the_fields_that_schedules_show_prints(api: ScheduleApi) -> None:
     """The state and its reason, the most recent run, the task manager flag and the count of failed runs."""
     created = api.create()
-    run_id = api.scheduled_run(created["schedule_id"], datetime(2026, 11, 17, 1, tzinfo=timezone.utc))
+    run_id = api.scheduled_run(created["schedule_id"], datetime(2026, 11, 17, 1, tzinfo=UTC))
 
     body = api.get(created["schedule_id"])
 
@@ -430,7 +430,7 @@ def test_the_owner_changes_the_version_and_the_cadence(api: ScheduleApi) -> None
     created = api.create()
     _version, added = api.projection.add_configuration_version(api.config_id, package("from-netbox-renamed"))
     assert added
-    before = datetime.now(timezone.utc)
+    before = datetime.now(UTC)
 
     response = api.post(created["schedule_id"], "change", registry_version=2, cron="30 3 * * *", timezone="UTC")
 
@@ -853,7 +853,7 @@ def test_a_credential_in_a_setting_is_refused_and_not_stored(api: ScheduleApi, f
 def _open_branch(api: ScheduleApi, schedule_id: str) -> dict[str, Any]:
     """Store a run with branch review that opened a proposed change, and return the open branch it leaves."""
     branch = "sync/from-netbox-nightly-20261117-a1b2c3"
-    run_id = api.scheduled_run(schedule_id, datetime(2026, 11, 17, 1, tzinfo=timezone.utc), branch=branch)
+    run_id = api.scheduled_run(schedule_id, datetime(2026, 11, 17, 1, tzinfo=UTC), branch=branch)
     row = api.projection.lookup_schedule_branch(run_id).value
     assert row is not None
     api.projection.update_schedule_branch(row.model_copy(update={"state": "open", "proposed_change_id": "pc-1"}))
@@ -900,7 +900,7 @@ def test_create_default_branch_schedule_when_old_setting_is_set(
     )
     assert created["open_branch"] is None
     assert api.orchestration.by_slug(created["schedule_id"]).active is True
-    run_id = api.scheduled_run(created["schedule_id"], datetime(2027, 1, 1, 1, tzinfo=timezone.utc))
+    run_id = api.scheduled_run(created["schedule_id"], datetime(2027, 1, 1, 1, tzinfo=UTC))
     assert api.projection.lookup_schedule_branch(run_id).value is None
     assert api.get(created["schedule_id"])["open_branch"] is None
 
@@ -957,7 +957,7 @@ def test_create_and_change_accept_a_version_stored_with_an_empty_credentials_blo
 # A schedule whose runs are refused for their adapter (spec 031)
 # ---------------------------------------------------------------------------
 
-_START = datetime(2026, 11, 18, 1, tzinfo=timezone.utc)
+_START = datetime(2026, 11, 18, 1, tzinfo=UTC)
 
 
 def _end_sync(api: ScheduleApi, run_id: str, failure: dict[str, Any]) -> None:

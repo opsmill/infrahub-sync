@@ -1,0 +1,1 @@
+Python 3.10 is no longer supported: Infrahub Sync 3.0 needs Python 3.11 to 3.13. The Python 3.10 jobs of CI and the `invoke tests.check-310` task are removed. The base-install job runs on Python 3.11, and `invoke tests.tests-unit` leaves out the tests of the Sync service when the runtimes of the `service` extra are not installed.

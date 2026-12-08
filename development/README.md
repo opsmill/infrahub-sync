@@ -46,8 +46,7 @@ suite needs.
 | `docker-compose.infrahub.yml` | Based on the official Infrahub compose file at `https://infrahub.opsmill.io/<VERSION>`, with image digests added and every service under the `infrahub` profile. When refreshing from upstream, restore and verify every image pin and the profile before using the file. `.github/scripts/update_infrahub.py` moves the pinned version and digest together. |
 | `docker-compose.infrahub-ports.yml` | Publishes `infrahub-server` at `${INFRAHUB_BIND_ADDRESS:-127.0.0.1}:${INFRAHUB_PORT:-8000}` and nothing else of Infrahub. |
 
-Runtime state that the tasks and tests write (the Python 3.10 check environments, smoke
-evidence, nightly reports) lives under `.dev/` at the repository root, which is gitignored.
+Runtime state that the tasks and tests write (smoke evidence, nightly reports) lives under `.dev/` at the repository root, which is gitignored.
 
 ## Local NetBox
 

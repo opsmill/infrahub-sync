@@ -9,7 +9,7 @@ ns.configure(
     {
         "infrahub_sync": {
             "project_name": "infrahub_sync",
-            "python_ver": "3.10",
+            "python_ver": "3.11",
             "local": False,
         }
     }

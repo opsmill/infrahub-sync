@@ -13,13 +13,9 @@ settings build and never one another case or another test module built first.
 
 from __future__ import annotations
 
-import sys
 from typing import TYPE_CHECKING
 
 import pytest
-
-if sys.version_info < (3, 11):
-    pytest.skip("the Sync service supports Python 3.11 and later", allow_module_level=True)
 
 pytest.importorskip("prefect")
 

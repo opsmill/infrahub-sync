@@ -8,15 +8,12 @@ server that ``PRODUCT_STORE_TEST_POSTGRESQL_DSN`` names (``invoke tests.tests-pr
 
 from __future__ import annotations
 
-import sys
 import time
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
 import pytest
 
-if sys.version_info < (3, 11):
-    pytest.skip("the Sync service supports Python 3.11 to 3.13 only", allow_module_level=True)
 pytest.importorskip("psycopg")
 pytest.importorskip("boto3")
 
@@ -35,7 +32,7 @@ if TYPE_CHECKING:
 
 pytestmark = pytest.mark.integration
 
-_STARTED = datetime(2026, 12, 7, 9, 0, tzinfo=timezone.utc)
+_STARTED = datetime(2026, 12, 7, 9, 0, tzinfo=UTC)
 
 
 def _eventually(condition: Callable[[], bool], timeout: float = 20.0) -> None:

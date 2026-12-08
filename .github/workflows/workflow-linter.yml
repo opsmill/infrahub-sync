@@ -66,7 +66,6 @@ jobs:
     strategy:
       matrix:
         python-version:
-          - "3.10"
           - "3.11"
           - "3.12"
           - "3.13"
@@ -83,13 +82,7 @@ jobs:
       - name: "Set up Python ${{ matrix.python-version }}"
         run: uv python install ${{ matrix.python-version }}
 
-      - name: "Install direct Prefect dependencies on Python 3.10"
-        if: matrix.python-version == '3.10'
-        run: uv sync --python 3.10 --frozen --extra dev --extra prefect
-
-      # Optional service imports resolve only on their supported Python range.
-      - name: "Install service dependencies on Python 3.11+"
-        if: matrix.python-version != '3.10'
+      - name: "Install service dependencies"
         run: uv sync --python ${{ matrix.python-version }} --frozen --extra dev --extra prefect --extra service
 
       - name: "Linting: ruff check"
@@ -98,16 +91,10 @@ jobs:
       - name: "Linting: ruff format"
         run: "uv run ruff format --check --diff ."
 
-      - name: "Linting: ty check (direct Prefect Python 3.10)"
-        if: matrix.python-version == '3.10'
-        run: "uv run invoke linter.lint-ty"
-
-      - name: "Linting: ty check (service Python 3.11+)"
-        if: matrix.python-version != '3.10'
+      - name: "Linting: ty check"
         run: "uv run ty check ."
 
-      # The invoke task runs Pylint with the service exclusion on Python 3.10 and
-      # fails on any diagnostic.
+      # The invoke task fails on any Pylint diagnostic.
       - name: "Linting: pylint"
         run: "uv run invoke linter.lint-pylint"
 

@@ -5,6 +5,7 @@ import logging
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
+from datetime import UTC
 from operator import methodcaller
 from typing import TYPE_CHECKING, Any, cast
 
@@ -490,7 +491,7 @@ class Potenda:
         """Write each resource snapshot with diagnostic extraction metadata."""
         if not self.run_dir:
             return
-        from datetime import datetime, timezone
+        from datetime import datetime
 
         from infrahub_sync.cache.incremental import (
             SOURCE_READ_COMPLETE,
@@ -500,7 +501,7 @@ class Potenda:
         from infrahub_sync.cache.parquet_io import write_resource_side
 
         admits = side == "A" and _admits_records(adapter)
-        extract_ts = datetime.now(timezone.utc)
+        extract_ts = datetime.now(UTC)
         # Snapshot timestamps are diagnostic metadata, never incremental bounds.
         for kind in adapter.top_level:
             records = list(adapter.get_all(kind))

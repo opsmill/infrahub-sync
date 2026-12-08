@@ -9,8 +9,7 @@ release is cut.
 
 ## Prerequisites
 
-- Python 3.11–3.13 for the full development profile (3.12 recommended). Python 3.10 runs
-  everything except the Sync service.
+- Python 3.11–3.13 (3.12 recommended). Python 3.10 is not supported.
 - [uv](https://docs.astral.sh/uv/) for dependency management
 - Git
 - Docker with the Compose plugin. The unit tests call `docker compose config`, and both
@@ -57,15 +56,8 @@ uv sync --extra dev --extra prefect --extra service
 
 The `prefect` and `service` extras are required for development. Without them the type
 checker cannot resolve the imports in `infrahub_sync/orchestration/` and
-`infrahub_sync/service/`, and the tests that cover them skip themselves. On Python 3.11 to
-3.13 the `dev` extra also installs `infrahubctl`, which the integration checks use to load schemas.
-
-On Python 3.10 the Sync service is unavailable. Install the direct Prefect profile
-instead. `invoke lint` then excludes the service from type checking:
-
-```bash
-uv sync --python 3.10 --extra dev --extra prefect
-```
+`infrahub_sync/service/`, and the tests that cover them skip themselves. The `dev` extra
+also installs `infrahubctl`, which the integration checks use to load schemas.
 
 ### Verify your setup
 
@@ -116,17 +108,7 @@ recorded baseline and fails only on a new diagnostic code or a count above the r
 See [Quality gates](development/knowledge/quality-gates.md) for the complete lint and formatter
 workflow.
 
-Also run `uv run invoke tests.check-310` before you push. It runs the three CI checks that a
-Python 3.11–3.13 environment does not cover:
-
-- `ty` with the Python 3.10 exclusions
-- the unit tests on Python 3.10 with the `prefect` extra
-- the unit tests on Python 3.10 with the base install, which has no service dependencies
-
-The task builds its environments under `.dev/check-310-venv` and does not change your
-`.venv`. If Python 3.10 is not installed, the task prints that it checked nothing and exits 0.
-Install it with `uv python install 3.10`, then run the task again. See
-[Testing tiers](development/guidelines/testing-tiers.md).
+See [Testing tiers](development/guidelines/testing-tiers.md) for the tests to run before you push.
 
 ### Validate the CLI
 
@@ -199,8 +181,7 @@ lands can differ from it.
 
 ### Python style
 
-- Python 3.10–3.13 compatible, except `infrahub_sync/service/` and its tests, which require
-  Python 3.11–3.13
+- Python 3.11–3.13 compatible
 - Type hints on new or changed code
 - Ruff-formatted and lint-clean
 - Clean under `ty`; do not add `[[tool.ty.overrides]]` blocks to mask an error

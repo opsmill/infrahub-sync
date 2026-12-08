@@ -27,7 +27,6 @@ REQUIRED = {
     "tests.tests-unit",
     "tests.tests-integration",
     "tests.all",
-    "tests.check-310",
     "dev.build",
     "dev.start",
     "dev.infrahub",
@@ -74,6 +73,8 @@ REMOVED = {
     "adapters.publish-local",
     "release.check-adapter-release",
     "release.adapter-notes-section",
+    # Python 3.10 is no longer supported, so its CI legs have no local task.
+    "tests.check-310",
 }
 
 
