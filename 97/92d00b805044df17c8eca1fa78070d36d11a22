@@ -1,0 +1,33 @@
+dev/specs/037-recover-interrupted-receipts/data-model.md
+  s_715001323f65d5::t_b845bebb646a82 19-20
+dev/specs/037-recover-interrupted-receipts/quickstart.md
+  s_715001323f65d5::t_f66aa8d961c446 18-32
+dev/specs/037-recover-interrupted-receipts/critiques/critique-2026-12-08.md
+  s_715001323f65d5::t_835cb8c2d245aa 1-122
+dev/specs/037-recover-interrupted-receipts/research.md
+  s_715001323f65d5::t_ba4cc712161580 128-132
+  s_715001323f65d5::t_bfbd8adbb5e13c 80-95
+dev/specs/037-recover-interrupted-receipts/spec.md
+  s_715001323f65d5::t_db8eeec7896d32 18-20
+dev/specs/037-recover-interrupted-receipts/plan.md
+  s_715001323f65d5::t_3f3d0f3211aadb 98-100
+  s_715001323f65d5::t_85bdab833c17aa 107-110
+  s_715001323f65d5::t_af65ead4ac048d 35-38
+  s_715001323f65d5::t_f8e0f235914763 61-62,65-73
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "9792d00b805044df17c8eca1fa78070d36d11a22",
+  "prompts": {},
+  "sessions": {
+    "s_715001323f65d5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fc38f036-0db8-4300-b189-9084bca2efa4",
+        "model": "unknown"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
