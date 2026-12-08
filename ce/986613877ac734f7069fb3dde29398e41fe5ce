@@ -1,0 +1,455 @@
+.github/workflows/workflow-linter.yml
+  s_715001323f65d5::t_6052ef819dffd2 85,94,97
+.github/workflows/workflow-tests.yml
+  s_715001323f65d5::t_72a0f33f614259 66,126,140-141,143-144,146-155
+.gitignore
+  s_715001323f65d5::t_4b912055e60fae 36
+.yamllint.yml
+  s_715001323f65d5::t_fd9bb663429c10 19-20
+AGENTS.md
+  s_715001323f65d5::t_b22a4346b052bf 16,26,41-44,68,134,230,253
+changelog/+drop-python-310.removed.md
+  s_715001323f65d5::t_21a7e0b85de30d 1
+development/README.md
+  s_715001323f65d5::t_8a0222abab3e60 49
+development/bench/records.py
+  s_715001323f65d5::t_d104016ab5d3b3 302
+development/bench/runtime.py
+  s_715001323f65d5::t_f0663c126633ba 14
+development/netbox/datasets/netbox_api.py
+  s_715001323f65d5::t_56459a11a5ddbb 6
+docs/docs/compose-deployment.mdx
+  s_715001323f65d5::t_b79df2081af815 707
+docs/docs/contributing.mdx
+  s_715001323f65d5::t_c03ef3c6d24fbd 12,59-60,111,184
+docs/docs/development/constitution.md
+  s_715001323f65d5::t_7bf152d4bec70f 157,159
+docs/docs/development/guidelines/testing-tiers.md
+  s_715001323f65d5::t_b93cb557466275 16,35-36,63-64,74
+docs/docs/development/knowledge/quality-gates.md
+  s_715001323f65d5::t_32a511abaf5d5b 59,61,100
+docs/docs/development/knowledge/repository-tour.md
+  s_715001323f65d5::t_2574a43dfd175e 57-58,617
+docs/docs/installation.mdx
+  s_715001323f65d5::t_ac936637f4fea4 46
+examples/prefect_remote_run/README.md
+  s_715001323f65d5::t_e021350f519497 36
+infrahub_sync/adapters/infrahub.py
+  s_715001323f65d5::t_ab1e14b5f34d88 7,935,957
+infrahub_sync/cache/paths.py
+  s_715001323f65d5::t_68d1c8d44d5fda 7,69
+infrahub_sync/cli_accounts.py
+  s_715001323f65d5::t_b5f3ae5cb56ec4 20,246
+infrahub_sync/client/client.py
+  s_715001323f65d5::t_a202039eb54b1e 12
+infrahub_sync/execution.py
+  s_715001323f65d5::t_9c274fea4aa00c 40,914,1367
+infrahub_sync/plan/writer.py
+  s_715001323f65d5::t_b8623d33af656c 27,319
+infrahub_sync/potenda/__init__.py
+  s_715001323f65d5::t_6d4f1502e54304 8,494,504
+infrahub_sync/product_store/accounts.py
+  s_715001323f65d5::t_ebd42ebc5fedd7 22,255
+infrahub_sync/product_store/adapter_installs.py
+  s_715001323f65d5::t_42238a0f1c0b52 29,351
+infrahub_sync/product_store/adapter_sources.py
+  s_715001323f65d5::t_bb10cceff605a7 25,110
+infrahub_sync/product_store/adapter_sources_stored.py
+  s_715001323f65d5::t_262651608199b3 27,210
+infrahub_sync/product_store/adapter_versions.py
+  s_715001323f65d5::t_8fa745018cbbdb 20,156
+infrahub_sync/product_store/models.py
+  s_715001323f65d5::t_fcdf987744da4d 10,145,376
+infrahub_sync/product_store/run_adapter_uses.py
+  s_715001323f65d5::t_11409cba45981e 16,38
+infrahub_sync/product_store/store.py
+  s_715001323f65d5::t_8578e80f4b8ab3 14,544,4402,4685,5689,7788,7815,7857,7863,7883,7922,8068,8081,8150,8181,8188,8192,9604,9661,9758,9952,9961,9970,10712,10983
+infrahub_sync/product_store/stored_credentials.py
+  s_715001323f65d5::t_39f3d21eae2f45 25,199
+infrahub_sync/product_store/worker_readiness.py
+  s_715001323f65d5::t_0c05eb5d31cb59 19,110
+infrahub_sync/service/adapter_preheat.py
+  s_715001323f65d5::t_f7233c7295f24a 37,122
+infrahub_sync/service/apply_guard.py
+  s_715001323f65d5::t_b7af18a7af2e1b 30-31,466
+infrahub_sync/service/apply_progress.py
+  s_715001323f65d5::t_8c56d977f6629f 28,52
+infrahub_sync/service/auth.py
+  s_715001323f65d5::t_3949d66b7a5278 15,111
+infrahub_sync/service/config_routes.py
+  s_715001323f65d5::t_e03fe30d09f9e2 4,588
+infrahub_sync/service/events.py
+  s_715001323f65d5::t_9cc4b2cfe712ec 10,205,295,365,438,513,550,587
+infrahub_sync/service/flow.py
+  s_715001323f65d5::t_9d0cd8ec956694 16,638,819,1481,1595,1692,1775,1822,2057,2185,2196,2539,2825
+infrahub_sync/service/health.py
+  s_715001323f65d5::t_e1c3dba09ec28b 28,262
+infrahub_sync/service/liveness.py
+  s_715001323f65d5::t_c9a6992d3e449a 8,320
+infrahub_sync/service/maintained_adapters.py
+  s_715001323f65d5::t_b0dd9ad84e810d 22,243
+infrahub_sync/service/orchestration.py
+  s_715001323f65d5::t_922afc6558ae12 6,41
+infrahub_sync/service/paging.py
+  s_715001323f65d5::t_da78749ed59233 24,119,141
+infrahub_sync/service/plan_step.py
+  s_715001323f65d5::t_16c4e226942db1 21,46
+infrahub_sync/service/read_progress.py
+  s_715001323f65d5::t_41b4af8d8ef59a 14,45
+infrahub_sync/service/schedule_admission.py
+  s_715001323f65d5::t_f620c0cf3e5bde 14,171
+infrahub_sync/service/schedule_cadence.py
+  s_715001323f65d5::t_94ae47d0f9bfef 13,98
+infrahub_sync/service/schedules.py
+  s_715001323f65d5::t_7042943772a7b5 16,432
+infrahub_sync/service/service.py
+  s_715001323f65d5::t_f9656a4e7beeb4 15,403,499,949,1804,1885,2196
+infrahub_sync/service/worker.py
+  s_715001323f65d5::t_751c0946ea6a78 18,359,513
+pyproject.toml
+  s_715001323f65d5::t_cdd8c99228e0d0 8,78,86,90,92-94,101-102,109-110,132-134,395,446
+scripts/capture_ui_screenshots.py
+  s_715001323f65d5::t_08f1aca72c2051 17,37
+tasks/__init__.py
+  s_715001323f65d5::t_35541d8f4a8076 12
+tasks/bench.py
+  s_715001323f65d5::t_3377aa78798c3c 384,595
+tasks/linter.py
+  s_715001323f65d5::t_5df212e28de7b0 17-19,22-23,56,170
+tasks/tests.py
+  s_715001323f65d5::t_d9439d8db54304 1,16-24,41-42,45
+tests/adapter_files/connect_proxy.py
+  s_715001323f65d5::t_2b2aa5a4811dbb 17
+tests/adapter_files/git_server.py
+  s_715001323f65d5::t_6465d66af3ac9b 26
+tests/adapter_files/package_index.py
+  s_715001323f65d5::t_ae09ce93b8f161 36,105
+tests/adapter_files/test_loading.py
+  s_715001323f65d5::t_d06f2ed9db33de 23,98,594
+tests/cache/test_destination_local_id_snapshot.py
+  s_715001323f65d5::t_c11ed3992c7c40 21,139
+tests/cache/test_incremental_engine.py
+  s_715001323f65d5::t_6fc0b143c0e04d 1,95,128,164
+tests/cache/test_incremental_helpers.py
+  s_715001323f65d5::t_b55185b4bee2d1 133,141
+tests/cache/test_parquet_io.py
+  s_715001323f65d5::t_78917b34d0d806 5,57,68
+tests/cache/test_safe_watermarks.py
+  s_715001323f65d5::t_3549388cf24382 6,37,126
+tests/cli/test_account_commands.py
+  s_715001323f65d5::t_21c73a719b3af1 7,32,180-185
+tests/cli/test_adapters_command.py
+  s_715001323f65d5::t_ae5743af326da7 11-12,31,121-125,429,473,482
+tests/cli/test_client_commands.py
+  s_715001323f65d5::t_2d5fb97a723be8 10,80,1084
+tests/cli/test_convert_command.py
+  s_715001323f65d5::t_172fc5883cafc3 526
+tests/cli/test_credentials_command.py
+  s_715001323f65d5::t_5e23ab1fc42f27 8,32
+tests/cli/test_login_commands.py
+  s_715001323f65d5::t_4d48254a7dcbae 7,32
+tests/cli/test_runs_resume.py
+  s_715001323f65d5::t_9e85515864889b 13,45-46,323
+tests/cli/test_schedule_commands.py
+  s_715001323f65d5::t_cebc115aec0a84 7,38
+tests/client/test_account_client.py
+  s_715001323f65d5::t_7a05ccd365a5af 7,35
+tests/client/test_adapters.py
+  s_715001323f65d5::t_b96d5830794f9e 11,41
+tests/client/test_client.py
+  s_715001323f65d5::t_77f02c80df2a2d 6,48,1088-1089,1109,1239
+tests/client/test_credential_methods.py
+  s_715001323f65d5::t_f4783554af50b5 11,30
+tests/client/test_models.py
+  s_715001323f65d5::t_85ae79683c6345 6,124,280,292,334,373,436,438-439,698-699,728,731,857
+tests/client/test_schedules.py
+  s_715001323f65d5::t_ca0db26f257878 6,28,383
+tests/client/test_wait.py
+  s_715001323f65d5::t_bab6d5028ef225 5,13
+tests/compose/conftest.py
+  s_715001323f65d5::t_75f7ba81a2d9d7 258
+tests/compose/redaction.py
+  s_715001323f65d5::t_b344891228dca8 148-149,165-173
+tests/compose/test_compose_contract.py
+  s_715001323f65d5::t_879aa8384f8347 1491
+tests/compose/test_external_store.py
+  s_715001323f65d5::t_9b496e6c667469 559
+tests/compose/test_redaction.py
+  s_715001323f65d5::t_dfdf69b33ca60e 287-306
+tests/configuration/test_contracts.py
+  s_715001323f65d5::t_617b2b495b8f3c 13,711
+tests/configuration/test_conversion_declarations.py
+  s_715001323f65d5::t_7d1f36db55ed4b 5,75
+tests/dev_stack/conftest.py
+  s_715001323f65d5::t_fdeb7eb380eecf 23
+tests/dev_stack/smoke/test_scheduled_run.py
+  s_715001323f65d5::t_8e6efbabc8ffea 265
+tests/image/test_version_policy.py
+  s_715001323f65d5::t_2412cf4a2a0be5 122,127,131-135
+tests/integration/test_adapter_preheat_postgresql.py
+  s_715001323f65d5::t_cdb8faad2d2a40 12,35
+tests/integration/test_infrahub_lineage_integration.py
+  s_715001323f65d5::t_b5f136c6b7e607 70,599,1279
+tests/integration/test_isolated_worker_handoff_integration.py
+  s_715001323f65d5::t_39b30f36fca919 32,225,243
+tests/integration/test_managed_write_guard_live.py
+  s_715001323f65d5::t_013553fd4f5f6b 54
+tests/integration/test_service_storage_integration.py
+  s_715001323f65d5::t_ff4871208da782 6,59,89,125,148,164
+tests/plan/test_canonical.py
+  s_715001323f65d5::t_9ae75518fcffd4 14,42
+tests/plan/test_checksum.py
+  s_715001323f65d5::t_6ac3e45c1702a9 20,209
+tests/plan/test_models.py
+  s_715001323f65d5::t_7df08ff3ab845d 13,546
+tests/plan/test_review.py
+  s_715001323f65d5::t_36dacc55eaa3b1 22,396
+tests/plan/test_source_identity_collision.py
+  s_715001323f65d5::t_c5cf74dc981da4 6,240,303
+tests/plan/test_verify.py
+  s_715001323f65d5::t_d5364587cc2247 18,51
+tests/product_store/sample_adapters.py
+  s_715001323f65d5::t_8c83855c1e511f 15,38
+tests/product_store/test_account_deletion.py
+  s_715001323f65d5::t_1f912092f3cabb 18,35
+tests/product_store/test_account_roles.py
+  s_715001323f65d5::t_65868cf4c1e86f 6,57
+tests/product_store/test_accounts.py
+  s_715001323f65d5::t_f2f31b3de74709 12,38
+tests/product_store/test_adapter_removal.py
+  s_715001323f65d5::t_516f687fbcd61b 25,118
+tests/product_store/test_adapter_versions.py
+  s_715001323f65d5::t_fb1ea567f343b2 19,60,848-849,949
+tests/product_store/test_apply_progress.py
+  s_715001323f65d5::t_118fa2d18a6e53 7,31,89
+tests/product_store/test_audit_event_migration.py
+  s_715001323f65d5::t_18a81ec9029aaf 11,31
+tests/product_store/test_automatic_resumes.py
+  s_715001323f65d5::t_6023d51037d971 13,39,126
+tests/product_store/test_bootstrap_record.py
+  s_715001323f65d5::t_1dc7014f0bae44 12,31-32
+tests/product_store/test_configs_service.py
+  s_715001323f65d5::t_c08e12cbbe2a8b 14,269-271,295-297
+tests/product_store/test_configuration_baseline.py
+  s_715001323f65d5::t_2b61ea8b35d588 15,41,117,138,158,378
+tests/product_store/test_contract.py
+  s_715001323f65d5::t_42e1c8fe452757 14,294,551,559,606,619,961,1121,1200,1208,1232,1255,1294-1296,1302,1358,1375,1391,1439,1457,1491,1528,1570,1611,1648,1664,1717,1843,1911,1961,2012,2061,2097,2127,2168,2229,2272,2321,2364,2393,2440,2607,2922,3066-3067,3082,3135,3733,3789,3799,3900,3950-3952,3966,3972,3978,4550,4958,5032,5235,5280,5532-5534,5562,5914
+tests/product_store/test_credential_admission.py
+  s_715001323f65d5::t_7055aae8f5a8ca 18,39,312,318
+tests/product_store/test_credential_deletion.py
+  s_715001323f65d5::t_3f1d2f87a1e9f9 19,44
+tests/product_store/test_internal_artifacts.py
+  s_715001323f65d5::t_cbabccb9b01f55 5,85
+tests/product_store/test_plan_step_column.py
+  s_715001323f65d5::t_44da0392cfda6c 7,134
+tests/product_store/test_postgresql_isolation.py
+  s_715001323f65d5::t_6136d05cfe0c7e 13,17,418,488,530
+tests/product_store/test_receipt_kinds.py
+  s_715001323f65d5::t_6a4140356bc72b 11,24
+tests/product_store/test_resume_admissions.py
+  s_715001323f65d5::t_0a0f5313af41e9 22,52,98,249,287,513
+tests/product_store/test_schedules.py
+  s_715001323f65d5::t_f16742c26c7ba1 17,73-74,1496
+tests/product_store/test_side_read_columns.py
+  s_715001323f65d5::t_b3684776c3d0db 8,107
+tests/product_store/test_sign_in_attempts.py
+  s_715001323f65d5::t_9456e798651f37 11,31
+tests/product_store/test_sizing.py
+  s_715001323f65d5::t_dacba59160949c 3,39
+tests/product_store/test_stopped_sync_admission.py
+  s_715001323f65d5::t_906fdd2e192340 30,57,130,156,184,257,316,346,368
+tests/product_store/test_stored_credentials.py
+  s_715001323f65d5::t_e2d52c3fceaa1f 17,46
+tests/product_store/test_write_admission.py
+  s_715001323f65d5::t_b044392196e00f 22,51,122,241,293,299,539,545,583,614,649,679,697,874,905
+tests/runtime_schema/test_registered_execution.py
+  s_715001323f65d5::t_d39afd27708335 19,503
+tests/runtime_schema/test_worker_path.py
+  s_715001323f65d5::t_32e4debb3b517d 8,674,704
+tests/service/account_api.py
+  s_715001323f65d5::t_19affbd7684753 19,52
+tests/service/execution_fixtures.py
+  s_715001323f65d5::t_eea06a1b3691e2 14,56
+tests/service/health_fixtures.py
+  s_715001323f65d5::t_94c54018b630de 8,61
+tests/service/prefect_launch.py
+  s_715001323f65d5::t_0f073435b901dd 12
+tests/service/test_account_presentation.py
+  s_715001323f65d5::t_9cbed768d69b5d 12,70
+tests/service/test_account_resolver.py
+  s_715001323f65d5::t_7bb14a044b4f0d 9,30
+tests/service/test_adapter_events.py
+  s_715001323f65d5::t_39a72063518d6b 6,17
+tests/service/test_adapter_history_route.py
+  s_715001323f65d5::t_4b7b65dee884af 12,35
+tests/service/test_adapter_preheat.py
+  s_715001323f65d5::t_d8fa8e48e7ce21 22,62-63
+tests/service/test_adapter_removal_route.py
+  s_715001323f65d5::t_4922ea6a134a4a 21,113
+tests/service/test_admin_account.py
+  s_715001323f65d5::t_15461c49374936 11,50
+tests/service/test_apply_checkpoint_order.py
+  s_715001323f65d5::t_335f0deb3efc60 16,176,183,364,371
+tests/service/test_apply_guard.py
+  s_715001323f65d5::t_aebcf8146c9ae9 13,426
+tests/service/test_apply_left_out_confirmation.py
+  s_715001323f65d5::t_e778ef39cc6bff 19,289,302
+tests/service/test_apply_progress_observer.py
+  s_715001323f65d5::t_dace034f4428dc 10,28
+tests/service/test_apply_versus_verify_race.py
+  s_715001323f65d5::t_c69a79ab05e6b8 24,56
+tests/service/test_artifact_confidentiality.py
+  s_715001323f65d5::t_b7068aba588e49 6,112
+tests/service/test_automatic_resume.py
+  s_715001323f65d5::t_96e1b255ab391f 6,70,489,527,1051,1063,1242,1568
+tests/service/test_bootstrap_adapters.py
+  s_715001323f65d5::t_6f611d51a8be67 20,68
+tests/service/test_cancel_planned_run.py
+  s_715001323f65d5::t_d0661c623d6e8c 9,137,163,180,200,460
+tests/service/test_config_routes.py
+  s_715001323f65d5::t_5d8b27c12c6f63 7,1319,1531
+tests/service/test_event_transactions.py
+  s_715001323f65d5::t_d7593ee63cb458 11,37
+tests/service/test_events_route.py
+  s_715001323f65d5::t_91a6dcd2900945 6,49,297,420
+tests/service/test_failure_cause_credentials.py
+  s_715001323f65d5::t_7903b2120f56b2 27,127,175
+tests/service/test_failure_without_traceback.py
+  s_715001323f65d5::t_1fbdad615cd595 13,89
+tests/service/test_flow_adapter_loading.py
+  s_715001323f65d5::t_9b062a5979bd99 18,150,520,726,738
+tests/service/test_flow_and_prefect.py
+  s_715001323f65d5::t_48336987d3329c 5,10,215,246,1764,1773,1821
+tests/service/test_health.py
+  s_715001323f65d5::t_1afe9010c0d238 10,46,50,144
+tests/service/test_health_adapters.py
+  s_715001323f65d5::t_85dc588ffbe519 20,68,547,574
+tests/service/test_http_api.py
+  s_715001323f65d5::t_e2f693741e323c 10,325,358,459,486,637,868,1075,1121,1181,1252,1637,1938,2026,2105,2938,2996
+tests/service/test_installed_flow_identity.py
+  s_715001323f65d5::t_b17ca351602f35 36-37
+tests/service/test_liveness_policy.py
+  s_715001323f65d5::t_209159a448d37a 6,110,131,201,239,276,318,367,444,497,585,620,642,650,667,685,703,747,813,848,904,909,926,970,1040,1051,1063,1077
+tests/service/test_managed_write_guard.py
+  s_715001323f65d5::t_c9931fdf9185f6 18,134,192,201,392,402,512,534,569,591,594,596
+tests/service/test_orchestration_logs.py
+  s_715001323f65d5::t_6f04d9051eb183 5,26
+tests/service/test_orchestration_pool.py
+  s_715001323f65d5::t_4679ccd421b04c 5,19
+tests/service/test_paging.py
+  s_715001323f65d5::t_9ad88a03af77d0 7,146-147
+tests/service/test_plan_checkpoint.py
+  s_715001323f65d5::t_71925ac52c8dc3 12,64,354
+tests/service/test_plan_report_routes.py
+  s_715001323f65d5::t_19e1f5785b9d24 20,69
+tests/service/test_plan_step.py
+  s_715001323f65d5::t_d150a62518b2a2 12,47
+tests/service/test_prefect_creates_the_next_start.py
+  s_715001323f65d5::t_d2662c3f79dc48 19,62,73,90
+tests/service/test_prefect_scheduler_creates_flow_runs.py
+  s_715001323f65d5::t_152dfefa223746 13,40
+tests/service/test_prefect_wording.py
+  s_715001323f65d5::t_62413d761480ae 16,95,134
+tests/service/test_read_progress.py
+  s_715001323f65d5::t_bcc2b407831e94 10,39
+tests/service/test_registered_plan_apply.py
+  s_715001323f65d5::t_1acd6bc39d0e29 6,71,78,293,300
+tests/service/test_registered_schema_guard.py
+  s_715001323f65d5::t_d6e9be257305a2 17,192,199
+tests/service/test_released_value_redaction.py
+  s_715001323f65d5::t_efb1641c803477 18,448
+tests/service/test_resume_run.py
+  s_715001323f65d5::t_56715ecea19a06 25,214,219,247,253,333,421,547,605,611,735,741,843,891,916,1039,1043,1244,1459
+tests/service/test_run_artifact.py
+  s_715001323f65d5::t_18c44d1a072921 12,27
+tests/service/test_run_log.py
+  s_715001323f65d5::t_926b6fd491c26a 6,15
+tests/service/test_run_log_next_step.py
+  s_715001323f65d5::t_f39abdc4d0880f 12,110,293,515,783
+tests/service/test_run_logs_route.py
+  s_715001323f65d5::t_787e0d32420505 6,39
+tests/service/test_run_roles.py
+  s_715001323f65d5::t_bd0cdb92213d59 6,184
+tests/service/test_schedule_admission.py
+  s_715001323f65d5::t_69a737017c12c7 11,41-42,88,335
+tests/service/test_schedule_automatic_resume.py
+  s_715001323f65d5::t_b83d6049019e69 13,100,171,346
+tests/service/test_schedule_branch_review.py
+  s_715001323f65d5::t_ae9990fda89f32 16,56
+tests/service/test_schedule_cadence.py
+  s_715001323f65d5::t_1ffe3e3c472f18 6
+tests/service/test_schedule_left_out.py
+  s_715001323f65d5::t_337d4d7e5b986f 12,333
+tests/service/test_schedule_missed_starts.py
+  s_715001323f65d5::t_86ae5b124017f6 12,42-43,86,430
+tests/service/test_schedule_next_starts.py
+  s_715001323f65d5::t_b599c04f78103a 5,21,41
+tests/service/test_schedule_routes.py
+  s_715001323f65d5::t_eaeea49029f4c2 6,88,188,230,359,433,856,903,960
+tests/service/test_schedule_takeover.py
+  s_715001323f65d5::t_f44e4a1b95512e 11,56
+tests/service/test_service_worker.py
+  s_715001323f65d5::t_2de5fe28ddd4bd 7,10,416
+tests/service/test_sign_in.py
+  s_715001323f65d5::t_00f23f1687d4ad 14,58
+tests/service/test_stage_scratch.py
+  s_715001323f65d5::t_43fbd7304fb71e 11,86
+tests/service/test_stage_stored_credentials.py
+  s_715001323f65d5::t_5f81da23bb514e 18,101,130,262,296,455
+tests/service/test_start_check.py
+  s_715001323f65d5::t_c1368bbd94108b 12,39
+tests/service/test_status_observation_budget.py
+  s_715001323f65d5::t_12f829dc4a5ae6 16,48
+tests/service/test_sync_checkpoint_order.py
+  s_715001323f65d5::t_38d250c57773b1 14,155,162
+tests/service/test_sync_left_out_stop.py
+  s_715001323f65d5::t_5393e14741d49c 22,132,160,168
+tests/service/test_sync_store_policy.py
+  s_715001323f65d5::t_61b3d1c39252df 6,59,134,207,238
+tests/service/test_trust_store.py
+  s_715001323f65d5::t_07fb4913c8d0b9 31
+tests/service/test_verify_destination.py
+  s_715001323f65d5::t_805eaa9ec7c125 17,182,189
+tests/service/test_verify_destination_report.py
+  s_715001323f65d5::t_f53a48ad6c4926 19,51
+tests/service/test_worker_account.py
+  s_715001323f65d5::t_802525e83e0670 12,61
+tests/service/test_worker_claim.py
+  s_715001323f65d5::t_010a549c4ea172 7,10,84,176,334
+tests/service/test_worker_configuration_directory.py
+  s_715001323f65d5::t_7384b617a79472 11,51
+tests/service/test_worker_proposed_change_states_route.py
+  s_715001323f65d5::t_c18e18eb732bb0 21,83
+tests/service/test_worker_route_boundary.py
+  s_715001323f65d5::t_2f996c7647e165 26,52
+tests/service/test_worker_run_binding.py
+  s_715001323f65d5::t_dcfe1c2f68b375 12,53,60
+tests/test_benchmark_runner.py
+  s_715001323f65d5::t_94eda031823934 16,19,296,678,691,701,724,740,758,783,797,813,826
+tests/test_linter_tasks.py
+  s_715001323f65d5::t_90fa4a1920e3aa 62-63,66-67
+tests/test_task_inventory.py
+  s_715001323f65d5::t_ad48e35258311c 76-77
+tests/test_task_names_in_docs.py
+  s_715001323f65d5::t_b52e2bd05b38b8 28,33
+tests/test_unit_tier.py
+  s_715001323f65d5::t_900187c2499c34 84,86-87,90,105
+uv.lock
+  s_715001323f65d5::t_030baf57114771 3,7,83,270,697,785-786,799,918,945,965-966,968,978,994-1000,1003-1004,1009-1010,1013,1018-1020,1028,1030,1045,1047-1048,1056,1230,1590,1597,1615,1629,1657,1672,1682,2063,2105,2270
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "ce986613877ac734f7069fb3dde29398e41fe5ce",
+  "prompts": {},
+  "sessions": {
+    "s_715001323f65d5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fc38f036-0db8-4300-b189-9084bca2efa4",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
