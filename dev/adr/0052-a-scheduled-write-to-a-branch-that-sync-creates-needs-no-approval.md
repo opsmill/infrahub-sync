@@ -103,4 +103,4 @@ from a request that the Sync API admits.
 
 ## Amendment, 2026-12-08: plan approval is removed
 
-[ADR 0071](0071-plan-approval-is-removed.md) removes plan approval from Infrahub Sync. Its approval parts no longer hold: no setting refuses a schedule that writes to the default branch, and no start is skipped for approval. The body above is unchanged; where it describes plan approval, this amendment takes precedence.
+[ADR 0071](0071-plan-approval-is-removed.md) removes plan approval from Infrahub Sync. Its plan approval parts no longer hold: no setting refuses a schedule that writes to the default branch, and no start is skipped because a plan waits for approval (`skipped-approval-required`). A start is still skipped while a proposed change of the schedule is approved and open in Infrahub (`skipped-approved-change-open`). The body above is unchanged; where it describes plan approval, this amendment takes precedence.

@@ -423,8 +423,9 @@ package names, register the package with `infrahub-sync configs register`, and c
   commit it, and install the new commit. An install of the same name and version with another checksum
   is refused with `adapter-version-exists`.
 
-`configs register`, `plan` and `runs plan` write nothing to the destination. Run `sync` or `apply`
-only after a person reviewed the plan, and only against a known-safe target. [Run a sync](../../running-a-sync.mdx)
+`configs register`, `plan` and `runs plan` write nothing to the destination. `sync` plans and writes
+in one run, so run it only against a known-safe target. Run `apply` only after a person reviewed the
+plan, and only against a known-safe target. [Run a sync](../../running-a-sync.mdx)
 covers wait, idempotency, delete and failure behavior.
 
 ### How an adapter reaches a deployment
