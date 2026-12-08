@@ -134,7 +134,6 @@ export function AnswerPanel({
       <AnswerSummary answer={answer} />
       {answer.check && canInstall ? (
         <InstallAfterCheck
-          key={answer.adapter.version}
           outcome={outcome}
           onAnswer={(next) => {
             announce(`${answerTitle(next.answer)}.`);

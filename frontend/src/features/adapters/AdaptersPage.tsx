@@ -231,6 +231,9 @@ export function AdaptersPage() {
   const [open, setOpen] = useState<{ key: string; value: Open }>();
   // The answer of the last install or check. It stays above the list in every side entry.
   const [outcome, setOutcome] = useState<InstallOutcome>();
+  // Counts the answers, so that each answer starts a new panel, even for the same version: the
+  // install after a check then starts with the reason of that check.
+  const [answers, setAnswers] = useState(0);
   const invalidate = useInvalidateAdapters();
   const headingRef = useRef<HTMLHeadingElement>(null);
 
@@ -275,6 +278,7 @@ export function AdaptersPage() {
   function answered(next: InstallOutcome) {
     setOpen(undefined);
     setOutcome(next);
+    setAnswers((n) => n + 1);
     void invalidate();
   }
 
@@ -286,6 +290,7 @@ export function AdaptersPage() {
 
   const answerPanel = outcome ? (
     <AnswerPanel
+      key={answers}
       outcome={outcome}
       canInstall={administrator}
       onAnswer={answered}

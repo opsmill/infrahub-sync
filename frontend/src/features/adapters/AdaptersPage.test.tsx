@@ -355,6 +355,37 @@ describe("AdaptersPage, install from an adapter source", () => {
     });
   });
 
+  it("starts the install after a new check with the reason of that check, for the same version", async () => {
+    const api = mockApi();
+    await show("/adapters?source=acme-adapters");
+    const checkWith = async (reason: string) => {
+      press("Install from acme-adapters");
+      type("Tag or commit", "racktables/v2.1.0");
+      type("Directory", "adapters/racktables");
+      const form = screen
+        .getAllByLabelText("Reason")
+        .find((input) => !input.closest('section[aria-label="Install answer"]'));
+      fireEvent.change(form as HTMLElement, { target: { value: reason } });
+      api.replies.push({
+        status: 200,
+        body: answer("acme-racktables", "2.1.0", { check: true, history_id: null }),
+      });
+      press("Check");
+      await waitFor(() => expect(api.posts.at(-1)?.init.body).toMatchObject({ reason }));
+      await screen.findByText("Check passed: acme-racktables 2.1.0 can be installed");
+    };
+
+    await checkWith("First reason");
+    await checkWith("Second reason");
+    const panel = within(screen.getByRole("region", { name: "Install answer" }));
+    expect(panel.getByLabelText("Reason")).toHaveProperty("value", "Second reason");
+    api.replies.push({ status: 201, body: answer("acme-racktables", "2.1.0") });
+    press("Install acme-racktables 2.1.0");
+
+    await screen.findByText("acme-racktables 2.1.0 is active");
+    expect(api.posts[2].init.body).toMatchObject({ reason: "Second reason", check: false });
+  });
+
   it("asks for the directory of the project, which the Sync API requires", async () => {
     const api = mockApi();
     await show("/adapters?source=acme-adapters");
