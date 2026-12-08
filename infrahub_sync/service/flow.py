@@ -1171,11 +1171,14 @@ def _declarations_of_run(
                 if recorded is not None and recorded.adapter_name == destination_name
                 else projection.read_active_version(destination_name)
             )
-            raise AdapterLoadError(
-                "adapter-declaration-unreadable",  # noqa: EM101 - the cause code of the error, not its message.
+            refused = AdapterLoadError(
+                "adapter-declaration-unreadable",
                 adapter_name=destination_name,
                 adapter_version=None if unreadable is None else unreadable.adapter_version,
-            ) from None
+            )
+            # The failure record of the run names the destination as the system that failed.
+            refused.role = DESTINATION_ROLE
+            raise refused from None
         used = projection.read_run_adapter_use(run_id)
         if used is not None and used.adapter_name == source_name:
             version: str | None = used.adapter_version
@@ -2708,9 +2711,9 @@ def _destination_check(
     if failure is not None or not recorded:
         outcome = failure or "claim-lost"
         return _refused_flow_run(lines, f"destination check {check_id} ended without a result ({outcome})")
-    lines.info(
-        f"destination check {check_id} done: destination read {result.get('destination_read', 'read') if result else 'none'}"
-    )
+    # Only a package check holds how the destination read ended; a version check holds no such outcome.
+    read = None if result is None else result.get("destination_read")
+    lines.info(f"destination check {check_id} done" + ("" if read is None else f": destination read {read}"))
     return {"check_id": check_id, "state": "done"}
 
 

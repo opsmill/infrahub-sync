@@ -74,3 +74,5 @@ def test_an_unreadable_destination_declaration_is_refused_with_the_destination_a
 
     assert raised.value.code == "adapter-declaration-unreadable"
     assert (raised.value.adapter_name, raised.value.adapter_version) == (PEERINGMANAGER, "2.0.0")
+    # The failure record of the run names the destination as the system that failed.
+    assert raised.value.role == "destination"

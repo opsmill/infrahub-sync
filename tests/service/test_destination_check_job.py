@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
@@ -44,7 +45,12 @@ from infrahub_sync.service.destination_check_job import DestinationCheckFailedEr
 from infrahub_sync.service.orchestration import Submission
 from tests.configuration.validation_packages import package_data
 from tests.declaration_sources import use_adapter_code
-from tests.helpers.installed_destination import PEERINGMANAGER, destination_declaration, install_peeringmanager
+from tests.helpers.installed_destination import (
+    PEERINGMANAGER,
+    destination_declaration,
+    install_peeringmanager,
+    source_only_declaration,
+)
 from tests.helpers.stored_credentials import TEST_ENCRYPTION_KEY, create_stored_credential
 from tests.product_store.sample_adapters import install_samples, sample_package_data
 from tests.service import account_api
@@ -770,6 +776,40 @@ def test_the_stage_claims_the_job_and_records_its_result(
     assert (job.state, job.claiming_worker_id, job.flow_run_id) == ("done", WORKER_ID, FLOW_RUN_ID)
 
 
+@pytest.mark.parametrize(
+    ("kind", "logged"),
+    [("package", "destination read not_read"), ("version", None)],
+)
+def test_the_stage_logs_the_destination_read_only_when_the_result_has_it(  # noqa: PLR0913, PLR0917 - the fixtures and cases
+    checks: Checks,
+    flow_worker: ModuleType,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    kind: str,
+    logged: str | None,
+) -> None:
+    """A version check has no destination read outcome: its line does not invent one."""
+    queued = (
+        checks.check_package({"branch": "main"}) if kind == "package" else checks.validate_version({"branch": "main"})
+    )
+    check_id = queued.json()["check_id"]
+    result: dict[str, Any] = {"findings": [], "destination_schema_fingerprint": None}
+    if kind == "package":
+        result["destination_read"] = "not_read"
+    monkeypatch.setattr(flow_worker, "run_destination_check", lambda *_args, **_kwargs: result)
+
+    with caplog.at_level(logging.INFO):
+        flow_worker._destination_check(check_id, "destination-check", run_id=None, schedule_id=None, secrets=[])
+
+    (line,) = [
+        record.getMessage() for record in caplog.records if f"destination check {check_id} done" in record.getMessage()
+    ]
+    if logged is None:
+        assert "destination read" not in line
+    else:
+        assert logged in line
+
+
 def test_the_stage_records_the_failure_type_of_a_check_that_cannot_give_a_result(
     checks: Checks, flow_worker: ModuleType, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -962,3 +1002,68 @@ def test_a_replaced_check_stops_at_its_credential_and_records_nothing(checks: Ch
     stored = checks.api.store.read_destination_check(first)
     assert stored is not None
     assert (stored.state, stored.failure) == ("failed", "replaced")
+
+
+def test_a_version_whose_destination_version_has_no_destination_role_ends_the_job_with_its_finding(
+    checks: Checks,
+) -> None:
+    """The job reports `adapter-role-mismatch`, a finding of the answer `202`, not only `adapter_unavailable`.
+
+    An unregistered package with an error finding is refused before any job is queued; a registered
+    version is queued with its findings, and the active destination version can no longer be loaded.
+    """
+    install_samples(checks.api.store, "1.1.0")
+    install_peeringmanager(checks.api.store)
+    data = sample_package_data("to-peering-manager")
+    data["configuration"]["destination"] = {"name": PEERINGMANAGER, "settings": {"url": "https://pm.example"}}
+    registered = checks.api.client.post(
+        "/configs",
+        headers={**bearer(ADMIN_TOKEN), "Idempotency-Key": "register-role-mismatch"},
+        json={"package": data, "reason": "register"},
+    )
+    assert registered.status_code == 201, registered.text
+    version = registered.json()["version"]
+    install_peeringmanager(checks.api.store, source_only_declaration())
+    queued = checks.api.client.post(
+        f"/configs/{version['config_id']}/versions/{version['registry_version']}/validate",
+        headers=bearer(ADMIN_TOKEN),
+        params={"destination": "true"},
+    ).json()
+    assert "adapter-role-mismatch" in _codes(queued["findings"])
+
+    checks.run_worker(queued["check_id"], SecretStr("role-proof"))
+    body = checks.read(queued["check_id"]).json()
+
+    assert body["state"] == "done"
+    assert "adapter-role-mismatch" in _codes(body["version_check"]["findings"])
+
+
+def test_an_adapter_that_cannot_be_loaded_still_fails_a_job_without_an_error_finding(
+    checks: Checks, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    install_samples(checks.api.store, "1.1.0")
+    install_peeringmanager(checks.api.store)
+    data = sample_package_data("to-peering-manager")
+    data["configuration"]["destination"] = {"name": PEERINGMANAGER, "settings": {"url": "https://pm.example"}}
+
+    def refuse(*_args: object, **_kwargs: object) -> object:
+        msg = "the adapter cannot be loaded"
+        raise ValueError(msg)
+
+    monkeypatch.setattr(destination_check_job, "load_destination_adapter", refuse)
+    queued = checks.check_package({"destination": "true"}, package=data).json()
+    assert not [finding for finding in queued["findings"] if finding["severity"] == "error"]
+    job = checks.api.store.read_destination_check(queued["check_id"])
+    assert job is not None
+
+    with pytest.raises(DestinationCheckFailedError) as failed:
+        run_destination_check(
+            checks.api.store,
+            job,
+            flow_run_id=FLOW_RUN_ID,
+            scratch=Path("/nonexistent"),
+            settings=cast("Any", None),
+            secrets=[],
+        )
+
+    assert failed.value.failure == "adapter_unavailable"

@@ -20,7 +20,8 @@ this module does the check in between:
 A credential that the Sync API cannot read or that does not serve the destination becomes the
 finding ``destination-schema-read-failed`` with the read result ``credentials``, as before. A worker
 that cannot load the adapter, or cannot get an answer from the Sync API, fails the job with a failure
-type and no text of the destination.
+type and no text of the destination. When the adapter cannot be loaded and the checks that read no
+destination find an error, the job ends with those findings instead, so the cause is shown.
 """
 
 from __future__ import annotations
@@ -197,6 +198,11 @@ def run_destination_check(  # pylint: disable=too-many-arguments
     ``secrets`` is the redaction registry of the flow run; the released values are added to it
     before they are used. What the job loaded leaves the process before this returns.
 
+    A destination adapter that cannot be loaded fails the job with ``adapter_unavailable``, unless
+    the checks that read no destination find an error, for example ``missing-adapter`` or
+    ``adapter-role-mismatch``: the job then ends with those findings, the destination not read,
+    so the person sees what to fix.
+
     Raises:
         DestinationCheckFailedError: the job cannot give a result.
     """
@@ -205,49 +211,67 @@ def run_destination_check(  # pylint: disable=too-many-arguments
     except configs.ConfigsError:
         raise DestinationCheckFailedError(_INTERNAL_ERROR) from None
     try:
-        schema_read = _schema_read(projection, package, scratch=scratch, settings=settings)
+        try:
+            schema_read = _schema_read(projection, package, scratch=scratch, settings=settings)
+        except DestinationCheckFailedError as failed:
+            # No credential is asked for: nothing reads the destination.
+            unread = _checked(projection, job, DestinationSchemaOptions(branch=job.branch), secrets)
+            if not any(finding.get("severity") == "error" for finding in unread["findings"]):
+                raise failed from None
+            return unread
         options = DestinationSchemaOptions(
             branch=job.branch,
             credential_values=_credential_reader(job, flow_run_id, release),
             schema_read=schema_read,
         )
-        try:
-            if job.kind == "package":
-                assert job.package is not None
-                checked = configs.check_package(
-                    package=dict(job.package),
-                    projection=projection,
-                    destination_schema=options,
-                    secrets=secrets,
-                    declarations=PACKAGED_DECLARATIONS,
-                )
-                return {
-                    "package_checksum": checked.package_checksum,
-                    "name": checked.name,
-                    "declared_content": checked.declared_content,
-                    "destination_read": checked.destination_read,
-                    "destination_schema_fingerprint": checked.destination_schema_fingerprint,
-                    "findings": _findings(checked.findings, secrets),
-                }
-            assert job.config_id is not None
-            assert job.registry_version is not None
-            report = configs.validate(
-                config_id=job.config_id,
-                registry_version=job.registry_version,
+        return _checked(projection, job, options, secrets)
+    finally:
+        release_loaded_adapters()
+
+
+def _checked(
+    projection: ProductProjection, job: DestinationCheckJob, options: DestinationSchemaOptions, secrets: Sequence[str]
+) -> dict[str, Any]:
+    """Run the checks of the job with ``options`` and return the body of its result, before paging.
+
+    Raises:
+        DestinationCheckFailedError: ``internal_error`` when the check is refused.
+    """
+    try:
+        if job.kind == "package":
+            assert job.package is not None
+            checked = configs.check_package(
+                package=dict(job.package),
                 projection=projection,
                 destination_schema=options,
                 secrets=secrets,
                 declarations=PACKAGED_DECLARATIONS,
             )
-        except configs.ConfigsError as error:
-            logger.warning("destination_check.check_refused", check_id=job.check_id, error_type=type(error).__name__)
-            raise DestinationCheckFailedError(_INTERNAL_ERROR) from None
-        return {
-            "config_id": report.config_id,
-            "registry_version": report.registry_version,
-            "package_checksum": report.package_checksum,
-            "destination_schema_fingerprint": report.destination_schema_fingerprint,
-            "findings": _findings(report.findings, secrets),
-        }
-    finally:
-        release_loaded_adapters()
+            return {
+                "package_checksum": checked.package_checksum,
+                "name": checked.name,
+                "declared_content": checked.declared_content,
+                "destination_read": checked.destination_read,
+                "destination_schema_fingerprint": checked.destination_schema_fingerprint,
+                "findings": _findings(checked.findings, secrets),
+            }
+        assert job.config_id is not None
+        assert job.registry_version is not None
+        report = configs.validate(
+            config_id=job.config_id,
+            registry_version=job.registry_version,
+            projection=projection,
+            destination_schema=options,
+            secrets=secrets,
+            declarations=PACKAGED_DECLARATIONS,
+        )
+    except configs.ConfigsError as error:
+        logger.warning("destination_check.check_refused", check_id=job.check_id, error_type=type(error).__name__)
+        raise DestinationCheckFailedError(_INTERNAL_ERROR) from None
+    return {
+        "config_id": report.config_id,
+        "registry_version": report.registry_version,
+        "package_checksum": report.package_checksum,
+        "destination_schema_fingerprint": report.destination_schema_fingerprint,
+        "findings": _findings(report.findings, secrets),
+    }
