@@ -1,7 +1,7 @@
 # 38. Cancelling a finished plan withdraws it, and a cancelled run is never applied
 
-**Status**: Accepted; amended by [ADR 0071](0071-plan-approval-is-removed.md) — `approve` no longer exists, so a withdrawn plan keeps no approval and `approve` refuses nothing. The body below is unchanged.
-**Date**: 2026-11-14
+**Status**: Accepted; amended by [ADR 0071](0071-plan-approval-is-removed.md)
+**Date**: 2026-11-14, amended 2026-12-08 (see [Amendment, 2026-12-08](#amendment-2026-12-08-plan-approval-is-removed))
 **Source**: `dev/specs/archive/014-plan-approval/research.md` (R11)
 
 ## Context
@@ -67,3 +67,7 @@ be applied.
   commands would have to explain which one applies to which state.
 - **Clear the approval and leave the run in phase `planned`.** Rejected: the run could be approved
   and applied again, and the record of the first approval would be lost.
+
+## Amendment, 2026-12-08: plan approval is removed
+
+[ADR 0071](0071-plan-approval-is-removed.md) removes plan approval from Infrahub Sync. `approve` no longer exists, so a withdrawn plan keeps no approval and `approve` refuses nothing. The body above is unchanged; where it describes plan approval, this amendment takes precedence.

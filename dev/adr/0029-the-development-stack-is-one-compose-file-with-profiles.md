@@ -1,7 +1,7 @@
 # 29. The development stack is one Compose file with profiles, run by one `dev` namespace
 
-**Status**: Accepted; amended by [ADR 0071](0071-plan-approval-is-removed.md) — the development stack no longer sets the approval setting `${REQUIRE_APPROVAL-false}`. The body below is unchanged.
-**Date**: 2026-10-22, amended 2026-11-17 (see [Amendment, 2026-11-17](#amendment-2026-11-17-presets-decide-the-profiles))
+**Status**: Accepted; amended by [ADR 0071](0071-plan-approval-is-removed.md)
+**Date**: 2026-10-22, amended 2026-11-17 (see [Amendment, 2026-11-17](#amendment-2026-11-17-presets-decide-the-profiles)), and 2026-12-08 (see [Amendment, 2026-12-08](#amendment-2026-12-08-plan-approval-is-removed))
 **Source**: `dev/specs/archive/008-prefect-from-sync-image/research.md` (R5, R6, R7),
 `dev/specs/archive/008-prefect-from-sync-image/spec.md` (D-6, D-8, D-9, D-10, D-12)
 
@@ -91,3 +91,7 @@ of these that applies:
    stopped, otherwise `sync`. The containers never select `preview`.
 
 `tasks/dev.py` and the development stack documentation describe the rules in full.
+
+## Amendment, 2026-12-08: plan approval is removed
+
+[ADR 0071](0071-plan-approval-is-removed.md) removes plan approval from Infrahub Sync. The development stack no longer sets the approval setting `${REQUIRE_APPROVAL-false}`. The body above is unchanged; where it describes plan approval, this amendment takes precedence.

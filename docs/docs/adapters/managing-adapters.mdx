@@ -475,8 +475,9 @@ Package Index holds that library only in a form that an adapter file refuses.
 
 ## The network of a build {#network-of-a-build}
 
-The build worker uses the public Python Package Index by default, and reads it only when an
-Adapter Manager or an administrator installs from a source. Only two steps of a build job reach
+The build worker uses the public Python Package Index by default, and reads it only for a build:
+when an Adapter Manager or an administrator installs an adapter project directory, or installs from
+an adapter source. Only two steps of a build job reach
 the network, and both run in the worker:
 
 - The read of an adapter source reaches the address of the adapter source over HTTPS. `git` follows no

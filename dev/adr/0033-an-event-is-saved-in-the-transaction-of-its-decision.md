@@ -1,7 +1,7 @@
 # 33. An event is saved in the same transaction as the decision it records
 
-**Status**: Accepted; amended by [ADR 0071](0071-plan-approval-is-removed.md) — the approval record, `record_approval` and the refusal event of `approve_run` no longer exist. The body below is unchanged.
-**Date**: 2026-11-14
+**Status**: Accepted; amended by [ADR 0071](0071-plan-approval-is-removed.md)
+**Date**: 2026-11-14, amended 2026-12-08 (see [Amendment, 2026-12-08](#amendment-2026-12-08-plan-approval-is-removed))
 **Source**: `dev/specs/archive/012-sync-run-events-logs/research.md` (R2, R6, R10),
 `dev/specs/archive/012-sync-run-events-logs/data-model.md` ("Event")
 
@@ -119,3 +119,7 @@ that saves the answer or the result it records, in the same database transaction
   names Infrahub uses for its events, and the events were to follow Infrahub's layout.
 - **Send Sync's events to Prefect.** Not chosen. The specification lists it as out of scope and
   gives no reason.
+
+## Amendment, 2026-12-08: plan approval is removed
+
+[ADR 0071](0071-plan-approval-is-removed.md) removes plan approval from Infrahub Sync. The approval record, `record_approval` and the refusal event of `approve_run` no longer exist. The body above is unchanged; where it describes plan approval, this amendment takes precedence.

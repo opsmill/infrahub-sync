@@ -1,7 +1,7 @@
 # 36. `verify` runs every pre-write check of `apply` through one shared gate
 
-**Status**: Accepted; amended by [ADR 0071](0071-plan-approval-is-removed.md) — no plan approval exists, so the statement that `verify` does not approve the plan no longer applies. The body below is unchanged.
-**Date**: 2026-11-14
+**Status**: Accepted; amended by [ADR 0071](0071-plan-approval-is-removed.md)
+**Date**: 2026-11-14, amended 2026-12-08 (see [Amendment, 2026-12-08](#amendment-2026-12-08-plan-approval-is-removed))
 **Source**: `dev/specs/archive/014-plan-approval/research.md` (R1, R2, R3, R4, R5)
 
 ## Context
@@ -76,3 +76,7 @@ The apply-side checks were inside `Potenda.apply_plan`, directly before the writ
   cannot reach the write loop.
 - **Take the write guard during `verify`.** Rejected: `verify` would wait behind a long apply and
   would block writers while it reads, with no gain in safety.
+
+## Amendment, 2026-12-08: plan approval is removed
+
+[ADR 0071](0071-plan-approval-is-removed.md) removes plan approval from Infrahub Sync. No plan approval exists, so the statement that `verify` does not approve the plan no longer applies. The body above is unchanged; where it describes plan approval, this amendment takes precedence.

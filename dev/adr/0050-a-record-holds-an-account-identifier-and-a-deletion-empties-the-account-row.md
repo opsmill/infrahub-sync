@@ -1,7 +1,7 @@
 # 50. A record holds an account identifier, and a deletion empties the account row
 
-**Status**: Accepted; amended by [ADR 0071](0071-plan-approval-is-removed.md) — runs no longer hold `approved_by` or `approval_reason`, so no approval keeps an account identifier. The body below is unchanged.
-**Date**: 2026-11-18
+**Status**: Accepted; amended by [ADR 0071](0071-plan-approval-is-removed.md)
+**Date**: 2026-11-18, amended 2026-12-08 (see [Amendment, 2026-12-08](#amendment-2026-12-08-plan-approval-is-removed))
 **Source**: `dev/specs/archive/022-local-accounts/spec.md` (decisions D-6, D-8 and D-10,
 FR-024, FR-030 to FR-033), `dev/specs/archive/022-local-accounts/research.md` (R1, R7, R8),
 `dev/specs/archive/022-local-accounts/critiques/critique-20261117.md` (Q1, E1, E2)
@@ -76,3 +76,7 @@ that is in progress when the account is deleted can still write a record after t
 - **Resolve names in each route.** Rejected: about ten routes and two replay paths would each
   need it, and a new route could forget it. One boundary is tested once against every response
   model.
+
+## Amendment, 2026-12-08: plan approval is removed
+
+[ADR 0071](0071-plan-approval-is-removed.md) removes plan approval from Infrahub Sync. Runs no longer hold `approved_by` or `approval_reason`, so no approval keeps an account identifier. The body above is unchanged; where it describes plan approval, this amendment takes precedence.

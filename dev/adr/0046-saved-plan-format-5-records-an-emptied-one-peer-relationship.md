@@ -1,7 +1,7 @@
 # 46. Saved plan format 5 records an emptied one-peer relationship
 
-**Status**: Accepted; amended by [ADR 0071](0071-plan-approval-is-removed.md) — a saved plan is no longer approved; it is read, verified, applied and resumed by its checksum. The body below is unchanged.
-**Date**: 2026-11-16
+**Status**: Accepted; amended by [ADR 0071](0071-plan-approval-is-removed.md)
+**Date**: 2026-11-16, amended 2026-12-08 (see [Amendment, 2026-12-08](#amendment-2026-12-08-plan-approval-is-removed))
 **Source**: `dev/specs/019-second-plan-real-changes/spec.md` (FR-005 to FR-013a, User Story 2),
 `dev/specs/019-second-plan-real-changes/research.md` (R4 to R8),
 `dev/specs/019-second-plan-real-changes/contracts/plan-format-5.md`
@@ -81,3 +81,7 @@ empty. Plans that hold it are saved in format 5.
 - **A second SDK `update()` call that removes the peer.** Rejected: it adds a write to the
   operation and moves the resume position
   ([ADR 0027](0027-an-interrupted-apply-resumes-from-its-saved-position.md)).
+
+## Amendment, 2026-12-08: plan approval is removed
+
+[ADR 0071](0071-plan-approval-is-removed.md) removes plan approval from Infrahub Sync. A saved plan is no longer approved; it is read, verified, applied and resumed by its checksum. The body above is unchanged; where it describes plan approval, this amendment takes precedence.
