@@ -445,8 +445,13 @@ def test_a_plan_whose_configuration_version_is_not_valid_for_the_destination_ver
     site: Site, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     declare_destination_role(monkeypatch)
+    # Registration validates with the active version of an installed destination (spec 036,
+    # FR-010), so the configuration is registered with a version that declares `verify_ssl`, and
+    # 1.0.0, which does not, is installed after it. Not `branch`: a destination without branches
+    # refuses it at registration (FR-012).
+    site.install("0.9.0", allowed_settings=("url", "verify_ssl"))
+    package, version = _registered(site, verify_ssl=False)
     site.install("1.0.0", allowed_settings=("url",))
-    package, version = _registered(site, branch="main")
     site.run()
 
     refused = _refusal(site, package, config_id=version.config_id, registry_version=version.registry_version)
@@ -457,7 +462,7 @@ def test_a_plan_whose_configuration_version_is_not_valid_for_the_destination_ver
         "1.0.0",
         DESTINATION_ROLE,
     )
-    assert refused.findings == (("undeclared-setting", "/configuration/destination/settings/branch"),)
+    assert refused.findings == (("undeclared-setting", "/configuration/destination/settings/verify_ssl"),)
     assert site.projection.read_run_adapter_use(RUN_ID, role=DESTINATION_ROLE) is None
     assert not [name for name in sys.modules if name.split(".")[0] == TARGET_MODULE]
 

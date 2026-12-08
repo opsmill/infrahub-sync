@@ -74,6 +74,7 @@ from infrahub_sync.product_store.adapter_versions import (
     ConfigurationAdapterChangedError,
     RegistryDeclarationSource,
     ValidatedAdapter,
+    declarations_with_destination,
 )
 from infrahub_sync.product_store.bundle import (
     FINAL_CHECKPOINT_ARTIFACT_ID,
@@ -170,7 +171,7 @@ if TYPE_CHECKING:
     )
     from infrahub_sync.product_store.adapter_sources import AdapterSource
     from infrahub_sync.product_store.adapter_sources_stored import StoredSource
-    from infrahub_sync.product_store.adapter_versions import AdapterVersionChange
+    from infrahub_sync.product_store.adapter_versions import AdapterVersionChange, Sql
     from infrahub_sync.product_store.pending_installs import PendingInstall
     from infrahub_sync.product_store.run_adapter_uses import RunAdapterUse
     from infrahub_sync.product_store.stored_credentials import Encrypt
@@ -7268,6 +7269,9 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
         The stored credentials that all the versions name are locked once, together, in sorted
         order, so this transaction and a registration cannot wait for each other. Nothing is
         written. A stored version that this Sync cannot read as a package gives one error finding.
+        Each package is validated with the declaration of the active version of its destination
+        adapter when that adapter is not part of Sync (spec 036, FR-010); ``declarations`` gives
+        every other one.
         """
         packages: dict[tuple[str, int], ConfigurationPackage] = {}
         found: dict[tuple[str, int], tuple[ValidationFinding, ...]] = {}
@@ -7292,7 +7296,11 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
             held = credential_statements.lock_and_read_fields(cursor, self._sql, tuple(named))
         for pair, package in packages.items():
             validation = validate_for_adapter(
-                package, declaration, declarations=declarations, stored_fields=held.get, secrets=secrets
+                package,
+                declaration,
+                declarations=_with_installed_destination(cursor, self._sql, package, declarations),
+                stored_fields=held.get,
+                secrets=secrets,
             )
             found[pair] = tuple(validation.findings)
         return found
@@ -7553,7 +7561,9 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
         version with its declaration, and inserts the validation row when there is no error
         finding (spec 031, FR-026a, FR-026b). A version with an error finding writes nothing.
 
-        ``declarations`` gives the declaration of the destination adapter. Returns ``None`` when
+        ``declarations`` gives the declaration of a destination adapter that is part of Sync; an
+        installed destination adapter gets the declaration of its active version (spec 036,
+        FR-010). Returns ``None`` when
         the source names the Infrahub adapter, or an adapter with no active version: there is
         nothing to validate with.
 
@@ -7655,7 +7665,9 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
         """Validate one stored version with the active version of its adapter, in the caller's transaction.
 
         The caller holds the lock of the active version. The validation row is inserted when the
-        result has no error finding.
+        result has no error finding. A destination adapter that is not part of Sync gets the
+        declaration of its active version, read in this transaction (spec 036, FR-010);
+        ``declarations`` gives every other one.
         """
         cursor.execute(self._sql(_SELECT_CONFIGURATION_VERSION), (config_id, registry_version))
         row = cursor.fetchone()
@@ -7665,7 +7677,9 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
         package = parse_stored_configuration_package(_configuration_version_from_row(row).declared_content).package
         used = adapter_statements.read_adapter_version(cursor, self._sql, adapter.adapter_name, adapter.adapter_version)
         declaration = None if used is None else adapter_statements.declaration_of(used)
-        validation = self._validated_package(cursor, package, declaration, declarations, secrets)
+        validation = self._validated_package(
+            cursor, package, declaration, _with_installed_destination(cursor, self._sql, package, declarations), secrets
+        )
         if validation.valid:
             adapter_statements.record_validation(
                 cursor,
@@ -10000,8 +10014,10 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
         error finding (spec 031, FR-026b). Returns ``None`` when the source names the Infrahub
         adapter or an adapter with no active version, and a result with no finding when the pair
         is recorded already.
-        ``declarations`` gives the declaration of the destination adapter; without it, the
-        declarations stored in the Sync package are used. ``secrets`` are redacted from the
+        ``declarations`` gives the declaration of a destination adapter that is part of Sync;
+        without it, the declarations stored in the Sync package are used. A destination adapter
+        that is not part of Sync gets the declaration of its active version, read in the
+        transaction of the validation (spec 036, FR-010). ``secrets`` are redacted from the
         declared keys that a finding names.
 
         ``expected`` is the adapter version that a run is about to load (research R10, step 4):
@@ -11272,6 +11288,40 @@ def _destination_findings(validation: AdapterValidation) -> AdapterValidation:
 def _active_ref(active: ActiveVersion) -> AdapterVersionRef:
     """Return the adapter name and the version of an active version."""
     return AdapterVersionRef(name=active.adapter_name, version=active.adapter_version)
+
+
+@dataclass(frozen=True)
+class _TransactionVersionReader:
+    """The reads of :func:`declarations_with_destination`, made in the caller's transaction; takes no lock."""
+
+    cursor: _Cursor
+    sql: Sql
+
+    def read_adapter_version(self, adapter_name: str, adapter_version: str) -> AdapterVersion | None:
+        """Return the row of one adapter version in any state, or ``None``."""
+        return adapter_statements.read_adapter_version(self.cursor, self.sql, adapter_name, adapter_version)
+
+    def read_active_version(self, adapter_name: str) -> ActiveVersion | None:
+        """Return the active version of an adapter, or ``None`` when it has none."""
+        return install_statements.read_active_version(self.cursor, self.sql, adapter_name)
+
+
+def _with_installed_destination(
+    cursor: _Cursor, sql: Sql, package: ConfigurationPackage, declarations: DeclarationSource
+) -> DeclarationSource:
+    """Return ``declarations`` with the active version of the package's destination adapter, when it is installed.
+
+    A stored version is validated with the declaration of its destination adapter too. An adapter
+    that is not part of Sync gets the declaration of its active version, read in the transaction
+    of the validation (spec 036, FR-010); ``declarations`` answers for every other name.
+    """
+    configuration = package.configuration
+    return declarations_with_destination(
+        _TransactionVersionReader(cursor, sql),
+        configuration.source.name,
+        configuration.destination.name,
+        fallback=declarations,
+    )
 
 
 def _install_outcome(change: AdapterVersionChange) -> Literal["registered", "restored", "unchanged"]:

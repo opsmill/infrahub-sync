@@ -10,6 +10,7 @@
 import logging
 import os
 import re
+import sqlite3
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, contextmanager, suppress
 from dataclasses import dataclass, field
@@ -116,12 +117,14 @@ from infrahub_sync.product_store import (
     ExecutionWriteback,
     ProductProjection,
     ProductRun,
+    ProductStoreProviderError,
     ScheduleBranch,
     ScheduleRecord,
     run_apply_progress,
 )
 from infrahub_sync.product_store.adapter_versions import (
     RegistryDeclarationSource,
+    active_adapter_version,
     declaration_of,
     declarations_of_configuration,
 )
@@ -1075,20 +1078,37 @@ def _settings_for_run(run_id: str, credentials: _RunCredentials | None) -> Adapt
     return with_stored_source_install(settings)
 
 
-def _declarations_of_run(projection: ProductProjection, source_name: str, run_id: str) -> RegistryDeclarationSource:
+def _declarations_of_run(
+    projection: ProductProjection, source_name: str, destination_name: str, run_id: str
+) -> RegistryDeclarationSource:
     """Return the declarations that a stage of a run reads its settings with, or refuse an unreadable one.
+
+    A destination adapter that is not part of Sync gets the declaration of its active version
+    (spec 036, FR-010), so the stage reads its settings and credential fields from it.
 
     Raises:
         AdapterLoadError: ``adapter-declaration-unreadable`` (FR-030e), as the loading step refuses
             it: the stored declaration of the adapter version cannot be read. The error names the
             adapter version that the run recorded, or else the active version, and holds no field
-            and no value of the document.
+            and no value of the document. When the declaration of the source adapter can be read,
+            the error names the active version of the destination adapter.
     """
     try:
-        return declarations_of_configuration(projection, source_name, run_id=run_id, fallback=_DECLARATIONS)
+        return declarations_of_configuration(
+            projection, source_name, destination_name=destination_name, run_id=run_id, fallback=_DECLARATIONS
+        )
     except (ValueError, TypeError):
         # `AdapterDeclarationError` is a `ValueError`; a stored document that is not a mapping
         # gives a `TypeError` or a `ValueError`.
+        with suppress(ValueError, TypeError):
+            declarations_of_configuration(projection, source_name, run_id=run_id, fallback=_DECLARATIONS)
+            # The declaration of the source adapter can be read: the destination's cannot.
+            active_destination = projection.read_active_version(destination_name)
+            raise AdapterLoadError(
+                "adapter-declaration-unreadable",  # noqa: EM101 - the cause code of the error, not its message.
+                adapter_name=destination_name,
+                adapter_version=None if active_destination is None else active_destination.adapter_version,
+            ) from None
         used = projection.read_run_adapter_use(run_id)
         if used is not None and used.adapter_name == source_name:
             version: str | None = used.adapter_version
@@ -1105,8 +1125,11 @@ def _declarations_of_run(projection: ProductProjection, source_name: str, run_id
 class _RunDeclarationsWithDestination:
     """The declarations of a run, with the declaration of the destination adapter version that it loaded.
 
-    `RegistryDeclarationSource` gives the declaration of the source adapter version and, for every
-    other name, the declarations of the Sync package, which hold no destination outside Sync.
+    `RegistryDeclarationSource` gives the declaration of the source adapter version, the declaration
+    of the active version of a destination adapter outside Sync (spec 036, FR-010) and, for every
+    other name, the declarations of the Sync package. A stage that loaded a destination version
+    reads the declaration of that version, which differs from the active one when an apply, a
+    resume or a verify runs after a newer install (spec 031, T281).
     """
 
     def __init__(self, run: DeclarationSource, destination: AdapterDeclaration) -> None:
@@ -1183,6 +1206,8 @@ def _run_adapters(  # pylint: disable=too-many-arguments
             package=package,
             scratch=scratch,
             settings=_settings_for_run(run_id, credentials),
+            # The store adds the active version of an installed destination adapter when it
+            # validates the configuration version (spec 036, FR-010).
             declarations=_DECLARATIONS,
         )
     destination = _loaded_destination(
@@ -1286,12 +1311,17 @@ def _worker_execution_context(
     )
     # The declaration of the adapter version that the run recorded (spec 031, research R12).
     # Before a run records one: the declaration of the active version of the adapter. The
-    # Infrahub adapter and the destination: the declaration of the Sync package. Read before
+    # Infrahub adapter: the declaration of the Sync package. A destination adapter that is not
+    # part of Sync: the declaration of its active version (spec 036, FR-010). Read before
     # the request for the stored credentials, as the loading step is: an apply, a resume and a
     # verify load no adapter file, so this is where they meet a stored declaration that
     # cannot be read (FR-030e).
-    declarations: DeclarationSource = _declarations_of_run(projection, package.configuration.source.name, run_id)
+    declarations: DeclarationSource = _declarations_of_run(
+        projection, package.configuration.source.name, package.configuration.destination.name, run_id
+    )
     if destination is not None:
+        # The declaration of the destination version that the stage loaded, which is the one the
+        # plan recorded for an apply, a resume and a verify, also after a newer install (T281).
         declarations = _RunDeclarationsWithDestination(declarations, destination.declaration)
     released: dict[str, Mapping[str, Mapping[str, str]]] = {}
     if named_credentials(package, STAGE_CREDENTIAL_BLOCKS.get(stage, CREDENTIAL_BLOCKS)):
@@ -1938,46 +1968,72 @@ def _left_out_stop(
     return result, writeback
 
 
+# The errors of a read of the product store: the provider error of the Postgres store, and a driver
+# error of the local store.
+_STORE_READ_ERRORS: tuple[type[Exception], ...] = (ProductStoreProviderError, sqlite3.Error)
+
+
 class _DeclarationsWithLoadedAdapter:
-    """The declarations of the Sync package, and the declaration of the adapter version that a run loaded.
+    """The declarations of the Sync package, and the declarations of the adapter versions that a run used.
 
     The failure of a run is classified with the declarations of the adapters that the run used
     (`failure_class`): the request error modules of a registered adapter, such as `pynetbox.` for
-    NetBox, are in its adapter file only, not in the Sync package (spec 031).
+    NetBox, are in its adapter file only, not in the Sync package (spec 031). They are the adapter
+    version that the run loaded for its source, and the active version of an installed destination
+    adapter (spec 036).
     """
 
-    def __init__(self, loaded: AdapterDeclaration) -> None:
-        self._loaded = loaded
+    def __init__(self, *loaded: AdapterDeclaration) -> None:
+        self._loaded = {declaration.name: declaration for declaration in loaded}
 
     def get(self, name: str) -> AdapterDeclaration | None:
-        """Return the declaration of the loaded adapter for its name, and the packaged one otherwise."""
-        return self._loaded if name == self._loaded.name else _DECLARATIONS.get(name)
+        """Return the declaration of a loaded adapter for its name, and the packaged one otherwise."""
+        return self._loaded.get(name) or _DECLARATIONS.get(name)
 
     def names(self) -> tuple[str, ...]:
-        """Return the names of the packaged declarations and of the loaded adapter, sorted."""
-        return tuple(sorted({*_DECLARATIONS.names(), self._loaded.name}))
+        """Return the names of the packaged declarations and of the loaded adapters, sorted."""
+        return tuple(sorted({*_DECLARATIONS.names(), *self._loaded}))
 
 
-def _failure_declarations(projection: ProductProjection, run_id: str) -> ListedDeclarationSource:
+def _failure_declarations(
+    projection: ProductProjection, run_id: str, destination: str | None = None
+) -> ListedDeclarationSource:
     """Return the declarations that classify the failure of a run.
 
     They are the declarations of the Sync package, with the declaration of the adapter version that
-    the run recorded (`run_adapter_uses`) when it loaded one. A run that loaded none, or a stored
-    declaration that cannot be read, gives the declarations of the Sync package alone. A read of
-    the product store that fails gives them too: the failure record is best effort, and this read
-    must not cost the run its record.
+    the run recorded (`run_adapter_uses`) when it loaded one, and the declaration of the active
+    version of the destination adapter `destination` when it is not part of Sync (spec 036). A run
+    that loaded none and has no such destination, or a stored declaration that cannot be read,
+    gives the declarations of the Sync package alone for that adapter. A read of the product store
+    that fails gives them too: the failure record is best effort, and this read must not cost the
+    run its record.
     """
+    loaded: list[AdapterDeclaration] = []
     try:
         used = projection.read_run_adapter_use(run_id)
         version = None if used is None else projection.read_adapter_version(used.adapter_name, used.adapter_version)
-        if version is None:
-            return _DECLARATIONS
-        return _DeclarationsWithLoadedAdapter(declaration_of(version))
+        if version is not None:
+            loaded.append(declaration_of(version))
     except AdapterDeclarationError:
-        return _DECLARATIONS
+        pass
     except Exception as unexpected:  # noqa: BLE001  # pylint: disable=broad-exception-caught
         logger.warning("the adapter version of the failed run could not be read (%s)", type(unexpected).__name__)
-        return _DECLARATIONS
+    if (
+        destination is not None
+        and destination not in SYNC_ADAPTER_NAMES
+        and destination not in {declaration.name for declaration in loaded}
+    ):
+        try:
+            active = active_adapter_version(projection, destination)
+            if active is not None:
+                loaded.append(declaration_of(active))
+        except AdapterDeclarationError:
+            pass
+        except _STORE_READ_ERRORS as unexpected:
+            logger.warning(
+                "the destination adapter version of the failed run could not be read (%s)", type(unexpected).__name__
+            )
+    return _DeclarationsWithLoadedAdapter(*loaded) if loaded else _DECLARATIONS
 
 
 def _failure_destination(projection: ProductProjection, run: ProductRun) -> str | None:
@@ -2295,7 +2351,7 @@ def _record_failure(  # pylint: disable=too-many-arguments,too-many-positional-a
             resumable=resumable,
             active_run_id=active_run_id,
             active_run_ended=active_run_ended,
-            declarations=_failure_declarations(projection, run_id),
+            declarations=_failure_declarations(projection, run_id, destination),
             destination_adapter=destination,
         )
         # The execution that wrote the record: results are merged, so a later execution of the

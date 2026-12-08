@@ -645,6 +645,29 @@ def _active_destination_version(
     return active_adapter_version(reader, destination_name)
 
 
+def declarations_with_destination(
+    reader: ActiveVersionReader,
+    source_name: str,
+    destination_name: str | None,
+    *,
+    fallback: DeclarationSource = PACKAGED_DECLARATIONS,
+) -> RegistryDeclarationSource:
+    """Return ``fallback`` with the declaration of the active version of an installed destination adapter.
+
+    For a caller that gives the declaration of the source adapter apart, as ``validate_for_adapter``
+    takes it: the source adapter has no declaration in the result. The destination adapter
+    ``destination_name``, when it is not part of Sync and is not the source adapter, gets the
+    declaration of its active version, or none when it has no active version (spec 036, FR-010).
+    Every other name gets its declaration from ``fallback``.
+    """
+    return RegistryDeclarationSource(
+        source_name,
+        destination_name=destination_name,
+        destination_version=_active_destination_version(reader, source_name, destination_name),
+        fallback=fallback,
+    )
+
+
 def declarations_of_configuration(
     reader: AdapterRegistryReader,
     source_name: str,

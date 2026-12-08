@@ -103,26 +103,36 @@ def test_a_recorded_pair_is_not_validated_again(projection: ProductProjection, t
 def test_a_setting_that_the_destination_version_does_not_allow_is_an_error_and_writes_no_row(
     projection: ProductProjection, tmp_path: Path
 ) -> None:
+    # Registration validates with the active version of an installed destination (spec 036,
+    # FR-010): the configuration is registered with a version that declares `verify_ssl`, and
+    # 1.0.0, which does not, is installed after it. Not `branch`: a destination without branches
+    # refuses it at registration (FR-012).
+    _install(projection, tmp_path, "0.9.0", allowed_settings=("url", "verify_ssl"))
+    version = _configuration(projection, verify_ssl=False)
     _install(projection, tmp_path, allowed_settings=("url",))
-    version = _configuration(projection, branch="main")
     before = _rows(tmp_path, version.config_id)
 
     validation = projection.validate_version_for_destination(version.config_id, 1, adapter=_V100)
 
     assert not validation.valid
-    assert {finding.location for finding in validation.errors} == {"/configuration/destination/settings/branch"}
+    assert {finding.location for finding in validation.errors} == {"/configuration/destination/settings/verify_ssl"}
     assert _rows(tmp_path, version.config_id) == before
 
 
 def test_a_destination_version_that_does_not_state_the_role_destination_is_an_error(
     tmp_path: Path,
 ) -> None:
-    """Without spec 036 step 1, an installed declaration states the role `source` only."""
+    """A test destination installed without `declare_destination_role` states the role `source` only."""
     projection = ProductProjection(
         SQLiteRunStore(tmp_path / "records.sqlite3"), FileArtifactStore(tmp_path / "objects")
     )
+    # Registration validates with the active installed destination (spec 036, FR-010), so the
+    # configuration is registered with a version that states the role, before 1.0.0 is installed.
+    with pytest.MonkeyPatch.context() as patch:
+        declare_destination_role(patch)
+        _install(projection, tmp_path, "0.9.0")
+        version = _configuration(projection)
     _install(projection, tmp_path)
-    version = _configuration(projection)
 
     validation = projection.validate_version_for_destination(version.config_id, 1, adapter=_V100)
 

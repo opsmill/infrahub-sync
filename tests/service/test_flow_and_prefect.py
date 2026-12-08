@@ -1340,6 +1340,9 @@ def _apply_failure_outcome(  # noqa: PLR0913 - the stage inputs, the failure and
     monkeypatch.setattr(service_flow, "collect_secret_values", lambda _instance=None: ())
     monkeypatch.setattr(service_flow, "_verify_registered_apply", lambda **_kwargs: _UNCHECKED_MANIFEST)
     monkeypatch.setattr(service_flow, "_require_planned_schema", lambda **_kwargs: None)
+    # The installed `peeringmanager` of the test has no files to load: the apply stage loads no
+    # destination adapter version here (spec 031, T281). The failure record is the subject.
+    monkeypatch.setattr(service_flow, "_loaded_destination", lambda *_args, **_kwargs: None)
 
     def fail_apply(*_args: object, **_kwargs: object) -> NoReturn:
         msg = "applying an operation failed"

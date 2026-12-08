@@ -796,8 +796,9 @@ def validate_for_adapter(
 
     ``declaration`` is the declaration of the adapter that the source names: the one of the
     active version, or of the version that an install makes active. ``None`` gives the finding
-    ``missing-adapter``. ``declarations`` gives the declaration of the destination adapter, which
-    is part of Sync. ``stored_fields`` answers the field names that a stored credential holds, or
+    ``missing-adapter``. ``declarations`` gives the declaration of the destination adapter: the one
+    of the Sync package, or for an installed destination adapter the one of its active version,
+    which the caller adds (spec 036, FR-010). ``stored_fields`` answers the field names that a stored credential holds, or
     ``None`` when no credential has the name; a caller that records the result passes a function
     that reads inside its own transaction, with the credentials locked. ``secrets`` are redacted
     from the declared keys that a finding names.

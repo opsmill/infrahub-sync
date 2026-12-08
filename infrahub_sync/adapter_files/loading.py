@@ -466,7 +466,8 @@ def load_registered_adapter(  # pylint: disable=too-many-arguments
     ``package`` is the stored package of the configuration version ``registry_version``, whose
     checksum the caller verified. ``scratch`` is the scratch directory of the stage; the directory
     of the version is kept below ``settings.unpack_directory`` when that is set. ``declarations`` gives the
-    declaration of the destination adapter to the validation of step 4. ``sync_version`` and
+    declaration of a destination adapter of the Sync package to the validation of step 4; the
+    store adds the active version of an installed destination adapter (spec 036, FR-010). ``sync_version`` and
     ``provided`` are those of this Sync when they are not given.
 
     Returns ``None``, and loads nothing, when the source names ``infrahub``, which is part of Sync
