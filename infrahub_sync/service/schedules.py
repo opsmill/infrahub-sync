@@ -636,8 +636,9 @@ class ScheduleService:  # pylint: disable=too-many-instance-attributes
             created_at=now,
             updated_at=now,
         )
-        context = context.of(schedule)
-        answer = self._receipt_answer(reserved, 201, context, now)
+        # The refusals below name no schedule, because none was stored; the accepted event does.
+        written = context.of(schedule)
+        answer = self._receipt_answer(reserved, 201, written, now)
         try:
             self._projection.create_schedule(
                 schedule, authorized_by=principal.actor, secrets=self._secrets, answer=answer
@@ -682,7 +683,7 @@ class ScheduleService:  # pylint: disable=too-many-instance-attributes
         except Exception:
             self._release(reserved)
             raise
-        return await self._matched_answer(reserved, context)
+        return await self._matched_answer(reserved, written)
 
     async def change(
         self, schedule_id: str, request: ChangeScheduleRequest, principal: Principal, idempotency_key: str

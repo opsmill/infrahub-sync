@@ -30,6 +30,7 @@ from infrahub_sync.service.events import (
     SCHEDULE_CREATED,
     SCHEDULE_DELETED,
     SCHEDULE_PAUSED,
+    SCHEDULE_REFUSED,
     SCHEDULE_RESUMED,
     SCHEDULE_TAKEN_OVER,
 )
@@ -595,3 +596,20 @@ def test_the_replacement_of_a_stored_body_changes_only_an_accepted_receipt_and_r
     unchanged = api.projection.replace_accepted_response_body(processing.receipt_id, response_body={"note": "x"})
 
     assert (unchanged.state, unchanged.response_body) == ("processing", None)
+
+
+def test_a_create_refused_by_the_store_names_no_schedule_in_its_event_and_releases_its_receipt(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A create whose name is in use stores no schedule, so its refusal event names none."""
+    api = _api(tmp_path, monkeypatch, reclaim_age=None)
+    api.create()
+    receipts = _Receipts(api, monkeypatch)
+
+    refused = api.client.post("/schedules", json=api.body(), headers=headers(key="create-name-in-use"))
+
+    assert refused.status_code == 409, refused.text
+    assert refused.json()["error"]["code"] == "schedule-name-in-use"
+    (event,) = [item for item in api.projection.audit_events() if item.event_type == SCHEDULE_REFUSED]
+    assert "schedule" not in {related.kind for related in event.related}
+    assert receipts.current().state == "reserved"
