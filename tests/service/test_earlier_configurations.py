@@ -88,7 +88,7 @@ def test_a_run_is_refused_at_its_start_with_a_message_that_names_the_install(
     assert failure["adapter"] == {"name": SAMPLE, "version": None}
     assert failure["cause"] == "The adapter sample has no active version in this deployment"
     assert failure["next_action"] == (
-        "Ask an administrator to install a version of the adapter with `infrahub-sync adapters install`, "
+        "Ask an Adapter Manager to install a version of the adapter with `infrahub-sync adapters install`, "
         "then plan again."
     )
     # The refusal wrote nothing: no validation, and no adapter version for the run.
@@ -143,7 +143,7 @@ def _scheduled_sync(
     assert run_id is not None
     monkeypatch.setattr(service_flow, "_runtime", lambda: api.store)
     monkeypatch.setattr(
-        service_flow, "_claim_current_execution", lambda _projection, _run_id: (f"flow-{run_id}", _WORKER_ID)
+        service_flow, "_claim_current_execution", lambda _projection, _run_id, _stage: (f"flow-{run_id}", _WORKER_ID)
     )
     monkeypatch.setattr(service_flow, "create_markdown_artifact", lambda **_kwargs: None)
     state = service_sync_run(  # ty: ignore[no-matching-overload] - TODO: ty cannot select prefect's ParamSpec return_state overload

@@ -614,7 +614,7 @@ def _credential_unavailable_template(link: BaseException | None) -> _Template:
     the credential name, the field names and the refusal code come from the typed attributes
     of the error, which keeps them only when they have the form of one; no text of the error
     or of an answer is used. A missing credential names the command that creates it and says
-    that an administrator runs it (critique P5).
+    that a Credential Manager runs it (critique P5).
     """
     if not isinstance(link, CredentialUnavailableError):
         # `CredentialSettingsError`: the worker's own variables, checked before any request.
@@ -636,15 +636,15 @@ def _credential_unavailable_template(link: BaseException | None) -> _Template:
         ),
         "credential-missing": (
             f"The stored credential {name} that {block} names does not exist",
-            f"Ask an administrator to create it with {create}, {_PLAN_AGAIN}",
+            f"Ask a Credential Manager to create it with {create}, {_PLAN_AGAIN}",
         ),
         "credential-field-missing": (
             f"The stored credential {name} does not hold {fields} that {block} needs",
-            f"Ask an administrator to set its value with {change}, {_PLAN_AGAIN}",
+            f"Ask a Credential Manager to set its value with {change}, {_PLAN_AGAIN}",
         ),
         "credential-undecryptable": (
             f"The Sync API cannot decrypt the stored credential {name} with its current key",
-            f"Check {_ENCRYPTION_KEY_ENV} of the Sync API, or ask an administrator to set the value again "
+            f"Check {_ENCRYPTION_KEY_ENV} of the Sync API, or ask a Credential Manager to set the value again "
             f"with {change}, {_PLAN_AGAIN}",
         ),
         # No run of this version can start again, so the next action does not end with a new
@@ -664,7 +664,7 @@ def _credential_unavailable_template(link: BaseException | None) -> _Template:
     return templates.get(link.reason, refused)
 
 
-_ADAPTER_ADMINISTRATOR = "Ask an administrator to"
+_ASK_ADAPTER_MANAGER = "Ask an Adapter Manager to"
 _NEW_VERSION_WITHOUT_OVERRIDE = (
     "Register a new version of the configuration without `source.adapter`, then plan with the new version."
 )
@@ -711,7 +711,7 @@ def adapter_load_details(exc: BaseException) -> dict[str, Any]:
     return details
 
 
-# The cause codes of `AdapterLoadError` that an install by an administrator repairs by itself
+# The cause codes of `AdapterLoadError` that an install of an adapter version repairs by itself
 # (decision 2 of 2026-11-30, FR-026c): the next action of each one is an install. An earlier version
 # is made active again by an install of its tag (FR-051); no activation exists.
 # The other causes need another action first: a new configuration version
@@ -749,10 +749,10 @@ def _adapter_unavailable_template(link: BaseException | None) -> _Template:
     adapter = f"The adapter {name} {version}" if version else f"The adapter {name}"
     install = "`infrahub-sync adapters install`"
     action = (
-        f"{_ADAPTER_ADMINISTRATOR} install another version of the adapter, or an earlier version again, "
+        f"{_ASK_ADAPTER_MANAGER} install another version of the adapter, or an earlier version again, "
         f"with {install}, {_PLAN_AGAIN}"
     )
-    administrator = f"{_ADAPTER_ADMINISTRATOR[0].lower()}{_ADAPTER_ADMINISTRATOR[1:]}"
+    ask_manager = "ask an Adapter Manager to"
     templates: dict[str, _Template] = {
         "adapter-override-not-supported": (
             f"The configuration version of the run sets `source.adapter` for the adapter {name}, which Sync "
@@ -766,7 +766,7 @@ def _adapter_unavailable_template(link: BaseException | None) -> _Template:
                 if link.pending_cause is None
                 else f"; the install of its listed version by a start is pending ({_name(link.pending_cause)})"
             ),
-            f"{_ADAPTER_ADMINISTRATOR} install a version of the adapter with `infrahub-sync adapters install`, "
+            f"{_ASK_ADAPTER_MANAGER} install a version of the adapter with `infrahub-sync adapters install`, "
             f"{_PLAN_AGAIN}",
         ),
         "adapter-version-not-validated": (
@@ -795,7 +795,7 @@ def _adapter_unavailable_template(link: BaseException | None) -> _Template:
             + " on the worker does not have the digest that its manifest records, and another stage uses it, "
             "or its stored source does not have the checksum of the version",
             f"Plan again once the other stages end: the worker installs the directory again. When the plan fails "
-            f"the same way, {administrator} install the version again with {install}.",
+            f"the same way, {ask_manager} install the version again with {install}.",
         ),
         # A failed install by the run reuses the codes of the download step (T230).
         "adapter-package-index-unavailable": (
@@ -813,7 +813,7 @@ def _adapter_unavailable_template(link: BaseException | None) -> _Template:
             f"The worker could not install {adapter[0].lower()}{adapter[1:]}: the lock records no wheel of a "
             "library for the processor type of the worker",
             "Run the workers on linux/amd64 or linux/arm64, which every install checks, "
-            f"or ask an administrator to install a version whose lock records a wheel for this type, {_PLAN_AGAIN}",
+            f"or ask an Adapter Manager to install a version whose lock records a wheel for this type, {_PLAN_AGAIN}",
         ),
         "adapter-unpack-dir-noexec": (
             f"{adapter} holds compiled code, and the worker keeps installed adapter versions in a directory on "

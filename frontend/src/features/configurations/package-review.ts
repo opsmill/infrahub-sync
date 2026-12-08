@@ -21,7 +21,7 @@ export const MESSAGES = {
   v2Configuration:
     "This is a v2 configuration. Convert it with `infrahub-sync configs convert`, then drop the package here. Converting a v2 configuration in the web interface is planned for a later release.",
   tooLarge: "The file is larger than the Sync API accepts.",
-  administratorRequired: "Registering needs an administrator token",
+  publisherRequired: "Publishing requires the Configuration Manager role",
   checkFailed: "Validation did not complete.",
   unreachable: "Could not validate: the destination cannot be reached",
   requestFailed: "The request did not complete. Retry.",
@@ -330,12 +330,12 @@ export function refusalMessage(error: unknown): string | undefined {
   if (reason === "invalid_package") return MESSAGES.invalidPackage;
   if (reason === "v2_configuration") return MESSAGES.v2Configuration;
   if (status === 413) return MESSAGES.tooLarge;
-  if (isAdministratorRefusal(error)) return `${MESSAGES.administratorRequired}.`;
+  if (isPublishingRefusal(error)) return `${MESSAGES.publisherRequired}.`;
   return message.charAt(0).toUpperCase() + message.slice(1);
 }
 
-/** True when the Sync API refused the request because the token is not an administrator's. */
-export const isAdministratorRefusal = (error: unknown): boolean =>
+/** True when the Sync API refused the request because the account lacks publishing rights. */
+export const isPublishingRefusal = (error: unknown): boolean =>
   isEnvelope(error) && error.error.status === 403;
 
 /** True when a write got no answer, so the same request with the same key can be sent again. */

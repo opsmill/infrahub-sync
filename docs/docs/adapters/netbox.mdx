@@ -20,7 +20,7 @@ NetBox is an open-source infrastructure resource management tool that centralize
 
 The `netbox` adapter is an adapter project of its own, in [`adapters/netbox/`](https://github.com/opsmill/infrahub-sync-adapters/tree/001-adapters-workspace/adapters/netbox) of the `opsmill/infrahub-sync-adapters` repository. An installed version holds the adapter and the [NetBox SDK](https://pypi.org/project/pynetbox), `pynetbox`. The Sync package, its `service` extra and the Sync image no longer install `pynetbox`.
 
-A run loads the active version of the NetBox adapter. The Sync image carries no `netbox` adapter: an administrator installs a version from Git, as [Manage adapter versions](./managing-adapters.mdx#install-an-adapter-version) describes. `infrahub-sync adapters list` shows the active version. Without an active version, the Sync API refuses to register a configuration whose source names `netbox`, with the finding `missing-adapter`.
+A run loads the active version of the NetBox adapter. The Sync image carries no `netbox` adapter: an Adapter Manager or an administrator installs a version from Git, as [Manage adapter versions](./managing-adapters.mdx#install-an-adapter-version) describes. `infrahub-sync adapters list` shows the active version. Without an active version, the Sync API refuses to register a configuration whose source names `netbox`, with the finding `missing-adapter`.
 
 A run of a NetBox configuration loads the active version of the adapter. While the adapter has no active version, its runs are refused with `adapter-not-installed`.
 
@@ -55,7 +55,7 @@ configuration:
       url: "https://infrahub.example.com"
 ```
 
-An administrator creates both credentials before the package is registered. Each command asks
+A Credential Manager or an administrator creates both credentials before the package is registered. Each command asks
 for the token and does not echo it:
 
 ```bash

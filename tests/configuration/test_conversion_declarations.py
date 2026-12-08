@@ -37,7 +37,7 @@ def _adapter(name: str, version: str | None, *, supported: bool = True) -> Adapt
             version=version,
             sha256="ab" * 32,
             origin="api",
-            origin_text="installed by an administrator",
+            origin_text="installed through the Sync API",
             supports_this_sync_version=supported,
         )
     )

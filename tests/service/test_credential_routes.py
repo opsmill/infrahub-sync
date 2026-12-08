@@ -22,6 +22,7 @@ pytest.importorskip("fastapi")
 pytest.importorskip("prefect")
 pytest.importorskip("cryptography")
 
+from infrahub_sync.account_roles import Role
 from infrahub_sync.client import SyncClient
 from infrahub_sync.product_store import RelatedResource
 from infrahub_sync.service import serve
@@ -63,7 +64,9 @@ def _holds_a_value(text: str) -> bool:
 
 @pytest.fixture
 def api(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> AccountApi:
-    return build_account_api(tmp_path, monkeypatch, credential_key=TEST_ENCRYPTION_KEY)
+    return build_account_api(
+        tmp_path, monkeypatch, credential_key=TEST_ENCRYPTION_KEY, alice_roles=(Role.CONFIGURATION_MANAGER,)
+    )
 
 
 def _send(

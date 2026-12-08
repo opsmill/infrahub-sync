@@ -58,6 +58,7 @@ from infrahub_sync.product_store import (
 )
 from infrahub_sync.product_store.models import ADAPTER_REFUSAL_FAILURE_TYPE
 from infrahub_sync.product_store.store import FileArtifactStore, PostgreSQLRunStore, SQLiteRunStore
+from tests.helpers.write_account import write_account
 from tests.product_store.postgresql_isolation import isolated_schema_fixture
 from tests.product_store.test_contract import _named_configuration_package, _with_named_credentials
 
@@ -67,7 +68,7 @@ if TYPE_CHECKING:
 
     from tests.product_store.postgresql_isolation import IsolatedSchema
 
-_OWNER = "operator@example.com"
+_OWNER_NAME = "operator"
 _WORKER_ID = "3d6c1f2a-8b4e-4c7d-9e0f-1a2b3c4d5e6f"
 _CREATED_AT = datetime(2026, 11, 17, 9, tzinfo=timezone.utc)
 _FIRST_START = datetime(2026, 11, 18, 2, tzinfo=timezone.utc)
@@ -101,6 +102,9 @@ def projection(request: pytest.FixtureRequest, tmp_path: Path) -> Iterator[Produ
 
 def _schedule(projection: ProductProjection, **overrides: object) -> ScheduleRecord:
     """Build a schedule of a newly registered configuration; nothing is stored for the schedule."""
+    owner = projection.lookup_account_by_name(_OWNER_NAME)
+    if owner is None:
+        owner = projection.create_account(name=_OWNER_NAME, password_hash=None)
     values: dict[str, object] = {
         "schedule_id": f"s-{uuid4().hex}",
         "name": f"nightly-{uuid4().hex[:8]}",
@@ -108,7 +112,7 @@ def _schedule(projection: ProductProjection, **overrides: object) -> ScheduleRec
         "cron": "0 2 * * *",
         "write_target": "default-branch",
         "state": "active",
-        "owner": _OWNER,
+        "owner": owner.account_id,
         "created_at": _CREATED_AT,
         "updated_at": _CREATED_AT,
     }
@@ -578,7 +582,12 @@ def test_an_admitted_start_writes_the_run_its_receipt_its_admission_and_its_clai
         schedule.schedule_id,
         _FIRST_START,
     )
-    assert (run.actor, run.config_id, run.registry_version, run.phase) == (_OWNER, schedule.config_id, 1, "accepted")
+    assert (run.actor, run.config_id, run.registry_version, run.phase) == (
+        schedule.owner,
+        schedule.config_id,
+        1,
+        "accepted",
+    )
     (link,) = run.prefect_executions
     assert (link.flow_run_id, link.purpose, link.attempt) == (f"flow-{run.run_id}", "sync", 1)
     assert (link.claiming_worker_id, link.claimed_at) == (_WORKER_ID, _FIRST_START + timedelta(seconds=1))
@@ -587,27 +596,27 @@ def test_an_admitted_start_writes_the_run_its_receipt_its_admission_and_its_clai
     assert receipt is not None
     assert (receipt.resource_kind, receipt.actor, receipt.state, receipt.run_id) == (
         "run",
-        _OWNER,
+        schedule.owner,
         "accepted",
         run.run_id,
     )
     assert (
         receipt.key_digest == sha256(f"schedule:{schedule.schedule_id}:{_FIRST_START.isoformat()}".encode()).hexdigest()
     )
-    assert projection.lookup_mutation(_OWNER, receipt.key_digest).value == receipt
+    assert projection.lookup_mutation(schedule.owner, receipt.key_digest).value == receipt
     assert [item.event_id for item in _schedule_events(projection, schedule)] == [missed.event_id]
     # The run holds its one write admission: an apply of a person on it is refused.
-    refused, _created_now = projection.reserve_mutation(_apply_receipt(run.run_id), admit_write=True)
+    refused, _created_now = projection.reserve_mutation(_apply_receipt(projection, run.run_id), admit_write=True)
     assert refused.response_body is not None
     assert refused.response_body["error"]["code"] == "run-execution-conflict"
     # The worker that admitted the start owns the execution, and commits its verdict.
     _end(projection, run.run_id, state="completed", outcome="succeeded", phase="applied", run_outcome="applied")
 
 
-def _apply_receipt(run_id: str) -> MutationReceipt:
+def _apply_receipt(projection: ProductProjection, run_id: str) -> MutationReceipt:
     return MutationReceipt(
         receipt_id=f"apply.{run_id}",
-        actor=_OWNER,
+        actor=write_account(projection),
         key_digest=sha256(f"apply:{run_id}".encode()).hexdigest(),
         operation="apply",
         target_run_id=run_id,
@@ -1244,9 +1253,9 @@ def test_the_fifth_failed_run_in_a_row_stops_the_schedule_with_its_event(project
         "repeated-failures",
         run_ids[-1],
     )
-    assert (event.actor, event.operation, event.details) == (_OWNER, SCHEDULE_START_OPERATION, None)
+    assert (event.actor, event.operation, event.details) == (schedule.owner, SCHEDULE_START_OPERATION, None)
     assert set(event.related) == {
-        RelatedResource(kind="account", id=_OWNER),
+        RelatedResource(kind="account", id=schedule.owner),
         RelatedResource(kind="config", id=schedule.config_id),
         RelatedResource(kind="config_version", id=f"{schedule.config_id}@1"),
         RelatedResource(kind="schedule", id=schedule.schedule_id),
@@ -1316,6 +1325,38 @@ def test_the_end_of_a_scheduled_run_sets_the_count_of_failed_runs(
 
     stored = _stored(projection, schedule.schedule_id)
     assert (stored.consecutive_failures, stored.state) == (expected, "active")
+
+
+def _plan_runs(projection: ProductProjection, schedule: ScheduleRecord, count: int, *, first: int = 0) -> list[str]:
+    """Admit ``count`` starts of a plan schedule, one a day; each run's ``plan`` stays open."""
+    run_ids: list[str] = []
+    for index in range(first, first + count):
+        start = _FIRST_START + index * _DAY
+        result = _admit(projection, schedule, start, run=_scheduled_run(projection, schedule, start, operation="plan"))
+        assert result.run_id is not None
+        run_ids.append(result.run_id)
+    return run_ids
+
+
+def test_failed_runs_of_a_plan_schedule_count_and_stop_it(projection: ProductProjection) -> None:
+    schedule = _created(projection, operation="plan", write_target=None)
+
+    for run_id in _plan_runs(projection, schedule, MAX_CONSECUTIVE_FAILURES - 1):
+        _end(projection, run_id)
+    assert _stored(projection, schedule.schedule_id).consecutive_failures == MAX_CONSECUTIVE_FAILURES - 1
+    (succeeded,) = _plan_runs(projection, schedule, 1, first=MAX_CONSECUTIVE_FAILURES - 1)
+    _end(projection, succeeded, state="completed", outcome="succeeded", phase="planned", run_outcome="planned")
+    assert _stored(projection, schedule.schedule_id).consecutive_failures == 0
+
+    for run_id in _plan_runs(projection, schedule, MAX_CONSECUTIVE_FAILURES, first=MAX_CONSECUTIVE_FAILURES):
+        _end(projection, run_id)
+
+    stopped = _stored(projection, schedule.schedule_id)
+    assert (stopped.state, stopped.state_reason, stopped.consecutive_failures) == (
+        "stopped",
+        "repeated-failures",
+        MAX_CONSECUTIVE_FAILURES,
+    )
 
 
 def _adapter_refusal(run_id: str, *, flow_run_id: str | None = None) -> dict[str, Any]:
@@ -1461,9 +1502,13 @@ def _run_with_automatic_resumes(projection: ProductProjection, schedule: Schedul
             for attempt in range(1, resumes + 1)
         ),
     )
-    stored = run.model_copy(update={"prefect_executions": links})
+    # These historical executions already crossed their claim boundary. The
+    # schedule counter tests below exercise their terminal transitions.
+    claimed = tuple(
+        link.model_copy(update={"claimed_at": submitted_at, "claiming_worker_id": _WORKER_ID}) for link in links
+    )
+    stored = run.model_copy(update={"prefect_executions": claimed})
     projection.create_run(stored)
-    assert projection.claim_execution(run.run_id, sync, worker_id=_WORKER_ID)
     return stored
 
 
@@ -1511,7 +1556,6 @@ def _move_to_resuming(projection: ProductProjection, run_id: str, flow_run_id: s
 
 def _end_resume(projection: ProductProjection, run_id: str, resume: str, *, applied: bool, at: datetime) -> None:
     """End the automatic resume ``resume`` as its worker does: applied, or failed."""
-    assert projection.claim_execution(run_id, resume, worker_id=_WORKER_ID)
     assert projection.commit_claimed_execution(
         run_id,
         resume,
@@ -1619,7 +1663,6 @@ def test_a_chain_of_automatic_resumes_counts_once_when_the_last_one_ends(project
     first, second = f"{sync}-resume-1", f"{sync}-resume-2"
     _interrupt_with_row(projection, run.run_id, sync, _INTERRUPTED_AT)
     _move_to_resuming(projection, run.run_id, sync, first, _INTERRUPTED_AT)
-    assert projection.claim_execution(run.run_id, first, worker_id=_WORKER_ID)
 
     _interrupt_with_row(projection, run.run_id, first, _INTERRUPTED_AT + timedelta(minutes=5))
     while_waiting = _failures_of(projection, schedule)
@@ -1638,7 +1681,6 @@ def test_a_chain_left_interrupted_counts_one_failed_run(projection: ProductProje
     sync, first = f"flow-{run.run_id}", f"flow-{run.run_id}-resume-1"
     _interrupt_with_row(projection, run.run_id, sync, _INTERRUPTED_AT)
     _move_to_resuming(projection, run.run_id, sync, first, _INTERRUPTED_AT)
-    assert projection.claim_execution(run.run_id, first, worker_id=_WORKER_ID)
     at = _INTERRUPTED_AT + timedelta(minutes=5)
 
     if ends == "inserted-ended":
@@ -1672,7 +1714,7 @@ def test_a_scheduled_run_that_a_person_cancelled_does_not_change_the_count(proje
     flow_run_id = f"flow-{run_id}"
     at = _FIRST_START + 5 * _DAY + timedelta(minutes=1)
     cancel = MutationReceipt.model_validate(
-        {**_apply_receipt(run_id).model_dump(), "receipt_id": f"cancel.{run_id}", "operation": "cancel"}
+        {**_apply_receipt(projection, run_id).model_dump(), "receipt_id": f"cancel.{run_id}", "operation": "cancel"}
     )
     projection.reserve_mutation(cancel)
     assert projection.claim_mutation(cancel.receipt_id)
@@ -1730,7 +1772,7 @@ def test_a_stage_that_a_person_starts_on_a_scheduled_run_does_not_change_the_cou
         run_outcome="left-out-review-required",
         release_write_admission=True,
     )
-    apply = _apply_receipt(run_id)
+    apply = _apply_receipt(projection, run_id)
     reserved, _created_now = projection.reserve_mutation(apply, admit_write=True)
     assert reserved.state != "accepted"
     link = PrefectExecutionLink(flow_run_id="flow-apply", purpose="apply", attempt=1, submitted_at=_FIRST_START + _DAY)
@@ -1776,7 +1818,7 @@ def _manual_run(
         }
     )
     receipt = MutationReceipt.model_validate(
-        {**_apply_receipt(run.run_id).model_dump(), "receipt_id": f"plan.{run.run_id}", "operation": "plan"}
+        {**_apply_receipt(projection, run.run_id).model_dump(), "receipt_id": f"plan.{run.run_id}", "operation": "plan"}
     )
     reserved, created = projection.reserve_mutation(receipt, run=run)
     assert created
@@ -1857,7 +1899,11 @@ def test_an_unresolved_receipt_that_starts_no_stage_does_not_count(projection: P
     assert projection.claim_execution(run.run_id, flow_run_id, worker_id=_WORKER_ID, claimed_at=_FIRST_START)
     _end_plan(projection, run.run_id, flow_run_id)
     approve = MutationReceipt.model_validate(
-        {**_apply_receipt(run.run_id).model_dump(), "receipt_id": f"approve.{run.run_id}", "operation": "approve"}
+        {
+            **_apply_receipt(projection, run.run_id).model_dump(),
+            "receipt_id": f"approve.{run.run_id}",
+            "operation": "approve",
+        }
     )
     projection.reserve_mutation(approve)
 

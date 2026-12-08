@@ -1,7 +1,7 @@
 # 62. An adapter has one active version, with history and activation of kept versions
 
 **Status**: Accepted; partly superseded on 2026-12-07 by [ADR 0067](0067-adapters-are-installed-from-git-and-stored-in-the-product-store.md), [ADR 0068](0068-the-last-installed-version-is-active-and-a-release-migrates-its-pinned-adapters.md) and [ADR 0069](0069-the-infrahub-and-generic-rest-adapters-leave-the-sync-package.md)
-**Date**: 2026-11-30, implementation notes 2026-12-01
+**Date**: 2026-11-30, implementation notes 2026-12-01, amended 2026-12-07 (see [Amendment, 2026-12-07](#amendment-2026-12-07-an-adapter-manager-installs-and-activates-versions))
 **Source**: `dev/specs/031-registered-adapters/spec.md` (Clarifications of 2026-11-30, FR-013 to FR-017,
 FR-022 to FR-026c, FR-032, FR-041a to FR-044, FR-051 to FR-059), `dev/specs/031-registered-adapters/research.md`
 (R25), `dev/specs/031-registered-adapters/data-model.md`, `dev/specs/031-registered-adapters/contracts/http-api.md`
@@ -130,3 +130,21 @@ product owner chose the five most recent versions and the active one.
 
 **A rollback command that goes only to an earlier version.** A version that a start added is newer than the active
 one and would need a second command; one activation covers both directions.
+
+## Amendment, 2026-12-07: an Adapter Manager installs and activates versions
+
+[ADR 0066](0066-built-in-roles-grant-the-operations-of-an-account.md) adds the Adapter Manager role. The body above is unchanged and records the decision as it
+was taken.
+
+- An Adapter Manager installs and activates adapter versions, as an administrator can.
+- An Adapter Manager can also give the option `allow_reserved_name` when installing a prebuilt file. Where the body
+  above says that the administrator takes the origin of such a file on trust, read the account that installs it.
+  This is the same trust as installing and activating any other prebuilt file, and the history entry and the event
+  record each override with `reserved_name_override`.
+- Every account except `worker` views adapters, their versions and their history without a role.
+- Removing the file of a kept version and managing adapter sources still need an administrator.
+
+[ADR 0067](0067-adapters-are-installed-from-git-and-stored-in-the-product-store.md) and
+[ADR 0068](0068-the-last-installed-version-is-active-and-a-release-migrates-its-pinned-adapters.md) remove the
+prebuilt file and the activation of a kept version. With them, an Adapter Manager installs a version from an
+adapter source, and removing a version that is not active needs an administrator.

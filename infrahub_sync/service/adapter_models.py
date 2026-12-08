@@ -62,7 +62,7 @@ class AdapterSourceResource(BaseModel):
 class ActiveAdapterVersionResource(BaseModel):
     """The active version of an adapter, its origin and source, and who made it active and when.
 
-    ``origin_text`` is ``installed by an administrator``. ``ready_workers`` is the number of sync
+    ``origin_text`` is ``installed through the Sync API``. ``ready_workers`` is the number of sync
     workers that have the version ready (FR-095, T251).
     ``activated_by`` holds an account identifier here, or the reserved actor of a start; the
     answer shows its name.
@@ -86,7 +86,7 @@ class PendingInstallResource(BaseModel):
     active version that cannot run. ``version``, ``tag`` and ``commit`` are those of the list of
     maintained adapters. ``cause`` is the cause code of the last attempt, or the class name of an
     unexpected error; ``recorded_at`` is its time. The Sync API tries again every 300 seconds, and an
-    install of the adapter by an administrator ends it.
+    install of the adapter through the Sync API ends it.
     """
 
     kind: Literal["install", "migration"]

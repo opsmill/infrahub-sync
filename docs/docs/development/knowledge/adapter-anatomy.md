@@ -9,7 +9,7 @@ title: "Adapter anatomy"
 An adapter defines two classes: an **adapter class** that loads and writes objects, and a
 **model class** that the generated models inherit. A source adapter lives in a project of its own
 under `adapters/<name>/` of `opsmill/infrahub-sync-adapters`, in the module `infrahub_sync_<name>/adapter.py`, next to its declaration
-`infrahub-sync-adapter.json`. An administrator installs a version of the project from a Git
+`infrahub-sync-adapter.json`. An Adapter Manager or an administrator installs a version of the project from a Git
 repository, an adapter source, through the Sync API. The Infrahub adapter is the exception: it is part of the Sync
 package, in `infrahub_sync/adapters/infrahub.py`, and is the only destination.
 `adapters/netbox/infrahub_sync_netbox/adapter.py` of that repository is the reference example;

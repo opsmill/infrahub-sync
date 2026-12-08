@@ -6,7 +6,7 @@ import ReferenceLink from "../../src/components/Card";
 
 ## Use this adapter
 
-The `msgraphsync` adapter is an adapter project of its own, in [`adapters/msgraphsync/`](https://github.com/opsmill/infrahub-sync-adapters/tree/001-adapters-workspace/adapters/msgraphsync) of the `opsmill/infrahub-sync-adapters` repository. An installed version holds the adapter and the Microsoft client libraries. The Sync image carries no `msgraphsync` adapter: an administrator installs a version from Git, as [Manage adapter versions](./managing-adapters.mdx#install-an-adapter-version) describes.
+The `msgraphsync` adapter is an adapter project of its own, in [`adapters/msgraphsync/`](https://github.com/opsmill/infrahub-sync-adapters/tree/001-adapters-workspace/adapters/msgraphsync) of the `opsmill/infrahub-sync-adapters` repository. An installed version holds the adapter and the Microsoft client libraries. The Sync image carries no `msgraphsync` adapter: an Adapter Manager or an administrator installs a version from Git, as [Manage adapter versions](./managing-adapters.mdx#install-an-adapter-version) describes.
 
 After a version of the adapter is installed, name `msgraphsync` as the source in a [configuration package](../configuration-package.mdx). Then register the package, create and review a plan, and apply the plan, as described in [Run a sync](../running-a-sync.mdx).
 
@@ -108,7 +108,7 @@ The adapter authenticates as the registered application, with its tenant ID, its
 | Application (client) ID | The setting `client_id` of the source block. |
 | Client secret | The field `token` of the stored credential that the source block names with `credential`. The package does not write the setting `client_secret`: the worker fills it from the stored credential. |
 
-An administrator creates the stored credential before the package is registered. The command asks for the client secret and does not echo it:
+A Credential Manager or an administrator creates the stored credential before the package is registered. The command asks for the client secret and does not echo it:
 
 ```bash
 infrahub-sync credentials create entra-application
@@ -384,7 +384,7 @@ schema_mapping:
     infrahubctl schema load examples/msgraphsync_to_infrahub/schema.yml
     ```
 
-2. Check that the adapter has an active version, which an administrator installs from Git:
+2. Check that the adapter has an active version, which an Adapter Manager or an administrator installs from Git:
 
     ```bash
     infrahub-sync adapters show msgraphsync

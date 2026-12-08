@@ -32,7 +32,6 @@ CHECKSUM = "ab" * 32
 FILE_BYTES = b"the bytes of an adapter file"
 RUNNER = CliRunner()
 REASON = "NetBox adapter fix"
-INSTALL_ROUTE = "POST /adapters/install/file"
 
 
 def _adapter(name: str = "netbox", version: str = "1.5.0", **extra: object) -> dict[str, object]:
@@ -61,7 +60,7 @@ def _listed(name: str = "netbox", version: str = "1.5.0", **active: object) -> d
             "version": version,
             "sha256": CHECKSUM,
             "origin": "api",
-            "origin_text": "installed by an administrator",
+            "origin_text": "installed through the Sync API",
             "source": {"kind": "adapter-source", "adapter_source": "acme", "reference": "v1.5.0"},
             "supports_this_sync_version": True,
             "activated_by": "root",
@@ -159,11 +158,11 @@ def test_list_prints_one_row_for_each_adapter(sync_api: FakeSyncAPI) -> None:
 
     assert result.exit_code == 0, result.output
     assert result.stdout.splitlines() == [
-        f"aci\t1.0.0\tinstalled by an administrator adapter-source opsmill adapter-aci/1.0.0 adapters/aci {'d' * 40}"
+        f"aci\t1.0.0\tinstalled through the Sync API adapter-source opsmill adapter-aci/1.0.0 adapters/aci {'d' * 40}"
         "\tsupported\tready on 3 workers\t2 kept\t40 configurations",
-        "nautobot\t2.0.0\tinstalled by an administrator adapter-source acme v1.5.0 - -\tnot-supported"
+        "nautobot\t2.0.0\tinstalled through the Sync API adapter-source acme v1.5.0 - -\tnot-supported"
         "\tready on 0 workers\t1 kept\t40 configurations",
-        "netbox\t1.5.0\tinstalled by an administrator adapter-source acme v1.5.0 - -\tsupported\tready on 0 workers"
+        "netbox\t1.5.0\tinstalled through the Sync API adapter-source acme v1.5.0 - -\tsupported\tready on 0 workers"
         "\t2 kept\t40 configurations",
         "webex\t-\t-\t-\t-\t0 kept\t0 configurations",
     ]
@@ -271,7 +270,7 @@ def test_show_prints_the_adapter_its_versions_and_the_configurations_that_are_no
         "adapter: netbox",
         "active_version: 1.5.0",
         f"sha256: {CHECKSUM}",
-        "origin: installed by an administrator adapter-source acme v1.5.0 - -",
+        "origin: installed through the Sync API adapter-source acme v1.5.0 - -",
         "supports_this_sync_version: true",
         "ready_workers: 2",
         "activated_by: root",
@@ -499,6 +498,16 @@ def test_install_from_a_source_prints_the_refusal_of_the_sync_api_and_exits_1(
     assert f"code: {code}" in printed
     assert printed[-len(lines) - 1 :] == [f"message: {ADAPTER_ERROR_MESSAGES[code]}", *lines]
     assert "text of the Sync API" not in result.output
+
+
+def test_the_refusal_of_an_account_without_manage_adapters_exits_1(sync_api: FakeSyncAPI) -> None:
+    sync_api.answers[ADAPTER_SOURCE_ROUTE] = _refusal(403, "forbidden", {"permission": "manage-adapters"})
+
+    result = _invoke(*_INSTALL, *_FROM_ACME, "--yes")
+
+    assert result.exit_code == 1
+    assert "code: forbidden" in result.stderr
+    assert "Adapter Manager" in result.stderr
 
 
 def test_install_of_a_version_with_another_checksum_prints_the_refusal_and_exits_1(sync_api: FakeSyncAPI) -> None:

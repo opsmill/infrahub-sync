@@ -19,7 +19,7 @@ export function PackageDropArea({
 }: {
   /** The words before the instructions: "Add a version". */
   action: string;
-  /** Shown with "Registering needs an administrator token" when the token cannot register. */
+  /** Disable the input until publishing rights are confirmed. */
   disabled?: boolean;
   /** A refusal to show under the area, such as a check the Sync API refused. */
   message?: ReactNode;
@@ -104,9 +104,7 @@ export function PackageDropArea({
             e.target.value = "";
           }}
         />
-        {disabled && (
-          <p className="basis-full text-subtle text-xs">{MESSAGES.administratorRequired}</p>
-        )}
+        {disabled && <p className="basis-full text-subtle text-xs">{MESSAGES.publisherRequired}</p>}
       </section>
       {message && (
         <div id={messageId}>

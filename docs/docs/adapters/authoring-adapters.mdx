@@ -4,10 +4,10 @@ title: Write an adapter
 
 This page is for an author who writes a source adapter outside OpsMill, or who extends an adapter
 that OpsMill maintains, and installs it in a Sync deployment. It describes the files of an adapter
-project, how an administrator installs it from a Git repository, and what an install refuses.
+project, how an Adapter Manager or an administrator installs it from a Git repository, and what an install refuses.
 
 A source adapter reaches a deployment from Git. You write an adapter project, commit it to a Git
-repository that the Sync API reaches over HTTPS, and an administrator installs one version of it from
+repository that the Sync API reaches over HTTPS, and an Adapter Manager or an administrator installs one version of it from
 a tag or a full commit SHA:
 
 - During the install request, the Sync API reads the project from the repository, checks it as data,
@@ -23,8 +23,8 @@ The first import of your adapter is in a run of a configuration that names it.
 ## What you need
 
 - The `uv` program, to lock the project.
-- A Git repository that the Sync API reaches over HTTPS, and an administrator account of the deployment
-  for `adapters install`.
+- A Git repository that the Sync API reaches over HTTPS, and an account of that deployment with the
+  Adapter Manager role, or an administrator account, for `adapters install`.
 - A package index that holds every library of your lock as a wheel for Linux, for both processor types
   `x86_64` and `aarch64`, and for the Python version of the Sync image. The default is the public Python
   Package Index.
@@ -162,8 +162,9 @@ compiles a source distribution.
 
 ## Install the adapter
 
-An administrator installs the adapter from a Git repository. The repository is recorded once as an
-adapter source, with its `https://` address and an optional access token:
+An Adapter Manager or an administrator installs the adapter from a Git repository. An administrator
+records the repository once as an adapter source, with its `https://` address and an optional access
+token:
 
 ```bash
 infrahub-sync adapters sources create acme --address https://git.example.com/network/sync-adapters
@@ -188,7 +189,7 @@ of the one request; the fetch has a time limit of 600 seconds.
 exit codes and the configurations that are not valid.
 
 A version never changes: to change the adapter, give it a new version in `pyproject.toml` and in the
-declaration. To go back to an earlier version, an administrator installs its tag or commit again.
+declaration. To go back to an earlier version, an Adapter Manager or an administrator installs its tag or commit again.
 
 ## Extend an adapter that OpsMill maintains
 
@@ -198,7 +199,7 @@ path or an address is refused with `adapter-source-local-path`.
 
 An adapter source is any Git repository that an administrator records with an `https://` address, a
 fork included. To change what a maintained adapter does, fork the repository that holds it, change the
-project in your fork, and have an administrator record the fork as an adapter source and install from a
+project in your fork, have an administrator record the fork as an adapter source, and install from a
 tag or a commit of the fork:
 
 - Give the adapter a name of its own in the declaration and in `pyproject.toml`, such as `netbox-acme`.

@@ -485,7 +485,10 @@ def step_api(tmp_path) -> _StepAPI:
     projection = local_product_projection(tmp_path.resolve())
     resolver = seed_accounts(
         projection,
-        {"owner": {"token": OWNER_TOKEN}, "admin": {"token": ADMIN_TOKEN, "administrator": True}},
+        {
+            "owner": {"token": OWNER_TOKEN},
+            "admin": {"token": ADMIN_TOKEN, "administrator": True},
+        },
         environment_token=True,
     ).resolver
     orchestration = _LiveOrchestration()
@@ -514,13 +517,13 @@ def _planned_run(api: _StepAPI, *, left_out: int = 0) -> str:
     return run_id
 
 
-def _interrupted_with_record(api: _StepAPI, *, left_out: int = 0) -> str:
+def _interrupted_with_record(api: _StepAPI, *, left_out: int = 0, writer_token: str = OWNER_TOKEN) -> str:
     """A run whose apply saved a marker and was interrupted with a record waiting for the check."""
     client, projection, _orchestration, _service = api
     run_id = _planned_run(api, left_out=left_out)
     applied = client.post(
         f"/runs/{run_id}/apply",
-        headers=_headers("apply-key"),
+        headers=_headers("apply-key", writer_token),
         json={"expected_checksum": _PLAN_CHECKSUM, "confirm_writes": True, "confirm_left_out": bool(left_out)},
     )
     assert applied.status_code == 202, applied.json()
@@ -1157,7 +1160,7 @@ def test_an_apply_whose_worker_stopped_ends_applied_with_one_automatic_resume(st
     listed = client.get("/runs", headers=_headers("list")).json()["items"]
     assert [item["automatic_resume_count"] for item in listed if item["run_id"] == run_id] == [1]
 
-    events = client.get("/events", headers=_headers("events"), params={"run_id": run_id}).json()["items"]
+    events = client.get("/events", headers=_headers("events", ADMIN_TOKEN), params={"run_id": run_id}).json()["items"]
     [started] = [event for event in events if event["operation"] == "automatic-resume"]
     assert (started["event_type"], started["actor"], started["outcome"]) == (
         RUN_AUTOMATIC_RESUME_STARTED,

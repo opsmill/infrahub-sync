@@ -175,7 +175,7 @@ class _Api:
 
     def call(self, method: str, path: str, *, token: str, expected: int, **arguments: Any) -> Response:  # noqa: ANN401
         headers = {"Authorization": f"Bearer {token}"}
-        if method == "POST" and path in {"/configs", "/runs"}:
+        if method == "POST" and (path in {"/configs", "/runs"} or path.endswith("/role-changes")):
             headers["Idempotency-Key"] = f"sc005-{len(self.answers)}"
         response = self.client.request(method, path, headers=headers, **arguments)
         assert response.status_code == expected, (method, path, response.text)
@@ -227,6 +227,14 @@ def _run_the_flow(api: _Api, secrets: _Secrets) -> None:
     secrets.add("session token of admin", admin_session, allowed_in=frozenset({api.last_label}))
     secrets.add("first password", _FIRST_PASSWORD)
     api.call("POST", "/accounts", token=admin_session, expected=201, json={"name": _NAME, "password": _FIRST_PASSWORD})
+
+    api.call(
+        "POST",
+        f"/accounts/{_NAME}/role-changes",
+        token=admin_session,
+        expected=200,
+        json={"role": "credential-manager", "action": "grant"},
+    )
 
     # The account signs in, fails to change its password once, then changes it.
     first_session = api.sign_in(_NAME, _FIRST_PASSWORD).json()["token"]

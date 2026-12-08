@@ -264,7 +264,11 @@ def test_the_owner_lookup_returns_an_enabled_account_only(api: ScheduleApi) -> N
 
     principal = resolver.principal_of(owner_id)
 
-    assert principal == Principal(actor=owner_id, administrator=False, name="owner")
+    assert principal == Principal(
+        actor=owner_id,
+        administrator=False,
+        name="owner",
+    )
     assert resolver.principal_of("acct_" + "0" * 32) is None
     assert resolver.principal_of("owner") is None
     api.disable("owner")

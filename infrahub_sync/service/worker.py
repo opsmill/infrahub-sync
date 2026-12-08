@@ -125,6 +125,8 @@ def _admission_refusal(
     write. The reasons are fixed text: they are recorded on the flow run, and the
     values they describe are server data that may carry anything.
     """
+    # The child binds the requested stage to its durable execution and rechecks the
+    # writer at claim, after this process-level deployment admission.
     definition = SERVICE_DEFINITION
     if deployment is None or flow is None or not _names_the_deployment(flow_run, deployment, flow, definition):
         return _NOT_THE_DEPLOYMENT

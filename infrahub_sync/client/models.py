@@ -21,6 +21,7 @@ from pydantic import (
     model_validator,
 )
 
+from infrahub_sync.account_roles import Permission, Role  # noqa: TC001 - Pydantic resolves these wire enums at runtime.
 from infrahub_sync.adapter_files.git_references import directory_refusal, reference_refusal
 
 if TYPE_CHECKING:
@@ -46,6 +47,7 @@ SCHEMA_CHANGED_NEXT_ACTION = "create and review a new plan before applying again
 TriggerType = Literal["manual", "scheduled"]
 
 # Where the runs of a schedule write: a branch with a proposed change for review, or the default branch.
+ScheduleOperation = Literal["plan", "sync"]
 ScheduleWriteTarget = Literal["branch-review", "default-branch"]
 
 # What a schedule does with a start while a run of its configuration is in progress.
@@ -273,7 +275,7 @@ class ConfigMutationRequest(_RequestModel):
     JSON, which the Sync API parses as `POST /configs/validate` does. The web interface sends
     ``document``, because a browser that parses and serializes the file again can change its
     numbers; the CLI sends ``package``. Exactly one is set. The Sync API checks that rule
-    itself, after the administrator check, so this model shared with it does not; the field
+    itself, after checking publishing rights, so this model shared with it does not; the field
     that is not set is omitted.
 
     ``registered_without_validation`` marks the created version as registered without
@@ -360,6 +362,7 @@ class CreateScheduleRequest(_RequestModel):
     registry_version: int
     cron: str
     timezone: str = "UTC"
+    operation: ScheduleOperation = "sync"
     write_target: ScheduleWriteTarget = "branch-review"
     write_when_left_out: StrictBool = False
     overlap_policy: ScheduleOverlapPolicy = "reject"
@@ -386,6 +389,7 @@ class ChangeScheduleRequest(_RequestModel):
     registry_version: int | None = None
     cron: str | None = None
     timezone: str | None = None
+    operation: ScheduleOperation | None = None
     write_target: ScheduleWriteTarget | None = None
     write_when_left_out: StrictBool | None = None
     overlap_policy: ScheduleOverlapPolicy | None = None
@@ -829,7 +833,7 @@ class AdaptersHealthResource(_ResourceModel):
     ``workers_with_preheat_error`` or ``pending_installs`` is above zero.
     ``unknown`` when the product
     database could not be read; the counts are then ``None`` and the lists empty. This check does
-    not change the ``status`` of the report: an install by an administrator repairs it, a restart
+    not change the ``status`` of the report: an install through the Sync API repairs it, a restart
     does not.
     """
 
@@ -927,6 +931,9 @@ class PrincipalResource(_ResourceModel):
 
     actor: str
     administrator: bool
+    handoff_required_for: tuple[str, ...] = ()
+    roles: tuple[Role, ...] = ()
+    permissions: tuple[Permission, ...] = ()
     approval_required: bool = False
 
 
@@ -1112,8 +1119,9 @@ class ScheduleSettingChangeResource(_ResourceModel):
     """
 
     field: str
-    before: StrictBool | StrictInt | str
-    after: StrictBool | StrictInt | str
+    # ``None`` when the setting had no value, such as the write target of a plan schedule.
+    before: StrictBool | StrictInt | str | None = None
+    after: StrictBool | StrictInt | str | None = None
 
 
 class EventDetailsResource(_ResourceModel):
@@ -1243,7 +1251,8 @@ class ScheduleResource(_ResourceModel):
     newer_version: int | None = Field(default=None, ge=1, le=2**63 - 1)
     cron: str
     timezone: str
-    write_target: str = Field(min_length=1)
+    operation: ScheduleOperation = "sync"
+    write_target: str | None = Field(min_length=1)
     write_when_left_out: bool
     # The actor who last turned ``write_when_left_out`` on, and when.
     left_out_set_by: str | None = None
@@ -1818,9 +1827,55 @@ class ValidationReportResource(_ResourceModel):
     next_offset: int | None
 
 
+class RoleChangeRequest(_RequestModel):
+    """Grant or revoke one named ordinary role."""
+
+    role: Role
+    action: Literal["grant", "revoke"]
+
+
+class RoleChangeResource(_ResourceModel):
+    """An applied role decision, bound to the named account."""
+
+    name: str
+    role: Role
+    action: Literal["grant", "revoke"]
+    state: Literal["applied", "pending"] = "applied"
+    request_id: str | None = None
+
+
+class RoleDecisionRequest(_RequestModel):
+    """The administrator's decision about one pending role change."""
+
+    decision: Literal["approve", "decline"]
+
+
+class RoleRequestResource(_ResourceModel):
+    """A role request with its participants' public display names."""
+
+    request_id: str
+    requester: str
+    name: str
+    role: Role
+    action: Literal["grant", "revoke"]
+    state: Literal["pending", "approved", "declined"]
+    created_at: datetime
+    decider: str | None = None
+    decided_at: datetime | None = None
+
+
+class RoleRequestPage(_ResourceModel):
+    """One cursor page of the caller's visible role requests."""
+
+    items: tuple[RoleRequestResource, ...]
+    next_cursor: str | None = None
+
+
 class AccountResource(_ResourceModel):
     """What the Sync API shows of a local account: its name, its level and its state."""
 
+    handoff_required_for: tuple[str, ...] = ()
+    roles: tuple[Role, ...] = ()
     name: str
     administrator: bool
     disabled: bool
@@ -1856,8 +1911,8 @@ class AdapterVersionResource(_ResourceModel):
     """What the Sync API shows of one version of an adapter (spec 031).
 
     ``state`` is ``registered`` or ``removed``; ``kept`` is true while the file is kept, and
-    ``active`` says whether it is the active version of its adapter. ``origin`` is ``api``: an
-    administrator installed the version.
+    ``active`` says whether it is the active version of its adapter. ``origin`` is ``api``: the version was
+    installed through the Sync API.
     ``supports_this_sync_version`` says whether the adapter version supports the version of the
     Sync API that answered. ``registered_by`` is an account name. ``ready_workers`` is the number of
     sync workers that have the version ready (FR-095).
@@ -1919,7 +1974,7 @@ class AdapterPendingInstallResource(_ResourceModel):
     active version that cannot run. ``version``, ``tag`` and ``commit`` are those of the list of
     maintained adapters. ``cause`` is the cause code of the last attempt, or the class name of an
     unexpected error; ``recorded_at`` is its time. The Sync API tries again every 300 seconds, and an
-    install of the adapter by an administrator ends it.
+    install of the adapter through the Sync API ends it.
     """
 
     kind: Literal["install", "migration"]

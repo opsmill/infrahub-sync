@@ -405,7 +405,7 @@ def test_a_run_whose_credential_was_deleted_fails_before_it_reads_the_source(
     failure = stored.results["plan_failure"]
     assert failure["failure_type"] == "credential_unavailable"
     assert f"infrahub-sync credentials create {SOURCE_CREDENTIAL}" in failure["next_action"]
-    assert "administrator" in failure["next_action"]
+    assert "Credential Manager" in failure["next_action"]
     assert SOURCE_CREDENTIAL in failure["cause"]
     # No adapter was built, so the source was not read (FR-019).
     assert workers.clients["netbox_tokens"] == []

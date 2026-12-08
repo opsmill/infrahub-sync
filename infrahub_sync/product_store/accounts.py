@@ -18,12 +18,17 @@ Two rules protect the values a person signs in with:
 from __future__ import annotations
 
 import secrets
+from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
+from itertools import groupby
+from operator import itemgetter
 from typing import TYPE_CHECKING, Any, Literal
 from uuid import uuid4
 
+from infrahub_sync.account_roles import Permission, Role, effective_permissions
 from infrahub_sync.product_store.models import (
     Account,
+    AccountRoleRequest,
     AccountSession,
     AccountToken,
     ResolvedCredential,
@@ -73,11 +78,17 @@ _INSERT_ACCOUNT = (
     f"INSERT INTO accounts ({', '.join(_ACCOUNT_FIELDS)}) "  # noqa: S608 - module constants only.
     f"VALUES ({', '.join('?' for _ in _ACCOUNT_FIELDS)})"
 )
-_SELECT_ACCOUNT = f"SELECT {_ACCOUNT_COLUMNS} FROM accounts WHERE accounts.account_id = ?"  # noqa: S608
-_SELECT_ACCOUNT_BY_NAME_KEY = f"SELECT {_ACCOUNT_COLUMNS} FROM accounts WHERE accounts.name_key = ?"  # noqa: S608
-_SELECT_ACCOUNTS_BY_ID = f"SELECT {_ACCOUNT_COLUMNS} FROM accounts WHERE accounts.account_id IN ({{}})"  # noqa: S608
-# A deleted account has no name, so it is in no list.
-_SELECT_ACCOUNT_LIST = f"SELECT {_ACCOUNT_COLUMNS} FROM accounts WHERE accounts.deleted_at IS NULL"  # noqa: S608
+# Read assignments and custody in the same statement as the account and credential.
+_ACCOUNT_ACCESS_COLUMNS = f"{_ACCOUNT_COLUMNS}, account_custody.custodian_id, account_roles.role"
+_ACCESS_JOINS = (
+    " LEFT JOIN account_custody ON account_custody.account_id = accounts.account_id"
+    " LEFT JOIN account_roles ON account_roles.account_id = accounts.account_id"
+)
+_SELECT_WITH_ACCESS = f"SELECT {_ACCOUNT_ACCESS_COLUMNS} FROM accounts{_ACCESS_JOINS}"  # noqa: S608
+_SELECT_ACCOUNT = _SELECT_WITH_ACCESS + " WHERE accounts.account_id = ?"
+_SELECT_ACCOUNT_BY_NAME_KEY = _SELECT_WITH_ACCESS + " WHERE accounts.name_key = ?"
+_SELECT_ACCOUNTS_BY_ID = _SELECT_WITH_ACCESS + " WHERE accounts.account_id IN ({}) ORDER BY accounts.account_id"
+_SELECT_ACCOUNT_LIST = _SELECT_WITH_ACCESS + " WHERE accounts.deleted_at IS NULL"
 _ACCOUNT_LIST_DISABLED = " AND accounts.disabled = ?"
 _ACCOUNT_LIST_ORDER = " ORDER BY accounts.name_key, accounts.account_id"
 # A deleted account keeps its row and takes no further change.
@@ -171,13 +182,13 @@ _DELETE_OLDEST_SIGN_IN_ATTEMPTS = (
 # The row of a digest with its account: the row identifier, the expiry date, the last recorded
 # use, then the account columns.
 _SELECT_TOKEN_BY_DIGEST = (
-    f"SELECT account_tokens.token_id, account_tokens.expires_at, account_tokens.last_used_at, {_ACCOUNT_COLUMNS} "  # noqa: S608
-    "FROM account_tokens JOIN accounts ON accounts.account_id = account_tokens.account_id "
+    f"SELECT account_tokens.token_id, account_tokens.expires_at, account_tokens.last_used_at, {_ACCOUNT_ACCESS_COLUMNS} "  # noqa: S608
+    f"FROM account_tokens JOIN accounts ON accounts.account_id = account_tokens.account_id{_ACCESS_JOINS} "
     "WHERE account_tokens.digest = ?"
 )
 _SELECT_SESSION_BY_DIGEST = (
-    f"SELECT account_sessions.session_id, NULL, account_sessions.last_used_at, {_ACCOUNT_COLUMNS} "  # noqa: S608
-    "FROM account_sessions JOIN accounts ON accounts.account_id = account_sessions.account_id "
+    f"SELECT account_sessions.session_id, NULL, account_sessions.last_used_at, {_ACCOUNT_ACCESS_COLUMNS} "  # noqa: S608
+    f"FROM account_sessions JOIN accounts ON accounts.account_id = account_sessions.account_id{_ACCESS_JOINS} "
     "WHERE account_sessions.digest = ?"
 )
 _CREDENTIAL_PREFIX_COLUMNS = 3
@@ -187,6 +198,19 @@ _CREDENTIAL_STATEMENTS: tuple[tuple[Literal["token", "session"], str, str], ...]
     ("token", _SELECT_TOKEN_BY_DIGEST, _UPDATE_TOKEN_LAST_USED),
     ("session", _SELECT_SESSION_BY_DIGEST, _UPDATE_SESSION_LAST_USED),
 )
+
+
+ROLE_REQUEST_CONFLICT = "role-request-conflict"
+ROLE_REQUEST_NOT_FOUND = "role-request-not-found"
+HANDOFF_STALE = "handoff-password-changed"
+ROLE_CHANGE_FORBIDDEN = "forbidden"
+HANDOFF_REQUIRED = "account-handoff-required"
+ROLE_TARGET_NOT_FOUND = "account-not-found"
+ROLE_KEY_CONFLICT = "idempotency-conflict"
+
+
+class RoleDecisionError(ValueError):
+    """A fixed refusal code for a role or level decision under the subjects' locks."""
 
 
 class AccountNameTakenError(ValueError):
@@ -235,10 +259,12 @@ def _optional_utc_iso(value: datetime | None) -> str | None:
     return None if value is None else _utc_iso(value)
 
 
-def _account_from_row(row: Sequence[Any]) -> Account:
+def _account_from_row(row: Sequence[Any], *, custodian_id: str | None = None, roles: tuple[Role, ...] = ()) -> Account:
     return Account(
         account_id=row[0],
         short_id=row[1],
+        roles=roles,
+        custodian_id=custodian_id,
         name=row[2],
         name_key=row[3],
         password_hash=row[4],
@@ -250,6 +276,11 @@ def _account_from_row(row: Sequence[Any]) -> Account:
         password_changed_at=row[10],
         deleted_at=row[11],
     )
+
+
+def _account_from_access_rows(rows: Sequence[Sequence[Any]]) -> Account:
+    roles = tuple(sorted(Role(row[-1]) for row in rows if row[-1] is not None))
+    return _account_from_row(rows[0], custodian_id=rows[0][-2], roles=roles)
 
 
 def _token_from_row(row: Sequence[Any]) -> AccountToken:
@@ -281,6 +312,7 @@ def create_account(
     password_hash: str | None,
     administrator: bool = False,
     environment_managed: bool = False,
+    custodian_id: str | None = None,
     now: datetime,
 ) -> Account:
     """Insert an active account with a new identifier and a new short identifier.
@@ -288,6 +320,8 @@ def create_account(
     The unique indexes refuse a name that is taken and an identifier that is in use, with the
     driver's error. The store method reads the name again to tell the two cases apart.
     """
+    if administrator and custodian_id is not None:
+        raise RoleDecisionError(HANDOFF_REQUIRED)
     created_at = _utc_iso(now)
     row = (
         ACCOUNT_ID_PREFIX + secrets.token_hex(16),
@@ -304,21 +338,23 @@ def create_account(
         None,
     )
     cursor.execute(sql(_INSERT_ACCOUNT), row)
-    return _account_from_row(row)
+    if custodian_id is not None:
+        record_custody(cursor, sql, row[0], custodian_id)
+    return _account_from_row(row, custodian_id=custodian_id)
 
 
 def read_account(cursor: _Cursor, sql: Sql, account_id: str) -> Account | None:
     """Return the account with this identifier, deleted or not."""
     cursor.execute(sql(_SELECT_ACCOUNT), (account_id,))
-    row = cursor.fetchone()
-    return None if row is None else _account_from_row(row)
+    rows = cursor.fetchall()
+    return _account_from_access_rows(rows) if rows else None
 
 
 def read_account_by_name(cursor: _Cursor, sql: Sql, name: str) -> Account | None:
     """Return the account that has this name, in any letter case. A deleted account has no name."""
     cursor.execute(sql(_SELECT_ACCOUNT_BY_NAME_KEY), (name_key(name),))
-    row = cursor.fetchone()
-    return None if row is None else _account_from_row(row)
+    rows = cursor.fetchall()
+    return _account_from_access_rows(rows) if rows else None
 
 
 def read_accounts(cursor: _Cursor, sql: Sql, account_ids: Sequence[str]) -> dict[str, Account]:
@@ -328,8 +364,8 @@ def read_accounts(cursor: _Cursor, sql: Sql, account_ids: Sequence[str]) -> dict
     for start in range(0, len(wanted), _IDENTIFIER_BATCH):
         batch = wanted[start : start + _IDENTIFIER_BATCH]
         cursor.execute(sql(_SELECT_ACCOUNTS_BY_ID.format(", ".join("?" for _ in batch))), batch)
-        for row in cursor.fetchall():
-            account = _account_from_row(row)
+        for _, group in groupby(cursor.fetchall(), key=itemgetter(0)):
+            account = _account_from_access_rows(list(group))
             found[account.account_id] = account
     return found
 
@@ -342,7 +378,199 @@ def list_accounts(cursor: _Cursor, sql: Sql, *, disabled: bool | None = None) ->
         statement += _ACCOUNT_LIST_DISABLED
         parameters = (disabled,)
     cursor.execute(sql(statement + _ACCOUNT_LIST_ORDER), parameters)
-    return tuple(_account_from_row(row) for row in cursor.fetchall())
+    return tuple(_account_from_access_rows(list(group)) for _, group in groupby(cursor.fetchall(), key=itemgetter(0)))
+
+
+def _custodians(cursor: _Cursor, sql: Sql, target_id: str) -> set[str]:
+    cursor.execute(
+        sql(
+            "SELECT custodian_id FROM account_custody WHERE account_id = ? "
+            "UNION SELECT custodian_id FROM account_prior_custodians WHERE account_id = ?"
+        ),
+        (target_id, target_id),
+    )
+    return {row[0] for row in cursor.fetchall()}
+
+
+def lock_access_participants(
+    cursor: _Cursor,
+    sql: Sql,
+    target_id: str,
+    *actors: str,
+) -> tuple[dict[str, Account], set[str]]:
+    """Serialize identity and role changes on the same account rows in stable order."""
+    custodians = _custodians(cursor, sql, target_id)
+    ids = sorted({target_id, *custodians, *actors})
+    for identifier in ids:
+        cursor.execute(sql(_LOCK_ACCOUNT), (identifier,))
+    if _custodians(cursor, sql, target_id) != custodians:
+        raise RoleDecisionError(HANDOFF_REQUIRED)
+    return read_accounts(cursor, sql, ids), custodians
+
+
+@dataclass(frozen=True)
+class AccountAuthority:
+    """The account and credential that authorized a management request before the transaction."""
+
+    actor: str
+    credential_id: str | None = None
+
+    def recheck(self, cursor: _Cursor, sql: Sql) -> None:
+        """Refuse an in-flight request whose credential disappeared during handoff."""
+        if self.credential_id:
+            require_current_credential(cursor, sql, self.actor, self.credential_id)
+
+
+def require_manager(subjects: dict[str, Account], actor: str, *, administrator: bool = False) -> Account:
+    """Return a live manager or administrator from the locked participants."""
+    manager = subjects.get(actor)
+    if not manager or manager.disabled or manager.deleted_at:
+        raise RoleDecisionError(ROLE_CHANGE_FORBIDDEN)
+    if not manager.administrator and (administrator or Role.ACCOUNT_MANAGER not in manager.roles):
+        raise RoleDecisionError(ROLE_CHANGE_FORBIDDEN)
+    return manager
+
+
+def require_target(subjects: dict[str, Account], target_id: str) -> Account:
+    """Read the exact live subject of a role change."""
+    target = subjects.get(target_id)
+    if not target or target.deleted_at:
+        raise RoleDecisionError(ROLE_TARGET_NOT_FOUND)
+    if target.disabled or target.environment_managed or target.administrator:
+        raise RoleDecisionError(ROLE_CHANGE_FORBIDDEN)
+    return target
+
+
+def require_management(
+    cursor: _Cursor,
+    sql: Sql,
+    target_id: str,
+    authority: AccountAuthority,
+    *,
+    administrator: bool = False,
+) -> Account:
+    """Recheck lifecycle authority against the current target rights while holding both accounts."""
+    subjects, _ = lock_access_participants(cursor, sql, target_id, authority.actor)
+    authority.recheck(cursor, sql)
+    manager = require_manager(subjects, authority.actor, administrator=administrator)
+    target = subjects.get(target_id)
+    if not target or target.deleted_at:
+        raise RoleDecisionError(ROLE_TARGET_NOT_FOUND)
+    if not manager.administrator and (
+        target.environment_managed
+        or target.administrator
+        or authority.actor == target_id
+        or not effective_permissions(target.roles).issubset(effective_permissions(manager.roles))
+    ):
+        raise RoleDecisionError(ROLE_CHANGE_FORBIDDEN)
+    return manager
+
+
+def record_custody(cursor: _Cursor, sql: Sql, target_id: str, manager_id: str) -> None:
+    """Retain everyone who may know the credentials until an independent handoff."""
+    custodians = _custodians(cursor, sql, manager_id) | _custodians(cursor, sql, target_id)
+    for identifier in sorted(custodians - {manager_id}):
+        cursor.execute(
+            sql(
+                "INSERT INTO account_prior_custodians (account_id, custodian_id) VALUES (?, ?) "
+                "ON CONFLICT (account_id, custodian_id) DO NOTHING"
+            ),
+            (target_id, identifier),
+        )
+    cursor.execute(
+        sql(
+            "INSERT INTO account_custody (account_id, custodian_id) VALUES (?, ?) "
+            "ON CONFLICT (account_id) DO UPDATE SET custodian_id = excluded.custodian_id"
+        ),
+        (target_id, manager_id),
+    )
+
+
+def require_custody(
+    target: Account,
+    subjects: dict[str, Account],
+    custodians: set[str],
+    *,
+    role: Role | None = None,
+    promotion: bool = False,
+) -> None:
+    """Require each possible controller to possess all resulting rights."""
+    roles = (*target.roles, role) if role is not None else target.roles
+    needed = effective_permissions(roles, administrator=target.administrator or promotion)
+    if not needed.issubset(_custodied_permissions(subjects, custodians)):
+        raise RoleDecisionError(HANDOFF_REQUIRED)
+
+
+def _custodied_permissions(subjects: dict[str, Account], custodians: set[str]) -> frozenset[Permission]:
+    held = frozenset(Permission)
+    for identifier in custodians:
+        custodian = subjects.get(identifier)
+        if not custodian or custodian.disabled or custodian.deleted_at:
+            return frozenset()
+        held &= effective_permissions(custodian.roles, administrator=custodian.administrator)
+    return held
+
+
+def handoff_required_for(cursor: _Cursor, sql: Sql, target_id: str) -> tuple[str, ...]:
+    """List grants blocked by current custody without exposing the controlling accounts."""
+    target = read_account(cursor, sql, target_id)
+    if not target or target.deleted_at or target.environment_managed or target.administrator:
+        return ()
+    custodians = _custodians(cursor, sql, target_id)
+    subjects = read_accounts(cursor, sql, tuple(custodians))
+    held = _custodied_permissions(subjects, custodians)
+    blocked: list[str] = [
+        role.value
+        for role in Role
+        if role not in target.roles and not effective_permissions((*target.roles, role)).issubset(held)
+    ]
+    if not frozenset(Permission).issubset(held):
+        blocked.append("administrator")
+    return tuple(sorted(blocked))
+
+
+_REQUEST_FIELDS = tuple(AccountRoleRequest.model_fields)
+_SELECT_REQUEST = "SELECT " + ", ".join(_REQUEST_FIELDS) + " FROM account_role_requests"  # noqa: S608 - fixed model field names.
+
+
+def read_role_request(cursor: _Cursor, sql: Sql, request_id: str) -> AccountRoleRequest:
+    """Load a single request by immutable ID."""
+    cursor.execute(sql(_SELECT_REQUEST + " WHERE request_id = ?"), (request_id,))
+    row = cursor.fetchone()
+    if row is None:
+        raise RoleDecisionError(ROLE_REQUEST_NOT_FOUND)
+    return AccountRoleRequest.model_validate(dict(zip(_REQUEST_FIELDS, row, strict=True)))
+
+
+def list_role_requests(
+    cursor: _Cursor, sql: Sql, requester: str | None, after: str, limit: int
+) -> tuple[AccountRoleRequest, ...]:
+    """Page by request ID and limit a delegated manager to their own requests."""
+    query = _SELECT_REQUEST + " WHERE request_id > ?"
+    parameters: list[object] = [after]
+    if requester is not None:
+        query += " AND requester_id = ?"
+        parameters.append(requester)
+    cursor.execute(sql(query + " ORDER BY request_id LIMIT ?"), (*parameters, limit))
+    return tuple(
+        AccountRoleRequest.model_validate(dict(zip(_REQUEST_FIELDS, row, strict=True))) for row in cursor.fetchall()
+    )
+
+
+def set_account_role(cursor: _Cursor, sql: Sql, account_id: str, role: Role, *, granted: bool) -> bool:
+    """Serialize a single assignment change on an active, locally managed account row."""
+    cursor.execute(
+        sql(_LOCK_ACCOUNT + " AND deleted_at IS NULL AND NOT disabled AND NOT environment_managed"), (account_id,)
+    )
+    if cursor.rowcount != 1:
+        return False
+    statement = (
+        "INSERT INTO account_roles (account_id, role) VALUES (?, ?) ON CONFLICT (account_id, role) DO NOTHING"
+        if granted
+        else "DELETE FROM account_roles WHERE account_id = ? AND role = ?"
+    )
+    cursor.execute(sql(statement), (account_id, role.value))
+    return cursor.rowcount == 1
 
 
 def set_account_level(cursor: _Cursor, sql: Sql, account_id: str, *, administrator: bool, now: datetime) -> bool:
@@ -499,6 +727,19 @@ def lock_active_account(cursor: _Cursor, sql: Sql, account_id: str, *, signed_in
     return account
 
 
+def require_current_credential(cursor: _Cursor, sql: Sql, account_id: str, identifier: str) -> None:
+    """Check that the credential authorizing issuance survived a concurrent handoff."""
+    cursor.execute(
+        sql(
+            "SELECT 1 FROM account_tokens WHERE account_id = ? AND token_id = ? "
+            "UNION ALL SELECT 1 FROM account_sessions WHERE account_id = ? AND session_id = ?"
+        ),
+        (account_id, identifier, account_id, identifier),
+    )
+    if cursor.fetchone() is None:
+        raise AccountNotActiveError(_ACCOUNT_NOT_ACTIVE_MESSAGE)
+
+
 def delete_other_sessions(cursor: _Cursor, sql: Sql, account_id: str, keep_session_id: str) -> int:
     """Delete every session of the account except one. Return the number deleted."""
     cursor.execute(sql(_DELETE_OTHER_SESSIONS), (account_id, keep_session_id))
@@ -625,11 +866,12 @@ def resolve_digest(cursor: _Cursor, sql: Sql, digest: str, *, now: datetime) -> 
     """
     for kind, select, update in _CREDENTIAL_STATEMENTS:
         cursor.execute(sql(select), (digest,))
-        row = cursor.fetchone()
-        if row is None:
+        rows = cursor.fetchall()
+        if not rows:
             continue
+        row = rows[0]
         resolved = ResolvedCredential(
-            account=_account_from_row(row[_CREDENTIAL_PREFIX_COLUMNS:]),
+            account=_account_from_access_rows([entry[_CREDENTIAL_PREFIX_COLUMNS:] for entry in rows]),
             kind=kind,
             credential_id=row[0],
             expires_at=row[1],

@@ -35,7 +35,7 @@ function adapter(
       version,
       sha256: "a".repeat(64),
       origin: "api",
-      origin_text: "installed by an administrator",
+      origin_text: "installed through the Sync API",
       source,
       supports_this_sync_version: true,
       activated_by: "alice",
@@ -149,11 +149,15 @@ type Sent = { path: string; init: Init };
 /** Answers of a mocked Sync API: the reads, and each POST in turn. */
 function mockApi({
   administrator = true,
+  permissions = administrator
+    ? ["read-adapters", "manage-adapters", "manage-adapter-sources"]
+    : ["read-adapters"],
   adapters = ADAPTERS,
   sources = SOURCES,
   sourcesFail = false,
 }: {
   administrator?: boolean;
+  permissions?: string[];
   adapters?: Adapter[];
   sources?: AdapterSource[];
   sourcesFail?: boolean;
@@ -173,7 +177,7 @@ function mockApi({
     if (path === "/me")
       return answerOf({
         status: 200,
-        body: { name: "alice", administrator },
+        body: { name: "alice", administrator, permissions },
       });
     if (path === "/adapters")
       return answerOf({ status: 200, body: { items: adapters, next_cursor: null } });
@@ -775,10 +779,10 @@ describe("AdaptersPage, the adapter sources cannot be read", () => {
 
 describe("AdaptersPage, another account", () => {
   it("views the list and the sources of the active versions, with no control", async () => {
-    const api = mockApi({ administrator: false });
+    const api = mockApi({ administrator: false, permissions: ["read-adapters"] });
     await show("/adapters", { administrator: false });
 
-    expect(screen.getByText("Ask an administrator to install an adapter version.")).toBeTruthy();
+    expect(screen.getByText("Ask an Adapter Manager to install an adapter version.")).toBeTruthy();
     expect(side().getByRole("button", { name: /^acme-adapters/ })).toBeTruthy();
     expect(screen.queryByRole("button", { name: /^Update/ })).toBeNull();
     expect(side().queryByRole("button", { name: /Add a source/ })).toBeNull();
@@ -790,4 +794,18 @@ describe("AdaptersPage, another account", () => {
     expect(side().queryByRole("button", { name: /Uploaded files/ })).toBeNull();
     expect(api.gets).not.toContain("/adapter-sources");
   });
+});
+
+it("lets an Adapter Manager update installed software without offering source administration", async () => {
+  const api = mockApi({
+    administrator: false,
+    permissions: ["read-adapters", "manage-adapters"],
+  });
+  await show("/adapters?entry=add", { administrator: false });
+  fireEvent.click(await screen.findByRole("button", { name: "Update netbox" }));
+  expect(screen.queryByRole("button", { name: "Add the OpsMill repository" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Add a source" })).toBeNull();
+  press("Install from a saved source");
+  expect(await screen.findByLabelText("Adapter source name")).toBeTruthy();
+  expect(api.gets).not.toContain("/adapter-sources");
 });

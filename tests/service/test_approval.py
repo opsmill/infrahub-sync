@@ -298,7 +298,10 @@ def test_a_version_stored_with_an_empty_credentials_block_is_approved_and_applie
 def test_an_approval_and_its_accepted_event_carry_one_clock_reading(tmp_path: Path) -> None:
     """An injected clock that advances on every read still stamps both records with one time."""
     projection = local_product_projection(tmp_path.resolve())
-    resolver = seed_accounts(projection, {"owner": {"token": OWNER_TOKEN}}).resolver
+    resolver = seed_accounts(
+        projection,
+        {"owner": {"token": OWNER_TOKEN}},
+    ).resolver
     create_stored_credential_names(projection, SOURCE_CREDENTIAL, DESTINATION_CREDENTIAL)
     version = projection.create_configuration(_registered_package())
     readings = iter(datetime(2026, 11, 11, 12, second, tzinfo=timezone.utc) for second in range(60))
@@ -327,7 +330,7 @@ def test_an_approval_and_its_refusal_are_listed_as_typed_run_events(api: _Api) -
         == 409
     )
 
-    response = client.get("/events", params={"run_id": RUN_ID}, headers={"Authorization": f"Bearer {OWNER_TOKEN}"})
+    response = client.get("/events", params={"run_id": RUN_ID}, headers={"Authorization": f"Bearer {ADMIN_TOKEN}"})
 
     assert response.status_code == 200, response.text
     approvals = [item for item in response.json()["items"] if item["operation"] == "approve"]
@@ -363,18 +366,14 @@ def test_an_administrator_may_approve_another_actors_run(api: _Api) -> None:
     assert response.json()["run"]["approval"]["approved_by"] == "admin"
 
 
-def test_another_non_admin_actor_is_refused(api: _Api) -> None:
+def test_an_account_without_a_role_approves_the_plan_of_another_account(api: _Api) -> None:
     client, projection, _orchestration, version = api
     _stored_run(projection, version)
 
     response = _approve(client, token=OTHER_TOKEN)
 
-    assert response.status_code == 403
-    assert response.json()["error"]["code"] == "forbidden"
-    stored = projection.lookup_run(RUN_ID).value
-    assert stored is not None
-    assert stored.approval is None
-    assert _outcomes(projection) == ["refused-authorization"]
+    assert response.status_code == 200, response.text
+    assert response.json()["run"]["approval"]["approved_by"] == "other"
 
 
 @pytest.mark.parametrize("phase", ["failed", "applied"])

@@ -70,7 +70,7 @@ _CREDENTIAL_NAME = re.compile(CREDENTIAL_NAME_PATTERN)
 
 credentials_app = typer.Typer(
     help=(
-        "List and view stored credentials. Creating, changing and deleting one needs an administrator. "
+        "List and view stored credentials. Creating, changing and deleting one requires Credential Manager or an administrator. "
         "No command prints a value."
     )
 )
@@ -113,18 +113,18 @@ def _refused_credential_text(refused: RefusedCredential) -> str:
     if refused.code == "credential-not-found":
         needs = f"; it needs {fields}" if fields else ""
         command = create_command(refused.name, refused.fields)
-        return f"{subject}, which does not exist{needs}; an administrator creates it with: {command}"
+        return f"{subject}, which does not exist{needs}; a Credential Manager creates it with: {command}"
     if refused.code == "credential-field-missing":
         command = set_command(refused.name, refused.fields)
-        return f"{subject}, which does not hold {fields}; an administrator sets it with: {command}"
+        return f"{subject}, which does not hold {fields}; a Credential Manager sets it with: {command}"
     return f"{subject}, and the auth_method of the block is not one that its adapter accepts"
 
 
 def refused_credential_fields(error: SyncClientError) -> tuple[tuple[str, object], ...]:
     """Return one ``credential`` error field for each stored credential that a refused registration names.
 
-    Each field names the block, the credential, the fields to supply and the command that an
-    administrator runs. Any other error has no such field. No field holds a credential value.
+    Each field names the block, the credential, the fields to supply and the command that a
+    Credential Manager runs. Any other error has no such field. No field holds a credential value.
     """
     if not isinstance(error, ConfigsAPIError):
         return ()
@@ -267,7 +267,7 @@ def credentials_create(  # pylint: disable=too-many-positional-arguments
     token_stdin: bool = typer.Option(False, "--token-stdin", help=_TOKEN_STDIN_HELP),  # noqa: FBT003
     password_stdin: bool = typer.Option(False, "--password-stdin", help=_PASSWORD_STDIN_HELP),  # noqa: FBT003
 ) -> None:
-    """Create a stored credential with its first value. Needs an administrator.
+    """Create a stored credential with its first value. Requires Credential Manager or an administrator.
 
     Without --username, the command asks for a token without echo, or reads it from standard input
     with --token-stdin. With --username, it asks for a password, or reads it with --password-stdin;
@@ -292,7 +292,7 @@ def credentials_set(
     token_stdin: bool = typer.Option(False, "--token-stdin", help=_TOKEN_STDIN_HELP),  # noqa: FBT003
     password_stdin: bool = typer.Option(False, "--password-stdin", help=_PASSWORD_STDIN_HELP),  # noqa: FBT003
 ) -> None:
-    """Replace the value of a stored credential, and print its new revision. Needs an administrator.
+    """Replace the value of a stored credential, and print its new revision. Requires Credential Manager or an administrator.
 
     The new value replaces every field of the credential, so give --username again for a credential
     that has one. The value is read as `credentials create` reads it. Runs that start afterwards use
@@ -314,7 +314,7 @@ def credentials_describe(
     name: str = typer.Argument(..., help=_NAME_HELP),
     text: str = typer.Argument(..., help="The new description. It replaces the earlier one."),
 ) -> None:
-    """Change the description of a stored credential. Its value and its revision stay. Needs an administrator."""
+    """Change the description of a stored credential. Its value and its revision stay. Requires Credential Manager or an administrator."""
     support = _support()
     with support.client_errors():
         credential = support.client(ctx).set_credential_description(name, text)
@@ -327,7 +327,7 @@ def credentials_delete(
     name: str = typer.Argument(..., help=_NAME_HELP),
     yes: bool = typer.Option(False, "--yes", help="Delete without asking for confirmation."),  # noqa: FBT003
 ) -> None:
-    """Delete a stored credential and every revision of its value. This cannot be reversed. Needs an administrator.
+    """Delete a stored credential and every revision of its value. This cannot be reversed. Requires Credential Manager or an administrator.
 
     The Sync API refuses the deletion while the latest version of a configuration, or a schedule
     that is not deleted, names the credential; the command then prints those configurations and

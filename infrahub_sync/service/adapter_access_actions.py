@@ -3,7 +3,7 @@
 ``adapter_access_routes`` mounts the routes; each route calls one method of ``AdapterAccessActions``.
 ``adapter_access_models`` holds the request and answer models.
 
-Rights: every route needs ``manage-adapters``, which administrators hold, the reads included. The check runs
+Rights: every route needs ``manage-adapter-sources``, which administrators hold, the reads included. The check runs
 in a route dependency, so a caller without it is refused before the request body is checked, and
 the refusal is recorded.
 
@@ -35,6 +35,7 @@ from uuid import uuid4
 
 import structlog
 
+from infrahub_sync.account_roles import Permission
 from infrahub_sync.execution import LiveSecretValues, register_secret_values
 from infrahub_sync.plan.canonical import canonical_json_bytes
 from infrahub_sync.product_store import (
@@ -75,8 +76,6 @@ if TYPE_CHECKING:
 
 logger = structlog.get_logger(__name__)
 
-# The one permission of these routes (FR-017). Administrators hold it.
-MANAGE_ADAPTERS: Final = "manage-adapters"
 READ_SOURCES_OPERATION: Final = "adapter-source-read"
 CREATE_SOURCE_OPERATION: Final = "adapter-source-create"
 SET_SOURCE_TOKEN_OPERATION: Final = "adapter-source-set-token"
@@ -88,7 +87,7 @@ _BINDING_REVISION: Final = 1
 _MALFORMED: Final = "malformed-value"
 _TOKEN_FIELD: Final = "token"
 
-FORBIDDEN_MESSAGE = f"this action needs the {MANAGE_ADAPTERS} permission, which administrators hold"
+FORBIDDEN_MESSAGE = "adapter source administration requires an administrator"
 KEY_NOT_CONFIGURED_MESSAGE = (
     f"{ENCRYPTION_KEY_ENV} is not set, so the Sync API cannot store an access value; "
     "the operator of the Sync API sets it"
@@ -272,14 +271,16 @@ class AdapterAccessActions:
     # ------------------------------------------------------------------
 
     def require_permission(self, principal: Principal, operation: str) -> None:
-        """Refuse a caller that does not hold ``manage-adapters``, and record the refusal.
+        """Refuse a caller that does not hold ``manage-adapter-sources``, and record the refusal.
 
         Raises:
             ServiceAPIError: ``403 forbidden``.
         """
-        if principal.administrator:
+        if Permission.MANAGE_ADAPTER_SOURCES in principal.permissions:
             return
-        self._record_refusal(principal, operation, outcome="refused-authorization", cause=MANAGE_ADAPTERS)
+        self._record_refusal(
+            principal, operation, outcome="refused-authorization", cause=Permission.MANAGE_ADAPTER_SOURCES.value
+        )
         raise ServiceAPIError(403, "forbidden", FORBIDDEN_MESSAGE)
 
     # ------------------------------------------------------------------

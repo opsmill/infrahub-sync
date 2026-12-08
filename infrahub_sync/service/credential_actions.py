@@ -4,8 +4,7 @@
 ``credential_routes`` mounts the routes; each route calls one method of ``CredentialActions``.
 ``credential_models`` holds the request and answer models, which this module exports again.
 
-Rights: every check names one permission, ``manage-credentials``, which administrators hold
-(FR-015). A later version can give it to a role without changing the routes. The check runs in a
+Credential mutations require ``manage-credentials``. The check runs in a
 route dependency, so a caller without it is refused before the request body is checked.
 
 Values: a request that creates a credential or changes its value holds secrets. The action adds
@@ -60,6 +59,7 @@ from uuid import uuid4
 
 import structlog
 
+from infrahub_sync.account_roles import Permission
 from infrahub_sync.client.models import DEFAULT_LIMIT
 from infrahub_sync.configuration import ConfigurationPackageParseError, parse_stored_configuration_package
 from infrahub_sync.configuration.capabilities import (
@@ -132,8 +132,7 @@ if TYPE_CHECKING:
 
 logger = structlog.get_logger(__name__)
 
-# The one permission of the credential checks (FR-015). Administrators hold it.
-MANAGE_CREDENTIALS: Final = "manage-credentials"
+MANAGE_CREDENTIALS: Final = Permission.MANAGE_CREDENTIALS.value
 CREDENTIAL_VALUE_MAX_LENGTH: Final = 4096
 CREATE_OPERATION: Final = "credential-create"
 SET_VALUE_OPERATION: Final = "credential-set-value"
@@ -149,7 +148,7 @@ STAGE_BLOCKS: Final[dict[str, tuple[CredentialBlock, ...]]] = {
     for stage in ("plan", "sync", "apply", "resume", "verify")
 }
 
-FORBIDDEN_MESSAGE = f"this action needs the {MANAGE_CREDENTIALS} permission, which administrators hold"
+FORBIDDEN_MESSAGE = "this action requires the Credential Manager role or an administrator"
 KEY_NOT_CONFIGURED_MESSAGE = (
     f"{ENCRYPTION_KEY_ENV} is not set, so the Sync API cannot store a credential value; "
     "the operator of the Sync API sets it"
@@ -183,7 +182,7 @@ _NO_CONFIGURATION_DIRECTORY: Final = ""
 # Sync package. This module is an entry point, so it names the source; no reader names one.
 _DECLARATIONS = PACKAGED_DECLARATIONS
 _BLOCK_CREDENTIAL_NOT_FOUND_MESSAGE = (
-    "the {block} names the stored credential {name!r}, which does not exist; an administrator creates it "
+    "the {block} names the stored credential {name!r}, which does not exist; a Credential Manager creates it "
     "with `infrahub-sync credentials create {name}`"
 )
 _FIELD_MISSING_MESSAGE = "the stored credential {name!r} of the {block} does not hold: {fields}"
@@ -274,15 +273,17 @@ class CredentialActions:
     def require_permission(self, principal: Principal, permission: str, operation: str) -> None:
         """Refuse a caller that does not hold ``permission``, and record the refusal.
 
-        Administrators hold ``manage-credentials``, the only permission of these routes.
+        Credential Managers and administrators may change stored credentials.
 
         Raises:
             ServiceAPIError: ``403 forbidden``.
         """
-        if permission == MANAGE_CREDENTIALS and principal.administrator:
+        if permission == MANAGE_CREDENTIALS and Permission.MANAGE_CREDENTIALS in principal.permissions:
             return
         self._record_refusal(principal, operation, outcome="refused-authorization", cause=permission)
-        raise ServiceAPIError(403, "forbidden", FORBIDDEN_MESSAGE)
+        raise ServiceAPIError(
+            403, "forbidden", FORBIDDEN_MESSAGE, details={"permission": Permission.MANAGE_CREDENTIALS.value}
+        )
 
     # ------------------------------------------------------------------
     # Reads

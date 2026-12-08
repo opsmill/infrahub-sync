@@ -28,7 +28,7 @@ The `ipfabricsync` adapter is an adapter project of its own, in [`adapters/ipfab
 
 The installed directory holds compiled libraries. The install checks that the lock has a wheel of each library for both processor types of the image, `linux/amd64` and `linux/arm64`. The worker loads compiled libraries only from a mount that allows running code; see [Installed adapter versions on the worker](../compose-deployment.mdx#adapter-unpack-directory).
 
-The Sync image carries no `ipfabricsync` adapter. An administrator installs a version from Git, as [Manage adapter versions](./managing-adapters.mdx#install-an-adapter-version) describes. `infrahub-sync adapters list` shows the active version. Without an active version, the Sync API refuses to register a configuration whose source names `ipfabricsync`, with the finding `missing-adapter`, and runs are refused with `adapter-not-installed`.
+The Sync image carries no `ipfabricsync` adapter. An Adapter Manager or an administrator installs a version from Git, as [Manage adapter versions](./managing-adapters.mdx#install-an-adapter-version) describes. `infrahub-sync adapters list` shows the active version. Without an active version, the Sync API refuses to register a configuration whose source names `ipfabricsync`, with the finding `missing-adapter`, and runs are refused with `adapter-not-installed`.
 
 Developers can import the generated Python example with the environment of the adapter project, which
 installs the IP Fabric SDK and provides the `ipfabricsync` entry point for local Python code. The project is
@@ -85,7 +85,7 @@ configuration:
       url: "https://infrahub.example.com"
 ```
 
-An administrator creates both credentials before the package is registered. Each command asks for the token and does not echo it:
+A Credential Manager or an administrator creates both credentials before the package is registered. Each command asks for the token and does not echo it:
 
 ```bash
 infrahub-sync credentials create ipfabric-token

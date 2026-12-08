@@ -270,7 +270,7 @@ From the `cli` service, send each token on standard input with `--token-stdin` i
 [Manage stored credentials](../guides/credentials.mdx) describes these commands.
 
 The Sync API must hold an active version of the Nautobot adapter: the Nautobot adapter is not part of
-the Sync package or the Sync image. An administrator installs a version from an adapter source with
+the Sync package or the Sync image. An Adapter Manager or an administrator installs a version from an adapter source with
 `infrahub-sync adapters install`, which makes it active. `infrahub-sync adapters list` shows the active version. Without
 one, the Sync API refuses the registration of the Nautobot package with the finding
 `missing-adapter`. See [Nautobot adapter](../adapters/nautobot.mdx#requirements) and

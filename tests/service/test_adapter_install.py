@@ -21,6 +21,7 @@ import pytest
 pytest.importorskip("fastapi")
 pytest.importorskip("prefect")
 
+from infrahub_sync.account_roles import Role
 from infrahub_sync.adapter_files.archive import ArchiveLimits
 from infrahub_sync.adapter_files.libraries import packaged_provided_libraries
 from infrahub_sync.configuration import ConfigurationPackage
@@ -89,7 +90,7 @@ def deployment(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Callable[...,
 
     def build(**changes: Any) -> Deployment:  # noqa: ANN401
         settings = _settings(**changes)
-        api = build_account_api(tmp_path, monkeypatch, adapter_settings=settings)
+        api = build_account_api(tmp_path, monkeypatch, adapter_settings=settings, alice_roles=(Role.ADAPTER_MANAGER,))
         return Deployment(api, tmp_path.resolve(), settings)
 
     return build
@@ -136,7 +137,7 @@ def test_the_routes_of_the_application_hold_no_upload_of_an_adapter(deployment: 
 # --- The reads ---------------------------------------------------------------------------------
 
 
-def test_any_account_lists_the_adapters_and_views_an_adapter_and_a_version(
+def test_an_adapter_manager_lists_the_adapters_and_views_an_adapter_and_a_version(
     deployment: Callable[..., Deployment],
 ) -> None:
     site = deployment()
@@ -156,7 +157,7 @@ def test_any_account_lists_the_adapters_and_views_an_adapter_and_a_version(
         "version": "1.0.0",
         "sha256": installed["adapter"]["sha256"],
         "origin": "api",
-        "origin_text": "installed by an administrator",
+        "origin_text": "installed through the Sync API",
         "source": {
             "kind": "adapter-source",
             "adapter_source": "acme",

@@ -20,7 +20,7 @@ Peering Manager manages and documents the peering sessions and interconnections 
 
 The `peeringmanager` adapter is an adapter project of its own, in [`adapters/peeringmanager/`](https://github.com/opsmill/infrahub-sync-adapters/tree/001-adapters-workspace/adapters/peeringmanager) of the `opsmill/infrahub-sync-adapters` repository. The adapter has no vendor client. It builds on the generic REST API adapter of the same repository; see [Shared REST code](./git-runtime.md#shared-rest-code). Sync provides `requests` and the shared REST client of the Sync package.
 
-A run loads the active version of the Peering Manager adapter. The Sync image carries no `peeringmanager` adapter: an administrator installs a version from Git, as [Manage adapter versions](./managing-adapters.mdx#install-an-adapter-version) describes. `infrahub-sync adapters list` shows the active version. Without an active version, the Sync API refuses to register a configuration whose source names `peeringmanager`, with the finding `missing-adapter`.
+A run loads the active version of the Peering Manager adapter. The Sync image carries no `peeringmanager` adapter: an Adapter Manager or an administrator installs a version from Git, as [Manage adapter versions](./managing-adapters.mdx#install-an-adapter-version) describes. `infrahub-sync adapters list` shows the active version. Without an active version, the Sync API refuses to register a configuration whose source names `peeringmanager`, with the finding `missing-adapter`.
 
 A run of a Peering Manager configuration loads the active version of the adapter. While the adapter has no active version, its runs are refused with `adapter-not-installed`.
 
@@ -83,7 +83,7 @@ configuration:
       url: "https://infrahub.example.com"
 ```
 
-An administrator creates both credentials before the package is registered. Each command asks for the token and does not echo it:
+A Credential Manager or an administrator creates both credentials before the package is registered. Each command asks for the token and does not echo it:
 
 ```bash
 infrahub-sync credentials create peering-manager-token

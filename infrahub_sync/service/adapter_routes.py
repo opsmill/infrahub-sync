@@ -3,16 +3,17 @@
 ``adapter_router`` builds them and ``app.py`` mounts them once:
 
 - ``GET /adapters`` (one item for each adapter), ``GET /adapters/{name}``,
-  ``GET /adapters/{name}/history`` and ``GET /adapters/{name}/versions/{version}``, for every
-  signed-in account (FR-016, FR-059);
-- ``POST /adapters/install/adapter-source``, for a caller that holds ``manage-adapters``
-  (administrators, FR-017), with
+  ``GET /adapters/{name}/history`` and ``GET /adapters/{name}/versions/{version}``, for a caller that holds
+  ``read-adapters`` (every account except ``worker``);
+- ``POST /adapters/install/adapter-source``, for a caller that holds ``manage-adapters`` (Adapter
+  Managers and administrators), with
   ``Idempotency-Key``. Its body names an adapter source, a tag or a commit, the directory,
   an optional reason and ``check``; the Sync API reads the repository, checks the source and installs it in
   the request, with no build job (FR-061, FR-062);
-- ``DELETE /adapters/{name}/versions/{version}``, for a holder of ``manage-adapters``, with
-  ``Idempotency-Key`` and the optional query parameter ``reason``: it removes a version that is not active,
-  with its stored source (``adapter_removal``, decision of the product owner of 2026-12-08).
+- ``DELETE /adapters/{name}/versions/{version}``, for a holder of ``delete-adapter-versions``
+  (administrators), with ``Idempotency-Key`` and the optional query parameter ``reason``: it removes a
+  version that is not active, with its stored source (``adapter_removal``, decision of the product owner
+  of 2026-12-08).
 
 The expiry task also removes the stored source of a version that is not active and that no
 unfinished run uses, in the transaction of an install (FR-096).
@@ -107,7 +108,7 @@ def adapter_router(
     router = APIRouter()
 
     def manage(operation: str) -> Any:
-        """Return the dependency that lets a holder of ``manage-adapters`` through, and records a refusal."""
+        """Check the permission for this operation before reading a streamed file."""
 
         def require(principal: Annotated[Principal, Depends(authenticate)]) -> Principal:
             actions.require_permission(principal, operation)

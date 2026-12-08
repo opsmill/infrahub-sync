@@ -40,6 +40,7 @@ from infrahub_sync.product_store import (
 )
 from infrahub_sync.product_store.models import RunApproval
 from infrahub_sync.product_store.store import FileArtifactStore, PostgreSQLRunStore, SQLiteRunStore
+from tests.helpers.write_account import write_account
 from tests.product_store.postgresql_isolation import postgresql_schema_fixture
 
 if TYPE_CHECKING:
@@ -77,10 +78,10 @@ def _rid(name: str) -> str:
     return f"{name}-{_SESSION}"
 
 
-def _receipt(name: str, *, run_id: str, operation: str) -> MutationReceipt:
+def _receipt(projection: ProductProjection, name: str, *, run_id: str, operation: str) -> MutationReceipt:
     return MutationReceipt(
         receipt_id=f"{name}.{run_id}",
-        actor="operator@example.com",
+        actor=write_account(projection),
         key_digest=sha256(f"{name}:{run_id}".encode()).hexdigest(),
         operation=operation,
         target_run_id=run_id,
@@ -110,7 +111,7 @@ def _refusal_code(receipt: MutationReceipt) -> str | None:
 
 def _reserve(projection: ProductProjection, run_id: str, name: str, *, operation: str) -> MutationReceipt:
     reserved, _created = projection.reserve_mutation(
-        _receipt(name, run_id=run_id, operation=operation), admit_write=operation in {"apply", "sync"}
+        _receipt(projection, name, run_id=run_id, operation=operation), admit_write=operation in {"apply", "sync"}
     )
     return reserved
 
@@ -233,7 +234,9 @@ def test_every_other_stage_is_still_refused_on_a_resumable_run(projection: Produ
 def test_approve_is_accepted_on_a_resumable_run(projection: ProductProjection) -> None:
     """Spec 016 FR-019: a run whose write stopped part-way can be approved, so a site that requires approval can resume it."""
     run_id = _interrupted_run(projection, "approve")
-    approve, _created = projection.reserve_mutation(_receipt("m-approve", run_id=run_id, operation="approve"))
+    approve, _created = projection.reserve_mutation(
+        _receipt(projection, "m-approve", run_id=run_id, operation="approve")
+    )
     approval = RunApproval.model_validate(
         {
             "approved_by": "reviewer@example.com",
@@ -330,7 +333,9 @@ def _verify(projection: ProductProjection, run_id: str, name: str, *, passed: bo
 
 
 def _reserve_resume(projection: ProductProjection, run_id: str, name: str) -> MutationReceipt:
-    reserved, _created = projection.reserve_resume(run_id, _receipt(name, run_id=run_id, operation="resume"))
+    reserved, _created = projection.reserve_resume(
+        run_id, _receipt(projection, name, run_id=run_id, operation="resume")
+    )
     return reserved
 
 
@@ -448,7 +453,7 @@ def test_a_second_resume_while_the_first_is_running_is_refused_as_a_conflict(pro
 
 def test_replaying_a_refused_resume_key_replays_the_refusal(projection: ProductProjection) -> None:
     run_id = _interrupted_run(projection, "resume-replay")
-    receipt = _receipt("m-resume", run_id=run_id, operation="resume")
+    receipt = _receipt(projection, "m-resume", run_id=run_id, operation="resume")
     first, first_created = projection.reserve_resume(run_id, receipt)
 
     replayed, replay_created = projection.reserve_resume(run_id, receipt)
@@ -533,7 +538,7 @@ def test_a_cancelled_verify_keeps_the_run_resumable_and_requires_a_new_verify(pr
     run_id = _verified_run(projection, "verify-cancelled")
     verify = _reserve(projection, run_id, "m-verify-2", operation="verify")
     flow_run_id = _submit(projection, run_id, verify, purpose="verify")
-    cancel, _created = projection.reserve_mutation(_receipt("m-cancel", run_id=run_id, operation="cancel"))
+    cancel, _created = projection.reserve_mutation(_receipt(projection, "m-cancel", run_id=run_id, operation="cancel"))
     assert projection.claim_mutation(cancel.receipt_id)
     now = datetime.now(timezone.utc)
     # Executions are stored in order, so the verify's position in the run is its index.

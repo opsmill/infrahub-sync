@@ -105,7 +105,7 @@ Infrahub adapter. It stays there until it is released from `opsmill/infrahub-syn
 happens is not known. The maintained source adapters, `genericrestapi` included, are projects of that
 repository.
 
-An administrator installs every other adapter from an adapter source, a Git repository over HTTPS.
+An Adapter Manager or an administrator installs every other adapter from an adapter source, a Git repository over HTTPS.
 The Sync API reads the project with the `git` program of the image and stores its source. Each worker
 installs the stored source and its libraries with the `uv` program of the image, from the package
 indexes of the deployment. The image holds both programs, each at a fixed version.

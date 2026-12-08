@@ -205,7 +205,7 @@ Apply never executes those deletes.
 | Webex | Webex → Infrahub |
 | Generic REST API | external system → Infrahub |
 
-The Sync image carries no adapter. An administrator installs each adapter version from a Git
+The Sync image carries no adapter. An Adapter Manager or an administrator installs each adapter version from a Git
 repository, and each sync worker installs the vendor SDK that the version locks.
 
 ### Choosing your adapter

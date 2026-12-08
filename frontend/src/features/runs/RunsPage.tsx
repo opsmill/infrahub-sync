@@ -17,6 +17,8 @@ import {
   configsQuery,
   describeError,
   describeScheduleError,
+  hasPermission,
+  meQuery,
   runPagesQuery,
   runQuery,
   scheduleQuery,
@@ -32,6 +34,7 @@ import {
   StaleNotice,
 } from "#/components/page";
 import { fmt, type ListRunState, listRunStates } from "#/domain/run-state";
+import { canReadSchedules } from "#/domain/schedules";
 import { FormSelect } from "#/features/schedules/form-parts";
 import { useAllSchedules } from "#/features/schedules/use-all-schedules";
 import { useNow } from "#/lib/time";
@@ -111,22 +114,34 @@ export function RunsPage({ q, show = "all", config, schedule }: RunsSearch) {
 
   const queryClient = useQueryClient();
   const runs = useInfiniteQuery(runPagesQuery(config, schedule));
-  const configs = useQuery(configsQuery());
-  const scheduleRead = useQuery({ ...scheduleQuery(schedule ?? ""), enabled: Boolean(schedule) });
+  const me = useQuery(meQuery()).data;
+  const canReadConfigs = hasPermission(me, "read-configurations");
+  // The unfiltered schedule catalog includes write schedules.
+  const canListSchedules = hasPermission(me, "read-write-schedules");
+  // The Sync API reads one schedule for an account that holds either schedule read permission.
+  const canReadAnySchedule = canReadSchedules(me);
+  const canStart =
+    hasPermission(me, "plan") || (hasPermission(me, "sync") && !me?.approval_required);
+  const configs = useQuery({ ...configsQuery(), enabled: canReadConfigs });
+  const configData = canReadConfigs ? configs.data : undefined;
+  const scheduleRead = useQuery({
+    ...scheduleQuery(schedule ?? ""),
+    enabled: canReadAnySchedule && Boolean(schedule),
+  });
 
   const listed = useMemo(() => runs.data?.pages.flatMap((p) => p.items) ?? [], [runs.data]);
   const configNames = useMemo(
-    () => new Map((configs.data?.items ?? []).map((c) => [c.config_id, c.name ?? c.config_id])),
-    [configs.data]
+    () => new Map((configData?.items ?? []).map((c) => [c.config_id, c.name ?? c.config_id])),
+    [configData]
   );
   const latestVersions = useMemo(
     () =>
       new Map(
-        (configs.data?.items ?? []).flatMap((c) =>
+        (configData?.items ?? []).flatMap((c) =>
           c.latest_version != null ? [[c.config_id, c.latest_version] as [string, number]] : []
         )
       ),
-    [configs.data]
+    [configData]
   );
 
   // Plans waiting for review are read one by one: the list items carry no executions, so only the
@@ -194,12 +209,12 @@ export function RunsPage({ q, show = "all", config, schedule }: RunsSearch) {
     };
   }, [all, states, show, needle, configNames]);
 
-  const listedConfig = config ? configs.data?.items.find((c) => c.config_id === config) : undefined;
+  const listedConfig = config ? configData?.items.find((c) => c.config_id === config) : undefined;
   // Only a complete configuration list proves that an ID is not registered.
   const missingConfig = Boolean(
     config &&
-      configs.data &&
-      !configs.data.next_cursor &&
+      configData &&
+      !configData.next_cursor &&
       !listedConfig &&
       runs.data &&
       listed.length === 0
@@ -231,7 +246,7 @@ export function RunsPage({ q, show = "all", config, schedule }: RunsSearch) {
     if (!r.isError) summaryRef.current?.focus();
   };
 
-  const toolbar = runs.data !== undefined || configs.data !== undefined;
+  const toolbar = runs.data !== undefined || configData !== undefined;
   const noRunsAnywhere = !config && !schedule && runs.data !== undefined && listed.length === 0;
   const filterCount = (id: FilterId) =>
     runs.data === undefined ? undefined : counts[id] === 0 && !more ? 0 : countLabel(counts[id]);
@@ -259,13 +274,15 @@ export function RunsPage({ q, show = "all", config, schedule }: RunsSearch) {
             : "The schedule has started no run yet."}
         </p>
         <div className="mt-1 flex flex-wrap justify-center gap-2">
-          <Link
-            to="/schedules/$scheduleId"
-            params={{ scheduleId: schedule }}
-            className={buttonVariants({ variant: "outline", size: "sm", className: TOUCH })}
-          >
-            View schedule
-          </Link>
+          {canReadAnySchedule && (
+            <Link
+              to="/schedules/$scheduleId"
+              params={{ scheduleId: schedule }}
+              className={buttonVariants({ variant: "outline", size: "sm", className: TOUCH })}
+            >
+              View schedule
+            </Link>
+          )}
           <Button variant="outline" size="sm" className={TOUCH} onPress={showAllSchedules}>
             Show runs of every schedule
           </Button>
@@ -287,17 +304,21 @@ export function RunsPage({ q, show = "all", config, schedule }: RunsSearch) {
   } else if (config && listed.length === 0) {
     body = (
       <EmptyPanel title="No runs for this configuration yet">
-        <p className="max-w-[52ch] text-pretty text-foreground-muted">
-          Open the configuration and select Start run.
-        </p>
+        {canStart && (
+          <p className="max-w-[52ch] text-pretty text-foreground-muted">
+            Open the configuration and select Start run.
+          </p>
+        )}
         <div className="mt-1 flex flex-wrap justify-center gap-2">
-          <Link
-            to="/configs/$configId"
-            params={{ configId: config }}
-            className={buttonVariants({ variant: "outline", size: "sm", className: TOUCH })}
-          >
-            View configuration
-          </Link>
+          {canReadConfigs && (
+            <Link
+              to="/configs/$configId"
+              params={{ configId: config }}
+              className={buttonVariants({ variant: "outline", size: "sm", className: TOUCH })}
+            >
+              View configuration
+            </Link>
+          )}
           <Button variant="outline" size="sm" className={TOUCH} onPress={showAllConfigs}>
             Show all configurations
           </Button>
@@ -319,7 +340,7 @@ export function RunsPage({ q, show = "all", config, schedule }: RunsSearch) {
               : `${fmt(shown.length)} of ${plural(all.length, ...loadedNoun)}`}
             {more && " · Older runs are not loaded, so search and filters do not cover them."}
           </p>
-          {!config && configs.error && !configs.data && (
+          {canReadConfigs && !config && configs.error && !configData && (
             <output className="block text-subtle text-xs">
               Configuration names could not be loaded, so rows show configuration IDs.
             </output>
@@ -349,7 +370,7 @@ export function RunsPage({ q, show = "all", config, schedule }: RunsSearch) {
               states={states}
               label={configName ? `Runs of ${configName}` : "Runs"}
               configNames={config ? undefined : configNames}
-              namesPending={configs.isPending}
+              namesPending={canReadConfigs && configs.isPending}
             />
             {more ? (
               <div className="flex flex-col items-center gap-2">
@@ -401,35 +422,45 @@ export function RunsPage({ q, show = "all", config, schedule }: RunsSearch) {
         <ErrorPanel error={runs.error} onRetry={() => runs.refetch()} />
       ) : noRunsAnywhere ? (
         <EmptyPanel title="No runs yet">
-          <p className="max-w-[52ch] text-pretty text-foreground-muted">
-            Runs start from a configuration. Open one and select Start run.
-          </p>
-          <Link
-            to="/"
-            className={buttonVariants({
-              variant: "outline",
-              size: "sm",
-              className: ["mt-1", TOUCH],
-            })}
-          >
-            View configurations
-          </Link>
+          {canReadConfigs && (
+            <>
+              {canStart && (
+                <p className="max-w-[52ch] text-pretty text-foreground-muted">
+                  Runs start from a configuration. Open one and select Start run.
+                </p>
+              )}
+              <Link
+                to="/"
+                className={buttonVariants({
+                  variant: "outline",
+                  size: "sm",
+                  className: ["mt-1", TOUCH],
+                })}
+              >
+                View configurations
+              </Link>
+            </>
+          )}
         </EmptyPanel>
       ) : (
         <div className="flex flex-col gap-4">
           <div className="flex flex-wrap items-end gap-3">
-            <ConfigSelect
-              value={config}
-              configs={configs.data?.items ?? []}
-              onChange={(id) => setSearch({ config: id, show: undefined })}
-            />
-            <ScheduleSelect
-              value={schedule}
-              config={config}
-              selected={scheduleRead.data}
-              configNames={configNames}
-              onChange={(id) => setSearch({ schedule: id, show: undefined })}
-            />
+            {canReadConfigs && (
+              <ConfigSelect
+                value={config}
+                configs={configData?.items ?? []}
+                onChange={(id) => setSearch({ config: id, show: undefined })}
+              />
+            )}
+            {canListSchedules && (
+              <ScheduleSelect
+                value={schedule}
+                config={config}
+                selected={scheduleRead.data}
+                configNames={configNames}
+                onChange={(id) => setSearch({ schedule: id, show: undefined })}
+              />
+            )}
             <SearchField
               value={q ?? ""}
               onChange={(v) => setSearch({ q: v || undefined })}
@@ -468,7 +499,7 @@ export function RunsPage({ q, show = "all", config, schedule }: RunsSearch) {
               </Select>
             </div>
           </div>
-          {schedule && (
+          {schedule && canReadAnySchedule && (
             <ScheduleFilter scheduleId={schedule} read={scheduleRead} onRemove={showAllSchedules} />
           )}
           {body}

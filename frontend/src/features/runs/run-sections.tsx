@@ -204,11 +204,13 @@ function SystemValue({ system }: { system: System }) {
 export function Details({
   run,
   name,
+  canReadConfig,
   source,
   destination,
 }: {
   run: Run;
   name: string;
+  canReadConfig: boolean;
   source?: System;
   destination?: System;
 }) {
@@ -223,7 +225,7 @@ export function Details({
     [
       "Configuration",
       <span className="[overflow-wrap:anywhere]">
-        {run.config_id ? (
+        {canReadConfig && run.config_id ? (
           <Link
             to="/configs/$configId"
             params={{ configId: run.config_id }}

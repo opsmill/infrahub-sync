@@ -7,7 +7,7 @@ after it ended, so a monitoring tool that polls often does not multiply the load
 The check `adapters` (spec 031, FR-034) reports the active adapter versions that cannot run under
 this Sync release and the configurations that are not valid with the active version of their
 adapter. It reads the product database only. It does not
-change the status of the report or the status code of the answer: an install by an administrator
+change the status of the report or the status code of the answer: an install through the Sync API
 repairs what it reports, and a restart does not. The round builds the check with its lists; the
 route removes them for a caller without sign-in (decision 5), so one report serves every caller.
 

@@ -7,7 +7,12 @@ import type { Schedule } from "#/api/types";
 import { CODE_CHIP, SectionHeading } from "#/components/page";
 import { BranchBadge, When } from "#/components/run-status";
 import { cadenceWords, formFromCron } from "#/domain/cadence";
-import { lateStartLabel, overlapPolicyLabel, writeTargetLabel } from "#/domain/schedules";
+import {
+  lateStartLabel,
+  operationLabel,
+  overlapPolicyLabel,
+  writeTargetLabel,
+} from "#/domain/schedules";
 import { LINK } from "#/features/runs/form";
 
 /** A setting: its label, and its value under it, so the column can stay narrow. */
@@ -21,9 +26,9 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
 }
 
 /**
- * The settings of a schedule, each value under its label: version, cadence, time zone, write
- * target, records left out with who set it and when, overlap policy and late start. Accounts are
- * shown as the Sync API names them.
+ * The settings of a schedule, each value under its label: version, cadence, time zone, what each
+ * run does, and for a schedule that writes, the write target and records left out with who set it
+ * and when; then overlap policy and late start. Accounts are shown as the Sync API names them.
  */
 export function ScheduleSettings({ schedule: s }: { schedule: Schedule }) {
   const words = cadenceWords(formFromCron(s.cron));
@@ -47,27 +52,39 @@ export function ScheduleSettings({ schedule: s }: { schedule: Schedule }) {
             </span>
           </Row>
           <Row label="Time zone">{s.timezone}</Row>
-          <Row label="Writes to">{writeTargetLabel(s.write_target)}</Row>
-          <Row label="Records left out">
-            {s.write_when_left_out ? "Written" : "Not written"}
-            {(s.left_out_set_by || s.left_out_set_at) && (
+          <Row label="Each run">
+            {operationLabel(s.operation)}
+            {s.operation === "plan" && (
               <span className="block text-foreground-muted text-xs">
-                Set
-                {s.left_out_set_by && (
-                  <>
-                    {" "}
-                    by <span className="text-foreground">{s.left_out_set_by}</span>
-                  </>
-                )}
-                {s.left_out_set_at && (
-                  <>
-                    {" "}
-                    <When iso={s.left_out_set_at} />
-                  </>
-                )}
+                Creates a saved plan and writes nothing.
               </span>
             )}
           </Row>
+          {s.operation === "sync" && s.write_target !== null && (
+            <Row label="Writes to">{writeTargetLabel(s.write_target)}</Row>
+          )}
+          {s.operation === "sync" && (
+            <Row label="Records left out">
+              {s.write_when_left_out ? "Written" : "Not written"}
+              {(s.left_out_set_by || s.left_out_set_at) && (
+                <span className="block text-foreground-muted text-xs">
+                  Set
+                  {s.left_out_set_by && (
+                    <>
+                      {" "}
+                      by <span className="text-foreground">{s.left_out_set_by}</span>
+                    </>
+                  )}
+                  {s.left_out_set_at && (
+                    <>
+                      {" "}
+                      <When iso={s.left_out_set_at} />
+                    </>
+                  )}
+                </span>
+              )}
+            </Row>
+          )}
           <Row label="When a run is in progress">{overlapPolicyLabel(s.overlap_policy)}</Row>
           <Row label="Start late by at most">{lateStartLabel(s.start_late_by_at_most_seconds)}</Row>
         </dl>

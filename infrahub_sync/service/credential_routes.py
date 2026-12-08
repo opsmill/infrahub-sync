@@ -2,10 +2,10 @@
 
 ``credential_router`` builds them and ``app.py`` mounts them once:
 
-- ``GET /credentials`` and ``GET /credentials/{name}``, for every signed-in account (FR-012);
+- ``GET /credentials`` and ``GET /credentials/{name}``, with the read-credentials permission;
 - ``POST /credentials``, ``PUT /credentials/{name}/value``, ``PATCH /credentials/{name}`` and
-  ``DELETE /credentials/{name}``, for a caller that holds ``manage-credentials`` (administrators,
-  FR-015), each with ``Idempotency-Key``. The deletion answers ``409 credential-in-use`` while the
+  ``DELETE /credentials/{name}``, for a caller that holds ``manage-credentials`` (Credential Managers and
+  administrators), each with ``Idempotency-Key``. The deletion answers ``409 credential-in-use`` while the
   latest version of a configuration, or a schedule that is not deleted, names the credential
   (FR-010). No route changes the name of a credential (FR-011);
 - ``POST /worker/runs/{run_id}/credentials``, for the ``worker`` account only (FR-005). It is the

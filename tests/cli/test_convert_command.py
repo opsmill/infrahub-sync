@@ -57,7 +57,7 @@ def _adapter_version(name: str = "netbox", version: str = "1.0.0", *, supported:
             "version": version,
             "sha256": "ab" * 32,
             "origin": "api",
-            "origin_text": "installed by an administrator",
+            "origin_text": "installed through the Sync API",
             "source": {"kind": "adapter-source", "adapter_source": "acme", "reference": f"v{version}"},
             "supports_this_sync_version": supported,
             "activated_by": "Sync (start)",
@@ -451,7 +451,7 @@ def test_an_active_version_that_does_not_support_the_sync_api_is_refused_without
     assert code == 1
     assert stderr.splitlines() == [
         "error: the active version of the netbox adapter does not support the version of the Sync API "
-        "(active: 2.0.0); an administrator installs a version that supports it"
+        "(active: 2.0.0); an Adapter Manager installs a version that supports it"
     ]
     assert sync_api.routes == [LIST_ROUTE]
     assert not (config_file.parent / "package.yml").exists()
@@ -820,11 +820,11 @@ def test_registration_before_the_credentials_exist_names_each_missing_credential
     assert "reason: credential-not-found" in lines
     assert (
         "credential: source names aci-account, which does not exist; it needs username, password; "
-        "an administrator creates it with: infrahub-sync credentials create aci-account --username <username>"
+        "a Credential Manager creates it with: infrahub-sync credentials create aci-account --username <username>"
     ) in lines
     assert (
         "credential: destination names infrahub-token, which does not exist; it needs token; "
-        "an administrator creates it with: infrahub-sync credentials create infrahub-token"
+        "a Credential Manager creates it with: infrahub-sync credentials create infrahub-token"
     ) in lines
     assert not _holds_literal(stderr)
 
@@ -834,19 +834,19 @@ def test_registration_before_the_credentials_exist_names_each_missing_credential
     [
         pytest.param(
             ["token"],
-            "which does not hold token; an administrator sets it with: infrahub-sync credentials set netbox-token",
+            "which does not hold token; a Credential Manager sets it with: infrahub-sync credentials set netbox-token",
             id="token",
         ),
         # `credentials set` replaces every field, so the command takes the username again.
         pytest.param(
             ["password"],
-            "which does not hold password; an administrator sets it with: "
+            "which does not hold password; a Credential Manager sets it with: "
             "infrahub-sync credentials set netbox-token --username <username>",
             id="password",
         ),
         pytest.param(
             ["password", "username"],
-            "which does not hold username, password; an administrator sets it with: "
+            "which does not hold username, password; a Credential Manager sets it with: "
             "infrahub-sync credentials set netbox-token --username <username>",
             id="username-and-password",
         ),

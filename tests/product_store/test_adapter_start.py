@@ -155,4 +155,4 @@ def test_a_database_of_an_alpha_release_starts_as_a_new_deployment(tmp_path: Pat
             rows = connection.execute("SELECT constraint_name FROM _fake_postgresql_constraints")
         names = {row[0] for row in rows}
     assert not any(name.startswith("mutation_receipts_resource_kinds") for name in names)
-    assert any(name.startswith("mutation_receipts_kinds_without_adapter_activation") for name in names)
+    assert any(name.startswith("mutation_receipts_kinds_account_role_no_activation") for name in names)

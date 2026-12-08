@@ -190,6 +190,98 @@ def test_iter_schedules_follows_next_cursor_until_null() -> None:
     assert all(request.url.params["config_id"] == "from-netbox" for request in requests)
 
 
+@pytest.mark.parametrize("operation", ["plan", "sync"])
+def test_list_schedules_sends_the_operation_filter(operation: str) -> None:
+    requests: list[httpx.Request] = []
+    client = _client(requests, _fixed(200, {"items": [], "next_cursor": None}))
+
+    client.list_schedules(operation=operation)
+
+    assert dict(requests[0].url.params) == {"operation": operation}
+
+
+def test_iter_schedules_keeps_the_operation_filter_on_every_page() -> None:
+    requests: list[httpx.Request] = []
+    pages: dict[str | None, object] = {
+        None: {"items": [_schedule("s-3", operation="plan", write_target=None)], "next_cursor": "c1"},
+        "c1": {"items": [_schedule("s-2", operation="plan", write_target=None)], "next_cursor": None},
+    }
+    client = _client(requests, lambda request: httpx.Response(200, json=pages[request.url.params.get("cursor")]))
+
+    schedules = list(client.iter_schedules(operation="plan"))
+
+    assert [(item.schedule_id, item.operation, item.write_target) for item in schedules] == [
+        ("s-3", "plan", None),
+        ("s-2", "plan", None),
+    ]
+    assert all(request.url.params["operation"] == "plan" for request in requests)
+
+
+def test_create_plan_schedule_sends_no_write_settings() -> None:
+    requests: list[httpx.Request] = []
+    client = _client(requests, _fixed(201, _schedule(operation="plan", write_target=None)))
+    request = CreateScheduleRequest(
+        name="from-netbox-nightly", config_id="from-netbox", registry_version=3, cron="0 2 * * *", operation="plan"
+    )
+
+    schedule = client.create_schedule(request, "key-1")
+
+    assert (schedule.operation, schedule.write_target) == ("plan", None)
+    body = json.loads(requests[0].content)
+    assert body["operation"] == "plan"
+    assert "write_target" not in body
+    assert "write_when_left_out" not in body
+
+
+def test_change_to_a_plan_schedule_sends_no_write_settings() -> None:
+    requests: list[httpx.Request] = []
+    client = _client(requests, _fixed(200, _schedule(operation="plan", write_target=None)))
+
+    client.change_schedule(SCHEDULE_ID, ChangeScheduleRequest(operation="plan"), "key-2")
+
+    body = json.loads(requests[0].content)
+    assert body["operation"] == "plan"
+    assert "write_target" not in body
+    assert "write_when_left_out" not in body
+
+
+def test_change_from_plan_to_sync_sends_the_write_target() -> None:
+    requests: list[httpx.Request] = []
+    client = _client(requests, _fixed(200, _schedule(operation="sync")))
+
+    client.change_schedule(SCHEDULE_ID, ChangeScheduleRequest(operation="sync", write_target="branch-review"), "key-2")
+
+    body = json.loads(requests[0].content)
+    assert (body["operation"], body["write_target"]) == ("sync", "branch-review")
+
+
+@pytest.mark.parametrize(
+    "request_",
+    [ChangeScheduleRequest(cron="0 3 * * *"), ChangeScheduleRequest(write_target=None, cron="0 3 * * *")],
+)
+def test_change_without_an_operation_sends_no_null_write_settings(request_: ChangeScheduleRequest) -> None:
+    requests: list[httpx.Request] = []
+    client = _client(requests, _fixed(200, _schedule(operation="plan", write_target=None, cron="0 3 * * *")))
+
+    client.change_schedule(SCHEDULE_ID, request_, "key-2")
+
+    body = json.loads(requests[0].content)
+    assert body["cron"] == "0 3 * * *"
+    assert "write_target" not in body
+    assert "write_when_left_out" not in body
+
+
+def test_change_of_a_write_setting_without_an_operation_sends_it() -> None:
+    requests: list[httpx.Request] = []
+    client = _client(requests, _fixed(200, _schedule(write_when_left_out=True)))
+
+    client.change_schedule(SCHEDULE_ID, ChangeScheduleRequest(write_when_left_out=True), "key-2")
+
+    body = json.loads(requests[0].content)
+    assert body["write_when_left_out"] is True
+    assert "write_target" not in body
+
+
 def test_iter_schedules_refuses_a_cursor_that_does_not_advance() -> None:
     requests: list[httpx.Request] = []
     client = _client(requests, _fixed(200, {"items": [], "next_cursor": "c1"}))
@@ -223,12 +315,12 @@ def test_change_schedule_posts_the_changed_setting_and_leaves_the_others_null() 
     assert (sent.method, sent.url.path) == ("POST", f"/api/schedules/{SCHEDULE_ID}/change")
     assert sent.headers["Idempotency-Key"] == "key-2"
     # A null setting keeps its value: the Sync API reads `None` as a setting that the change leaves out.
+    # A null write setting is left out, because a plan schedule refuses a body that names one.
     assert json.loads(sent.content) == {
+        "operation": None,
         "registry_version": None,
         "cron": "0 3 * * *",
         "timezone": None,
-        "write_target": None,
-        "write_when_left_out": None,
         "overlap_policy": None,
         "start_late_by_at_most_seconds": None,
         "reason": None,
@@ -353,6 +445,8 @@ def test_list_events_sends_the_related_schedule_and_parses_the_details() -> None
         (lambda client: client.list_schedules(state=""), "state"),
         (lambda client: client.list_schedules(state=" active"), "state"),
         (lambda client: client.list_schedules(limit=0), "limit"),
+        (lambda client: client.list_schedules(operation="write"), "operation"),
+        (lambda client: client.list_schedules(operation=""), "operation"),
         (lambda client: client.list_runs(trigger_type="daily"), "trigger_type"),
         (lambda client: client.list_runs(trigger_type=["manual"]), "trigger_type"),
         (lambda client: client.list_runs(schedule_id="bad id"), "schedule_id"),

@@ -23,6 +23,7 @@ import structlog
 from packaging.version import Version
 from pydantic import SecretStr, TypeAdapter, ValidationError
 
+from infrahub_sync.account_roles import Permission, effective_permissions, schedule_permission
 from infrahub_sync.adapter_files.declaration import SYNC_ADAPTER_NAMES
 from infrahub_sync.adapter_files.source_archive import SOURCE_ARCHIVE_MAX_BYTES
 from infrahub_sync.cache.paths import generate_run_id
@@ -82,6 +83,7 @@ from infrahub_sync.product_store.bundle import (
 from infrahub_sync.product_store.claim_proof import ReleaseClaim, new_claim_proof, verifier
 from infrahub_sync.product_store.models import (
     ADAPTER_NAME_PATTERN,
+    AUTOMATIC_RESUME_ACTOR,
     DEFAULT_LIMIT,
     MAX_CONSECUTIVE_FAILURES,
     RUN_ALREADY_CANCELLED_MESSAGE,
@@ -90,6 +92,7 @@ from infrahub_sync.product_store.models import (
     SCHEDULE_STOPPED_EVENT_TYPE,
     SHA256_PATTERN,
     Account,
+    AccountRoleRequest,
     AccountSession,
     AccountToken,
     AdapterVersion,
@@ -112,6 +115,7 @@ from infrahub_sync.product_store.models import (
     ConfigurationVersionSummary,
     CredentialBlock,
     CredentialUse,
+    EventDetails,
     EventFilters,
     EventOrder,
     EventPage,
@@ -132,6 +136,7 @@ from infrahub_sync.product_store.models import (
     ScheduleBranch,
     ScheduleBranchState,
     ScheduledStartDecision,
+    ScheduledStartNotRun,
     ScheduledStartResult,
     ScheduledStartRun,
     ScheduleFilters,
@@ -150,8 +155,10 @@ from infrahub_sync.product_store.models import (
 
 if TYPE_CHECKING:
     # Typing only: importing the engine package at runtime would load the whole engine into the store.
+    from infrahub_sync.account_roles import Role
     from infrahub_sync.adapter_files.declaration import AdapterDeclaration
     from infrahub_sync.potenda.read_progress import Side
+    from infrahub_sync.product_store.accounts import AccountAuthority
     from infrahub_sync.product_store.adapter_access_value import EncryptedValue
     from infrahub_sync.product_store.adapter_health import AdapterHealthSummary
     from infrahub_sync.product_store.adapter_installs import (
@@ -274,6 +281,30 @@ CREATE TABLE IF NOT EXISTS accounts (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS accounts_name_key
     ON accounts (name_key);
+CREATE TABLE IF NOT EXISTS account_roles (
+    account_id TEXT NOT NULL REFERENCES accounts(account_id),
+    role TEXT NOT NULL CHECK (role IN ('configuration-manager', 'adapter-manager', 'credential-manager',
+                                       'account-manager')),
+    PRIMARY KEY (account_id, role)
+);
+CREATE TABLE IF NOT EXISTS account_custody (
+    account_id TEXT PRIMARY KEY REFERENCES accounts(account_id),
+    custodian_id TEXT NOT NULL REFERENCES accounts(account_id)
+);
+CREATE TABLE IF NOT EXISTS account_prior_custodians (
+    account_id TEXT NOT NULL REFERENCES accounts(account_id),
+    custodian_id TEXT NOT NULL REFERENCES accounts(account_id),
+    PRIMARY KEY (account_id, custodian_id)
+);
+CREATE TABLE IF NOT EXISTS account_role_requests (
+    request_id TEXT PRIMARY KEY, requester_id TEXT NOT NULL REFERENCES accounts(account_id),
+    target_id TEXT NOT NULL REFERENCES accounts(account_id), role TEXT NOT NULL,
+    action TEXT NOT NULL CHECK (action IN ('grant', 'revoke')),
+    state TEXT NOT NULL CHECK (state IN ('pending', 'approved', 'declined')),
+    created_at TEXT NOT NULL, decider_id TEXT REFERENCES accounts(account_id), decided_at TEXT
+);
+CREATE INDEX IF NOT EXISTS role_requests_requester ON account_role_requests(requester_id, request_id);
+CREATE INDEX IF NOT EXISTS role_requests_target ON account_role_requests(target_id, state);
 CREATE TABLE IF NOT EXISTS account_tokens (
     token_id TEXT PRIMARY KEY, account_id TEXT NOT NULL, name TEXT NOT NULL, digest TEXT NOT NULL,
     created_at TEXT NOT NULL, expires_at TEXT, last_used_at TEXT,
@@ -304,7 +335,7 @@ CREATE TABLE IF NOT EXISTS bootstrap_record (
 CREATE TABLE IF NOT EXISTS schedules (
     schedule_id TEXT PRIMARY KEY, name TEXT NOT NULL, config_id TEXT NOT NULL,
     registry_version INTEGER NOT NULL, cron TEXT NOT NULL, timezone TEXT NOT NULL DEFAULT 'UTC',
-    write_target TEXT NOT NULL DEFAULT 'branch-review', write_when_left_out BOOLEAN NOT NULL DEFAULT FALSE,
+    operation TEXT NOT NULL DEFAULT 'sync', write_target TEXT NOT NULL DEFAULT 'branch-review', write_when_left_out BOOLEAN NOT NULL DEFAULT FALSE,
     left_out_set_by TEXT, left_out_set_at TEXT, overlap_policy TEXT NOT NULL DEFAULT 'reject',
     start_late_by_at_most_seconds INTEGER NOT NULL DEFAULT 3600, state TEXT NOT NULL, state_reason TEXT,
     owner TEXT NOT NULL, consecutive_failures INTEGER NOT NULL DEFAULT 0, last_start_at TEXT,
@@ -621,15 +652,18 @@ _CONFIGURATION_BINDING_CHECK_EXPRESSION = (
 # gives the check a new name, and start-up drops the check of an earlier build by its name
 # before it creates the new one (spec 027 adds ``credential``, spec 031 adds
 # ``adapter_version``, then ``adapter_install`` and ``adapter_activation``, and then
-# ``adapter_source``; T215 removes ``adapter_activation`` with the activation). Without the new
+# ``adapter_source``; T215 removes ``adapter_activation`` with the activation, and spec 034 adds
+# ``account-role``). Without the new
 # name, the check of an earlier build would be found and kept, and would accept or refuse another
 # set of kinds. A build that changes the kinds moves the current names to the earlier names and
 # never removes an earlier name.
 _SQLITE_MUTATION_RECEIPT_RESOURCE_TRIGGER_NAMES = (
-    "mutation_receipts_kinds_without_adapter_activation_insert",
-    "mutation_receipts_kinds_without_adapter_activation_update",
+    "mutation_receipts_kinds_account_role_no_activation_insert",
+    "mutation_receipts_kinds_account_role_no_activation_update",
 )
 _EARLIER_SQLITE_MUTATION_RECEIPT_RESOURCE_TRIGGER_NAMES = (
+    "mutation_receipts_kinds_with_adapter_source_insert",
+    "mutation_receipts_kinds_with_adapter_source_update",
     "mutation_receipts_resource_consistent_insert",
     "mutation_receipts_resource_consistent_update",
     "mutation_receipts_resource_kinds_insert",
@@ -640,14 +674,16 @@ _EARLIER_SQLITE_MUTATION_RECEIPT_RESOURCE_TRIGGER_NAMES = (
     "mutation_receipts_kinds_with_adapter_activation_update",
     "mutation_receipts_kinds_with_adapter_access_insert",
     "mutation_receipts_kinds_with_adapter_access_update",
-    "mutation_receipts_kinds_with_adapter_source_insert",
-    "mutation_receipts_kinds_with_adapter_source_update",
+    "mutation_receipts_kinds_without_adapter_activation_insert",
+    "mutation_receipts_kinds_without_adapter_activation_update",
+    "mutation_receipts_kinds_with_account_role_insert",
+    "mutation_receipts_kinds_with_account_role_update",
 )
 # The resource kinds of a receipt that names no run. One text for the SQLite triggers and the
 # PostgreSQL check.
 _RECEIPT_KINDS_WITHOUT_RUN = (
     "'configuration', 'configuration-registry', 'schedule', 'credential', 'adapter_version', "
-    "'adapter_install', 'adapter_source'"
+    "'adapter_install', 'adapter_source', 'account-role'"
 )
 _SQLITE_MUTATION_RECEIPT_RESOURCE_CHECK = f"""NOT (
     (NEW.resource_kind = 'run' AND NEW.run_id IS NOT NULL AND NEW.prefect_key IS NOT NULL)
@@ -666,14 +702,16 @@ BEFORE UPDATE ON mutation_receipts
 FOR EACH ROW WHEN {_SQLITE_MUTATION_RECEIPT_RESOURCE_CHECK}
 BEGIN SELECT RAISE(ABORT, 'mutation receipt resource identity is inconsistent'); END;
 """
-_MUTATION_RECEIPT_RESOURCE_CONSTRAINT = "mutation_receipts_kinds_without_adapter_activation"
+_MUTATION_RECEIPT_RESOURCE_CONSTRAINT = "mutation_receipts_kinds_account_role_no_activation"
 _EARLIER_MUTATION_RECEIPT_RESOURCE_CONSTRAINTS = (
+    "mutation_receipts_kinds_with_adapter_source",
     "mutation_receipts_resource_consistent",
     "mutation_receipts_resource_kinds",
     "mutation_receipts_kinds_with_adapter_version",
     "mutation_receipts_kinds_with_adapter_activation",
     "mutation_receipts_kinds_with_adapter_access",
-    "mutation_receipts_kinds_with_adapter_source",
+    "mutation_receipts_kinds_without_adapter_activation",
+    "mutation_receipts_kinds_with_account_role",
 )
 _MUTATION_RECEIPT_RESOURCE_CHECK = (
     "(resource_kind = 'run' AND run_id IS NOT NULL AND prefect_key IS NOT NULL) OR "
@@ -998,12 +1036,12 @@ _EVENT_ORDER_CLAUSES: dict[str, str] = {
 _EVENT_RESOURCE_BATCH = 500
 _SELECT_AUDIT_LINKS = "SELECT event_id FROM audit_events WHERE run_id = ? ORDER BY created_at, event_id"
 
-_SCHEDULE_COLUMNS = """schedule_id, name, config_id, registry_version, cron, timezone, write_target,
+_SCHEDULE_COLUMNS = """schedule_id, name, config_id, registry_version, cron, timezone, operation, write_target,
 write_when_left_out, left_out_set_by, left_out_set_at, overlap_policy, start_late_by_at_most_seconds, state,
 state_reason, owner, consecutive_failures, last_start_at, prefect_schedule_id, prefect_synced, waiting_start_at,
 created_at, updated_at"""
 _INSERT_SCHEDULE = (
-    "INSERT INTO schedules (" + _SCHEDULE_COLUMNS + ") VALUES (" + ", ".join("?" for _ in range(22)) + ")"  # noqa: S608 - module constants only.
+    "INSERT INTO schedules (" + _SCHEDULE_COLUMNS + ") VALUES (" + ", ".join("?" for _ in range(23)) + ")"  # noqa: S608 - module constants only.
 )
 _SELECT_SCHEDULE = "SELECT " + _SCHEDULE_COLUMNS + " FROM schedules WHERE schedule_id = ?"  # noqa: S608 - module constants only.
 # Takes the write lock of one schedule row before anything is read from it, the same
@@ -1020,7 +1058,7 @@ _SCHEDULE_LIST_ORDER = " ORDER BY created_at DESC, schedule_id DESC LIMIT ?"
 # What a change of a schedule writes. The admission of a start and the end of a scheduled run
 # own ``last_start_at``, ``waiting_start_at`` and ``consecutive_failures``; the count is
 # written here only to set it to zero.
-_UPDATE_SCHEDULE = """UPDATE schedules SET registry_version = ?, cron = ?, timezone = ?, write_target = ?,
+_UPDATE_SCHEDULE = """UPDATE schedules SET registry_version = ?, cron = ?, timezone = ?, operation = ?, write_target = ?,
 write_when_left_out = ?, left_out_set_by = ?, left_out_set_at = ?, overlap_policy = ?,
 start_late_by_at_most_seconds = ?, state = ?, state_reason = ?, owner = ?, consecutive_failures = ?,
 prefect_schedule_id = ?, prefect_synced = ?, updated_at = ? WHERE schedule_id = ?"""
@@ -1034,7 +1072,7 @@ _SCHEDULE_TRANSITIONS: dict[str, frozenset[str]] = {
 }
 _SCHEDULE_FIXED_FIELDS = ("name", "config_id", "created_at")
 # The settings whose change ends the start that waits under the `queue` policy.
-_SCHEDULE_WAIT_FIELDS = ("cron", "timezone", "overlap_policy")
+_SCHEDULE_WAIT_FIELDS = ("cron", "timezone", "overlap_policy", "operation")
 
 
 def _ends_waiting_start(stored: ScheduleRecord, changed: ScheduleRecord) -> bool:
@@ -1097,13 +1135,14 @@ _AUTOMATIC_RESUME_TRANSITIONS: dict[AutomaticResumeState, frozenset[AutomaticRes
 }
 # The run of one start of a schedule. Bound to the schedule ID and the start time in UTC.
 _SELECT_RUN_OF_START = "SELECT run_id FROM product_runs WHERE schedule_id = ? AND scheduled_start_at = ?"
-# The schedule of a scheduled run whose ``sync`` execution ended. A stage that a person
-# starts on the run afterwards, such as an ``apply``, is not the end of the scheduled run.
+# The schedule of a scheduled run whose scheduled stage ended: the execution whose purpose is
+# the operation of the run, ``sync`` or ``plan``. A stage that a person starts on the run
+# afterwards, such as an ``apply``, is not the end of the scheduled run.
 # Bound to the run ID twice and the flow run ID.
 _SELECT_SCHEDULE_OF_ENDED_SYNC = (
     "SELECT schedule_id FROM product_runs WHERE run_id = ? AND trigger_type = 'scheduled' AND EXISTS "
     "(SELECT 1 FROM prefect_executions WHERE prefect_executions.run_id = ? "
-    "AND prefect_executions.flow_run_id = ? AND prefect_executions.purpose = 'sync')"
+    "AND prefect_executions.flow_run_id = ? AND prefect_executions.purpose = product_runs.operation)"
 )
 # The execution that an automatic resume row interrupted, for the automatic resume that the
 # row started. Bound to the run ID and the flow run ID of the automatic resume.
@@ -1389,7 +1428,10 @@ class _RunStore(Protocol):  # pylint: disable=too-many-public-methods
         claimed_at: datetime,
         admission_deadline_at: datetime,
         claim_verifier: str,
+        expected_stage: str | None,
     ) -> bool: ...
+
+    def last_write_actor(self, run_id: str) -> str | None: ...
 
     def mark_execution_stalled(self, run_id: str, flow_run_id: str, *, stalled_at: datetime) -> bool: ...
 
@@ -1580,6 +1622,7 @@ class _RunStore(Protocol):  # pylint: disable=too-many-public-methods
         self,
         schedule: ScheduleRecord,
         *,
+        authorized_by: str | None = None,
         events: Sequence[AuditEvent] = (),
         declarations: DeclarationSource = PACKAGED_DECLARATIONS,
         secrets: Sequence[str] = (),
@@ -1595,6 +1638,7 @@ class _RunStore(Protocol):  # pylint: disable=too-many-public-methods
         self,
         schedule: ScheduleRecord,
         *,
+        authorized_by: str | None = None,
         expected_updated_at: datetime | None = None,
         events: Sequence[AuditEvent] = (),
         declarations: DeclarationSource = PACKAGED_DECLARATIONS,
@@ -1652,8 +1696,10 @@ class _RunStore(Protocol):  # pylint: disable=too-many-public-methods
         password_hash: str | None,
         administrator: bool = False,
         environment_managed: bool = False,
+        custodian_id: str | None = None,
         now: datetime | None = None,
         event_for: Callable[[str], AuditEvent] | None = None,
+        managed_by: AccountAuthority | None = None,
     ) -> Account: ...
 
     def lookup_account(self, account_id: str) -> Account | None: ...
@@ -1664,8 +1710,34 @@ class _RunStore(Protocol):  # pylint: disable=too-many-public-methods
 
     def list_accounts(self, *, disabled: bool | None = None) -> tuple[Account, ...]: ...
 
+    def handoff_required_for(self, account_id: str) -> tuple[str, ...]: ...
+
+    def decide_account_role(
+        self,
+        receipt: MutationReceipt,
+        role: Role,
+        *,
+        granted: bool,
+        event: AuditEvent,
+        credential_id: str | None = None,
+    ) -> MutationReceipt: ...
+
+    def review_role_request(
+        self, receipt: MutationReceipt, *, approve: bool, credential_id: str | None = None
+    ) -> AccountRoleRequest: ...
+
+    def list_role_requests(self, actor: str, *, after: str, limit: int) -> tuple[AccountRoleRequest, ...]: ...
+
+    def set_account_role(self, account_id: str, role: Role, *, granted: bool) -> bool: ...
+
     def set_account_level(
-        self, account_id: str, *, administrator: bool, now: datetime | None = None, event: AuditEvent | None = None
+        self,
+        account_id: str,
+        *,
+        administrator: bool,
+        now: datetime | None = None,
+        event: AuditEvent | None = None,
+        credential_id: str | None = None,
     ) -> bool: ...
 
     def set_account_password_hash(
@@ -1681,17 +1753,37 @@ class _RunStore(Protocol):  # pylint: disable=too-many-public-methods
         keep_session_id: str | None = None,
         clear_sign_in_name: str | None = None,
         now: datetime | None = None,
+        managed_by: AccountAuthority | None = None,
+        handoff: bool = False,
+        checked: Account | None = None,
     ) -> bool: ...
 
     def disable_account(
-        self, account_id: str, *, now: datetime | None = None, event: AuditEvent | None = None
+        self,
+        account_id: str,
+        *,
+        now: datetime | None = None,
+        event: AuditEvent | None = None,
+        managed_by: AccountAuthority | None = None,
     ) -> bool: ...
 
     def enable_account(
-        self, account_id: str, *, now: datetime | None = None, event: AuditEvent | None = None
+        self,
+        account_id: str,
+        *,
+        now: datetime | None = None,
+        event: AuditEvent | None = None,
+        managed_by: AccountAuthority | None = None,
     ) -> bool: ...
 
-    def delete_account(self, account_id: str, *, event: AuditEvent, now: datetime | None = None) -> Account | None: ...
+    def delete_account(
+        self,
+        account_id: str,
+        *,
+        event: AuditEvent,
+        now: datetime | None = None,
+        managed_by: AccountAuthority | None = None,
+    ) -> Account | None: ...
 
     def create_account_token(
         self,
@@ -1703,11 +1795,19 @@ class _RunStore(Protocol):  # pylint: disable=too-many-public-methods
         environment_managed: bool = False,
         now: datetime | None = None,
         event: AuditEvent | None = None,
+        issuing_credential: str | None = None,
     ) -> AccountToken: ...
 
     def list_account_tokens(self, account_id: str) -> tuple[AccountToken, ...]: ...
 
-    def delete_account_token(self, account_id: str, token_id: str, *, event: AuditEvent | None = None) -> bool: ...
+    def delete_account_token(
+        self,
+        account_id: str,
+        token_id: str,
+        *,
+        event: AuditEvent | None = None,
+        managed_by: AccountAuthority | None = None,
+    ) -> bool: ...
 
     def delete_account_tokens(self, account_id: str) -> int: ...
 
@@ -1747,7 +1847,9 @@ class _RunStore(Protocol):  # pylint: disable=too-many-public-methods
         self, name: str, *, now: datetime | None = None, bound: int = SIGN_IN_ATTEMPTS_BOUND
     ) -> SignInAttempt: ...
 
-    def clear_sign_in_attempts(self, name: str, *, event: AuditEvent | None = None) -> bool: ...
+    def clear_sign_in_attempts(
+        self, name: str, *, event: AuditEvent | None = None, managed_target: tuple[str, AccountAuthority] | None = None
+    ) -> bool: ...
 
     def create_stored_credential(
         self,
@@ -2052,6 +2154,12 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
                     for statement in _SCHEMA.split(";"):
                         if statement.strip():
                             cursor.execute(statement)
+                    column_query = (
+                        _SELECT_SQLITE_TABLE_COLUMNS if self._dialect == "sqlite" else _SELECT_POSTGRESQL_TABLE_COLUMNS
+                    )
+                    cursor.execute(self._sql(column_query), ("schedules",))
+                    if "operation" not in {row[0] for row in cursor.fetchall()}:
+                        cursor.execute("ALTER TABLE schedules ADD COLUMN operation TEXT NOT NULL DEFAULT 'sync'")
                     self._ensure_run_listing_indexes(cursor)
                     self._ensure_mutation_receipt_resource_constraint(cursor)
                     self._ensure_configuration_binding_constraint(cursor)
@@ -2572,6 +2680,7 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
         claimed_at: datetime,
         admission_deadline_at: datetime,
         claim_verifier: str,
+        expected_stage: str | None,
     ) -> bool:
         """Atomically assign an unclaimed, non-terminal execution to one worker."""
         statement = (
@@ -2593,8 +2702,75 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
             )
             if cursor.rowcount != 1:
                 return False
+            # The CAS above and the authorizer's account lock are in this transaction.
+            # A role change therefore commits either before the actual claim or after it.
+            cursor.execute(
+                self._sql(
+                    "SELECT e.purpose, r.actor FROM prefect_executions e LEFT JOIN mutation_receipts r "
+                    "ON r.receipt_id = e.mutation_receipt_id AND r.run_id = e.run_id AND r.operation = e.purpose "
+                    "WHERE e.run_id = ? AND e.flow_run_id = ?"
+                ),
+                (run_id, flow_run_id),
+            )
+            row = cursor.fetchone()
+            assert row is not None
+            purpose, actor = row
+            if (expected_stage is not None and purpose != expected_stage) or not self._claim_authorized(
+                cursor, run_id, purpose, actor
+            ):
+                # A refused claim can never be retried after a later grant. No worker acquired
+                # a proof or dispatched writes. An interrupted run stays available for recovery.
+                cursor.execute(
+                    self._sql(
+                        "UPDATE prefect_executions SET claimed_at = NULL, claiming_worker_id = NULL, terminal_at = ?, "
+                        "terminal_state = 'abandoned', terminal_outcome = 'abandoned' WHERE run_id = ? AND flow_run_id = ?"
+                    ),
+                    (_utc_iso(claimed_at), run_id, flow_run_id),
+                )
+                cursor.execute(
+                    self._sql(_UPDATE_LATEST_EXECUTION_TERMINAL),
+                    ("abandoned", "abandoned", _utc_iso(claimed_at), run_id, flow_run_id),
+                )
+                self._keep_interrupted_run_resumable(cursor, run_id)
+                return False
             self._bind_execution_verifier(cursor, run_id, flow_run_id, claim_verifier)
             return True
+
+    def _claim_authorized(self, cursor: _Cursor, run_id: str, purpose: str, actor: str | None) -> bool:
+        if purpose not in WRITE_PURPOSES and actor != AUTOMATIC_RESUME_ACTOR:
+            return True
+        if actor == AUTOMATIC_RESUME_ACTOR:
+            actor = self._last_write_actor(cursor, run_id)
+        if actor is None:
+            return False
+        try:
+            account = account_statements.lock_active_account(cursor, self._sql, actor)
+        except account_statements.AccountNotActiveError:
+            return False
+        return Permission.APPLY in effective_permissions(
+            account.roles,
+            administrator=account.administrator,
+            worker=account.environment_managed and account.name == "worker",
+        )
+
+    def _last_write_actor(self, cursor: _Cursor, run_id: str) -> str | None:
+        # Automatic continuations use the last claimed human write, including a manual
+        # takeover. A missing historical receipt makes the identity unprovable.
+        cursor.execute(
+            self._sql(
+                "SELECT r.actor FROM prefect_executions e LEFT JOIN mutation_receipts r "
+                "ON r.receipt_id = e.mutation_receipt_id AND r.run_id = e.run_id AND r.operation = e.purpose "
+                "WHERE e.run_id = ? AND e.claimed_at IS NOT NULL AND e.purpose IN ('apply', 'sync', 'resume') "
+                "AND (r.actor IS NULL OR r.actor <> ?) ORDER BY e.position DESC LIMIT 1"
+            ),
+            (run_id, AUTOMATIC_RESUME_ACTOR),
+        )
+        row = cursor.fetchone()
+        return None if row is None else row[0]
+
+    def last_write_actor(self, run_id: str) -> str | None:
+        with self._reading() as cursor:
+            return self._last_write_actor(cursor, run_id)
 
     def _bind_execution_verifier(self, cursor: _Cursor, run_id: str, flow_run_id: str, claim_verifier: str) -> None:
         cursor.execute(
@@ -3575,7 +3751,10 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
         verdict: _ScheduledRunVerdict,
         ended_at: datetime,
     ) -> None:
-        """Update a schedule's count of failed runs in a row when the ``sync`` of its run ends (FR-032).
+        """Update a schedule's count of failed runs in a row when its run's scheduled stage ends (FR-032).
+
+        The scheduled stage is the execution whose purpose is the operation of the run: ``sync``
+        for a sync schedule, ``plan`` for a plan schedule.
 
         Runs with the caller's cursor, so the count, the stop and its event are saved in the
         transaction that saves the end of the run. ``succeeded`` sets the count to zero and
@@ -4884,6 +5063,7 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
         self,
         schedule: ScheduleRecord,
         *,
+        authorized_by: str | None = None,
         events: Sequence[AuditEvent] = (),
         declarations: DeclarationSource = PACKAGED_DECLARATIONS,
         secrets: Sequence[str] = (),
@@ -4909,6 +5089,8 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
             raise ValueError(msg)
         try:
             with self._transaction() as cursor:
+                if authorized_by is not None:
+                    self._require_schedule_authority(cursor, authorized_by, schedule.operation)
                 self._refuse_schedule_conflict(cursor, schedule)
                 self._require_schedule_version_valid(
                     cursor, schedule.config_id, schedule.registry_version, declarations, secrets
@@ -4928,6 +5110,16 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
             with self._reading() as cursor:
                 self._refuse_schedule_conflict(cursor, schedule)
             raise
+
+    def _require_schedule_authority(self, cursor: _Cursor, actor: str, *operations: str) -> None:
+        try:
+            account = account_statements.lock_active_account(cursor, self._sql, actor)
+        except account_statements.AccountNotActiveError:
+            msg = "the schedule actor is unavailable"
+            raise PermissionError(msg) from None
+        if not all(account.allows(schedule_permission(operation)) for operation in operations):
+            msg = "the account lacks authority for this schedule operation"
+            raise PermissionError(msg)
 
     def _require_schedule_version_valid(  # pylint: disable=too-many-arguments,too-many-positional-arguments
         self,
@@ -5023,6 +5215,12 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
         if filters.config_id is not None:
             conditions.append(_SCHEDULE_LIST_CONFIGURATION)
             parameters.append(filters.config_id)
+        if filters.prefect_synced is not None:
+            conditions.append("prefect_synced = ?")
+            parameters.append(filters.prefect_synced)
+        if filters.operation is not None:
+            conditions.append("operation = ?")
+            parameters.append(filters.operation)
         if filters.state is None:
             conditions.append(_SCHEDULE_LIST_NOT_DELETED)
         else:
@@ -5039,6 +5237,7 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
         self,
         schedule: ScheduleRecord,
         *,
+        authorized_by: str | None = None,
         expected_updated_at: datetime | None = None,
         events: Sequence[AuditEvent] = (),
         declarations: DeclarationSource = PACKAGED_DECLARATIONS,
@@ -5075,6 +5274,8 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
             if expected_updated_at is not None and stored.updated_at != expected_updated_at:
                 msg = f"schedule {schedule.schedule_id!r} changed after it was read"
                 raise ScheduleChangedError(msg)
+            if authorized_by is not None:
+                self._require_schedule_authority(cursor, authorized_by, stored.operation, schedule.operation)
             for field in _SCHEDULE_FIXED_FIELDS:
                 if getattr(schedule, field) != getattr(stored, field):
                     msg = f"a change cannot set the {field} of a schedule"
@@ -5103,7 +5304,8 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
                     schedule.registry_version,
                     schedule.cron,
                     schedule.timezone,
-                    schedule.write_target,
+                    schedule.operation,
+                    schedule.write_target or "",
                     schedule.write_when_left_out,
                     schedule.left_out_set_by,
                     None if schedule.left_out_set_at is None else _utc_iso(schedule.left_out_set_at),
@@ -5410,6 +5612,7 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
             )
             raise ScheduledStartAlreadyRecordedError(msg)
         _refuse_stale_decision(schedule, decision)
+        self._check_start_authority(cursor, schedule, decision)
         if isinstance(decision, ScheduledStartRun) and receipt_age_limit is not None:
             self._refuse_run_started_since(cursor, schedule.config_id, now - receipt_age_limit)
         for kept_run_id in decision.kept_run_ids:
@@ -5475,6 +5678,24 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
             msg = f"run {in_progress!r} of configuration {config_id!r} started after the decision to run"
             raise ScheduleChangedError(msg)
 
+    def _check_start_authority(
+        self, cursor: _Cursor, schedule: ScheduleRecord, decision: ScheduledStartDecision
+    ) -> None:
+        """Order a start's owner decision with a disable or a deletion of the owner in the same transaction."""
+        try:
+            account_statements.lock_active_account(cursor, self._sql, schedule.owner)
+            loss = None
+        except account_statements.AccountNotActiveError:
+            loss = "owner-not-found"
+        expected = (
+            decision.cause
+            if isinstance(decision, ScheduledStartNotRun) and decision.cause == "owner-not-found"
+            else None
+        )
+        if expected != loss:
+            msg = "schedule owner authority changed during admission"
+            raise ScheduleChangedError(msg)
+
     def _stop_for_cause(self, cursor: _Cursor, schedule_id: str, cause: str | None, now: datetime) -> None:
         """Stop the schedule when the cause of the decision is ``approval-required`` or ``owner-not-found``.
 
@@ -5489,10 +5710,10 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
             return
         cursor.execute(
             self._sql(
-                "UPDATE schedules SET state = 'stopped', state_reason = ?, "
+                "UPDATE schedules SET state = ?, state_reason = ?, "
                 "prefect_synced = FALSE, waiting_start_at = NULL, updated_at = ? WHERE schedule_id = ?"
             ),
-            (cause, _utc_iso(now), schedule_id),
+            ("stopped", cause, _utc_iso(now), schedule_id),
         )
 
     def _insert_scheduled_run(  # pylint: disable=too-many-arguments,too-many-positional-arguments
@@ -5510,6 +5731,7 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
         from_schedule = (schedule.schedule_id, schedule.owner, schedule.config_id, schedule.registry_version)
         if (
             (run.schedule_id, run.actor, run.config_id, run.registry_version) != from_schedule
+            or run.operation != schedule.operation
             or run.scheduled_start_at != scheduled_start_at
             or decision.branch_review is not (schedule.write_target == "branch-review")
         ):
@@ -5531,13 +5753,14 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
         receipt = _scheduled_start_receipt(run, flow_run_id, now)
         self._insert_product_run_row(cursor, run)
         cursor.execute(self._sql(_INSERT_MUTATION_RECEIPT), _receipt_values(receipt))
-        cursor.execute(
-            self._sql("INSERT INTO write_admissions (run_id, receipt_id, operation) VALUES (?, ?, ?)"),
-            (run.run_id, receipt.receipt_id, receipt.operation),
-        )
+        if schedule.operation == "sync":
+            cursor.execute(
+                self._sql("INSERT INTO write_admissions (run_id, receipt_id, operation) VALUES (?, ?, ?)"),
+                (run.run_id, receipt.receipt_id, receipt.operation),
+            )
         link = PrefectExecutionLink(
             flow_run_id=flow_run_id,
-            purpose="sync",
+            purpose=schedule.operation,
             attempt=1,
             submitted_at=now,
             claimed_at=now,
@@ -5608,8 +5831,10 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
         password_hash: str | None,
         administrator: bool = False,
         environment_managed: bool = False,
+        custodian_id: str | None = None,
         now: datetime | None = None,
         event_for: Callable[[str], AuditEvent] | None = None,
+        managed_by: AccountAuthority | None = None,
     ) -> Account:
         """Create an active account with a new identifier and a new short identifier.
 
@@ -5624,6 +5849,13 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
         for _attempt in range(_ACCOUNT_IDENTIFIER_ATTEMPTS):
             try:
                 with self._transaction() as cursor:
+                    if managed_by:
+                        subjects, _ = account_statements.lock_access_participants(cursor, self._sql, managed_by.actor)
+                        managed_by.recheck(cursor, self._sql)
+                        manager = account_statements.require_manager(
+                            subjects, managed_by.actor, administrator=administrator
+                        )
+                        custodian_id = None if manager.administrator else managed_by.actor
                     account = account_statements.create_account(
                         cursor,
                         self._sql,
@@ -5631,6 +5863,7 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
                         password_hash=password_hash,
                         administrator=administrator,
                         environment_managed=environment_managed,
+                        custodian_id=custodian_id,
                         now=created_at,
                     )
                     if event_for is not None:
@@ -5671,14 +5904,202 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
         with self._reading() as cursor:
             return account_statements.list_accounts(cursor, self._sql, disabled=disabled)
 
+    def _record_role_receipt(self, cursor: _Cursor, receipt: MutationReceipt) -> MutationReceipt | None:
+        """Reserve the caller's key, or return the original outcome for exactly the same request."""
+        cursor.execute(
+            self._sql(_INSERT_MUTATION_RECEIPT + " ON CONFLICT (actor, key_digest) DO NOTHING"),
+            _receipt_values(receipt),
+        )
+        if cursor.rowcount:
+            return None
+        cursor.execute(self._sql(_SELECT_MUTATION_RECEIPT), (receipt.actor, receipt.key_digest))
+        row = cursor.fetchone()
+        if row is None or (prior := _receipt_from_row(row)).request_fingerprint != receipt.request_fingerprint:
+            raise account_statements.RoleDecisionError(account_statements.ROLE_KEY_CONFLICT)
+        return prior
+
+    def handoff_required_for(self, account_id: str) -> tuple[str, ...]:
+        """Report which grants require independent password handoff for this account."""
+        with self._reading() as cursor:
+            return account_statements.handoff_required_for(cursor, self._sql, account_id)
+
+    def decide_account_role(
+        self,
+        receipt: MutationReceipt,
+        role: Role,
+        *,
+        granted: bool,
+        event: AuditEvent,
+        credential_id: str | None = None,
+    ) -> MutationReceipt:
+        """Apply a held role to a peer, or persist an inert request for independent review."""
+        with self._transaction() as cursor:
+            subjects, custodians = account_statements.lock_access_participants(
+                cursor, self._sql, receipt.resource_id, receipt.actor
+            )
+            account_statements.AccountAuthority(receipt.actor, credential_id).recheck(cursor, self._sql)
+            manager = account_statements.require_manager(subjects, receipt.actor)
+            target = account_statements.require_target(subjects, receipt.resource_id)
+            direct = manager.administrator or (role in manager.roles and manager.account_id != target.account_id)
+            if direct and granted:
+                account_statements.require_custody(target, subjects, custodians, role=role)
+            request_id = f"req-{uuid4().hex}"
+            if not direct:
+                receipt = receipt.model_copy(
+                    update={
+                        "response_status": 202,
+                        "response_body": {
+                            **(receipt.response_body or {}),
+                            "state": "pending",
+                            "request_id": request_id,
+                        },
+                    }
+                )
+            replay = self._record_role_receipt(cursor, receipt)
+            if replay is not None:
+                if replay.response_status == 200 and not direct:
+                    raise account_statements.RoleDecisionError(account_statements.ROLE_CHANGE_FORBIDDEN)
+                return replay
+            if direct:
+                account_statements.set_account_role(cursor, self._sql, target.account_id, role, granted=granted)
+            else:
+                if (role in target.roles) == granted:
+                    raise account_statements.RoleDecisionError(account_statements.ROLE_REQUEST_CONFLICT)
+                cursor.execute(
+                    self._sql(
+                        "INSERT INTO account_role_requests (request_id, requester_id, target_id, role, action, state, created_at) "
+                        "VALUES (?, ?, ?, ?, ?, 'pending', ?)"
+                    ),
+                    (
+                        request_id,
+                        receipt.actor,
+                        target.account_id,
+                        role.value,
+                        "grant" if granted else "revoke",
+                        receipt.created_at.isoformat(),
+                    ),
+                )
+                event = event.model_copy(
+                    update={
+                        "event_type": "infrahub_sync.account.role_requested",
+                        "outcome": "pending",
+                        "details": EventDetails(reason_detail={"request_id": request_id}),
+                    }
+                )
+            self._insert_event(cursor, event)
+            return receipt
+
+    def review_role_request(
+        self, receipt: MutationReceipt, *, approve: bool, credential_id: str | None = None
+    ) -> AccountRoleRequest:
+        """Revalidate all parties, record the terminal decision and update rights exactly once.
+
+        An approval rechecks the requester, the target and the role the target holds. A decline
+        changes no right, so it only needs an independent administrator: a request whose requester
+        lost Account Manager, whose target is disabled or deleted, or that no longer applies can
+        still be declined instead of staying pending.
+        """
+        with self._transaction() as cursor:
+            before = account_statements.read_role_request(cursor, self._sql, receipt.resource_id)
+            subjects, custodians = account_statements.lock_access_participants(
+                cursor, self._sql, before.target_id, before.requester_id, receipt.actor
+            )
+            request = account_statements.read_role_request(cursor, self._sql, before.request_id)
+            account_statements.AccountAuthority(receipt.actor, credential_id).recheck(cursor, self._sql)
+            account_statements.require_manager(subjects, receipt.actor, administrator=True)
+            if receipt.actor in (request.target_id, request.requester_id):
+                raise account_statements.RoleDecisionError(account_statements.ROLE_CHANGE_FORBIDDEN)
+            granted = request.action == "grant"
+            target = None
+            if approve:
+                account_statements.require_manager(subjects, request.requester_id)
+                target = account_statements.require_target(subjects, request.target_id)
+                if granted:
+                    account_statements.require_custody(target, subjects, custodians, role=request.role)
+            state = "approved" if approve else "declined"
+            decision = request.model_copy(
+                update={"state": state, "decider_id": receipt.actor, "decided_at": receipt.created_at}
+            )
+            result = request if request.state != "pending" else decision
+            receipt = receipt.model_copy(update={"response_body": result.model_dump(mode="json")})
+            self._record_role_receipt(cursor, receipt)
+            if request.state != "pending":
+                if request.state != state:
+                    raise account_statements.RoleDecisionError(account_statements.ROLE_REQUEST_CONFLICT)
+                return request
+            if target is not None:
+                if (request.role in target.roles) == granted:
+                    raise account_statements.RoleDecisionError(account_statements.ROLE_REQUEST_CONFLICT)
+                account_statements.set_account_role(cursor, self._sql, request.target_id, request.role, granted=granted)
+            cursor.execute(
+                self._sql(
+                    "UPDATE account_role_requests SET state = ?, decider_id = ?, decided_at = ? WHERE request_id = ?"
+                ),
+                (state, receipt.actor, receipt.created_at.isoformat(), request.request_id),
+            )
+            self._insert_event(
+                cursor,
+                AuditEvent(
+                    event_id=f"a-{uuid4().hex}",
+                    run_id=None,
+                    actor=receipt.actor,
+                    outcome=state,
+                    reason=None,
+                    operation=f"{receipt.operation}-{request.action}-{request.role.value}",
+                    event_type="infrahub_sync.account.role_decided",
+                    created_at=receipt.created_at,
+                    related=tuple(
+                        RelatedResource(kind="account", id=i)
+                        for i in sorted({receipt.actor, request.requester_id, request.target_id})
+                    ),
+                    details=EventDetails(reason_detail={"request_id": request.request_id}),
+                ),
+            )
+            return decision
+
+    def list_role_requests(self, actor: str, *, after: str, limit: int) -> tuple[AccountRoleRequest, ...]:
+        """Read a cursor page scoped to the current manager.
+
+        A read: the web interface polls it, so it takes no account row lock and no write
+        transaction, which on SQLite would wait for every other writer.
+        """
+        with self._reading() as cursor:
+            account = account_statements.read_account(cursor, self._sql, actor)
+            manager = account_statements.require_manager({} if account is None else {actor: account}, actor)
+            return account_statements.list_role_requests(
+                cursor, self._sql, None if manager.administrator else actor, after, limit
+            )
+
+    def set_account_role(self, account_id: str, role: Role, *, granted: bool) -> bool:
+        """Change one assignment in the account row's transaction. Return whether it changed."""
+        with self._transaction() as cursor:
+            subjects, custodians = account_statements.lock_access_participants(cursor, self._sql, account_id)
+            if granted and (target := subjects.get(account_id)) is not None:
+                account_statements.require_custody(target, subjects, custodians, role=role)
+            return account_statements.set_account_role(cursor, self._sql, account_id, role, granted=granted)
+
     def set_account_level(
-        self, account_id: str, *, administrator: bool, now: datetime | None = None, event: AuditEvent | None = None
+        self,
+        account_id: str,
+        *,
+        administrator: bool,
+        now: datetime | None = None,
+        event: AuditEvent | None = None,
+        credential_id: str | None = None,
     ) -> bool:
         """Set whether the account is an administrator, and write ``event`` in the same transaction.
 
         Return whether an account changed; the event is written only then.
         """
         with self._transaction() as cursor:
+            subjects, custodians = account_statements.lock_access_participants(
+                cursor, self._sql, account_id, *((event.actor,) if event else ())
+            )
+            if event:
+                account_statements.AccountAuthority(event.actor, credential_id).recheck(cursor, self._sql)
+                account_statements.require_manager(subjects, event.actor, administrator=True)
+            if administrator and (target := subjects.get(account_id)) is not None:
+                account_statements.require_custody(target, subjects, custodians, promotion=True)
             changed = account_statements.set_account_level(
                 cursor, self._sql, account_id, administrator=administrator, now=_now(now)
             )
@@ -5702,6 +6123,9 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
         keep_session_id: str | None = None,
         clear_sign_in_name: str | None = None,
         now: datetime | None = None,
+        managed_by: AccountAuthority | None = None,
+        handoff: bool = False,
+        checked: Account | None = None,
     ) -> bool:
         """Store a new password hash, end the sessions and write the event, in one transaction.
 
@@ -5710,6 +6134,28 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
         changed; nothing is written when no account that is not deleted has the identifier.
         """
         with self._transaction() as cursor:
+            if managed_by:
+                manager = account_statements.require_management(
+                    cursor, self._sql, account_id, managed_by, administrator=handoff
+                )
+                if handoff:
+                    if managed_by.actor == account_id:
+                        raise account_statements.RoleDecisionError(account_statements.ROLE_CHANGE_FORBIDDEN)
+                    cursor.execute(self._sql("DELETE FROM account_custody WHERE account_id = ?"), (account_id,))
+                    cursor.execute(
+                        self._sql("DELETE FROM account_prior_custodians WHERE account_id = ?"), (account_id,)
+                    )
+                    account_statements.delete_tokens(cursor, self._sql, account_id)
+                elif not manager.administrator:
+                    account_statements.record_custody(cursor, self._sql, account_id, managed_by.actor)
+                    account_statements.delete_tokens(cursor, self._sql, account_id)
+            if checked is not None:
+                if handoff:
+                    latest = account_statements.read_account(cursor, self._sql, account_id)
+                    if latest is None or latest.password_hash != checked.password_hash:
+                        raise account_statements.RoleDecisionError(account_statements.HANDOFF_STALE)
+                else:
+                    account_statements.lock_active_account(cursor, self._sql, account_id, signed_in=checked)
             if not account_statements.set_account_password_hash(
                 cursor, self._sql, account_id, password_hash=password_hash, now=_now(now)
             ):
@@ -5723,26 +6169,51 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
             self._insert_event(cursor, event)
             return True
 
-    def disable_account(self, account_id: str, *, now: datetime | None = None, event: AuditEvent | None = None) -> bool:
+    def disable_account(
+        self,
+        account_id: str,
+        *,
+        now: datetime | None = None,
+        event: AuditEvent | None = None,
+        managed_by: AccountAuthority | None = None,
+    ) -> bool:
         """Disable the account, delete its tokens and its sessions, and write ``event``, in one transaction.
 
         Return whether an account changed; the event is written only then.
         """
         with self._transaction() as cursor:
+            if managed_by:
+                account_statements.require_management(cursor, self._sql, account_id, managed_by)
             changed = account_statements.disable_account(cursor, self._sql, account_id, now=_now(now))
             if changed and event is not None:
                 self._insert_event(cursor, event)
             return changed
 
-    def enable_account(self, account_id: str, *, now: datetime | None = None, event: AuditEvent | None = None) -> bool:
+    def enable_account(
+        self,
+        account_id: str,
+        *,
+        now: datetime | None = None,
+        event: AuditEvent | None = None,
+        managed_by: AccountAuthority | None = None,
+    ) -> bool:
         """Enable the account and write ``event``, in one transaction. Return whether an account changed."""
         with self._transaction() as cursor:
+            if managed_by:
+                account_statements.require_management(cursor, self._sql, account_id, managed_by)
             changed = account_statements.enable_account(cursor, self._sql, account_id, now=_now(now))
             if changed and event is not None:
                 self._insert_event(cursor, event)
             return changed
 
-    def delete_account(self, account_id: str, *, event: AuditEvent, now: datetime | None = None) -> Account | None:
+    def delete_account(
+        self,
+        account_id: str,
+        *,
+        event: AuditEvent,
+        now: datetime | None = None,
+        managed_by: AccountAuthority | None = None,
+    ) -> Account | None:
         """Delete the account and write the event of the deletion, in one transaction.
 
         Return the account as it was before the deletion, or nothing when no account that is not
@@ -5750,6 +6221,8 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
         the deletion back.
         """
         with self._transaction() as cursor:
+            if managed_by:
+                account_statements.require_management(cursor, self._sql, account_id, managed_by)
             deleted = account_statements.delete_account(cursor, self._sql, account_id, now=_now(now))
             if deleted is not None:
                 self._insert_event(cursor, event)
@@ -5765,6 +6238,7 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
         environment_managed: bool = False,
         now: datetime | None = None,
         event: AuditEvent | None = None,
+        issuing_credential: str | None = None,
     ) -> AccountToken:
         """Create an API token row from the digest of its value, and write ``event``, in one transaction.
 
@@ -5779,6 +6253,8 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
         try:
             with self._transaction() as cursor:
                 account_statements.lock_active_account(cursor, self._sql, account_id)
+                if issuing_credential is not None:
+                    account_statements.require_current_credential(cursor, self._sql, account_id, issuing_credential)
                 token = account_statements.create_token(
                     cursor,
                     self._sql,
@@ -5811,12 +6287,21 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
         with self._reading() as cursor:
             return account_statements.list_tokens(cursor, self._sql, account_id)
 
-    def delete_account_token(self, account_id: str, token_id: str, *, event: AuditEvent | None = None) -> bool:
+    def delete_account_token(
+        self,
+        account_id: str,
+        token_id: str,
+        *,
+        event: AuditEvent | None = None,
+        managed_by: AccountAuthority | None = None,
+    ) -> bool:
         """Delete one API token of the account and write ``event``, in one transaction.
 
         Return whether a token was deleted; the event is written only then.
         """
         with self._transaction() as cursor:
+            if managed_by:
+                account_statements.require_management(cursor, self._sql, account_id, managed_by)
             deleted = account_statements.delete_token(cursor, self._sql, account_id, token_id)
             if deleted and event is not None:
                 self._insert_event(cursor, event)
@@ -5965,12 +6450,16 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
                 cursor.execute(_SQLITE_BEGIN_IMMEDIATE)
             return account_statements.record_sign_in_failure(cursor, self._sql, name, now=_now(now), bound=bound)
 
-    def clear_sign_in_attempts(self, name: str, *, event: AuditEvent | None = None) -> bool:
+    def clear_sign_in_attempts(
+        self, name: str, *, event: AuditEvent | None = None, managed_target: tuple[str, AccountAuthority] | None = None
+    ) -> bool:
         """Delete the failed sign-ins counted for this name and write ``event``, in one transaction.
 
         Return whether a row was deleted. The event is written either way.
         """
         with self._transaction() as cursor:
+            if managed_target:
+                account_statements.require_management(cursor, self._sql, *managed_target)
             cleared = account_statements.clear_sign_in_attempts(cursor, self._sql, name)
             if event is not None:
                 self._insert_event(cursor, event)
@@ -7434,6 +7923,16 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
             observed_at=datetime.now(timezone.utc),
         )
 
+    def last_write_actor(self, run_id: str) -> str | None:
+        """Return the authorizer of the last claimed human write when its receipt proves the identity."""
+        return self._records.last_write_actor(run_id)
+
+    def writer_can_resume(self, run_id: str) -> bool:
+        """Check the current rights of the account that authorized the interrupted write."""
+        writer = self.last_write_actor(run_id)
+        account = self.lookup_account(writer) if writer else None
+        return account is not None and account.allows(Permission.APPLY)
+
     def claim_execution(
         self,
         run_id: str,
@@ -7442,6 +7941,7 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
         worker_id: str,
         claimed_at: datetime | None = None,
         admission_ttl_seconds: int = 300,
+        expected_stage: str | None = None,
         proof: SecretStr | None = None,
     ) -> bool:
         """Claim one pending execution; only a canonical Prefect worker UUID is accepted."""
@@ -7456,6 +7956,7 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
             worker_id=worker_id,
             claimed_at=effective_claimed_at,
             admission_deadline_at=admission_deadline_at,
+            expected_stage=expected_stage,
             claim_verifier=verifier(proof or new_claim_proof()),
         )
 
@@ -8045,6 +8546,7 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
         self,
         schedule: ScheduleRecord,
         *,
+        authorized_by: str | None = None,
         events: Sequence[AuditEvent] = (),
         secrets: Sequence[str] = (),
         declarations: DeclarationSource | None = None,
@@ -8066,6 +8568,7 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
         """
         self._records.create_schedule(
             _redacted_schedule(schedule, secrets),
+            authorized_by=authorized_by,
             events=tuple(_redact_event(event, secrets) for event in events),
             declarations=PACKAGED_DECLARATIONS if declarations is None else declarations,
             secrets=secrets,
@@ -8085,6 +8588,7 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
         self,
         schedule: ScheduleRecord,
         *,
+        authorized_by: str | None = None,
         expected_updated_at: datetime | None = None,
         events: Sequence[AuditEvent] = (),
         secrets: Sequence[str] = (),
@@ -8106,6 +8610,7 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
         """
         return self._records.update_schedule(
             _redacted_schedule(schedule, secrets),
+            authorized_by=authorized_by,
             expected_updated_at=expected_updated_at,
             events=tuple(_redact_event(event, secrets) for event in events),
             declarations=PACKAGED_DECLARATIONS if declarations is None else declarations,
@@ -8249,8 +8754,10 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
         password_hash: str | None,
         administrator: bool = False,
         environment_managed: bool = False,
+        custodian_id: str | None = None,
         now: datetime | None = None,
         event_for: Callable[[str], AuditEvent] | None = None,
+        managed_by: AccountAuthority | None = None,
         secrets: Sequence[str] = (),
     ) -> Account:
         """Create an active account. ``password_hash`` is stored as given; the store reads no password.
@@ -8262,10 +8769,12 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
             AccountNameTakenError: an account that is not deleted has this name, in any letter case.
         """
         return self._records.create_account(
+            managed_by=managed_by,
             name=name,
             password_hash=password_hash,
             administrator=administrator,
             environment_managed=environment_managed,
+            custodian_id=custodian_id,
             now=now,
             event_for=None if event_for is None else lambda account_id: _redact_event(event_for(account_id), secrets),
         )
@@ -8286,6 +8795,38 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
         """Return the accounts that are not deleted, by name; only one state when ``disabled`` is given."""
         return self._records.list_accounts(disabled=disabled)
 
+    def handoff_required_for(self, account_id: str) -> tuple[str, ...]:
+        """Return the role keys and administrator promotion currently blocked by custody."""
+        return self._records.handoff_required_for(account_id)
+
+    def decide_account_role(
+        self,
+        receipt: MutationReceipt,
+        role: Role,
+        *,
+        granted: bool,
+        event: AuditEvent,
+        credential_id: str | None = None,
+    ) -> MutationReceipt:
+        """Apply or request a role change and store its fixed, credential-free receipt."""
+        return self._records.decide_account_role(
+            receipt, role, granted=granted, event=event, credential_id=credential_id
+        )
+
+    def review_role_request(
+        self, receipt: MutationReceipt, *, approve: bool, credential_id: str | None = None
+    ) -> AccountRoleRequest:
+        """Decide the exact, immutable request as the currently authorized administrator."""
+        return self._records.review_role_request(receipt, approve=approve, credential_id=credential_id)
+
+    def list_role_requests(self, actor: str, *, after: str, limit: int) -> tuple[AccountRoleRequest, ...]:
+        """Return a bounded page visible to the requesting account."""
+        return self._records.list_role_requests(actor, after=after, limit=limit)
+
+    def set_account_role(self, account_id: str, role: Role, *, granted: bool) -> bool:
+        """Grant or revoke one ordinary role. Return whether an assignment changed."""
+        return self._records.set_account_role(account_id, role, granted=granted)
+
     def set_account_level(
         self,
         account_id: str,
@@ -8293,6 +8834,7 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
         administrator: bool,
         now: datetime | None = None,
         event: AuditEvent | None = None,
+        credential_id: str | None = None,
         secrets: Sequence[str] = (),
     ) -> bool:
         """Set whether the account is an administrator, and write the secret-safe event, in one transaction.
@@ -8300,7 +8842,11 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
         Return whether an account changed; the event is written only then.
         """
         return self._records.set_account_level(
-            account_id, administrator=administrator, now=now, event=_redacted_event(event, secrets)
+            account_id,
+            administrator=administrator,
+            now=now,
+            credential_id=credential_id,
+            event=_redacted_event(event, secrets),
         )
 
     def set_account_password_hash(self, account_id: str, *, password_hash: str, now: datetime | None = None) -> bool:
@@ -8316,6 +8862,9 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
         keep_session_id: str | None = None,
         clear_sign_in_name: str | None = None,
         now: datetime | None = None,
+        managed_by: AccountAuthority | None = None,
+        handoff: bool = False,
+        checked: Account | None = None,
         secrets: Sequence[str] = (),
     ) -> bool:
         """Store a new password hash, end the sessions and write the secret-safe event, in one transaction.
@@ -8326,6 +8875,9 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
         """
         return self._records.replace_account_password(
             account_id,
+            managed_by=managed_by,
+            handoff=handoff,
+            checked=checked,
             password_hash=password_hash,
             event=_redact_event(event, secrets),
             keep_session_id=keep_session_id,
@@ -8339,13 +8891,16 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
         *,
         now: datetime | None = None,
         event: AuditEvent | None = None,
+        managed_by: AccountAuthority | None = None,
         secrets: Sequence[str] = (),
     ) -> bool:
         """Disable the account, delete its tokens and its sessions, and write the secret-safe event.
 
         One transaction. Return whether an account changed; the event is written only then.
         """
-        return self._records.disable_account(account_id, now=now, event=_redacted_event(event, secrets))
+        return self._records.disable_account(
+            account_id, managed_by=managed_by, now=now, event=_redacted_event(event, secrets)
+        )
 
     def enable_account(
         self,
@@ -8353,13 +8908,22 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
         *,
         now: datetime | None = None,
         event: AuditEvent | None = None,
+        managed_by: AccountAuthority | None = None,
         secrets: Sequence[str] = (),
     ) -> bool:
         """Enable the account and write the secret-safe event, in one transaction. Return whether it changed."""
-        return self._records.enable_account(account_id, now=now, event=_redacted_event(event, secrets))
+        return self._records.enable_account(
+            account_id, managed_by=managed_by, now=now, event=_redacted_event(event, secrets)
+        )
 
     def delete_account(
-        self, account_id: str, *, event: AuditEvent, now: datetime | None = None, secrets: Sequence[str] = ()
+        self,
+        account_id: str,
+        *,
+        event: AuditEvent,
+        now: datetime | None = None,
+        managed_by: AccountAuthority | None = None,
+        secrets: Sequence[str] = (),
     ) -> Account | None:
         """Delete the account and write the secret-safe event of the deletion, in one transaction.
 
@@ -8369,7 +8933,9 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
         as it was before the deletion, or nothing when no account that is not deleted has the
         identifier.
         """
-        return self._records.delete_account(account_id, event=_redact_event(event, secrets), now=now)
+        return self._records.delete_account(
+            account_id, managed_by=managed_by, event=_redact_event(event, secrets), now=now
+        )
 
     def create_account_token(
         self,
@@ -8381,6 +8947,7 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
         environment_managed: bool = False,
         now: datetime | None = None,
         event: AuditEvent | None = None,
+        issuing_credential: str | None = None,
         secrets: Sequence[str] = (),
     ) -> AccountToken:
         """Create an API token row from the SHA-256 digest of its value, with its secret-safe event.
@@ -8394,6 +8961,7 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
         """
         return self._records.create_account_token(
             account_id,
+            issuing_credential=issuing_credential,
             name=name,
             digest=digest,
             expires_at=expires_at,
@@ -8407,13 +8975,21 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
         return self._records.list_account_tokens(account_id)
 
     def delete_account_token(
-        self, account_id: str, token_id: str, *, event: AuditEvent | None = None, secrets: Sequence[str] = ()
+        self,
+        account_id: str,
+        token_id: str,
+        *,
+        event: AuditEvent | None = None,
+        managed_by: AccountAuthority | None = None,
+        secrets: Sequence[str] = (),
     ) -> bool:
         """Delete one API token of the account and write the secret-safe event, in one transaction.
 
         Return whether a token was deleted; the event is written only then.
         """
-        return self._records.delete_account_token(account_id, token_id, event=_redacted_event(event, secrets))
+        return self._records.delete_account_token(
+            account_id, token_id, managed_by=managed_by, event=_redacted_event(event, secrets)
+        )
 
     def delete_account_tokens(self, account_id: str) -> int:
         """Delete every API token of the account. Return the number deleted."""
@@ -8533,13 +9109,20 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
         return self._records.record_sign_in_failure(name, now=now, bound=bound)
 
     def clear_sign_in_attempts(
-        self, name: str, *, event: AuditEvent | None = None, secrets: Sequence[str] = ()
+        self,
+        name: str,
+        *,
+        event: AuditEvent | None = None,
+        managed_target: tuple[str, AccountAuthority] | None = None,
+        secrets: Sequence[str] = (),
     ) -> bool:
         """Delete the failed sign-ins counted for this name and write the secret-safe event, in one transaction.
 
         Return whether a row was deleted. The event is written either way.
         """
-        return self._records.clear_sign_in_attempts(name, event=_redacted_event(event, secrets))
+        return self._records.clear_sign_in_attempts(
+            name, managed_target=managed_target, event=_redacted_event(event, secrets)
+        )
 
     def create_stored_credential(
         self,
@@ -9749,7 +10332,8 @@ def _schedule_values(schedule: ScheduleRecord) -> tuple[Any, ...]:
         schedule.registry_version,
         schedule.cron,
         schedule.timezone,
-        schedule.write_target,
+        schedule.operation,
+        schedule.write_target or "",
         schedule.write_when_left_out,
         schedule.left_out_set_by,
         when(schedule.left_out_set_at),
@@ -9773,7 +10357,9 @@ _SCHEDULE_FIELDS = tuple(name.strip() for name in _SCHEDULE_COLUMNS.split(","))
 
 
 def _schedule_from_row(row: Sequence[Any]) -> ScheduleRecord:
-    return ScheduleRecord.model_validate(dict(zip(_SCHEDULE_FIELDS, row, strict=True)))
+    values = dict(zip(_SCHEDULE_FIELDS, row, strict=True))
+    values["write_target"] = values["write_target"] or None
+    return ScheduleRecord.model_validate(values)
 
 
 def _automatic_resume_values(record: AutomaticResume) -> tuple[Any, ...]:
@@ -9857,7 +10443,7 @@ def _scheduled_start_receipt(run: ProductRun, flow_run_id: str, now: datetime) -
         receipt_id=receipt_id,
         actor=run.actor,
         key_digest=sha256(f"schedule:{run.schedule_id}:{start}".encode()).hexdigest(),
-        operation="sync",
+        operation=run.operation,
         request_fingerprint=sha256(canonical_json_bytes(identity)).hexdigest(),
         reason=None,
         resource_id=run.run_id,

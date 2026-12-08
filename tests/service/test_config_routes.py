@@ -1553,7 +1553,11 @@ def _event_client(tmp_path: Path) -> tuple[TestClient, ProductProjection]:
     """Return a client that holds no token, and the projection both route families use."""
     projection = local_product_projection(tmp_path)
     resolver = seed_accounts(
-        projection, {"admin": {"token": ADMIN_TOKEN, "administrator": True}, "viewer": {"token": OTHER_TOKEN}}
+        projection,
+        {
+            "admin": {"token": ADMIN_TOKEN, "administrator": True},
+            "viewer": {"token": OTHER_TOKEN},
+        },
     ).resolver
     client = TestClient(
         create_app(

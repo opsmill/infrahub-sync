@@ -31,6 +31,7 @@ pytest.importorskip("cryptography")
 from fastapi.testclient import TestClient
 from structlog.testing import capture_logs
 
+from infrahub_sync.account_roles import Role
 from infrahub_sync.adapter_files.libraries import packaged_provided_libraries
 from infrahub_sync.adapter_files.source_archive import project_files
 from infrahub_sync.execution import redaction_scope
@@ -180,7 +181,7 @@ def test_the_actor_of_bootstrap_is_reserved_and_is_no_account_identifier() -> No
 
 
 def test_an_http_request_cannot_act_as_the_actor_of_bootstrap(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    api = build_account_api(tmp_path, monkeypatch)
+    api = build_account_api(tmp_path, monkeypatch, alice_roles=(Role.ADAPTER_MANAGER,))
     client = TestClient(create_app(api.service, _BootstrapActorResolver()))
 
     listed = client.get("/adapters", headers={"Authorization": "Bearer any"})

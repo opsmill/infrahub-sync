@@ -14,7 +14,7 @@ development deployment was not run for this page.
 
 A new source adapter is a project of its own under `adapters/<name>/` of the
 [`opsmill/infrahub-sync-adapters`](https://github.com/opsmill/infrahub-sync-adapters) repository. This
-repository holds no adapter project. An administrator installs a
+repository holds no adapter project. An Adapter Manager or an administrator installs a
 version of it through the Sync API, from a Git repository at a tag or a commit: the Sync API reads the
 project, checks it and stores its files, and each sync worker installs the version with the libraries
 of its lock. A run loads the active version of the adapter that its configuration names.
@@ -49,7 +49,7 @@ follows the public guide [Write an adapter](../../adapters/authoring-adapters.md
 files, installed from a Git repository under a name of their own.
 [Local adapters](../../adapters/local-adapters.mdx) describes what a developer can still run from a
 file path, and [Manage adapter versions](../../adapters/managing-adapters.mdx) the commands of an
-administrator.
+Adapter Manager and of an administrator.
 
 ### When to add an adapter
 
@@ -430,8 +430,8 @@ covers wait, idempotency, delete and failure behavior.
 ### How an adapter reaches a deployment
 
 - **The Sync image carries no adapter** other than Infrahub, which is part of the Sync package.
-- **From a Git repository.** An administrator records the repository as an adapter source and
-  installs a version at a tag or a commit; see
+- **From a Git repository.** An administrator records the repository as an adapter source, and an
+  Adapter Manager or an administrator installs a version at a tag or a commit; see
   [Manage adapter versions](../../adapters/managing-adapters.mdx#install-an-adapter-version). The same
   applies to an adapter of an author outside OpsMill; see
   [Write an adapter](../../adapters/authoring-adapters.mdx).

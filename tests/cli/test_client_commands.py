@@ -2571,6 +2571,8 @@ def test_whoami_prints_actor_administrator_and_approval_required_and_no_source_b
     assert result.stdout.splitlines() == [
         "actor: operator",
         "administrator: false",
+        "roles: none",
+        "permissions: none",
         f"approval_required: {rendered}",
     ]
 

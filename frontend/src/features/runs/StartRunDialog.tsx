@@ -5,7 +5,14 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import { cn } from "tailwind-variants";
 
 import { useCreateRun, useIdempotencyKey } from "#/api/actions";
-import { configQuery, configVersionQuery, healthQuery, runsQuery } from "#/api/queries";
+import {
+  configQuery,
+  configVersionQuery,
+  hasPermission,
+  healthQuery,
+  meQuery,
+  runsQuery,
+} from "#/api/queries";
 import type { Run } from "#/api/types";
 import { StateIcon } from "#/components/icons";
 import { Notice } from "#/components/page";
@@ -39,6 +46,7 @@ export interface StartRunTarget {
   branch?: string;
   /** The run the prefill came from; the hint names it. */
   branchFromRunId?: string;
+  planOnly?: boolean;
 }
 
 const OPTIONS = [
@@ -142,7 +150,17 @@ export function StartRunDialog({
   const navigate = useNavigate();
   const create = useCreateRun();
   const [key, renewKey] = useIdempotencyKey();
-  const [operation, setOperation] = useState<"plan" | "sync">("plan");
+  const me = useQuery(meQuery()).data;
+  const canPlan = hasPermission(me, "plan");
+  const canSync = !target.planOnly && hasPermission(me, "sync") && !me?.approval_required;
+  const [selectedOperation, setOperation] = useState<"plan" | "sync">();
+  // A choice that the account loses while the dialog is open falls back to an allowed one.
+  const operation =
+    selectedOperation && (selectedOperation === "plan" ? canPlan : canSync)
+      ? selectedOperation
+      : canPlan
+        ? "plan"
+        : "sync";
   const [branch, setBranch] = useState(target.branch ?? "");
   const [reason, setReason] = useState("");
   const [confirmed, setConfirmed] = useState(false);
@@ -269,8 +287,12 @@ export function StartRunDialog({
       submitVariant={operation === "plan" ? "primary" : "warning"}
       pendingLabel={operation === "plan" ? "Creating the plan" : "Starting the sync"}
       isPending={isPending}
-      isDisabled={operation === "sync" && !confirmed}
-      disabledReason="Select the confirmation to continue."
+      isDisabled={operation === "plan" ? !canPlan : !canSync || !confirmed}
+      disabledReason={
+        operation === "sync" && canSync
+          ? "Select the confirmation to continue."
+          : "Your account cannot start this operation."
+      }
       onSubmit={submit}
     >
       {declared ? (
@@ -316,6 +338,7 @@ export function StartRunDialog({
       <fieldset className="m-0 flex min-w-0 flex-col gap-2 border-0 p-0">
         <legend className="mb-2 font-medium text-foreground text-sm">What the run does</legend>
         {OPTIONS.map((option) => {
+          if (option.value === "plan" ? !canPlan : !canSync) return null;
           const card = (
             <label
               key={option.value}

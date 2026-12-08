@@ -27,6 +27,7 @@ pytest.importorskip("fastapi")
 pytest.importorskip("prefect")
 pytest.importorskip("cryptography")
 
+from infrahub_sync.account_roles import Role
 from infrahub_sync.adapter_files.source_archive import project_files
 from infrahub_sync.configuration import ConfigurationPackage
 from infrahub_sync.execution import redaction_scope
@@ -271,8 +272,9 @@ def test_a_request_with_a_value_outside_the_rules_is_refused(site: Site, fields:
     site.nothing_was_stored()
 
 
-def test_an_account_that_is_not_an_administrator_is_refused_and_the_refusal_is_recorded(site: Site) -> None:
+def test_an_account_without_the_adapter_manager_role_is_refused_and_the_refusal_is_recorded(site: Site) -> None:
     site.create_source("acme", "https://git.example.com/network/adapters.git")
+    site.api.store.set_account_role(site.api.identifier("alice"), Role.CREDENTIAL_MANAGER, granted=True)
     headers = {**site.api.token_headers("alice"), "Idempotency-Key": "alice-1"}
 
     response = site.api.client.post(
@@ -282,6 +284,7 @@ def test_an_account_that_is_not_an_administrator_is_refused_and_the_refusal_is_r
     )
 
     assert (response.status_code, response.json()["error"]["code"]) == (403, "forbidden")
+    assert response.json()["error"]["details"] == {"permission": "manage-adapters"}
     (refused,) = site.events(_REFUSED)
     assert (refused.operation, refused.outcome, refused.details.cause) == (
         "adapter-install",
@@ -289,6 +292,34 @@ def test_an_account_that_is_not_an_administrator_is_refused_and_the_refusal_is_r
         "manage-adapters",
     )
     assert refused.actor == site.api.identifier("alice")
+
+
+def test_an_adapter_manager_installs_from_an_adapter_source_and_the_history_names_the_account(
+    site: Site, repository: TestRepository, git_server: GitServer
+) -> None:
+    repository.commit(marker_project())
+    repository.tag("adapter-marker/1.0.0")
+    site.create_source("acme", git_server.address(), TOKEN)
+    site.api.store.set_account_role(site.api.identifier("alice"), Role.ADAPTER_MANAGER, granted=True)
+
+    response = site.api.client.post(
+        PATH,
+        headers={**site.api.token_headers("alice"), "Idempotency-Key": "delegated-install"},
+        json={
+            "adapter_source": "acme",
+            "reference": "adapter-marker/1.0.0",
+            "directory": "adapters/marker",
+            "reason": REASON,
+        },
+    )
+
+    assert response.status_code == 201, response.text
+    (entry,) = site.api.store.read_adapter_history("marker").items
+    assert entry.actor == site.api.identifier("alice")
+    # The adapter sources and their tokens stay with administrators.
+    listed = site.api.client.get("/adapter-sources", headers=site.api.token_headers("alice"))
+    assert (listed.status_code, listed.json()["error"]["code"]) == (403, "forbidden")
+    assert TOKEN not in listed.text
 
 
 def test_a_reason_that_holds_a_secret_is_refused_and_nothing_is_stored(site: Site) -> None:

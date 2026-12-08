@@ -73,7 +73,7 @@ def _listed(name: str = "netbox", version: str = "1.5.0", **extra: object) -> di
             "version": version,
             "sha256": CHECKSUM,
             "origin": "api",
-            "origin_text": "installed by an administrator",
+            "origin_text": "installed through the Sync API",
             "source": {"kind": "file"},
             "supports_this_sync_version": True,
             "activated_by": "root",
@@ -320,7 +320,7 @@ def test_list_adapters_reads_one_page_of_adapters_with_its_filters() -> None:
     assert item.active is not None
     assert (item.active.version, item.active.origin_text, item.active.activated_by) == (
         "1.5.0",
-        "installed by an administrator",
+        "installed through the Sync API",
         "root",
     )
     assert page.next_cursor == "next"

@@ -23,7 +23,7 @@ import {
   scheduleQuery,
   versionsQuery,
 } from "#/api/queries";
-import type { Schedule } from "#/api/types";
+import type { CreateScheduleRequest, Principal, Schedule } from "#/api/types";
 import { announce } from "#/components/announcer";
 import { ChevronRightIcon } from "#/components/icons";
 import { FOCUS, FOCUS_INSET, Notice } from "#/components/page";
@@ -34,8 +34,12 @@ import {
   createRequest,
   differsFromOpening,
   formValuesOf,
+  manageableOperations,
+  operationLabel,
   overlapPolicyLabel,
+  SCHEDULE_OPERATIONS,
   type ScheduleFormValues,
+  type ScheduleOperation,
   writeTargetLabel,
 } from "#/domain/schedules";
 import {
@@ -61,6 +65,7 @@ import {
   lateStartMinutesText,
   lateStartProblem,
   lateStartSeconds,
+  modeProblem,
   NAME_HINT,
   type ProblemField,
 } from "./form-rules";
@@ -93,6 +98,11 @@ const APPROVAL_REASON =
   "This Sync API requires an approved plan before every write to the default branch.";
 const LEFT_OUT_REASON =
   "A run with branch review always writes the remaining records, and its proposed change states the count left out.";
+
+const MODES: Record<ScheduleOperation, string> = {
+  plan: "Each run creates a saved plan for review. It writes nothing, opens no branch and no proposed change.",
+  sync: "Each run plans, then writes the changes to Infrahub.",
+};
 
 const WRITE_TARGETS = [
   {
@@ -173,15 +183,24 @@ interface FormState extends Omit<ScheduleFormValues, "registry_version" | "cron"
   cron: string | null;
 }
 
-const createValues = (): FormState => ({
-  registry_version: undefined,
-  cron: DEFAULT_CRON,
-  timezone: browserTimeZone(),
-  write_target: "branch-review",
-  write_when_left_out: false,
-  overlap_policy: "reject",
-  start_late_by_at_most_seconds: 3600,
-});
+/**
+ * The values of a new schedule. It plans and writes to a review branch, as a schedule created
+ * before plan schedules existed, unless the account may manage plan schedules only.
+ */
+const createValues = (me: Principal | undefined): FormState => {
+  const operation: ScheduleOperation =
+    me === undefined || manageableOperations(me).includes("sync") ? "sync" : "plan";
+  return {
+    registry_version: undefined,
+    cron: DEFAULT_CRON,
+    timezone: browserTimeZone(),
+    operation,
+    write_target: operation === "sync" ? "branch-review" : null,
+    write_when_left_out: false,
+    overlap_policy: "reject",
+    start_late_by_at_most_seconds: 3600,
+  };
+};
 
 /**
  * Create a schedule, or change one, in a wide dialog (design-schedule-form.md): the form in
@@ -205,6 +224,7 @@ export function ScheduleFormDialog({
   const [key, renewKey] = useIdempotencyKey();
 
   const changing = target.mode === "change" ? target.schedule : undefined;
+  const me = useQuery(meQuery()).data;
   const fixedConfig =
     target.mode === "create"
       ? target.config
@@ -224,7 +244,7 @@ export function ScheduleFormDialog({
               ? changing.newer_version
               : changing.registry_version,
         }
-      : createValues()
+      : createValues(me)
   );
   const [lateText, setLateText] = useState(() =>
     lateStartMinutesText(form.start_late_by_at_most_seconds)
@@ -256,7 +276,6 @@ export function ScheduleFormDialog({
     enabled: Boolean(changing),
   }).data;
   const latest = polled ?? changing;
-  const me = useQuery(meQuery()).data;
   const approvalRequired = me?.approval_required === true;
   const browserZone = useMemo(browserTimeZone, []);
   const storedZone = opening?.timezone;
@@ -297,6 +316,32 @@ export function ScheduleFormDialog({
   const changedSinceOpening =
     opening !== undefined && latest !== undefined && differsFromOpening(opening, latest);
   const keptBranch = opening && latest ? branchKeptOpen(opening, form.write_target, latest) : null;
+
+  /**
+   * The operations this account may choose. A change of a schedule needs the permission for the
+   * operation it has now and for the one it gets, so without the first none is offered (the page
+   * offers no change then). `undefined` while `GET /me` has not answered.
+   */
+  const manageable = me ? manageableOperations(me) : undefined;
+  const allowedOperations: readonly ScheduleOperation[] | undefined =
+    manageable && opening && !manageable.includes(opening.operation) ? [] : manageable;
+  /**
+   * "Plan only" clears the write settings: a plan schedule has none. "Plan and write" restores
+   * the write settings the change form opened with, or leaves the write target to choose.
+   */
+  const setOperation = (operation: ScheduleOperation) => {
+    if (operation === form.operation) return;
+    if (operation === "plan") {
+      set({ operation, write_target: null, write_when_left_out: false });
+      return;
+    }
+    const kept = opening?.operation === "sync" ? opening : undefined;
+    set({
+      operation,
+      write_target: kept?.write_target ?? null,
+      write_when_left_out: kept?.write_when_left_out ?? false,
+    });
+  };
 
   /** Replace the entered values with the schedule as last read; they become the opening values. */
   const reload = () => {
@@ -348,6 +393,9 @@ export function ScheduleFormDialog({
     versionsPending: versions.isPending,
     cron: form.cron,
     timezone: form.timezone,
+    operation: form.operation,
+    writeTarget: form.write_target,
+    allowedOperations,
     lateProblem,
   });
   const problemOf = (field: ProblemField) =>
@@ -412,7 +460,8 @@ export function ScheduleFormDialog({
     create.mutate(
       {
         params: { header: { "Idempotency-Key": key } },
-        body: createRequest(values, name, configId, reason),
+        // A plan request leaves out the write settings that the generated type marks required.
+        body: createRequest(values, name, configId, reason) as CreateScheduleRequest,
       },
       {
         onSuccess: open,
@@ -612,14 +661,14 @@ export function ScheduleFormDialog({
               </p>
             ) : fixedConfig ? (
               <p>
-                Starts sync runs of{" "}
+                Starts runs of{" "}
                 <span className="font-medium text-foreground [overflow-wrap:anywhere]">
                   {fixedConfig.name}
                 </span>{" "}
                 on a cadence.
               </p>
             ) : (
-              <p>Starts sync runs of a configuration on a cadence.</p>
+              <p>Starts runs of a configuration on a cadence.</p>
             )}
           </div>
         </div>
@@ -837,88 +886,154 @@ export function ScheduleFormDialog({
                 </div>
               </FormSection>
 
-              <FormSection
-                title="Writing"
-                hint="Where each run writes, and what it does in special cases."
-              >
-                <fieldset className="m-0 flex min-w-0 flex-col gap-2 border-0 p-0">
-                  <legend className="mb-2 font-medium text-foreground text-sm">Write target</legend>
-                  {WRITE_TARGETS.map((option) => {
-                    const unavailable = option.value === "default-branch" && approvalRequired;
-                    const hintId = `${id}-target-${option.value}`;
+              <FormSection title="Runs" hint="What each run does.">
+                <fieldset
+                  id={fieldId("mode")}
+                  className="m-0 flex min-w-0 flex-col gap-2 border-0 p-0"
+                >
+                  <legend className="mb-2 font-medium text-foreground text-sm">Each run</legend>
+                  {SCHEDULE_OPERATIONS.map((operation) => {
+                    const refused = modeProblem(operation, allowedOperations);
+                    const hintId = `${id}-mode-${operation}`;
                     return (
                       <label
-                        key={option.value}
+                        key={operation}
                         className={cn(
                           "flex items-start gap-3 rounded-xl border px-4 py-2.5 has-checked:border-ring",
-                          unavailable
+                          refused
                             ? "cursor-not-allowed opacity-70"
                             : "cursor-pointer hover:bg-content-muted"
                         )}
                       >
                         <input
                           type="radio"
-                          name={`${id}-target`}
-                          value={option.value}
+                          name={`${id}-mode`}
+                          value={operation}
                           className="mt-0.5 size-4 accent-cyan-700"
-                          checked={form.write_target === option.value}
-                          disabled={unavailable}
+                          checked={form.operation === operation}
+                          disabled={Boolean(refused) && form.operation !== operation}
                           aria-describedby={describe(
                             hintId,
-                            refusalFor("write_target") && errorId("write_target")
+                            problemOf("mode") && `${fieldId("mode")}-problem`,
+                            refusalFor("operation") && errorId("operation")
                           )}
-                          onChange={() =>
-                            set(
-                              option.value === "branch-review"
-                                ? { write_target: option.value, write_when_left_out: false }
-                                : { write_target: option.value }
-                            )
-                          }
+                          onChange={() => setOperation(operation)}
                         />
                         <span className="flex min-w-0 flex-col gap-0.5">
                           <span className="font-medium text-foreground text-sm">
-                            {writeTargetLabel(option.value)}
+                            {operationLabel(operation)}
                           </span>
                           <span
                             id={hintId}
                             className="text-pretty text-[13px] text-foreground-muted"
                           >
-                            {unavailable ? APPROVAL_REASON : option.hint}
+                            {refused ?? MODES[operation]}
                           </span>
                         </span>
                       </label>
                     );
                   })}
-                  {keptBranch && (
-                    <p className="text-pretty text-foreground-muted text-xs">
-                      The open review branch{" "}
-                      <span className="font-mono text-foreground [overflow-wrap:anywhere]">
-                        {keptBranch}
-                      </span>{" "}
-                      and its proposed change stay in Infrahub.
-                    </p>
-                  )}
-                  {refusalBelow("write_target")}
+                  {problemLine("mode")}
+                  {refusalBelow("operation")}
                 </fieldset>
+              </FormSection>
 
-                <div className="flex flex-col gap-1.5">
-                  <Checkbox
-                    isSelected={form.write_when_left_out}
-                    isDisabled={form.write_target === "branch-review"}
-                    onChange={(v) => set({ write_when_left_out: v })}
-                    aria-describedby={`${id}-left-out-hint`}
-                    className="items-start gap-2.5 text-foreground"
+              {form.operation === "sync" && (
+                <FormSection
+                  title="Writing"
+                  hint="Where each run writes, and what it does when records are left out."
+                >
+                  <fieldset
+                    id={fieldId("target")}
+                    className="m-0 flex min-w-0 flex-col gap-2 border-0 p-0"
                   >
-                    Write when records are left out
-                  </Checkbox>
-                  <p id={`${id}-left-out-hint`} className="text-pretty text-subtle text-xs">
-                    {form.write_target === "branch-review"
-                      ? LEFT_OUT_REASON
-                      : "When a plan leaves out records, the run writes the other records. Off, the run stops after the plan and writes nothing."}
-                  </p>
-                  {refusalBelow("write_when_left_out")}
-                </div>
+                    <legend className="mb-2 font-medium text-foreground text-sm">
+                      Write target
+                    </legend>
+                    {WRITE_TARGETS.map((option) => {
+                      const unavailable = option.value === "default-branch" && approvalRequired;
+                      const hintId = `${id}-target-${option.value}`;
+                      return (
+                        <label
+                          key={option.value}
+                          className={cn(
+                            "flex items-start gap-3 rounded-xl border px-4 py-2.5 has-checked:border-ring",
+                            unavailable
+                              ? "cursor-not-allowed opacity-70"
+                              : "cursor-pointer hover:bg-content-muted"
+                          )}
+                        >
+                          <input
+                            type="radio"
+                            name={`${id}-target`}
+                            value={option.value}
+                            className="mt-0.5 size-4 accent-cyan-700"
+                            checked={form.write_target === option.value}
+                            disabled={unavailable}
+                            aria-describedby={describe(
+                              hintId,
+                              problemOf("target") && `${fieldId("target")}-problem`,
+                              refusalFor("write_target") && errorId("write_target")
+                            )}
+                            onChange={() =>
+                              set(
+                                option.value === "branch-review"
+                                  ? { write_target: option.value, write_when_left_out: false }
+                                  : { write_target: option.value }
+                              )
+                            }
+                          />
+                          <span className="flex min-w-0 flex-col gap-0.5">
+                            <span className="font-medium text-foreground text-sm">
+                              {writeTargetLabel(option.value)}
+                            </span>
+                            <span
+                              id={hintId}
+                              className="text-pretty text-[13px] text-foreground-muted"
+                            >
+                              {unavailable ? APPROVAL_REASON : option.hint}
+                            </span>
+                          </span>
+                        </label>
+                      );
+                    })}
+                    {keptBranch && (
+                      <p className="text-pretty text-foreground-muted text-xs">
+                        The open review branch{" "}
+                        <span className="font-mono text-foreground [overflow-wrap:anywhere]">
+                          {keptBranch}
+                        </span>{" "}
+                        and its proposed change stay in Infrahub.
+                      </p>
+                    )}
+                    {problemLine("target")}
+                    {refusalBelow("write_target")}
+                  </fieldset>
 
+                  <div className="flex flex-col gap-1.5">
+                    <Checkbox
+                      isSelected={form.write_when_left_out}
+                      isDisabled={form.write_target === "branch-review"}
+                      onChange={(v) => set({ write_when_left_out: v })}
+                      aria-describedby={`${id}-left-out-hint`}
+                      className="items-start gap-2.5 text-foreground"
+                    >
+                      Write when records are left out
+                    </Checkbox>
+                    <p id={`${id}-left-out-hint`} className="text-pretty text-subtle text-xs">
+                      {form.write_target === "branch-review"
+                        ? LEFT_OUT_REASON
+                        : "When a plan leaves out records, the run writes the other records. Off, the run stops after the plan and writes nothing."}
+                    </p>
+                    {refusalBelow("write_when_left_out")}
+                  </div>
+                </FormSection>
+              )}
+
+              <FormSection
+                title="Overlap and missed starts"
+                hint="What a start does while a run is in progress, and how late a missed start may begin."
+              >
                 <FormSelect
                   label="When a run of this configuration is in progress"
                   className="sm:w-80"

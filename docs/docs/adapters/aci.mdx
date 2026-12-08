@@ -22,7 +22,7 @@ The example package is [`examples/aci_to_infrahub/package.yml`](https://github.c
 
 The `aci` adapter is an adapter project of its own, in [`adapters/aci/`](https://github.com/opsmill/infrahub-sync-adapters/tree/001-adapters-workspace/adapters/aci) of the `opsmill/infrahub-sync-adapters` repository. The adapter has no vendor client: it sends its requests with `requests` and `urllib3`, which Sync provides, so the installed version holds the adapter alone.
 
-A run loads the active version of the ACI adapter. The Sync image carries no `aci` adapter: an administrator installs a version from Git, as [Manage adapter versions](./managing-adapters.mdx#install-an-adapter-version) describes. `infrahub-sync adapters list` shows the active version. Without an active version, the Sync API refuses to register a configuration whose source names `aci`, with the finding `missing-adapter`.
+A run loads the active version of the ACI adapter. The Sync image carries no `aci` adapter: an Adapter Manager or an administrator installs a version from Git, as [Manage adapter versions](./managing-adapters.mdx#install-an-adapter-version) describes. `infrahub-sync adapters list` shows the active version. Without an active version, the Sync API refuses to register a configuration whose source names `aci`, with the finding `missing-adapter`.
 
 A run loads the active version of the ACI adapter. While the adapter has no active version, its runs are refused with `adapter-not-installed`.
 
@@ -54,7 +54,7 @@ configuration:
       url: "https://infrahub.example.com"
 ```
 
-An administrator creates both credentials before the package is registered. The first command asks for the APIC password, the second for the Infrahub token, and neither echoes it:
+A Credential Manager or an administrator creates both credentials before the package is registered. The first command asks for the APIC password, the second for the Infrahub token, and neither echoes it:
 
 ```bash
 infrahub-sync credentials create apic-account --username <APIC username>

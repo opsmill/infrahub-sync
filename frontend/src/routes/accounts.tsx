@@ -6,6 +6,7 @@ import { cn } from "tailwind-variants";
 
 import {
   createAccount,
+  handoffAccount,
   setAccountPassword,
   useDeleteAccount,
   useDeleteAccountToken,
@@ -18,14 +19,18 @@ import {
   accountsQuery,
   accountTokensQuery,
   describeAccountError,
+  hasPermission,
   meQuery,
 } from "#/api/queries";
 import { clearToken, useToken } from "#/api/token";
+import type { Principal } from "#/api/types";
 import type { components } from "#/api/types.generated";
 import { announce } from "#/components/announcer";
 import { FOCUS_RAC } from "#/components/classes";
 import { CheckIcon } from "#/components/icons";
 import { Bar, EmptyPanel, ErrorPanel, FilterTabs, Notice, PageMessage } from "#/components/page";
+import { accessLabel, HandoffStatus, RoleDialog } from "#/features/accounts/RoleDialog";
+import { RoleRequests } from "#/features/accounts/RoleRequests";
 import {
   AccountError,
   DateText,
@@ -50,12 +55,12 @@ export const Route = createFileRoute("/accounts")({
   }),
   loaderDeps: ({ search }) => ({ state: search.state }),
   // Nothing is awaited and nothing is thrown: the page shows its own loading and error states.
-  // Only an administrator can read the accounts, so the list is asked for after /me answers.
   loader: ({ context: { queryClient }, deps }) => {
     void queryClient
       .fetchQuery(meQuery())
       .then((me) => {
-        if (me.administrator) void queryClient.prefetchQuery(accountsQuery(deps.state ?? "all"));
+        if (hasPermission(me, "manage-accounts"))
+          void queryClient.prefetchQuery(accountsQuery(deps.state ?? "all"));
       })
       .catch(() => undefined);
   },
@@ -69,23 +74,42 @@ const FILTERS: { id: AccountState; label: string }[] = [
 ];
 
 /** What a dialog on this page does, and to which account. */
-type Action = "level" | "password" | "unlock" | "disable" | "enable" | "tokens" | "delete";
+type Action =
+  | "handoff"
+  | "role"
+  | "level"
+  | "password"
+  | "unlock"
+  | "disable"
+  | "enable"
+  | "tokens"
+  | "delete";
 
 /** True while the Sync API refuses sign-ins for the account after repeated failures. */
 const isRefused = (account: Account, now: number) =>
   Boolean(account.sign_in_refused_until && Date.parse(account.sign_in_refused_until) > now);
 
-/**
- * The actions the page offers on an account: only those the Sync API accepts from this
- * administrator. `admin` is defined by the environment, so only unlock is offered for it. One's
- * own account offers no level change (the safe reading of FR-011) and no password set by an
- * administrator (the My account page changes it with the current password).
- */
-function actionsFor(account: Account, self: boolean, now: number): Action[] {
+/** Match the service's ordinary-peer rules before offering lifecycle actions. */
+function actionsFor(account: Account, principal: Principal, now: number): Action[] {
+  const self = account.name === principal.actor;
   const refused = isRefused(account, now);
-  if (account.environment_managed) return refused ? ["unlock"] : [];
+  if (account.environment_managed) return principal.administrator && refused ? ["unlock"] : [];
   const actions: Action[] = [];
-  if (!self) actions.push("level", "password");
+  if (!account.disabled && !account.administrator && hasPermission(principal, "request-roles"))
+    actions.push("role");
+  if (
+    !principal.administrator &&
+    (self ||
+      account.administrator ||
+      account.roles?.some((role) => !principal.roles?.includes(role)))
+  )
+    return actions;
+  if (!self) {
+    if (hasPermission(principal, "promote-administrators")) actions.push("level");
+    actions.push("password");
+    if (hasPermission(principal, "handoff-account") && account.handoff_required_for?.length)
+      actions.push("handoff");
+  }
   if (refused) actions.push("unlock");
   actions.push(account.disabled ? "enable" : "disable", "tokens", "delete");
   return actions;
@@ -93,6 +117,10 @@ function actionsFor(account: Account, self: boolean, now: number): Action[] {
 
 function actionLabel(action: Action, account: Account): string {
   switch (action) {
+    case "handoff":
+      return "Complete credential handoff";
+    case "role":
+      return "Change a role";
     case "level":
       return account.administrator ? "Remove administrator rights" : "Make administrator";
     case "password":
@@ -118,8 +146,8 @@ function AccountsRoute() {
 function AccountsPage({ state }: { state: AccountState }) {
   useDocumentTitle("Accounts");
   const me = useQuery(meQuery());
-  const administrator = me.data?.administrator === true;
-  const accounts = useQuery({ ...accountsQuery(state), enabled: administrator });
+  const canManage = hasPermission(me.data, "manage-accounts");
+  const accounts = useQuery({ ...accountsQuery(state), enabled: canManage });
   const navigate = useNavigate({ from: "/accounts" });
   const now = useNow();
   const headingRef = useRef<HTMLHeadingElement>(null);
@@ -133,8 +161,8 @@ function AccountsPage({ state }: { state: AccountState }) {
   }
   if (!me.data) return <Skeleton />;
   // The level read with GET /me is cached; a 403 for the list means the same as a level "no".
-  if (!administrator || describeAccountError(accounts.error).code === "forbidden") {
-    return <AdministratorsOnly />;
+  if (!canManage || describeAccountError(accounts.error).code === "forbidden") {
+    return <AccountManagementRequired />;
   }
   const self = me.data.actor;
 
@@ -171,8 +199,7 @@ function AccountsPage({ state }: { state: AccountState }) {
           </Button>
         </div>
         <p className="text-pretty text-foreground-muted">
-          The people who sign in to the Sync service, their level and their state. Only an
-          administrator sees this page. To change your own password or tokens, use{" "}
+          To change your own password or tokens, use{" "}
           <Link to="/account" className={LINK}>
             My account
           </Link>
@@ -218,20 +245,36 @@ function AccountsPage({ state }: { state: AccountState }) {
         ) : (
           <AccountsTable
             accounts={list}
-            self={self}
+            principal={me.data}
             now={now}
             onAction={(action, account) => setOpen({ action, account })}
           />
         )}
+        <RoleRequests principal={me.data} />
       </div>
       {creating && (
-        <CreateAccountDialog onClose={() => closeDialog(undefined, createRef.current)} />
+        <CreateAccountDialog
+          canPromote={hasPermission(me.data, "promote-administrators")}
+          onClose={() => closeDialog(undefined, createRef.current)}
+        />
+      )}
+      {open?.action === "role" && (
+        <RoleDialog
+          requester={me.data}
+          account={open.account}
+          onClose={() => closeDialog(open.account.name)}
+        />
       )}
       {open?.action === "level" && (
         <LevelDialog account={open.account} onClose={() => closeDialog(open.account.name)} />
       )}
-      {open?.action === "password" && (
-        <PasswordDialog account={open.account} onClose={() => closeDialog(open.account.name)} />
+      {(open?.action === "password" || open?.action === "handoff") && (
+        <PasswordDialog
+          handoff={open.action === "handoff"}
+          delegated={!me.data.administrator}
+          account={open.account}
+          onClose={() => closeDialog(open.account.name)}
+        />
       )}
       {open?.action === "unlock" && (
         <UnlockDialog account={open.account} onClose={() => closeDialog(open.account.name)} />
@@ -270,9 +313,9 @@ function Skeleton() {
   );
 }
 
-function AdministratorsOnly() {
+function AccountManagementRequired() {
   return (
-    <PageMessage title="Only an administrator can manage accounts">
+    <PageMessage title="Account Manager or administrator access is required">
       <p>
         Your account can change its own password and manage its own API tokens on the{" "}
         <Link to="/account" className={LINK}>
@@ -289,12 +332,12 @@ const TD = "px-4 py-3 align-top";
 
 function AccountsTable({
   accounts,
-  self,
+  principal,
   now,
   onAction,
 }: {
   accounts: Account[];
-  self: string;
+  principal: Principal;
   now: number;
   onAction: (action: Action, account: Account) => void;
 }) {
@@ -322,8 +365,8 @@ function AccountsTable({
         </thead>
         <tbody className="divide-y">
           {accounts.map((account) => {
-            const isSelf = account.name === self;
-            const actions = actionsFor(account, isSelf, now);
+            const isSelf = account.name === principal.actor;
+            const actions = actionsFor(account, principal, now);
             const refused = isRefused(account, now);
             return (
               <tr key={account.name} data-account={account.name}>
@@ -336,6 +379,10 @@ function AccountsTable({
                 </td>
                 <td className={TD}>
                   {account.administrator ? "Administrator" : "Not an administrator"}
+                  <p className="text-subtle text-xs">
+                    {account.roles?.map(accessLabel).join(", ") || "No assigned roles"}
+                  </p>
+                  <HandoffStatus rights={account.handoff_required_for} />
                 </td>
                 <td className={TD}>
                   {account.disabled ? "Disabled" : "Active"}
@@ -395,7 +442,13 @@ function AccountsTable({
 
 /* ---------- dialogs ---------- */
 
-function CreateAccountDialog({ onClose }: { onClose: () => void }) {
+function CreateAccountDialog({
+  onClose,
+  canPromote,
+}: {
+  onClose: () => void;
+  canPromote: boolean;
+}) {
   const invalidate = useInvalidateAccounts();
   const [name, setName] = useState("");
   const [password, setPassword] = useState("");
@@ -485,18 +538,20 @@ function CreateAccountDialog({ onClose }: { onClose: () => void }) {
         onRepeat={edit(setRepeat)}
         problemId={problem && problemField === "password" ? "account-problem" : undefined}
       />
-      <Checkbox
-        isSelected={administrator}
-        onChange={(value) => {
-          setAdministrator(value);
-          setError(undefined);
-        }}
-        className="items-start gap-2.5 text-foreground"
-      >
-        <span className="min-w-0 text-pretty">
-          Administrator: can manage accounts and register configurations
-        </span>
-      </Checkbox>
+      {canPromote && (
+        <Checkbox
+          isSelected={administrator}
+          onChange={(value) => {
+            setAdministrator(value);
+            setError(undefined);
+          }}
+          className="items-start gap-2.5 text-foreground"
+        >
+          <span className="min-w-0 text-pretty">
+            Administrator: can manage accounts and register configurations
+          </span>
+        </Checkbox>
+      )}
       <ReasonField id="account-reason" value={reason} onChange={edit(setReason)} />
     </DialogFrame>
   );
@@ -557,7 +612,17 @@ function LevelDialog({ account, onClose }: { account: Account; onClose: () => vo
   );
 }
 
-function PasswordDialog({ account, onClose }: { account: Account; onClose: () => void }) {
+function PasswordDialog({
+  account,
+  onClose,
+  handoff,
+  delegated,
+}: {
+  account: Account;
+  onClose: () => void;
+  handoff: boolean;
+  delegated: boolean;
+}) {
   const invalidate = useInvalidateAccounts();
   const [password, setPassword] = useState("");
   const [repeat, setRepeat] = useState("");
@@ -572,7 +637,8 @@ function PasswordDialog({ account, onClose }: { account: Account; onClose: () =>
     setProblem(refused);
     if (refused) return;
     setPending(true);
-    const result = await setAccountPassword(account.name, password, reason);
+    const send = handoff ? handoffAccount : setAccountPassword;
+    const result = await send(account.name, password, reason);
     // The passwords are not kept after the request, whatever the answer.
     setPassword("");
     setRepeat("");
@@ -583,7 +649,11 @@ function PasswordDialog({ account, onClose }: { account: Account; onClose: () =>
       setError(result.error);
       return;
     }
-    announce(`Password of ${account.name} set. Its sessions ended.`);
+    announce(
+      handoff
+        ? `Credential handoff complete for ${account.name}. Retry the role change.`
+        : `Password of ${account.name} set. Its sessions ended.`
+    );
     onClose();
   }
 
@@ -597,9 +667,23 @@ function PasswordDialog({ account, onClose }: { account: Account; onClose: () =>
     <DialogFrame
       isOpen
       onOpenChange={(open) => !open && onClose()}
-      title={`Set the password of ${account.name}`}
-      ariaLabel={`Set the password of ${account.name}`}
-      description={`Every session of ${account.name} ends, and a refusal after repeated failed sign-ins ends too. Give the new password to the person, who can change it on the My account page.`}
+      title={
+        handoff
+          ? `Complete credential handoff for ${account.name}`
+          : `Set the password of ${account.name}`
+      }
+      ariaLabel={
+        handoff
+          ? `Complete credential handoff for ${account.name}`
+          : `Set the password of ${account.name}`
+      }
+      description={
+        handoff
+          ? `Give the new password only to ${account.name}. Every earlier session and API token will be revoked. Then retry the role change.`
+          : delegated
+            ? `All sessions and API tokens of ${account.name} will be revoked. Give the new password to the recipient.`
+            : `Every session of ${account.name} ends, and a refusal after repeated failed sign-ins ends too. Give the new password to the person, who can change it on the My account page.`
+      }
       error={
         problem ? (
           <FormProblem id="password-problem">{problem}</FormProblem>
@@ -607,7 +691,7 @@ function PasswordDialog({ account, onClose }: { account: Account; onClose: () =>
           <AccountError error={error} />
         ) : undefined
       }
-      submitLabel="Set password"
+      submitLabel={handoff ? "Complete handoff" : "Set password"}
       pendingLabel="Setting the password"
       isPending={pending}
       onSubmit={submit}

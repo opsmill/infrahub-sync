@@ -36,7 +36,7 @@ sequenceDiagram
 
 </details>
 
-1. An administrator installs a version. During the request, the Sync API reads the project from the
+1. An Adapter Manager or an administrator installs a version. During the request, the Sync API reads the project from the
    repository at the tag or the commit, below the directory, with `git` and the token of the adapter
    source. It checks the files as data, reads the metadata of each locked wheel from its package
    indexes for both processor types of the image, and validates the configurations that name the

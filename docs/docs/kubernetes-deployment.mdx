@@ -274,7 +274,8 @@ read -rs INFRAHUB_SYNC_API_TOKEN && export INFRAHUB_SYNC_API_TOKEN
 infrahub-sync whoami
 ```
 
-`whoami` prints the account, whether it is an administrator, and `approval_required`. A
+`whoami` prints the account, whether it is an administrator, its roles and permissions, and
+`approval_required`. A
 port forward ends when the Sync API pod is replaced, for example by an upgrade; start it again.
 
 Through the port forward, a person can sign in with an account name and password instead of a
@@ -463,7 +464,7 @@ share. Do not mount one `ReadWriteMany` volume in worker pods on several nodes.
 
 ### The network of an adapter install {#adapter-install-network}
 
-When an administrator installs an adapter version from an adapter source, the Sync API reaches the
+When an Adapter Manager or an Adapter Manager or an administrator installs an adapter version from an adapter source, the Sync API reaches the
 HTTPS address of the adapter source with the `git` program of the image, follows no redirect, and
 stops the fetch after 600 seconds. It then reads the metadata of each locked wheel from the package
 indexes. The Sync API stores the source in the product database. Each worker installs the version
@@ -665,6 +666,10 @@ Check each run that has not finished with `infrahub-sync runs show RUN_ID`, and 
 `execution_state` is `completed`, `failed`, `cancelled`, `abandoned` or `interrupted`. If a write
 ends without a record of what reached the destination, follow
 [When the outcome of a write is uncertain](./compose-deployment.mdx#when-the-outcome-of-a-write-is-uncertain).
+
+An upgrade from a release without account roles removes no access from any account: every
+account starts with no role, and its scripts and schedules keep planning and writing; see
+[Accounts after an upgrade to roles](./guides/accounts.mdx#accounts-after-an-upgrade-to-roles).
 
 ### Run the upgrade
 

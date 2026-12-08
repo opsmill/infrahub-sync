@@ -59,7 +59,7 @@ __all__ = [
 class InstalledContentRefusedError(RuntimeError):
     """The installed directory breaks a check of the content of a file (T231). Nothing is published.
 
-    Not a refusal with a cause code: the install by an administrator ran the same checks as data,
+    Not a refusal with a cause code: the install through the Sync API ran the same checks as data,
     so this answers a library whose wheel content differs from its metadata. The loading step fails
     as an ordinary failure with the class of this error (FR-030f). ``code`` is the code of the first
     finding.

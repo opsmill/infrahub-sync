@@ -7,7 +7,7 @@ reads the product store, the clock and the free-text check through the ``RunServ
 - ``sign_in`` and ``sign_out`` open and end a session.
 - ``create_account``, ``list_accounts``, ``read_account``, ``update_account`` (state and level),
   ``set_account_password``, ``unlock_account``, ``delete_account``, ``list_account_tokens`` and
-  ``delete_account_token`` are the actions of an administrator on an account.
+  ``delete_account_token`` are account management actions. Delegated managers can act on eligible ordinary peers.
 - ``change_own_password``, ``list_own_tokens``, ``create_own_token`` and ``delete_own_token`` are the
   actions of an account on itself.
 
@@ -24,20 +24,33 @@ sign-in, and the value of an API token is in one place, the answer of its creati
 from __future__ import annotations
 
 import re
-from contextlib import suppress
+from contextlib import contextmanager, suppress
 from datetime import datetime  # noqa: TC003 - Pydantic reads the annotation of a field when the class is built.
+from hashlib import sha256
 from typing import TYPE_CHECKING, Annotated, Literal
+from uuid import uuid4
 
 import structlog
 from pydantic import AfterValidator, AwareDatetime, BaseModel, ConfigDict, Field, StrictBool, field_validator
 
-from infrahub_sync.client.models import ACCOUNT_NAME_PATTERN, REASON_MAX_LENGTH
+from infrahub_sync.account_roles import Role, effective_permissions
+from infrahub_sync.client.models import (
+    ACCOUNT_NAME_PATTERN,
+    REASON_MAX_LENGTH,
+    RoleChangeRequest,
+    RoleChangeResource,
+    RoleRequestPage,
+    RoleRequestResource,
+)
+from infrahub_sync.product_store import MutationReceipt
 from infrahub_sync.product_store.accounts import (
     ACCOUNT_ID_PREFIX,
     SIGN_IN_NAME_MAX_LENGTH,
+    AccountAuthority,
     AccountNameTakenError,
     AccountNotActiveError,
     AccountTokenNameTakenError,
+    RoleDecisionError,
     SignInAttemptsFullError,
     name_key,
 )
@@ -53,6 +66,7 @@ from .events import (
     ACCOUNT_PASSWORD_CHANGED,
     ACCOUNT_PASSWORD_SET,
     ACCOUNT_REFUSED,
+    ACCOUNT_ROLE_CHANGED,
     ACCOUNT_SIGNED_IN,
     ACCOUNT_SIGNED_OUT,
     ACCOUNT_TOKEN_CREATED,
@@ -60,7 +74,7 @@ from .events import (
     ACCOUNT_UNLOCKED,
     account_event,
 )
-from .presentation import deleted_account_placeholder
+from .presentation import deleted_account_placeholder, display_name
 from .service import REASON_REFUSED_MESSAGE, RunService, ServiceAPIError
 from .settings import (
     ADMIN_ACCOUNT_PASSWORD_ENV,
@@ -72,9 +86,10 @@ from .settings import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Iterator
 
     from infrahub_sync.product_store import Account, AccountToken, AuditEvent
+    from infrahub_sync.product_store.models import AccountRoleRequest
 
     from .auth import Principal
 
@@ -236,6 +251,8 @@ class AccountResource(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     name: str
+    roles: tuple[Role, ...] = ()
+    handoff_required_for: tuple[str, ...] = ()
     administrator: bool
     disabled: bool
     environment_managed: bool
@@ -419,7 +436,9 @@ def _check_password_of_name(service: RunService, name: str, account: Account | N
         raise ServiceAPIError(503, "sign-in-busy", SIGN_IN_BUSY_MESSAGE) from None
 
 
-def account_resource(account: Account, *, refused_until: datetime | None = None) -> AccountResource:
+def account_resource(
+    account: Account, *, refused_until: datetime | None = None, handoff_required_for: tuple[str, ...] = ()
+) -> AccountResource:
     """Return what an answer shows of an account; ``refused_until`` is a refusal that is in force.
 
     Raises:
@@ -430,6 +449,8 @@ def account_resource(account: Account, *, refused_until: datetime | None = None)
         raise ValueError(msg)
     return AccountResource(
         name=account.name,
+        roles=account.roles,
+        handoff_required_for=handoff_required_for,
         administrator=account.administrator,
         disabled=account.disabled,
         environment_managed=account.environment_managed,
@@ -485,7 +506,7 @@ def sign_in(service: RunService, body: SignInRequest, path: str) -> SessionResou
         # The account was disabled, deleted or given a new password during the check.
         service.record_authentication_refusal(path, "sign-in-refused")
         raise sign_in_refused() from None
-    return SessionResource(token=token, account=account_resource(account), idle_seconds=session_idle_seconds())
+    return SessionResource(token=token, account=_resource(service, account), idle_seconds=session_idle_seconds())
 
 
 def sign_out(service: RunService, principal: Principal) -> None:
@@ -501,13 +522,15 @@ def sign_out(service: RunService, principal: Principal) -> None:
     )
 
 
-def require_administrator(service: RunService, principal: Principal, operation: str) -> None:
-    """Refuse a caller that is not an administrator, and record the refusal.
+def require_account_access(
+    service: RunService, principal: Principal, operation: str, *, administrator: bool = False
+) -> None:
+    """Require an administrator or a delegated manager where the operation allows it.
 
     Raises:
         ServiceAPIError: ``403 forbidden``.
     """
-    if principal.administrator:
+    if principal.administrator or (not administrator and Role.ACCOUNT_MANAGER in principal.roles):
         return
     service.record_account_event(
         ACCOUNT_REFUSED,
@@ -516,7 +539,11 @@ def require_administrator(service: RunService, principal: Principal, operation: 
         operation=operation,
         outcome="refused-authorization",
     )
-    raise ServiceAPIError(403, "forbidden", ADMINISTRATOR_REQUIRED_MESSAGE)
+    raise ServiceAPIError(
+        403,
+        "forbidden",
+        ADMINISTRATOR_REQUIRED_MESSAGE if administrator else "account manager or administrator access is required",
+    )
 
 
 def _refuse_secret_text(service: RunService, principal: Principal, operation: str, parameter: str) -> ServiceAPIError:
@@ -637,7 +664,13 @@ def _resource(service: RunService, account: Account) -> AccountResource:
     """Return the resource of an account with the refusal of its sign-ins, when one is in force."""
     name = account.name
     refused_until = None if name is None else sign_in_refused_until(service, name)
-    return account_resource(account, refused_until=refused_until)
+    return account_resource(
+        account,
+        refused_until=refused_until,
+        handoff_required_for=service.accounts.projection.handoff_required_for(account.account_id)
+        if account.custodian_id
+        else (),
+    )
 
 
 def create_account(service: RunService, principal: Principal, body: CreateAccountRequest) -> AccountResource:
@@ -649,6 +682,8 @@ def create_account(service: RunService, principal: Principal, body: CreateAccoun
     """
     operation = "create-account"
     _require_safe_reason(service, principal, operation, body.reason)
+    if body.administrator:
+        require_account_access(service, principal, operation, administrator=True)
     _require_account_name(body.name)
     projection = service.accounts.projection
     # Before the hash: a name that is taken costs no hash computation.
@@ -659,6 +694,7 @@ def create_account(service: RunService, principal: Principal, body: CreateAccoun
     try:
         account = projection.create_account(
             name=body.name,
+            managed_by=AccountAuthority(principal.actor, principal.credential_id),
             password_hash=password_hash,
             administrator=body.administrator,
             now=service.accounts.now(),
@@ -674,7 +710,7 @@ def create_account(service: RunService, principal: Principal, body: CreateAccoun
         )
     except AccountNameTakenError:
         raise ServiceAPIError(409, "account-name-taken", ACCOUNT_NAME_TAKEN_MESSAGE) from None
-    return account_resource(account)
+    return _resource(service, account)
 
 
 def list_accounts(service: RunService, state: AccountState) -> list[AccountResource]:
@@ -696,6 +732,143 @@ def read_account(service: RunService, name: str) -> AccountResource:
     return _resource(service, _find_account(service, name))
 
 
+def decision_refusal(service: RunService, actor: str, target: str, operation: str, code: str) -> ServiceAPIError:
+    """Record the refusal of an account decision under its fixed code, and return the error to raise."""
+    messages = {
+        "forbidden": (403, "this account action is forbidden"),
+        "handoff-password-changed": (409, "the password changed concurrently, retry the handoff"),
+        "role-request-conflict": (409, "the requested role change no longer applies or was decided differently"),
+        "role-request-not-found": (404, "no role request has this identifier"),
+        "account-handoff-required": (409, "an administrator must complete independent credential handoff first"),
+        "idempotency-conflict": (409, "this idempotency key already identifies a different decision"),
+        "account-not-found": (404, ACCOUNT_NOT_FOUND_MESSAGE),
+    }
+    status, message = messages[code]
+    service.record_account_event(
+        ACCOUNT_REFUSED, actor=actor, account_id=target, operation=operation, outcome=f"refused-{code}"
+    )
+    return ServiceAPIError(status, code, message)
+
+
+def change_account_role(
+    service: RunService, principal: Principal, name: str, body: RoleChangeRequest, key: str
+) -> RoleChangeResource:
+    """Apply a held role to a peer or request an administrator decision."""
+    operation = f"{body.action}-{body.role.value}"
+    target = _find_account(service, name)
+    assert target.name is not None
+    outcome = RoleChangeResource(name=target.name, role=body.role, action=body.action)
+    receipt = _role_receipt(
+        service,
+        principal.actor,
+        key,
+        operation,
+        target.account_id,
+        body=outcome.model_dump(mode="json", exclude_none=True),
+    )
+    try:
+        result = service.accounts.projection.decide_account_role(
+            receipt,
+            body.role,
+            granted=body.action == "grant",
+            credential_id=principal.credential_id,
+            event=_event(
+                service,
+                ACCOUNT_ROLE_CHANGED,
+                actor=principal.actor,
+                account_id=target.account_id,
+                operation=operation,
+            ),
+        )
+    except RoleDecisionError as exc:
+        raise decision_refusal(service, principal.actor, target.account_id, operation, str(exc)) from None
+    return RoleChangeResource.model_validate(result.response_body)
+
+
+def _role_receipt(
+    service: RunService, actor: str, key: str, operation: str, resource_id: str, *, body: dict[str, object]
+) -> MutationReceipt:
+    now = service.accounts.now()
+    return MutationReceipt(
+        receipt_id=f"m-{uuid4().hex}",
+        actor=actor,
+        key_digest=sha256(key.encode()).hexdigest(),
+        operation=operation,
+        resource_kind="account-role",
+        resource_id=resource_id,
+        request_fingerprint=sha256(f"account-role:{resource_id}:{operation}".encode()).hexdigest(),
+        reason=None,
+        state="accepted",
+        response_status=200,
+        response_body=body,
+        created_at=now,
+        updated_at=now,
+    )
+
+
+def _public_requests(service: RunService, requests: tuple[AccountRoleRequest, ...]) -> tuple[RoleRequestResource, ...]:
+    ids = {
+        identifier
+        for request in requests
+        for identifier in (request.requester_id, request.target_id, request.decider_id)
+        if identifier
+    }
+    accounts = service.accounts.projection.lookup_accounts(sorted(ids))
+    return tuple(
+        RoleRequestResource(
+            request_id=r.request_id,
+            name=display_name(accounts[r.target_id]),
+            requester=display_name(accounts[r.requester_id]),
+            decider=display_name(accounts[r.decider_id]) if r.decider_id else None,
+            created_at=r.created_at,
+            decided_at=r.decided_at,
+            state=r.state,
+            role=r.role,
+            action=r.action,
+        )
+        for r in requests
+    )
+
+
+def role_requests(service: RunService, principal: Principal, cursor: str | None, limit: int) -> RoleRequestPage:
+    """List a bounded page of all requests visible to this manager or reviewer."""
+    rows = service.accounts.projection.list_role_requests(principal.actor, after=cursor or "", limit=limit + 1)
+    return RoleRequestPage(
+        items=_public_requests(service, rows[:limit]),
+        next_cursor=rows[limit - 1].request_id if len(rows) > limit else None,
+    )
+
+
+def review_role_request(
+    service: RunService, principal: Principal, request_id: str, decision: Literal["approve", "decline"], key: str
+) -> RoleRequestResource:
+    """Make one independent terminal decision and present account names."""
+    receipt = _role_receipt(service, principal.actor, key, decision, request_id, body={})
+    request = service.accounts.projection.review_role_request(
+        receipt, approve=decision == "approve", credential_id=principal.credential_id
+    )
+    return _public_requests(service, (request,))[0]
+
+
+@contextmanager
+def _refused_for(service: RunService, principal: Principal, account: Account, operation: str) -> Iterator[None]:
+    """Turn a refusal of the store's recheck into the refusal of ``operation`` on ``account``."""
+    try:
+        yield
+    except RoleDecisionError as exc:
+        raise decision_refusal(service, principal.actor, account.account_id, operation, str(exc)) from None
+
+
+def _manageable(service: RunService, principal: Principal, account: Account, operation: str) -> None:
+    if not principal.administrator and (
+        account.administrator
+        or account.environment_managed
+        or account.account_id == principal.actor
+        or not effective_permissions(account.roles).issubset(principal.permissions)
+    ):
+        raise decision_refusal(service, principal.actor, account.account_id, operation, "forbidden")
+
+
 def update_account(service: RunService, principal: Principal, name: str, body: UpdateAccountRequest) -> AccountResource:
     """Disable an account, which deletes its tokens and its sessions, enable it again, or set its level.
 
@@ -704,20 +877,49 @@ def update_account(service: RunService, principal: Principal, name: str, body: U
     resolver reads the account at each request, so a new level applies from the next request of
     the account, with no new sign-in.
 
-    Only an administrator reaches this action, so an account cannot raise its own level (FR-011):
-    an administrator can lower its own level or keep it.
+    Only an administrator can change the level. Managers can change the state of eligible peers.
 
     Raises:
-        ServiceAPIError: ``404 account-not-found``, ``409 environment-managed-account``, or
-            ``422 request-invalid`` for a request that names no change.
+        ServiceAPIError: ``404 account-not-found``, ``409 environment-managed-account``,
+            ``403 forbidden`` for an administrator that removes its own level and disables its
+            own account in one request, or ``422 request-invalid`` for a request that names no
+            change.
     """
     _require_safe_reason(service, principal, "update-account", body.reason)
     account = _find_account(service, name)
+    _manageable(service, principal, account, "update-account")
+    if body.administrator is not None:
+        require_account_access(service, principal, "set-account-level", administrator=True)
     if body.disabled is None and body.administrator is None:
         raise ServiceAPIError(422, "request-invalid", NO_CHANGE_MESSAGE)
     if account.environment_managed:
         raise _environment_managed(account)
+    if account.account_id == principal.actor and body.administrator is False and body.disabled:
+        # Once its level changes, the caller can no longer disable its own account; refuse the
+        # request before the level changes rather than after.
+        raise decision_refusal(service, principal.actor, account.account_id, "update-account", "forbidden")
     projection, now, secrets = service.accounts.projection, service.accounts.now(), service.accounts.secrets
+    if body.administrator is not None and body.administrator != account.administrator:
+        try:
+            projection.set_account_level(
+                account.account_id,
+                administrator=body.administrator,
+                credential_id=principal.credential_id,
+                now=now,
+                event=_event(
+                    service,
+                    ACCOUNT_LEVEL_SET,
+                    actor=principal.actor,
+                    account_id=account.account_id,
+                    operation="set-account-level",
+                    reason=body.reason,
+                ),
+                secrets=secrets,
+            )
+        except RoleDecisionError as exc:
+            raise decision_refusal(
+                service, principal.actor, account.account_id, "set-account-level", str(exc)
+            ) from None
     if body.disabled is not None and body.disabled != account.disabled:
         # The store writes each event in the transaction of its change.
         event = _event(
@@ -729,22 +931,14 @@ def update_account(service: RunService, principal: Principal, name: str, body: U
             reason=body.reason,
         )
         change = projection.disable_account if body.disabled else projection.enable_account
-        change(account.account_id, now=now, event=event, secrets=secrets)
-    if body.administrator is not None and body.administrator != account.administrator:
-        projection.set_account_level(
-            account.account_id,
-            administrator=body.administrator,
-            now=now,
-            event=_event(
-                service,
-                ACCOUNT_LEVEL_SET,
-                actor=principal.actor,
-                account_id=account.account_id,
-                operation="set-account-level",
-                reason=body.reason,
-            ),
-            secrets=secrets,
-        )
+        with _refused_for(service, principal, account, "disable-account" if body.disabled else "enable-account"):
+            change(
+                account.account_id,
+                managed_by=AccountAuthority(principal.actor, principal.credential_id),
+                now=now,
+                event=event,
+                secrets=secrets,
+            )
     return read_account(service, name)
 
 
@@ -763,6 +957,7 @@ def delete_account(service: RunService, principal: Principal, name: str, reason:
     operation = "delete-account"
     _require_safe_reason(service, principal, operation, reason)
     account = _find_account(service, name)
+    _manageable(service, principal, account, operation)
     if account.environment_managed:
         raise _environment_managed(account)
     now = service.accounts.now()
@@ -774,22 +969,28 @@ def delete_account(service: RunService, principal: Principal, name: str, reason:
         reason=reason,
         created_at=now,
     )
-    deleted = service.accounts.projection.delete_account(
-        account.account_id, event=event, now=now, secrets=service.accounts.secrets
-    )
+    with _refused_for(service, principal, account, operation):
+        deleted = service.accounts.projection.delete_account(
+            account.account_id,
+            event=event,
+            managed_by=AccountAuthority(principal.actor, principal.credential_id),
+            now=now,
+            secrets=service.accounts.secrets,
+        )
     if deleted is None:
         # Another request deleted the account after it was read.
         raise ServiceAPIError(404, "account-not-found", ACCOUNT_NOT_FOUND_MESSAGE)
     return DeletedAccountResource(placeholder=deleted_account_placeholder(deleted.short_id))
 
 
-def list_account_tokens(service: RunService, name: str) -> list[TokenResource]:
+def list_account_tokens(service: RunService, principal: Principal, name: str) -> list[TokenResource]:
     """Return the API tokens of an account, oldest first, without any value.
 
     Raises:
         ServiceAPIError: ``404 account-not-found``.
     """
     account = _find_account(service, name)
+    _manageable(service, principal, account, "list-account-tokens")
     return [token_resource(token) for token in service.accounts.projection.list_account_tokens(account.account_id)]
 
 
@@ -808,6 +1009,7 @@ def delete_account_token(
     operation = "delete-account-token"
     _require_safe_reason(service, principal, operation, reason)
     account = _find_account(service, name)
+    _manageable(service, principal, account, operation)
     if account.environment_managed:
         raise _environment_managed(account, ADMIN_ACCOUNT_TOKEN_ENV)
     _delete_token(service, principal, account, token_id, operation=operation, reason=reason)
@@ -826,43 +1028,62 @@ def _delete_token(
         reason=reason,
     )
     # PostgreSQL stores no NUL character in a text, so an identifier that holds one names no token.
-    if "\x00" in token_id or not service.accounts.projection.delete_account_token(
-        account.account_id, token_id, event=event, secrets=service.accounts.secrets
-    ):
+    if "\x00" in token_id:
+        raise ServiceAPIError(404, "token-not-found", TOKEN_NOT_FOUND_MESSAGE)
+    with _refused_for(service, principal, account, operation):
+        deleted = service.accounts.projection.delete_account_token(
+            account.account_id,
+            token_id,
+            event=event,
+            managed_by=AccountAuthority(principal.actor, principal.credential_id)
+            if operation == "delete-account-token"
+            else None,
+            secrets=service.accounts.secrets,
+        )
+    if not deleted:
         raise ServiceAPIError(404, "token-not-found", TOKEN_NOT_FOUND_MESSAGE)
 
 
-def set_account_password(service: RunService, principal: Principal, name: str, body: SetPasswordRequest) -> None:
-    """Replace the password of an account: its sessions end, its tokens stay, its refusal ends.
+def set_account_password(
+    service: RunService, principal: Principal, name: str, body: SetPasswordRequest, *, handoff: bool = False
+) -> None:
+    """Replace the password and end every session. Delegated resets and handoff also revoke tokens.
 
     Raises:
         ServiceAPIError: ``422 secret-parameter-refused`` for a reason, ``404 account-not-found``,
             ``409 environment-managed-account``, ``422 password-too-short``, ``password-too-long``
             or ``password-invalid``, ``503 sign-in-busy``.
     """
-    operation = "set-account-password"
+    operation = "handoff-account" if handoff else "set-account-password"
     _require_safe_reason(service, principal, operation, body.reason)
     account = _find_account(service, name)
+    _manageable(service, principal, account, operation)
     if account.environment_managed:
         raise _environment_managed(account, ADMIN_ACCOUNT_PASSWORD_ENV)
     _require_new_password(body.new_password)
+    if handoff and verify_account_password(account, body.new_password):
+        raise ServiceAPIError(409, "handoff-password-unchanged", "handoff requires a new independent password")
     password_hash = _hash_new_password(body.new_password)
     # One transaction: the hash, the end of every session, the end of the refusal and the event.
-    replaced = service.accounts.projection.replace_account_password(
-        account.account_id,
-        password_hash=password_hash,
-        event=_event(
-            service,
-            ACCOUNT_PASSWORD_SET,
-            actor=principal.actor,
-            account_id=account.account_id,
-            operation=operation,
-            reason=body.reason,
-        ),
-        clear_sign_in_name=account.name,
-        now=service.accounts.now(),
-        secrets=service.accounts.secrets,
-    )
+    with _refused_for(service, principal, account, operation):
+        replaced = service.accounts.projection.replace_account_password(
+            account.account_id,
+            managed_by=AccountAuthority(principal.actor, principal.credential_id),
+            handoff=handoff,
+            checked=account if handoff else None,
+            password_hash=password_hash,
+            event=_event(
+                service,
+                ACCOUNT_PASSWORD_SET,
+                actor=principal.actor,
+                account_id=account.account_id,
+                operation=operation,
+                reason=body.reason,
+            ),
+            clear_sign_in_name=account.name,
+            now=service.accounts.now(),
+            secrets=service.accounts.secrets,
+        )
     if not replaced:
         # Another request deleted the account after it was read.
         raise ServiceAPIError(404, "account-not-found", ACCOUNT_NOT_FOUND_MESSAGE)
@@ -877,18 +1098,21 @@ def unlock_account(service: RunService, principal: Principal, name: str, reason:
     operation = "unlock-account"
     _require_safe_reason(service, principal, operation, reason)
     account = _find_account(service, name)
-    service.accounts.projection.clear_sign_in_attempts(
-        name,
-        event=_event(
-            service,
-            ACCOUNT_UNLOCKED,
-            actor=principal.actor,
-            account_id=account.account_id,
-            operation=operation,
-            reason=reason,
-        ),
-        secrets=service.accounts.secrets,
-    )
+    _manageable(service, principal, account, operation)
+    with _refused_for(service, principal, account, operation):
+        service.accounts.projection.clear_sign_in_attempts(
+            name,
+            managed_target=(account.account_id, AccountAuthority(principal.actor, principal.credential_id)),
+            event=_event(
+                service,
+                ACCOUNT_UNLOCKED,
+                actor=principal.actor,
+                account_id=account.account_id,
+                operation=operation,
+                reason=reason,
+            ),
+            secrets=service.accounts.secrets,
+        )
 
 
 def _refuse_current_password(service: RunService, principal: Principal) -> ServiceAPIError:
@@ -931,22 +1155,26 @@ def change_own_password(service: RunService, principal: Principal, body: ChangeP
         raise _refuse_current_password(service, principal)
     password_hash = _hash_new_password(body.new_password)
     # One transaction. A request made with an API token keeps no session.
-    replaced = service.accounts.projection.replace_account_password(
-        account.account_id,
-        password_hash=password_hash,
-        event=_event(
-            service,
-            ACCOUNT_PASSWORD_CHANGED,
-            actor=principal.actor,
-            account_id=account.account_id,
-            operation=operation,
-            reason=body.reason,
-        ),
-        keep_session_id=principal.session_id if principal.kind == "session" else None,
-        clear_sign_in_name=name,
-        now=service.accounts.now(),
-        secrets=service.accounts.secrets,
-    )
+    try:
+        replaced = service.accounts.projection.replace_account_password(
+            account.account_id,
+            checked=account,
+            password_hash=password_hash,
+            event=_event(
+                service,
+                ACCOUNT_PASSWORD_CHANGED,
+                actor=principal.actor,
+                account_id=account.account_id,
+                operation=operation,
+                reason=body.reason,
+            ),
+            keep_session_id=principal.session_id if principal.kind == "session" else None,
+            clear_sign_in_name=name,
+            now=service.accounts.now(),
+            secrets=service.accounts.secrets,
+        )
+    except AccountNotActiveError:
+        raise _unauthenticated() from None
     if not replaced:
         # The account was deleted after the request was resolved.
         raise _unauthenticated()
@@ -983,6 +1211,7 @@ def create_own_token(service: RunService, principal: Principal, body: CreateToke
             account.account_id,
             name=body.name,
             digest=credentials.digest(value),
+            issuing_credential=principal.credential_id,
             expires_at=body.expires_at,
             now=now,
             event=_event(

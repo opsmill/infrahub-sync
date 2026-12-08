@@ -22,7 +22,7 @@ Nautobot is an open-source network source of truth and automation platform, offe
 
 The `nautobot` adapter is an adapter project of its own, in [`adapters/nautobot/`](https://github.com/opsmill/infrahub-sync-adapters/tree/001-adapters-workspace/adapters/nautobot) of the `opsmill/infrahub-sync-adapters` repository. An installed version holds the adapter and the [Nautobot SDK](https://pypi.org/project/pynautobot), `pynautobot`. The Sync package, its `service` extra and the Sync image no longer install `pynautobot`.
 
-A run loads the active version of the Nautobot adapter. The Sync image carries no `nautobot` adapter: an administrator installs a version from Git, as [Manage adapter versions](./managing-adapters.mdx#install-an-adapter-version) describes. `infrahub-sync adapters list` shows the active version. Without an active version, the Sync API refuses to register a configuration whose source names `nautobot`, with the finding `missing-adapter`.
+A run loads the active version of the Nautobot adapter. The Sync image carries no `nautobot` adapter: an Adapter Manager or an administrator installs a version from Git, as [Manage adapter versions](./managing-adapters.mdx#install-an-adapter-version) describes. `infrahub-sync adapters list` shows the active version. Without an active version, the Sync API refuses to register a configuration whose source names `nautobot`, with the finding `missing-adapter`.
 
 A run of a Nautobot configuration loads the active version of the adapter. While the adapter has no active version, its runs are refused with `adapter-not-installed`.
 
@@ -104,7 +104,7 @@ configuration:
       url: "https://infrahub.example.com"
 ```
 
-An administrator creates both credentials before the package is registered. Each command asks for the token and does not echo it:
+A Credential Manager or an administrator creates both credentials before the package is registered. Each command asks for the token and does not echo it:
 
 ```bash
 infrahub-sync credentials create nautobot-token

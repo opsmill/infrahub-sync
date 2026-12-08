@@ -435,6 +435,7 @@ function AutomaticResumeNotices({ rows, run }: { rows: AutomaticResume[]; run: R
  * The events sit in a border without a fill: a card's white surface was too heavy for this much text.
  */
 export function RunTimeline({
+  canReadLogs,
   run,
   steps,
   plan,
@@ -447,6 +448,7 @@ export function RunTimeline({
   focus,
   onOpenChanges,
 }: {
+  canReadLogs: boolean;
   run: Run;
   steps: RunStep[];
   /** The saved plan once this session has downloaded it; the timeline never starts a download. */
@@ -564,7 +566,7 @@ export function RunTimeline({
           {s.kind === "plan" && plan.data && plan.data.operations.length > 0 && (
             <PlanRecord run={run} plan={plan.data} />
           )}
-          <StepLog run={run} step={s} />
+          {canReadLogs && <StepLog run={run} step={s} />}
         </div>
       </Event>
     );

@@ -446,7 +446,7 @@ settings the adapter accepts and its credentials: the declaration of the
 active version of the adapter in the Sync API, read with the address and
 the token of every other command. The Infrahub adapter is part of Sync: a
 configuration whose source is Infrahub needs no Sync API. A source adapter
-that has no active version in the Sync API is refused. An administrator
+that has no active version in the Sync API is refused. An Adapter Manager
 can install it with `infrahub-sync adapters install`.
 
 
@@ -462,7 +462,7 @@ The package names one stored credential in each block that uses
 authentication, with `credential: &lt;name&gt;`, and holds no credential setting.
 The report lists each stored credential to create, with the fields it needs
 (a token, or a username and a password) and its command, for example
-`infrahub-sync credentials create netbox-token`. An administrator runs each
+`infrahub-sync credentials create netbox-token`. A Credential Manager runs each
 command before the package is registered; the command asks for the value.
 The report also lists each address with its origin (a flag, a v2 variable,
 or config.yml), each dropped key with its reason, and notes. It warns when
@@ -778,7 +778,7 @@ $ infrahub-sync schedules [OPTIONS] COMMAND [ARGS]...
 * `pause`: Pause a schedule: it starts no run until...
 * `resume`: Make a paused schedule active, or a...
 * `delete`: Delete a schedule.
-* `take-over`: Become the owner of a schedule; only an...
+* `take-over`: Become the owner of a schedule.
 
 ### `infrahub-sync schedules create`
 
@@ -786,7 +786,8 @@ Create a schedule that starts a `sync` run of one configuration version on a cro
 
 By default each run writes to a new branch and opens a proposed change for review in Infrahub.
 With `--write-to-default-branch`, each run writes to the branch that a `sync` run of the
-configuration writes to; a Sync API that requires an approved plan refuses it. The Sync API
+configuration writes to; a Sync API that requires an approved plan refuses it. With `--plan-only`,
+each run saves a plan and writes nothing, and the command takes no write option. The Sync API
 validates the cron expression and the time zone. The output shows the schedule with `next_start_at`.
 
 **Usage**:
@@ -802,6 +803,7 @@ $ infrahub-sync schedules create [OPTIONS]
 * `--version <int range>`: The configuration version each run synchronizes.  [x&gt;=1; required]
 * `--cron <str>`: Cron expression with five fields, such as &quot;0 2 * * *&quot;.  [required]
 * `--timezone <str>`: Time zone of the cron expression, such as Europe/Paris.  [default: UTC]
+* `--plan-only`: Each run saves a plan for review and writes nothing: no branch, no proposed change.
 * `--write-to-default-branch`: Write each run to the branch that a sync run of the configuration writes to, with no proposed change. Without this option each run writes to a new branch and opens a proposed change for review. A Sync API that requires an approved plan refuses it.
 * `--write-when-left-out / --no-write-when-left-out`: Turn on or off the left-out setting: when on, a run whose plan leaves out records writes the other records instead of stopping after the plan. Applies only to a schedule that writes to the default branch; the Sync API refuses it for branch review.
 * `--overlap-policy <reject|queue>`: What a start does while a run of the configuration is in progress: reject skips the start, queue makes one start wait and run when the run in progress ends.
@@ -827,6 +829,7 @@ $ infrahub-sync schedules list [OPTIONS]
 
 * `--config <str>`: Only schedules of this configuration. Configuration ID or name. The ID is tried first, then the name.
 * `--state <str>`: Only schedules in this state: active, paused, stopped or deleted.
+* `--plan-only / --plan-and-write`: Only plan schedules, or only write schedules. Without either, every schedule the account may view.
 * `--limit <int range>`: Items per page, 1-200. The server default applies when omitted.  [1&lt;=x&lt;=200]
 * `--all`: Read every page instead of only the first.
 * `--help`: Show this message and exit.
@@ -856,6 +859,8 @@ $ infrahub-sync schedules show [OPTIONS] {SCHEDULE}
 
 Change one or more settings of a schedule. The output shows the schedule with its new `next_start_at`.
 
+A change makes you the owner: the next runs record you as their actor.
+
 **Usage**:
 
 ```console
@@ -871,6 +876,7 @@ $ infrahub-sync schedules change [OPTIONS] {SCHEDULE}
 * `--version <int range>`: The configuration version each run uses.  [x&gt;=1]
 * `--cron <str>`: New cron expression with five fields.
 * `--timezone <str>`: New time zone of the cron expression.
+* `--plan-only / --plan-and-write`: Make each run save a plan only, or plan and write (needs a write target: --write-to-branch-review or --write-to-default-branch).
 * `--write-to-default-branch / --write-to-branch-review`: Change where each run writes: to the branch that a sync run of the configuration writes to, or to a new branch with a proposed change for review. A Sync API that requires an approved plan refuses the default branch.
 * `--write-when-left-out / --no-write-when-left-out`: Turn on or off the left-out setting: when on, a run whose plan leaves out records writes the other records instead of stopping after the plan. Applies only to a schedule that writes to the default branch; the Sync API refuses it for branch review.
 * `--overlap-policy <reject|queue>`: What a start does while a run of the configuration is in progress: reject skips the start, queue makes one start wait and run when the run in progress ends.
@@ -944,8 +950,9 @@ $ infrahub-sync schedules delete [OPTIONS] {SCHEDULE}
 
 ### `infrahub-sync schedules take-over`
 
-Become the owner of a schedule; only an administrator may. Its runs then record you as their actor.
+Become the owner of a schedule.
 
+Its runs then record you as their actor, and the Sync API checks at each start that your account is active.
 A schedule that stopped because its owner&#x27;s account is disabled or deleted becomes active again.
 
 **Usage**:
@@ -1004,7 +1011,7 @@ $ infrahub-sync demo prepare [OPTIONS] COMMAND [ARGS]...
 
 Prepare the NetBox demo import: load its schema, create the import branch, register `from-netbox`.
 
-Before you run it, an administrator stores the credentials that the configuration names:
+Before you run it, a Credential Manager stores the credentials that the configuration names:
 
 infrahub-sync credentials create netbox-token
 
@@ -1129,7 +1136,7 @@ $ infrahub-sync tokens delete [OPTIONS] {token_id}
 
 ## `infrahub-sync accounts`
 
-Manage local accounts. Every command needs an administrator.
+Manage local accounts. Account Managers administer ordinary accounts. Administrators review role requests.
 
 **Usage**:
 
@@ -1149,6 +1156,12 @@ $ infrahub-sync accounts [OPTIONS] COMMAND [ARGS]...
 * `unlock`: End the refusal of an account&#x27;s sign-ins...
 * `disable`: Disable an account.
 * `enable`: Enable a disabled account.
+* `roles`: List the built-in roles assigned to one...
+* `grant-role`: Grant a role, or submit a request if...
+* `revoke-role`: Revoke a role, or submit a request if...
+* `role-requests`: List a page of your requests, or all...
+* `decide-role-request`: Approve or decline another account&#x27;s...
+* `handoff`: Set a recipient-only password as an...
 * `set-level`: Set the level of an account.
 * `delete`: Delete an account.
 * `tokens`: List the API tokens of an account: name,...
@@ -1271,6 +1284,121 @@ $ infrahub-sync accounts enable [OPTIONS] {name}
 * `--json`: Print the answer of the Sync API as JSON.
 * `--help`: Show this message and exit.
 
+### `infrahub-sync accounts roles`
+
+List the built-in roles assigned to one named account.
+
+**Usage**:
+
+```console
+$ infrahub-sync accounts roles [OPTIONS] {name}
+```
+
+**Arguments**:
+
+* `name`: [required]
+
+**Options**:
+
+* `--help`: Show this message and exit.
+
+### `infrahub-sync accounts grant-role`
+
+Grant a role, or submit a request if administrator review is required.
+
+**Usage**:
+
+```console
+$ infrahub-sync accounts grant-role [OPTIONS] {name} {role}:<configuration-manager|adapter-manager|credential-manager|account-manager>
+```
+
+**Arguments**:
+
+* `name`: [required]
+* `role:<configuration-manager|adapter-manager|credential-manager|account-manager>`: [required]
+
+**Options**:
+
+* `--idempotency-key <str>`
+* `--help`: Show this message and exit.
+
+### `infrahub-sync accounts revoke-role`
+
+Revoke a role, or submit a request if administrator review is required.
+
+**Usage**:
+
+```console
+$ infrahub-sync accounts revoke-role [OPTIONS] {name} {role}:<configuration-manager|adapter-manager|credential-manager|account-manager>
+```
+
+**Arguments**:
+
+* `name`: [required]
+* `role:<configuration-manager|adapter-manager|credential-manager|account-manager>`: [required]
+
+**Options**:
+
+* `--idempotency-key <str>`
+* `--help`: Show this message and exit.
+
+### `infrahub-sync accounts role-requests`
+
+List a page of your requests, or all requests as an administrator. Continue with --cursor.
+
+**Usage**:
+
+```console
+$ infrahub-sync accounts role-requests [OPTIONS]
+```
+
+**Options**:
+
+* `--cursor <str>`
+* `--limit <int>`
+* `--json`: Print the answer of the Sync API as JSON.
+* `--help`: Show this message and exit.
+
+### `infrahub-sync accounts decide-role-request`
+
+Approve or decline another account&#x27;s request as an independent administrator.
+
+**Usage**:
+
+```console
+$ infrahub-sync accounts decide-role-request [OPTIONS] {request_id} {decision}:<approve|decline>
+```
+
+**Arguments**:
+
+* `request_id`: [required]
+* `decision:<approve|decline>`: [required]
+
+**Options**:
+
+* `--idempotency-key <str>`
+* `--help`: Show this message and exit.
+
+### `infrahub-sync accounts handoff`
+
+Set a recipient-only password as an independent administrator. All earlier sessions and API tokens end.
+
+**Usage**:
+
+```console
+$ infrahub-sync accounts handoff [OPTIONS] {name}
+```
+
+**Arguments**:
+
+* `name`: [required]
+
+**Options**:
+
+* `--password-stdin`: Read the password from standard input instead of a prompt.
+* `--reason <str>`
+* `--help`: Show this message and exit.
+
 ### `infrahub-sync accounts set-level`
 
 Set the level of an account. It applies from the next request of the account, with no new sign-in.
@@ -1358,7 +1486,7 @@ $ infrahub-sync accounts delete-token [OPTIONS] {name} {token_id}
 
 ## `infrahub-sync credentials`
 
-List and view stored credentials. Creating, changing and deleting one needs an administrator. No command prints a value.
+List and view stored credentials. Creating, changing and deleting one requires Credential Manager or an administrator. No command prints a value.
 
 **Usage**:
 
@@ -1419,7 +1547,7 @@ $ infrahub-sync credentials show [OPTIONS] {name}
 
 ### `infrahub-sync credentials create`
 
-Create a stored credential with its first value. Needs an administrator.
+Create a stored credential with its first value. Requires Credential Manager or an administrator.
 
 Without --username, the command asks for a token without echo, or reads it from standard input
 with --token-stdin. With --username, it asks for a password, or reads it with --password-stdin;
@@ -1446,7 +1574,7 @@ $ infrahub-sync credentials create [OPTIONS] {name}
 
 ### `infrahub-sync credentials set`
 
-Replace the value of a stored credential, and print its new revision. Needs an administrator.
+Replace the value of a stored credential, and print its new revision. Requires Credential Manager or an administrator.
 
 The new value replaces every field of the credential, so give --username again for a credential
 that has one. The value is read as `credentials create` reads it. Runs that start afterwards use
@@ -1471,7 +1599,7 @@ $ infrahub-sync credentials set [OPTIONS] {name}
 
 ### `infrahub-sync credentials describe`
 
-Change the description of a stored credential. Its value and its revision stay. Needs an administrator.
+Change the description of a stored credential. Its value and its revision stay. Requires Credential Manager or an administrator.
 
 **Usage**:
 
@@ -1490,7 +1618,7 @@ $ infrahub-sync credentials describe [OPTIONS] {name} {text}
 
 ### `infrahub-sync credentials delete`
 
-Delete a stored credential and every revision of its value. This cannot be reversed. Needs an administrator.
+Delete a stored credential and every revision of its value. This cannot be reversed. Requires Credential Manager or an administrator.
 
 The Sync API refuses the deletion while the latest version of a configuration, or a schedule
 that is not deleted, names the credential; the command then prints those configurations and
@@ -1514,7 +1642,7 @@ $ infrahub-sync credentials delete [OPTIONS] {name}
 
 ## `infrahub-sync adapters`
 
-Install adapters from their Git repositories, and list and view the adapters of the Sync API with their active version and their history. Installing or removing an adapter version needs an administrator.
+Install adapters from their Git repositories, and list and view the adapters of the Sync API with their active version and their history. Installing an adapter version requires the Adapter Manager role or an administrator. Removing an adapter version requires an administrator.
 
 **Usage**:
 
@@ -1539,7 +1667,7 @@ $ infrahub-sync adapters [OPTIONS] COMMAND [ARGS]...
 
 List the adapters, one row for each: the active version, its origin, its support and the counts.
 
-The columns are the name, the active version, its origin (`installed by an administrator` with
+The columns are the name, the active version, its origin (`installed through the Sync API` with
 the kind of its source), whether it supports the version of this Sync API (`supported` or
 `not-supported`), the number of sync workers that have it ready (`ready on N workers`), the
 number of kept versions, and the number of configurations whose latest
@@ -1618,7 +1746,9 @@ $ infrahub-sync adapters history [OPTIONS] {name}
 
 ### `infrahub-sync adapters install`
 
-Install an adapter version from an adapter source and make it active for every configuration. Needs an administrator.
+Install an adapter version from an adapter source and make it active for every configuration.
+
+Requires the Adapter Manager role or an administrator.
 
 The command names an adapter source with --source, a tag or a full commit SHA with --ref, and with
 --directory the directory of the repository that holds the project. It sends no token and no
@@ -1657,7 +1787,7 @@ $ infrahub-sync adapters install [OPTIONS]
 
 ### `infrahub-sync adapters remove`
 
-Remove an adapter version that is not active, with its stored source. Needs an administrator.
+Remove an adapter version that is not active, with its stored source. Requires an administrator.
 
 The Sync API removes the stored source of the version and keeps the record of the version, its
 history and the run records, so earlier runs and configuration versions still show its name and

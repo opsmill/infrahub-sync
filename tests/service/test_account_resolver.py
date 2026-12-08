@@ -98,7 +98,13 @@ def test_an_api_token_resolves_to_the_account_identifier_and_name(
     resolution = resolver.resolve(value)
 
     assert resolution == Resolution.accepted(
-        Principal(actor=account.account_id, administrator=True, name="Alice", kind="token")
+        Principal(
+            actor=account.account_id,
+            administrator=True,
+            name="Alice",
+            kind="token",
+            credential_id=projection.list_account_tokens(account.account_id)[0].token_id,
+        )
     )
     assert resolution.principal is not None
     assert resolution.principal.actor.startswith("acct_")
@@ -114,7 +120,14 @@ def test_a_session_token_resolves_to_the_account_and_names_its_session(
     resolution = resolver.resolve(value)
 
     assert resolution == Resolution.accepted(
-        Principal(actor=account.account_id, administrator=False, name="Alice", kind="session", session_id=session_id)
+        Principal(
+            actor=account.account_id,
+            administrator=False,
+            name="Alice",
+            kind="session",
+            session_id=session_id,
+            credential_id=session_id,
+        )
     )
 
 

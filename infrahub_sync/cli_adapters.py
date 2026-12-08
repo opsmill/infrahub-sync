@@ -48,7 +48,8 @@ if TYPE_CHECKING:
 adapters_app = typer.Typer(
     help=(
         "Install adapters from their Git repositories, and list and view the adapters of the Sync API with their "
-        "active version and their history. Installing or removing an adapter version needs an administrator."
+        "active version and their history. Installing an adapter version requires the Adapter Manager role or an "
+        "administrator. Removing an adapter version requires an administrator."
     )
 )
 # Fixed text for each refusal of the adapter routes, by code.
@@ -301,7 +302,7 @@ def adapters_list(
 ) -> None:
     """List the adapters, one row for each: the active version, its origin, its support and the counts.
 
-    The columns are the name, the active version, its origin (`installed by an administrator` with
+    The columns are the name, the active version, its origin (`installed through the Sync API` with
     the kind of its source), whether it supports the version of this Sync API (`supported` or
     `not-supported`), the number of sync workers that have it ready (`ready on N workers`), the
     number of kept versions, and the number of configurations whose latest
@@ -546,7 +547,9 @@ def adapters_install(  # pylint: disable=too-many-arguments,too-many-positional-
     idempotency_key: str | None = typer.Option(None, "--idempotency-key", help=_KEY_HELP),
     as_json: bool = typer.Option(False, "--json", help=_JSON_HELP),  # noqa: FBT003
 ) -> None:
-    """Install an adapter version from an adapter source and make it active for every configuration. Needs an administrator.
+    """Install an adapter version from an adapter source and make it active for every configuration.
+
+    Requires the Adapter Manager role or an administrator.
 
     The command names an adapter source with --source, a tag or a full commit SHA with --ref, and with
     --directory the directory of the repository that holds the project. It sends no token and no
@@ -605,7 +608,7 @@ def adapters_remove(  # pylint: disable=too-many-positional-arguments
     yes: bool = typer.Option(False, "--yes", help=_REMOVE_YES_HELP),  # noqa: FBT003
     idempotency_key: str | None = typer.Option(None, "--idempotency-key", help=_KEY_HELP),
 ) -> None:
-    """Remove an adapter version that is not active, with its stored source. Needs an administrator.
+    """Remove an adapter version that is not active, with its stored source. Requires an administrator.
 
     The Sync API removes the stored source of the version and keeps the record of the version, its
     history and the run records, so earlier runs and configuration versions still show its name and

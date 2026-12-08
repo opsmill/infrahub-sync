@@ -85,7 +85,7 @@ def _claimed_worker_execution(monkeypatch: pytest.MonkeyPatch) -> None:
     """Explicitly give direct ``.fn`` tests one real durable worker claim."""
     worker_id = "8c1da53d-0e6b-4d3d-a0f1-97b6a9ccebf0"
 
-    def claim(projection, run_id: str) -> tuple[str, str]:
+    def claim(projection, run_id: str, _stage: str) -> tuple[str, str]:
         flow_run_id = str(uuid5(NAMESPACE_URL, run_id))
         run = projection.lookup_run(run_id).value
         if run is not None and not any(link.flow_run_id == flow_run_id for link in run.prefect_executions):
@@ -1774,7 +1774,7 @@ def _stage_execution(
         now = datetime.now(timezone.utc)
         receipt = MutationReceipt(
             receipt_id=f"m-{uuid4().hex}",
-            actor=requester,
+            actor=projection.create_account(name=requester, password_hash=None, administrator=True).account_id,
             key_digest=sha256(stage.encode()).hexdigest(),
             operation=stage,
             target_run_id=run_id,
@@ -1835,11 +1835,13 @@ def test_a_successful_stage_records_its_result_event_with_the_requesting_actor(
     )
 
     (event,) = projection.audit_events(run_id)
+    requester = projection.lookup_account_by_name("admin")
+    assert requester is not None
     assert (event.event_type, event.operation, event.outcome, event.actor, event.reason) == (
         event_type,
         stage,
         "succeeded",
-        "admin",
+        requester.account_id,
         f"{stage} requested",
     )
     config_id, registry_version, _checksum = _binding(projection, run_id)

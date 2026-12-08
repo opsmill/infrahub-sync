@@ -259,7 +259,7 @@ export interface paths {
         put?: never;
         /**
          * Check Package
-         * @description Validate a package without registering it; an administrator token is required.
+         * @description Validate a package without registering it. Requires Configuration Manager.
          */
         post: operations["check_package_configs_validate_post"];
         delete?: never;
@@ -498,7 +498,7 @@ export interface paths {
         put?: never;
         /**
          * Take Over Schedule
-         * @description Make the calling administrator the owner of a schedule; a schedule stopped because its owner is gone becomes active.
+         * @description Make the eligible caller responsible for future starts of this schedule.
          */
         post: operations["take_over_schedule_schedules__schedule_id__take_over_post"];
         delete?: never;
@@ -734,6 +734,86 @@ export interface paths {
          * @description Disable an account, which deletes its tokens and its sessions, enable it again, or set its level.
          */
         patch: operations["update_account_accounts__name__patch"];
+        trace?: never;
+    };
+    "/accounts/{name}/role-changes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Change Role
+         * @description Grant or revoke one built-in role of an active ordinary account.
+         */
+        post: operations["change_role_accounts__name__role_changes_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/role-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Role Requests
+         * @description Return the role requests the caller can review or has submitted.
+         */
+        get: operations["role_requests_role_requests_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/role-requests/{request_id}/decision": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Decide Role Request
+         * @description Approve or decline a request for a delegated role change.
+         */
+        post: operations["decide_role_request_role_requests__request_id__decision_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/accounts/{name}/handoff": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Handoff Account
+         * @description Replace the password and revoke every prior token and session under independent custody.
+         */
+        post: operations["handoff_account_accounts__name__handoff_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/accounts/{name}/password": {
@@ -1211,6 +1291,16 @@ export interface components {
         AccountResource: {
             /** Name */
             name: string;
+            /**
+             * Roles
+             * @default []
+             */
+            roles: components["schemas"]["Role"][];
+            /**
+             * Handoff Required For
+             * @default []
+             */
+            handoff_required_for: string[];
             /** Administrator */
             administrator: boolean;
             /** Disabled */
@@ -1229,7 +1319,7 @@ export interface components {
          * ActiveAdapterVersionResource
          * @description The active version of an adapter, its origin and source, and who made it active and when.
          *
-         *     ``origin_text`` is ``installed by an administrator``. ``ready_workers`` is the number of sync
+         *     ``origin_text`` is ``installed through the Sync API``. ``ready_workers`` is the number of sync
          *     workers that have the version ready (FR-095, T251).
          *     ``activated_by`` holds an account identifier here, or the reserved actor of a start; the
          *     answer shows its name.
@@ -1714,7 +1804,7 @@ export interface components {
          *     ``workers_with_preheat_error`` or ``pending_installs`` is above zero.
          *     ``unknown`` when the product
          *     database could not be read; the counts are then ``None`` and the lists empty. This check does
-         *     not change the ``status`` of the report: an install by an administrator repairs it, a restart
+         *     not change the ``status`` of the report: an install through the Sync API repairs it, a restart
          *     does not.
          */
         AdaptersHealthResource: {
@@ -2003,6 +2093,8 @@ export interface components {
             cron?: string | null;
             /** Timezone */
             timezone?: string | null;
+            /** Operation */
+            operation?: ("plan" | "sync") | null;
             /** Write Target */
             write_target?: ("branch-review" | "default-branch") | null;
             /** Write When Left Out */
@@ -2053,7 +2145,7 @@ export interface components {
          *     JSON, which the Sync API parses as `POST /configs/validate` does. The web interface sends
          *     ``document``, because a browser that parses and serializes the file again can change its
          *     numbers; the CLI sends ``package``. Exactly one is set. The Sync API checks that rule
-         *     itself, after the administrator check, so this model shared with it does not; the field
+         *     itself, after checking publishing rights, so this model shared with it does not; the field
          *     that is not set is omitted.
          *
          *     ``registered_without_validation`` marks the created version as registered without
@@ -2254,6 +2346,12 @@ export interface components {
              * @default UTC
              */
             timezone: string;
+            /**
+             * Operation
+             * @default sync
+             * @enum {string}
+             */
+            operation: "plan" | "sync";
             /**
              * Write Target
              * @default branch-review
@@ -2664,7 +2762,7 @@ export interface components {
          *
          *     Exactly one field is set. The route checks that rule itself, so that breaking it is the
          *     `request` refusal of the contract rather than a schema refusal, and so that it is checked
-         *     only after the caller is known to be an administrator.
+         *     only after the caller is authorized to publish configurations.
          */
         PackageCheckRequest: {
             /** Package */
@@ -2743,7 +2841,7 @@ export interface components {
          *     active version that cannot run. ``version``, ``tag`` and ``commit`` are those of the list of
          *     maintained adapters. ``cause`` is the cause code of the last attempt, or the class name of an
          *     unexpected error; ``recorded_at`` is its time. The Sync API tries again every 300 seconds, and an
-         *     install of the adapter by an administrator ends it.
+         *     install of the adapter through the Sync API ends it.
          */
         PendingInstallResource: {
             /**
@@ -2765,6 +2863,12 @@ export interface components {
              */
             recorded_at: string;
         };
+        /**
+         * Permission
+         * @description A working permission checked by the service and advertised to human clients.
+         * @enum {string}
+         */
+        Permission: "read-configurations" | "read-runs" | "read-plans" | "read-results" | "read-logs" | "read-artifacts" | "read-plan-schedules" | "read-write-schedules" | "read-adapters" | "read-credentials" | "manage-configurations" | "manage-adapters" | "manage-credentials" | "plan" | "cancel-plan" | "manage-plan-schedules" | "verify" | "cancel-verify" | "sync" | "apply" | "resume" | "cancel-write" | "manage-write-schedules" | "manage-accounts" | "request-roles" | "read-events" | "decide-role-requests" | "promote-administrators" | "manage-adapter-sources" | "delete-adapter-versions" | "handoff-account";
         /**
          * PlanLastChangeAccountResource
          * @description The account Infrahub recorded as `updated_by` for a value, by id and display label.
@@ -3043,6 +3147,21 @@ export interface components {
             /** Administrator */
             administrator: boolean;
             /**
+             * Handoff Required For
+             * @default []
+             */
+            handoff_required_for: string[];
+            /**
+             * Roles
+             * @default []
+             */
+            roles: components["schemas"]["Role"][];
+            /**
+             * Permissions
+             * @default []
+             */
+            permissions: components["schemas"]["Permission"][];
+            /**
              * Approval Required
              * @default false
              */
@@ -3264,6 +3383,105 @@ export interface components {
             confirm_left_out: boolean;
             /** Reason */
             reason?: string | null;
+        };
+        /**
+         * Role
+         * @description An assignable human role with a stable wire key.
+         * @enum {string}
+         */
+        Role: "configuration-manager" | "adapter-manager" | "credential-manager" | "account-manager";
+        /**
+         * RoleChangeRequest
+         * @description Grant or revoke one named ordinary role.
+         */
+        RoleChangeRequest: {
+            role: components["schemas"]["Role"];
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "grant" | "revoke";
+        };
+        /**
+         * RoleChangeResource
+         * @description An applied role decision, bound to the named account.
+         */
+        RoleChangeResource: {
+            /** Name */
+            name: string;
+            role: components["schemas"]["Role"];
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "grant" | "revoke";
+            /**
+             * State
+             * @default applied
+             * @enum {string}
+             */
+            state: "applied" | "pending";
+            /** Request Id */
+            request_id?: string | null;
+        } & {
+            [key: string]: unknown;
+        };
+        /**
+         * RoleDecisionRequest
+         * @description The administrator's decision about one pending role change.
+         */
+        RoleDecisionRequest: {
+            /**
+             * Decision
+             * @enum {string}
+             */
+            decision: "approve" | "decline";
+        };
+        /**
+         * RoleRequestPage
+         * @description One cursor page of the caller's visible role requests.
+         */
+        RoleRequestPage: {
+            /** Items */
+            items: components["schemas"]["RoleRequestResource"][];
+            /** Next Cursor */
+            next_cursor?: string | null;
+        } & {
+            [key: string]: unknown;
+        };
+        /**
+         * RoleRequestResource
+         * @description A role request with its participants' public display names.
+         */
+        RoleRequestResource: {
+            /** Request Id */
+            request_id: string;
+            /** Requester */
+            requester: string;
+            /** Name */
+            name: string;
+            role: components["schemas"]["Role"];
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "grant" | "revoke";
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "pending" | "approved" | "declined";
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Decider */
+            decider?: string | null;
+            /** Decided At */
+            decided_at?: string | null;
+        } & {
+            [key: string]: unknown;
         };
         /**
          * RunAdapterResource
@@ -3562,8 +3780,14 @@ export interface components {
             cron: string;
             /** Timezone */
             timezone: string;
+            /**
+             * Operation
+             * @default sync
+             * @enum {string}
+             */
+            operation: "plan" | "sync";
             /** Write Target */
-            write_target: string;
+            write_target: string | null;
             /** Write When Left Out */
             write_when_left_out: boolean;
             /** Left Out Set By */
@@ -3618,9 +3842,9 @@ export interface components {
             /** Field */
             field: string;
             /** Before */
-            before: boolean | number | string;
+            before?: boolean | number | string | null;
             /** After */
-            after: boolean | number | string;
+            after?: boolean | number | string | null;
         } & {
             [key: string]: unknown;
         };
@@ -5245,6 +5469,7 @@ export interface operations {
             query?: {
                 config_id?: string | null;
                 state?: string | null;
+                operation?: ("plan" | "sync") | null;
                 limit?: string | null;
                 cursor?: string | null;
             };
@@ -7019,6 +7244,334 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["AccountResource"];
                 };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    change_role_accounts__name__role_changes_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "Idempotency-Key"?: string | null;
+            };
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RoleChangeRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RoleChangeResource"];
+                };
+            };
+            /** @description Accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RoleChangeResource"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    role_requests_role_requests_get: {
+        parameters: {
+            query?: {
+                cursor?: string | null;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RoleRequestPage"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    decide_role_request_role_requests__request_id__decision_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "Idempotency-Key"?: string | null;
+            };
+            path: {
+                request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RoleDecisionRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RoleRequestResource"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    handoff_account_accounts__name__handoff_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetPasswordRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Unauthorized */
             401: {

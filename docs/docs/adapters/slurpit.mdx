@@ -22,7 +22,7 @@ Slurp’it retrieves and stores network data — devices, sites, interfaces, and
 
 The `slurpitsync` adapter is an adapter project of its own, in [`adapters/slurpitsync/`](https://github.com/opsmill/infrahub-sync-adapters/tree/001-adapters-workspace/adapters/slurpitsync) of the `opsmill/infrahub-sync-adapters` repository. The adapter uses the [Slurp’it SDK](https://pypi.org/project/slurpit-sdk), distributed as `slurpit-sdk` on PyPI (`slurpit-sdk>=0.9.52,<0.10`). Sync does not provide the SDK, so each sync worker installs it, with `python-toon`, which the SDK requires, in the directory of the installed version. No custom image is needed.
 
-A run loads the active version of the Slurp’it adapter. The Sync image carries no `slurpitsync` adapter: an administrator installs a version from Git, as [Manage adapter versions](./managing-adapters.mdx#install-an-adapter-version) describes. `infrahub-sync adapters list` shows the active version. Without an active version, the Sync API refuses to register a configuration whose source names `slurpitsync`, with the finding `missing-adapter`.
+A run loads the active version of the Slurp’it adapter. The Sync image carries no `slurpitsync` adapter: an Adapter Manager or an administrator installs a version from Git, as [Manage adapter versions](./managing-adapters.mdx#install-an-adapter-version) describes. `infrahub-sync adapters list` shows the active version. Without an active version, the Sync API refuses to register a configuration whose source names `slurpitsync`, with the finding `missing-adapter`.
 
 A run of a Slurp’it configuration loads the active version of the adapter. While the adapter has no active version, its runs are refused with `adapter-not-installed`.
 
@@ -86,7 +86,7 @@ configuration:
   # ... schema_mapping omitted, see the full file
 ```
 
-An administrator creates both credentials before the package is registered. The first command
+A Credential Manager or an administrator creates both credentials before the package is registered. The first command
 asks for the Slurp’it API key, the second for the Infrahub token, and neither echoes it:
 
 ```bash

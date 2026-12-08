@@ -17,6 +17,7 @@ import pytest
 pytest.importorskip("fastapi")
 pytest.importorskip("prefect")
 
+from infrahub_sync.account_roles import Role
 from infrahub_sync.adapter_files.archive import DEFAULT_ARCHIVE_LIMITS, read_archive
 from infrahub_sync.adapter_files.declaration import parse_declaration
 from infrahub_sync.adapter_files.libraries import stored_libraries
@@ -36,7 +37,7 @@ T0 = datetime(2026, 11, 30, 9, 0, tzinfo=timezone.utc)
 
 @pytest.fixture(name="api")
 def _api(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> AccountApi:
-    return build_account_api(tmp_path, monkeypatch)
+    return build_account_api(tmp_path, monkeypatch, alice_roles=(Role.ADAPTER_MANAGER,))
 
 
 def _history(api: AccountApi, name: str = "sample", **params: Any) -> Response:  # noqa: ANN401

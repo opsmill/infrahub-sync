@@ -108,6 +108,8 @@ def test_create_returns_the_account_without_its_identifier_or_its_password(
         "environment_managed": False,
         "created_at": "2026-11-18T09:00:00Z",
         "sign_in_refused_until": None,
+        "roles": [],
+        "handoff_required_for": [],
     }
     assert PASSWORD not in response.text
     assert api.gate.hashes == 1
@@ -423,7 +425,7 @@ def test_an_administrator_ends_the_refusal_of_admin(api: AccountApi, root: dict[
 
 @pytest.mark.parametrize(("method", "path", "body"), _ADMINISTRATOR_ROUTES, ids=_ROUTE_IDS)
 @pytest.mark.parametrize("valid_body", [True, False], ids=["valid-body", "invalid-body"])
-def test_every_route_answers_forbidden_to_an_account_that_is_not_an_administrator(
+def test_management_routes_refuse_an_account_without_management_rights(
     api: AccountApi, method: str, path: str, body: dict[str, Any] | None, *, valid_body: bool
 ) -> None:
     """The refusal comes before every other check: a body that matches no schema gets it too."""
@@ -432,7 +434,7 @@ def test_every_route_answers_forbidden_to_an_account_that_is_not_an_administrato
 
     response = api.call(method, path, alice, json=sent)
 
-    assert _error(response, 403, "forbidden")["message"] == account_actions.ADMINISTRATOR_REQUIRED_MESSAGE
+    assert _error(response, 403, "forbidden")["message"] == "account manager or administrator access is required"
     (refusal,) = api.refusals("refused-authorization")
     assert refusal.event_type == "infrahub_sync.account.refused"
     assert refusal.actor == api.identifier("alice")
@@ -502,6 +504,8 @@ def test_admin_is_read_and_listed_as_managed_by_the_environment(api: AccountApi,
         "environment_managed": True,
         "created_at": T0.isoformat().replace("+00:00", "Z"),
         "sign_in_refused_until": None,
+        "roles": [],
+        "handoff_required_for": [],
     }
 
 
@@ -717,31 +721,6 @@ def test_an_approval_of_a_deleted_account_stays_valid_and_an_administrator_appli
     after = api.store.lookup_run(run_id).value
     assert after is not None
     assert after.approval == approved.approval
-
-
-@pytest.mark.parametrize("action", ["approve", "apply", "cancel", "resume"])
-def test_a_new_account_with_the_name_of_a_deleted_account_cannot_act_on_its_run(
-    api: AccountApi, root: dict[str, str], action: str
-) -> None:
-    """Scenario 4 of User Story 3: rights compare identifiers, so the name gives no right."""
-    old_id = api.identifier("alice")
-    run_id = _planned_run(api, old_id)
-    before = api.store.lookup_run(run_id)
-    assert _delete(api, "alice", root).status_code == 200
-    new = api.call("POST", "/accounts", root, json={"name": "alice", "password": PASSWORD})
-    assert new.status_code == 201, new.text
-    assert api.identifier("alice") != old_id
-
-    refused = _mutate(api, api.token_headers("alice"), run_id, action, f"{action}-new-alice")
-
-    _error(refused, 403, "forbidden")
-    after = api.store.lookup_run(run_id).value
-    assert before.value is not None
-    assert after is not None
-    # The refusal adds its audit link to the run, and changes nothing else.
-    assert after.model_copy(update={"audit_links": before.value.audit_links}) == before.value
-    shown = api.client.get(f"/runs/{run_id}", headers=root).json()["run"]["actor"]
-    assert shown.startswith("Deleted account ")
 
 
 def test_a_write_made_with_a_principal_resolved_before_the_deletion_displays_the_placeholder(

@@ -15,7 +15,7 @@ still keeps the stored sources that unfinished runs use (FR-096).
 
 The order of the checks, each of which refuses the request and changes nothing:
 
-1. the permission ``manage-adapters``, in a route dependency (``403 forbidden``);
+1. the permission ``delete-adapter-versions``, in a route dependency (``403 forbidden``);
 2. the reason, when one is given, which must hold no secret of the process
    (``422 secret-parameter-refused``);
 3. the adapter version: it exists (``404 adapter-version-not-found``) and it is not the active

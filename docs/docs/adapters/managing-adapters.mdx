@@ -3,19 +3,20 @@ title: Manage adapter versions
 ---
 
 The Infrahub adapter is part of Sync. Every other source adapter is installed from an HTTPS Git
-repository: an administrator names an adapter source, a tag or a full commit SHA, and the directory of
+repository: an Adapter Manager or an administrator names an adapter source, a tag or a full commit SHA, and the directory of
 the project. The Sync API reads the project during the install request, checks it, and stores its files
 in the product database as the stored source of the version. Each sync worker installs the version from
 that stored source into a directory of its own. See [Git adapter runtime](./git-runtime.md) for the
 path of an adapter from Git to a run.
 
-An administrator installs a version of an adapter, and the installed version becomes the active
+An Adapter Manager or an administrator installs a version of an adapter, and the installed version becomes the active
 version of that adapter for every configuration. A configuration names an adapter, not an adapter
 version: each run loads the version that is active when the run starts, and records the adapter name,
 the version, the commit SHA and the SHA-256 of the lock that it loaded.
 
-This page describes how an administrator installs adapter versions, reads the history of an adapter,
-records the adapter sources, and sets the package indexes of the deployment. It also describes how
+This page describes how an Adapter Manager or an administrator installs adapter versions, how an
+administrator removes a version and records the adapter sources, how to read the history of an
+adapter, and how the operator of the deployment sets the package indexes. It also describes how
 the sync workers install and remove versions, the settings of the deployment, and what happens to runs
 and schedules when a run cannot load its adapter.
 
@@ -23,14 +24,22 @@ To write an adapter of your own, see [Write an adapter](./authoring-adapters.mdx
 
 ## Who can do what
 
-- Every signed-in account can list the adapters, view an adapter and one of its versions, and read the
-  history of an adapter.
-- Only an administrator can install a version and view or change the adapter sources. Sync refuses
-  these actions for any other account and records the refusal in the audit record.
+| Action | Roles that allow it |
+| --- | --- |
+| List the adapters, view one adapter with its versions, view one version, and read its history | Every signed-in account, with or without a role |
+| Install a version, and check an install | Adapter Manager |
+| Remove a version that is not active | Administrator only |
+| List, view, create and delete adapter sources, and change their tokens | Administrator only |
+
+An administrator can perform every action. Sync refuses the other accounts with `403 forbidden`, and
+records the refusal in the audit record. An Adapter Manager can install from an adapter source that an
+administrator recorded, with `adapters install --source NAME`, but cannot list or change the adapter
+sources. Adapter Manager does not allow registering a configuration or changing a stored credential.
+Roles and how to grant them are described in [Built-in roles](../guides/accounts.mdx#built-in-roles).
 
 Each install, and each refusal of one, is written to the audit record with the account, the adapter
 name, the version and the checksum. The history of the adapter records each install with the reason
-that the administrator gives, if any. The reason is optional.
+that the account gives, if any. The reason is optional.
 
 ## The Adapters page of the web interface
 
@@ -44,7 +53,10 @@ the side filters the list:
 - each adapter source, with its address and whether a token is set;
 - "Add a source", for an administrator.
 
-An administrator does each of these on the page, without the CLI:
+An administrator does each of these on the page, without the CLI. An Adapter Manager installs and
+updates adapters on the page too. The side column does not list the saved adapter sources for an
+Adapter Manager, so "All adapters" offers "Install from a saved source", whose form also asks for the
+name of a source that an administrator saved:
 
 - **Install from an adapter source.** Choose the adapter source on the side, then "Install from
   `<name>`", and type the tag or the commit and the directory. "Check" runs every check of an install
@@ -79,7 +91,7 @@ release lists adapters, each start of the Sync API reads the list:
   repository or directory;
 - an install that fails stays pending with its cause. The Sync API logs one warning, tries the install
   again every 300 seconds, and the adapter list, the adapter page and the health check show the pending
-  install. An install by an administrator of any version of the adapter ends the pending install.
+  install. An install of any version of the adapter through the Sync API ends the pending install.
 
 The history records such an install with the actor `sync:bootstrap`, which the CLI and the web
 interface show as `Sync (start)`.

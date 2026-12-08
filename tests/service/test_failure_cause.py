@@ -684,7 +684,7 @@ def test_a_schedule_waits_for_an_adapter_action_only_for_a_cause_whose_next_acti
     error = AdapterLoadError(code, adapter_name="netbox", adapter_version="1.0.0")  # ty: ignore[invalid-argument-type]
     next_action = failure_record("sync", error, declarations=PACKAGED_DECLARATIONS)["next_action"]
 
-    starts_with_an_adapter_action = next_action.startswith("Ask an administrator to install")
+    starts_with_an_adapter_action = next_action.startswith("Ask an Adapter Manager to install")
     assert (code in ADAPTER_CAUSES_AN_ADAPTER_ACTION_REPAIRS) == starts_with_an_adapter_action
     assert "adapters move" not in next_action
     assert "adapters activate" not in next_action

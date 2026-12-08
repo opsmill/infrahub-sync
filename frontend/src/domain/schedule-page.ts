@@ -2,7 +2,7 @@ import type { Run, Schedule } from "#/api/types";
 
 import { phaseLabel, type RunState, runState } from "./run-state";
 import { failuresText, START_BUCKETS, type StartBucket, startBucket } from "./schedule-list";
-import { type ActionAccess, type ScheduleAction, stateView } from "./schedules";
+import { type ActionAccess, type ScheduleAction, stateReasonText, stateView } from "./schedules";
 import { startsIn } from "./start-times";
 
 /* ---------- status card ---------- */
@@ -142,7 +142,8 @@ export function scheduleStatus(
       tone: "neutral",
       icon: "resting",
       text: panel?.text ?? "This schedule starts no run until it is resumed.",
-      details: s.state_reason ? [`Reason: “${s.state_reason}”`] : [],
+      // A reason a newer Sync API adds is shown as it is returned.
+      details: s.state_reason ? [`Reason: ${stateReasonText(s)}`] : [],
       step: allowed(access, "resume", { label: "Resume", dialog: "resume" }),
     };
   }

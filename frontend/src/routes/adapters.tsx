@@ -7,7 +7,8 @@ import { validateAdaptersSearch } from "#/features/adapters/search";
 export const Route = createFileRoute("/adapters")({
   validateSearch: validateAdaptersSearch,
   // Nothing is awaited and nothing is thrown: the page shows its own loading and error states.
-  // The adapter sources are read by the page for an administrator only, so they are not prefetched.
+  // Every account reads the adapters. The page reads the adapter sources for an administrator only,
+  // so they are not prefetched.
   loader: ({ context: { queryClient } }) => {
     void queryClient.prefetchQuery(meQuery());
     void queryClient.prefetchQuery(adaptersQuery());

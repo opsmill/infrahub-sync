@@ -26,7 +26,7 @@ function adapter(name: string, source: AdapterOrigin | null, active = true): Ada
           version: "1.0.0",
           sha256: "a".repeat(64),
           origin: "api",
-          origin_text: "installed by an administrator",
+          origin_text: "installed through the Sync API",
           source,
           supports_this_sync_version: true,
           activated_by: "admin",

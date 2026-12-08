@@ -130,6 +130,18 @@ export function useUpdateAccount() {
   return $api.useMutation("patch", "/accounts/{name}", { onSettled: invalidate });
 }
 
+export function useChangeRole() {
+  const invalidate = useInvalidateAccounts();
+  return $api.useMutation("post", "/accounts/{name}/role-changes", { onSettled: invalidate });
+}
+
+export function useDecideRoleRequest() {
+  const invalidate = useInvalidateAccounts();
+  return $api.useMutation("post", "/role-requests/{request_id}/decision", {
+    onSettled: invalidate,
+  });
+}
+
 export function useUnlockAccount() {
   const invalidate = useInvalidate();
   return $api.useMutation("post", "/accounts/{name}/unlock", { onSettled: invalidate });
@@ -153,7 +165,7 @@ export function useDeleteAccountToken() {
 }
 
 /*
- * The four requests below carry a password or answer with a token value. They call the fetch
+ * The requests below carry a password or answer with a token value. They call the fetch
  * client directly instead of `useMutation`, because a mutation keeps its body and its answer in
  * the query client, where the developer tools display them. The caller keeps nothing after the
  * answer, and invalidates the lists with `useInvalidateAccounts` after any answer.
@@ -193,7 +205,7 @@ export const createMyToken = (name: string, expiresAt: string | null, reason: st
     })
   );
 
-/** `POST /accounts`, for an administrator. */
+/** `POST /accounts`, for an Account Manager or administrator. */
 export const createAccount = (
   name: string,
   password: string,
@@ -206,10 +218,19 @@ export const createAccount = (
     })
   );
 
-/** `PUT /accounts/{name}/password`, for an administrator. Every session of the account ends. */
+/** `PUT /accounts/{name}/password`, for an eligible account. Every session of the account ends. */
 export const setAccountPassword = (name: string, newPassword: string, reason: string) =>
   sendSecret(() =>
     fetchClient.PUT("/accounts/{name}/password", {
+      params: { path: { name } },
+      body: { new_password: newPassword, reason: optional(reason) },
+    })
+  );
+
+/** Handoff sends the recipient password outside the mutation cache. */
+export const handoffAccount = (name: string, newPassword: string, reason: string) =>
+  sendSecret(() =>
+    fetchClient.POST("/accounts/{name}/handoff", {
       params: { path: { name } },
       body: { new_password: newPassword, reason: optional(reason) },
     })
@@ -324,7 +345,7 @@ export interface SourceInstallRequest {
 }
 
 /**
- * `POST /adapters/install/adapter-source`, for an administrator. The Sync API reads the repository
+ * `POST /adapters/install/adapter-source`, for an Adapter Manager or an administrator. The Sync API reads the repository
  * and answers in the request, also for a check. The directory of the project is required.
  */
 export function installFromAdapterSource(

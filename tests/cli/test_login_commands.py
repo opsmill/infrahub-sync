@@ -264,7 +264,10 @@ def test_the_variable_is_presented_and_the_session_file_is_not_read(
 
     assert result.exit_code == 0, result.output
     assert sync_api.bearers == [f"Bearer {VARIABLE_TOKEN}"]
-    assert result.stdout == "actor: alice\nadministrator: false\napproval_required: false\n"
+    assert (
+        result.stdout
+        == "actor: alice\nadministrator: false\nroles: none\npermissions: none\napproval_required: false\n"
+    )
     _assert_no_secret(result)
 
 

@@ -50,8 +50,10 @@ def test_a_wrong_method_answers_with_the_method_envelope_and_keeps_allow(client:
 
 
 def test_another_http_exception_answers_with_the_generic_http_error_code(client: TestClient) -> None:
-    api = client.app
-    assert isinstance(api, FastAPI)
+    assert isinstance(client.app, FastAPI)
+    api = FastAPI()
+    api.exception_handlers.update(client.app.exception_handlers)
+    client = TestClient(api)
 
     @api.get("/test-only/teapot")
     def teapot() -> None:

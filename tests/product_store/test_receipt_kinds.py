@@ -79,11 +79,12 @@ _ADAPTER_SOURCE_SQLITE_CHECK = (
     "'adapter_install', 'adapter_activation', 'adapter_source') "
     "AND NEW.run_id IS NULL AND NEW.prefect_key IS NULL AND NEW.target_run_id IS NULL AND NEW.flow_run_id IS NULL)"
 )
+# The check accepts ``account-role`` (spec 034) and no longer ``adapter_activation`` (T215).
 _CURRENT_SQLITE_TRIGGERS = {
-    "mutation_receipts_kinds_without_adapter_activation_insert",
-    "mutation_receipts_kinds_without_adapter_activation_update",
+    "mutation_receipts_kinds_account_role_no_activation_insert",
+    "mutation_receipts_kinds_account_role_no_activation_update",
 }
-_CURRENT_CONSTRAINT = "mutation_receipts_kinds_without_adapter_activation"
+_CURRENT_CONSTRAINT = "mutation_receipts_kinds_account_role_no_activation"
 _INSERT_RECEIPT = (
     "INSERT INTO mutation_receipts (receipt_id, actor, key_digest, operation, request_fingerprint, "
     "resource_kind, resource_id, run_id, state, created_at, updated_at) "

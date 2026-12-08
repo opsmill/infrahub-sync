@@ -55,7 +55,7 @@ class NoSupportedAdapterVersionError(Exception):
         listed = ", ".join(versions)
         super().__init__(
             f"the active version of the {name} adapter does not support the version of the Sync API "
-            f"(active: {listed}); an administrator installs a version that supports it"
+            f"(active: {listed}); an Adapter Manager installs a version that supports it"
         )
 
 
@@ -111,7 +111,7 @@ def declarations_from_api(client: AdapterVersionReader, source_name: str) -> Con
 
     The declaration is the one of the active version of ``source_name`` (spec 031, FR-022). With
     no active version, the declarations hold none for the source adapter, so the conversion refuses
-    it as registration does (``missing-adapter``): an administrator installs the adapter with
+    it as registration does (``missing-adapter``): an Adapter Manager installs the adapter with
     ``infrahub-sync adapters install``, or the engineer passes ``--adapter-file``. The Sync package
     holds only the Infrahub declaration.
 

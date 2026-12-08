@@ -4,7 +4,7 @@ title: Webex adapter
 
 ## Use this adapter
 
-The `webex` adapter is an adapter project of its own, in [`adapters/webex/`](https://github.com/opsmill/infrahub-sync-adapters/tree/001-adapters-workspace/adapters/webex) of the `opsmill/infrahub-sync-adapters` repository. The adapter builds on the generic REST API adapter of the same repository; see [Shared REST code](./git-runtime.md#shared-rest-code). The Sync image carries no `webex` adapter: an administrator installs a version from Git, as [Manage adapter versions](./managing-adapters.mdx#install-an-adapter-version) describes.
+The `webex` adapter is an adapter project of its own, in [`adapters/webex/`](https://github.com/opsmill/infrahub-sync-adapters/tree/001-adapters-workspace/adapters/webex) of the `opsmill/infrahub-sync-adapters` repository. The adapter builds on the generic REST API adapter of the same repository; see [Shared REST code](./git-runtime.md#shared-rest-code). The Sync image carries no `webex` adapter: an Adapter Manager or an administrator installs a version from Git, as [Manage adapter versions](./managing-adapters.mdx#install-an-adapter-version) describes.
 
 After a version of the adapter is installed, name `webex` as the source in a [configuration package](../configuration-package.mdx). Then register the package, create and review a plan, and apply the plan, as described in [Run a sync](../running-a-sync.mdx).
 
@@ -61,7 +61,7 @@ In a registered package the adapter authenticates with one Webex access token.
 | --- | --- |
 | Access token | The field `token` of the stored credential that the source block names with `credential`. The package does not write the setting `token`: the worker fills it from the stored credential. |
 
-An administrator creates the stored credential before the package is registered. The command asks for the token and does not echo it:
+A Credential Manager or an administrator creates the stored credential before the package is registered. The command asks for the token and does not echo it:
 
 ```bash
 infrahub-sync credentials create webex-token
@@ -69,7 +69,7 @@ infrahub-sync credentials create webex-token
 
 See [Manage stored credentials](../guides/credentials.mdx).
 
-The adapter does not renew the token. When the token expires, Webex answers HTTP 401 and the run stops. An administrator then stores a new token in the stored credential.
+The adapter does not renew the token. When the token expires, Webex answers HTTP 401 and the run stops. A Credential Manager or an administrator then stores a new token in the stored credential.
 
 When the token is absent, the run stops before any request, and the message names the setting, never a value:
 
@@ -198,7 +198,7 @@ The example [`examples/webex_to_infrahub/`](https://github.com/opsmill/infrahub-
     infrahubctl schema load examples/webex_to_infrahub/schema.yml
     ```
 
-2. Check that the adapter has an active version, which an administrator installs from Git:
+2. Check that the adapter has an active version, which an Adapter Manager or an administrator installs from Git:
 
     ```bash
     infrahub-sync adapters show webex
