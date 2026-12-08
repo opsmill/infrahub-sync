@@ -3680,6 +3680,31 @@ def test_sync_prompt_names_the_branch_the_version_declares(client: MagicMock, mo
     client.sync.assert_not_called()
 
 
+def test_sync_prompt_names_no_branch_for_a_destination_without_branches(
+    client: MagicMock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec 036, FR-012: only the destination adapter named `infrahub` has branches."""
+    monkeypatch.setattr("infrahub_sync.cli._stdin_is_interactive", lambda: True)
+    client.get_config_version.return_value = _version().model_copy(
+        update={
+            "declared_content": {
+                "name": "edge-sync",
+                "configuration": {
+                    "destination": {"name": "peeringmanager", "settings": {"url": "https://pm.example", "branch": "x"}}
+                },
+            }
+        }
+    )
+
+    result = RUNNER.invoke(
+        app, ["sync", "--config-id", "edge-sync", "--version", "1"], obj={"client": client}, input="n\n"
+    )
+
+    assert "Write to peeringmanager at https://pm.example?" in result.output
+    assert "branch" not in result.output.split("?")[0]
+    client.sync.assert_not_called()
+
+
 def test_sync_with_yes_asks_nothing_and_reads_no_version(client: MagicMock) -> None:
     client.wait_for_run.return_value = _run(operation="sync", terminal=("completed", "succeeded"))
     client.wait_for_run.side_effect = None

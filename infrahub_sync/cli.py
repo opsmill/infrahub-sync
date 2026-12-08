@@ -104,7 +104,7 @@ from infrahub_sync.configuration.removed_credential_format import (
     CREDENTIAL_FORMAT_REMOVED_REASON,
     STORED_VERSION_FORMAT_REMOVED_MESSAGE,
 )
-from infrahub_sync.configuration.runtime import effective_destination_branch
+from infrahub_sync.configuration.runtime import destination_branch
 from infrahub_sync.configuration.storage import UNSUPPORTED_STORE_MESSAGE, UNSUPPORTED_STORE_REASON
 from infrahub_sync.demo import prepare as demo_prepare
 from infrahub_sync.demo.errors import DemoError
@@ -2257,7 +2257,8 @@ def _sync_confirmation(client: SyncClient, config_id: str, version: int, branch:
     """Name the destination and the branch that a sync of this version writes to, as the web interface does.
 
     The branch resolves as the worker resolves it: the branch the version declares, then --branch,
-    then ``main``.
+    then ``main``. A destination without branches has none, and the prompt names no branch (spec 036,
+    FR-012).
     """
     declared = client.get_config_version(config_id, version).declared_content
     configuration = declared.get("configuration")
@@ -2265,14 +2266,13 @@ def _sync_confirmation(client: SyncClient, config_id: str, version: int, branch:
     destination = destination if isinstance(destination, dict) else {}
     settings = destination.get("settings")
     settings = settings if isinstance(settings, dict) else {}
-    target = effective_destination_branch(settings, branch)
-    name = destination.get("name") or "the destination"
+    adapter_name = destination.get("name")
+    name = adapter_name or "the destination"
+    target = destination_branch(settings, adapter_name if isinstance(adapter_name, str) else "", branch)
     address = settings.get("url") or settings.get("base_url")
     where = f"{name} at {address}" if isinstance(address, str) and address else str(name)
-    return (
-        f"Write to branch {_display(target)} of {_display(where)}? "
-        "The sync plans and writes in one run, with no review of the plan."
-    )
+    written = _display(where) if target is None else f"branch {_display(target)} of {_display(where)}"
+    return f"Write to {written}? The sync plans and writes in one run, with no review of the plan."
 
 
 @app.command("plan")

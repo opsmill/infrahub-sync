@@ -1554,6 +1554,28 @@ def test_a_failed_check_raises_with_its_failure_type() -> None:
     assert failed.value.failure == "credential_unavailable"
 
 
+@pytest.mark.parametrize("wait_seconds", [0, -1.0, float("nan"), True])
+@pytest.mark.parametrize("method", ["validate_config", "check_package"])
+def test_a_wait_that_is_not_a_positive_duration_is_refused_before_a_check_starts(
+    method: str, wait_seconds: float
+) -> None:
+    requests: list[httpx.Request] = []
+    client = _check_client([_check_state("done", package_check=_package_check())], requests)
+
+    def check() -> object:
+        if method == "validate_config":
+            return client.validate_config("cfg", 1, branch="main", wait_seconds=wait_seconds)
+        return client.check_package(
+            PackageCheckRequest(package={"format_version": 1}), branch="main", wait_seconds=wait_seconds
+        )
+
+    with pytest.raises(ClientInputError) as refused:
+        check()
+
+    assert refused.value.argument == "wait_seconds"
+    assert requests == []
+
+
 def test_read_destination_check_pages_the_result() -> None:
     requests: list[httpx.Request] = []
     client = _check_client([_check_state("done", package_check=_package_check())], requests)

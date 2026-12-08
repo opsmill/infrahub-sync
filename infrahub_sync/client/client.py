@@ -163,6 +163,7 @@ _GET_ARTIFACT = "get_artifact"
 _CLOSE = "close"
 _WAIT_FOR_RUN = "wait_for_run"
 _POLL_INTERVAL_ARG = "poll_interval"
+_WAIT_SECONDS_ARG = "wait_seconds"
 _STAGE_ARG = "stage"
 _LIST_SCHEDULES = "list_schedules"
 _SCHEDULE_ID_ARG = "schedule_id"
@@ -587,6 +588,8 @@ class SyncClient:  # pylint: disable=too-many-public-methods
                 params=self._validation_params(offset, limit, None),
                 config_route=True,
             )
+        # Refused before the check starts, so a wait that cannot be used queues no job.
+        self._positive_duration(wait_seconds, _WAIT_SECONDS_ARG)
         queued = self.start_config_check(
             config_id, registry_version, offset=offset, limit=limit, branch=branch, destination=destination
         )
@@ -627,6 +630,7 @@ class SyncClient:  # pylint: disable=too-many-public-methods
                 params=self._validation_params(offset, limit, None),
                 config_route=True,
             )
+        self._positive_duration(wait_seconds, _WAIT_SECONDS_ARG)
         queued = self.start_package_check(request, offset=offset, limit=limit, branch=branch, destination=destination)
         result = self._finished_check(queued.check_id, wait_seconds).package_check
         if result is None:

@@ -1195,7 +1195,9 @@ def configuration_router(routes: ConfigurationRoutes, authenticate: Any, idempot
         first = parse_bounded_integer(offset, minimum=0, maximum=MAX_REGISTRY_VERSION)
         size = parse_bounded_integer(limit, minimum=1, maximum=_MAX_VALIDATION_FINDINGS_PAGE)
         named_branch = parse_branch(branch)
-        if named_branch is None and not parse_destination(destination):
+        # Parsed before the branch decides: a value that is not a boolean is refused with a branch too.
+        destination_requested = parse_destination(destination)
+        if named_branch is None and not destination_requested:
             return routes.check_package(package=body.package, document=body.document, offset=first, limit=size)
         queued = routes.start_package_check(
             principal.actor,
@@ -1321,7 +1323,8 @@ def configuration_router(routes: ConfigurationRoutes, authenticate: Any, idempot
         first = parse_bounded_integer(offset, minimum=0, maximum=MAX_REGISTRY_VERSION)
         size = parse_bounded_integer(limit, minimum=1, maximum=_MAX_VALIDATION_FINDINGS_PAGE)
         named_branch = parse_branch(branch)
-        if named_branch is None and not parse_destination(destination):
+        destination_requested = parse_destination(destination)
+        if named_branch is None and not destination_requested:
             return routes.validate(config_id, version, offset=first, limit=size)
         require_publisher(principal, "check-config-destination", config_id=config_id)
         queued = routes.start_version_check(

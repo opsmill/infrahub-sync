@@ -276,6 +276,16 @@ def test_destination_true_queues_a_job_and_false_does_not(checks: Checks) -> Non
     assert refused.json()["error"]["code"] == "request-invalid"
 
 
+@pytest.mark.parametrize("route", ["package", "version"])
+def test_a_destination_value_that_is_not_a_boolean_is_refused_with_a_branch(checks: Checks, route: str) -> None:
+    params = {"branch": "main", "destination": "yes"}
+    refused = checks.check_package(params) if route == "package" else checks.validate_version(params)
+
+    assert refused.status_code == 422
+    assert refused.json()["error"]["code"] == "request-invalid"
+    assert checks.submitted == []
+
+
 def test_a_version_check_with_a_branch_queues_a_job(checks: Checks, reads: Reads) -> None:
     response = checks.validate_version({"branch": "main"})
 
