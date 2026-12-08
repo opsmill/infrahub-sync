@@ -33,6 +33,7 @@ from infrahub_sync.product_store.adapter_versions import (
     declarations_of_configuration,
 )
 from infrahub_sync.product_store.models import AdapterVersionRef
+from infrahub_sync.product_store.run_adapter_uses import DESTINATION_ROLE
 from infrahub_sync.product_store.store import FileArtifactStore, PostgreSQLRunStore, SQLiteRunStore
 from tests.configuration.validation_packages import package_data
 from tests.product_store.postgresql_isolation import dsn_or_skip, isolated_schema
@@ -548,6 +549,48 @@ def test_a_run_records_what_it_loaded_once_and_the_row_is_read_alone_and_in_a_ba
     assert projection.read_run_adapter_use("run-uses-002") is None
     assert projection.run_adapter_uses(["run-uses-001", "run-uses-002", "run-unknown"]) == {"run-uses-001": first}
     assert projection.run_adapter_uses([]) == {}
+
+
+def test_a_run_records_its_destination_adapter_version_in_a_row_of_its_own_beside_the_source(
+    projection: ProductProjection,
+) -> None:
+    """Spec 031 T278, working assumption of 2026-12-08: the role ``destination`` of ``run_adapter_uses``."""
+    projection.create_run(
+        ProductRun(
+            run_id="run-uses-003",
+            operation="plan",
+            configuration_reference="sha256:configuration",
+            actor=ADMIN,
+            started_at=T0,
+            phase="submitted",
+        )
+    )
+    source = projection.record_run_adapter_use(
+        "run-uses-003", adapter_name=SAMPLE, adapter_version="1.0.0", sha256_hex="a" * 64, now=T0
+    )
+
+    destination = projection.record_run_adapter_use(
+        "run-uses-003",
+        adapter_name="target",
+        adapter_version="2.0.0",
+        sha256_hex="c" * 64,
+        role=DESTINATION_ROLE,
+        now=T0,
+    )
+    again = projection.record_run_adapter_use(
+        "run-uses-003", adapter_name="target", adapter_version="2.1.0", sha256_hex="d" * 64, role=DESTINATION_ROLE
+    )
+
+    assert (destination.role, destination.adapter_name, destination.adapter_version) == (
+        DESTINATION_ROLE,
+        "target",
+        "2.0.0",
+    )
+    assert again == destination
+    assert projection.read_run_adapter_use("run-uses-003", role=DESTINATION_ROLE) == destination
+    # The source row and every reader of the source are unchanged.
+    assert projection.read_run_adapter_use("run-uses-003") == source
+    assert projection.run_adapter_uses(["run-uses-003"]) == {"run-uses-003": source}
 
 
 def test_the_validation_of_a_run_is_made_only_while_the_expected_version_is_active(

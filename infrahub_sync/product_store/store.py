@@ -2061,9 +2061,10 @@ class _RunStore(Protocol):  # pylint: disable=too-many-public-methods
         git_commit: str | None = None,
         lock_sha256: str | None = None,
         now: datetime | None = None,
+        role: str = ...,
     ) -> RunAdapterUse: ...
 
-    def read_run_adapter_use(self, run_id: str) -> RunAdapterUse | None: ...
+    def read_run_adapter_use(self, run_id: str, role: str = ...) -> RunAdapterUse | None: ...
 
     def run_adapter_uses(self, run_ids: Sequence[str]) -> dict[str, RunAdapterUse]: ...
 
@@ -7623,8 +7624,9 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
         git_commit: str | None = None,
         lock_sha256: str | None = None,
         now: datetime | None = None,
+        role: str = run_adapter_statements.SOURCE_ROLE,
     ) -> RunAdapterUse:
-        """Record the adapter version that a run loaded for its source, and return the row of the run."""
+        """Record the adapter version that a run loaded for ``role``, and return the row of the run for that role."""
         with self._transaction() as cursor:
             return run_adapter_statements.record_run_adapter_use(
                 cursor,
@@ -7636,12 +7638,13 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
                 now=_now(now),
                 git_commit=git_commit,
                 lock_sha256=lock_sha256,
+                role=role,
             )
 
-    def read_run_adapter_use(self, run_id: str) -> RunAdapterUse | None:
-        """Return the adapter version that a run loaded for its source, or ``None``."""
+    def read_run_adapter_use(self, run_id: str, role: str = run_adapter_statements.SOURCE_ROLE) -> RunAdapterUse | None:
+        """Return the adapter version that a run loaded for ``role``, the source by default, or ``None``."""
         with self._reading() as cursor:
-            return run_adapter_statements.read_run_adapter_use(cursor, self._sql, run_id)
+            return run_adapter_statements.read_run_adapter_use(cursor, self._sql, run_id, role)
 
     def run_adapter_uses(self, run_ids: Sequence[str]) -> dict[str, RunAdapterUse]:
         """Return, for each run of ``run_ids`` that loaded a source adapter, what it loaded."""
@@ -9943,8 +9946,12 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
         git_commit: str | None = None,
         lock_sha256: str | None = None,
         now: datetime | None = None,
+        role: str = run_adapter_statements.SOURCE_ROLE,
     ) -> RunAdapterUse:
-        """Record the adapter version that a run loaded for its source, and return the row of the run (FR-023).
+        """Record the adapter version that a run loaded for ``role``, and return the row of the run (FR-023).
+
+        ``role`` is ``source`` by default, or ``destination`` for the destination adapter version
+        that a plan loaded (spec 031, T278 and T281, working assumption of 2026-12-08).
 
         The process of the run calls this after it checked the directory of the version against
         its manifest and before it reads the source. The row holds copies of the name, the
@@ -9962,11 +9969,12 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
             git_commit=git_commit,
             lock_sha256=lock_sha256,
             now=now,
+            role=role,
         )
 
-    def read_run_adapter_use(self, run_id: str) -> RunAdapterUse | None:
-        """Return the adapter version that a run loaded for its source, or ``None`` for a run that loaded none."""
-        return self._records.read_run_adapter_use(run_id)
+    def read_run_adapter_use(self, run_id: str, role: str = run_adapter_statements.SOURCE_ROLE) -> RunAdapterUse | None:
+        """Return the adapter version that a run loaded for ``role``, the source by default, or ``None``."""
+        return self._records.read_run_adapter_use(run_id, role)
 
     def run_adapter_uses(self, run_ids: Sequence[str]) -> dict[str, RunAdapterUse]:
         """Return, for each run of ``run_ids`` that loaded a source adapter, what it loaded (spec 031, FR-023)."""
