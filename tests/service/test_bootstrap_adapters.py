@@ -1,704 +1,101 @@
-"""The start rule for the adapter files of the image (spec 031, T059, T141, T142; FR-031, FR-032, FR-032a).
+"""Bootstrap, the migration and the adapters (spec 031, T221, T271; FR-004, FR-031, FR-032, FR-097, FR-099).
 
-Each case has a local product store (SQLite and an object store in a directory) and a directory of
-adapter files that stands for `/opt/infrahub-sync/adapters`. The list of the image and the
-processor type are given to the step, so no case reads `/opt/infrahub-sync/image_adapters.json`.
-The two files of the test adapter are those that the build command makes; the other archives are
-built in memory from fake content.
+The Sync image carries no adapter, so the bootstrap job reads no list of the image and installs
+nothing from the image (T222). The actor of bootstrap stays: it is reserved, no request can act
+as it, and an answer shows it by its name. Each case of the job replaces every provider of the
+job, as the earlier cases of the start rule did.
+
+The Sync API installs the versions that the list of maintained adapters names when bootstrap or the
+migration needs them (T273). The list ships empty; the cases below use a list of the test, a local
+Git repository served over HTTPS with a token, and a local package index. Nothing reaches another
+computer.
 """
 
 from __future__ import annotations
 
-import hashlib
+import dataclasses
 import json
+import platform
 from contextlib import asynccontextmanager
-from datetime import datetime, timedelta, timezone
-from functools import partial
+from datetime import datetime, timezone
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 
 pytest.importorskip("fastapi")
 pytest.importorskip("prefect")
 pytest.importorskip("opsmill_prefect_extras")
+pytest.importorskip("cryptography")
 
 from fastapi.testclient import TestClient
-from packaging.version import Version
 from structlog.testing import capture_logs
 
 from infrahub_sync.account_roles import Role
-from infrahub_sync.adapter_files.archive import DEFAULT_ARCHIVE_LIMITS
 from infrahub_sync.adapter_files.libraries import packaged_provided_libraries
-from infrahub_sync.adapter_files.names import (
-    IMAGE_ADAPTERS_LIST,
-    ImageAdapterFile,
-    image_adapter_files,
-    image_adapters_document,
-)
-from infrahub_sync.configuration import ConfigurationPackage
-from infrahub_sync.configuration.credentials import CredentialConfigurationError
-from infrahub_sync.product_store import AdapterFileUnavailableError, InstallSource, local_product_projection
-from infrahub_sync.product_store.adapter_installs import (
-    EXPIRY_ACTOR,
-    EXPIRY_REASON,
-    START_REASON_ACTIVE_CANNOT_RUN,
-    START_REASON_NO_ACTIVE_VERSION,
-)
-from infrahub_sync.service import adapter_bootstrap, bootstrap
+from infrahub_sync.adapter_files.source_archive import project_files
+from infrahub_sync.execution import redaction_scope
+from infrahub_sync.product_store.pending_installs import PENDING_RETRY_SECONDS, PendingInstall
+from infrahub_sync.service import adapter_actions, adapter_bootstrap, bootstrap
+from infrahub_sync.service import app as app_module
+from infrahub_sync.service.adapter_actions import AdapterActions, process_adapter_settings
 from infrahub_sync.service.adapter_bootstrap import (
     BOOTSTRAP_ACTOR,
     BOOTSTRAP_DISPLAY_NAME,
-    BOOTSTRAP_START_OPERATION,
-    IMAGE_ADAPTERS_DIRECTORY,
-    ImageAdaptersResult,
-    register_image_adapters,
+    OFFICIAL_SOURCE_NAME,
+    START_REASON,
 )
-from infrahub_sync.service.adapter_checks import check_adapter_file
-from infrahub_sync.service.adapter_health import newer_image_versions
 from infrahub_sync.service.app import create_app
 from infrahub_sync.service.auth import Principal, Resolution
+from infrahub_sync.service.credential_crypto import CredentialCipher
+from infrahub_sync.service.maintained_adapters import MaintainedAdapter, packaged_maintained_adapters
 from infrahub_sync.service.presentation import RESERVED_ACTORS, account_identifiers, present_accounts
-from tests.adapter_files.archives import adapter_members, zip_bytes
-from tests.product_store.sample_adapters import new_sample_version, sample_content, sample_package_data
+from tests.adapter_files.git_server import GIT, GitServer, TestRepository
+from tests.adapter_files.package_index import PackageIndexServer, TestAuthority, marker_library_wheel
+from tests.helpers.stored_credentials import TEST_ENCRYPTION_KEY
+from tests.product_store.sample_adapters import new_sample_version
 from tests.service.account_api import build_account_api
+from tests.service.adapter_access_api import admin_headers
 from tests.service.schedule_fixtures import ScheduleApi, schedule_api
+from tests.service.test_adapter_install_adapter_source import _MARKER_PROJECT, TOKEN, Site, marker_project
+from tests.service.test_adapter_install_adapter_source import _marker_project_at as marker_project_at
+from tests.service.test_adapter_install_adapter_source import _new_site as new_site
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator, Mapping, Sequence
-
-    from infrahub_sync.product_store import AuditEvent, ProductProjection
+    from collections.abc import AsyncIterator, Iterator, Sequence
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-INSTALLED = "infrahub_sync.adapter.installed"
-REMOVED = "infrahub_sync.adapter.removed"
 NOW = datetime(2026, 5, 1, 12, 0, tzinfo=timezone.utc)
-ADMINISTRATOR = "acct_" + "a" * 32
-# A text that only the content of a member holds. No log line may repeat it.
-CONTENT_MARKER = "adapter-file-content-marker-7be2"
-NOT_LISTED_LINE = "adapter file of the image skipped: its checksum is not listed"
-OTHER_CHECKSUM_LINE = "adapter file of the image skipped: its version is recorded with another checksum"
-FAILED_LINE = "adapter file of the image not installed"
-NOT_VALID_LINE = "configurations are not valid with the adapter version that the start made active"
-NEWER_LINE = "a newer maintained adapter version is available"
 
 
-def _sha256(data: bytes) -> str:
-    return hashlib.sha256(data).hexdigest()
+# --- No adapter of the image ---------------------------------------------------------------------
 
 
-def _listed(name: str, version: str, data: bytes) -> ImageAdapterFile:
-    return ImageAdapterFile(name=name, version=version, sha256=_sha256(data))
+def test_bootstrap_has_no_step_that_installs_the_adapters_of_the_image() -> None:
+    """FR-004, FR-099: the start rule and the list of the image are removed with the adapters of the image."""
+    for name in (
+        "register_image_adapters",
+        "ImageAdaptersResult",
+        "IMAGE_ADAPTERS_DIRECTORY",
+        "image_adapter_files",
+    ):
+        assert not hasattr(adapter_bootstrap, name), name
+    for name in ("register_image_adapters", "_register_image_adapters", "IMAGE_ADAPTERS_NOT_REGISTERED"):
+        assert not hasattr(bootstrap, name), name
 
 
-def _memory_file(**changes: object) -> bytes:
-    """Return a valid adapter file of ``sample`` whose adapter module holds the content marker."""
-    members = adapter_members(**changes)
-    members["infrahub_sync_sample/adapter.py"] = (
-        f'MARKER = "{CONTENT_MARKER}"\n\n\nclass SampleAdapter: ...\n\n\nclass SampleModel: ...\n'
-    )
-    return zip_bytes(members)
+def test_the_sync_package_reads_no_list_of_the_image() -> None:
+    """No module of the Sync package names `image_adapters.json` or the directory of the files of the image."""
+    package = REPO_ROOT / "infrahub_sync"
+    for path in sorted(package.rglob("*.py")):
+        text = path.read_text(encoding="utf-8")
+        assert "image_adapters.json" not in text, path
+        assert "/opt/infrahub-sync/adapters" not in text, path
+    assert not (package / "adapter_files" / "names.py").exists()
+    assert not (package / "adapter_files" / "image.py").exists()
 
 
-class Image:
-    """The adapter directory of one image, the list of its Sync package and the store of the deployment."""
-
-    def __init__(self, root: Path, projection: ProductProjection | None = None) -> None:
-        self.directory = root / "image" / "adapters"
-        self.directory.mkdir(parents=True)
-        self.projection = projection or local_product_projection((root / "store").resolve())
-        self.listed: list[ImageAdapterFile] = []
-
-    def add(self, file_name: str, data: bytes, *, name: str = "sample", version: str, listed: bool = True) -> Path:
-        """Write one adapter file into the directory, and list it unless ``listed`` is false."""
-        path = self.directory / file_name
-        path.write_bytes(data)
-        if listed:
-            self.listed.append(_listed(name, version, data))
-        return path
-
-    def add_samples(self, files: dict[str, Path]) -> None:
-        """Add the two files of the test adapter that the build command made, both listed."""
-        for version, path in files.items():
-            self.add(path.name, path.read_bytes(), version=version)
-
-    def start(self, **changes: Any) -> ImageAdaptersResult:  # noqa: ANN401
-        """Run the step as one start of the bootstrap job does."""
-        arguments: dict[str, Any] = {
-            "directory": self.directory,
-            "listed": self.listed,
-            "machine": "x86_64",
-            "now": NOW,
-        } | changes
-        return register_image_adapters(self.projection, **arguments)
-
-    def events(self) -> list[AuditEvent]:
-        return [
-            event
-            for event in self.projection.audit_events()
-            if (event.event_type or "").startswith("infrahub_sync.adapter.")
-        ]
-
-    def rows(self) -> list[tuple[str, str, str, str]]:
-        """Return the name, the version, the state and the checksum of every adapter version, in any state."""
-        page = self.projection.list_adapter_versions(include_removed=True, limit=100)
-        return [(row.adapter_name, row.adapter_version, row.state, row.sha256) for row in page.items]
-
-
-@pytest.fixture(name="image")
-def _image(tmp_path: Path) -> Image:
-    return Image(tmp_path)
-
-
-def _lines(logs: Sequence[Mapping[str, Any]], event: str) -> list[Mapping[str, Any]]:
-    return [line for line in logs if line["event"] == event]
-
-
-# --- A new deployment ----------------------------------------------------------------------------
-
-
-def _active(image: Image) -> str | None:
-    active = image.projection.read_active_version("sample")
-    return None if active is None else active.adapter_version
-
-
-def test_an_empty_database_gets_the_highest_version_active_and_the_other_kept(
-    image: Image, sample_adapter_files: dict[str, Path]
-) -> None:
-    """FR-031, FR-032: one active version of each adapter of the image, with no action of an administrator."""
-    image.add_samples(sample_adapter_files)
-
-    result = image.start()
-
-    assert result == ImageAdaptersResult(registered=("sample@1.1.0", "sample@1.0.0"), activated=("sample@1.1.0",))
-    assert _active(image) == "1.1.0"
-    for version, path in sample_adapter_files.items():
-        data = path.read_bytes()
-        row = image.projection.read_adapter_version("sample", version)
-        assert row is not None
-        assert (row.state, row.origin) == ("registered", "image")
-        assert (row.registered_by, row.registered_at) == (BOOTSTRAP_ACTOR, NOW)
-        assert (row.sha256, row.size_bytes) == (_sha256(data), len(data))
-        assert (row.python_tag, row.platform) == ("py3", "any")
-        assert row.declaration["entry"]["adapter"] == "infrahub_sync_sample.adapter:SampleAdapter"
-        stored = image.projection.read_adapter_file(
-            "sample", version, row.sha256, size_bytes=row.size_bytes, limit=DEFAULT_ARCHIVE_LIMITS.max_file_bytes
-        )
-        assert stored == data
-    (entry,) = image.projection.read_adapter_history("sample").items
-    assert (entry.adapter_version, entry.action, entry.actor, entry.reason, entry.source_kind) == (
-        "1.1.0",
-        "start",
-        BOOTSTRAP_ACTOR,
-        START_REASON_NO_ACTIVE_VERSION,
-        "image",
-    )
-    assert (entry.previous_version, entry.invalid_configurations) == (None, 0)
-
-
-def test_a_configuration_can_be_registered_after_the_first_start(
-    image: Image, sample_adapter_files: dict[str, Path]
-) -> None:
-    """Before the start the adapter has no active version, so a registration is refused (FR-025)."""
-    image.add_samples(sample_adapter_files)
-    package = ConfigurationPackage.model_validate(sample_package_data())
-    with pytest.raises(CredentialConfigurationError):
-        image.projection.create_configuration(package)
-
-    image.start()
-
-    stored = image.projection.create_configuration(package)
-    assert stored.registry_version == 1
-
-
-def test_an_activation_by_a_start_writes_one_event_with_the_bootstrap_actor(
-    image: Image, sample_adapter_files: dict[str, Path]
-) -> None:
-    """The kept version that the start adds writes no event: `adapter.registered` is no longer written."""
-    image.add_samples(sample_adapter_files)
-
-    image.start()
-
-    (event,) = image.events()
-    assert (event.event_type, event.actor, event.operation) == (INSTALLED, BOOTSTRAP_ACTOR, BOOTSTRAP_START_OPERATION)
-    assert event.details is not None
-    assert (event.details.adapter_version, event.details.source_kind, event.details.from_adapter_version) == (
-        "1.1.0",
-        "image",
-        None,
-    )
-    assert event.details.invalid_configurations == 0
-
-
-def test_the_record_of_a_file_is_the_one_that_the_route_would_make(
-    image: Image, sample_adapter_files: dict[str, Path]
-) -> None:
-    """Bootstrap applies the checks of the install route, so both record the same facts of a file."""
-    image.add_samples(sample_adapter_files)
-    data = sample_adapter_files["1.0.0"].read_bytes()
-    checked = check_adapter_file(
-        data,
-        _sha256(data),
-        limits=DEFAULT_ARCHIVE_LIMITS,
-        provided=packaged_provided_libraries(),
-        machine="x86_64",
-    )
-    expected = checked.new_version(origin="image")
-
-    image.start()
-
-    row = image.projection.read_adapter_version("sample", "1.0.0")
-    assert row is not None
-    assert row.model_dump(include=set(type(expected).model_fields)) == expected.model_dump()
-
-
-# --- A database of an earlier start --------------------------------------------------------------
-
-
-def _record_from_the_image(image: Image, path: Path) -> None:
-    """Record a file of the image with no active version, as the start of an alpha release did."""
-    data = path.read_bytes()
-    checked = check_adapter_file(
-        data, _sha256(data), limits=DEFAULT_ARCHIVE_LIMITS, provided=packaged_provided_libraries(), machine="x86_64"
-    )
-    image.projection.put_adapter_file(checked.name, checked.version, data)
-    image.projection.register_adapter_version(
-        checked.new_version(origin="image"),
-        actor=BOOTSTRAP_ACTOR,
-        now=NOW,
-    )
-
-
-def test_an_alpha_database_gets_its_recorded_version_active_validated_and_warned(
-    image: Image, sample_adapter_files: dict[str, Path]
-) -> None:
-    """FR-032: no active version, so the start activates the recorded version of the image as it is.
-
-    The configuration sets `encoding`, which 1.1.0 does not allow: the start lists it as not valid,
-    with one warning line, and makes 1.1.0 active all the same (FR-053).
-    """
-    image.add_samples(sample_adapter_files)
-    for path in sample_adapter_files.values():
-        _record_from_the_image(image, path)
-    package = ConfigurationPackage.model_validate(sample_package_data("alpha-config", encoding="utf-8"))
-    config = image.projection._records.create_configuration(package, declarations=_PermissiveDeclarations())
-    rows = image.rows()
-
-    with capture_logs() as logs:
-        result = image.start()
-
-    assert result == ImageAdaptersResult(activated=("sample@1.1.0",), present=1)
-    assert image.rows() == rows
-    assert _active(image) == "1.1.0"
-    (entry,) = image.projection.read_adapter_history("sample").items
-    assert (entry.action, entry.reason, entry.invalid_configurations) == ("start", START_REASON_NO_ACTIVE_VERSION, 1)
-    (item,) = image.projection.read_not_valid_configurations("sample")
-    assert (item.config_id, item.registry_version) == (config.config_id, 1)
-    (line,) = _lines(logs, NOT_VALID_LINE)
-    assert (line["log_level"], line["adapter"], line["version"], line["configurations_not_valid"]) == (
-        "warning",
-        "sample",
-        "1.1.0",
-        1,
-    )
-    assert "utf-8" not in json.dumps(logs)
-
-
-def test_an_alpha_database_with_configurations_and_no_adapter_row_gets_the_image_version_active(
-    image: Image, sample_adapter_files: dict[str, Path]
-) -> None:
-    """The upgrade of research R25: the configurations exist, the adapter has no row, the start validates them."""
-    image.add_samples(sample_adapter_files)
-    valid = ConfigurationPackage.model_validate(sample_package_data("alpha-valid"))
-    image.projection._records.create_configuration(valid, declarations=_PermissiveDeclarations())
-
-    result = image.start()
-
-    assert result == ImageAdaptersResult(registered=("sample@1.1.0", "sample@1.0.0"), activated=("sample@1.1.0",))
-    (entry,) = image.projection.read_adapter_history("sample").items
-    assert (entry.action, entry.invalid_configurations) == ("start", 0)
-    assert image.projection.read_not_valid_configurations("sample") == ()
-
-
-class _PermissiveDeclarations:
-    """The declarations of a release that stored a package with no active adapter version."""
-
-    def get(self, name: str) -> Any:  # noqa: ANN401, PLR6301 - the method of a declaration source
-        """Return no declaration: the store records the package as an earlier release did."""
-        del name
-
-
-# --- A second start, an upgrade, and a removed version -------------------------------------------
-
-
-def test_a_second_start_changes_nothing(image: Image, sample_adapter_files: dict[str, Path]) -> None:
-    image.add_samples(sample_adapter_files)
-    image.start()
-    rows = [image.projection.read_adapter_version("sample", version) for version in sample_adapter_files]
-    events = image.projection.audit_events()
-    history = image.projection.read_adapter_history("sample").items
-
-    with capture_logs() as logs:
-        second = image.start(now=datetime(2026, 6, 1, tzinfo=timezone.utc))
-
-    assert second == ImageAdaptersResult(present=2)
-    assert [image.projection.read_adapter_version("sample", version) for version in sample_adapter_files] == rows
-    assert image.projection.audit_events() == events
-    assert image.projection.read_adapter_history("sample").items == history
-    assert logs == []
-
-
-def test_a_newer_image_version_is_added_as_a_kept_version_and_not_activated(
-    image: Image, sample_adapter_files: dict[str, Path]
-) -> None:
-    """Decision E: the active version can run, so the start adds the new version and says that it is available."""
-    older, newer = sample_adapter_files["1.0.0"], sample_adapter_files["1.1.0"]
-    image.add(older.name, older.read_bytes(), version="1.0.0")
-    image.start()
-    image.add(newer.name, newer.read_bytes(), version="1.1.0")
-    events = image.events()
-
-    with capture_logs() as logs:
-        result = image.start(now=datetime(2026, 6, 1, tzinfo=timezone.utc))
-
-    assert result == ImageAdaptersResult(registered=("sample@1.1.0",), present=1)
-    assert _active(image) == "1.0.0"
-    row = image.projection.read_adapter_version("sample", "1.1.0")
-    assert row is not None
-    assert (row.state, row.origin, row.registered_by) == ("registered", "image", BOOTSTRAP_ACTOR)
-    assert len(image.projection.read_adapter_history("sample").items) == 1
-    assert image.events() == events
-    page = image.projection.list_adapter_versions(adapter_name="sample", limit=10)
-    assert newer_image_versions(page.items, "1.0.0") == ("1.1.0",)
-    (line,) = _lines(logs, NEWER_LINE)
-    assert (line["log_level"], line["version"], line["active_version"]) == ("warning", "1.1.0", "1.0.0")
-    assert "infrahub-sync adapters activate" in line["next_action"]
-
-
-def test_an_active_version_that_cannot_run_is_replaced_by_the_image_version(
-    image: Image, sample_adapter_files: dict[str, Path]
-) -> None:
-    """FR-032: the active version does not support this Sync version, so the start activates the image's."""
-    installed = new_sample_version("1.0.0", as_version="0.9.0", sync_versions="<0.0.1")
-    image.projection.put_adapter_file("sample", "0.9.0", sample_content(installed.declaration))
-    image.projection.install_adapter_version(
-        installed, actor=ADMINISTRATOR, reason="an earlier install", source=InstallSource(kind="file"), now=NOW
-    )
-    path = sample_adapter_files["1.1.0"]
-    image.add(path.name, path.read_bytes(), version="1.1.0")
-
-    result = image.start(now=datetime(2026, 6, 1, tzinfo=timezone.utc))
-
-    assert result == ImageAdaptersResult(registered=("sample@1.1.0",), activated=("sample@1.1.0",))
-    assert _active(image) == "1.1.0"
-    entry = image.projection.read_adapter_history("sample").items[0]
-    assert (entry.action, entry.reason, entry.previous_version, entry.actor) == (
-        "start",
-        START_REASON_ACTIVE_CANNOT_RUN,
-        "0.9.0",
-        BOOTSTRAP_ACTOR,
-    )
-    kept = image.projection.read_adapter_version("sample", "0.9.0")
-    assert kept is not None
-    assert kept.state == "registered"
-
-
-def test_an_active_version_that_can_run_stays_active(image: Image, sample_adapter_files: dict[str, Path]) -> None:
-    installed = new_sample_version("1.0.0", as_version="0.9.0")
-    image.projection.put_adapter_file("sample", "0.9.0", sample_content(installed.declaration))
-    image.projection.install_adapter_version(
-        installed, actor=ADMINISTRATOR, reason="an earlier install", source=InstallSource(kind="file"), now=NOW
-    )
-    path = sample_adapter_files["1.0.0"]
-    image.add(path.name, path.read_bytes(), version="1.0.0")
-
-    result = image.start(now=datetime(2026, 6, 1, tzinfo=timezone.utc))
-
-    assert result == ImageAdaptersResult(registered=("sample@1.0.0",))
-    assert _active(image) == "0.9.0"
-
-
-def test_a_version_that_an_administrator_removed_is_not_added_again(
-    image: Image, sample_adapter_files: dict[str, Path]
-) -> None:
-    """FR-032: the file has the same bytes, which an install by the route would accept again."""
-    image.add_samples(sample_adapter_files)
-    image.start()
-    removed_at = datetime(2026, 5, 2, tzinfo=timezone.utc)
-    image.projection.remove_adapter_version("sample", "1.0.0", actor=ADMINISTRATOR, now=removed_at)
-    events = image.projection.audit_events()
-
-    with capture_logs() as logs:
-        result = image.start(now=datetime(2026, 6, 1, tzinfo=timezone.utc))
-
-    assert result == ImageAdaptersResult(present=2)
-    row = image.projection.read_adapter_version("sample", "1.0.0")
-    assert row is not None
-    assert (row.state, row.removed_by, row.removed_at) == ("removed", ADMINISTRATOR, removed_at)
-    assert (row.registered_by, row.registered_at, row.origin) == (BOOTSTRAP_ACTOR, NOW, "image")
-    assert image.projection.audit_events() == events
-    assert logs == []
-
-
-def test_a_start_removes_the_files_that_are_no_longer_kept(image: Image, sample_adapter_files: dict[str, Path]) -> None:
-    """FR-058: the start counts the version that it adds, and removes the oldest file with its event."""
-    for minor in range(6):
-        installed = new_sample_version("1.0.0", as_version=f"0.{minor}.0")
-        image.projection.put_adapter_file("sample", f"0.{minor}.0", sample_content(installed.declaration))
-        image.projection.install_adapter_version(
-            installed,
-            actor=ADMINISTRATOR,
-            reason="an earlier install",
-            source=InstallSource(kind="file"),
-            now=NOW + timedelta(minutes=minor),
-        )
-    kept = [row[1] for row in image.rows() if row[2] == "registered"]
-    path = sample_adapter_files["1.1.0"]
-    image.add(path.name, path.read_bytes(), version="1.1.0")
-
-    result = image.start(now=NOW + timedelta(days=1))
-
-    assert result == ImageAdaptersResult(registered=("sample@1.1.0",))
-    assert _active(image) == "0.5.0"
-    (oldest,) = [version for version in kept if version == min(kept, key=Version)]
-    removed = [event for event in image.events() if event.event_type == REMOVED and event.operation == "adapter-start"]
-    assert [
-        (event.actor, event.reason, event.details.adapter_version if event.details else None) for event in removed
-    ] == [(EXPIRY_ACTOR, EXPIRY_REASON, oldest)]
-    row = image.projection.read_adapter_version("sample", oldest)
-    assert row is not None
-    assert (row.state, row.removed_by) == ("removed", EXPIRY_ACTOR)
-
-
-# --- Files that are not registered ---------------------------------------------------------------
-
-
-def test_a_file_that_the_sync_package_does_not_list_is_skipped_with_one_log_line(
-    image: Image, sample_adapter_files: dict[str, Path]
-) -> None:
-    """FR-032a: a derived image or a mounted directory can add a file; the list decides."""
-    listed, added = sample_adapter_files["1.0.0"], sample_adapter_files["1.1.0"]
-    image.add(listed.name, listed.read_bytes(), version="1.0.0")
-    image.add(added.name, added.read_bytes(), version="1.1.0", listed=False)
-
-    with capture_logs() as logs:
-        result = image.start()
-
-    assert result == ImageAdaptersResult(registered=("sample@1.0.0",), activated=("sample@1.0.0",), not_listed=1)
-    assert image.projection.read_adapter_version("sample", "1.1.0") is None
-    assert image.rows() == [("sample", "1.0.0", "registered", _sha256(listed.read_bytes()))]
-    (line,) = _lines(logs, NOT_LISTED_LINE)
-    assert (line["file"], line["sha256"]) == (added.name, _sha256(added.read_bytes()))
-    assert len(image.events()) == 1
-
-
-def test_a_file_that_is_not_an_archive_and_is_not_listed_is_skipped_without_a_failure(image: Image) -> None:
-    image.add("notes-1.0.0-py3-any.adapter.zip", b"not an archive", version="1.0.0", listed=False)
-
-    result = image.start()
-
-    assert result == ImageAdaptersResult(not_listed=1)
-    assert image.rows() == []
-
-
-def test_a_version_recorded_with_another_checksum_is_skipped_and_logged(
-    image: Image, sample_adapter_files: dict[str, Path]
-) -> None:
-    """FR-014: a registered version does not change, so the file of the image is not stored."""
-    recorded = _memory_file()
-    checked = check_adapter_file(
-        recorded,
-        _sha256(recorded),
-        limits=DEFAULT_ARCHIVE_LIMITS,
-        provided=packaged_provided_libraries(),
-        machine="x86_64",
-    )
-    image.projection.put_adapter_file("sample", "1.0.0", recorded)
-    image.projection.register_adapter_version(checked.new_version(origin="api"), actor=ADMINISTRATOR, now=NOW)
-    path = sample_adapter_files["1.0.0"]
-    image.add(path.name, path.read_bytes(), version="1.0.0")
-    assert _sha256(path.read_bytes()) != _sha256(recorded)
-
-    with capture_logs() as logs:
-        result = image.start()
-
-    assert result == ImageAdaptersResult(present=1)
-    row = image.projection.read_adapter_version("sample", "1.0.0")
-    assert row is not None
-    assert (row.sha256, row.origin, row.registered_by) == (_sha256(recorded), "api", ADMINISTRATOR)
-    (line,) = _lines(logs, OTHER_CHECKSUM_LINE)
-    assert (line["adapter"], line["version"], line["state"]) == ("sample", "1.0.0", "registered")
-    assert line["log_level"] == "warning"
-    assert image.events() == []
-    with pytest.raises(AdapterFileUnavailableError):
-        image.projection.read_adapter_file(
-            "sample",
-            "1.0.0",
-            _sha256(path.read_bytes()),
-            size_bytes=path.stat().st_size,
-            limit=DEFAULT_ARCHIVE_LIMITS.max_file_bytes,
-        )
-
-
-@pytest.mark.parametrize(
-    ("changes", "code"),
-    [
-        ({"sync_versions": ">=99"}, "adapter-sync-version-unsupported"),
-        ({"name": "infrahub"}, "adapter-name-reserved"),
-        ({"format_version": 2}, "adapter-format-unsupported"),
-    ],
-)
-def test_a_listed_file_that_fails_a_check_is_counted_and_does_not_stop_the_others(
-    image: Image, sample_adapter_files: dict[str, Path], changes: dict[str, Any], code: str
-) -> None:
-    refused = _memory_file(**changes)
-    # The name of the refused file sorts first, so the step meets it before the file that it registers.
-    image.add("a-refused-1.0.0-py3-any.adapter.zip", refused, version="1.0.0")
-    valid = sample_adapter_files["1.1.0"]
-    image.add(valid.name, valid.read_bytes(), version="1.1.0")
-
-    with capture_logs() as logs:
-        result = image.start()
-
-    assert result == ImageAdaptersResult(registered=("sample@1.1.0",), activated=("sample@1.1.0",), failed=1)
-    assert [row[:3] for row in image.rows()] == [("sample", "1.1.0", "registered")]
-    (line,) = _lines(logs, FAILED_LINE)
-    assert (line["file"], line["code"], line["log_level"]) == ("a-refused-1.0.0-py3-any.adapter.zip", code, "error")
-    assert CONTENT_MARKER not in json.dumps(logs)
-
-
-def test_a_listed_file_that_is_no_archive_is_counted_with_its_code(image: Image) -> None:
-    image.add("broken-1.0.0-py3-any.adapter.zip", b"not an archive", version="1.0.0")
-
-    with capture_logs() as logs:
-        result = image.start()
-
-    assert result == ImageAdaptersResult(failed=1)
-    assert [line["code"] for line in _lines(logs, FAILED_LINE)] == ["adapter-file-unreadable"]
-    assert image.rows() == []
-
-
-def test_a_file_listed_under_another_name_or_version_is_counted_and_not_registered(
-    image: Image, sample_adapter_files: dict[str, Path]
-) -> None:
-    path = sample_adapter_files["1.0.0"]
-    image.add(path.name, path.read_bytes(), name="netbox", version="1.0.0")
-
-    with capture_logs() as logs:
-        result = image.start()
-
-    assert result == ImageAdaptersResult(failed=1)
-    assert [line["code"] for line in _lines(logs, FAILED_LINE)] == ["image-adapter-list-mismatch"]
-    assert image.rows() == []
-
-
-def test_a_failure_of_the_object_store_is_counted_and_records_nothing(
-    image: Image, sample_adapter_files: dict[str, Path], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    image.add_samples(sample_adapter_files)
-
-    def fail(*_arguments: object, **_settings: object) -> None:
-        message = "https://object-store.internal:9000 refused the write"
-        raise OSError(message)
-
-    monkeypatch.setattr(image.projection._artifacts, "put_object_if_absent", fail)
-
-    with capture_logs() as logs:
-        result = image.start()
-
-    assert result == ImageAdaptersResult(failed=2)
-    assert {line["code"] for line in _lines(logs, FAILED_LINE)} == {"object-store-unavailable"}
-    assert "object-store.internal" not in json.dumps(logs)
-    assert image.rows() == []
-    assert image.events() == []
-
-
-# --- The directory -------------------------------------------------------------------------------
-
-
-@pytest.mark.parametrize("directory_state", ["empty", "absent", "other-files"])
-def test_a_directory_with_no_adapter_file_registers_nothing(
-    image: Image, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, directory_state: str
-) -> None:
-    directory = image.directory if directory_state != "absent" else tmp_path / "absent"
-    if directory_state == "other-files":
-        (directory / "README.txt").write_text("no adapter file", encoding="utf-8")
-        (directory / "nested.adapter.zip").mkdir()
-
-    def unread() -> tuple[ImageAdapterFile, ...]:
-        pytest.fail("the list of the Sync package is read only when the directory holds an adapter file")
-
-    monkeypatch.setattr(adapter_bootstrap, "image_adapter_files", unread)
-
-    result = register_image_adapters(image.projection, directory=directory)
-
-    assert result == ImageAdaptersResult()
-    assert image.rows() == []
-
-
-def test_the_directory_of_the_image_is_the_one_that_the_dockerfile_fills() -> None:
-    assert str(IMAGE_ADAPTERS_DIRECTORY) == "/opt/infrahub-sync/adapters"
-
-
-def test_a_sync_that_does_not_run_from_its_image_has_an_empty_list(
-    image: Image, sample_adapter_files: dict[str, Path], monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    """No list at the path of the image: a Sync that does not run from a built image registers nothing."""
-    monkeypatch.setattr(adapter_bootstrap, "image_adapter_files", partial(image_adapter_files, tmp_path / "absent"))
-    image.add_samples(sample_adapter_files)
-
-    result = register_image_adapters(image.projection, directory=image.directory)
-
-    assert result == ImageAdaptersResult(not_listed=2)
-    assert image.rows() == []
-
-
-# --- The one list of the image (decision 4) ------------------------------------------------------
-
-
-def test_the_list_of_the_image_is_outside_the_package_and_outside_the_directory_of_the_files() -> None:
-    assert str(IMAGE_ADAPTERS_LIST) == "/opt/infrahub-sync/image_adapters.json"
-    assert IMAGE_ADAPTERS_DIRECTORY not in IMAGE_ADAPTERS_LIST.parents
-
-
-def test_the_image_build_writes_the_list_to_that_path_only() -> None:
-    dockerfile = (REPO_ROOT / "development" / "Dockerfile").read_text(encoding="utf-8")
-    copies = [line for line in dockerfile.splitlines() if line.startswith("COPY") and "image_adapters.json" in line]
-    assert copies == [
-        f"COPY --from=adapter-files --chown=0:0 {IMAGE_ADAPTERS_LIST} {IMAGE_ADAPTERS_LIST}",
-    ]
-    assert f"--list {IMAGE_ADAPTERS_LIST}" in dockerfile
-    assert "site-packages/infrahub_sync/image_adapters.json" not in dockerfile
-
-
-def test_no_compose_file_sets_a_setting_of_the_list() -> None:
-    """The development setting is removed: every deployment reads the same list (FR-032a)."""
-    compose_files = [
-        REPO_ROOT / "docker-compose.yml",
-        REPO_ROOT / "development" / "docker-compose.yml",
-        *sorted((REPO_ROOT / "charts").rglob("*.yaml")),
-    ]
-    for path in compose_files:
-        assert "INFRAHUB_SYNC_DEV_IMAGE_ADAPTER_LIST" not in path.read_text(encoding="utf-8"), path
-
-
-def test_the_step_reads_the_list_of_the_image_by_default(
-    image: Image, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, sample_adapter_files: dict[str, Path]
-) -> None:
-    """With no list given, the step reads the list that the image build wrote, in every deployment."""
-    image.add_samples(sample_adapter_files)
-    listing = tmp_path / "image_adapters.json"
-    listing.write_text(image_adapters_document(image.listed[:1]), encoding="utf-8")
-    monkeypatch.setattr(adapter_bootstrap, "image_adapter_files", partial(image_adapter_files, listing))
-
-    result = register_image_adapters(image.projection, directory=image.directory, machine="x86_64")
-
-    assert result.failed == 0
-    assert result.not_listed == 1
-    assert [row[:2] for row in image.rows()] == [("sample", "1.0.0")]
-
-
-# --- No configuration changes --------------------------------------------------------------------
+# --- The bootstrap job ---------------------------------------------------------------------------
 
 
 @pytest.fixture(name="api")
@@ -706,35 +103,12 @@ def _api(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> ScheduleApi:
     return schedule_api(monkeypatch, tmp_path)
 
 
-def test_the_step_changes_no_configuration_version(
-    api: ScheduleApi, tmp_path: Path, sample_adapter_files: dict[str, Path]
-) -> None:
-    """FR-032: the start activates a version and registers no configuration version, with one event."""
-    image = Image(tmp_path, api.projection)
-    image.add_samples(sample_adapter_files)
-    configurations = api.projection.list_configurations()
-    versions = api.projection.list_configuration_versions(api.config_id)
-    events = api.projection.audit_events()
-    assert configurations
-
-    result = image.start()
-
-    assert len(result.registered) == 2
-    assert api.projection.list_configurations() == configurations
-    assert api.projection.list_configuration_versions(api.config_id) == versions
-    added = [event for event in api.projection.audit_events() if event not in events]
-    assert [event.event_type for event in added] == [INSTALLED]
-
-
-# --- The bootstrap job ---------------------------------------------------------------------------
-
-
 class _Bucket:
     """An S3 client that the replaced store checks never call."""
 
 
-def _job(api: ScheduleApi, monkeypatch: pytest.MonkeyPatch, image: Image) -> list[str]:
-    """Replace every provider of the bootstrap job, and make its adapter step read ``image``.
+def _job(api: ScheduleApi, monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """Replace every provider of the bootstrap job.
 
     Return the list that receives the Sync version of each bootstrap record that the job writes.
     """
@@ -763,95 +137,25 @@ def _job(api: ScheduleApi, monkeypatch: pytest.MonkeyPatch, image: Image) -> lis
     monkeypatch.setattr(bootstrap, "service_product_projection", lambda: api.projection)
     monkeypatch.setattr(bootstrap, "get_client", get_client)
     monkeypatch.setattr(bootstrap, "PrefectOrchestration", lambda _client: api.orchestration)
-    monkeypatch.setattr(
-        bootstrap,
-        "register_image_adapters",
-        partial(register_image_adapters, directory=image.directory, listed=image.listed, machine="x86_64"),
-    )
     return records
 
 
-def test_the_bootstrap_job_registers_the_files_and_a_second_job_changes_nothing(
-    api: ScheduleApi,
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    sample_adapter_files: dict[str, Path],
-    caplog: pytest.LogCaptureFixture,
+def test_the_bootstrap_job_installs_no_adapter_and_changes_no_configuration(
+    api: ScheduleApi, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    image = Image(tmp_path, api.projection)
-    image.add_samples(sample_adapter_files)
-    records = _job(api, monkeypatch, image)
-
-    with caplog.at_level("INFO"):
-        assert bootstrap.main() == 0
-    rows = image.rows()
+    records = _job(api, monkeypatch)
+    configurations = api.projection.list_configurations()
+    versions = api.projection.list_adapter_versions(include_removed=True, limit=100).items
     events = api.projection.audit_events()
+
     with caplog.at_level("INFO"):
         assert bootstrap.main() == 0
 
-    assert [row[:3] for row in rows] == [("sample", "1.0.0", "registered"), ("sample", "1.1.0", "registered")]
-    assert image.rows() == rows
-    assert api.projection.audit_events() == events
-    assert len(records) == 2
-    assert "adapter files of the image: 2 added, 1 made active, 0 present already, 0 not listed" in caplog.text
-    assert "adapter files of the image: 0 added, 0 made active, 2 present already, 0 not listed" in caplog.text
-
-
-def test_the_bootstrap_job_fails_with_its_own_code_when_a_listed_file_is_not_registered(
-    api: ScheduleApi,
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    sample_adapter_files: dict[str, Path],
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    """The other files are registered, and no bootstrap record is written, so the services do not start."""
-    image = Image(tmp_path, api.projection)
-    image.add("a-refused-1.0.0-py3-any.adapter.zip", _memory_file(sync_versions=">=99"), version="1.0.0")
-    valid = sample_adapter_files["1.1.0"]
-    image.add(valid.name, valid.read_bytes(), version="1.1.0")
-    records = _job(api, monkeypatch, image)
-
-    with caplog.at_level("ERROR"):
-        result = bootstrap.main()
-
-    assert result == 1
-    assert "refused: image-adapters-not-registered" in caplog.text
-    assert CONTENT_MARKER not in caplog.text
-    assert records == []
-    assert [row[:3] for row in image.rows()] == [("sample", "1.1.0", "registered")]
-
-
-def test_the_bootstrap_job_fails_with_its_own_code_when_the_step_raises(
-    api: ScheduleApi, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
-) -> None:
-    records = _job(api, monkeypatch, Image(tmp_path, api.projection))
-
-    def fail(_projection: object) -> ImageAdaptersResult:
-        message = "postgresql://sync:database-password@database/sync"
-        raise RuntimeError(message)
-
-    monkeypatch.setattr(bootstrap, "register_image_adapters", fail)
-
-    with caplog.at_level("ERROR"):
-        result = bootstrap.main()
-
-    assert result == 1
-    assert "refused: image-adapters-not-registered" in caplog.text
-    assert "image-adapters-not-registered: RuntimeError" in caplog.text
-    assert "database-password" not in caplog.text
-    assert records == []
-
-
-def test_the_bootstrap_job_completes_where_the_image_directory_does_not_exist(
-    api: ScheduleApi, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    records = _job(api, monkeypatch, Image(tmp_path, api.projection))
-    monkeypatch.setattr(
-        bootstrap, "register_image_adapters", partial(register_image_adapters, directory=tmp_path / "absent")
-    )
-
-    assert bootstrap.main() == 0
     assert len(records) == 1
+    assert api.projection.list_configurations() == configurations
+    assert api.projection.list_adapter_versions(include_removed=True, limit=100).items == versions
+    assert [event for event in api.projection.audit_events() if event not in events] == []
+    assert "adapter files of the image" not in caplog.text
 
 
 # --- The reserved actor --------------------------------------------------------------------------
@@ -882,10 +186,9 @@ def test_an_http_request_cannot_act_as_the_actor_of_bootstrap(tmp_path: Path, mo
 
     listed = client.get("/adapters", headers={"Authorization": "Bearer any"})
     registered = client.post(
-        "/adapters/install/file",
+        "/adapters/install/adapter-source",
         headers={"Authorization": "Bearer any", "Idempotency-Key": "k"},
-        params={"reason": "an install"},
-        content=_memory_file(),
+        json={"adapter_source": "acme", "reference": "v1.0.0", "reason": "an install"},
     )
 
     for response in (listed, registered):
@@ -920,22 +223,387 @@ def test_an_answer_shows_the_actor_of_bootstrap_by_its_name_without_an_account_r
 
 
 def test_the_adapter_version_shows_the_actor_of_bootstrap_by_its_name(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, sample_adapter_files: dict[str, Path]
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    api = build_account_api(tmp_path, monkeypatch, alice_roles=(Role.ADAPTER_MANAGER,))
-    image = Image(tmp_path, api.store)
-    image.add_samples(sample_adapter_files)
-    image.start()
+    """A version that bootstrap records, as the install of the Infrahub adapter will (FR-031), shows its name."""
+    api = build_account_api(tmp_path, monkeypatch)
+    api.store.register_adapter_version(new_sample_version("1.0.0"), actor=BOOTSTRAP_ACTOR, now=NOW)
 
-    headers = api.token_headers("alice")
-    responses = [
-        api.client.get(f"/adapters/sample/versions/{version}", headers=headers) for version in ("1.0.0", "1.1.0")
+    response = api.client.get("/adapters/sample/versions/1.0.0", headers=api.token_headers("alice"))
+
+    assert response.status_code == 200
+    item = response.json()
+    assert (item["name"], item["version"], item["origin"]) == ("sample", "1.0.0", "api")
+    assert item["registered_by"] == BOOTSTRAP_DISPLAY_NAME
+
+
+# --- The install of the listed versions by a start (T271, T273) ----------------------------------
+
+
+class _Untouchable:
+    """A store and an installer that fail on any call: the empty list reads and writes nothing."""
+
+    def __getattr__(self, name: str) -> Any:  # noqa: ANN401 - any attribute of the stand-in
+        pytest.fail(f"the pass with an empty list called {name}")
+
+
+def test_the_shipped_empty_list_reads_writes_and_fetches_nothing() -> None:
+    """Decision of T265: the list ships empty, so the pass is no write, no read and no fetch."""
+    untouchable = cast("Any", _Untouchable())
+
+    pending = adapter_bootstrap.converge_listed_adapters(
+        untouchable,
+        untouchable,
+        packaged_maintained_adapters(),
+        provided=packaged_provided_libraries(),
+        machine="x86_64",
+        now=lambda: NOW,
+    )
+
+    assert pending == ()
+
+
+@pytest.fixture(name="authority", scope="module")
+def _start_authority(tmp_path_factory: pytest.TempPathFactory) -> TestAuthority:
+    return TestAuthority(tmp_path_factory.mktemp("authority"))
+
+
+@pytest.fixture(name="index")
+def _start_index(authority: TestAuthority, tmp_path: Path) -> Iterator[PackageIndexServer]:
+    with PackageIndexServer(authority) as server:
+        server.add(marker_library_wheel(tmp_path / "wheels"))
+        yield server
+
+
+@pytest.fixture(name="repository")
+def _start_repository(tmp_path: Path) -> TestRepository:
+    return TestRepository(tmp_path / "repositories")
+
+
+@pytest.fixture(name="git_server")
+def _start_git_server(authority: TestAuthority, repository: TestRepository) -> Iterator[GitServer]:
+    with GitServer(authority, repository.root, token=TOKEN) as server:
+        yield server
+
+
+@pytest.fixture(name="site")
+def _start_site(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, authority: TestAuthority, index: PackageIndexServer
+) -> Site:
+    if GIT is None:
+        pytest.skip("the Sync API reads an adapter source with the program git")
+    return new_site(tmp_path, monkeypatch, authority, index)
+
+
+def _start(site: Site, listed: Sequence[MaintainedAdapter], *, sync_version: str | None = None) -> Any:  # noqa: ANN401
+    """Run one pass of the start over the Sync API of ``site``.
+
+    ``sync_version`` stands for a later Sync release, under which the active version cannot run; the
+    install itself still checks the listed version under the release of the Sync API.
+    """
+    settings = process_adapter_settings()
+    provided = settings.provided
+    if sync_version is not None:
+        provided = dataclasses.replace(provided, sync_version=sync_version)
+    with redaction_scope():
+        return adapter_bootstrap.converge_listed_adapters(
+            site.api.store,
+            AdapterActions(site.api.service, settings, CredentialCipher(TEST_ENCRYPTION_KEY)),
+            listed,
+            provided=provided,
+            machine=platform.machine(),
+            now=lambda: NOW,
+        )
+
+
+def marker_project_named(name: str) -> dict[str, bytes]:
+    """Return the marker project below `adapters/<name>/`, whose declaration states the adapter name ``name``."""
+    files = project_files(_MARKER_PROJECT)
+    declaration = json.loads(files["infrahub-sync-adapter.json"])
+    files["infrahub-sync-adapter.json"] = json.dumps({**declaration, "name": name}).encode()
+    return {f"adapters/{name}/{path}": content for path, content in files.items()}
+
+
+def _two_versions(repository: TestRepository) -> tuple[str, str]:
+    """Commit the marker adapter at 1.0.0 (tag `v1.0.0`), then at 1.1.0; return both commits."""
+    first = repository.commit(marker_project())
+    repository.tag("v1.0.0")
+    second = repository.commit(marker_project_at("1.1.0"))
+    return first, second
+
+
+def _listed(
+    address: str, commit: str, *, name: str = "marker", directory: str = "adapters/marker"
+) -> MaintainedAdapter:
+    return MaintainedAdapter(name=name, repository=address, directory=directory, tag=f"{name}/v1.1.0", commit=commit)
+
+
+def _active(site: Site, name: str = "marker") -> str | None:
+    active = site.api.store.read_active_version(name)
+    return None if active is None else active.adapter_version
+
+
+def test_a_start_replaces_an_active_version_from_the_listed_repository_that_cannot_run(
+    site: Site, repository: TestRepository, git_server: GitServer, caplog: pytest.LogCaptureFixture
+) -> None:
+    """FR-032, FR-057: the listed commit is installed with the actor of a start; the tag is recorded."""
+    _first, second = _two_versions(repository)
+    site.create_source("acme", git_server.address(), TOKEN)
+    assert site.install().status_code == 201
+    # Another spelling of the same repository: the scheme and host in capitals and a trailing `.git/`.
+    address = git_server.address().replace("https://", "HTTPS://") + "/"
+    listed = _listed(address, second)
+
+    with caplog.at_level("INFO"):
+        pending = _start(site, [listed], sync_version="99.0.0")
+
+    assert pending == ()
+    assert _active(site) == "1.1.0"
+    version = site.api.store.read_adapter_version("marker", "1.1.0")
+    assert version is not None
+    assert (version.git_reference, version.git_commit, version.adapter_source_name) == ("marker/v1.1.0", second, "acme")
+    (latest,) = [
+        entry for entry in site.api.store.read_adapter_history("marker").items if entry.adapter_version == "1.1.0"
+    ]
+    assert (latest.actor, latest.reason, latest.source["reference"]) == (BOOTSTRAP_ACTOR, START_REASON, "marker/v1.1.0")
+    installed = [event for event in site.api.events() if event.event_type == "infrahub_sync.adapter.installed"]
+    # Both installs have the same `created_at` (NOW), and events of one instant have no order, so the
+    # event of the start is found by its reason, not by its place in the list.
+    assert len(installed) == 2
+    assert [event.actor for event in installed if event.reason == START_REASON] == [BOOTSTRAP_ACTOR]
+    assert site.api.store.read_pending_installs() == ()
+    assert TOKEN not in caplog.text
+    shown = site.api.client.get("/adapters/marker", headers=admin_headers()).json()
+    assert shown["active"]["activated_by"] == BOOTSTRAP_DISPLAY_NAME
+    assert shown["pending_install"] is None
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"address": "https://github.com/someone/infrahub-sync-adapters"},
+        {"directory": "adapters/marker-fork"},
+    ],
+    ids=["another-repository", "another-directory"],
+)
+def test_a_start_never_replaces_an_adapter_from_another_repository_or_directory(
+    site: Site,
+    repository: TestRepository,
+    git_server: GitServer,
+    monkeypatch: pytest.MonkeyPatch,
+    change: dict[str, str],
+) -> None:
+    """SC-023: a fork keeps its active version, even when it cannot run; nothing is fetched or recorded."""
+    _first, second = _two_versions(repository)
+    site.create_source("acme", git_server.address(), TOKEN)
+    assert site.install().status_code == 201
+    listed = _listed(
+        change.get("address", git_server.address()), second, directory=change.get("directory", "adapters/marker")
+    )
+    monkeypatch.setattr(adapter_actions, "read_repository", lambda *_a, **_k: pytest.fail("the start fetched"))
+
+    assert _start(site, [listed], sync_version="99.0.0") == ()
+
+    assert _active(site) == "1.0.0"
+    assert site.api.store.read_pending_installs() == ()
+    assert [source.name for source in site.api.store.list_adapter_sources()] == ["acme"]
+
+
+def test_a_start_never_changes_an_active_version_that_can_run_and_reports_no_newer_listed_version(
+    site: Site, repository: TestRepository, git_server: GitServer, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """FR-032, decision of T269: the list names 1.1.0, the active 1.0.0 can run, and nothing is reported."""
+    _first, second = _two_versions(repository)
+    site.create_source("acme", git_server.address(), TOKEN)
+    assert site.install().status_code == 201
+    monkeypatch.setattr(adapter_actions, "read_repository", lambda *_a, **_k: pytest.fail("the start fetched"))
+
+    assert _start(site, [_listed(git_server.address(), second)]) == ()
+
+    assert _active(site) == "1.0.0"
+    assert site.api.store.read_pending_installs() == ()
+    item = site.api.client.get("/adapters/marker", headers=admin_headers()).json()
+    assert item["pending_install"] is None
+    assert not any("newer" in key for key in item)
+
+
+def test_a_start_that_git_refuses_completes_shows_the_pending_install_and_succeeds_on_a_retry(
+    site: Site, repository: TestRepository, git_server: GitServer
+) -> None:
+    """SC-022, FR-097, T267: the cause is recorded and shown; a later pass with the token installs and clears it."""
+    _first, second = _two_versions(repository)
+    site.create_source("acme", git_server.address(), TOKEN)
+    assert site.install().status_code == 201
+    removed = site.api.client.post(
+        "/adapter-sources/acme/token", headers=admin_headers("remove-token"), json={"token": None}
+    )
+    assert removed.status_code == 200, removed.text
+    listed = _listed(git_server.address(), second)
+
+    with capture_logs() as logs:
+        (pending,) = _start(site, [listed], sync_version="99.0.0")
+
+    assert (pending.adapter_name, pending.kind, pending.adapter_version) == ("marker", "migration", "1.1.0")
+    assert pending.cause.startswith("adapter-git")
+    assert site.api.store.read_pending_installs() == (pending,)
+    (line,) = [line for line in logs if line["event"].startswith("listed adapter version not installed")]
+    assert (line["adapter"], line["cause"]) == ("marker", pending.cause)
+    assert _active(site) == "1.0.0"
+    shown = site.api.client.get("/adapters", headers=admin_headers()).json()["items"][0]["pending_install"]
+    assert shown == {
+        "kind": "migration",
+        "version": "1.1.0",
+        "tag": "marker/v1.1.0",
+        "commit": second,
+        "cause": pending.cause,
+        "recorded_at": "2026-05-01T12:00:00Z",
+    }
+    refused = [event for event in site.api.events() if event.event_type == "infrahub_sync.adapter.install_refused"]
+    details = refused[-1].details
+    assert details is not None
+    assert (refused[-1].actor, details.cause) == (BOOTSTRAP_ACTOR, pending.cause)
+
+    restored = site.api.client.post(
+        "/adapter-sources/acme/token", headers=admin_headers("restore-token"), json={"token": TOKEN}
+    )
+    assert restored.status_code == 200, restored.text
+
+    assert _start(site, [listed], sync_version="99.0.0") == ()
+    assert _active(site) == "1.1.0"
+    assert site.api.store.read_pending_installs() == ()
+
+
+def test_bootstrap_registers_the_official_adapter_source_and_the_refused_install_stays_pending(
+    site: Site, repository: TestRepository, git_server: GitServer
+) -> None:
+    """FR-031, decisions of T266 and T276: a new deployment registers `opsmill`; an install of `infrahub` is refused.
+
+    The install of the Infrahub adapter at bootstrap is tested with the cut-over (T283). Until then the
+    refusal of the name keeps the install pending, with its cause.
+    """
+    commit = repository.commit(marker_project_named("infrahub"))
+    listed = MaintainedAdapter(
+        name="infrahub",
+        repository=git_server.address(),
+        directory="adapters/infrahub",
+        tag="infrahub/v1.0.0",
+        commit=commit,
+    )
+
+    (pending,) = _start(site, [listed])
+
+    (source,) = site.api.store.list_adapter_sources()
+    assert (source.name, source.address, source.token) == (OFFICIAL_SOURCE_NAME, git_server.address(), None)
+    assert (pending.adapter_name, pending.kind) == ("infrahub", "install")
+    assert pending.cause.startswith("adapter-git")
+    created = [event for event in site.api.events() if event.event_type == "infrahub_sync.adapter.source_created"]
+    assert [event.actor for event in created] == [BOOTSTRAP_ACTOR]
+
+    token = site.api.client.post(
+        "/adapter-sources/opsmill/token", headers=admin_headers("token"), json={"token": TOKEN}
+    )
+    assert token.status_code == 200, token.text
+    (again,) = _start(site, [listed])
+
+    assert again.cause == "adapter-name-reserved"
+    assert [source.name for source in site.api.store.list_adapter_sources()] == [OFFICIAL_SOURCE_NAME]
+    assert _active(site, "infrahub") is None
+
+
+def test_bootstrap_records_a_pending_install_when_the_name_opsmill_has_another_address(
+    site: Site, git_server: GitServer
+) -> None:
+    """Decision of T266: no adapter source has the listed address, and `opsmill` names another repository."""
+    site.create_source(OFFICIAL_SOURCE_NAME, "https://git.example.com/someone/adapters.git")
+    listed = MaintainedAdapter(
+        name="infrahub",
+        repository=git_server.address(),
+        directory="adapters/infrahub",
+        tag="infrahub/v1.0.0",
+        commit="c" * 40,
+    )
+
+    (pending,) = _start(site, [listed])
+
+    assert pending.cause == "adapter-source-exists"
+    assert [source.address for source in site.api.store.list_adapter_sources()] == [
+        "https://git.example.com/someone/adapters.git"
     ]
 
-    assert [response.status_code for response in responses] == [200, 200]
-    items = [response.json() for response in responses]
-    assert [(item["name"], item["version"], item["origin"]) for item in items] == [
-        ("sample", "1.0.0", "image"),
-        ("sample", "1.1.0", "image"),
-    ]
-    assert {item["registered_by"] for item in items} == {BOOTSTRAP_DISPLAY_NAME}
+
+def test_an_install_by_an_administrator_ends_the_pending_install_of_the_adapter(
+    site: Site, repository: TestRepository, git_server: GitServer
+) -> None:
+    """T267: no new route; the ordinary install of the adapter removes its pending install in its transaction."""
+    _first, second = _two_versions(repository)
+    site.create_source("acme", git_server.address(), TOKEN)
+    site.api.store.record_pending_install(
+        PendingInstall(
+            adapter_name="marker",
+            kind="install",
+            adapter_version="1.1.0",
+            tag="marker/v1.1.0",
+            git_commit=second,
+            cause="adapter-git-unavailable",
+            recorded_at=NOW,
+        )
+    )
+
+    assert site.install().status_code == 201
+
+    assert site.api.store.read_pending_installs() == ()
+
+
+# --- The pass in the Sync API -----------------------------------------------------------------------
+
+
+async def test_the_sync_api_runs_the_pass_at_start_and_again_while_an_install_is_pending(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """T267: the pass runs in a thread at start, then every `PENDING_RETRY_SECONDS` until nothing is pending."""
+    results = [("pending",), ("pending",), ()]
+    calls: list[int] = []
+    waits: list[float] = []
+
+    def adapter_start() -> tuple[str, ...]:
+        calls.append(len(calls))
+        return results[len(calls) - 1]
+
+    async def no_wait(seconds: float) -> None:  # noqa: RUF029 - replaces the sleep of the loop.
+        waits.append(seconds)
+
+    monkeypatch.setattr(app_module, "sleep", no_wait)
+
+    await app_module._adapter_start_loop(adapter_start)
+
+    assert calls == [0, 1, 2]
+    assert waits == [PENDING_RETRY_SECONDS, PENDING_RETRY_SECONDS]
+    assert PENDING_RETRY_SECONDS == 300
+
+
+def test_create_app_starts_the_pass_only_with_a_listed_adapter(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    api = build_account_api(tmp_path, monkeypatch)
+    passes: list[tuple[str, ...]] = []
+
+    def converge(
+        _store: object, _installer: object, listed: Sequence[MaintainedAdapter], **_named: object
+    ) -> tuple[()]:
+        passes.append(tuple(item.name for item in listed))
+        return ()
+
+    monkeypatch.setattr(app_module, "converge_listed_adapters", converge)
+    listed = MaintainedAdapter(
+        name="netbox",
+        repository="https://github.com/opsmill/infrahub-sync-adapters",
+        directory="adapters/netbox",
+        tag="netbox/v1.0.0",
+        commit="c" * 40,
+    )
+
+    resolver = _BootstrapActorResolver()
+    with TestClient(create_app(api.service, resolver)):
+        pass
+    with TestClient(create_app(api.service, resolver, listed_adapters=[listed])) as client:
+        client.get("/version")
+
+    assert passes == [("netbox",)]

@@ -1,1 +1,0 @@
-The Webex adapter and client modules left the Sync package, so this project is the only source of the Webex adapter. The client still imports `rest_api_client` and the adapter still imports `utils` of `infrahub_sync.adapters`, which stay in the Sync package. The tests of the two modules in the Sync repository were copies of the tests of this project and are removed.

@@ -30,9 +30,5 @@
     "create",
     "update"
   ],
-  "credential_environment_hints": [
-    "INFRAHUB_ADDRESS",
-    "INFRAHUB_API_TOKEN"
-  ],
   "request_error_modules": []
 }

@@ -7,7 +7,7 @@ import prefectUiSnippet from '!!raw-loader!./snippets/prefect-ui.override.yml';
 
 Each release deploys Infrahub Sync on one host from a single file,
 `docker-compose.yml`, and a `.env` file that you write beside it. The deployment
-runs the Sync API, the Sync worker, a dedicated build worker, a Prefect server, PostgreSQL, and
+runs the Sync API, the Sync worker, a Prefect server, PostgreSQL, and
 S3-compatible object storage. The Prefect server runs from the Sync image, so
 the deployment pulls no Prefect image. Docker pulls the Sync image from the
 OpsMill registry like every other service image. A host needs Docker with Docker Compose
@@ -33,9 +33,6 @@ flow, and for the configuration and reviewed-run procedure that follows it.
 
 - A Linux host on `amd64` or `arm64`. The image is published for both platforms,
   and Docker pulls the one that matches the host.
-- A registry login. Until the 3.0.0 release, the registry project is open to
-  invited testers only, so run `docker login registry.opsmill.io` before the
-  first start. See [Install Infrahub Sync](./installation.mdx#run-the-container-image).
 - Port 8001 free on `127.0.0.1`, or another port set in `.env`. The Sync API is
   the only port the deployment publishes. Its default leaves port 8000 to
   Infrahub, so both can run on one machine.
@@ -62,13 +59,15 @@ carries its digest, so a re-pointed tag cannot change what the file runs.
 | `sync-bootstrap` | A short-lived job that creates the product schema, the bucket, the work pool, and the Prefect deployment. |
 | `sync-api` | The Sync API. |
 | `sync-worker` | The Sync worker that runs plans and applies. |
-| `sync-build-worker` | The build worker that builds adapter files from source. It runs no sync. |
 | `cli` | The Sync CLI, in profile `cli`. It runs only when you call it. |
 
 The API and the worker share no mount, no volume, and no scratch directory. Run
 state travels between them through PostgreSQL and the object store, which is
 why the worker needs no configuration mount and why replacing it loses nothing.
-PostgreSQL and the object store hold the only volumes that survive a restart.
+PostgreSQL and the object store hold the data that a deployment keeps. The worker also keeps the
+adapter versions that it installed in the volume `sync-worker-adapters`, so that a restart finds
+them ready; removing that volume loses nothing that the worker cannot install again. See
+[Installed adapter versions on the worker](#adapter-unpack-directory).
 
 ### The object store image and its licence
 
@@ -103,7 +102,7 @@ required variable INFRAHUB_SYNC_ADMIN_ACCOUNT_PASSWORD is missing a value: INFRA
 | --- | --- |
 | `INFRAHUB_SYNC_ADMIN_ACCOUNT_PASSWORD` | `sync-api`: the password of the `admin` account |
 | `INFRAHUB_SYNC_ENCRYPTION_KEY` | `sync-api`: the key that encrypts stored credentials. 32 bytes, base64-encoded. Changing it is not supported, and without it every stored credential must be entered again. |
-| `INFRAHUB_SYNC_WORKER_TOKEN` | `sync-api`, `sync-worker` and `sync-build-worker`: the token of the `worker` account, which reads the values of stored credentials for a run or an adapter source token for a build. It follows the rules of `INFRAHUB_SYNC_ADMIN_ACCOUNT_TOKEN` and must be another value. |
+| `INFRAHUB_SYNC_WORKER_TOKEN` | `sync-api` and `sync-worker`: the token of the `worker` account, which reads the values of stored credentials for a run. It follows the rules of `INFRAHUB_SYNC_ADMIN_ACCOUNT_TOKEN` and must be another value. |
 
 The Sync API port accepts the `admin` password and the worker token, and the
 encryption key protects the stored credentials of your sources and destination,
@@ -168,15 +167,12 @@ in `INFRAHUB_SYNC_DATABASE_URL` or `INFRAHUB_SYNC_PREFECT_DATABASE_URL` instead.
 | `INFRAHUB_SYNC_S3_REGION` | `us-east-1` | The object store region. |
 | `INFRAHUB_SYNC_S3_ENDPOINT_URL` | `http://object-store:9000` | The object store address. Set it, with `INFRAHUB_SYNC_BUNDLED_OBJECT_STORE=0`, to use your own store; see [Use your own S3-compatible store](#use-your-own-s3-compatible-store). |
 | `INFRAHUB_SYNC_S3_ADDRESSING_STYLE` | `path` | `path` puts the bucket in the request path, `virtual` in the host name. Any other value stops the Sync services and `sync-bootstrap`. |
-| `INFRAHUB_SYNC_CA_CERTIFICATES` | empty (an empty named volume) | A host directory of CA certificate files in PEM text format, named `*.pem` or `*.crt`, that `sync-bootstrap`, `sync-api`, `sync-worker` and `sync-build-worker` trust next to the public roots. See [Trust a private certificate authority](#trust-a-private-certificate-authority). |
+| `INFRAHUB_SYNC_CA_CERTIFICATES` | empty (an empty named volume) | A host directory of CA certificate files in PEM text format, named `*.pem` or `*.crt`, that `sync-bootstrap`, `sync-api` and `sync-worker` trust next to the public roots. See [Trust a private certificate authority](#trust-a-private-certificate-authority). |
 | `INFRAHUB_SYNC_BUNDLED_OBJECT_STORE` | `1` | `0` leaves the bundled store out: Compose creates no `object-store-init` or `object-store` container. |
 | `INFRAHUB_SYNC_WORK_POOL` | `infrahub-sync` | The Prefect work pool. |
-| `INFRAHUB_SYNC_BUILD_WORK_POOL` | `infrahub-sync-build` | The Prefect work pool for adapter builds. Bootstrap requires distinct build and sync pool names. |
-| `INFRAHUB_SYNC_PREBUILT_INSTALLS` | `true` | Set to `false` on `sync-api` to disable prebuilt adapter uploads and hide the ZIP chooser. Keep source builds enabled to install from Git or a local project directory. |
-| `INFRAHUB_SYNC_SOURCE_BUILDS` | `true` | Set to `false` on `sync-api` to refuse source archives and adapter source installs, including checks. Prebuilt files still install. |
-| `INFRAHUB_SYNC_BUILD_INDEX_URL` | `https://pypi.org/simple/` | The main HTTPS package index for `sync-build-worker`. |
-| `INFRAHUB_SYNC_BUILD_EXTRA_INDEX_URLS` | empty | Space-separated additional HTTPS indexes for `sync-build-worker`. |
-| `INFRAHUB_SYNC_BUILD_NETRC_SECRET_FILE` | `/dev/null` | Host path to a `netrc` file mounted as a Compose secret only in `sync-build-worker`. Its credentials are never sent to `sync-api` or `sync-worker`. |
+| `INFRAHUB_SYNC_RUNTIME_INDEX_URL` | empty (the public index, `https://pypi.org/simple/`) | The main HTTPS package index that `sync-worker` installs adapter versions from, and that `sync-api` reads the metadata of each locked wheel from during an install. |
+| `INFRAHUB_SYNC_RUNTIME_EXTRA_INDEX_URLS` | empty | Space-separated additional HTTPS indexes for `sync-worker` and `sync-api`, in their order. |
+| `INFRAHUB_SYNC_RUNTIME_NETRC_SECRET_FILE` | `/dev/null` | Host path to a `netrc` file with the user name and the password of each index, mounted as a Compose secret at `/run/secrets/runtime-netrc` in `sync-worker` and `sync-api` only. Any installed adapter can read this file. |
 | `INFRAHUB_SYNC_RUN_ADMISSION_TTL_SECONDS` | `300` | How long a run admission stays valid. |
 | `INFRAHUB_SYNC_AUTOMATIC_RESUME` | `false` | Set on `sync-api` only. When `true`, and the Sync API ends a write as interrupted because Prefect reported its flow run as crashed or because its worker stopped sending heartbeats, the Sync API runs `verify` on the run and then resumes it, without a person. It does not resume a run when the check reports a node as `differs`, after 3 automatic resumes of the run, and in the other cases listed in [Automatic resume of an interrupted write](./operations/day-2-operations.mdx#automatic-resume-of-an-interrupted-write). Accepted values are `true`, `1`, `yes`, `on`, `false`, `0`, `no` and `off`, in any case; any other value, including an empty one, stops `sync-api` at startup. The Sync API reads it each time it ends a write as interrupted, so after you change it in `.env`, run `docker compose up -d --wait`. While it is off, nothing is recorded about automatic resume. |
 | `PREFECT_WORKER_QUERY_SECONDS`, `PREFECT_WORKER_HEARTBEAT_SECONDS` | `10` | The worker's polling and heartbeat intervals. |
@@ -426,12 +422,11 @@ was registered with no secret keeps its checksum and runs as before. See
 
 ### Reading from NetBox or Nautobot
 
-The NetBox and Nautobot source adapters are not part of the Sync package. Each one is an adapter
-file that carries its client library, `pynetbox` or `pynautobot`, and the image carries both files.
-The first start installs the version of each that the image carries and makes it active;
-`infrahub-sync adapters list` shows the active versions, and
-[Manage adapter versions](./adapters/managing-adapters.mdx) describes how an administrator installs
-another version. See [NetBox adapter](./adapters/netbox.mdx#requirements)
+The NetBox and Nautobot source adapters are not part of the Sync package or of the image. Each one
+is an adapter project in a Git repository, with its client library, `pynetbox` or `pynautobot`, in its
+lock. An Adapter Manager or an administrator installs a version of each from an adapter source before a package that
+names it can be registered; [Manage adapter versions](./adapters/managing-adapters.mdx) describes the
+install, and `infrahub-sync adapters list` shows the active versions. See [NetBox adapter](./adapters/netbox.mdx#requirements)
 and [Nautobot adapter](./adapters/nautobot.mdx#requirements). A package declares one as its
 source:
 
@@ -590,68 +585,68 @@ the variable at the bundle.
 
 Unset, the mount is an empty named volume, and the services trust only the image's public roots.
 
-## Memory for the adapter files that the worker unpacks {#adapter-unpack-directory}
+## Installed adapter versions on the worker {#adapter-unpack-directory}
 
-The worker keeps one unpacked copy of each adapter file that its runs use, in this directory, named
-by the checksum of the file. The first run that uses a file unpacks it. Before each later run, the
-worker compares the copy with the adapter file, which it has just verified: the list of files, their
-modes, sizes and content. A run that finds a difference logs it, removes the copy and unpacks the
-file again. The adapter code of a run runs as the same user as the worker and could change the
-copy, so the copy is compared before each run that uses it. The adapter files of `ipfabricsync` and
-`msgraphsync` carry compiled libraries, which load only from a mount that allows running code.
-Docker mounts every `tmpfs` with the option `noexec` unless the file asks otherwise, so the three
-scratch mounts of the Sync services do not allow it.
+Each run loads its adapters from a directory that the worker installed from the stored source of the
+adapter version. The worker installs the libraries of the version with `uv`, from the package indexes
+of [The network of an adapter install](#adapter-install-network), and writes a manifest beside the
+directory. Before each run imports the adapter, the worker compares the directory with its manifest.
+The adapter code of a run runs as the same user as the worker and could change the directory, so the
+comparison runs before each run that uses it.
 
-`docker-compose.yml` gives `sync-worker`, and no other service, one more `tmpfs` mount for this
-directory, and points the worker at it:
+`docker-compose.yml` gives `sync-worker` one named volume for the installed versions, and points the
+worker at it:
 
 ```yaml
 environment:
   INFRAHUB_SYNC_ADAPTER_UNPACK_DIR: "/var/lib/infrahub-sync-unpack"
-tmpfs:
-  - "/var/lib/infrahub-sync-unpack:uid=10001,gid=10001,mode=0700,exec,size=512m"
+volumes:
+  - "sync-worker-adapters:/var/lib/infrahub-sync-unpack"
 ```
 
-- The option `exec` allows loading compiled code from the mount. The three other mounts keep
-  `noexec`.
-- The mount is in memory. It uses memory only for the files written to it, and counts toward the
-  memory of the worker container.
-- Before the worker unpacks a new copy, it removes unused copies, the one used least recently
-  first, until the copies and the new one fit within `INFRAHUB_SYNC_ADAPTER_UNPACKED_MAX_BYTES`,
-  256 MiB by default. It never removes a copy that a run uses, so the copies can take more while
-  runs use them, and until the next copy is made.
-- Runs of the same adapter file share one copy. The limit of 512 MiB holds the copies of two
-  adapter files at the default unpacked limit of 256 MiB at the same time. The largest maintained
-  adapter file, `msgraphsync`, unpacks to about 142 MiB. The worker sets no limit on the number of
-  runs it executes at the same time. If you run more large adapter files at the same time, or raise
-  `INFRAHUB_SYNC_ADAPTER_UNPACKED_MAX_BYTES`, raise `size=` with it in an override file. A run whose
-  file does not fit on the mount fails.
-- The copies are lost when the worker container stops, because the mount is in memory. The first
-  run of each adapter file after a restart unpacks it again.
-- When the directory is on a mount with `noexec`, for example after an override removes the
-  mount or points the setting at another directory, the worker refuses each run of an adapter
-  with compiled code with the cause `adapter-unpack-dir-noexec`, before it unpacks the file. The
-  message names `INFRAHUB_SYNC_ADAPTER_UNPACK_DIR`. Adapter files without compiled code load from
-  any of the mounts.
+- The installed versions are in `installed/` of the volume. Each install downloads its wheels into a
+  `uv` cache of its own in a scratch directory below `installed/`, checks each wheel against the SHA-256 that `uv.lock` records,
+  and removes that cache when the install ends.
+- Docker mounts a named volume without the option `noexec`, so the worker can load compiled code from
+  it. The adapters `ipfabricsync` and `msgraphsync` use libraries with compiled code. The three scratch
+  mounts of the Sync services are `tmpfs` mounts with `noexec`.
+- The volume is on the disk of the host and survives a restart of the worker, so a restarted worker
+  finds its versions installed. The first run after a restart reads the files from the disk.
+- Each worker installs every active adapter version before a run needs it. The Sync API sends a
+  PostgreSQL notification when an install makes a version active, and each worker installs that
+  version when it receives the notification. Every 60 seconds, each worker records which active
+  versions it holds ready; `infrahub-sync adapters list` and `adapters show` print the count as
+  `ready on <n> workers`.
+- After each install pass and every 60 seconds, the worker removes the directory of each version that
+  is no longer active and that no running stage uses, and what a stopped install left. It never
+  removes an active version, whatever its size. A version that a run still uses is removed at the next
+  pass after the run ends.
+- To remove every installed version, stop the worker, remove the volume with
+  `docker volume rm <project>_sync-worker-adapters`, and start the worker again; it installs every
+  active version again.
+- All replicas of `sync-worker` on one host share the one volume. A worker marks the directory that a
+  run uses with a `flock` lock, which holds between containers of one host. Do not put the volume on a
+  network file system that several hosts share.
+- When the directory is on a mount with `noexec`, for example after an override removes the volume
+  or points the setting at another directory, the worker refuses each run of an adapter with compiled
+  code with the cause `adapter-unpack-dir-noexec`. The message names `INFRAHUB_SYNC_ADAPTER_UNPACK_DIR`.
 
-## Settings for adapter files {#adapter-file-settings}
+`sync-api` has a `tmpfs` mount at the same path that allows loading compiled code, with a size of
+512 MiB. In this release, `docker-compose.yml` does not set `INFRAHUB_SYNC_ADAPTER_UNPACK_DIR` on
+`sync-api`, and the Sync API installs no adapter version there. The Infrahub adapter is still part of
+the Sync package and runs in the Sync API and in the worker as Python code of the image.
+
+## Settings for adapter installs {#adapter-file-settings}
 
 `docker-compose.yml` sets `INFRAHUB_SYNC_ADAPTER_UNPACK_DIR` on `sync-worker`, and reads no other
-setting for adapter files from `.env`. `sync-api` and `sync-worker` therefore run with the defaults:
+limit of adapter installs from `.env`. `sync-api` and `sync-worker` therefore run with the defaults:
 
-- `INFRAHUB_SYNC_ADAPTER_FILE_MAX_BYTES`, read by `sync-api` and `sync-worker`: 64 MiB for one adapter
-  file.
-- `INFRAHUB_SYNC_ADAPTER_UNPACKED_MAX_BYTES`, read by `sync-api` and `sync-worker`: 256 MiB for one
-  adapter file once unpacked, and for the unpacked copies that the worker keeps.
-- `INFRAHUB_SYNC_ADAPTER_MAX_MEMBERS`, read by `sync-api` and `sync-worker`: 40000 members in one
-  adapter file.
-- `INFRAHUB_SYNC_ADAPTER_CACHE_MAX_BYTES`, read by `sync-worker`: 256 MiB for the adapter files that the
-  worker keeps after it read them from the object store.
-- `INFRAHUB_SYNC_ADAPTER_SOURCE_MAX_BYTES`, read by `sync-api` and `sync-worker`: 16 MiB for one source
-  archive of an adapter project.
-- `INFRAHUB_SYNC_BUILD_TIMEOUT_SECONDS`, read by `sync-build-worker` and `sync-api`: 600 seconds for one build
-  job of an adapter source. The Sync API ends a build job that no worker took within three times this
-  limit.
+- `INFRAHUB_SYNC_ADAPTER_UNPACKED_MAX_BYTES`, read by `sync-api` and `sync-worker`: 256 MiB for the
+  directory of one installed version. It does not limit the total of the installed versions.
+- `INFRAHUB_SYNC_ADAPTER_MAX_MEMBERS`, read by `sync-api` and `sync-worker`: 40000 files in the
+  directory of one installed version.
+- `INFRAHUB_SYNC_ADAPTER_SOURCE_MAX_BYTES`, read by `sync-api`: 16 MiB for the stored source of one
+  adapter version.
 
 [Manage adapter versions](./adapters/managing-adapters.mdx#settings-of-the-deployment-for-adapter-files)
 describes each setting. To change one, set it in `docker-compose.override.yml` on each service that
@@ -668,55 +663,61 @@ services:
 ```
 
 Then run `docker compose up -d --wait`, which recreates the services with the new values. A limit is
-a whole number of bytes, members or seconds from 1 to 999999999999. Any other value, including an empty one,
+a whole number of bytes or files from 1 to 999999999999. Any other value, including an empty one,
 stops `sync-api` at start, and makes each run that loads an adapter on `sync-worker` fail. Set a
-limit to the same value on both services: the Sync API applies it at registration, and the worker
-applies it again when it unpacks a file. When you raise
-`INFRAHUB_SYNC_ADAPTER_UNPACKED_MAX_BYTES`, raise the `size=` of the unpack mount with it, as
-[Memory for the adapter files that the worker unpacks](#adapter-unpack-directory) describes.
+limit to the same value on both services: the Sync API applies it during an install, and the worker
+applies it again when it installs the version.
 
-## The network of an adapter build {#adapter-build-network}
+## The network of an adapter install {#adapter-install-network}
 
-When an administrator installs an adapter from its source, `sync-build-worker` builds the adapter file. The
-image holds the `git` and `uv` programs for this, each at a fixed version. Two steps of a build reach
-the network, both from `sync-build-worker`:
+When an Adapter Manager or an Adapter Manager or an administrator installs an adapter version from an adapter source, `sync-api` reads the
+network during the request:
 
-- The read of an adapter source reaches the `https://` address of that adapter source, and follows no
-  redirect.
-- The download step reaches the main index and each additional index of the build worker,
-  and the file addresses that the pages of each index give. With the default, the public Python
+- The fetch reaches the `https://` address of the adapter source, and follows no redirect. The fetch
+  of one install may take 600 seconds; this limit has no setting.
+- The check of the libraries reaches the main package index and each additional index, and reads the
+  metadata of each wheel that the lock of the adapter names. With the default, the public Python
   Package Index, these are `pypi.org` and `files.pythonhosted.org`.
 
-`sync-api` stores the source and reaches none of these addresses for a build. Sync does not limit the
-network of the containers: limiting the network of the deployment is your job, for example with a
-firewall rule for the network that `sync-build-worker` uses. A build worker that cannot reach the
-package index fails each build with `adapter-package-index-unavailable`; set
-`INFRAHUB_SYNC_SOURCE_BUILDS=false` on `sync-api` and install prebuilt adapter files instead.
+`sync-api` stores the source of the version in the product database. Each `sync-worker` installs the
+version from that stored source and never reaches the Git server. It reaches the main package index
+and each additional index, and the file addresses that the pages of each index give, to install the
+libraries of the version.
 
-Set `INFRAHUB_SYNC_BUILD_INDEX_URL` and `INFRAHUB_SYNC_BUILD_EXTRA_INDEX_URLS` in `.env` for the
-build worker. For a private index, create a `netrc` file on the host and set
-`INFRAHUB_SYNC_BUILD_NETRC_SECRET_FILE` to its path. Compose mounts the file at
-`/run/secrets/build-netrc` only in `sync-build-worker` and sets `INFRAHUB_SYNC_BUILD_NETRC_FILE`
-to that path. The `netrc` file should contain a `machine` entry for each index host, with its `login` and
-`password`. Keep the host file restricted; only the build worker receives the mounted secret.
+Sync does not limit the network of the containers: limiting the network of the deployment is your
+job, for example with a firewall rule. An install fails when a package index cannot be reached:
+the Sync API answers the install request with `502` and the cause `adapter-package-index-unavailable`,
+and stores nothing. A worker that cannot reach the package index fails the run that needs a
+version it has not installed yet with the same cause. When the install that the worker starts by itself
+fails, the worker records the cause as its last error, which `GET /api/health` reports.
 
-`HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY` and their lower-case forms reach both workers. Set
-`NO_PROXY` to include directly reached hosts such as `sync-api`, the object store, Prefect, and
-any source or destination of a sync that bypasses the proxy. The Sync worker passes its own
-environment to a run. Recreate the workers with `docker compose up -d --wait` after changing
-an index, `netrc` file, proxy or certificate directory; no image rebuild is needed.
+Set `INFRAHUB_SYNC_RUNTIME_INDEX_URL` and `INFRAHUB_SYNC_RUNTIME_EXTRA_INDEX_URLS` in `.env`. Compose
+gives both to `sync-api` and `sync-worker`. For a private index, create a `netrc` file on the host
+and set `INFRAHUB_SYNC_RUNTIME_NETRC_SECRET_FILE` to its path. Compose mounts the file at
+`/run/secrets/runtime-netrc` in `sync-api` and `sync-worker`, and sets
+`INFRAHUB_SYNC_RUNTIME_NETRC_FILE` to that path. The `netrc` file should contain a `machine` entry
+for each index host, with its `login` and `password`. Any installed adapter can read this file,
+because the adapter code runs as the same user as the worker. Give the `netrc` file an account that
+can only read the index, and keep the host file restricted.
 
-The download step and the read of an adapter source trust the certificates of
+`HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY` and their lower-case forms reach `sync-api` and
+`sync-worker`. Compose adds `sync-api`, `prefect-server`, `object-store`, `postgres`, `localhost`
+and `127.0.0.1` after your own `NO_PROXY` and `no_proxy` entries, so calls between the containers
+do not go through the proxy. Set `NO_PROXY` to the other hosts that bypass the proxy, such as a
+source or destination of a sync or an external object store. The healthcheck of
+`sync-api` ignores the proxy variables, so it always calls the Sync API on its loopback address. The
+Sync worker passes its own environment to a run. Recreate the services with `docker compose up -d --wait` after changing an
+index, `netrc` file, proxy or certificate directory; no image rebuild is needed.
+
+The fetch of an adapter source and the package index requests trust the certificates of
 `INFRAHUB_SYNC_CA_CERTIFICATES`, as [Trust a private certificate authority](#trust-a-private-certificate-authority)
 describes, so a package index mirror or a Git server whose certificate an internal certificate authority
 signed can be used.
 
-The adapter versions that the image carries need no build and no network. The `ipfabricsync` version
-of the image runs with the default package index. Its lock takes `urllib3-future` from the isolation
-index `https://jawah.github.io/urllib3.future/isolation/simple/`, so to build `ipfabricsync` from source,
-the operator adds that address to `INFRAHUB_SYNC_BUILD_EXTRA_INDEX_URLS` first. [The package
-indexes of builds](./adapters/managing-adapters.mdx#set-the-package-indexes-of-builds) and
-[The network of a build](./adapters/managing-adapters.mdx#network-of-a-build) describe the settings.
+The lock of `ipfabricsync` takes `urllib3-future` from the index
+`https://jawah.github.io/urllib3.future/isolation/simple/`. Before you install `ipfabricsync`, add that
+address to `INFRAHUB_SYNC_RUNTIME_EXTRA_INDEX_URLS`. [Manage adapter
+versions](./adapters/managing-adapters.mdx) describes the install.
 
 ## Start the deployment {#after-the-first-start}
 
@@ -795,7 +796,9 @@ checking the image's signature.
 
 If the image cannot be pulled, `up` stops with a pull error that names the image
 reference, for example `registry.opsmill.io/opsmill/infrahub-sync:<version>`.
-Check the registry login, `VERSION`, and `INFRAHUB_SYNC_DOCKER_IMAGE`.
+Check registry reachability, `VERSION`, and `INFRAHUB_SYNC_DOCKER_IMAGE`.
+If your private mirror requires authentication, sign in to its host before retrying,
+for example with `docker login registry.example.net` for the mirror above.
 
 A file from a newer release can expect services, settings, or a schema that an
 older image does not have. Prefer fetching the `docker-compose.yml` of the release
@@ -1151,8 +1154,7 @@ The `cli` service is given the address and the token of the Sync API and nothing
 else. It gets no storage, Prefect, source, or destination credential, and no
 Docker socket. Every command it runs calls only the Sync API, except
 `configs convert`: that command reads the declaration of the source adapter from the Sync API,
-or from an adapter file given with `--adapter-file`, and with `--live-schema` it also reads the
-schema of the destination Infrahub without a token.
+and with `--live-schema` it also reads the schema of the destination Infrahub without a token.
 
 ## Prepare a configuration
 

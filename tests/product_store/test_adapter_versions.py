@@ -32,30 +32,26 @@ from infrahub_sync.adapter_files.libraries import (
     target_of,
 )
 from infrahub_sync.product_store import (
-    AdapterFileChecksumError,
     AdapterFileKeyError,
-    AdapterFileStoreError,
-    AdapterFileTooLargeError,
-    AdapterFileUnavailableError,
     AdapterVersion,
     AdapterVersionChange,
     AdapterVersionExistsError,
-    AdapterVersionNotFoundError,
     AuditEvent,
     EarlierProductDatabaseError,
     NewAdapterVersion,
     ProductProjection,
 )
+from infrahub_sync.product_store.adapter_installs import EXPIRY_ACTOR
 from infrahub_sync.product_store.store import (
     FileArtifactStore,
     PostgreSQLRunStore,
-    S3ArtifactStore,
     SQLiteRunStore,
     adapter_file_key,
 )
 from infrahub_sync.service.events import ADAPTER_REGISTERED, ADAPTER_REMOVED, adapter_event
 from tests.product_store.postgresql_isolation import dsn_or_skip, isolated_schema
-from tests.product_store.test_contract import _PROFILES_WITH_POSTGRESQL, _FakeS3, _projection_profile
+from tests.product_store.sample_adapters import expire_versions
+from tests.product_store.test_contract import _PROFILES_WITH_POSTGRESQL, _projection_profile
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
@@ -69,6 +65,7 @@ _THREADS = 8
 # The tables of the validations, the runs and the active version (data-model.md), which
 # the same specification adds, in an order in which each one can be dropped.
 _TABLES_THAT_REFER_TO_ADAPTER_VERSIONS = (
+    "adapter_version_sources",
     "adapter_active_versions",
     "adapter_history_findings",
     "adapter_history",
@@ -94,13 +91,16 @@ def _new(
             "adapter_name": name,
             "adapter_version": version,
             "sha256": _sha(content),
-            "size_bytes": len(content),
-            "python_tag": "py3",
-            "platform": "any",
             "declaration": {"name": name, "version": version, "roles": ["source"]},
             "sync_versions": sync_versions,
             "libraries": '{"libraries":[]}',
             "origin": origin,
+            "adapter_source_name": "opsmill",
+            "adapter_source_address": "https://github.com/opsmill/infrahub-sync-adapters",
+            "git_reference": f"{name}/{version}",
+            "directory": f"adapters/{name}",
+            "git_commit": "d" * 40,
+            "lock_sha256": _sha(f"the lock of {content}"),
         }
     )
 
@@ -130,7 +130,7 @@ def projection(request: pytest.FixtureRequest, tmp_path: Path) -> Iterator[Produ
 
 
 def test_a_new_version_is_registered_with_every_column(projection: ProductProjection) -> None:
-    new = _new(origin="image")
+    new = _new()
 
     change = projection.register_adapter_version(new, actor=_ADMIN, now=_T0)
 
@@ -156,7 +156,7 @@ def test_the_same_checksum_again_changes_nothing_and_writes_no_event(projection:
     first = projection.register_adapter_version(_new(), actor=_ADMIN, now=_T0, event_for=_event_for())
 
     again = projection.register_adapter_version(
-        _new(origin="image"),
+        _new(),
         actor=_OTHER_ADMIN,
         now=_T0 + timedelta(hours=1),
         event_for=_event_for(),
@@ -218,53 +218,35 @@ def test_a_registration_whose_event_cannot_be_built_records_nothing(projection: 
 # --- The state moves ----------------------------------------------------------------------------
 
 
-def test_a_removal_keeps_the_row_and_records_who_and_when(projection: ProductProjection) -> None:
+def test_the_expiry_task_keeps_the_row_and_records_who_and_when(projection: ProductProjection) -> None:
+    """FR-096, decision of T261: the row moves to ``removed`` by ``sync:expiry`` and stays."""
     registered = projection.register_adapter_version(_new(), actor=_ADMIN, now=_T0).version
     removed_at = _T0 + timedelta(days=1)
 
-    change = projection.remove_adapter_version(
-        "netbox", "1.5.0", actor=_OTHER_ADMIN, now=removed_at, event_for=_event_for("adapter-remove")
-    )
+    (change,) = expire_versions(projection, "netbox", now=removed_at)
 
     assert change.outcome == "removed"
     assert change.version == registered.model_copy(
-        update={"state": "removed", "removed_by": _OTHER_ADMIN, "removed_at": removed_at}
+        update={"state": "removed", "removed_by": EXPIRY_ACTOR, "removed_at": removed_at}
     )
     assert projection.read_adapter_version("netbox", "1.5.0") == change.version
-    (event,) = projection.audit_events()
-    assert (event.event_type, event.actor) == (ADAPTER_REMOVED, _OTHER_ADMIN)
 
 
-def test_removing_a_removed_version_changes_nothing_and_writes_no_event(projection: ProductProjection) -> None:
+def test_the_expiry_task_changes_nothing_for_a_removed_version(projection: ProductProjection) -> None:
     projection.register_adapter_version(_new(), actor=_ADMIN, now=_T0)
-    removed = projection.remove_adapter_version("netbox", "1.5.0", actor=_ADMIN, now=_T0 + timedelta(days=1))
+    (removed,) = expire_versions(projection, "netbox", now=_T0 + timedelta(days=1))
 
-    again = projection.remove_adapter_version(
-        "netbox", "1.5.0", actor=_OTHER_ADMIN, now=_T0 + timedelta(days=2), event_for=_event_for("adapter-remove")
-    )
-
-    assert (again.outcome, again.changed) == ("unchanged", False)
-    assert again.version == removed.version
-    assert projection.audit_events() == ()
-
-
-@pytest.mark.parametrize("version", ["9.9.9", "not a version"])
-def test_removing_a_version_with_no_row_is_refused(projection: ProductProjection, version: str) -> None:
-    projection.register_adapter_version(_new(), actor=_ADMIN, now=_T0)
-
-    with pytest.raises(AdapterVersionNotFoundError) as refusal:
-        projection.remove_adapter_version("netbox", version, actor=_ADMIN, now=_T0)
-
-    assert (refusal.value.adapter_name, refusal.value.adapter_version) == ("netbox", version)
+    assert expire_versions(projection, "netbox", now=_T0 + timedelta(days=2)) == ()
+    assert projection.read_adapter_version("netbox", "1.5.0") == removed.version
 
 
 def test_a_removed_version_returns_to_registered_with_the_same_checksum(projection: ProductProjection) -> None:
     first = projection.register_adapter_version(_new(), actor=_ADMIN, now=_T0, event_for=_event_for()).version
-    projection.remove_adapter_version("netbox", "1.5.0", actor=_ADMIN, now=_T0 + timedelta(days=1))
+    expire_versions(projection, "netbox", now=_T0 + timedelta(days=1))
     restored_at = _T0 + timedelta(days=2)
 
     change = projection.register_adapter_version(
-        _new(origin="image"),
+        _new(),
         actor=_OTHER_ADMIN,
         now=restored_at,
         event_for=_event_for(),
@@ -273,7 +255,6 @@ def test_a_removed_version_returns_to_registered_with_the_same_checksum(projecti
     assert (change.outcome, change.changed) == ("restored", True)
     assert change.version == first.model_copy(
         update={
-            "origin": "image",
             "registered_by": _OTHER_ADMIN,
             "registered_at": restored_at,
         }
@@ -285,7 +266,8 @@ def test_a_removed_version_returns_to_registered_with_the_same_checksum(projecti
 
 def test_a_removed_version_is_not_registered_again_with_another_checksum(projection: ProductProjection) -> None:
     projection.register_adapter_version(_new(), actor=_ADMIN, now=_T0)
-    removed = projection.remove_adapter_version("netbox", "1.5.0", actor=_ADMIN, now=_T0 + timedelta(days=1)).version
+    (expired,) = expire_versions(projection, "netbox", now=_T0 + timedelta(days=1))
+    removed = expired.version
 
     with pytest.raises(AdapterVersionExistsError) as refusal:
         projection.register_adapter_version(_new(content="other bytes"), actor=_ADMIN, now=_T0 + timedelta(days=2))
@@ -368,7 +350,7 @@ def _register_many(projection: ProductProjection) -> None:
         ("net_box", "1.0.0"),
     ):
         projection.register_adapter_version(_new(name, version), actor=_ADMIN, now=_T0)
-    projection.remove_adapter_version("nautobot", "1.0.0", actor=_ADMIN, now=_T0)
+    expire_versions(projection, "nautobot")
 
 
 def _keys(items: tuple[AdapterVersion, ...]) -> list[tuple[str, str]]:
@@ -463,11 +445,11 @@ def test_the_newest_supported_version_does_not_depend_on_the_order_of_two_equal_
 def test_the_newest_supported_version_leaves_out_removed_and_unsupported_versions(
     projection: ProductProjection,
 ) -> None:
-    projection.register_adapter_version(_new(version="1.0.0"), actor=_ADMIN, now=_T0)
     projection.register_adapter_version(_new(version="2.0.0"), actor=_ADMIN, now=_T0)
+    expire_versions(projection, "netbox")
+    projection.register_adapter_version(_new(version="1.0.0"), actor=_ADMIN, now=_T0)
     projection.register_adapter_version(_new(version="3.0.0", sync_versions=">=4"), actor=_ADMIN, now=_T0)
     projection.register_adapter_version(_new("nautobot", "9.0.0"), actor=_ADMIN, now=_T0)
-    projection.remove_adapter_version("netbox", "2.0.0", actor=_ADMIN, now=_T0)
 
     newest = projection.newest_supported_version("netbox", _SYNC_VERSION)
 
@@ -510,7 +492,12 @@ def test_a_pre_release_of_sync_is_a_version_like_any_other(
         {"sha256": "A" * 64},
         {"sha256": "a" * 63},
         {"sha256": "g" * 64},
-        {"size_bytes": 0},
+        {"size_bytes": 1},
+        {"python_tag": "py3"},
+        {"platform": "any"},
+        {"git_commit": "d" * 39},
+        {"lock_sha256": "a" * 63},
+        {"directory": ""},
         {"sync_versions": "three"},
         {"libraries": "[]"},
         {"libraries": "not json"},
@@ -525,10 +512,13 @@ def test_a_new_version_outside_the_rules_of_the_table_is_refused(change: dict[st
 
 
 _INSERT_ROW = (
-    "INSERT INTO adapter_versions (adapter_name, adapter_version, sha256, size_bytes, python_tag, platform, "
+    "INSERT INTO adapter_versions (adapter_name, adapter_version, sha256, "
     "declaration, sync_versions, libraries, origin, state, registered_by, "
-    "registered_at, removed_by, removed_at) VALUES (:adapter_name, :adapter_version, :sha256, 1, 'py3', 'any', "
-    "'{}', '>=3', '{}', :origin, :state, 'admin', 'now', :removed_by, :removed_at)"
+    "registered_at, removed_by, removed_at, adapter_source_name, adapter_source_address, git_reference, directory, "
+    "git_commit, lock_sha256) VALUES (:adapter_name, :adapter_version, :sha256, "
+    "'{}', '>=3', '{}', :origin, :state, 'admin', 'now', :removed_by, :removed_at, 'opsmill', "
+    "'https://github.com/opsmill/infrahub-sync-adapters', 'netbox/1.5.0', 'adapters/netbox', '" + "d" * 40 + "', "
+    ":lock_sha256)"
 )
 _ROW = {
     "adapter_name": "netbox",
@@ -538,6 +528,7 @@ _ROW = {
     "state": "registered",
     "removed_by": None,
     "removed_at": None,
+    "lock_sha256": "c" * 64,
 }
 
 
@@ -549,6 +540,7 @@ _ROW = {
         {"sha256": "a" * 63},
         {"state": "removed"},
         {"removed_by": "admin", "removed_at": "now"},
+        {"lock_sha256": "c" * 63},
     ],
 )
 def test_the_table_refuses_a_row_outside_its_checks(tmp_path: Path, change: dict[str, Any]) -> None:
@@ -577,17 +569,16 @@ def test_the_table_has_the_primary_key_of_name_and_version(tmp_path: Path) -> No
 
 _INSERT_HISTORY = (
     "INSERT INTO adapter_history (history_id, adapter_name, adapter_version, sha256, action, previous_version, "
-    "actor, reason, source_kind, source, build_job_id, invalid_configurations, recorded_at, reserved_name_override) "
-    "VALUES (:history_id, 'netbox', '1.5.0', :sha256, :action, NULL, 'admin', 'reason', :source_kind, '{}', NULL, "
-    ":invalid_configurations, 'now', :reserved_name_override)"
+    "actor, reason, source_kind, source, invalid_configurations, recorded_at) "
+    "VALUES (:history_id, 'netbox', '1.5.0', :sha256, :action, NULL, 'admin', 'reason', :source_kind, '{}', "
+    ":invalid_configurations, 'now')"
 )
 _HISTORY = {
     "history_id": "h-1",
     "sha256": "a" * 64,
     "action": "install",
-    "source_kind": "file",
+    "source_kind": "adapter-source",
     "invalid_configurations": 0,
-    "reserved_name_override": False,
 }
 # The columns of data-model.md, in the order of the table.
 _ACTIVE_VERSION_COLUMNS = {
@@ -603,10 +594,8 @@ _ACTIVE_VERSION_COLUMNS = {
         "reason",
         "source_kind",
         "source",
-        "build_job_id",
         "invalid_configurations",
         "recorded_at",
-        "reserved_name_override",
     ],
     "adapter_history_findings": ["history_id", "config_id", "registry_version", "latest", "findings"],
 }
@@ -641,12 +630,16 @@ def test_the_tables_of_the_active_version_and_the_history_have_the_columns_of_th
     [
         {"action": "rollback"},
         {"action": "register"},
+        # FR-056 is removed (T215): a new database refuses an activation.
+        {"action": "activate"},
         {"source_kind": "git"},
+        # FR-060 and FR-063 are removed (T217): a new database refuses an uploaded archive and a prebuilt file.
+        {"source_kind": "archive"},
+        {"source_kind": "file"},
+        # FR-004, FR-099: the Sync image carries no adapter (T222).
+        {"source_kind": "image"},
         {"sha256": "a" * 63},
         {"invalid_configurations": -1},
-        # The option of a reserved name applies to a prebuilt file only (decision of 2026-12-01).
-        {"source_kind": "archive", "reserved_name_override": True},
-        {"source_kind": "image", "reserved_name_override": True},
     ],
 )
 def test_a_history_row_outside_the_rules_of_the_table_is_refused(tmp_path: Path, change: dict[str, Any]) -> None:
@@ -662,7 +655,7 @@ def test_a_history_row_outside_the_rules_of_the_table_is_refused(tmp_path: Path,
 
 @pytest.mark.parametrize(
     ("action", "source_kind"),
-    [("install", "archive"), ("install", "adapter-source"), ("activate", "file"), ("start", "image")],
+    [("install", "adapter-source"), ("start", "adapter-source")],
 )
 def test_a_history_row_takes_each_action_and_each_source_kind(tmp_path: Path, action: str, source_kind: str) -> None:
     database = tmp_path / "history.sqlite3"
@@ -728,6 +721,67 @@ def test_a_database_whose_adapter_versions_hold_the_signature_columns_is_refused
     assert refusal.value.removed == {"adapter_versions": ("signature_state", "signature_key_id")}
     assert refusal.value.missing == {}
     assert "holds the removed signature_state, signature_key_id" in str(refusal.value)
+
+
+def test_a_database_whose_adapter_versions_hold_the_columns_of_the_adapter_file_is_refused(tmp_path: Path) -> None:
+    """T233: an earlier build of this branch recorded the adapter file, and lacks the facts of an install from Git."""
+    database = tmp_path / "file-columns.sqlite3"
+    with sqlite3.connect(database) as connection:
+        connection.execute(
+            "CREATE TABLE adapter_versions (adapter_name TEXT NOT NULL, adapter_version TEXT NOT NULL, "
+            "sha256 TEXT NOT NULL, size_bytes INTEGER NOT NULL, python_tag TEXT NOT NULL, platform TEXT NOT NULL, "
+            "PRIMARY KEY (adapter_name, adapter_version))"
+        )
+        connection.execute(
+            "CREATE TABLE run_adapter_uses (run_id TEXT NOT NULL, role TEXT NOT NULL, adapter_name TEXT NOT NULL, "
+            "adapter_version TEXT NOT NULL, sha256 TEXT NOT NULL, recorded_at TEXT NOT NULL)"
+        )
+
+    with pytest.raises(EarlierProductDatabaseError) as refusal:
+        SQLiteRunStore(database)
+
+    assert refusal.value.removed == {"adapter_versions": ("size_bytes", "python_tag", "platform")}
+    assert refusal.value.missing == {
+        "adapter_versions": (
+            "adapter_source_name",
+            "adapter_source_address",
+            "git_reference",
+            "directory",
+            "git_commit",
+            "lock_sha256",
+        ),
+        "run_adapter_uses": ("git_commit", "lock_sha256"),
+    }
+
+
+def test_a_database_whose_history_holds_the_column_of_a_reserved_name_is_refused(tmp_path: Path) -> None:
+    """T217: an earlier build of this branch created ``reserved_name_override``, which this build dropped."""
+    database = tmp_path / "reserved-name-column.sqlite3"
+    SQLiteRunStore(database)
+    with sqlite3.connect(database) as connection:
+        connection.execute(
+            "ALTER TABLE adapter_history ADD COLUMN reserved_name_override BOOLEAN NOT NULL DEFAULT FALSE"
+        )
+
+    with pytest.raises(EarlierProductDatabaseError) as refusal:
+        SQLiteRunStore(database)
+
+    assert refusal.value.removed == {"adapter_history": ("reserved_name_override",)}
+    assert refusal.value.missing == {}
+
+
+def test_a_database_whose_history_holds_the_column_of_a_build_job_is_refused(tmp_path: Path) -> None:
+    """T247: an earlier build of this branch created ``build_job_id``, which this build dropped with the build worker."""
+    database = tmp_path / "build-job-column.sqlite3"
+    SQLiteRunStore(database)
+    with sqlite3.connect(database) as connection:
+        connection.execute("ALTER TABLE adapter_history ADD COLUMN build_job_id TEXT")
+
+    with pytest.raises(EarlierProductDatabaseError) as refusal:
+        SQLiteRunStore(database)
+
+    assert refusal.value.removed == {"adapter_history": ("build_job_id",)}
+    assert refusal.value.missing == {}
 
 
 @pytest.mark.integration
@@ -799,37 +853,7 @@ def test_a_postgresql_database_created_before_adapter_versions_opens_and_gains_t
         schema.drop()
 
 
-# --- The object of an adapter file --------------------------------------------------------------
-
-
-class _UnreachableS3:
-    """An object store whose every call fails with an error that names its address."""
-
-    @staticmethod
-    def _fail(**_arguments: object) -> Any:  # noqa: ANN401 - stands for every method of the client.
-        msg = "could not connect to https://objects.internal.example:9000"
-        raise ConnectionError(msg)
-
-    put = get = head = get_bounded = copy = delete = _fail
-
-
-@pytest.fixture(params=["file", "s3"])
-def objects(request: pytest.FixtureRequest, tmp_path: Path) -> tuple[ProductProjection, Callable[[str], bytes | None]]:
-    """A projection over each object store, and a reader of the object at a key below the store's prefix."""
-    records = SQLiteRunStore(tmp_path / "records.sqlite3")
-    if request.param == "file":
-        root = tmp_path / "objects"
-
-        def read_file(key: str) -> bytes | None:
-            path = root.joinpath(*key.split("/"))
-            return path.read_bytes() if path.is_file() else None
-
-        return ProductProjection(records, FileArtifactStore(root)), read_file
-    client = _FakeS3()
-    store = S3ArtifactStore(client, bucket="product-artifacts", prefix="/infrahub-sync/")
-    return ProductProjection(records, store), lambda key: client.objects.get(
-        ("product-artifacts", f"infrahub-sync/{key}")
-    )
+# --- The key of an adapter file -----------------------------------------------------------------
 
 
 def test_the_key_of_an_adapter_file_holds_the_name_the_normalized_version_and_the_checksum() -> None:
@@ -859,154 +883,38 @@ def test_a_value_that_cannot_be_part_of_a_key_is_refused_and_not_repeated(
     assert ".." not in str(refusal.value)
 
 
-def test_a_stored_adapter_file_is_read_back_at_its_key(
-    objects: tuple[ProductProjection, Callable[[str], bytes | None]],
-) -> None:
-    projection, stored = objects
-    data = b"the bytes of an adapter file"
-
-    checksum = projection.put_adapter_file("netbox", "1.5.0", data)
-
-    assert checksum == hashlib.sha256(data).hexdigest()
-    assert stored(f"adapters/netbox/1.5.0/{checksum}/file") == data
-    assert projection.read_adapter_file("netbox", "1.5.0", checksum, size_bytes=len(data), limit=1024) == data
-    assert projection.read_adapter_file("netbox", "v1.5.0", checksum, size_bytes=len(data), limit=len(data)) == data
-
-
-def test_storing_the_same_file_again_succeeds_and_keeps_the_object(
-    objects: tuple[ProductProjection, Callable[[str], bytes | None]],
-) -> None:
-    projection, stored = objects
-    data = b"the bytes of an adapter file"
-
-    first = projection.put_adapter_file("netbox", "1.5.0", data)
-    second = projection.put_adapter_file("netbox", "1.5.0", data)
-
-    assert first == second
-    assert stored(f"adapters/netbox/1.5.0/{first}/file") == data
-
-
-def test_two_files_of_one_version_have_two_keys(
-    objects: tuple[ProductProjection, Callable[[str], bytes | None]],
-) -> None:
-    projection, stored = objects
-
-    first = projection.put_adapter_file("netbox", "1.5.0", b"first")
-    second = projection.put_adapter_file("netbox", "1.5.0", b"second")
-
-    assert first != second
-    assert stored(f"adapters/netbox/1.5.0/{first}/file") == b"first"
-    assert stored(f"adapters/netbox/1.5.0/{second}/file") == b"second"
-
-
-def test_a_missing_adapter_file_is_unavailable(
-    objects: tuple[ProductProjection, Callable[[str], bytes | None]],
-) -> None:
-    projection, _stored = objects
-
-    with pytest.raises(AdapterFileUnavailableError):
-        projection.read_adapter_file("netbox", "1.5.0", "a" * 64, size_bytes=5, limit=1024)
-
-
-def test_an_adapter_file_of_another_size_or_checksum_is_refused(
-    objects: tuple[ProductProjection, Callable[[str], bytes | None]],
-) -> None:
-    projection, _stored = objects
-    data = b"the bytes of an adapter file"
-    checksum = projection.put_adapter_file("netbox", "1.5.0", data)
-
-    with pytest.raises(AdapterFileChecksumError):
-        projection.read_adapter_file("netbox", "1.5.0", checksum, size_bytes=len(data) - 1, limit=1024)
-    with pytest.raises(AdapterFileChecksumError):
-        projection.read_adapter_file("netbox", "1.5.0", checksum, size_bytes=len(data) + 1, limit=1024)
-
-
-def test_an_adapter_file_whose_recorded_size_is_over_the_limit_is_too_large(
-    objects: tuple[ProductProjection, Callable[[str], bytes | None]],
-) -> None:
-    """The object and its record agree: the limit of the reader is lower, which is no checksum mismatch."""
-    projection, _stored = objects
-    data = b"the bytes of an adapter file"
-    checksum = projection.put_adapter_file("netbox", "1.5.0", data)
-
-    with pytest.raises(AdapterFileTooLargeError):
-        projection.read_adapter_file("netbox", "1.5.0", checksum, size_bytes=len(data), limit=len(data) - 1)
-
-
-def test_an_object_whose_bytes_changed_is_refused(tmp_path: Path) -> None:
-    client = _FakeS3()
-    projection = ProductProjection(
-        SQLiteRunStore(tmp_path / "records.sqlite3"), S3ArtifactStore(client, bucket="bucket", prefix="sync")
-    )
-    data = b"the bytes of an adapter file"
-    checksum = projection.put_adapter_file("netbox", "1.5.0", data)
-    client.objects["bucket", f"sync/adapters/netbox/1.5.0/{checksum}/file"] = data[:-1] + b"!"
-
-    with pytest.raises(AdapterFileChecksumError) as refusal:
-        projection.read_adapter_file("netbox", "1.5.0", checksum, size_bytes=len(data), limit=1024)
-
-    assert checksum not in str(refusal.value)
-
-
-def test_a_deleted_adapter_file_is_unavailable_and_deleting_it_again_is_not_an_error(
-    objects: tuple[ProductProjection, Callable[[str], bytes | None]],
-) -> None:
-    projection, stored = objects
-    data = b"the bytes of an adapter file"
-    checksum = projection.put_adapter_file("netbox", "1.5.0", data)
-
-    projection.delete_adapter_file("netbox", "1.5.0", checksum)
-    projection.delete_adapter_file("netbox", "1.5.0", checksum)
-
-    assert stored(f"adapters/netbox/1.5.0/{checksum}/file") is None
-    with pytest.raises(AdapterFileUnavailableError):
-        projection.read_adapter_file("netbox", "1.5.0", checksum, size_bytes=len(data), limit=1024)
-
-
-def test_an_object_store_that_cannot_be_reached_gives_errors_without_its_address(tmp_path: Path) -> None:
-    projection = ProductProjection(
-        SQLiteRunStore(tmp_path / "records.sqlite3"), S3ArtifactStore(_UnreachableS3(), bucket="bucket", prefix="sync")
-    )
-
-    with pytest.raises(AdapterFileStoreError) as put_error:
-        projection.put_adapter_file("netbox", "1.5.0", b"data")
-    with pytest.raises(AdapterFileUnavailableError) as read_error:
-        projection.read_adapter_file("netbox", "1.5.0", "a" * 64, size_bytes=4, limit=1024)
-    with pytest.raises(AdapterFileStoreError) as delete_error:
-        projection.delete_adapter_file("netbox", "1.5.0", "a" * 64)
-
-    for error in (put_error.value, read_error.value, delete_error.value):
-        assert "objects.internal.example" not in str(error)
-        assert error.__cause__ is None
-        assert error.__suppress_context__
-
-
 # --- A real adapter file ------------------------------------------------------------------------
 
 
-def test_a_built_adapter_file_is_stored_registered_and_read_back(
+def test_a_built_adapter_file_is_registered_with_what_the_later_checks_read(
     projection: ProductProjection, sample_adapter_files: dict[str, Path]
 ) -> None:
-    """The record of a real file holds what the later checks read: the declaration and the libraries."""
+    """The record of a real file holds what the later checks read: the declaration and the libraries.
+
+    No object is stored: no version is an adapter file (T222).
+    """
     for version, path in sample_adapter_files.items():
         data = path.read_bytes()
         view = read_archive(data, DEFAULT_ARCHIVE_LIMITS)
         declaration = parse_declaration(view.declaration)
         assert declaration.version == version
 
-        checksum = projection.put_adapter_file(declaration.name, declaration.version, data)
+        checksum = hashlib.sha256(data).hexdigest()
         change = projection.register_adapter_version(
             NewAdapterVersion(
                 adapter_name=declaration.name,
                 adapter_version=declaration.version,
                 sha256=checksum,
-                size_bytes=len(data),
-                python_tag=declaration.python_tag,
-                platform=declaration.platform,
                 declaration=json.loads(view.declaration or b"{}"),
                 sync_versions=declaration.sync_versions,
                 libraries=stored_libraries(view),
                 origin="api",
+                adapter_source_name="acme",
+                adapter_source_address="https://git.example.com/acme/adapters.git",
+                git_reference=f"v{version}",
+                directory="adapters/sample",
+                git_commit="d" * 40,
+                lock_sha256=checksum,
             ),
             actor=_ADMIN,
             now=_T0,
@@ -1017,16 +925,6 @@ def test_a_built_adapter_file_is_stored_registered_and_read_back(
         assert parse_declaration(json.dumps(stored.declaration).encode()) == declaration
         provided = packaged_provided_libraries()
         assert check_stored_libraries(stored.libraries, provided, target_of(provided, "x86_64")) == ()
-        assert (
-            projection.read_adapter_file(
-                stored.adapter_name,
-                stored.adapter_version,
-                stored.sha256,
-                size_bytes=stored.size_bytes,
-                limit=DEFAULT_ARCHIVE_LIMITS.max_file_bytes,
-            )
-            == data
-        )
 
     assert [item.adapter_version for item in projection.list_adapter_versions(adapter_name="sample").items] == [
         "1.0.0",
@@ -1035,3 +933,32 @@ def test_a_built_adapter_file_is_stored_registered_and_read_back(
     newest = projection.newest_supported_version("sample", _SYNC_VERSION)
     assert newest is not None
     assert newest.adapter_version == "1.1.0"
+
+
+def test_a_run_records_the_commit_and_the_lock_of_the_adapter_that_it_loaded(projection: ProductProjection) -> None:
+    """FR-023, SC-004, T245: `run_adapter_uses` holds the commit SHA and the SHA-256 of the lock, as copies."""
+    from infrahub_sync.product_store import ProductRun
+
+    projection.create_run(
+        ProductRun(
+            run_id="run-facts-001",
+            operation="plan",
+            configuration_reference="sha256:configuration",
+            actor="acct_" + "a" * 32,
+            started_at=datetime(2026, 12, 7, 9, 0, tzinfo=timezone.utc),
+            phase="submitted",
+        )
+    )
+
+    recorded = projection.record_run_adapter_use(
+        "run-facts-001",
+        adapter_name="sample",
+        adapter_version="1.0.0",
+        sha256_hex="a" * 64,
+        git_commit="d" * 40,
+        lock_sha256="e" * 64,
+    )
+
+    assert (recorded.git_commit, recorded.lock_sha256) == ("d" * 40, "e" * 64)
+    assert projection.read_run_adapter_use("run-facts-001") == recorded
+    assert projection.run_adapter_uses(["run-facts-001"]) == {"run-facts-001": recorded}

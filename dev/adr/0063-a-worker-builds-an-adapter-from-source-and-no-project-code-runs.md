@@ -1,6 +1,6 @@
 # 63. A worker builds an adapter from its source, and no code of the project runs during the build
 
-**Status**: Accepted
+**Status**: Accepted; partly superseded on 2026-12-07 by [ADR 0067](0067-adapters-are-installed-from-git-and-stored-in-the-product-store.md); the rule that no code of the project runs stays
 **Date**: 2026-11-30, implementation notes 2026-12-01, amended 2026-12-07 (see [Amendment, 2026-12-07](#amendment-2026-12-07-an-adapter-manager-installs-from-source))
 **Source**: `dev/specs/031-registered-adapters/spec.md` (Clarifications of 2026-11-30, five sessions;
 FR-045, FR-046, FR-049a, FR-060 to FR-082), `dev/specs/031-registered-adapters/research.md` (R17, R25),
@@ -174,3 +174,7 @@ to one address only, so it is stored with that address.
 source, as an administrator can, and a worker builds it as this decision describes. The body above
 is unchanged and records the decision as it was taken. Creating an adapter source, changing its
 token and deleting it still need an administrator.
+
+[ADR 0067](0067-adapters-are-installed-from-git-and-stored-in-the-product-store.md) removes the build by a worker:
+the Sync API reads the adapter source during the install request. An Adapter Manager still installs from an
+adapter source, and the adapter sources still need an administrator.

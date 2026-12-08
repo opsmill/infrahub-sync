@@ -73,9 +73,7 @@ jobs:
         with:
           version: "latest"
 
-      # The tags of Sync start with a digit (`2.0.1`); the release tag of one
-      # adapter (`adapters/netbox/1.5.0`) does not, and is never the previous
-      # version of Sync.
+      # The tags of Sync start with a digit (`2.0.1`).
       - name: Get previous tag
         id: previoustag
         uses: WyriHaximus/github-action-get-previous-tag@v2
@@ -104,19 +102,8 @@ jobs:
           # input is free text typed into the Actions UI.
           INPUT_VERSION: ${{ inputs.version }}
           DRAFTED_VERSION: ${{ steps.version.outputs.next-version }}
-          DRAFTED_FROM: ${{ steps.version.outputs.current-version }}
         run: |
           set -euo pipefail
-          # The drafter counts from the most recently published GitHub release,
-          # which can be the release of one adapter (`adapters/netbox/1.5.0`). It
-          # reads the version out of that tag, so it would draft `1.5.1` for Sync.
-          if [ -z "${INPUT_VERSION}" ] && [[ "${DRAFTED_FROM:-}" == adapters/* ]]; then
-            MSG="The newest GitHub release is the adapter release '${DRAFTED_FROM}',"
-            MSG="${MSG} so the labels cannot give the next Sync version. Dispatch"
-            MSG="${MSG} again with the version filled in."
-            echo "::error::${MSG}"
-            exit 1
-          fi
           RAW_VERSION="${INPUT_VERSION:-${DRAFTED_VERSION}}"
 
           # Tags here are bare (`2.0.1`), not `v`-prefixed, and
@@ -196,18 +183,12 @@ jobs:
 
       # infrahub_sync/provided_libraries.json states the version and the locked
       # service libraries, and tests/test_provided_libraries.py compares it with
-      # uv.lock. Each project under adapters/ locks `infrahub-sync` from the
-      # repository root, with its version, so the bump above makes every adapter
-      # lock stale; the `adapters` job of workflow-tests.yml runs
-      # `uv sync --locked` in each one. `adapters.lock` holds each provided
-      # library at the version that the file states, so it runs after
-      # `adapters.provided-libraries`. Both run after `uv version` and `uv lock`,
-      # and after the sync above, which installs `invoke`.
-      - name: Refresh the provided libraries and the adapter locks
+      # uv.lock. It runs after `uv version` and `uv lock`, and after the sync
+      # above, which installs `invoke`.
+      - name: Refresh the provided libraries
         run: |
           set -euo pipefail
           uv run --no-sync invoke adapters.provided-libraries
-          uv run --no-sync invoke adapters.lock
 
       - name: Assemble the changelog
         id: changelog
@@ -296,7 +277,7 @@ jobs:
 
           git add pyproject.toml uv.lock docker-compose.yml \
             infrahub_sync/testcontainers/docker-compose.yml CHANGELOG.md changelog/ \
-            adapters/*/uv.lock infrahub_sync/provided_libraries.json
+            infrahub_sync/provided_libraries.json
           git commit -m "chore(release): ${VERSION}"
 
           # Dispatching again for the same version refreshes the same

@@ -101,12 +101,13 @@ approval and stay:
 ## R7 — Version of the constitution
 
 - **Decision**: raise the constitution to the next major version of the one on the branch when
-  Task 1 runs: 3.0.0, from 2.3.0.
+  Task 1 runs: 3.0.0, from 2.3.0. After the merge of `feature/v3-develop` (PR #465, records 0067
+  and 0069), which set 3.0.0 for its own amendments, the version is 4.0.0, last amended 2026-12-08.
 - **Rationale**: the design and the product owner's approval say 2.0.0 because the design was
   written against `feature/v3-develop`, where the constitution is 1.5.0. PR #463
   (`feat/adapter-runtime-and-browser-session`), which this branch includes, raised it to 2.3.0.
   What the product owner approved is a major version for the redefinition of Principle I and its
   wording; the number follows from the base.
-- **Open point for the user**: the branch of the Git-only adapters (`feat/git-only-adapter-alpha`)
-  also raises the constitution to 3.0.0. Whichever branch merges second takes the next major
-  version and merges both history entries.
+- **Resolved open point**: the Git-only adapters (PR #465) also raised the constitution to 3.0.0
+  and merged first, so this branch takes the next major version, 4.0.0. The constitution has no
+  history block; ADR 0067, ADR 0069 and ADR 0071 record each amendment.

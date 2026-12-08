@@ -9,7 +9,6 @@ import {
   directoryOf,
   isOpsmillAddress,
   originOf,
-  reservedNameOption,
   SOURCE_NAME_PATTERN,
   sideSources,
   sourceNameOf,
@@ -17,7 +16,7 @@ import {
   versionOfTag,
 } from "./adapters";
 
-const OPSMILL = "https://github.com/opsmill/infrahub-sync";
+const OPSMILL = "https://github.com/opsmill/infrahub-sync-adapters";
 
 function adapter(name: string, source: AdapterOrigin | null, active = true): Adapter {
   return {
@@ -26,17 +25,16 @@ function adapter(name: string, source: AdapterOrigin | null, active = true): Ada
       ? {
           version: "1.0.0",
           sha256: "a".repeat(64),
-          origin: source?.kind === "image" ? "image" : "api",
+          origin: "api",
           origin_text: "installed through the Sync API",
           source,
           supports_this_sync_version: true,
           activated_by: "admin",
           activated_at: "2026-12-01T10:00:00Z",
-          reserved_name_override: false,
+          ready_workers: 0,
         }
       : null,
     kept_versions: ["1.0.0"],
-    newer_maintained_version: null,
     configurations: 0,
   };
 }
@@ -86,7 +84,7 @@ describe("sourceNameOf", () => {
       expect.arrayContaining([
         "https://github.com/Acme/repo-x.git acme-repo-x",
         "https://gitlab.com/acme/network/sync-adapters/ acme-sync-adapters",
-        "https://github.com/opsmill/infrahub-sync opsmill-infrahub-sync",
+        "https://github.com/opsmill/infrahub-sync-adapters opsmill-infrahub-sync-adapters",
         "https://git.example.com/42net/Adapters_Repo.git repo-42net-adapters-repo",
         "https://github.com/Acme/repo-x.git acme-repo-x-2",
       ])
@@ -116,17 +114,19 @@ describe("isOpsmillAddress", () => {
     `${OPSMILL}/`,
     `${OPSMILL}.git`,
     `${OPSMILL}.git/`,
-    "HTTPS://GitHub.com/opsmill/infrahub-sync",
+    "HTTPS://GitHub.com/opsmill/infrahub-sync-adapters",
   ])("accepts %s, a spelling of the OpsMill repository", (address) => {
     expect(isOpsmillAddress(address)).toBe(true);
   });
 
   it.each([
-    "http://github.com/opsmill/infrahub-sync",
-    "https://github.com/acme/infrahub-sync",
-    "https://github.com/OpsMill/infrahub-sync",
-    "https://github.com:443/opsmill/infrahub-sync",
-    "https://user@github.com/opsmill/infrahub-sync",
+    "http://github.com/opsmill/infrahub-sync-adapters",
+    // The repository of Sync itself held the maintained adapters before spec 031 (FR-087, T275).
+    "https://github.com/opsmill/infrahub-sync",
+    "https://github.com/acme/infrahub-sync-adapters",
+    "https://github.com/OpsMill/infrahub-sync-adapters",
+    "https://github.com:443/opsmill/infrahub-sync-adapters",
+    "https://user@github.com/opsmill/infrahub-sync-adapters",
     `${OPSMILL}?x=1`,
     `${OPSMILL}#x`,
   ])("refuses %s", (address) => {
@@ -164,49 +164,42 @@ describe("versionOfTag", () => {
 describe("tagPrefix", () => {
   it("keeps the last tag of an adapter source without its version", () => {
     const item = adapter("servicenow", fromSource("acme", "servicenow-cmdb/v0.14.0-rc.3"));
-    expect(tagPrefix(item, false)).toBe("servicenow-cmdb/v");
+    expect(tagPrefix(item)).toBe("servicenow-cmdb/v");
   });
 
   it("keeps the release tag of the OpsMill format up to the version", () => {
     const item = adapter("ipfabricsync", fromSource("opsmill", "adapters/ipfabricsync/1.1.2"));
-    expect(tagPrefix(item, false)).toBe("adapters/ipfabricsync/");
+    expect(tagPrefix(item)).toBe("adapters/ipfabricsync/");
   });
 
   it("gives an empty tag for a commit, even one that starts with digits", () => {
     const item = adapter("x", fromSource("acme", `1234${"a".repeat(36)}`));
-    expect(tagPrefix(item, true)).toBe("");
+    expect(tagPrefix(item)).toBe("");
   });
 
   it("gives an empty tag for a tag whose last part is not a version", () => {
-    expect(tagPrefix(adapter("x", fromSource("acme", "acme/latest-good")), true)).toBe("");
+    expect(tagPrefix(adapter("x", fromSource("acme", "acme/latest-good")))).toBe("");
   });
 
-  it("names the release tag of the OpsMill repository for an adapter of the image", () => {
-    const item = adapter("netbox", { kind: "image" });
-    expect(tagPrefix(item, true)).toBe("adapters/netbox/");
-    expect(tagPrefix(item, false)).toBe("");
+  it("gives an empty tag for an adapter with no active version", () => {
+    expect(tagPrefix(adapter("netbox", null, false))).toBe("");
   });
 });
 
 describe("directoryOf", () => {
-  it("keeps the directory of an adapter source and names adapters/<name> for the image", () => {
+  it("keeps the directory of an adapter source, and gives none for an adapter with no active version", () => {
     expect(directoryOf(adapter("x", fromSource("acme", "x/1.0.0", "adapters/x")))).toBe(
       "adapters/x"
     );
-    expect(directoryOf(adapter("netbox", { kind: "image" }))).toBe("adapters/netbox");
+    expect(directoryOf(adapter("netbox", null, false))).toBe("");
   });
 });
 
 describe("originOf", () => {
-  it("files an adapter under the image, its adapter source, the uploaded files or nothing", () => {
-    expect(originOf(adapter("a", { kind: "image" }))).toEqual({ kind: "image" });
+  it("files an adapter under its adapter source or nothing, and has no entry for the Sync image", () => {
     expect(originOf(adapter("b", fromSource("acme", "b/1.0.0")))).toEqual({
       kind: "source",
       name: "acme",
-    });
-    expect(originOf(adapter("c", { kind: "file" }))).toEqual({ kind: "files" });
-    expect(originOf(adapter("d", { kind: "archive", sha256: "f".repeat(64) }))).toEqual({
-      kind: "files",
     });
     expect(originOf(adapter("e", null, false))).toEqual({ kind: "none" });
     expect(originOf(adapter("f", null))).toEqual({ kind: "none" });
@@ -217,13 +210,15 @@ describe("sideSources", () => {
   const adapters = [
     adapter("a", fromSource("acme", "a/1.0.0")),
     adapter("b", fromSource("acme", "b/1.0.0")),
-    adapter("c", { ...fromSource("opsmill-infrahub-sync", "adapters/c/1.0.0"), address: OPSMILL }),
-    adapter("d", { kind: "image" }),
+    adapter("c", {
+      ...fromSource("opsmill-infrahub-sync-adapters", "adapters/c/1.0.0"),
+      address: OPSMILL,
+    }),
   ];
 
   it("builds the column of another account from the active versions, the OpsMill repository first", () => {
     expect(sideSources(adapters, undefined)).toEqual([
-      { name: "opsmill-infrahub-sync", address: OPSMILL, tokenSet: null, saved: false },
+      { name: "opsmill-infrahub-sync-adapters", address: OPSMILL, tokenSet: null, saved: false },
       {
         name: "acme",
         address: "https://git.example.com/acme/acme.git",
@@ -236,35 +231,12 @@ describe("sideSources", () => {
   it("lists the saved sources of an administrator and marks a named source that is not saved", () => {
     const list = sideSources(adapters, [
       saved("zeta", "https://git.example.com/z/zeta.git", true),
-      saved("opsmill-infrahub-sync", `${OPSMILL}.git`),
+      saved("opsmill-infrahub-sync-adapters", `${OPSMILL}.git`),
     ]);
     expect(list.map((s) => [s.name, s.tokenSet, s.saved])).toEqual([
-      ["opsmill-infrahub-sync", false, true],
+      ["opsmill-infrahub-sync-adapters", false, true],
       ["acme", null, false],
       ["zeta", true, true],
     ]);
-  });
-});
-
-describe("reservedNameOption", () => {
-  const refusal = (name: string) => ({
-    error: {
-      code: "adapter-name-reserved",
-      message: "the adapter name is reserved",
-      status: 422,
-      details: { name },
-    },
-  });
-
-  it("offers the option for a name of the list of the image", () => {
-    expect(reservedNameOption(refusal("netbox"))).toBe("netbox");
-  });
-
-  it("never offers it for infrahub or genericrestapi, or for another refusal", () => {
-    expect(reservedNameOption(refusal("infrahub"))).toBeUndefined();
-    expect(reservedNameOption(refusal("genericrestapi"))).toBeUndefined();
-    expect(
-      reservedNameOption({ error: { code: "adapter-version-exists", message: "m", status: 409 } })
-    ).toBeUndefined();
   });
 });

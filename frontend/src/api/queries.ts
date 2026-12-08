@@ -8,7 +8,6 @@ import { isEnvelope, isHealthReport, isTimeout, SyncApiUnavailable } from "./err
 import type {
   Adapter,
   AdapterSource,
-  BuildJob,
   ConfigurationSummary,
   ConfigurationVersion,
   Credential,
@@ -532,9 +531,6 @@ export const credentialQuery = (name: string) =>
 
 /* ---------- adapters ---------- */
 
-/** A build job is re-read on this interval until it is `built` or `failed`. */
-export const BUILD_REFRESH_MS = 2_000;
-
 /**
  * Every adapter, sorted by name, with its active version. Every signed-in account can read it.
  * `GET /adapters` serves pages by cursor; this reads them all.
@@ -572,28 +568,6 @@ export const adapterSourcesQuery = () =>
       return data.items;
     },
     refetchInterval: poll(LIST_REFRESH_MS),
-  });
-
-/** True once a build job is `built` or `failed`: it changes no more. */
-export const buildEnded = (job: BuildJob | undefined): boolean =>
-  job?.state === "built" || job?.state === "failed";
-
-/** One build job, re-read until it is `built` or `failed`. Every signed-in account can read it. */
-export const adapterBuildQuery = (buildJobId: string) =>
-  queryOptions({
-    queryKey: ["get", "/adapter-builds/{build_job_id}", buildJobId] as const,
-    queryFn: async ({ signal }): Promise<BuildJob> => {
-      const { data, error } = await fetchClient.GET("/adapter-builds/{build_job_id}", {
-        params: { path: { build_job_id: buildJobId } },
-        signal,
-      });
-      if (error || !data) throw error;
-      return { ...data, install: data.install as BuildJob["install"] };
-    },
-    refetchInterval: (query) =>
-      failedFirstRead(query) || buildEnded(query.state.data) ? false : BUILD_REFRESH_MS,
-    // An ended job does not change: a later visit reads it from the cache.
-    staleTime: (query) => (buildEnded(query.state.data) ? Number.POSITIVE_INFINITY : 0),
   });
 
 /** The newest run of each configuration, from one page of `GET /runs`. */
@@ -1019,9 +993,6 @@ const ADAPTER_ERRORS: Record<string, { title: string; detail?: string }> = {
     detail:
       "Another administrator may have deleted it. Choose an adapter source in the side column.",
   },
-  "adapter-source-builds-disabled": {
-    title: "The package index setting refuses every source build",
-  },
   "idempotency-conflict": {
     title: "This request was already sent with other values",
     detail: "Close the form and open it again.",
@@ -1031,6 +1002,8 @@ const ADAPTER_ERRORS: Record<string, { title: string; detail?: string }> = {
     detail: "Change the reason, then try again.",
   },
   "request-invalid": { title: "The Sync API refused the values in this form" },
+  "adapter-git-unavailable": { title: "The repository did not answer" },
+  "adapter-package-index-unavailable": { title: "The package index did not answer" },
 };
 
 /**

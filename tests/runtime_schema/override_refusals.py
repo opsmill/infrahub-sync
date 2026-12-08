@@ -64,7 +64,7 @@ def assert_run_start_refuses_the_override(package: ConfigurationPackage, scratch
             registry_version=1,
             package=package,
             scratch=scratch,
-            settings=AdapterLoadSettings(cache_directory=None),
+            settings=AdapterLoadSettings(),
         )
 
     assert refused.value.code == OVERRIDE_CODE

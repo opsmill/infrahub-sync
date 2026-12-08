@@ -1,11 +1,9 @@
 """The `service` extra installs no vendor SDK and keeps the real `urllib3`.
 
-`prometheus-client` left the `service` extra with the Prometheus adapter (spec 031, T067); the
-adapter project `adapters/prometheus/` tests its import. `slurpit-sdk` and the extra `slurpit` left
-the Sync package with the Slurp'it adapter (spec 031, T070), and `ipfabric` and the extra `ipfabric`
-with the IP Fabric adapter (spec 031, T072). `tests/adapters_parity/test_slurpitsync_project.py` and
-`tests/adapters_parity/test_ipfabricsync_project.py` check that no extra names them, and the adapter
-projects `adapters/slurpitsync/` and `adapters/ipfabricsync/` test the adapters.
+`prometheus-client` left the `service` extra with the Prometheus adapter (spec 031, T067).
+`slurpit-sdk` and the extra `slurpit` left the Sync package with the Slurp'it adapter (spec 031, T070),
+and `ipfabric` and the extra `ipfabric` with the IP Fabric adapter (spec 031, T072). The projects of
+these adapters, and their tests, are in `opsmill/infrahub-sync-adapters`.
 """
 
 from __future__ import annotations

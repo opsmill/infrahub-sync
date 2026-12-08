@@ -32,8 +32,8 @@ from prefect.client.schemas.objects import StateType, WorkerStatus
 from prefect.testing.utilities import prefect_test_harness
 from prefect.workers.process import ProcessWorker
 
-from infrahub_sync.service.adapter_build_flow import build_job_parameters
-from infrahub_sync.service.orchestration import BUILD_DEFINITION, SERVICE_DEFINITION
+from infrahub_sync.service import worker as worker_module
+from infrahub_sync.service.orchestration import SERVICE_DEFINITION
 from infrahub_sync.service.worker import ServiceFlowRunRefusedError, ServiceProcessWorker, service_worker_name
 from tests.service.prefect_launch import LaunchRecorder
 
@@ -41,8 +41,6 @@ if TYPE_CHECKING:
     from collections.abc import Iterator
 
     from prefect.client.schemas.objects import FlowRun, WorkPool
-
-    from infrahub_sync.service.worker import WorkerRole
 
 POOL_NAME = "service-pool"
 POOL_ID = UUID("6f3f7a0e-2f7e-4d55-9a53-0b8a3c0f5a11")
@@ -114,9 +112,8 @@ async def _worker(
     *,
     flows: dict[UUID, str] | None = None,
     base_job_template: dict[str, Any] | None = None,
-    role: WorkerRole = "sync",
 ) -> tuple[ServiceProcessWorker, LaunchRecorder]:
-    worker = ServiceProcessWorker(work_pool_name=POOL_NAME, name="service-a", role=role)
+    worker = ServiceProcessWorker(work_pool_name=POOL_NAME, name="service-a")
     worker._client = cast("Any", _Client(deployment, flows or {SERVICE_FLOW_ID: SERVICE_DEFINITION.flow_name}))
     template = ProcessWorker.get_default_base_job_template() if base_job_template is None else base_job_template
     worker._work_pool = cast("WorkPool", SimpleNamespace(id=POOL_ID, name=POOL_NAME, base_job_template=template))
@@ -172,7 +169,7 @@ def _refused(worker: ServiceProcessWorker, runner: LaunchRecorder, result: objec
     return message
 
 
-@pytest.mark.parametrize("parameters", [{}, {"build_job_id": None, "stage": "plan", "run_id": "run-1"}])
+@pytest.mark.parametrize("parameters", [{}, {"stage": "plan", "run_id": "run-1"}])
 async def test_the_service_deployment_as_applied_is_started(parameters: dict[str, object]) -> None:
     worker, runner = await _worker(_service_deployment())
 
@@ -183,68 +180,23 @@ async def test_the_service_deployment_as_applied_is_started(parameters: dict[str
     cast("AsyncMock", worker._propose_crashed_state).assert_not_awaited()
 
 
-# --- The roles of the worker (spec 031, T208; FR-068c) ------------------------------------------------
+# --- The worker has one role (spec 031, T246; FR-068c removed) ------------------------------------
 
 
-def _build_deployment(**changes: object) -> SimpleNamespace:
-    return _service_deployment(name=BUILD_DEFINITION.deployment_name, **changes)
+def test_the_worker_has_no_role() -> None:
+    """The build worker is removed, so a worker takes no `--role` and has no role to choose."""
+    with pytest.raises(TypeError):
+        ServiceProcessWorker(work_pool_name=POOL_NAME, name="service-a", role="sync")  # ty: ignore[unknown-argument]
+    with pytest.raises(SystemExit):
+        worker_module._arguments(["--pool", POOL_NAME, "--role", "build"])
+    assert not hasattr(worker_module, "build_settings_refusal")
 
 
-async def test_a_sync_worker_refuses_a_flow_run_of_a_build_job() -> None:
-    """Only the build worker has the build network, so a `sync` worker runs no build job (FR-068c)."""
-    worker, runner = await _worker(_service_deployment())
+async def test_a_flow_run_of_the_former_build_deployment_is_refused() -> None:
+    """The build deployment is removed; a flow run of a deployment named `build` is a foreign deployment."""
+    worker, runner = await _worker(_service_deployment(name="build"))
 
-    result, status = await _submit(worker, _flow_run(parameters=build_job_parameters("build-1")))
-
-    assert "flow run of a build job is not admitted by a sync worker" in _refused(worker, runner, result, status)
-
-
-@pytest.mark.parametrize(
-    "defaults", [{}, {"stage": "sync", "schedule_id": None, "run_id": None, "confirm_writes": False}]
-)
-async def test_a_build_worker_admits_a_build_job_of_the_build_deployment(defaults: dict[str, object]) -> None:
-    worker, runner = await _worker(_build_deployment(), role="build")
-
-    result, _status = await _submit(worker, _flow_run(parameters={**defaults, **build_job_parameters("build-1")}))
-
-    assert not isinstance(result, Exception)
-    assert len(runner.starters) == 1
-    cast("AsyncMock", worker._propose_crashed_state).assert_not_awaited()
-
-
-@pytest.mark.parametrize(
-    "parameters",
-    [
-        {"run_id": "run-1", "stage": "plan"},
-        {"schedule_id": "schedule-1", "stage": "sync"},
-        {"build_job_id": "build-1", "run_id": "run-1"},
-        {"build_job_id": ""},
-        {},
-    ],
-    ids=["stage", "schedule", "build-and-run", "empty-identifier", "none"],
-)
-async def test_a_build_worker_refuses_a_run_of_the_build_deployment_that_is_not_one_build_job(
-    parameters: dict[str, Any],
-) -> None:
-    worker, runner = await _worker(_build_deployment(), role="build")
-
-    result, status = await _submit(worker, _flow_run(parameters=parameters))
-
-    assert "flow run of the build deployment names no build job only" in _refused(worker, runner, result, status)
-
-
-async def test_a_build_worker_refuses_a_run_of_the_service_deployment() -> None:
-    worker, runner = await _worker(_service_deployment(), role="build")
-
-    result, status = await _submit(worker, _flow_run(parameters=build_job_parameters("build-1")))
-
-    assert "flow run is not a run of the build deployment" in _refused(worker, runner, result, status)
-
-
-async def test_a_sync_worker_refuses_a_run_of_the_build_deployment() -> None:
-    worker, runner = await _worker(_build_deployment())
-
-    result, status = await _submit(worker, _flow_run())
+    result, status = await _submit(worker, _flow_run(parameters={"build_job_id": "build-1"}))
 
     assert "flow run is not a run of the service deployment" in _refused(worker, runner, result, status)
 

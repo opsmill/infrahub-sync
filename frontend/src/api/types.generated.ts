@@ -56,7 +56,7 @@ export interface paths {
         };
         /**
          * Get Me
-         * @description Return the caller's actor name, administrator flag and whether source builds are on; performs no other action.
+         * @description Return the caller's actor name and administrator flag; performs no other action.
          */
         get: operations["get_me_me_get"];
         put?: never;
@@ -1038,29 +1038,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/worker/adapter-builds/{build_job_id}/credentials": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Release Build Access
-         * @description Return the access values of one build job, each with the address it goes to (FR-069).
-         *
-         *     The worker sends its identity and the secret it bound when it took the job. The answer is built here and not checked
-         *     against the model again: an error of that check could quote a value.
-         */
-        post: operations["release_build_access_worker_adapter_builds__build_job_id__credentials_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/worker/schedules/{schedule_id}/proposed-change-states": {
         parameters: {
             query?: never;
@@ -1095,73 +1072,12 @@ export interface paths {
          * List Adapters
          * @description Return one page of adapters, one item for each adapter, by name.
          *
-         *     Each item holds the active version with its origin and source, the kept versions, the
-         *     newer version that a start added, and the number of configurations whose latest version
-         *     names the adapter.
+         *     Each item holds the active version with its origin and source, the kept versions, and the
+         *     number of configurations whose latest version names the adapter.
          */
         get: operations["list_adapters_adapters_get"];
         put?: never;
         post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/adapters/install/file": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Install Adapter File
-         * @description Install a prebuilt adapter file and make its version active: the body is the bytes of the file.
-         *
-         *     ``201`` when a new version became active, or when a removed version was stored again with
-         *     the same checksum. ``200`` when the version is known with the same checksum, and for a
-         *     check. The answer lists each configuration that is not valid with the new version: the
-         *     version becomes active anyway. With ``check``, nothing is stored. The Sync API reads the
-         *     declaration and the metadata of the file; it does not run the adapter.
-         *
-         *     A file whose declaration names an adapter of the Sync image is refused with
-         *     ``adapter-name-reserved`` unless ``allow_reserved_name`` is true. With it, the installer
-         *     takes the origin of the file on trust: the history entry, the event and the answer record
-         *     ``reserved_name_override``. ``infrahub`` and ``genericrestapi`` are refused with it too.
-         */
-        post: operations["install_adapter_file_adapters_install_file_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/adapters/install/source": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Install Adapter Source
-         * @description Install an adapter from a source archive: the body is the bytes of the archive of an adapter project.
-         *
-         *     The Sync API reads the archive as data and refuses it before it stores anything when it
-         *     breaks a rule of a source archive. It never builds: it stores the archive and a build job
-         *     in the state `waiting`, starts the job, and answers `202` with the job. A worker builds the
-         *     adapter file and installs it; `GET /adapter-builds/{build_job_id}` shows the state and the
-         *     result of the install. With `check`, the Sync API validates the configurations with the
-         *     declaration only, answers `200` with `libraries_checked: false`, and stores nothing.
-         *     When `INFRAHUB_SYNC_SOURCE_BUILDS` is `false`, the install and check are refused with
-         *     `adapter-source-builds-disabled`.
-         */
-        post: operations["install_adapter_source_adapters_install_source_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1179,43 +1095,18 @@ export interface paths {
         put?: never;
         /**
          * Install Adapter From Adapter Source
-         * @description Install an adapter from an adapter source, at a tag or a commit, below an optional directory.
+         * @description Install an adapter from an adapter source, at a tag or a commit, below the directory of the project.
          *
-         *     The request names the adapter source and never a token or an address. The Sync API records
-         *     a build job in the state `waiting`, starts it, and answers `202` with the job; it reads no
-         *     repository. A worker reads the repository at the address stored with the adapter source,
-         *     builds the adapter file and installs it; `GET /adapter-builds/{build_job_id}` shows the state
-         *     and the result of the install. A reserved name is installed only from the OpsMill repository
-         *     at one of its tags; otherwise the job ends `failed` with `adapter-name-reserved`. With
-         *     `check`, the job reads the declaration and validates the configurations, builds nothing, and
-         *     its `install` holds the answer with `libraries_checked: false`; no version, no file and no
-         *     history entry is stored. When `INFRAHUB_SYNC_SOURCE_BUILDS` is `false`, the install and
-         *     check are refused with `adapter-source-builds-disabled`.
+         *     The request names the adapter source and never a token or an address. During the request
+         *     the Sync API reads the repository at the address stored with the adapter source, with its
+         *     token, checks the source as data, reads the metadata of each locked wheel from its package
+         *     index, and stores the source, the version and the history entry. It answers `201` when the
+         *     active version changed and `200` otherwise, with the answer of an install. No build job is
+         *     created. An adapter named `infrahub` is part of Sync and is refused with
+         *     `adapter-name-reserved`. With `check`, the Sync API fetches the source and runs every check,
+         *     and stores nothing. A repository or a package index that does not answer gives `502`.
          */
         post: operations["install_adapter_from_adapter_source_adapters_install_adapter_source_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/adapter-builds/{build_job_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Read Adapter Build
-         * @description Return the state of one build job and, once the install that followed the build ended, its result.
-         *
-         *     `install` holds the answer of the install, or its refusal as an error envelope. A failed
-         *     job names its cause and a fixed message.
-         */
-        get: operations["read_adapter_build_adapter_builds__build_job_id__get"];
-        put?: never;
-        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1251,7 +1142,7 @@ export interface paths {
         };
         /**
          * Read Adapter History
-         * @description Return one page of the history of an adapter, newest first: each install and activation.
+         * @description Return one page of the history of an adapter, newest first: each install.
          */
         get: operations["read_adapter_history_adapters__name__history_get"];
         put?: never;
@@ -1278,40 +1169,17 @@ export interface paths {
         post?: never;
         /**
          * Remove Adapter Version
-         * @description Remove a kept adapter version that is not active, and answer it with the state `removed`.
+         * @description Remove an adapter version that is not active, with its stored source, and answer it with the state `removed`.
          *
-         *     The active version is refused with `409 adapter-version-active`, and nothing changes: make
-         *     another version active first. The record of the version and its history entries stay, so
-         *     earlier runs, configuration versions and the history still show its name and version. The
-         *     file is deleted: installing the same file again returns the version to `registered`.
-         *     Removing a removed version answers `200` and changes nothing.
+         *     The active version is refused with `409 adapter-version-active`, and nothing changes: install
+         *     another version first. A saved plan or an interrupted write of the version does not refuse
+         *     the removal: a later verify, apply or resume of it is refused with `409
+         *     adapter-version-removed`, and a new plan is needed. The record of the version, its history
+         *     entries and the run records stay. Installing the same source again stores it again and
+         *     returns the version to `registered`. Removing a removed version answers `200` and changes
+         *     nothing.
          */
         delete: operations["remove_adapter_version_adapters__name__versions__version__delete"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/adapters/{name}/activate": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Activate Adapter
-         * @description Make a kept version of the adapter active: an earlier one, a newer one, or one that a start added.
-         *
-         *     The Sync API checks the stored version against this Sync release, validates the
-         *     configurations whose source names the adapter, and answers the warning, as an install
-         *     does. It reads no file and no address outside the deployment. With ``check``, nothing
-         *     changes.
-         */
-        post: operations["activate_adapter_adapters__name__activate_post"];
-        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -1363,8 +1231,8 @@ export interface paths {
          * Delete Source
          * @description Delete an adapter source and its token.
          *
-         *     Refused with `409 adapter-source-in-use` while a build job of the adapter source is `waiting`
-         *     or `building`. The build jobs and the history keep its name and its address.
+         *     Not refused while an adapter version was installed from it: the version runs from its stored
+         *     source, and the version and the history keep its name and its address.
          */
         delete: operations["delete_source_adapter_sources__name__delete"];
         options?: never;
@@ -1431,11 +1299,10 @@ export interface components {
          * ActiveAdapterVersionResource
          * @description The active version of an adapter, its origin and source, and who made it active and when.
          *
-         *     ``origin_text`` is ``from the Sync image`` or ``installed through the Sync API``.
+         *     ``origin_text`` is ``installed through the Sync API``. ``ready_workers`` is the number of sync
+         *     workers that have the version ready (FR-095, T251).
          *     ``activated_by`` holds an account identifier here, or the reserved actor of a start; the
-         *     answer shows its name. ``reserved_name_override`` is true when the history entry that made the
-         *     version active records a prebuilt file installed under a reserved name with the option
-         *     ``allow_reserved_name`` (decision of 2026-12-01).
+         *     answer shows its name.
          */
         ActiveAdapterVersionResource: {
             /** Version */
@@ -1444,9 +1311,9 @@ export interface components {
             sha256: string;
             /**
              * Origin
-             * @enum {string}
+             * @constant
              */
-            origin: "api" | "image";
+            origin: "api";
             /** Origin Text */
             origin_text: string;
             source: components["schemas"]["AdapterSourceResource"] | null;
@@ -1457,19 +1324,17 @@ export interface components {
             /** Activated At */
             activated_at: string | null;
             /**
-             * Reserved Name Override
-             * @default false
+             * Ready Workers
+             * @default 0
              */
-            reserved_name_override: boolean;
+            ready_workers: number;
         };
         /**
          * AdapterActionAnswer
-         * @description The answer of an install and of an activation (contracts/http-api.md).
+         * @description The answer of an install (contracts/http-api.md).
          *
          *     With ``check``, ``history_id`` is ``None`` and nothing changed. ``history_id`` is also
-         *     ``None`` for an install of the version that is active already. ``reserved_name_override`` is
-         *     true when the install of a prebuilt file was accepted under a reserved name because of the
-         *     option ``allow_reserved_name``, and for an activation of such a version (decision of 2026-12-01).
+         *     ``None`` for an install of the version that is active already.
          */
         AdapterActionAnswer: {
             adapter: components["schemas"]["AdapterActionTarget"];
@@ -1484,11 +1349,6 @@ export interface components {
             summary: components["schemas"]["AdapterActionSummary"];
             /** Libraries Checked */
             libraries_checked: boolean;
-            /**
-             * Reserved Name Override
-             * @default false
-             */
-            reserved_name_override: boolean;
         };
         /**
          * AdapterActionConfiguration
@@ -1533,7 +1393,7 @@ export interface components {
         };
         /**
          * AdapterActionTarget
-         * @description The adapter version of an install or an activation. ``sha256`` is ``None`` for a check of a source.
+         * @description The adapter version of an install. ``sha256`` is ``None`` for a check of a source.
          */
         AdapterActionTarget: {
             /** Name */
@@ -1556,24 +1416,6 @@ export interface components {
             schedules?: components["schemas"]["AdapterScheduleUse"][];
         };
         /**
-         * AdapterActivateRequest
-         * @description Make a kept version of an adapter active (spec 031, FR-056).
-         *
-         *     ``reason`` is required: the history entry and the event record it. With ``check``, the Sync
-         *     API validates and answers the warning, and changes nothing (FR-055).
-         */
-        AdapterActivateRequest: {
-            /** Version */
-            version: string;
-            /** Reason */
-            reason: string;
-            /**
-             * Check
-             * @default false
-             */
-            check: boolean;
-        };
-        /**
          * AdapterDetail
          * @description One adapter with each of its versions, kept and removed, and the configurations that are not valid.
          */
@@ -1583,10 +1425,9 @@ export interface components {
             active: components["schemas"]["ActiveAdapterVersionResource"] | null;
             /** Kept Versions */
             kept_versions: string[];
-            /** Newer Maintained Version */
-            newer_maintained_version: string | null;
             /** Configurations */
             configurations: number;
+            pending_install?: components["schemas"]["PendingInstallResource"] | null;
             /** Versions */
             versions: components["schemas"]["AdapterVersionResource"][];
             /** Configurations Not Valid */
@@ -1594,10 +1435,7 @@ export interface components {
         };
         /**
          * AdapterHistoryItem
-         * @description One install, activation or activation by a start. ``actor`` is shown as the name of the account.
-         *
-         *     ``reserved_name_override`` is true for a prebuilt file installed under a reserved name with the
-         *     option ``allow_reserved_name``, and for an activation of such a version (decision of 2026-12-01).
+         * @description One install or install by a start. ``actor`` is shown as the name of the account.
          */
         AdapterHistoryItem: {
             /** History Id */
@@ -1606,7 +1444,7 @@ export interface components {
              * Action
              * @enum {string}
              */
-            action: "install" | "activate" | "start";
+            action: "install" | "start";
             /** Version */
             version: string;
             /** Previous Version */
@@ -1621,19 +1459,12 @@ export interface components {
              */
             recorded_at: string;
             /** Reason */
-            reason: string;
+            reason: string | null;
             source: components["schemas"]["AdapterSourceResource"];
-            /** Build Job Id */
-            build_job_id: string | null;
             /** Invalid Configurations */
             invalid_configurations: number;
             /** File Kept */
             file_kept: boolean;
-            /**
-             * Reserved Name Override
-             * @default false
-             */
-            reserved_name_override: boolean;
         };
         /**
          * AdapterHistoryPage
@@ -1644,22 +1475,6 @@ export interface components {
             items: components["schemas"]["AdapterHistoryItem"][];
             /** Next Cursor */
             next_cursor?: string | null;
-        };
-        /**
-         * AdapterNewerVersionHealthResource
-         * @description Report one adapter whose kept version that a start added is ordered after its active version (decision E).
-         *
-         *     ``available`` is the highest such version; ``infrahub-sync adapters activate`` makes it active.
-         */
-        AdapterNewerVersionHealthResource: {
-            /** Name */
-            name: string;
-            /** Active */
-            active: string;
-            /** Available */
-            available: string;
-        } & {
-            [key: string]: unknown;
         };
         /**
          * AdapterNotValidConfiguration
@@ -1684,13 +1499,27 @@ export interface components {
             next_cursor?: string | null;
         };
         /**
+         * AdapterReadyHealthResource
+         * @description How many sync workers have one active adapter version ready (FR-034a, FR-095).
+         */
+        AdapterReadyHealthResource: {
+            /** Name */
+            name: string;
+            /** Version */
+            version: string;
+            /** Workers */
+            workers: number;
+        } & {
+            [key: string]: unknown;
+        };
+        /**
          * AdapterResource
          * @description One adapter of the list: its active version, its kept versions, and its configurations.
          *
          *     ``kept_versions`` holds each version whose file is kept, in the order of versions.
-         *     ``newer_maintained_version`` is the version that a start added and that is ordered after the
-         *     active version, or ``None``. ``configurations`` counts the configurations whose latest
-         *     configuration version names the adapter.
+         *     ``configurations`` counts the configurations whose latest
+         *     configuration version names the adapter. ``pending_install`` is the pending install of the
+         *     adapter, or ``None``.
          */
         AdapterResource: {
             /** Name */
@@ -1698,10 +1527,9 @@ export interface components {
             active: components["schemas"]["ActiveAdapterVersionResource"] | null;
             /** Kept Versions */
             kept_versions: string[];
-            /** Newer Maintained Version */
-            newer_maintained_version: string | null;
             /** Configurations */
             configurations: number;
+            pending_install?: components["schemas"]["PendingInstallResource"] | null;
         };
         /**
          * AdapterScheduleUse
@@ -1715,14 +1543,15 @@ export interface components {
         };
         /**
          * AdapterSourceInstallRequest
-         * @description Install from an adapter source at a tag or a commit, below an optional directory (spec 031, FR-061).
+         * @description Install from an adapter source at a tag or a commit, below a directory (spec 031, FR-061).
          *
-         *     The request names the adapter source and never a token or an address: the worker reads the
-         *     address stored with the adapter source, and the Sync API releases its token to that worker for
-         *     the build job only (FR-069). ``reference`` is a tag name or a full commit SHA; ``directory`` is a
-         *     relative path of the repository, or ``None`` for its root. With ``check``, the worker reads the
-         *     declaration and validates the configurations, builds nothing, and stores no version, no file and
-         *     no history entry (FR-055).
+         *     The request names the adapter source and never a token or an address: the Sync API reads the
+         *     repository at the address stored with the adapter source, with its token, during the request,
+         *     and the token never leaves the Sync API (FR-062, FR-069). ``reference`` is a tag name or a full
+         *     commit SHA; ``directory`` is the relative path of the project in the repository, and is
+         *     required. With ``check``, the Sync API fetches the source and runs every check, and stores no
+         *     version, no source and no history entry (FR-055, T231). ``reason`` is optional: a request
+         *     without one is recorded without one (product owner, 2026-12-08).
          */
         AdapterSourceInstallRequest: {
             /** Adapter Source */
@@ -1730,9 +1559,9 @@ export interface components {
             /** Reference */
             reference: string;
             /** Directory */
-            directory?: string | null;
+            directory: string;
             /** Reason */
-            reason: string;
+            reason?: string | null;
             /**
              * Check
              * @default false
@@ -1776,17 +1605,14 @@ export interface components {
          * AdapterSourceResource
          * @description Where the file of a version came from, as the history entry copied it. Never a token.
          *
-         *     ``kind`` is ``archive``, ``adapter-source``, ``file`` or ``image``. ``sha256`` is the checksum
-         *     of a source archive. The other fields are set for an adapter source only.
+         *     ``kind`` is ``adapter-source``: the Sync image carries no adapter (spec 031, T222).
          */
         AdapterSourceResource: {
             /**
              * Kind
-             * @enum {string}
+             * @constant
              */
-            kind: "archive" | "adapter-source" | "file" | "image";
-            /** Sha256 */
-            sha256?: string | null;
+            kind: "adapter-source";
             /** Adapter Source */
             adapter_source?: string | null;
             /** Address */
@@ -1826,17 +1652,11 @@ export interface components {
             active: boolean;
             /**
              * Origin
-             * @enum {string}
+             * @constant
              */
-            origin: "api" | "image";
+            origin: "api";
             /** Sha256 */
             sha256: string;
-            /** Size Bytes */
-            size_bytes: number;
-            /** Python Tag */
-            python_tag: string;
-            /** Platform */
-            platform: string;
             /** Sync Versions */
             sync_versions: string;
             /** Supports This Sync Version */
@@ -1848,6 +1668,11 @@ export interface components {
              * Format: date-time
              */
             registered_at: string;
+            /**
+             * Ready Workers
+             * @default 0
+             */
+            ready_workers: number;
             /** Declaration */
             declaration: {
                 [key: string]: unknown;
@@ -1894,6 +1719,8 @@ export interface components {
          *     ``kept`` is true while the file is in the object store (``state`` is ``registered``).
          *     ``active`` says whether it is the active version of its adapter. ``supports_this_sync_version``
          *     says whether ``sync_versions`` includes the version of the Sync API that answers.
+         *     ``ready_workers`` is the number of sync workers that have the version, with its checksum, ready
+         *     (FR-095, T251).
          */
         AdapterVersionResource: {
             /** Name */
@@ -1911,17 +1738,11 @@ export interface components {
             active: boolean;
             /**
              * Origin
-             * @enum {string}
+             * @constant
              */
-            origin: "api" | "image";
+            origin: "api";
             /** Sha256 */
             sha256: string;
-            /** Size Bytes */
-            size_bytes: number;
-            /** Python Tag */
-            python_tag: string;
-            /** Platform */
-            platform: string;
             /** Sync Versions */
             sync_versions: string;
             /** Supports This Sync Version */
@@ -1933,23 +1754,38 @@ export interface components {
              * Format: date-time
              */
             registered_at: string;
+            /**
+             * Ready Workers
+             * @default 0
+             */
+            ready_workers: number;
         };
         /**
          * AdaptersHealthResource
          * @description Report the facts of FR-034 on the adapter versions, as the check ``adapters`` of ``GET /api/health``.
          *
-         *     The three counts are those of every answer: ``versions_that_cannot_run``, the active versions
-         *     that a run would refuse under this Sync release; ``newer_maintained_versions``, the adapters
-         *     whose kept version that a start added is newer than the active version; and
-         *     ``configurations_not_valid``, the configurations that are not valid with the active version of
-         *     their adapter. ``versions`` and ``newer_versions`` name them, and only an answer to a signed-in
-         *     caller holds them (decision 5); they are ``None`` otherwise. No field names a configuration.
+         *     The two counts are those of every answer: ``versions_that_cannot_run``, the active versions
+         *     that a run would refuse under this Sync release, and ``configurations_not_valid``, the
+         *     configurations that are not valid with the active version of their adapter. ``versions`` names
+         *     the first, and only an answer to a signed-in caller holds it (decision 5); it is ``None``
+         *     otherwise. No field names a configuration. The count and the list of newer maintained versions
+         *     are removed: no start adds a version since the Sync image carries no adapter (spec 031, T222).
          *
-         *     ``degraded`` when ``versions_that_cannot_run`` or ``configurations_not_valid`` is above zero: a
-         *     newer maintained version alone does not degrade the check. ``unknown`` when the product
+         *     ``workers_reporting`` is the number of sync workers that recorded their readiness in the last
+         *     180 seconds, and ``workers_with_preheat_error`` how many of them have a last pre-heat error
+         *     (FR-034a, FR-095, T251). ``ready`` gives, for each active version, the number of those workers
+         *     that have it ready, and ``preheat_errors`` the last pre-heat error of each worker; like
+         *     ``versions``, only an answer to a signed-in caller holds them.
+         *
+         *     ``pending_installs`` is the number of installs of a listed version that a start could not make
+         *     (FR-097, T267); ``pending`` names each, with its cause, only for a signed-in caller.
+         *
+         *     ``degraded`` when ``versions_that_cannot_run``, ``configurations_not_valid``,
+         *     ``workers_with_preheat_error`` or ``pending_installs`` is above zero.
+         *     ``unknown`` when the product
          *     database could not be read; the counts are then ``None`` and the lists empty. This check does
-         *     not change the ``status`` of the report: an install or an activation by an administrator
-         *     repairs it, a restart does not.
+         *     not change the ``status`` of the report: an install through the Sync API repairs it, a restart
+         *     does not.
          */
         AdaptersHealthResource: {
             /**
@@ -1959,14 +1795,22 @@ export interface components {
             status: "ok" | "degraded" | "unknown";
             /** Versions That Cannot Run */
             versions_that_cannot_run?: number | null;
-            /** Newer Maintained Versions */
-            newer_maintained_versions?: number | null;
             /** Configurations Not Valid */
             configurations_not_valid?: number | null;
             /** Versions */
             versions?: components["schemas"]["AdapterVersionHealthResource"][] | null;
-            /** Newer Versions */
-            newer_versions?: components["schemas"]["AdapterNewerVersionHealthResource"][] | null;
+            /** Workers Reporting */
+            workers_reporting?: number | null;
+            /** Workers With Preheat Error */
+            workers_with_preheat_error?: number | null;
+            /** Ready */
+            ready?: components["schemas"]["AdapterReadyHealthResource"][] | null;
+            /** Preheat Errors */
+            preheat_errors?: components["schemas"]["WorkerPreheatErrorResource"][] | null;
+            /** Pending Installs */
+            pending_installs?: number | null;
+            /** Pending */
+            pending?: components["schemas"]["PendingInstallHealthResource"][] | null;
         } & {
             [key: string]: unknown;
         };
@@ -2134,63 +1978,6 @@ export interface components {
             updated_at: string;
         } & {
             [key: string]: unknown;
-        };
-        /**
-         * BuildJobAdapter
-         * @description The adapter that a build job builds, once its declaration was read.
-         *
-         *     ``sha256`` is the checksum of the adapter file, set once the job built it.
-         */
-        BuildJobAdapter: {
-            /** Name */
-            name: string;
-            /** Version */
-            version: string;
-            /** Sha256 */
-            sha256?: string | null;
-        };
-        /**
-         * BuildJobResource
-         * @description One build job (contracts/http-api.md, ``GET /api/adapter-builds/{build_job_id}``).
-         *
-         *     ``cause`` and ``message`` are set for ``failed``; ``message`` is a fixed text of Sync for the
-         *     cause, with the name and the version of a library or the address of a package index when the
-         *     cause names one, and never output of a process or a credential. ``install`` is ``None`` until
-         *     the install that follows the build ends; it then holds the answer of the install, or its
-         *     refusal as an error envelope. ``requested_by`` holds an account identifier here; the answer
-         *     shows the name of the account.
-         */
-        BuildJobResource: {
-            /** Build Job Id */
-            build_job_id: string;
-            /**
-             * State
-             * @enum {string}
-             */
-            state: "waiting" | "building" | "built" | "failed";
-            /** Cause */
-            cause: string | null;
-            /** Message */
-            message: string | null;
-            adapter: components["schemas"]["BuildJobAdapter"] | null;
-            source: components["schemas"]["AdapterSourceResource"];
-            /** Check */
-            check: boolean;
-            /** Requested By */
-            requested_by: string;
-            /**
-             * Requested At
-             * Format: date-time
-             */
-            requested_at: string;
-            /** Started At */
-            started_at: string | null;
-            /** Ended At */
-            ended_at: string | null;
-            /** Install */
-            install: {
-                [key: string]: unknown;
-            } | null;
         };
         /**
          * CancelRunRequest
@@ -2738,12 +2525,8 @@ export interface components {
             source_kind?: string | null;
             /** Git Commit */
             git_commit?: string | null;
-            /** Build Job Id */
-            build_job_id?: string | null;
             /** Invalid Configurations */
             invalid_configurations?: number | null;
-            /** Reserved Name Override */
-            reserved_name_override?: boolean | null;
         } & {
             [key: string]: unknown;
         };
@@ -2947,6 +2730,60 @@ export interface components {
             next_offset: number | null;
         } & {
             [key: string]: unknown;
+        };
+        /**
+         * PendingInstallHealthResource
+         * @description One pending install of a listed adapter version, with its cause (FR-034, FR-097, T267).
+         */
+        PendingInstallHealthResource: {
+            /** Name */
+            name: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "install" | "migration";
+            /** Version */
+            version: string;
+            /** Cause */
+            cause: string;
+            /**
+             * Recorded At
+             * Format: date-time
+             */
+            recorded_at: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /**
+         * PendingInstallResource
+         * @description The install of a listed version that a start could not make, and its cause (FR-034, FR-097, T267).
+         *
+         *     ``kind`` is ``install`` for the install of bootstrap and ``migration`` for the replacement of an
+         *     active version that cannot run. ``version``, ``tag`` and ``commit`` are those of the list of
+         *     maintained adapters. ``cause`` is the cause code of the last attempt, or the class name of an
+         *     unexpected error; ``recorded_at`` is its time. The Sync API tries again every 300 seconds, and an
+         *     install of the adapter through the Sync API ends it.
+         */
+        PendingInstallResource: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "install" | "migration";
+            /** Version */
+            version: string;
+            /** Tag */
+            tag: string;
+            /** Commit */
+            commit: string;
+            /** Cause */
+            cause: string;
+            /**
+             * Recorded At
+             * Format: date-time
+             */
+            recorded_at: string;
         };
         /**
          * Permission
@@ -3221,11 +3058,7 @@ export interface components {
         };
         /**
          * PrincipalResource
-         * @description Name the authenticated caller, whether it is an administrator, and whether the site builds from source.
-         *
-         *     ``source_builds`` is the value of ``INFRAHUB_SYNC_SOURCE_BUILDS``
-         *     that the Sync API read when it started (spec 031, FR-068b); it defaults to ``True`` for a Sync API
-         *     that predates the setting, since such a service has no prebuilt-only mode.
+         * @description Name the authenticated caller and whether it is an administrator.
          */
         PrincipalResource: {
             /** Actor */
@@ -3247,16 +3080,6 @@ export interface components {
              * @default []
              */
             permissions: components["schemas"]["Permission"][];
-            /**
-             * Source Builds
-             * @default true
-             */
-            source_builds: boolean;
-            /**
-             * Prebuilt Installs
-             * @default true
-             */
-            prebuilt_installs: boolean;
         } & {
             [key: string]: unknown;
         };
@@ -3375,14 +3198,6 @@ export interface components {
             [key: string]: unknown;
         };
         /**
-         * ReleaseBuildAccessRequest
-         * @description The worker that asks for the access values of its build job: ``POST /worker/adapter-builds/{id}/credentials``.
-         */
-        ReleaseBuildAccessRequest: {
-            /** Worker Identity */
-            worker_identity: string;
-        };
-        /**
          * ReleaseCredentialsRequest
          * @description The execution that asks for its values: ``POST /worker/runs/{run_id}/credentials``.
          */
@@ -3405,15 +3220,6 @@ export interface components {
             };
         };
         /**
-         * ReleasedBuildAccess
-         * @description The adapter source token released to a build worker, or none for a source archive.
-         */
-        ReleasedBuildAccess: {
-            /** Build Job Id */
-            build_job_id: string;
-            adapter_source: components["schemas"]["ReleasedSource"] | null;
-        };
-        /**
          * ReleasedCredentials
          * @description The answer of the worker route: the blocks the stage needs that name a credential.
          */
@@ -3424,18 +3230,6 @@ export interface components {
             blocks: {
                 [key: string]: components["schemas"]["ReleasedBlock"];
             };
-        };
-        /**
-         * ReleasedSource
-         * @description The adapter source of a build job with its token: it goes to ``address`` only (FR-069).
-         */
-        ReleasedSource: {
-            /** Name */
-            name: string;
-            /** Address */
-            address: string;
-            /** Token */
-            token?: string | null;
         };
         /**
          * ResultsResource
@@ -3604,9 +3398,11 @@ export interface components {
         };
         /**
          * RunAdapterResource
-         * @description The adapter version that a run loaded for its source, with the checksum that the run verified (spec 031).
+         * @description The adapter version that a run loaded for its source (spec 031, FR-023).
          *
-         *     The values are copies that the run recorded, so they stay as they are after the adapter
+         *     ``sha256`` is the checksum of the stored source, ``commit`` the commit SHA and ``lock_sha256``
+         *     the SHA-256 of the lock of the version (T245); both are ``None`` for a run recorded before
+         *     them. The values are copies that the run recorded, so they stay as they are after the adapter
          *     version is removed.
          */
         RunAdapterResource: {
@@ -3616,6 +3412,10 @@ export interface components {
             version: string;
             /** Sha256 */
             sha256: string;
+            /** Commit */
+            commit?: string | null;
+            /** Lock Sha256 */
+            lock_sha256?: string | null;
         } & {
             [key: string]: unknown;
         };
@@ -4132,6 +3932,27 @@ export interface components {
              * Format: date-time
              */
             last_heartbeat: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /**
+         * WorkerPreheatErrorResource
+         * @description The last pre-heat error of one sync worker (FR-034a, FR-095).
+         *
+         *     ``worker`` is the host name of the worker. ``code`` is a cause code, or the class name of the
+         *     error; never its text.
+         */
+        WorkerPreheatErrorResource: {
+            /** Worker */
+            worker: string;
+            /** Adapter */
+            adapter: string;
+            /** Version */
+            version: string;
+            /** Code */
+            code: string;
+            /** Recorded At */
+            recorded_at?: string | null;
         } & {
             [key: string]: unknown;
         };
@@ -8665,7 +8486,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                /** @description The secret bound by the trusted worker when it claimed this execution or build. */
+                /** @description The secret bound by the trusted worker when it claimed this execution. */
                 "X-Sync-Claim-Proof": string;
             };
             path: {
@@ -8686,98 +8507,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ReleasedCredentials"];
-                };
-            };
-            /** @description Unauthorized */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-            /** @description Forbidden */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-            /** @description Not Found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-            /** @description Conflict */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-            /** @description Unprocessable Content */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-            /** @description Internal Server Error */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-            /** @description Service Unavailable */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-        };
-    };
-    release_build_access_worker_adapter_builds__build_job_id__credentials_post: {
-        parameters: {
-            query?: never;
-            header: {
-                /** @description The secret bound by the trusted worker when it claimed this execution or build. */
-                "X-Sync-Claim-Proof": string;
-            };
-            path: {
-                build_job_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ReleaseBuildAccessRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ReleasedBuildAccess"];
                 };
             };
             /** @description Unauthorized */
@@ -8990,35 +8719,21 @@ export interface operations {
             };
         };
     };
-    install_adapter_file_adapters_install_file_post: {
+    install_adapter_from_adapter_source_adapters_install_adapter_source_post: {
         parameters: {
-            query: {
-                reason: string;
-                check?: boolean;
-                allow_reserved_name?: boolean;
-            };
+            query?: never;
             header?: {
                 "Idempotency-Key"?: string | null;
             };
             path?: never;
             cookie?: never;
         };
-        /** @description The bytes of the adapter file. */
         requestBody: {
             content: {
-                "application/zip": string;
+                "application/json": components["schemas"]["AdapterSourceInstallRequest"];
             };
         };
         responses: {
-            /** @description The version is known with the same checksum, or the request is a check: no object was stored. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AdapterActionAnswer"];
-                };
-            };
             /** @description Successful Response */
             201: {
                 headers: {
@@ -9046,179 +8761,6 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description Conflict */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-            /** @description Content Too Large */
-            413: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-            /** @description Unprocessable Content */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-            /** @description Service Unavailable */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-        };
-    };
-    install_adapter_source_adapters_install_source_post: {
-        parameters: {
-            query: {
-                reason: string;
-                check?: boolean;
-            };
-            header?: {
-                "Idempotency-Key"?: string | null;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        /** @description The bytes of the source archive of an adapter project. */
-        requestBody: {
-            content: {
-                "application/zip": string;
-            };
-        };
-        responses: {
-            /** @description The request is a check: nothing was stored and nothing built. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AdapterActionAnswer"];
-                };
-            };
-            /** @description Successful Response */
-            202: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["BuildJobResource"];
-                };
-            };
-            /** @description Unauthorized */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-            /** @description Forbidden */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-            /** @description Conflict */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-            /** @description Content Too Large */
-            413: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-            /** @description Unprocessable Content */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-            /** @description Service Unavailable */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-        };
-    };
-    install_adapter_from_adapter_source_adapters_install_adapter_source_post: {
-        parameters: {
-            query?: never;
-            header?: {
-                "Idempotency-Key"?: string | null;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["AdapterSourceInstallRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            202: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["BuildJobResource"];
-                };
-            };
-            /** @description Unauthorized */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-            /** @description Forbidden */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
             /** @description Not Found */
             404: {
                 headers: {
@@ -9246,66 +8788,26 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Bad Gateway */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
             /** @description Service Unavailable */
             503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-        };
-    };
-    read_adapter_build_adapter_builds__build_job_id__get: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                build_job_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["BuildJobResource"];
-                };
-            };
-            /** @description Unauthorized */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-            /** @description Forbidden */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-            /** @description Not Found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-            /** @description Unprocessable Content */
-            422: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -9495,8 +8997,8 @@ export interface operations {
     };
     remove_adapter_version_adapters__name__versions__version__delete: {
         parameters: {
-            query: {
-                reason: string;
+            query?: {
+                reason?: string | null;
             };
             header?: {
                 "Idempotency-Key"?: string | null;
@@ -9516,79 +9018,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AdapterVersionResource"];
-                };
-            };
-            /** @description Unauthorized */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-            /** @description Forbidden */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-            /** @description Not Found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-            /** @description Conflict */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-            /** @description Unprocessable Content */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-        };
-    };
-    activate_adapter_adapters__name__activate_post: {
-        parameters: {
-            query?: never;
-            header?: {
-                "Idempotency-Key"?: string | null;
-            };
-            path: {
-                name: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["AdapterActivateRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AdapterActionAnswer"];
                 };
             };
             /** @description Unauthorized */

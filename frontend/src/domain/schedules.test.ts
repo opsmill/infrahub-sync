@@ -49,8 +49,6 @@ const me = (
   handoff_required_for: [],
   roles: [],
   permissions,
-  source_builds: true,
-  prebuilt_installs: true,
 });
 
 const READ: Principal["permissions"] = ["read-plan-schedules", "read-write-schedules"];

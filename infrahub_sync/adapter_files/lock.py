@@ -1,18 +1,17 @@
 """Read the ``uv.lock`` of an adapter project as data, and walk the requirements of the project.
 
 ``dev/specs/031-registered-adapters/contracts/adapter-file.md`` ("The build", step 2 of the download
-step) states the rules. This module is part of the one build code (FR-081): the build job of a worker,
-the image stage, CI and ``infrahub-sync adapters build`` read a lock through it, and the Sync API reads
-it to refuse a source before it stores it (FR-075). It reads the lock as TOML and runs no program:
-``uv export`` can run the build backend of a directory that the lock names before it refuses a lock,
-so the build does not run ``uv`` to read the lock (research R25).
+step) states the rules. The Sync API reads a lock through this module to refuse a source before it
+stores it (FR-075), and each worker reads it to install a stored source. It reads the lock as TOML and
+runs no program: ``uv export`` can run the build backend of a directory that the lock names before it
+refuses a lock, so the lock is not read with ``uv`` (research R25).
 
 The walk (:meth:`ProjectLock.libraries`) starts at the package of the project, the one whose name
 ``[project] name`` states, and follows its plain requirements; it leaves out the groups of the project
 and its own extras. For each requirement it evaluates the marker for the target and resolves the
 package by its name, and by the version and the source when the requirement states them (a lock
-records two versions of a library when two Python versions need two). The rules of the earlier
-``adapters build`` for provided libraries and extras stay:
+records two versions of a library when two Python versions need two). The rules for provided
+libraries and extras:
 
 - ``infrahub-sync`` and each library that Sync provides are never carried, and their source in the
   lock is not read: the image provides them at its own versions.
@@ -155,7 +154,7 @@ class LockedPackage:  # pylint: disable=too-many-instance-attributes
         """Return the address of the package index that the lock records for the package, or ``None``.
 
         The download step uses this index when it is the main index or an additional index of the
-        build worker's package indexes (FR-073); a package with a local source has none.
+        deployment's package indexes (FR-073); a package with a local source has none.
         """
         registry = self.source.get("registry")
         return registry if registry is not None and _is_remote(registry) else None

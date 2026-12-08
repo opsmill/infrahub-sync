@@ -1,0 +1,1 @@
+When an adapter refuses to start because a credential is missing, the error message no longer ends with "Set the runner-environment variables …". A registered run reads no environment variable for a credential, and only the retired Prefect flow built that message.

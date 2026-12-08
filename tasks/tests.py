@@ -15,7 +15,7 @@ CURRENT_DIRECTORY = Path(__file__).parent.resolve()
 MAIN_DIRECTORY = CURRENT_DIRECTORY.parent
 # The tests that need nothing outside this computer: the unit tier. `addopts` in `pyproject.toml`
 # holds the same expression, so a bare `pytest` runs the same tests (spec 031, FR-070).
-OFFLINE_MARKERS = "not integration and not smoke and not docker and not compose and not network"
+OFFLINE_MARKERS = "not integration and not smoke and not docker and not compose"
 
 # ----------------------------------------------------------------------------
 # Tests tasks
@@ -28,7 +28,7 @@ OFFLINE_MARKERS = "not integration and not smoke and not docker and not compose 
     }
 )
 def tests_unit(context: Context, workers: str = "auto") -> None:  # noqa: PT028 - an Invoke task, not a test
-    """Run tests excluding the integration, smoke, Docker, Compose, and network markers.
+    """Run tests excluding the integration, smoke, Docker and Compose markers.
 
     The tests run in parallel through pytest-xdist, one worker per CPU by default, so that the
     unit tier of CI stays well inside its time limit as the suite grows. Pass `--workers 0` to run
@@ -54,7 +54,7 @@ def tests_integration(context: Context) -> None:
 
 @task
 def tests_product_store_postgresql(context: Context) -> None:
-    """Run the PostgreSQL integration tests of the product store, the admission race and the write lock.
+    """Run the PostgreSQL integration tests of the product store, the admission race, the write lock and the pre-heat.
 
     Requires ``PRODUCT_STORE_TEST_POSTGRESQL_DSN`` and ``APPLY_GUARD_TEST_POSTGRESQL_DSN``; both may
     name the same disposable server. Plain ``pytest -m integration`` skips these tests when the
@@ -70,7 +70,7 @@ def tests_product_store_postgresql(context: Context) -> None:
         with context.cd(MAIN_DIRECTORY):
             result = context.run(
                 "pytest -m integration tests/product_store tests/service/test_apply_versus_verify_race.py "
-                "tests/integration/test_apply_guard_integration.py "
+                "tests/integration/test_apply_guard_integration.py tests/integration/test_adapter_preheat_postgresql.py "
                 f"-p no:cacheprovider -q --no-cov -rs --junitxml={shlex.quote(str(report))}",
                 warn=True,
                 pty=True,

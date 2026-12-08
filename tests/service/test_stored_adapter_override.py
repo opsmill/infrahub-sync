@@ -12,7 +12,7 @@ Covered elsewhere and not repeated here:
 - the refusal of a run reads no store, imports nothing and comes before the request for a
   credential, also for an adapter with no registered version
   (``test_flow_adapter_loading.py``, ``tests/runtime_schema/override_refusals.py``);
-- an install or an activation lists such a configuration as not valid, with the finding
+- an install lists such a configuration as not valid, with the finding
   (``tests/service/test_adapter_install.py``).
 """
 
@@ -158,10 +158,15 @@ def test_a_new_version_without_the_setting_plans(
     assert _get(api, f"/configs/{version.config_id}")["adapter"] == {"name": SAMPLE, "version": "1.0.0"}
     state = _flow(flow_site, monkeypatch, second, "run-without-override")
     assert state.is_completed(), state.message
+    row = api.store.read_adapter_version(SAMPLE, "1.0.0")
+    assert row is not None
+    # T245: the commit SHA and the SHA-256 of the lock of the version that the run loaded.
     assert run_adapter(api, "run-without-override") == {
         "name": SAMPLE,
         "version": "1.0.0",
-        "sha256": api.store.read_adapter_version(SAMPLE, "1.0.0").sha256,  # ty: ignore[unresolved-attribute]
+        "sha256": row.sha256,
+        "commit": row.git_commit,
+        "lock_sha256": row.lock_sha256,
     }
     # The first version is unchanged, and a run of it is still refused.
     assert _flow(flow_site, monkeypatch, version, "run-first-version-again").is_failed()

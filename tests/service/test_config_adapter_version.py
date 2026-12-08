@@ -2,7 +2,7 @@
 
 "Changes to existing routes": a configuration version is validated with the active version of the
 adapter that its source names; the resources carry that active version and the validations; an
-install or an activation between the validation and the registration answers
+install between the validation and the registration answers
 ``409 config-adapter-changed``; a new version may name another adapter; a refused package carries
 its findings. A request names no adapter version: ``adapter_version`` of
 ``POST /configs/{config_id}/versions`` is removed (T138).
@@ -21,7 +21,7 @@ pytest.importorskip("cryptography")
 from infrahub_sync.account_roles import Role
 from infrahub_sync.product_store.adapter_versions import ConfigurationAdapterChangedError
 from tests.configuration.validation_packages import package_data
-from tests.product_store.sample_adapters import ADMIN, SAMPLE, install_samples, sample_package_data
+from tests.product_store.sample_adapters import SAMPLE, install_samples, sample_package_data
 from tests.service.account_api import AccountApi, build_account_api
 
 if TYPE_CHECKING:
@@ -262,7 +262,7 @@ def test_the_check_of_a_package_uses_the_active_version(api: AccountApi) -> None
     install_samples(api.store)
 
     refused = _post(api, "/configs/validate", {"package": sample_package_data(encoding="utf-8")})
-    api.store.activate_adapter_version(SAMPLE, "1.0.0", actor=ADMIN, reason="back to 1.0.0")
+    install_samples(api.store, "1.0.0")
     accepted = _post(api, "/configs/validate", {"package": sample_package_data(encoding="utf-8")})
 
     assert _findings(refused) == [("undeclared-setting", "/configuration/source/settings/encoding")]

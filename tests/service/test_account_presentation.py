@@ -23,7 +23,6 @@ from fastapi.testclient import TestClient
 from pydantic import BaseModel
 
 from infrahub_sync.account_roles import Role
-from infrahub_sync.adapter_files.source_archive import pack_project
 from infrahub_sync.client import models as client_models
 from infrahub_sync.client.models import ResumeResource
 from infrahub_sync.product_store import (
@@ -58,6 +57,7 @@ from infrahub_sync.service.service import PLAN_ARTIFACT_ID, RunService
 from tests.adapter_files.archives import adapter_members, zip_bytes
 from tests.configuration.validation_packages import package_data
 from tests.helpers.stored_credentials import TEST_ENCRYPTION_KEY
+from tests.product_store.sample_adapters import install_adapter_file
 from tests.service.health_fixtures import fake_health_checker
 from tests.service.schedule_fixtures import FakeOrchestration
 from tests.service.test_cancel_planned_run import _RecordingOrchestration
@@ -459,52 +459,21 @@ def _credential_answers(api: _Api) -> list[Response]:
 
 
 def _adapter_answers(api: _Api) -> list[Response]:
-    """Return the answers of an adapter version that the administrator installed."""
-    installed = api.client.post(
-        "/adapters/install/file",
-        headers={**api.administrator_headers, "Idempotency-Key": "adapter-1"},
-        params={"reason": "install the sample adapter"},
-        content=zip_bytes(adapter_members()),
+    """Return the answers of an adapter version that the administrator installed.
+
+    The install of a build job records it through the store (T217 removed the upload of a file).
+    """
+    install_adapter_file(
+        api.store,
+        zip_bytes(adapter_members()),
+        actor=api.administrator.account_id,
+        reason="install the sample adapter",
     )
-    assert installed.status_code == 201, installed.text
     return [
         api.client.get("/adapters/sample/versions/1.0.0", headers=api.owner_headers),
         api.client.get("/adapters/sample", headers=api.owner_headers),
         api.client.get("/adapters", headers=api.owner_headers),
         api.client.get("/adapters/sample/history", headers=api.owner_headers),
-    ]
-
-
-def _build_job_answers(api: _Api) -> list[Response]:
-    """Return the answers of a build job that the administrator requested with a source archive (spec 031)."""
-    marker = Path(__file__).resolve().parents[1] / "fixtures" / "adapter_projects" / "marker"
-    accepted = api.client.post(
-        "/adapters/install/source",
-        headers={**api.administrator_headers, "Idempotency-Key": "source-1"},
-        params={"reason": "install the marker adapter from its source"},
-        content=pack_project(marker),
-    )
-    assert accepted.status_code == 202, accepted.text
-    build_job_id = accepted.json()["build_job_id"]
-    # And a build job of an adapter source (T163).
-    created = api.client.post(
-        "/adapter-sources",
-        headers={**api.administrator_headers, "Idempotency-Key": "source-2"},
-        json={"name": "acme", "address": "https://git.example.com/adapters.git"},
-    )
-    assert created.status_code == 201, created.text
-    from_source = api.client.post(
-        "/adapters/install/adapter-source",
-        headers={**api.administrator_headers, "Idempotency-Key": "source-3"},
-        json={"adapter_source": "acme", "reference": "v1.0.0", "reason": "install the marker adapter from Git"},
-    )
-    assert from_source.status_code == 202, from_source.text
-    source_job_id = from_source.json()["build_job_id"]
-    return [
-        accepted,
-        api.client.get(f"/adapter-builds/{build_job_id}", headers=api.owner_headers),
-        from_source,
-        api.client.get(f"/adapter-builds/{source_job_id}", headers=api.owner_headers),
     ]
 
 
@@ -534,7 +503,6 @@ _ANSWERS: dict[str, Callable[[_Api], list[Response]]] = {
     "AdapterVersionResource.registered_by": _adapter_answers,
     "AdapterActiveVersionResource.activated_by": _adapter_answers,
     "AdapterHistoryEntryResource.actor": _adapter_answers,
-    "AdapterBuildResource.requested_by": _build_job_answers,
     "PublicRunResource.actor": _run_answers,
     # The copies of `PublicRunResource` that the service emits for a run and for a run list.
     "EmittedRunResource.actor": _run_answers,

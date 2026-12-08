@@ -1,1 +1,0 @@
-Added the Slurp'it adapter as a standalone project under `adapters/slurpitsync/`, next to the module of the Sync package, with tests that build its adapter file and build a plan with the Slurp'it client that the file carries.

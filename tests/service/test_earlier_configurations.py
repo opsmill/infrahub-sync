@@ -7,8 +7,8 @@ validates the stored version with the active version, records the validation, an
 
 A scheduled run that is refused at its start for its adapter does not count toward the failed runs
 that stop its schedule (spec 021, FR-032; decision of the product owner on 2026-11-26). It neither
-counts nor sets the count to zero. While its runs are refused, the schedule waits for an install or
-an activation, with the name of the configuration. An install does not start a stopped schedule
+counts nor sets the count to zero. While its runs are refused, the schedule waits for an install,
+with the name of the configuration. An install does not start a stopped schedule
 again (FR-041a).
 
 Covered elsewhere and not repeated here:
@@ -116,7 +116,14 @@ def test_the_configuration_plans_after_an_install_and_its_run_records_the_valida
     assert stored.summary["by_action"] == {"create": 1, "update": 1}, stored.summary
     row = api.store.read_adapter_version(SAMPLE, "1.0.0")
     assert row is not None
-    assert run_adapter(api, "run-after-the-install") == {"name": SAMPLE, "version": "1.0.0", "sha256": row.sha256}
+    # T245: the commit SHA and the SHA-256 of the lock of the version that the run loaded.
+    assert run_adapter(api, "run-after-the-install") == {
+        "name": SAMPLE,
+        "version": "1.0.0",
+        "sha256": row.sha256,
+        "commit": row.git_commit,
+        "lock_sha256": row.lock_sha256,
+    }
     # The install created no configuration version: the run is a run of the version that was stored before.
     assert [item.registry_version for item in api.store.list_configuration_versions(version.config_id)] == [1]
     validated = api.store.lookup_configuration_version(version.config_id, 1).value

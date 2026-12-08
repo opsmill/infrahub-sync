@@ -805,7 +805,7 @@ def test_forbidden_rotation_names_the_credential_manager_role(sync_api: FakeSync
         (("credentials", "describe"), "Credential Manager"),
         (("credentials", "delete"), "Credential Manager"),
         (("adapters", "install"), "Adapter Manager"),
-        (("adapters", "activate"), "Adapter Manager"),
+        (("adapters", "remove"), "administrator"),
     ],
 )
 def test_mutation_help_names_the_required_role(command: tuple[str, str], role: str) -> None:

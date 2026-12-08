@@ -28,10 +28,7 @@ from pathlib import Path
 import pytest
 import yaml
 
-from infrahub_sync.adapter_files.git_references import reference_refusal
-from tasks import adapters as adapter_tasks
 from tasks import ns
-from tasks import release as release_tasks
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 WORKFLOWS = REPO_ROOT / ".github" / "workflows"
@@ -896,11 +893,10 @@ TESTS_WORKFLOW = WORKFLOWS / "workflow-tests.yml"
 ADAPTER_PROJECTS = REPO_ROOT / "adapters"
 
 
-def test_the_sync_filter_routes_the_adapter_projects() -> None:
-    """The parity tests of the unit tier and the `adapters` job read `adapters/**`."""
-    probe = ADAPTER_PROJECTS / "probe" / "pyproject.toml"
-
-    assert routed(probe, filter_patterns("sync_all")), "sync_all does not name the adapter projects"
+def test_this_repository_holds_no_adapter_project() -> None:
+    """Spec 031, T284: the adapter projects are in `opsmill/infrahub-sync-adapters`, and no filter names them."""
+    assert not ADAPTER_PROJECTS.exists()
+    assert "adapters/**" not in (REPO_ROOT / ".github" / "file-filters.yml").read_text(encoding="utf-8")
 
 
 VENDOR_CLIENT_TEST = "tests/image/test_no_vendor_client.py"
@@ -923,112 +919,21 @@ def test_the_base_install_job_checks_for_vendor_clients_without_docker() -> None
     assert install < checks[0], "the vendor client check runs before the job installs the environment"
 
 
-def test_the_adapters_job_has_one_leg_for_each_adapter_project() -> None:
-    """A project that the matrix leaves out would never be installed, tested or built in CI."""
-    projects = sorted(path.parent.name for path in ADAPTER_PROJECTS.glob("*/pyproject.toml"))
-    legs = job_of(TESTS_WORKFLOW, "adapters")["strategy"]["matrix"]["project"]
-
-    assert projects, "no adapter project found under adapters/"
-    assert sorted(legs) == projects, f"the adapters job lists {sorted(legs)}, the projects are {projects}"
-
-
-# The package index of `urllib3-future` with the local version `+isolation`, which the lock of
-# `ipfabricsync` names. The image stage and CI pass it as an additional index (spec 031, FR-082).
-URLLIB3_FUTURE_ISOLATION_INDEX = "https://jawah.github.io/urllib3.future/isolation/simple/"
-ISOLATION_INDEX_VARIABLE = "URLLIB3_FUTURE_ISOLATION_INDEX"
+def test_no_job_tests_or_builds_an_adapter_project() -> None:
+    """T284: the `adapters` job goes with the projects; no workflow calls the removed build command."""
+    assert "adapters" not in jobs(TESTS_WORKFLOW)
+    for path in sorted(WORKFLOWS.glob("*.yml")):
+        text = path.read_text(encoding="utf-8")
+        assert "infrahub-sync adapters build" not in text, path.name
+        assert "tests/adapters_parity" not in text, path.name
 
 
-def _adapters_steps() -> list[dict]:
-    return job_of(TESTS_WORKFLOW, "adapters")["steps"]
-
-
-def _one_adapters_step(what: str, matches: Callable[[dict], bool]) -> tuple[int, dict]:
-    found = [(index, step) for index, step in enumerate(_adapters_steps()) if matches(step)]
-    assert len(found) == 1, f"{len(found)} steps of the adapters job {what}"
-    return found[0]
-
-
-def test_the_adapters_job_builds_each_file_with_the_one_build_code_and_the_isolation_index() -> None:
-    """Spec 031 T174 (FR-081, FR-082): CI calls `infrahub-sync adapters build`, the caller of the one build code.
-
-    The job names the isolation index of `urllib3-future` as an additional index, and the project
-    names none. The build imports nothing, so no step requires a load check (FR-046); the step
-    requires the file that the command names, with the SHA-256 that it prints.
-    """
-    job = job_of(TESTS_WORKFLOW, "adapters")
-    _, build = _one_adapters_step(
-        "build the adapter file", lambda step: "infrahub-sync adapters build" in str(step.get("run", ""))
-    )
-    command = str(build["run"])
-
-    assert job["env"]["URLLIB3_FUTURE_ISOLATION_INDEX"] == URLLIB3_FUTURE_ISOLATION_INDEX
-    assert 'uv run --no-sync infrahub-sync adapters build "adapters/${PROJECT}"' in command
-    assert '--additional-index "${URLLIB3_FUTURE_ISOLATION_INDEX}"' in command  # noqa: RUF027 - a shell variable
-    assert "sha256sum --check --strict" in command
-    assert 'test -f "${FILE}"' in command
-    assert "load check" not in command
-    assert "--index-url" not in command
-    assert "--extra-index-url" not in command
-
-
-def test_the_adapters_job_tests_the_project_before_it_builds_and_runs_the_parity_tests_after() -> None:
-    """The tests of the project import the adapter (FR-046); the parity tests read the file that the build makes."""
-    project_tests, _ = _one_adapters_step(
-        "run the tests of the project", lambda step: step.get("working-directory") and "pytest" in str(step.get("run"))
-    )
-    build, _ = _one_adapters_step(
-        "build the adapter file", lambda step: "infrahub-sync adapters build" in str(step.get("run", ""))
-    )
-    parity, parity_step = _one_adapters_step(
-        "run the parity tests", lambda step: "tests/adapters_parity/" in str(step.get("run", ""))
-    )
-
-    assert project_tests < build < parity
-    assert parity_step["run"] == 'uv run --no-sync pytest -m network "tests/adapters_parity/test_${PROJECT}_project.py"'
-
-
-def test_no_adapter_project_names_a_package_index_for_the_build() -> None:
-    """T174, T148: `installer-arguments` and `local-projects` are gone from every project (FR-066, FR-081)."""
-    for pyproject in sorted(ADAPTER_PROJECTS.glob("*/pyproject.toml")):
-        text = pyproject.read_text(encoding="utf-8")
-        assert "[tool.infrahub-sync.adapter-build]" not in text, pyproject.parent.name
-        assert "installer-arguments" not in text, pyproject.parent.name
-        assert "local-projects" not in text, pyproject.parent.name
-
-
-def _adapter_files_stage() -> str:
-    text = DOCKERFILE.read_text(encoding="utf-8")
-    start = text.index("FROM build AS adapter-files")
-    end = text.index("\nFROM ", start + 1)
-    return text[start:end]
-
-
-def test_the_image_stage_builds_the_files_of_its_processor_type_with_the_isolation_index() -> None:
-    """Spec 031 T174 (FR-081, FR-082): the stage `adapter-files` runs the one build code through `image.py`.
-
-    It names the processor type of the image that it is part of, so the image of each processor type
-    carries the files of that type, and passes the isolation index as an additional index.
-    """
-    stage = _adapter_files_stage()
-
-    assert "ARG TARGETARCH" in stage
-    assert "amd64) platform=linux_x86_64" in stage
-    assert "arm64) platform=linux_aarch64" in stage
-    assert "-m infrahub_sync.adapter_files.image" in stage
-    assert '--platform "${platform}"' in stage
-    assert f"--additional-index {URLLIB3_FUTURE_ISOLATION_INDEX}" in stage
-    # The download step has a cache of its own; the stage mounts none that a later build reads.
-    assert "--mount=type=cache" not in stage
-
-
-def test_the_build_all_task_passes_the_isolation_index() -> None:
-    """`invoke adapters.build-all` is the same caller as the image stage (FR-082)."""
-    from infrahub_sync.adapter_files import image
-
-    source = Path(adapter_tasks.__file__).read_text(encoding="utf-8")
-
-    assert image.URLLIB3_FUTURE_ISOLATION_INDEX == URLLIB3_FUTURE_ISOLATION_INDEX
-    assert "additional_indexes=(URLLIB3_FUTURE_ISOLATION_INDEX,)" in source
+def test_the_image_does_not_build_copy_or_list_adapters() -> None:
+    """T222, T284: the image carries no adapter and no `image_adapters.json`."""
+    dockerfile = DOCKERFILE.read_text()
+    assert "FROM build AS adapter-files" not in dockerfile
+    assert "COPY adapters " not in dockerfile
+    assert "image_adapters" not in dockerfile
 
 
 # The SDK update workflow runs unattended: it checks a branch out, moves the locked
@@ -1095,19 +1000,15 @@ def test_the_sdk_update_pull_request_targets_the_matrix_branch() -> None:
 # --------------------------------------------------------------------------
 # Files that depend on the version and the lock of the repository root
 # --------------------------------------------------------------------------
-# Each lock under `adapters/` records the version and the requirements of
-# `infrahub-sync`, which it reads from the root; the `adapters` job runs
-# `uv sync --locked` against it. `infrahub_sync/provided_libraries.json` states the
-# version and the locked service libraries; tests/test_provided_libraries.py compares
-# it with `uv.lock`, and checks that each adapter lock holds each provided library at
-# the version that the file states (spec 031, FR-048a). A workflow that changes the
-# root version or lock refreshes both, the file first, and commits them, or its pull
-# request fails CI.
+# `infrahub_sync/provided_libraries.json` states the version and the locked service
+# libraries; tests/test_provided_libraries.py compares it with `uv.lock`. A workflow
+# that changes the root version or lock refreshes the file and commits it, or its pull
+# request fails CI. The adapter projects and their locks are in
+# `opsmill/infrahub-sync-adapters` (spec 031, T284), so no workflow locks them here.
 VERSION_WRITE = re.compile(r"\buv version\s+(?!-)")
 ROOT_LOCK_WRITE = re.compile(r"\buv lock\b(?!\s+--check)")
-ADAPTER_LOCK_TASK = "adapters.lock"
+REMOVED_TASKS = ("adapters.lock", "adapters.build-all", "adapters.publish-local")
 PROVIDED_LIBRARIES_TASK = "adapters.provided-libraries"
-ADAPTER_LOCKS = "adapters/*/uv.lock"
 PROVIDED_LIBRARIES_FILE = "infrahub_sync/provided_libraries.json"
 RELEASE_PREPARATION = WORKFLOWS / "trigger-push-stable.yml"
 RELEASE_PREPARATION_JOB = "prepare_release"
@@ -1147,11 +1048,7 @@ def test_the_case_below_finds_the_release_preparation_and_the_sdk_update() -> No
 
 @pytest.mark.parametrize(("workflow", "job"), root_writing_jobs(), ids=_identify)
 def test_a_job_that_writes_the_root_refreshes_what_depends_on_it(workflow: Path, job: str) -> None:
-    """The provided libraries follow any root write, and the adapter locks follow the provided libraries.
-
-    A change of `uv.lock` alone can change a version that Sync provides, which each
-    adapter lock holds, so the adapter locks follow every root write too.
-    """
+    """The provided libraries follow any root write, and no step runs a removed task of the adapter projects."""
     steps = job_of(workflow, job)["steps"]
     version = _first(steps, lambda step: bool(VERSION_WRITE.search(_runs(step))))
     lock = _first(steps, lambda step: bool(ROOT_LOCK_WRITE.search(_runs(step))))
@@ -1160,22 +1057,15 @@ def test_a_job_that_writes_the_root_refreshes_what_depends_on_it(workflow: Path,
     libraries = _first(steps, _runs_task(PROVIDED_LIBRARIES_TASK))
     assert libraries is not None, f"{workflow.name} {job} does not run `invoke {PROVIDED_LIBRARIES_TASK}`"
     assert libraries > last_write, f"{workflow.name} {job} writes the provided libraries before the root"
-
-    adapter_locks = _first(steps, _runs_task(ADAPTER_LOCK_TASK))
-    assert adapter_locks is not None, f"{workflow.name} {job} writes the root without `invoke {ADAPTER_LOCK_TASK}`"
-    assert adapter_locks > last_write, f"{workflow.name} {job} locks the adapters before the root"
-    # A step can run both tasks: the order of the step comes first, then the order in the step.
-    order = (adapter_locks, _runs(steps[adapter_locks]).find(ADAPTER_LOCK_TASK))
-    assert order > (libraries, _runs(steps[libraries]).find(PROVIDED_LIBRARIES_TASK)), (
-        f"{workflow.name} {job} locks the adapters before it writes the provided libraries"
-    )
+    for removed in REMOVED_TASKS:
+        assert _first(steps, _runs_task(removed)) is None, f"{workflow.name} {job} runs `invoke {removed}`"
 
 
 def test_the_release_preparation_refreshes_after_installing_invoke_and_commits_the_result() -> None:
     """`invoke` comes with the dev extra, and a refreshed file left out of `git add` is lost."""
     steps = job_of(RELEASE_PREPARATION, RELEASE_PREPARATION_JOB)["steps"]
     installs = _first(steps, lambda step: "uv sync --frozen --extra dev" in _runs(step))
-    refresh = _first(steps, _runs_task(ADAPTER_LOCK_TASK))
+    refresh = _first(steps, _runs_task(PROVIDED_LIBRARIES_TASK))
     commit = _first(steps, lambda step: "git add " in _runs(step))
 
     assert installs is not None
@@ -1184,19 +1074,18 @@ def test_the_release_preparation_refreshes_after_installing_invoke_and_commits_t
     assert installs <= refresh < commit
     assert "uv run --no-sync invoke" in _runs(steps[refresh])
     staged = _runs(steps[commit])
-    assert ADAPTER_LOCKS in staged
+    assert "adapters/" not in staged
     assert PROVIDED_LIBRARIES_FILE in staged
 
 
-def test_the_sdk_update_installs_invoke_and_commits_the_provided_libraries_and_the_adapter_locks() -> None:
+def test_the_sdk_update_installs_invoke_and_commits_the_provided_libraries() -> None:
     """The job runs a bare `uv sync`, so each step installs the dev extra itself."""
     libraries = _one_step("write the provided libraries", _runs_task(PROVIDED_LIBRARIES_TASK))
-    adapter_locks = _one_step("lock the adapter projects", _runs_task(ADAPTER_LOCK_TASK))
     commit = _one_step("commit the update", lambda step: "files" in (step.get("with") or {}))
 
     assert "--extra=dev" in _runs(libraries)
-    assert "--extra=dev" in _runs(adapter_locks)
-    assert {PROVIDED_LIBRARIES_FILE, ADAPTER_LOCKS} <= set(commit["with"]["files"].split())
+    assert PROVIDED_LIBRARIES_FILE in commit["with"]["files"].split()
+    assert not [path for path in commit["with"]["files"].split() if path.startswith("adapters/")]
 
 
 # --------------------------------------------------------------------------
@@ -2484,29 +2373,22 @@ esac
 """
 
 
-def test_only_the_two_jobs_that_edit_the_release_notes_of_the_publish_workflow_write() -> None:
+def test_only_the_job_that_edits_the_release_notes_of_the_publish_workflow_writes() -> None:
     job = job_of(PUBLISH_WORKFLOW, "record_image")
-    adapters = job_of(PUBLISH_WORKFLOW, "record_adapters")
 
     assert job["needs"] == "publish_docker_image"
     # A manual dispatch from a branch signs with the branch's identity, which the recorded
     # `cosign` commands refuse, so only a run for a tag records the image.
     assert job["if"] == "inputs.publish && inputs.version != '' && startsWith(github.ref, 'refs/tags/')"
     assert job_permissions(PUBLISH_WORKFLOW, "record_image") == {"contents": "write"}
-    # The adapter section (decision K) is appended after the image section, never at the same
-    # time, and only for a release of Sync at its tag.
-    assert adapters["needs"] == "record_image"
-    assert adapters["if"] == (
-        "inputs.publish && inputs.version != '' && inputs.adapter == '' && startsWith(github.ref, 'refs/tags/')"
-    )
-    assert job_permissions(PUBLISH_WORKFLOW, "record_adapters") == {"contents": "write"}
+    assert "record_adapters" not in jobs(PUBLISH_WORKFLOW)
     assert permissions(PUBLISH_WORKFLOW) == {"contents": "read"}
     writers = [
         name
         for name in jobs(PUBLISH_WORKFLOW)
         if (job_permissions(PUBLISH_WORKFLOW, name) or {}).get("contents") == "write"
     ]
-    assert writers == ["record_image", "record_adapters"]
+    assert writers == ["record_image"]
 
 
 def test_the_release_trigger_grants_the_write_the_record_job_needs() -> None:
@@ -2574,371 +2456,33 @@ def test_the_documented_identity_is_the_release_notes_identity() -> None:
 
 
 # --------------------------------------------------------------------------
-# release of one adapter (spec 031, FR-047, FR-077, FR-081, FR-082, SC-009)
+# no release of an adapter from this repository (spec 031, T284)
 # --------------------------------------------------------------------------
-# trigger-adapter-release.yml releases one maintained adapter: it checks the name,
-# the version and the tag, builds the prebuilt files with the one build code, sends
-# the package to PyPI through workflow-publish.yml, and creates the tag
-# `adapters/<name>/<version>` and a GitHub release at it with the files attached.
+# The adapters are released in `opsmill/infrahub-sync-adapters`. This repository
+# releases Sync and its image only.
 ADAPTER_RELEASE_WORKFLOW = WORKFLOWS / "trigger-adapter-release.yml"
 CI_IMAGE_WORKFLOW = WORKFLOWS / "ci-docker-image.yml"
 PUSH_STABLE_WORKFLOW = WORKFLOWS / "trigger-push-stable.yml"
-ISOLATION_INDEX = "https://jawah.github.io/urllib3.future/isolation/simple/"
-IMAGE_PLATFORMS = {"linux_x86_64", "linux_aarch64"}
-PROVIDED_LIBRARIES_PATH = REPO_ROOT / "infrahub_sync" / "provided_libraries.json"
-
-
-def _adapter_release_step(job: str, what: str, matches: Callable[[dict], bool]) -> tuple[int, dict]:
-    return _step_running(job_of(ADAPTER_RELEASE_WORKFLOW, job)["steps"], what, matches)
-
-
-def _image_python_tag() -> str:
-    """Return the CPython tag of the Python of the Sync image, read from its base image."""
-    match = re.search(r"^FROM python:(\d+)\.(\d+)-", DOCKERFILE.read_text(encoding="utf-8"), re.MULTILINE)
-    assert match, "the Dockerfile names no python base image"
-    return f"cp{match[1]}{match[2]}"
-
-
-def test_an_adapter_release_is_dispatched_for_one_adapter_project() -> None:
-    inputs = triggers_of(ADAPTER_RELEASE_WORKFLOW)["workflow_dispatch"]["inputs"]
-
-    assert triggers(ADAPTER_RELEASE_WORKFLOW) == {"workflow_dispatch"}
-    assert ADAPTER_RELEASE_WORKFLOW not in reachable_from_an_event()
-    assert ADAPTER_RELEASE_WORKFLOW not in pull_request_reachable()
-    assert inputs["adapter"]["type"] == "choice"
-    assert inputs["adapter"]["required"] is True
-    assert inputs["adapter"]["options"] == [project.name for project in adapter_tasks.adapter_projects()]
-    assert inputs["version"] == {**inputs["version"], "type": "string", "required": True}
-    assert concurrency_group(ADAPTER_RELEASE_WORKFLOW) == "adapter-release-${{ inputs.adapter }}"
-
-
-def test_an_adapter_release_refuses_a_foreign_ref_before_anything_else() -> None:
-    steps = job_of(ADAPTER_RELEASE_WORKFLOW, "check")["steps"]
-
-    assert _refuses_a_foreign_ref(steps[0])
-    for name, job in jobs(ADAPTER_RELEASE_WORKFLOW).items():
-        if name != "check":
-            assert "check" in _needs(job), f"{name} does not wait for the check of the ref"
-
-
-def test_each_job_of_an_adapter_release_asks_for_the_least_access() -> None:
-    assert permissions(ADAPTER_RELEASE_WORKFLOW) == {"contents": "read"}
-    assert job_permissions(ADAPTER_RELEASE_WORKFLOW, "check") == {"contents": "read"}
-    assert job_permissions(ADAPTER_RELEASE_WORKFLOW, "build_files") == {"contents": "read"}
-    assert job_permissions(ADAPTER_RELEASE_WORKFLOW, "release") == {"contents": "write"}
-    # GitHub refuses a call whose caller grants less than the jobs of the called workflow
-    # request, the skipped image jobs included; the publish workflow itself reads only.
-    assert job_permissions(ADAPTER_RELEASE_WORKFLOW, "publish_package") == {"contents": "write", "id-token": "write"}
-    assert job_of(PUBLISH_WORKFLOW, "publish_adapter_packages")["permissions"] == {"contents": "read"}
-
-
-def test_an_adapter_release_checks_the_adapter_the_version_and_a_new_tag() -> None:
-    _index, step = _adapter_release_step("check", "check the release", lambda step: step.get("id") == "check")
-    run = str(step["run"])
-
-    assert step["env"] == {"ADAPTER": "${{ inputs.adapter }}", "VERSION": "${{ inputs.version }}"}
-    assert "invoke release.check-adapter-release" in run
-    assert '--adapter "${ADAPTER}" --version "${VERSION}" --output "${GITHUB_OUTPUT}"' in run
-    assert 'TAG="adapters/${ADAPTER}/${VERSION}"' in run
-    assert 'git rev-parse -q --verify "refs/tags/${TAG}"' in run
-    assert job_of(ADAPTER_RELEASE_WORKFLOW, "check")["outputs"] == {
-        "tag": "${{ steps.check.outputs.tag }}",
-        "prerelease": "${{ steps.check.outputs.prerelease }}",
-    }
-
-
-def test_an_adapter_release_builds_with_the_one_build_code_for_the_image() -> None:
-    job = job_of(ADAPTER_RELEASE_WORKFLOW, "build_files")
-    _index, step = _adapter_release_step(
-        "build_files", "build the file", lambda step: "infrahub-sync adapters build" in str(step.get("run"))
-    )
-    run = str(step["run"])
-    environment = load(ADAPTER_RELEASE_WORKFLOW)["env"]
-    provided = yaml.safe_load(PROVIDED_LIBRARIES_PATH.read_text(encoding="utf-8"))
-
-    assert set(job["strategy"]["matrix"]["platform"]) == IMAGE_PLATFORMS
-    assert job["env"]["PLATFORM"] == "${{ matrix.platform }}"
-    assert 'uv run --no-sync infrahub-sync adapters build "adapters/${ADAPTER}"' in run
-    assert '--platform "${PLATFORM}"' in run
-    assert '--python-tag "${PYTHON_TAG}"' in run
-    assert f'--additional-index "${{{ISOLATION_INDEX_VARIABLE}}}"' in run
-    assert environment["PYTHON_TAG"] == _image_python_tag() == provided["python_tag"]
-    assert environment[ISOLATION_INDEX_VARIABLE] == ISOLATION_INDEX
-    assert f"--additional-index {ISOLATION_INDEX}" in DOCKERFILE.read_text(encoding="utf-8")
-    assert "sha256sum --check --strict" in run
-
-
-def test_an_adapter_release_publishes_its_package_through_the_one_route_to_pypi() -> None:
-    job = job_of(ADAPTER_RELEASE_WORKFLOW, "publish_package")
-
-    assert called_workflow(job) == PUBLISH_WORKFLOW
-    assert set(_needs(job)) == {"check", "build_files"}
-    assert job["with"] == {"adapter": "${{ inputs.adapter }}", "version": "${{ inputs.version }}", "publish": True}
-    assert job["secrets"] == "inherit"
-
-
-def test_the_tag_and_the_github_release_come_after_the_package() -> None:
-    job = job_of(ADAPTER_RELEASE_WORKFLOW, "release")
-
-    assert set(_needs(job)) == {"check", "build_files", "publish_package"}
-
-
-def _run_adapter_release(tmp_path: Path, files: dict[str, bytes], prerelease: str = "false") -> StepRun:
-    """Run the step that creates the adapter release with `files` downloaded, keyed `<artifact>/<file>`."""
-    _index, step = _adapter_release_step(
-        "release", "create the release", lambda step: "gh release create" in str(step.get("run"))
-    )
-    for relative, content in files.items():
-        path = tmp_path / "downloaded" / relative
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(content)
-    environment = {
-        "ADAPTER": "netbox",
-        "VERSION": "1.5.0",
-        "TAG": "adapters/netbox/1.5.0",
-        "PRERELEASE": prerelease,
-        "REPOSITORY": "opsmill/infrahub-sync",
-        "RUNNER_TEMP": str(tmp_path),
-    }
-    return _run_step(str(step["run"]), environment)
-
-
-def test_an_adapter_release_attaches_one_py3_any_file_and_never_takes_latest(tmp_path: Path) -> None:
-    name = "netbox-1.5.0-py3-any.adapter.zip"
-    run = _run_adapter_release(
-        tmp_path, {f"adapter-file-linux_x86_64/{name}": b"same", f"adapter-file-linux_aarch64/{name}": b"same"}
-    )
-
-    assert run.returncode == 0, run.output
-    assert run.argv[:3] == ["release", "create", "adapters/netbox/1.5.0"]
-    assert run.argv[run.argv.index("--target") + 1] == "0" * 40
-    assert "--latest=false" in run.argv
-    assert "--prerelease" not in run.argv
-    assert [Path(arg).name for arg in run.argv if arg.endswith(".adapter.zip")] == [name]
-
-
-def test_an_adapter_release_attaches_one_file_for_each_processor_type(tmp_path: Path) -> None:
-    amd64 = "ipfabricsync-1.5.0-cp313-linux_x86_64.adapter.zip"
-    arm64 = "ipfabricsync-1.5.0-cp313-linux_aarch64.adapter.zip"
-    run = _run_adapter_release(
-        tmp_path,
-        {f"adapter-file-linux_x86_64/{amd64}": b"amd64", f"adapter-file-linux_aarch64/{arm64}": b"arm64"},
-        prerelease="true",
-    )
-
-    assert run.returncode == 0, run.output
-    assert sorted(Path(arg).name for arg in run.argv if arg.endswith(".adapter.zip")) == sorted([amd64, arm64])
-    assert "--prerelease" in run.argv
-    assert "--latest=false" in run.argv
-
-
-def test_an_adapter_release_refuses_two_different_files_of_one_name(tmp_path: Path) -> None:
-    name = "netbox-1.5.0-py3-any.adapter.zip"
-    run = _run_adapter_release(
-        tmp_path, {f"adapter-file-linux_x86_64/{name}": b"one", f"adapter-file-linux_aarch64/{name}": b"two"}
-    )
-
-    assert run.returncode != 0
-    assert f"different files named {name}" in run.output
-    assert run.argv == [], "no tag and no release are created"
-
-
-@pytest.mark.parametrize("project", adapter_tasks.adapter_projects(), ids=lambda project: project.name)
-def test_the_release_tag_of_each_adapter_is_a_reference_of_an_adapter_source(project: Path) -> None:
-    """An administrator installs a released version from an adapter source at its tag (FR-020)."""
-    version = re.search(r'^version = "([^"]+)"', (project / "pyproject.toml").read_text(encoding="utf-8"), re.MULTILINE)
-    assert version
-
-    tag = release_tasks.adapter_release_tag(project.name, version[1])
-
-    assert tag == f"adapters/{project.name}/{version[1]}"
-    assert reference_refusal(tag) is None
-    assert not fnmatch(tag, PREVIOUS_SYNC_TAG_PATTERN), "the tag of an adapter is never the previous tag of Sync"
-
-
-# --------------------------------------------------------------------------
-# an adapter release and the release route of Sync
-# --------------------------------------------------------------------------
 PREVIOUS_SYNC_TAG_PATTERN = "[0-9]*"
 
 
-def test_the_release_route_of_sync_ignores_a_release_at_an_adapter_tag() -> None:
-    assert job_of(TRIGGER_RELEASE_WORKFLOW, "publish")["if"] == "${{ !startsWith(github.ref_name, 'adapters/') }}"
+def test_no_workflow_releases_an_adapter() -> None:
+    assert not ADAPTER_RELEASE_WORKFLOW.exists()
+    for event in ("workflow_dispatch", "workflow_call"):
+        assert "adapter" not in (triggers_of(PUBLISH_WORKFLOW)[event].get("inputs") or {})
+    assert "publish_adapter_packages" not in jobs(PUBLISH_WORKFLOW)
+    assert "if" not in job_of(TRIGGER_RELEASE_WORKFLOW, "publish")
 
 
-def test_the_previous_tag_of_sync_is_never_an_adapter_tag() -> None:
+def test_the_previous_tag_of_sync_starts_with_a_digit() -> None:
     steps = job_of(PUSH_STABLE_WORKFLOW, "prepare_release")["steps"]
     (step,) = [step for step in steps if step.get("id") == "previoustag"]
 
     assert step["with"]["pattern"] == PREVIOUS_SYNC_TAG_PATTERN
     assert fnmatch("3.0.0", PREVIOUS_SYNC_TAG_PATTERN)
-    assert not fnmatch("adapters/netbox/1.5.0", PREVIOUS_SYNC_TAG_PATTERN)
 
 
-# --------------------------------------------------------------------------
-# the adapter packages and the adapter section of a Sync release (FR-077, decision K)
-# --------------------------------------------------------------------------
-
-
-@pytest.mark.parametrize("event", ["workflow_dispatch", "workflow_call"])
-def test_the_publish_workflow_takes_one_adapter_as_an_input(event: str) -> None:
-    declared = triggers_of(PUBLISH_WORKFLOW)[event]["inputs"]["adapter"]
-
-    assert declared["type"] == "string"
-    assert isinstance(declared["default"], str)
-    assert not declared["default"], "an empty adapter publishes Sync and its image"
-
-
-def test_a_release_of_one_adapter_publishes_neither_sync_nor_its_image() -> None:
-    """The image jobs need the Sync package job, so they are skipped with it."""
-    assert job_of(PUBLISH_WORKFLOW, "publish_to_pypi")["if"] == "inputs.adapter == ''"
-    assert _needs(job_of(PUBLISH_WORKFLOW, "docker_meta")) == ("publish_to_pypi",)
-    assert "publish_to_pypi" in _ancestors(
-        "record_adapters", {name: _needs(job) for name, job in jobs(PUBLISH_WORKFLOW).items()}
-    )
-
-
-def test_the_adapter_packages_are_published_by_the_mechanism_of_the_sync_package() -> None:
-    job = job_of(PUBLISH_WORKFLOW, "publish_adapter_packages")
-    (sync_upload,) = [step for step in job_of(PUBLISH_WORKFLOW, "publish_to_pypi")["steps"] if _publishes(step)]
-    (upload,) = [step for step in job["steps"] if _publishes(step)]
-    (build,) = [step for step in job["steps"] if "uv build" in str(step.get("run"))]
-
-    # Runs after the Sync package in a Sync release, and alone when that job is skipped.
-    assert job["needs"] == "publish_to_pypi"
-    assert job["if"] == "${{ !cancelled() && !failure() }}"
-    assert upload["if"] == "inputs.publish"
-    assert upload["env"]["UV_PUBLISH_TOKEN"] == sync_upload["env"]["UV_PUBLISH_TOKEN"]
-    assert 'uv publish --check-url https://pypi.org/simple/ "${FILES[@]}"' in upload["run"]
-    assert 'uv build --no-sources "${project}" --out-dir "${OUTPUT}"' in build["run"]
-    assert 'PROJECTS=("adapters/${ADAPTER}")' in build["run"]
-    assert "PROJECTS=(adapters/*/)" in build["run"]
-    assert '[ "${DECLARED}" != "${VERSION}" ]' in build["run"]
-    assert "https://pypi.org/pypi/${NAME}/${DECLARED}/json" in build["run"]
-
-
-def test_the_image_build_hands_its_adapter_list_to_the_release_notes() -> None:
-    steps = job_of(CI_IMAGE_WORKFLOW, "build")["steps"]
-    (read,) = [step for step in steps if "image_adapters.json" in str(step.get("run"))]
-    (upload,) = [step for step in steps if str(step.get("with", {}).get("name", "")).startswith("image-adapters-")]
-
-    assert read["if"] == upload["if"] == "steps.check.outputs.skip == 'false' && inputs.publish"
-    assert 'docker cp "${CONTAINER}:/opt/infrahub-sync/image_adapters.json"' in read["run"]
-    assert "docker create infrahub-sync:smoke" in read["run"]
-    assert upload["with"]["name"] == "image-adapters-${{ matrix.platform == 'linux/amd64' && 'amd64' || 'arm64' }}"
-
-
-def test_the_release_notes_name_the_adapter_versions_of_the_image() -> None:
-    steps = job_of(PUBLISH_WORKFLOW, "record_adapters")["steps"]
-    (download,) = [step for step in steps if str(step.get("uses", "")).startswith("actions/download-artifact@")]
-    (released,) = [step for step in steps if "gh release download" in str(step.get("run"))]
-    (notes,) = [step for step in steps if "invoke release.adapter-notes-section" in str(step.get("run"))]
-
-    assert download["with"]["pattern"] == "image-adapters-*"
-    assert "git tag --list 'adapters/*/*'" in released["run"]
-    assert "--pattern '*-py3-any.adapter.zip' --pattern '*-linux_x86_64.adapter.zip'" in released["run"]
-    for platform, artifact in (("linux/amd64", "amd64"), ("linux/arm64", "arm64")):
-        assert (
-            f'--image-list "{platform}=${{RUNNER_TEMP}}/image-adapters/image-adapters-{artifact}/image_adapters.json"'
-            in notes["run"]
-        )
-    assert '--released "${RUNNER_TEMP}/released"' in notes["run"]
-    assert f"grep -q '^{release_tasks.ADAPTER_NOTES_HEADING}$' release-body.md" in notes["run"]
-    assert 'gh release edit "${VERSION}"' in notes["run"]
-
-
-@pytest.mark.parametrize(
-    ("drafted_from", "drafted", "admitted"),
-    [("adapters/netbox/1.5.0", "1.5.1", False), ("3.0.0", "3.0.1", True), ("", "0.0.1", True)],
-    ids=["after-an-adapter-release", "after-a-sync-release", "no-release-yet"],
-)
-def test_the_labels_never_draft_a_sync_version_from_an_adapter_release(
-    drafted_from: str, drafted: str, *, admitted: bool
-) -> None:
-    """The drafter reads `1.5.0` out of `adapters/netbox/1.5.0` and would prepare Sync `1.5.1`."""
-    _index, step = _step_running(prepare_release_steps(), "normalise the version", lambda s: s.get("id") == "normalize")
-
-    run = _run_step(str(step["run"]), {"INPUT_VERSION": "", "DRAFTED_VERSION": drafted, "DRAFTED_FROM": drafted_from})
-    typed = _run_step(
-        str(step["run"]), {"INPUT_VERSION": "3.1.0", "DRAFTED_VERSION": drafted, "DRAFTED_FROM": drafted_from}
-    )
-
-    assert step["env"]["DRAFTED_FROM"] == "${{ steps.version.outputs.current-version }}"
-    assert (run.returncode == 0) is admitted, run.output
-    assert run.outputs == ({"version": drafted} if admitted else {})
-    assert typed.returncode == 0, typed.output
-    assert typed.outputs == {"version": "3.1.0"}, "a typed version is the maintainer's decision"
-
-
-def _build_adapter_packages(adapter: str, version: str, status: str) -> StepRun:
-    """Run the step that builds the adapter packages, with PyPI answering `status` for every version."""
-    (step,) = [
-        step
-        for step in job_of(PUBLISH_WORKFLOW, "publish_adapter_packages")["steps"]
-        if "uv build" in str(step.get("run"))
-    ]
-    files = {"adapters/netbox/pyproject.toml": '[project]\nname = "infrahub-sync-netbox"\nversion = "1.5.0"\n'}
-    if sys.version_info < (3, 11):
-        # The step runs `uv run --python 3.13 python`, and `uv` is stubbed with the interpreter of
-        # this test run, which is 3.10 in the Python 3.10 legs and has no `tomllib`. `python -c`
-        # imports first from its working directory, so this module gives the step the same parser
-        # from `tomli`, which pytest requires on 3.10. On 3.11 or later the step reads the standard one.
-        files["tomllib.py"] = "from tomli import TOMLDecodeError, load, loads  # noqa: F401\n"
-    return _run_step(
-        str(step["run"]),
-        {"ADAPTER": adapter, "VERSION": version, "RUNNER_TEMP": "."},
-        status,
-        stubs=("curl",),
-        files=files,
-    )
-
-
-@pytest.mark.parametrize("adapter", ["netbox", ""], ids=["one-adapter", "sync-release"])
-def test_a_version_that_pypi_holds_is_not_built_again(adapter: str) -> None:
-    run = _build_adapter_packages(adapter, "1.5.0", "200")
-
-    assert run.returncode == 0, run.output
-    assert "PyPI holds infrahub-sync-netbox 1.5.0 already" in run.output
-    assert run.argv[-1] == "https://pypi.org/pypi/infrahub-sync-netbox/1.5.0/json"
-
-
-def test_a_release_of_one_adapter_refuses_another_version_than_its_project() -> None:
-    run = _build_adapter_packages("netbox", "1.6.0", "404")
-
-    assert run.returncode != 0
-    assert "adapters/netbox states the version 1.5.0, not 1.6.0" in run.output
-    assert run.argv == [], "PyPI is not asked about a refused version"
-
-
-def test_an_unexpected_answer_of_pypi_stops_the_build() -> None:
-    run = _build_adapter_packages("", "3.1.0", "503")
-
-    assert run.returncode != 0
-    assert "PyPI answered 503 for infrahub-sync-netbox 1.5.0" in run.output
-
-
-def test_the_adapter_lists_of_the_image_are_attached_to_the_sync_release(tmp_path: Path) -> None:
-    """contracts/adapter-file.md: the list is attached to each Sync release, one for each processor type."""
-    steps = job_of(PUBLISH_WORKFLOW, "record_adapters")["steps"]
-    notes = next(index for index, step in enumerate(steps) if "release.adapter-notes-section" in str(step.get("run")))
-    attach = next(index for index, step in enumerate(steps) if "gh release upload" in str(step.get("run")))
-    for arch in ("amd64", "arm64"):
-        listed = tmp_path / "image-adapters" / f"image-adapters-{arch}" / "image_adapters.json"
-        listed.parent.mkdir(parents=True)
-        listed.write_text(f'{{"image_adapters": [], "arch": "{arch}"}}', encoding="utf-8")
-
-    run = _run_step(
-        str(steps[attach]["run"]),
-        {"VERSION": "3.1.0", "REPOSITORY": "opsmill/infrahub-sync", "RUNNER_TEMP": str(tmp_path)},
-    )
-
-    assert notes < attach, "the lists are checked against the adapter projects before they are attached"
-    assert run.returncode == 0, run.output
-    assert run.argv[:3] == ["release", "upload", "3.1.0"]
-    assert "--clobber" in run.argv
-    attached = [Path(arg) for arg in run.argv if arg.endswith(".json")]
-    assert [path.name for path in attached] == ["image_adapters.linux-amd64.json", "image_adapters.linux-arm64.json"]
-    assert [path.read_text(encoding="utf-8") for path in attached] == [
-        '{"image_adapters": [], "arch": "amd64"}',
-        '{"image_adapters": [], "arch": "arm64"}',
-    ]
+def test_no_workflow_reads_or_attaches_an_adapter_list_of_the_image() -> None:
+    """T222: the image holds no `image_adapters.json`, so no step copies it out or attaches it."""
+    for path in (CI_IMAGE_WORKFLOW, PUBLISH_WORKFLOW):
+        assert "image_adapters" not in path.read_text(encoding="utf-8"), path.name

@@ -343,12 +343,12 @@ Do not edit `CHANGELOG.md` or the version in `pyproject.toml` manually. Both are
 ## Adding a new adapter
 
 [Adding an adapter](development/guides/adding-an-adapter.md) is the single procedure. A new source
-adapter is a project of its own under `adapters/<name>/`, built into an adapter file that an
-administrator registers through the Sync API. The guide covers the project, its declaration, its
-tests and the test of its adapter file, the example and its registry envelope, the documentation
+adapter is a project of its own under `adapters/<name>/` of `opsmill/infrahub-sync-adapters`, which an
+administrator installs from a Git repository through the Sync API. The guide covers the project, its declaration, its tests, the
+example and its registry envelope, the documentation
 page, and the read-only `plan` to run in a development deployment before any write.
 
-Sync provides the `infrahub` and `genericrestapi` adapters. For every other source,
+Sync provides only the `infrahub` adapter. For every other source,
 registration requires an active adapter version in the Sync API. The worker loads that version for the run.
 
 ## Invoke tasks

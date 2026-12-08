@@ -25,7 +25,7 @@ Records amended: the approval parts of
 
 This record is the written proposal and the migration plan that the Governance section of the
 constitution requires for an amendment. It amends principle I and sets the constitution version
-to 3.0.0.
+to 4.0.0.
 
 ## Context
 
@@ -58,8 +58,9 @@ The product owner decided to remove plan approval for every destination, for the
   writes to the default branch, its creation with the explicit choice `--write-to-default-branch`;
   for a schedule with branch review, the merge of its proposed change in Infrahub, as before; for
   an automatic resume, the interrupted run's own write, which a person or a schedule started. The
-  constitution version is 3.0.0, because the versioning rule of the constitution counts the
-  redefinition of a principle as a major change.
+  constitution version is 4.0.0, because the versioning rule of the constitution counts the
+  redefinition of a principle as a major change. Records 0067 and 0069 had already set it to
+  3.0.0 for their own amendments of principles III and VI.
 - **The command.** `infrahub-sync approve` is removed, with its client call and its models
   (FR-01).
 - **The route.** `POST /runs/{run_id}/approve` is removed and answers 404, like any unknown

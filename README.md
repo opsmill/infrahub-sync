@@ -205,8 +205,8 @@ Apply never executes those deletes.
 | Webex | Webex → Infrahub |
 | Generic REST API | external system → Infrahub |
 
-The default Sync image includes the IP Fabric and Slurp'it adapter files. Each file carries
-its vendor SDK, so you can use both adapters with the standard worker image.
+The Sync image carries no adapter. An Adapter Manager or an administrator installs each adapter version from a Git
+repository, and each sync worker installs the vendor SDK that the version locks.
 
 ### Choosing your adapter
 
@@ -214,8 +214,9 @@ its vendor SDK, so you can use both adapters with the standard worker image.
 - If your source has a REST API but no dedicated adapter (ServiceNow, Infoblox, internal
   IPAM, and others), start with the Generic REST API adapter. The `examples/` directory
   includes Generic REST API configurations for LibreNMS, Observium, Device42, and PeeringDB.
-- A package can use the built-in `infrahub` and `genericrestapi` adapters. Every other source,
-  including a custom adapter, needs an active version in the Sync API. See the
+- A package can use the built-in `infrahub` adapter. Every other source, the Generic REST API
+  adapter and a custom adapter included, needs an active version in the Sync API. The maintained
+  source adapters live in `opsmill/infrahub-sync-adapters` and are installed from Git. See the
   [local adapters guide](https://feature-v3-develop.infrahub-sync.pages.dev/adapters/local-adapters)
   and the template at `examples/custom_adapter/`.
 

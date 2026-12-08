@@ -18,7 +18,7 @@ deliberate and recorded in `research.md`.
 | Severity | Category | Design reference | Spec reference | Description |
 | --- | --- | --- | --- | --- |
 | Minor | changed | Constraints: "starts after PR #466 merges" | Assumptions; research R5 | Work starts from the PR #466 branch now and is rebased after the merge. Same files; the user asked to start. |
-| Minor | changed | Constitution: "2.0.0" | FR-11; research R7 | The constitution on this branch is 2.3.0 (PR #463), so the major version is 3.0.0. The approved wording is unchanged. Open point for the user. |
+| Minor | changed | Constitution: "2.0.0" | FR-11; research R7 | The constitution on this branch is 2.3.0 (PR #463), so the major version is 3.0.0; after the merge of PR #465, which set 3.0.0, it is 4.0.0. The approved wording is unchanged. |
 | Minor | added | Constraints: "a database is discarded and created again" | Edge cases; data-model; research R1 | An earlier database is refused at start-up through the existing removed-column check, with a message that says to replace it. It makes the design's constraint visible; it is not a migration. |
 | Minor | changed | Documentation: "Archived specs under `dev/specs/archive/` stay" | FR-13; research R2 | The specs that are not archived yet (017 to 034) are also left as records. The design did not consider them. |
 | Minor | changed | Documentation: ADR 0052 and 0056 "approval parts" superseded | FR-12 | Their status says "Amended by ADR 0071", as the implementation plan says; ADR 0037 is "Superseded". |

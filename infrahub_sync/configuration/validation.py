@@ -759,7 +759,7 @@ def validate_for_adapter(
     """Validate a package with the declaration of one adapter version (spec 031, research R12).
 
     This function defines what "validated" means for a configuration version and an adapter
-    version. The registration of a configuration version, an install, an activation, the check
+    version. The registration of a configuration version, an install, the check
     for a schedule and the run all call it, so that a recorded validation means the same thing everywhere:
 
     - the findings of :func:`collect_findings`, with ``declaration`` as the declaration of the
@@ -770,7 +770,7 @@ def validate_for_adapter(
     It does not read the destination schema, and it reads no store and no network.
 
     ``declaration`` is the declaration of the adapter that the source names: the one of the
-    active version, or of the version that an install or an activation makes active. ``None`` gives the finding
+    active version, or of the version that an install makes active. ``None`` gives the finding
     ``missing-adapter``. ``declarations`` gives the declaration of the destination adapter, which
     is part of Sync. ``stored_fields`` answers the field names that a stored credential holds, or
     ``None`` when no credential has the name; a caller that records the result passes a function

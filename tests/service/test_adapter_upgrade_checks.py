@@ -139,7 +139,7 @@ def test_a_run_under_the_later_release_is_refused_at_its_start_before_any_read_a
         "The adapter sample 1.0.0 requires a version of a library that this Sync release does not provide"
     )
     assert "`infrahub-sync adapters install`" in failure["next_action"]
-    assert "`infrahub-sync adapters activate sample <version>`" in failure["next_action"]
+    assert "adapters activate" not in failure["next_action"]
     assert flow_site.projection.read_run_adapter_use("run-later-release") is None
     stored = flow_site.projection.lookup_run("run-later-release").value
     assert stored is not None

@@ -11,12 +11,11 @@ import {
   installFromAdapterSource,
   useInvalidateAdapters,
 } from "#/api/actions";
-import type { AdapterSource, BuildJob } from "#/api/types";
+import type { AdapterSource } from "#/api/types";
 import { announce } from "#/components/announcer";
 import { FOCUS_RAC } from "#/components/classes";
 import {
   addressProblem,
-  CHECK_REASON,
   isOpsmillAddress,
   OPSMILL_ADDRESS,
   type SideSource,
@@ -26,7 +25,8 @@ import {
 import { FormProblem } from "#/features/accounts/shared";
 import { Field, INPUT } from "#/features/runs/form";
 
-import { Actions, AdapterRefusal, ReasonInput } from "./parts";
+import type { InstallOutcome } from "./AnswerPanel";
+import { Actions, AdapterRefusal, answerTitle, ReasonInput } from "./parts";
 
 const TEXT_INPUT = {
   autoComplete: "off",
@@ -162,8 +162,8 @@ export function AddSourceForm({
       }}
     >
       <p className="-mt-2 max-w-[90ch] text-pretty text-foreground-muted text-xs">
-        A Git repository that holds adapter projects. A worker reads it at a tag or a commit and
-        builds the adapter. The token is stored encrypted and no page shows it. Escape cancels.
+        A Git repository that holds adapter projects. The Sync API reads it at a tag or a commit and
+        installs the adapter. The token is stored encrypted and no page shows it. Escape cancels.
       </p>
       {!hasOpsmill && (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl bg-content-muted px-3 py-2 text-[13px]">
@@ -264,7 +264,7 @@ export function AddSourceForm({
             <Field
               id={`${id}-token`}
               label="Token"
-              hint="Read access to the repository is enough. Sync releases it only to the worker of a build."
+              hint="Read access to the repository is enough. The token never leaves the Sync API."
             >
               <input
                 id={`${id}-token`}
@@ -327,22 +327,23 @@ export interface InstallPreset {
   tagIsPrefix: boolean;
 }
 
-type InstallProblem = { field: "source" | "tag" | "reason"; text: string };
+type InstallProblem = { field: "source" | "tag" | "dir"; text: string };
 
 /**
  * The install from one adapter source: "Check" sends the check, "Install without a check" the
- * install. Both answer a build job, which the page follows in place of the form.
+ * install. The Sync API answers in the request; the page shows the answer in place of the form.
+ * A refusal stays next to the form, so the tag can be changed.
  */
 export function SourceInstall({
   source,
   preset,
   onClose,
-  onJob,
+  onAnswer,
 }: {
   source?: SideSource;
   preset?: InstallPreset;
   onClose: () => void;
-  onJob: (job: BuildJob) => void;
+  onAnswer: (outcome: InstallOutcome) => void;
 }) {
   const id = useId();
   const [sourceName, setSourceName] = useState("");
@@ -363,8 +364,11 @@ export function SourceInstall({
     else if (!t) found = { field: "tag", text: "Type the tag or the commit to read." };
     else if (preset?.tagIsPrefix && preset.tag && t === preset.tag)
       found = { field: "tag", text: `Type the version after ${preset.tag}.` };
-    else if (!check && !reason.trim())
-      found = { field: "reason", text: "Type the reason for this install." };
+    else if (!directory.trim())
+      found = {
+        field: "dir",
+        text: "Type the directory of the adapter project, for example adapters/netbox.",
+      };
     setProblem(found);
     setError(undefined);
     if (found) {
@@ -372,21 +376,19 @@ export function SourceInstall({
       return;
     }
     setPending(true);
-    const result = await installFromAdapterSource(
-      {
-        adapterSource: name,
-        reference: t,
-        directory,
-        reason: reason.trim() || CHECK_REASON,
-        check,
-      },
-      crypto.randomUUID()
-    );
+    const request = {
+      adapterSource: name,
+      reference: t,
+      directory: directory.trim(),
+      reason,
+      check,
+    };
+    const result = await installFromAdapterSource(request, crypto.randomUUID());
     setPending(false);
-    if (result.kind === "job") {
-      announce(check ? "The check is waiting for a worker." : "The build is waiting for a worker.");
-      onJob(result.job);
-    } else if (result.kind === "refused") {
+    if (result.kind === "answer") {
+      announce(`${answerTitle(result.answer)}.`);
+      onAnswer({ request, answer: result.answer });
+    } else {
       setError(result.error);
     }
   }
@@ -410,7 +412,7 @@ export function SourceInstall({
       }}
     >
       <p className="-mt-2 max-w-[90ch] text-pretty text-foreground-muted text-xs [overflow-wrap:anywhere]">
-        A worker reads{" "}
+        The Sync API reads{" "}
         <span className="font-mono">{source?.address || "the saved repository"}</span> at the tag or
         the commit. A check reads the declaration and checks the configurations; it installs
         nothing. Escape cancels.
@@ -470,7 +472,7 @@ export function SourceInstall({
         <Field
           id={`${id}-dir`}
           label="Directory"
-          hint="The adapter project in the repository; empty for the root."
+          hint="The directory of the adapter project in the repository, for example adapters/netbox."
         >
           <input
             id={`${id}-dir`}
@@ -482,6 +484,7 @@ export function SourceInstall({
               touch();
             }}
             {...TEXT_INPUT}
+            aria-invalid={problem?.field === "dir" ? true : undefined}
             aria-describedby={`${id}-dir-hint`}
           />
         </Field>
@@ -493,7 +496,6 @@ export function SourceInstall({
               setReason(v);
               touch();
             }}
-            invalid={problem?.field === "reason"}
           />
         </div>
       </fieldset>

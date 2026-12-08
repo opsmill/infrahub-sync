@@ -19,12 +19,10 @@ from invoke import Context
 
 from tasks import dev
 
-from .conftest import CredentialStore, PublishLocal, digest
+from .conftest import CredentialStore, digest
 from .smoke import conftest as smoke_conftest
 
 if TYPE_CHECKING:
-    from pathlib import Path
-
     from invoke.tasks import Task
 
 ADMIN_TOKEN = dev.PUBLIC_INFRAHUB_ADMIN_TOKEN
@@ -415,7 +413,7 @@ def test_dev_restart_recreates_the_sync_containers(context: Context, fake: FakeD
     assert fake.compose_commands() == [
         "docker compose --profile sync --profile infrahub --project-name infrahub-sync-dev "
         "-f development/docker-compose.yml up --detach --wait --wait-timeout 420 --force-recreate --no-deps "
-        "sync-bootstrap sync-api sync-worker sync-build-worker"
+        "sync-bootstrap sync-api sync-worker"
     ]
     assert not any(command.startswith("docker image inspect") for command in fake.commands)
 
@@ -434,7 +432,7 @@ def test_lifecycle_tasks_select_every_profile(
     _body(task_object)(context)
 
     assert fake.compose_commands() == [
-        "docker compose --profile sync --profile infrahub --profile package-index --project-name infrahub-sync-dev "
+        "docker compose --profile sync --profile infrahub --project-name infrahub-sync-dev "
         f"-f development/docker-compose.yml {arguments}"
     ]
 
@@ -569,7 +567,6 @@ def test_the_dev_namespace_holds_the_contract_tasks() -> None:
         "deps",
         "api",
         "worker",
-        "build-worker",
         "frontend",
         "demo",
     }
@@ -815,7 +812,6 @@ def test_dev_preview_starts_netbox_then_the_stack_then_seeds_infrahub(
     monkeypatch.setattr(dev, "netbox_token", lambda _values: "nbt_dev.token")
     monkeypatch.setattr(dev, "ensure_netbox", lambda *_args: events.append("netbox"))
     monkeypatch.setattr(dev, "load_smoke_dataset", lambda _context, address, _token: events.append(f"seed {address}"))
-    monkeypatch.setattr(dev, "_publish_local", lambda _context: events.append("publish-local"))
     real_run = fake.run
 
     def run(command: str, **kwargs: Any) -> _Result:  # noqa: ANN401 -- Invoke's keyword arguments
@@ -827,8 +823,9 @@ def test_dev_preview_starts_netbox_then_the_stack_then_seeds_infrahub(
 
     _body(dev.dev_preview)(context)
 
-    assert events == ["netbox", "publish-local", "up", "seed http://127.0.0.1:8091"]
-    assert "--profile sync --profile infrahub --profile package-index " in fake.compose_commands()[0]
+    assert events == ["netbox", "up", "seed http://127.0.0.1:8091"]
+    assert "--profile sync --profile infrahub " in fake.compose_commands()[0]
+    assert "git-server" not in fake.compose_commands()[0]
     assert environments_with_a_token(fake, ADMIN_TOKEN, "nbt_dev.token") == []
 
 
@@ -859,16 +856,10 @@ def test_the_demo_preset_runs_infrahub_and_netbox_without_the_smoke_dataset() ->
 
     assert demo.local_infrahub
     assert demo.netbox
-    assert demo.package_index
     assert not demo.smoke_dataset
     # `preview` has the same services, and the smoke dataset.
     preview = dev.preset_named("preview")
-    assert (preview.local_infrahub, preview.netbox, preview.smoke_dataset, preview.package_index) == (
-        True,
-        True,
-        True,
-        True,
-    )
+    assert (preview.local_infrahub, preview.netbox, preview.smoke_dataset) == (True, True, True)
 
 
 def test_dev_start_with_the_demo_preset_starts_netbox_and_writes_nothing_into_infrahub(
@@ -883,7 +874,8 @@ def test_dev_start_with_the_demo_preset_starts_netbox_and_writes_nothing_into_in
     _body(dev.dev_start)(context, preset="demo")
 
     assert events == ["netbox"]
-    assert "--profile sync --profile infrahub --profile package-index " in fake.compose_commands()[0]
+    assert "--profile sync --profile infrahub " in fake.compose_commands()[0]
+    assert "git-server" not in fake.compose_commands()[0]
     assert environments_with_a_token(fake, ADMIN_TOKEN, "nbt_dev.token") == []
 
 
@@ -1239,7 +1231,7 @@ def test_check_host_processes_names_dev_api_for_an_answer_that_is_not_a_json_obj
         dev.check_host_processes(settings)
 
 
-# ----- The package index of the stack (spec 031, FR-083) ---------------------------------------
+# ----- The presets and the NetBox adapter of `dev.demo` (spec 031, T285) ------------------------
 
 
 @pytest.mark.parametrize(
@@ -1247,99 +1239,139 @@ def test_check_host_processes_names_dev_api_for_an_answer_that_is_not_a_json_obj
     [
         ("sync", ("sync",)),
         ("infrahub", ("sync", "infrahub")),
-        ("preview", ("sync", "infrahub", "package-index")),
-        ("demo", ("sync", "infrahub", "package-index")),
+        ("preview", ("sync", "infrahub")),
+        ("demo", ("sync", "infrahub")),
     ],
 )
 def test_each_preset_selects_its_profiles(name: str, profiles: tuple[str, ...]) -> None:
-    preset = dev.preset_named(name)
-
-    assert preset.profiles == profiles
-    assert preset.package_index is ("package-index" in profiles)
+    assert dev.preset_named(name).profiles == profiles
 
 
-def test_every_profile_holds_the_package_index_so_the_lifecycle_tasks_reach_it() -> None:
-    assert dev.ALL_PROFILES == ("sync", "infrahub", "package-index")
-    # The host build worker uses the demo index on its published port.
-    assert dev.preset_named("demo").deps_profiles == ("infrahub", "package-index")
-
-
-@pytest.mark.parametrize("preset", ["sync", "infrahub"])
-def test_a_preset_without_the_package_index_does_not_publish_it(
-    context: Context, fake: FakeDocker, preset: str, publish_local: PublishLocal
-) -> None:
-    fake.running = set()
-
-    _body(dev.dev_start)(context, preset=preset)
-
-    assert publish_local.runs == 0
-    assert "package-index" not in fake.compose_commands()[0]
+def test_no_profile_starts_a_git_server() -> None:
+    """The stack installs the adapters from GitHub: it serves no repository of its own."""
+    assert dev.ALL_PROFILES == ("sync", "infrahub")
+    assert dev.preset_named("demo").deps_profiles == ("infrahub",)
 
 
 @pytest.mark.usefixtures("demo")
-def test_dev_demo_gives_the_local_index_to_compose_without_changing_the_sync_api(
-    context: Context, fake: FakeDocker, credential_store: CredentialStore, publish_local: PublishLocal
-) -> None:
+def test_dev_demo_gives_compose_no_build_setting(context: Context, fake: FakeDocker) -> None:
     _body(dev.dev_demo)(context)
 
-    assert publish_local.runs == 1
-    assert not any(call[0] == "add-package-index" for call in credential_store.calls)
     started = [env for command, env in zip(fake.commands, fake.envs, strict=True) if " up --detach --wait " in command]
     assert started
-    assert started[0] is not None
-    assert started[0]["INFRAHUB_SYNC_BUILD_EXTRA_INDEX_URLS"] == dev.DEMO_PACKAGE_INDEX
+    # The build worker and its settings are removed (spec 031, T248): no preset passes a build setting.
+    assert not [name for name in started[0] or {} if name.startswith("INFRAHUB_SYNC_BUILD_")]
 
 
 @pytest.mark.usefixtures("demo")
-def test_a_second_dev_demo_does_not_change_the_sync_api_index(
+def test_dev_demo_installs_the_netbox_adapter_from_github_before_demo_prepare(
+    context: Context,
+    fake: FakeDocker,
+    credential_store: CredentialStore,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv(dev.DEMO_ADAPTER_TOKEN_VARIABLE, raising=False)
+
+    _body(dev.dev_demo)(context)
+
+    adapter_calls = [call for call in credential_store.calls if call[0] in {"create-adapter-source", "install"}]
+    assert adapter_calls == [
+        ("create-adapter-source", "opsmill", "https://github.com/opsmill/infrahub-sync-adapters.git"),
+        ("install", "opsmill", "1814498101e0e9c163ff32e249e587c6423cd021 adapters/netbox"),
+    ]
+    assert credential_store.adapter_source_tokens == {"opsmill": None}
+    assert ("http://127.0.0.1:8001", digest(dev.API_TOKEN)) in credential_store.opened
+    output = capsys.readouterr().out
+    assert output.index("active version of the NetBox adapter is 1.0.0") < output.index("schema: loaded")
+    _prepare_call(fake)
+
+
+@pytest.mark.usefixtures("demo")
+def test_dev_demo_creates_the_adapter_source_with_the_token_the_shell_sets(
+    context: Context, credential_store: CredentialStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """While `opsmill/infrahub-sync-adapters` is private, the Sync API needs a token to read it."""
+    monkeypatch.setenv(dev.DEMO_ADAPTER_TOKEN_VARIABLE, "ghp_demo-source-token")
+
+    _body(dev.dev_demo)(context)
+
+    assert credential_store.adapter_source_tokens == {"opsmill": digest("ghp_demo-source-token")}
+
+
+@pytest.mark.usefixtures("demo")
+def test_a_second_dev_demo_keeps_the_adapter_source(context: Context, credential_store: CredentialStore) -> None:
+    _body(dev.dev_demo)(context)
+    _body(dev.dev_demo)(context)
+
+    created = [call for call in credential_store.calls if call[0] == "create-adapter-source"]
+    installs = [call for call in credential_store.calls if call[0] == "install"]
+    assert len(created) == 1
+    assert len(installs) == 2
+
+
+@pytest.mark.usefixtures("demo")
+def test_dev_demo_uses_an_adapter_source_that_bootstrap_registered_without_git_suffix(
     context: Context, credential_store: CredentialStore
 ) -> None:
+    credential_store.adapter_sources["opsmill"] = "https://github.com/opsmill/infrahub-sync-adapters"
+
     _body(dev.dev_demo)(context)
-    _body(dev.dev_demo)(context)
-    assert not any(call[0] == "add-package-index" for call in credential_store.calls)
+
+    assert not [call for call in credential_store.calls if call[0] == "create-adapter-source"]
+    assert [call for call in credential_store.calls if call[0] == "install"]
 
 
-def test_every_compose_command_trusts_the_development_authority_once_it_exists(
-    context: Context, fake: FakeDocker, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+@pytest.mark.usefixtures("demo")
+def test_dev_demo_stops_when_the_adapter_source_names_another_address(
+    context: Context, fake: FakeDocker, credential_store: CredentialStore
 ) -> None:
-    """The download step of a build in the worker trusts the package index through the CA mount (FR-073)."""
-    monkeypatch.delenv(dev.CA_CERTIFICATES_VARIABLE, raising=False)
-    monkeypatch.setattr(dev, "development_ca_directory", lambda: tmp_path)
-    monkeypatch.setattr(dev, "DEV_ENV_FILE", tmp_path / "missing.env")
+    credential_store.adapter_sources["opsmill"] = "https://example.invalid/other.git"
+
+    with pytest.raises(dev.DevStackError, match="adapters sources delete opsmill"):
+        _body(dev.dev_demo)(context)
+
+    assert not [call for call in credential_store.calls if call[0] == "install"]
+    assert not [command for command in fake.commands if command.startswith(dev.DEMO_PREPARE_COMMAND)]
+
+
+@pytest.mark.usefixtures("demo")
+def test_dev_demo_names_the_refusal_of_the_install(context: Context, credential_store: CredentialStore) -> None:
+    credential_store.install_refusal = (502, "adapter-git-unavailable")
+
+    refused = r"refused the install of adapters/netbox \(502 adapter-git-unavailable\)"
+    with pytest.raises(dev.DevStackError, match=refused):
+        _body(dev.dev_demo)(context)
+
+
+def test_the_sync_api_accepts_the_address_and_the_install_request_of_dev_demo() -> None:
+    """The stand-in client of the tests checks nothing, so the real address rule and request model do."""
+    # The address rule of the Sync API imports `cryptography`, a library of the service profile.
+    pytest.importorskip("cryptography")
+    from infrahub_sync.client.models import AdapterSourceInstallRequest
+    from infrahub_sync.service.adapter_access_actions import address_refusal
+
+    assert address_refusal(dev.DEMO_ADAPTER_ADDRESS) is None
+    request = AdapterSourceInstallRequest.model_validate(
+        {
+            "adapter_source": dev.DEMO_ADAPTER_SOURCE,
+            "reference": dev.DEMO_ADAPTER_COMMIT,
+            "directory": dev.DEMO_ADAPTER_DIRECTORY,
+            "reason": dev.DEMO_ADAPTER_REASON,
+            "check": False,
+        }
+    )
+    assert request.directory == "adapters/netbox"
+
+
+def test_compose_commands_add_no_certificate_authority_folder(
+    context: Context, fake: FakeDocker, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The stack serves no Git repository, so no command sets INFRAHUB_SYNC_CA_CERTIFICATES on its own."""
+    monkeypatch.delenv("INFRAHUB_SYNC_CA_CERTIFICATES", raising=False)
     context.config.run.env = {"KEPT": "1"}
     fake.running = set()
 
     _body(dev.dev_start)(context, preset="infrahub")
-    _body(dev.dev_restart)(context)
 
-    compose_envs = [env for command, env in zip(fake.commands, fake.envs, strict=True) if " up " in command]
-    config_envs = [
-        env for command, env in zip(fake.commands, fake.envs, strict=True) if command.endswith("config --format json")
-    ]
-    assert len(compose_envs) == 2
-    for env in (*compose_envs, *config_envs):
-        assert env == {"KEPT": "1", dev.CA_CERTIFICATES_VARIABLE: str(tmp_path)}
-
-
-def test_a_ca_folder_the_shell_names_is_kept(
-    context: Context, fake: FakeDocker, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    monkeypatch.setenv(dev.CA_CERTIFICATES_VARIABLE, "/etc/team-ca")
-    monkeypatch.setattr(dev, "development_ca_directory", lambda: tmp_path)
-    fake.running = set()
-
-    _body(dev.dev_start)(context, preset="infrahub")
-
-    assert all(env is None or dev.CA_CERTIFICATES_VARIABLE not in env for env in fake.envs)
-
-
-@pytest.mark.parametrize("line", ["INFRAHUB_SYNC_CA_CERTIFICATES=./ca", "export INFRAHUB_SYNC_CA_CERTIFICATES=./ca"])
-def test_a_ca_folder_the_env_file_names_is_kept(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, line: str) -> None:
-    """Compose reads `development/.env`; a value the tasks passed in the environment would replace it."""
-    monkeypatch.delenv(dev.CA_CERTIFICATES_VARIABLE, raising=False)
-    monkeypatch.setattr(dev, "development_ca_directory", lambda: tmp_path)
-    env_file = tmp_path / ".env"
-    env_file.write_text(f"# the team's authority\n{line}\n", encoding="utf-8")
-
-    assert dev.ca_certificates_environment(env_file) == {}
-    assert dev.ca_certificates_environment(tmp_path / "missing.env") == {dev.CA_CERTIFICATES_VARIABLE: str(tmp_path)}
+    assert all(env is None or "INFRAHUB_SYNC_CA_CERTIFICATES" not in env for env in fake.envs)

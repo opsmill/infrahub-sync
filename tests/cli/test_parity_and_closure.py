@@ -145,13 +145,7 @@ CLI_CLIENT_PARITY = (
     ("adapters show NAME", "get_adapter", "GET /adapters/{name}"),
     ("adapters show NAME VERSION", "get_adapter_version", "GET /adapters/{name}/versions/{version}"),
     ("adapters history NAME", "adapter_history", "GET /adapters/{name}/history"),
-    ("adapters install --file FILE", "install_adapter_file", "POST /adapters/install/file"),
-    ("adapters install DIRECTORY", "install_adapter_source", "POST /adapters/install/source"),
-    ("adapters install DIRECTORY", "get_adapter_build", "GET /adapter-builds/{build_job_id}"),
     ("adapters install --source NAME", "install_from_adapter_source", "POST /adapters/install/adapter-source"),
-    ("adapters install --source NAME", "get_adapter_build", "GET /adapter-builds/{build_job_id}"),
-    ("adapters build-status BUILD_JOB_ID", "get_adapter_build", "GET /adapter-builds/{build_job_id}"),
-    ("adapters activate NAME VERSION", "activate_adapter", "POST /adapters/{name}/activate"),
     ("adapters remove NAME VERSION", "remove_adapter_version", "DELETE /adapters/{name}/versions/{version}"),
     ("configs convert PATH", "iter_adapters", "GET /adapters"),
     ("configs convert PATH", "get_adapter_version", "GET /adapters/{name}/versions/{version}"),
@@ -228,13 +222,7 @@ def test_parity_matrix_is_exactly_the_accepted_cli_surface() -> None:
         "get_adapter",
         "get_adapter_version",
         "adapter_history",
-        "install_adapter_file",
-        "install_adapter_source",
-        "get_adapter_build",
         "install_from_adapter_source",
-        "get_adapter_build",
-        "get_adapter_build",
-        "activate_adapter",
         "remove_adapter_version",
         "iter_adapters",
         "get_adapter_version",
@@ -325,8 +313,10 @@ def test_only_shared_client_constructs_sync_api_http_requests() -> None:
     # T071). The health checks call the Prefect server's `/health` and `/ready`, not the Sync API. The shared client serves
     # every route for accounts. The worker's credential client calls the one worker route, with
     # the worker token and its own retry and redaction rules (spec 027, research R6); its answer
-    # holds values, so it does not pass through the shared client.
+    # holds values, so it does not pass through the shared client. The read of wheel metadata calls a
+    # package index during an install, not the Sync API (spec 031, T235).
     assert sorted(constructors) == [
+        Path("infrahub_sync/adapter_files/wheel_metadata.py"),
         Path("infrahub_sync/client/client.py"),
         Path("infrahub_sync/service/credential_client.py"),
         Path("infrahub_sync/service/health.py"),
@@ -468,7 +458,7 @@ def test_workflows_tasks_and_unreleased_changelog_do_not_invoke_removed_commands
     files = list((ROOT / ".github").rglob("*.yml"))
     files.extend((ROOT / ".github").rglob("*.yaml"))
     files.extend((ROOT / "tasks").rglob("*.py"))
-    files.extend(path for path in (ROOT / "scripts").rglob("*") if path.is_file())
+    files.extend(path for path in (ROOT / "scripts").rglob("*") if path.is_file() and "__pycache__" not in path.parts)
     files.extend((ROOT / "changelog").glob("*.md"))
 
     offenders = {

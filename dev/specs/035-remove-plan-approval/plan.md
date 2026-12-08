@@ -52,7 +52,7 @@ Every commit ends with `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`
 `Claude-Session` trailer. Nothing is pushed and no pull request is opened.
 
 1. **Constitution and decision record.** Constitution to the next major version with the
-   Principle I wording of the design (research R7: 3.0.0 on this branch); the review rule that flags "`sync` runs without approval" is updated. New ADR
+   Principle I wording of the design (research R7: 4.0.0 after the merge of PR #465); the review rule that flags "`sync` runs without approval" is updated. New ADR
    `0071-plan-approval-is-removed.md`: the branch of the Git-only adapters
    (`feat/git-only-adapter-alpha`) already uses 0067 to 0070 and also amends the constitution,
    so the number skips them and the version bump is checked again when either branch merges. ADR 0037 is superseded by it; ADR

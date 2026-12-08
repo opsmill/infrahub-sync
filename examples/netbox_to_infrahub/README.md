@@ -4,7 +4,7 @@ The package maps the public NetBox demo into the Infrahub schema library. Before
 it, follow the [NetBox demo tutorial](../../docs/docs/tutorials/netbox-demo-to-infrahub.mdx)
 through **Register the configuration package**. The tutorial is the setup authority for
 the schema-library source revision and a current `nbt_...` token. The Sync API must hold an
-active version of the NetBox adapter file, which carries `pynetbox`: see
+active version of the NetBox adapter, whose lock names `pynetbox`: see
 [NetBox adapter](../../docs/docs/adapters/netbox.mdx#requirements).
 
 Use a fresh Infrahub instance for the tutorial schema. Loading the schema library over an
@@ -26,7 +26,7 @@ of the package before you register it, or register a new version of it with
 `infrahub-sync credentials create netbox-token` and
 `infrahub-sync credentials create infrahub-token` before registering the package.
 
-Connect to a Sync service that holds an [active version of the NetBox adapter file](../../docs/docs/adapters/netbox.mdx#requirements), then
+Connect to a Sync service that holds an [active version of the NetBox adapter](../../docs/docs/adapters/netbox.mdx#requirements), then
 register, plan, review, and apply:
 
 ```bash

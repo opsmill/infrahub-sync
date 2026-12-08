@@ -65,7 +65,6 @@ from infrahub_sync.service.branch_review import (
 )
 from infrahub_sync.service.credential_client import CredentialUnavailableError
 from infrahub_sync.service.settings import (
-    ADAPTER_FILE_MAX_BYTES_ENV,
     ADAPTER_UNPACK_DIR_ENV,
     WORKER_API_URL_ENV,
     WORKER_TOKEN_ENV,
@@ -678,8 +677,10 @@ def adapter_load_details(exc: BaseException) -> dict[str, Any]:
     version or `None` when the adapter has no active version) and, for `adapter-version-not-validated`,
     `findings` with the code and the location of each finding. `error_type_of_import` holds the
     class of the error of an import (`adapter-load-failed`), and `cause_type` the class of a disk
-    error (`adapter-unpack-dir-error`). Every value comes from a typed attribute of
-    `AdapterLoadError`: no message of a finding, no content of the file and no value of a setting.
+    error (`adapter-unpack-dir-error`), and `pending_install` the cause code of the pending install
+    of the adapter by a start, for `adapter-not-installed` (FR-097, T267). Every value comes from a
+    typed attribute of `AdapterLoadError`: no message of a finding, no content of the file and no
+    value of a setting.
 
     A store, database or internal error of the loading step (`AdapterLoadStepError`) has no
     cause code: only `cause_type`, the class of that error (FR-030f). Returns an empty mapping
@@ -701,6 +702,8 @@ def adapter_load_details(exc: BaseException) -> dict[str, Any]:
             {"code": _name(code), "location": quotable_text(location, limit=MAX_FAILURE_CAUSE_TEXT)}
             for code, location in link.findings
         ]
+    if link.pending_cause is not None:
+        details["pending_install"] = {"cause": _name(link.pending_cause)}
     if link.error_type and link.code == "adapter-load-failed":
         details["error_type_of_import"] = _name(link.error_type)
     elif link.error_type:
@@ -708,15 +711,15 @@ def adapter_load_details(exc: BaseException) -> dict[str, Any]:
     return details
 
 
-# The cause codes of `AdapterLoadError` that an install or an activation by an administrator repairs
-# by itself (decision 2 of 2026-11-30): the next action of each one is an install or an activation.
+# The cause codes of `AdapterLoadError` that an install of an adapter version repairs by itself
+# (decision 2 of 2026-11-30, FR-026c): the next action of each one is an install. An earlier version
+# is made active again by an install of its tag (FR-051); no activation exists.
 # The other causes need another action first: a new configuration version
 # (`adapter-override-not-supported`, `adapter-version-not-validated`), a new plan
-# (`adapter-version-changed`: an install or an activation caused it), a file built for the worker
-# (`adapter-platform-mismatch`), a worker that reaches the object store or a file that is the same
-# again (`adapter-file-unavailable`, `adapter-checksum-mismatch`), or a setting of the worker
-# (`adapter-file-too-large`, `adapter-unpack-dir-noexec`), or a disk of the worker
-# (`adapter-unpack-dir-error`, decision 3). A schedule shows that it waits for an adapter action
+# (`adapter-version-changed`: an install caused it), a directory of the worker that is the same as
+# its install again (`adapter-checksum-mismatch`), a setting of the worker
+# (`adapter-unpack-dir-noexec`), or a disk of the worker (`adapter-unpack-dir-error`, decision 3).
+# The causes of the adapter file are removed with it (T222). A schedule shows that it waits for an adapter action
 # only for these. No refusal for the adapter counts toward stopping a schedule.
 ADAPTER_CAUSES_AN_ADAPTER_ACTION_REPAIRS: frozenset[str] = frozenset(
     {
@@ -727,8 +730,6 @@ ADAPTER_CAUSES_AN_ADAPTER_ACTION_REPAIRS: frozenset[str] = frozenset(
         "adapter-library-version",
         "adapter-library-provided",
         "adapter-library-missing",
-        "adapter-file-unreadable",
-        "adapter-entry-outside-file",
         "adapter-load-failed",
     }
 )
@@ -739,7 +740,7 @@ def _adapter_unavailable_template(link: BaseException | None) -> _Template:
 
     One text for each cause code of `AdapterLoadError` (spec 031, `contracts/http-api.md`). The
     adapter name and version come from the typed attributes of the error. No text holds content
-    of the adapter file or a value of a setting.
+    of the adapter or a value of a setting.
     """
     if not isinstance(link, AdapterLoadError):
         return None, None
@@ -747,14 +748,9 @@ def _adapter_unavailable_template(link: BaseException | None) -> _Template:
     version = _name(link.adapter_version)
     adapter = f"The adapter {name} {version}" if version else f"The adapter {name}"
     install = "`infrahub-sync adapters install`"
-    activate = f"`infrahub-sync adapters activate {name} <version>`"
     action = (
-        f"{_ASK_ADAPTER_MANAGER} install another version of the adapter with {install}, or to make a kept "
-        f"version active with {activate}, {_PLAN_AGAIN}"
-    )
-    register_action = (
-        f"{_ASK_ADAPTER_MANAGER} install the adapter file again with {install}, or to make a kept version "
-        f"active with {activate}, {_PLAN_AGAIN}"
+        f"{_ASK_ADAPTER_MANAGER} install another version of the adapter, or an earlier version again, "
+        f"with {install}, {_PLAN_AGAIN}"
     )
     ask_manager = "ask an Adapter Manager to"
     templates: dict[str, _Template] = {
@@ -764,7 +760,12 @@ def _adapter_unavailable_template(link: BaseException | None) -> _Template:
             _NEW_VERSION_WITHOUT_OVERRIDE,
         ),
         "adapter-not-installed": (
-            f"The adapter {name} has no active version in this deployment",
+            f"The adapter {name} has no active version in this deployment"
+            + (
+                ""
+                if link.pending_cause is None
+                else f"; the install of its listed version by a start is pending ({_name(link.pending_cause)})"
+            ),
             f"{_ASK_ADAPTER_MANAGER} install a version of the adapter with `infrahub-sync adapters install`, "
             f"{_PLAN_AGAIN}",
         ),
@@ -786,47 +787,42 @@ def _adapter_unavailable_template(link: BaseException | None) -> _Template:
             action,
         ),
         "adapter-library-missing": (
-            f"{adapter} requires a library that neither its file nor this Sync release has",
+            f"{adapter} requires a library that neither the adapter nor this Sync release has",
             action,
         ),
-        "adapter-platform-mismatch": (
-            f"The file of the adapter {name} {version or ''}".rstrip()
-            + " does not fit the Python version or the processor type of the worker",
-            f"Build a file of the adapter for the Python version and the processor type of the worker, and ask "
-            f"an Adapter Manager to install it with {install}, {_PLAN_AGAIN}",
-        ),
-        "adapter-file-unavailable": (
-            f"The worker cannot read the file of the adapter {name} {version or ''}".rstrip()
-            + " from the object store",
-            f"Check that the worker reaches the object store. When the file is missing there, {ask_manager} "
-            f"install the file again with {install}, or to make a kept version active with {activate}. Then plan "
-            "again.",
-        ),
         "adapter-checksum-mismatch": (
-            f"The file of the adapter {name} {version or ''}".rstrip()
-            + " does not have the size and the SHA-256 that its record states",
-            f"Plan again: the worker reads the object store again. When the plan fails the same way, the file "
-            f"in the object store changed; {ask_manager} install the file again with {install}, or to make a "
-            f"kept version active with {activate}.",
+            f"The installed directory of the adapter {name} {version or ''}".rstrip()
+            + " on the worker does not have the digest that its manifest records, and another stage uses it, "
+            "or its stored source does not have the checksum of the version",
+            f"Plan again once the other stages end: the worker installs the directory again. When the plan fails "
+            f"the same way, {ask_manager} install the version again with {install}.",
         ),
-        "adapter-file-too-large": (
-            f"The file of the adapter {name} {version or ''}".rstrip()
-            + " is larger than a limit on adapter files of this deployment",
-            f"Raise the limit on every worker ({ADAPTER_FILE_MAX_BYTES_ENV} and the two other limits on adapter "
-            f"files), {_PLAN_AGAIN}",
+        # A failed install by the run reuses the codes of the download step (T230).
+        "adapter-package-index-unavailable": (
+            f"The worker could not install {adapter[0].lower()}{adapter[1:]}: a package index did not answer, "
+            "or refused the user name and the password",
+            "Check the package index settings of the workers (INFRAHUB_SYNC_RUNTIME_INDEX_URL, "
+            f"INFRAHUB_SYNC_RUNTIME_EXTRA_INDEX_URLS, INFRAHUB_SYNC_RUNTIME_NETRC_FILE), {_PLAN_AGAIN}",
         ),
-        "adapter-file-unreadable": (
-            f"The file of the adapter {name} {version or ''}".rstrip() + " is not an adapter file that Sync can unpack",
-            register_action,
+        "adapter-library-hash-mismatch": (
+            f"The worker could not install {adapter[0].lower()}{adapter[1:]}: a wheel from the package index does "
+            "not have the hash that the lock of the adapter records",
+            f"Check that the package index serves the files that the lock records, {_PLAN_AGAIN}",
+        ),
+        "adapter-library-no-wheel": (
+            f"The worker could not install {adapter[0].lower()}{adapter[1:]}: the lock records no wheel of a "
+            "library for the processor type of the worker",
+            "Run the workers on linux/amd64 or linux/arm64, which every install checks, "
+            f"or ask an Adapter Manager to install a version whose lock records a wheel for this type, {_PLAN_AGAIN}",
         ),
         "adapter-unpack-dir-noexec": (
-            f"{adapter} holds compiled code, and the worker unpacks adapter files into a directory on a mount "
-            "that does not allow loading compiled code (noexec)",
+            f"{adapter} holds compiled code, and the worker keeps installed adapter versions in a directory on "
+            "a mount that does not allow loading compiled code (noexec)",
             f"Set {ADAPTER_UNPACK_DIR_ENV} on every worker to a directory on a mount that allows it, {_PLAN_AGAIN}",
         ),
         # A condition of the deployment (decision 3): the record holds the class of the error.
         "adapter-unpack-dir-error": (
-            f"{adapter} cannot be unpacked: the directory that the worker unpacks adapter files into gives a "
+            f"{adapter} cannot be loaded: the directory of the installed adapter versions of the worker gives a "
             "disk error",
             f"Check the free space and the permissions of that directory on every worker ({ADAPTER_UNPACK_DIR_ENV} "
             f"when it is set, else the scratch directory of the stage), {_PLAN_AGAIN}",
@@ -835,20 +831,16 @@ def _adapter_unavailable_template(link: BaseException | None) -> _Template:
             f"The stored declaration of the adapter {name} {version or ''}".rstrip() + " cannot be read",
             action,
         ),
-        "adapter-entry-outside-file": (
-            f"A class of the adapter {name} {version or ''}".rstrip() + " was not loaded from its adapter file",
-            action,
-        ),
         "adapter-load-failed": (
             f"{adapter} raised an error when the worker imported it",
             action,
         ),
         # A safeguard of the loading step: an earlier execution of the run recorded another adapter
         # version, and the row of a run never changes. The Sync API does not start a plan or a sync
-        # of a run again. Only a new run repairs it; another install or activation does not.
+        # of a run again. Only a new run repairs it; another install does not.
         "adapter-version-changed": (
             f"An earlier execution of the run used another version of the adapter {name} than "
-            f"{version or 'the version'} that is active now: an install or an activation happened in between",
+            f"{version or 'the version'} that is active now: an install happened in between",
             "Plan again: a new run uses the version of the adapter that is active now.",
         ),
     }

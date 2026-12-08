@@ -1,4 +1,9 @@
-"""Check the pinned image tools against the proxy behavior required for adapter builds."""
+"""Check the `uv` and `git` of the image against a proxy, as the sync worker and the Sync API use them.
+
+The build worker is removed (spec 031, T246): `uv` and `git` of the image serve the install of an
+adapter on the Sync API and on each sync worker, through the proxy and the private certificate
+authority of the operator.
+"""
 
 from __future__ import annotations
 
@@ -9,7 +14,7 @@ from tests.image.conftest import REPO_ROOT, docker
 
 @pytest.mark.docker
 def test_image_uv_and_git_use_the_proxy_and_private_ca(image_ref: str) -> None:
-    """Run the standalone local proxy probe inside the runtime image."""
+    """Run the probe in the image that the sync worker and the Sync API run, with no network."""
     result = docker(
         [
             "run",

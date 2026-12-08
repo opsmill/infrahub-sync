@@ -14,7 +14,7 @@
 | Chunk | Tasks | Outcome | Commits | Flagged |
 | --- | --- | --- | --- | --- |
 | Phase 1, setup | T001–T002 | 2 ✅ | `d379ad367` | Type generation from an in-process OpenAPI dump matches the committed file byte for byte with Python 3.13; with 3.11 only two HTTP status descriptions differ. T033 uses a Python 3.13 environment outside the worktree. |
-| Phase 2, constitution and ADR | T003–T007 | 5 ✅ | `482b7e387` | Constitution 2.3.0 → 3.0.0. The constitution has no history block, so the version is recorded in ADR 0071 and the ADR README, as earlier amendments did. ADR 0052 and 0056 read "Accepted; amended by ADR 0071". |
+| Phase 2, constitution and ADR | T003–T007 | 5 ✅ | `482b7e387` | Constitution 2.3.0 → 3.0.0, and 4.0.0 after the merge of PR #465. The constitution has no history block, so the version is recorded in ADR 0071 and the ADR README, as earlier amendments did. ADR 0052 and 0056 read "Accepted; amended by ADR 0071". |
 | US1, service rules and route | T008–T013 | 6 ✅ | `af75d41c8`, `dc360385b` | Tests outside the task list changed because they used the route (account presentation, account routes, account deletion, free text, role surface, plan format 5). Two automatic-resume "refused" cases now use a `credential-not-found` refusal. |
 | US1, CLI and wording | T014–T018 | 5 ✅ | `f819ab9c6`, `228bd7495` | `ChecksumApprovalRefusal` renamed `ChecksumMismatchRefusal`. An integration test that ran `approve` after an account was disabled was deleted. |
 | US3, automatic resume | T019–T021 | 3 ✅ | `cd6d0d06d` | One test, "the next record ends at once and the run counts once", used the approval setting and was deleted; no other reason ends the next record at once, so that case has no test now. |
@@ -75,7 +75,7 @@ Review mode: command (/code-review)
 - Worked on a branch cut from PR #466 instead of waiting for its merge (research R5).
 - Constitution 3.0.0, not the design's 2.0.0, because this branch already has 2.3.0 from PR #463
   (research R7). `feat/git-only-adapter-alpha` also sets 3.0.0; the second branch to merge takes
-  the next major version.
+  the next major version. PR #465 merged first, so this branch sets 4.0.0.
 - ADR 0071, because `feat/git-only-adapter-alpha` uses 0067 to 0070.
 - An earlier database is refused at start-up through the existing removed-column check (R1).
 - Specs under `dev/specs/` other than this one are left as records, like the archived ones (R2).

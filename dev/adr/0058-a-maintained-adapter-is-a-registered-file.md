@@ -1,6 +1,6 @@
 # 58. A maintained source adapter is a registered file, built from its own project
 
-**Status**: Accepted
+**Status**: Superseded on 2026-12-07 by [ADR 0067](0067-adapters-are-installed-from-git-and-stored-in-the-product-store.md) and [ADR 0069](0069-the-infrahub-and-generic-rest-adapters-leave-the-sync-package.md)
 **Date**: 2026-11-25
 **Source**: `dev/specs/031-registered-adapters/spec.md` (FR-024, FR-033, FR-049),
 `dev/specs/031-registered-adapters/plan.md` (Constitution Check, Delivery order),

@@ -52,7 +52,6 @@ from infrahub_sync import SyncConfig, SyncInstance
 from infrahub_sync.cache.locks import pipeline_lock
 from infrahub_sync.cache.paths import cache_root_for
 from infrahub_sync.cache.sidecars import RunFile
-from infrahub_sync.configuration.capabilities import PACKAGED_DECLARATIONS
 from infrahub_sync.configuration.models import REDACTED
 from infrahub_sync.configuration.storage import UNSUPPORTED_STORE_MESSAGE
 from infrahub_sync.infrahub_errors import cause_chain
@@ -79,7 +78,6 @@ from infrahub_sync.utils import PlanApplier, get_potenda_from_instance
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Iterator
 
-    from infrahub_sync.configuration.capabilities import DeclarationSource
     from infrahub_sync.plan.ownership import WriteOwnership
     from infrahub_sync.plan.review import SavedPlan
     from infrahub_sync.potenda import Potenda
@@ -201,19 +199,6 @@ MAX_SETTINGS_DEPTH = 64
 # collection to learn configuration-derived values after resolution, and lets the code
 # that decrypts or receives a stored value add it before it returns it.
 _REMOTE_SECRET_VALUES: ContextVar[list[str] | None] = ContextVar("remote_secret_values", default=None)
-
-_MISSING_CREDENTIAL_MARKERS = (
-    "must be specified",
-    "must be set",
-    "no token",
-    "missing credential",
-    "requires a valid api token",
-    "requires both username and password",
-)
-# `utils.get_potenda_from_instance` wraps EVERY adapter construction failure with
-# this prefix (utils.py:219,233), and it is the only place the FAILING adapter is
-# named — the adapter's own message never names itself.
-_ADAPTER_INIT_PREFIX = re.compile(r"^Error initializing (?P<adapter>.+?)Adapter:\s*(?P<detail>.*)$", re.DOTALL)
 
 
 class RunValidationError(Exception):
@@ -1400,33 +1385,6 @@ def execute_run(
 # --------------------------------------------------------------------------- #
 
 
-def _missing_credential_hint(detail: str, declarations: DeclarationSource) -> str:
-    """Return the env-var naming suffix for an adapter missing-credential refusal.
-
-    Attribution comes from the `Error initializing <Name>Adapter:` prefix
-    `utils.get_potenda_from_instance` always emits, so the variables named are the
-    FAILING adapter's — not those of whichever system the configuration happens to
-    mention (Infrahub is almost always one side, which made every adapter's missing
-    `url` read as an Infrahub credential problem). Returns `""` — no hint at all —
-    when the message carries no such prefix, when ``declarations`` has no declaration of the
-    named adapter or the declaration states no variable, or when the detail is not a
-    missing-credential refusal.
-    """
-    match = _ADAPTER_INIT_PREFIX.match(detail)
-    if match is None:
-        return ""
-    adapter_key = re.sub(r"[^a-z0-9]", "", match.group("adapter").lower())
-    declaration = declarations.get(adapter_key)
-    env_vars = () if declaration is None else declaration.credential_environment_hints
-    if not env_vars:
-        return ""
-    lowered = match.group("detail").lower()
-    if not any(marker in lowered for marker in _MISSING_CREDENTIAL_MARKERS):
-        return ""
-    joined = " and ".join(env_vars) if len(env_vars) < 3 else ", ".join(env_vars[:-1]) + f", and {env_vars[-1]}"
-    return f" Set the runner-environment variables {joined}."
-
-
 def run_remote_request(
     sync_name: str,
     operation: Literal["plan", "sync"] = "plan",
@@ -1510,20 +1468,8 @@ def run_remote_request(
         # failure into one) and a `RunResult` invariant violation fall through to
         # the stage-naming clause below instead of being mislabeled a credential
         # problem.
-        # The hint is computed from the RAW detail and appended to the REDACTED one:
-        # it emits only environment-variable NAMES, never any detail text, while the
-        # `Error initializing <Name>Adapter:` prefix and the marker phrases it matches
-        # are themselves redaction targets — one collected substring away from
-        # silently dropping the hint the operator needs.
-        raw_detail = str(exc)
-        detail = redact(raw_detail, secrets)
-        # This function was the entry point of the direct Prefect flow, which is retired and no longer
-        # calls it (spec 031, decision of 2026-11-29), so it names the source of the declarations. It
-        # loads no registered adapter file, so no registered declaration is known here: the Sync package
-        # is the only source, and it holds the Infrahub declaration alone. A source adapter therefore gets
-        # no hint on this path. The worker path names a stored credential and never builds this hint.
-        hint = _missing_credential_hint(raw_detail, PACKAGED_DECLARATIONS)
-        msg = f"Failed to initialize the Sync Instance: {detail}{hint}"
+        detail = redact(str(exc), secrets)
+        msg = f"Failed to initialize the Sync Instance: {detail}"
         raise RunExecutionError(msg) from sanitize_exception_chain(exc.__cause__ or exc, secrets)
     except ImportError as exc:
         msg = redact(f"Failed to import an adapter for sync {sync_name!r}: {exc}", secrets)

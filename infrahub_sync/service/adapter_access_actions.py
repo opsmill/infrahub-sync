@@ -40,7 +40,6 @@ from infrahub_sync.execution import LiveSecretValues, register_secret_values
 from infrahub_sync.plan.canonical import canonical_json_bytes
 from infrahub_sync.product_store import (
     AdapterSourceExistsError,
-    AdapterSourceInUseError,
     AdapterSourceNotFoundError,
     EncryptedValue,
     MutationReceipt,
@@ -105,10 +104,6 @@ _SOURCE_EXISTS_MESSAGE = (
     "delete it and create another to change its address"
 )
 _SOURCE_NOT_FOUND_MESSAGE = "no adapter source has the name {name!r}"
-_SOURCE_IN_USE_MESSAGE = (
-    "a build job of the adapter source {name!r} is waiting or building, so it was not deleted; delete it once "
-    "the job ended"
-)
 
 AccessKind = Literal["adapter-source"]
 
@@ -422,12 +417,13 @@ class AdapterAccessActions:
     def delete_source(self, principal: Principal, name: str, idempotency_key: str) -> tuple[int, dict[str, Any]]:
         """Delete an adapter source and its token (``DELETE /adapter-sources/{name}``); answer ``204``.
 
-        The build jobs and the history entries keep their copies of its name and its address.
+        The history entries and the version rows keep their copies of its name and its address. The
+        deletion is not refused while a version was installed from it: the version runs from its
+        stored source (decision of T270).
 
         Raises:
             ServiceAPIError: ``503 credential-key-not-configured``, ``404 adapter-source-not-found``,
-                ``409 adapter-source-in-use`` while a build job of it is ``waiting`` or ``building``
-                (FR-072), or a refusal of the key.
+                or a refusal of the key.
         """
         cipher = self._require_cipher()
         operation = DELETE_SOURCE_OPERATION
@@ -450,16 +446,6 @@ class AdapterAccessActions:
                     404,
                     "adapter-source-not-found",
                     _SOURCE_NOT_FOUND_MESSAGE.format(name=name),
-                ) from None
-            except AdapterSourceInUseError as in_use:
-                raise self._source_refusal(
-                    principal,
-                    operation,
-                    name,
-                    409,
-                    "adapter-source-in-use",
-                    _SOURCE_IN_USE_MESSAGE.format(name=name),
-                    details={"build_jobs": list(in_use.build_job_ids)},
                 ) from None
             logger.info("adapter source deleted", adapter_source=name)
             # `204` has no body, so the receipt holds an empty one.

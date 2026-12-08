@@ -51,8 +51,6 @@ const ADMIN: Principal = {
     "manage-plan-schedules",
     "manage-write-schedules",
   ],
-  source_builds: true,
-  prebuilt_installs: true,
 };
 const OWNER: Principal = {
   actor: "alice",
@@ -60,8 +58,6 @@ const OWNER: Principal = {
   handoff_required_for: [],
   roles: [],
   permissions: ["read-write-schedules", "manage-write-schedules"],
-  source_builds: true,
-  prebuilt_installs: true,
 };
 const OTHER: Principal = {
   actor: "bob",
@@ -69,8 +65,6 @@ const OTHER: Principal = {
   handoff_required_for: [],
   roles: [],
   permissions: [],
-  source_builds: true,
-  prebuilt_installs: true,
 };
 
 /** Reads every schedule and manages none, as an older Sync API can answer. */

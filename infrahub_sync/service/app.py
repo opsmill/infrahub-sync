@@ -1,9 +1,11 @@
 """FastAPI routing for the stable Sync HTTP contract."""
 
-from asyncio import CancelledError, create_task, sleep
+import platform
+from asyncio import CancelledError, create_task, sleep, to_thread
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from contextlib import asynccontextmanager, suppress
 from datetime import datetime
+from functools import partial
 from typing import Annotated, Any, Protocol
 
 import structlog
@@ -31,12 +33,14 @@ from infrahub_sync.configuration.storage import UNSUPPORTED_STORE_MESSAGE, UNSUP
 from infrahub_sync.execution import redaction_scope
 from infrahub_sync.plan.models import PROBLEM_TYPES
 from infrahub_sync.product_store import Account, EventOrder
+from infrahub_sync.product_store.pending_installs import PENDING_RETRY_SECONDS
 
 from . import route_permissions as policy
 from .account_routes import account_router
 from .adapter_access_actions import AdapterAccessActions
 from .adapter_access_routes import adapter_access_router
 from .adapter_actions import AdapterActions, AdapterRegistrationSettings, process_adapter_settings
+from .adapter_bootstrap import converge_listed_adapters
 from .adapter_routes import adapter_router
 from .auth import Principal, PrincipalResolver
 from .compatibility import API_STABILITY, API_VERSIONS, installed_sdk_version, installed_server_version
@@ -56,6 +60,7 @@ from .credential_crypto import CredentialCipher
 from .credential_routes import credential_router
 from .events import ACCOUNT_REFUSED
 from .liveness import RunLivenessReconciler
+from .maintained_adapters import MaintainedAdapter
 from .models import (
     ApplyRunRequest,
     ArtifactListResource,
@@ -82,7 +87,7 @@ from .presentation import RESERVED_ACTORS, AccountNameMiddleware, AccountReader
 from .schedule_routes import schedule_router
 from .schedules import ScheduleService
 from .service import MAX_EVENT_OFFSET, RunService, ServiceAPIError, parse_event_time, require_permission
-from .settings import prebuilt_installs_enabled, source_builds_enabled, validate_settings
+from .settings import validate_settings
 
 logger = structlog.get_logger(__name__)
 
@@ -319,15 +324,12 @@ def _include_routers(
     credential_cipher: CredentialCipher | None,
     authenticate_worker: Callable[..., Principal],
     adapter_settings: AdapterRegistrationSettings,
-    source_builds: bool = True,
-    prebuilt_installs: bool = True,
 ) -> None:
     """Add the routes built outside ``create_app``.
 
     They are the configurations, the schedules, the events, the run logs, the saved
     plan, the accounts, the stored credentials, the registered adapters, and the adapter
-    sources of their builds. ``source_builds`` is the value of
-    ``INFRAHUB_SYNC_SOURCE_BUILDS`` read when the application was built (FR-068a).
+    sources of their builds.
     """
     if configuration_routes is not None:
         if isinstance(configuration_routes, ConfigurationRoutes):
@@ -343,7 +345,7 @@ def _include_routers(
     application.include_router(account_router(service, authenticate, idempotency_key))
     application.include_router(
         credential_router(
-            CredentialActions(service, credential_cipher, source_builds=source_builds),
+            CredentialActions(service, credential_cipher),
             authenticate,
             idempotency_key,
             authenticate_worker,
@@ -351,7 +353,7 @@ def _include_routers(
     )
     application.include_router(
         adapter_router(
-            AdapterActions(service, adapter_settings, source_builds=source_builds, prebuilt_installs=prebuilt_installs),
+            AdapterActions(service, adapter_settings, credential_cipher),
             authenticate,
             idempotency_key,
         )
@@ -543,12 +545,43 @@ def _account_reader(service: RunService) -> AccountReader:
     return read_accounts
 
 
-def _lifespan(reconciler: RunLivenessReconciler | None, schedules: ScheduleService | None) -> Any:
-    """Return the lifespan of the application: the step of its start, then the liveness loop until it stops."""
+def _run_adapter_start(adapter_start: Callable[[], Sequence[object]]) -> Sequence[object]:
+    """Run one pass of the install of the listed adapter versions, in the redaction registry of a pass."""
+    with redaction_scope():
+        return adapter_start()
+
+
+async def _adapter_start_loop(adapter_start: Callable[[], Sequence[object]]) -> None:
+    """Run the pass at start, then again every `PENDING_RETRY_SECONDS` while an install stays pending (FR-097)."""
+    while True:
+        try:
+            pending = await to_thread(_run_adapter_start, adapter_start)
+        except CancelledError:  # pylint: disable=try-except-raise
+            raise
+        except Exception as exc:  # noqa: BLE001  # pylint: disable=broad-exception-caught
+            # The pass records its own refusals; this is an error that it did not expect.
+            logger.error("listed adapter versions not installed: %s", type(exc).__name__)  # noqa: TRY400
+            pending = (exc,)
+        if not pending:
+            return
+        await sleep(PENDING_RETRY_SECONDS)
+
+
+def _lifespan(
+    reconciler: RunLivenessReconciler | None,
+    schedules: ScheduleService | None,
+    adapter_start: Callable[[], Sequence[object]] | None = None,
+) -> Any:
+    """Return the lifespan of the application: the steps of its start, then the liveness loop until it stops.
+
+    With ``adapter_start``, the pass that installs the listed adapter versions runs in a thread, and
+    again every `PENDING_RETRY_SECONDS` while one stays pending; the start does not wait for it.
+    """
 
     @asynccontextmanager
     async def lifespan(_application: FastAPI):
         task = None
+        start_task = None if adapter_start is None else create_task(_adapter_start_loop(adapter_start))
         if schedules is not None:
             await schedules.start()
         if reconciler is not None:
@@ -569,10 +602,11 @@ def _lifespan(reconciler: RunLivenessReconciler | None, schedules: ScheduleServi
         try:
             yield
         finally:
-            if task is not None:
-                task.cancel()
-                with suppress(CancelledError):
-                    await task
+            for running in (task, start_task):
+                if running is not None:
+                    running.cancel()
+                    with suppress(CancelledError):
+                        await running
 
     return lifespan
 
@@ -595,6 +629,7 @@ def create_app(
     credential_cipher: CredentialCipher | None = None,
     health_checker: HealthReporter | None = None,
     adapter_settings: AdapterRegistrationSettings | None = None,
+    listed_adapters: Sequence[MaintainedAdapter] = (),
 ) -> FastAPI:
     """Create the service application from explicit providers.
 
@@ -613,18 +648,33 @@ def create_app(
 
     The adapter routes are always served. ``adapter_settings`` holds what an install checks an
     adapter file against. Without it, the application reads the settings of the process once, here:
-    the limits from the environment, the provided libraries from the Sync package, and the reserved
-    names from the list of the image (spec 031, FR-020). A test passes its own.
+    the limits from the environment and the provided libraries from the Sync package. A test passes
+    its own.
+
+    ``listed_adapters`` is the list of maintained adapters of the Sync package. When it names an
+    adapter, the application installs the listed versions that bootstrap or the migration needs,
+    after its start and every 300 seconds while one stays pending (spec 031, FR-031, FR-032,
+    FR-097). A test that passes none starts no such pass.
 
     Raises:
         ValueError: A service setting such as ``INFRAHUB_SYNC_AUTOMATIC_RESUME`` holds a value that
             is not accepted, so the service does not start.
     """
     validate_settings()
-    # Read once: the value of the process, which `GET /me`, the install routes and the release
-    # route of a build job answer with until the Sync API starts again (FR-068a, FR-068b).
-    source_builds = source_builds_enabled()
-    prebuilt_installs = prebuilt_installs_enabled()
+    adapter_settings = process_adapter_settings() if adapter_settings is None else adapter_settings
+    adapter_start = (
+        partial(
+            converge_listed_adapters,
+            service.accounts.projection,
+            AdapterActions(service, adapter_settings, credential_cipher),
+            tuple(listed_adapters),
+            provided=adapter_settings.provided,
+            machine=platform.machine(),
+            now=service.accounts.now,
+        )
+        if listed_adapters
+        else None
+    )
 
     async def require_declared_route(request: Request) -> None:
         if _route_operation(request) not in policy.DECLARED_ROUTES:
@@ -635,7 +685,7 @@ def create_app(
         dependencies=[Depends(require_declared_route)],
         title="Infrahub Sync API",
         version=installed_server_version(),
-        lifespan=_lifespan(reconciler, schedules),
+        lifespan=_lifespan(reconciler, schedules, adapter_start),
     )
     authenticate = _authenticator(service, resolver)
 
@@ -718,7 +768,7 @@ def create_app(
         content = report.model_dump(mode="json")
         if report.adapters is not None and not signed_in:
             content["adapters"] = report.adapters.without_names().model_dump(
-                mode="json", exclude={"versions", "newer_versions"}
+                mode="json", exclude={"versions", "ready", "preheat_errors", "pending"}
             )
         return JSONResponse(
             status_code=200 if report.status == "healthy" else 503,
@@ -752,7 +802,7 @@ def create_app(
 
     @application.get("/me", responses=ERROR_RESPONSES)
     def get_me(principal: Annotated[Principal, Depends(authenticate)]) -> PrincipalResource:
-        """Return the caller's actor name, administrator flag and whether source builds are on; performs no other action."""
+        """Return the caller's actor name and administrator flag; performs no other action."""
         return PrincipalResource(
             # A principal of the product store carries its account name; the identifier in
             # `actor` is never shown.
@@ -763,8 +813,6 @@ def create_app(
             if principal.delegated_credentials
             else (),
             permissions=tuple(sorted(principal.permissions)),
-            source_builds=source_builds,
-            prebuilt_installs=prebuilt_installs,
         )
 
     @application.post("/runs", status_code=202, response_model=RunResource, responses=ERROR_RESPONSES)
@@ -883,9 +931,7 @@ def create_app(
         schedules=schedules,
         credential_cipher=credential_cipher,
         authenticate_worker=require_worker(service, resolver),
-        adapter_settings=process_adapter_settings() if adapter_settings is None else adapter_settings,
-        source_builds=source_builds,
-        prebuilt_installs=prebuilt_installs,
+        adapter_settings=adapter_settings,
     )
     # Added last, so it is the outermost middleware: the registry is bound before any route,
     # exception handler or other middleware of the request runs, and all of them share it.

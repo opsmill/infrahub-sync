@@ -1,34 +1,39 @@
-"""The removal of an adapter version (spec 031, contracts/http-api.md, research R7 and R13).
+"""The removal of an adapter version by an administrator (spec 031, contracts/http-api.md).
 
 ``DELETE /adapters/{name}/versions/{version}`` calls :meth:`AdapterRemovals.remove`. An
-administrator names a kept adapter version that is not active, and gives a reason. The version goes
-to the state ``removed`` and the object of its adapter file is deleted. The row and the history
-entries stay, so an earlier run, an earlier configuration version and the history still show the
-name and the version (FR-044).
+administrator names an adapter version that is not active, and can give a reason. In one transaction,
+the stored source of the version is removed and the version goes to the state ``removed`` with the
+account, as the expiry task does for ``sync:expiry`` (decision of the product owner of 2026-12-08).
+The row, the history entries and the run records stay, so an earlier run, an earlier configuration
+version and the history still show the name and the version (FR-044).
+
+An unfinished run does not keep the version from this removal. A later verify, apply or resume of a
+saved plan of that version is refused with ``409 adapter-version-removed``, and the message says to
+make a new plan. A stage that is running keeps the directory that it loaded and finishes: a worker
+removes the directory of an inactive version once no stage leases it (FR-030c). The expiry task
+still keeps the stored sources that unfinished runs use (FR-096).
 
 The order of the checks, each of which refuses the request and changes nothing:
 
 1. the permission ``delete-adapter-versions``, in a route dependency (``403 forbidden``);
-2. the reason, which must hold no secret of the process (``422 secret-parameter-refused``);
+2. the reason, when one is given, which must hold no secret of the process
+   (``422 secret-parameter-refused``);
 3. the adapter version: it exists (``404 adapter-version-not-found``) and it is not the active
-   version of its adapter (``409 adapter-version-active``, FR-043). The store runs both in the
+   version of its adapter (``409 adapter-version-active``). The store runs both in the
    transaction that changes the row, after it locks the row of the active version, so a removal
-   and an activation of the same version never both succeed (FR-042).
+   never removes the version that an install made active.
 
-A version that is removed already answers ``200`` with its resource: nothing is written and no
-event is recorded.
-
-The object: the row changes first, and the object is deleted after that transaction. When the object
-store cannot delete the object, the answer is still ``200`` with the state ``removed``, and one log
-line names the adapter version. The object is left in the object store. No run reads the object of
-a removed version, and an install of the same file finds the object present.
+A version that is removed already, by an account or by the expiry task, answers ``200`` with its
+resource: nothing is written and no event is recorded.
 
 Idempotency: the request takes ``Idempotency-Key``. Its receipt stores the answer, so a repeat with
 the same key returns that answer. A refusal releases the receipt, so the same key can be sent again.
 
-Audit: an accepted removal writes ``adapter.removed`` with the row, in the transaction of the row.
-Each refusal writes ``adapter.removal_refused`` with its code. No event, answer or log line holds a
-value of a setting or a byte of the adapter file.
+Audit: an accepted removal writes ``adapter.removed`` with the account and the reason, or no reason, in the
+transaction of the row. A refusal of the permission, of the reason or of the adapter version writes
+``adapter.removal_refused`` with its code. A refusal of the key (``409 idempotency-conflict``,
+``409 idempotency-in-progress``) writes no event. No event,
+answer or log line holds a value of a setting or a byte of the stored source.
 """
 
 from __future__ import annotations
@@ -68,8 +73,8 @@ _IDEMPOTENCY_CONFLICT_MESSAGE = "Idempotency-Key was already used by this actor 
 _IN_PROGRESS_MESSAGE = "the matching request is still being processed"
 _NOT_FOUND_MESSAGE = "no adapter version has this name and this version"
 _ACTIVE_MESSAGE = (
-    "the version {version!r} is the active version of the adapter {name!r}; make another version active with "
-    "`infrahub-sync adapters activate` or install a new version, then remove this version"
+    "the version {version!r} is the active version of the adapter {name!r}; install another version, or an "
+    "earlier version again, with `infrahub-sync adapters install`, then remove this version"
 )
 
 
@@ -80,7 +85,7 @@ class _Request:
     principal: Principal
     name: str
     version: str
-    reason: str
+    reason: str | None
 
 
 class AdapterRemovals:
@@ -101,7 +106,7 @@ class AdapterRemovals:
         self._secrets = tuple(secrets)
 
     def remove(
-        self, principal: Principal, name: str, version: str, reason: str, idempotency_key: str
+        self, principal: Principal, name: str, version: str, reason: str | None, idempotency_key: str
     ) -> tuple[int, dict[str, Any]]:
         """Remove the adapter version, and answer ``200`` with its resource in the state ``removed``.
 
@@ -109,11 +114,11 @@ class AdapterRemovals:
 
         Raises:
             ServiceAPIError: ``422 secret-parameter-refused``, ``404 adapter-version-not-found``,
-                ``409 adapter-version-active``, or a refusal of the key. Nothing changed, and the
-                refusal is recorded.
+                ``409 adapter-version-active``, which are recorded, or a refusal of the key, which is
+                not recorded. Nothing changed.
         """
         request = _Request(principal=principal, name=name, version=version, reason=reason)
-        if not is_free_text(reason, self._secrets):
+        if reason is not None and not is_free_text(reason, self._secrets):
             self._record_refusal(request, "secret-parameter-refused", outcome="refused-secret-parameter")
             raise ServiceAPIError(422, "secret-parameter-refused", REASON_REFUSED_MESSAGE)
         projection = self._access.projection
@@ -173,7 +178,6 @@ class AdapterRemovals:
             version=change.version.adapter_version,
             sha256=change.version.sha256,
             outcome=change.outcome,
-            file_deleted=change.file_deleted,
         )
         assert completed.response_status is not None
         assert completed.response_body is not None

@@ -19,8 +19,6 @@ const principal = {
   administrator: true,
   roles: [],
   permissions: [],
-  source_builds: false,
-  prebuilt_installs: false,
   handoff_required_for: [],
 };
 

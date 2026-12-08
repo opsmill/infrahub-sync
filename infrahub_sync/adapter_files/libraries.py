@@ -31,13 +31,12 @@ from packaging.tags import Tag, compatible_tags, cpython_tags, parse_tag
 from packaging.utils import canonicalize_name
 from packaging.version import InvalidVersion, Version
 
-from infrahub_sync.adapter_files.archive import DIST_INFO_SUFFIX
+from infrahub_sync.adapter_files.archive import DIST_INFO_SUFFIX, ArchiveView
 from infrahub_sync.adapter_files.declaration import DECLARATION_FILE_NAME
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping, Sequence
 
-    from infrahub_sync.adapter_files.archive import ArchiveView
     from infrahub_sync.adapter_files.declaration import AdapterFileDeclaration
 
 LibraryFindingCode = Literal[
@@ -406,12 +405,31 @@ def _carried_libraries(view: ArchiveView) -> tuple[_Library, ...]:
 
 
 def stored_libraries(view: ArchiveView) -> str:
-    """Return the JSON text that the column ``libraries`` of an adapter version holds.
+    """Return the JSON text that the column ``libraries`` of an adapter version holds, for an adapter file.
 
     It states each carried library with its version, its requirements and its tags, so that
     :func:`check_stored_libraries` runs against the provided libraries of another Sync release
     without the file.
     """
+    return _stored_document(_carried_libraries(view))
+
+
+def stored_libraries_of(entries: Iterable[tuple[str, str, Sequence[str], Sequence[str]]]) -> str:
+    """Return the JSON text that the column ``libraries`` of an adapter version holds, from the metadata of wheels.
+
+    Each entry is the name, the version, the requirements (``Requires-Dist``) and the tags of one
+    library, as the install reads them from the package index without installing a wheel (research
+    R33, ``adapter_files.wheel_metadata``). The text has the shape that :func:`stored_libraries`
+    writes, so :func:`check_stored_libraries` reads both.
+    """
+    libraries = [
+        _Library(name=name, version=version, requires=tuple(requires), tags=tuple(tags))
+        for name, version, requires, tags in entries
+    ]
+    return _stored_document(tuple(sorted(libraries, key=lambda library: (library.key, library.version))))
+
+
+def _stored_document(libraries: Sequence[_Library]) -> str:
     document = {
         "libraries": [
             {
@@ -420,7 +438,7 @@ def stored_libraries(view: ArchiveView) -> str:
                 "requires": list(library.requires),
                 "tags": list(library.tags),
             }
-            for library in _carried_libraries(view)
+            for library in libraries
         ]
     }
     return json.dumps(document, sort_keys=True, separators=(",", ":"))
@@ -452,6 +470,29 @@ def _libraries_of_stored(stored: str) -> tuple[_Library, ...]:
         if not all(isinstance(text, str) for text in texts):
             raise ValueError(msg)
     return libraries
+
+
+def stored_requirements(stored: str) -> dict[tuple[str, str], frozenset[str]]:
+    """Return the requirements of each stored library, by its normalized name and its version.
+
+    ``stored`` is the text of the column ``libraries`` of an adapter version. Each requirement is in
+    the text form of :class:`packaging.requirements.Requirement`, so two spellings of one requirement
+    compare equal. The install on a worker compares the ``METADATA`` of the installed wheels with it
+    (FR-102).
+
+    Raises:
+        ValueError: the text, or a requirement of it, cannot be read.
+    """
+    result: dict[tuple[str, str], frozenset[str]] = {}
+    for library in _libraries_of_stored(stored):
+        try:
+            texts = frozenset(str(Requirement(text)) for text in library.requires)
+        except (InvalidRequirement, InvalidMarker):
+            msg = "the stored libraries of the adapter version cannot be read"
+            raise ValueError(msg) from None
+        key = (library.key, library.version)
+        result[key] = result.get(key, frozenset()) | texts
+    return result
 
 
 # --- Checks 1 and 2: provided libraries and requirements -----------------------------------------
@@ -753,6 +794,18 @@ def _collision_findings(view: ArchiveView, provided: ProvidedLibraries) -> list[
             )
             findings.append(LibraryFinding(_COLLISION, message))
     return findings
+
+
+def source_module_findings(members: Sequence[str], provided: ProvidedLibraries) -> tuple[LibraryFinding, ...]:
+    """Run the check of the module names on the files of a stored source, as data (FR-015).
+
+    A top-level module of the source must not have the name of a module of Sync, of a library
+    that Sync provides, or of the standard library. The install from an adapter source runs it
+    before it reads the package index; the installed directory of a worker is checked with
+    :func:`check_libraries`.
+    """
+    view = ArchiveView(members=tuple(sorted(members)), declaration=None, distributions=(), unpacked_bytes=0)
+    return _distinct(_collision_findings(view, provided))
 
 
 def _compiled_code_findings(view: ArchiveView, declaration: AdapterFileDeclaration) -> list[LibraryFinding]:

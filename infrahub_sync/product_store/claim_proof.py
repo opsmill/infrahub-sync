@@ -19,7 +19,7 @@ CLAIM_HEADER: Final = "X-Sync-Claim-Proof"
 
 
 def new_claim_proof() -> SecretStr:
-    """Generate an independent secret for a single execution or build."""
+    """Generate an independent secret for a single execution."""
     return SecretStr(token_urlsafe(32))
 
 
@@ -49,9 +49,9 @@ def verifier(proof: SecretStr) -> str:
 
 @dataclass(frozen=True)
 class ReleaseClaim:
-    """Identify a run execution or build job and its private verifier."""
+    """Identify a run execution and its private verifier."""
 
     resource_id: str
     worker_id: str
     digest: str | None = field(repr=False)
-    flow_run_id: str | None = None
+    flow_run_id: str

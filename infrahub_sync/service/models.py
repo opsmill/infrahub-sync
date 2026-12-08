@@ -233,7 +233,13 @@ def public_execution_link(
 
 def run_adapter_resource(used: RunAdapterUse) -> RunAdapterResource:
     """Project what a run loaded into the adapter of the run resource."""
-    return RunAdapterResource(name=used.adapter_name, version=used.adapter_version, sha256=used.sha256)
+    return RunAdapterResource(
+        name=used.adapter_name,
+        version=used.adapter_version,
+        sha256=used.sha256,
+        commit=used.git_commit,
+        lock_sha256=used.lock_sha256,
+    )
 
 
 def public_run_resource(

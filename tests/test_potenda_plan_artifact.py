@@ -2015,9 +2015,8 @@ def test_only_the_infrahub_adapter_exposes_a_schema_attribute() -> None:
     `plan/derive.py`, `plan/keying.py`, `plan/problems.py`, `plan/destination_only_peer.py` and
     `generic_peers.py`), and the Infrahub adapter is the only destination of a run. The NetBox,
     Nautobot, Prometheus, ACI, Slurp'it, Microsoft Graph, Peering Manager, Webex and IP Fabric adapters
-    left the Sync package (spec 031, T063 to T072). The generic REST API adapter left with T065 and came
-    back with T147 (FR-076) as a source only: it exposes no schema, as before T065, so it is the one
-    schema-less adapter module, and the end-to-end case below covers a destination with no schema.
+    left the Sync package (spec 031, T063 to T072), and the generic REST API adapter with T282. The
+    end-to-end case below covers a destination with no schema.
     """
     modules = sorted(path.stem for path in ADAPTERS_DIR.glob("*.py") if path.stem not in NON_ADAPTER_MODULES)
     exposing = [
@@ -2025,19 +2024,7 @@ def test_only_the_infrahub_adapter_exposes_a_schema_attribute() -> None:
     ]
 
     assert exposing == ["infrahub"]
-    assert modules == ["genericrestapi", "infrahub"], f"expected the two adapters of the Sync package, found {modules}"
-
-
-def test_the_generic_rest_adapter_is_a_source_only_and_exposes_no_schema() -> None:
-    """The one schema-less adapter module of the Sync package is never a destination, so the plan never reads its schema."""
-    from infrahub_sync.adapters.genericrestapi import GenericrestapiAdapter
-    from infrahub_sync.configuration.capabilities import PackagedDeclarationSource
-
-    declaration = PackagedDeclarationSource().get("genericrestapi")
-
-    assert declaration is not None
-    assert declaration.roles == ("source",)
-    assert not hasattr(GenericrestapiAdapter, "schema")
+    assert modules == ["infrahub"], f"expected the one adapter of the Sync package, found {modules}"
 
 
 def test_the_plan_run_succeeds_end_to_end_against_a_destination_with_no_schema(

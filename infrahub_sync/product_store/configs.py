@@ -177,9 +177,9 @@ CONFIG_ADAPTER_CHANGED = "config-adapter-changed"
 class ConfigsAdapterVersionError(ConfigsError):
     """A request was refused for the adapter version of its configuration, so nothing was stored.
 
-    ``code`` is ``config-adapter-changed`` (spec 031, contracts/http-api.md): an install, an
-    activation or a start changed the active version of the adapter between the validation and
-    the registration. The caller sends the request again.
+    ``code`` is ``config-adapter-changed`` (spec 031, contracts/http-api.md): an install or a start
+    changed the active version of the adapter between the validation and the registration. The
+    caller sends the request again.
 
     The message names no value of a setting.
     """
@@ -194,8 +194,8 @@ class ConfigsAdapterVersionError(ConfigsError):
 def _adapter_version_refusal(_error: ConfigurationAdapterChangedError) -> ConfigsAdapterVersionError:
     """Turn a refusal of the adapter registry into the error that both interfaces map."""
     return ConfigsAdapterVersionError(
-        "the active version of the adapter is not the one that the package was validated with: an install, an "
-        "activation or a start changed it meanwhile; send the request again",
+        "the active version of the adapter is not the one that the package was validated with: an install or a "
+        "start changed it meanwhile; send the request again",
         code=CONFIG_ADAPTER_CHANGED,
     )
 

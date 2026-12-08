@@ -25,7 +25,7 @@ import pytest
 
 from infrahub_sync.configuration import ConfigurationPackage, CredentialConfigurationError
 from infrahub_sync.configuration.capabilities import PACKAGED_DECLARATIONS
-from infrahub_sync.product_store import EarlierProductDatabaseError, InstallSource, ProductProjection, ProductRun
+from infrahub_sync.product_store import EarlierProductDatabaseError, ProductProjection, ProductRun
 from infrahub_sync.product_store.adapter_versions import (
     ConfigurationAdapterChangedError,
     RegistryDeclarationSource,
@@ -39,11 +39,13 @@ from tests.product_store.postgresql_isolation import dsn_or_skip, isolated_schem
 from tests.product_store.sample_adapters import (
     ADMIN,
     SAMPLE,
+    SAMPLE_SOURCE,
     T0,
+    install_sample,
     new_sample_version,
     register_sample,
-    sample_content,
     sample_package_data,
+    sample_stored_source,
 )
 from tests.product_store.test_contract import _PROFILES_WITH_POSTGRESQL, _projection_profile
 
@@ -100,8 +102,9 @@ def _install(projection: ProductProjection, *versions: str) -> None:
     """Install versions of the test adapter in this order: the last one is the active version."""
     for version in versions:
         new = new_sample_version(version)
-        projection.put_adapter_file(new.adapter_name, new.adapter_version, sample_content(new.declaration))
-        projection.install_adapter_version(new, actor=ADMIN, reason="a test install", source=InstallSource(kind="file"))
+        projection.install_adapter_version(
+            new, stored_source=sample_stored_source(version), actor=ADMIN, reason="a test install", source=SAMPLE_SOURCE
+        )
 
 
 # --- The tables ---------------------------------------------------------------------------------
@@ -215,11 +218,11 @@ def test_a_new_configuration_is_validated_with_the_active_version_and_the_valida
     assert _adapter(projection, version.config_id) == _V110
 
 
-def test_a_new_configuration_is_validated_with_an_earlier_version_that_an_activation_made_active(
+def test_a_new_configuration_is_validated_with_an_earlier_version_that_an_install_made_active_again(
     projection: ProductProjection,
 ) -> None:
     _install(projection, "1.0.0", "1.1.0")
-    projection.activate_adapter_version(SAMPLE, "1.0.0", actor=ADMIN, reason="1.1.0 drops encoding")
+    install_sample(projection, "1.0.0", reason="1.1.0 drops encoding")
 
     version = projection.create_configuration(_package(encoding="utf-8"), registered_by=ADMIN)
 
@@ -325,7 +328,7 @@ def test_a_known_package_records_one_validation_for_each_active_version(projecti
         same, created = projection.add_configuration_version(first.config_id, _package(), registered_by=ADMIN)
         assert not created
         assert same.validated_with == (_V110,)
-    projection.activate_adapter_version(SAMPLE, "1.0.0", actor=ADMIN, reason="back to 1.0.0")
+    install_sample(projection, "1.0.0", reason="back to 1.0.0")
     same, created = projection.add_configuration_version(first.config_id, _package(), registered_by=ADMIN)
 
     assert not created
@@ -373,11 +376,11 @@ def test_an_install_after_the_validation_refuses_the_registration_with_config_ad
     assert _validated_with(projection, first.config_id, 1) == ("1.0.0", "1.1.0")
 
 
-def test_an_activation_after_the_validation_refuses_the_registration(projection: ProductProjection) -> None:
+def test_an_install_after_the_validation_refuses_the_registration(projection: ProductProjection) -> None:
     _install(projection, "1.0.0", "1.1.0")
     first = projection.create_configuration(_package(), registered_by=ADMIN)
     validated_with_1_1_0 = projection.configuration_declarations(SAMPLE)
-    projection.activate_adapter_version(SAMPLE, "1.0.0", actor=ADMIN, reason="back to 1.0.0")
+    install_sample(projection, "1.0.0", reason="back to 1.0.0")
 
     with pytest.raises(ConfigurationAdapterChangedError):
         projection.add_configuration_version(
@@ -410,14 +413,14 @@ def test_a_first_install_after_the_validation_refuses_the_registration(projectio
 def test_the_lists_carry_the_active_version_and_the_validations(projection: ProductProjection) -> None:
     _install(projection, "1.0.0", "1.1.0")
     first = projection.create_configuration(_package(), registered_by=ADMIN)
-    projection.activate_adapter_version(SAMPLE, "1.0.0", actor=ADMIN, reason="back to 1.0.0")
+    install_sample(projection, "1.0.0", reason="back to 1.0.0")
     other = projection.create_configuration(_netbox_package(), registered_by=ADMIN)
 
     adapters = {item.config_id: item.adapter for item in projection.list_configuration_page().items}
     summaries = projection.list_configuration_version_page(first.config_id).items
     versions = projection.list_configuration_versions(first.config_id)
 
-    # The activation validated the latest version of the configuration with 1.0.0 and recorded it.
+    # The install of 1.0.0 again validated the latest version of the configuration and recorded it.
     assert adapters == {first.config_id: _V100, other.config_id: None}
     assert [item.validated_with for item in summaries] == [(_V100, _V110)]
     assert [item.validated_with for item in versions] == [(_V100, _V110)]
@@ -476,7 +479,7 @@ def _allowed_settings(declaration: object) -> tuple[str, ...]:
 
 def test_a_run_reads_the_declaration_of_the_active_version(projection: ProductProjection) -> None:
     _install(projection, "1.0.0", "1.1.0")
-    projection.activate_adapter_version(SAMPLE, "1.0.0", actor=ADMIN, reason="back to 1.0.0")
+    install_sample(projection, "1.0.0", reason="back to 1.0.0")
 
     declarations = declarations_of_configuration(projection, SAMPLE)
 
@@ -553,8 +556,8 @@ def test_the_validation_of_a_run_is_made_only_while_the_expected_version_is_acti
     _install(projection, "1.0.0", "1.1.0")
     first = projection.create_configuration(_package(), registered_by=ADMIN)
     projection.add_configuration_version(first.config_id, _package("sample-renamed"), registered_by=ADMIN)
-    # The activation validates the latest version only.
-    projection.activate_adapter_version(SAMPLE, "1.0.0", actor=ADMIN, reason="back to 1.0.0")
+    # The install of 1.0.0 again validates the latest version only.
+    install_sample(projection, "1.0.0", reason="back to 1.0.0")
     assert _validated_with(projection, first.config_id, 1) == ("1.1.0",)
 
     with pytest.raises(ConfigurationAdapterChangedError):

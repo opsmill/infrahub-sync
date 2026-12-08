@@ -3,7 +3,7 @@
 A schedule names a configuration version, and every run of the schedule loads the active version
 of its adapter. So a schedule must never name a version that is not valid with the active version:
 the transaction that writes a schedule validates its version under the lock of the active version,
-so an install or an activation that commits between an earlier validation and the write is seen
+so an install that commits between an earlier validation and the write is seen
 (FR-026b).
 
 A registration of a configuration version that read that the adapter has no active version takes
@@ -27,7 +27,7 @@ import pytest
 from infrahub_sync.configuration import ConfigurationPackage
 from infrahub_sync.product_store import ScheduleFilters, ScheduleRecord, ScheduleVersionNotValidForAdapterError
 from infrahub_sync.product_store import adapter_installs as install_statements
-from tests.product_store.sample_adapters import ADMIN, SAMPLE, T0, install_sample, sample_package_data
+from tests.product_store.sample_adapters import ADMIN, T0, install_sample, sample_package_data
 from tests.product_store.test_configuration_adapters import _sample_as_packaged
 from tests.product_store.test_contract import _PROFILES_WITH_POSTGRESQL, _projection_profile
 
@@ -113,16 +113,16 @@ def test_a_schedule_is_refused_for_a_version_that_an_install_made_not_valid_afte
     assert _validated_with(projection, config_id, 1) == ("1.0.0",)
 
 
-def test_a_change_of_a_schedule_is_refused_for_a_version_that_an_activation_made_not_valid(
+def test_a_change_of_a_schedule_is_refused_for_a_version_that_an_install_made_not_valid(
     projection: ProductProjection,
 ) -> None:
     config_id = _two_versions_on_1_0_0(projection, first_encoding="utf-8")
     install_sample(projection, "1.1.0")
-    projection.activate_adapter_version(SAMPLE, "1.0.0", actor=ADMIN, reason="back to 1.0.0")
+    install_sample(projection, "1.0.0", reason="back to 1.0.0")
     schedule = _schedule(config_id, 2)
     projection.create_schedule(schedule)
-    # The schedule service checked version 1 with 1.0.0; an activation of 1.1.0 committed before the write.
-    projection.activate_adapter_version(SAMPLE, "1.1.0", actor=ADMIN, reason="1.1.0 again")
+    # The schedule service checked version 1 with 1.0.0; an install of 1.1.0 again committed before the write.
+    install_sample(projection, "1.1.0", reason="1.1.0 again")
     changed = schedule.model_copy(update={"registry_version": 1, "updated_at": T0 + timedelta(hours=3)})
 
     with pytest.raises(ScheduleVersionNotValidForAdapterError):

@@ -626,8 +626,26 @@ def test_the_next_action_of_an_adapter_with_no_active_version_names_the_install(
     assert "`infrahub-sync adapters install`" in record["next_action"]
 
 
+def test_a_pending_install_of_the_adapter_adds_its_cause_to_the_failure() -> None:
+    """T267, T273: the code stays `adapter-not-installed`; the detail and the text name the pending install."""
+    error = AdapterLoadError("adapter-not-installed", adapter_name="netbox", pending_cause="adapter-git-unavailable")
+
+    record = failure_record("sync", error, declarations=PACKAGED_DECLARATIONS)
+    details = adapter_load_details(error)
+
+    assert details["reason"] == "adapter-not-installed"
+    assert details["pending_install"] == {"cause": "adapter-git-unavailable"}
+    assert record["cause"] == (
+        "The adapter netbox has no active version in this deployment; the install of its listed version by a "
+        "start is pending (adapter-git-unavailable)"
+    )
+    assert "adapter-git-unavailable" not in str(
+        adapter_load_details(AdapterLoadError("adapter-not-installed", adapter_name="netbox"))
+    )
+
+
 # The repair list of decision 2 (contracts/http-api.md, "Run refusals at start"): the causes that an
-# install or an activation by an administrator repairs.
+# install by an administrator repairs (FR-026c).
 _REPAIR_LIST = frozenset(
     {
         "adapter-not-installed",
@@ -637,8 +655,6 @@ _REPAIR_LIST = frozenset(
         "adapter-library-version",
         "adapter-library-provided",
         "adapter-library-missing",
-        "adapter-file-unreadable",
-        "adapter-entry-outside-file",
         "adapter-load-failed",
     }
 )
@@ -659,11 +675,11 @@ def test_the_repair_list_is_the_one_of_the_contract() -> None:
 
 @pytest.mark.parametrize("code", get_args(AdapterLoadCause))
 def test_a_schedule_waits_for_an_adapter_action_only_for_a_cause_whose_next_action_is_one(code: str) -> None:
-    """The causes of the repair list are the causes whose next action starts with an install or an activation.
+    """The causes of the repair list are the causes whose next action starts with an install.
 
-    A schedule shows that it waits for an install or an activation only for these causes (spec 031,
-    decision 2); the next action of every other cause asks for another action first, and no next
-    action names the removed move.
+    A schedule shows that it waits for an install only for these causes (spec 031, decision 2,
+    FR-026c); the next action of every other cause asks for another action first, and no next
+    action names the removed move or the removed activation (FR-056).
     """
     error = AdapterLoadError(code, adapter_name="netbox", adapter_version="1.0.0")  # ty: ignore[invalid-argument-type]
     next_action = failure_record("sync", error, declarations=PACKAGED_DECLARATIONS)["next_action"]
@@ -671,6 +687,8 @@ def test_a_schedule_waits_for_an_adapter_action_only_for_a_cause_whose_next_acti
     starts_with_an_adapter_action = next_action.startswith("Ask an Adapter Manager to install")
     assert (code in ADAPTER_CAUSES_AN_ADAPTER_ACTION_REPAIRS) == starts_with_an_adapter_action
     assert "adapters move" not in next_action
+    assert "adapters activate" not in next_action
+    assert "kept version" not in next_action
 
 
 @pytest.mark.parametrize("stage", ["plan", "sync"])
@@ -705,7 +723,7 @@ def test_a_disk_error_of_the_unpack_directory_names_the_directory_and_records_th
 
     assert record["failure_type"] == "adapter_unavailable"
     assert record["cause"] == (
-        "The adapter netbox 1.0.0 cannot be unpacked: the directory that the worker unpacks adapter files into "
+        "The adapter netbox 1.0.0 cannot be loaded: the directory of the installed adapter versions of the worker "
         "gives a disk error"
     )
     assert "INFRAHUB_SYNC_ADAPTER_UNPACK_DIR" in record["next_action"]
@@ -714,8 +732,8 @@ def test_a_disk_error_of_the_unpack_directory_names_the_directory_and_records_th
     assert "error_type_of_import" not in details
 
 
-def test_a_stored_declaration_that_cannot_be_read_names_the_install_and_the_activation() -> None:
-    """FR-030e: in the repair list, so the next action is an install or an activation."""
+def test_a_stored_declaration_that_cannot_be_read_names_the_install_only() -> None:
+    """FR-030e: in the repair list, so the next action is an install; no activation exists (FR-056)."""
     error = AdapterLoadError("adapter-declaration-unreadable", adapter_name="netbox", adapter_version="1.0.0")
 
     record = failure_record("sync", error, declarations=PACKAGED_DECLARATIONS)
@@ -723,7 +741,8 @@ def test_a_stored_declaration_that_cannot_be_read_names_the_install_and_the_acti
     assert record["failure_type"] == "adapter_unavailable"
     assert record["cause"] == "The stored declaration of the adapter netbox 1.0.0 cannot be read"
     assert "`infrahub-sync adapters install`" in record["next_action"]
-    assert "`infrahub-sync adapters activate netbox <version>`" in record["next_action"]
+    assert "adapters activate" not in record["next_action"]
+    assert "an earlier version again" in record["next_action"]
     assert adapter_load_details(error)["reason"] == "adapter-declaration-unreadable"
 
 

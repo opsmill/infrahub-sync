@@ -12,25 +12,13 @@ ends when the Sync API reports `healthy` and you choose a source tutorial.
 
 Review [Supported platforms and limits](./operations/supported-platforms-and-limits.mdx)
 before you start. Install Docker and Docker Compose on the deployment host, then
-check it:
+check the Compose version:
 
 ```sh
-uname -s
-uname -m
 docker compose version --short
 ```
 
-Expect `Linux`, `x86_64` or `aarch64`, and Docker Compose 2.24 or later. On
-another platform, see
-[Supported platforms and limits](./operations/supported-platforms-and-limits.mdx#other-platforms-including-apple-silicon).
-
-Until the 3.0.0 release, the image registry is open to invited testers only. Log
-in before the first start, as described in
-[Install Infrahub Sync](./installation.mdx#run-the-container-image):
-
-```sh
-docker login registry.opsmill.io
-```
+Use Docker Compose 2.24 or later.
 
 Port 8001 on `127.0.0.1` must be available. Docker needs registry
 access to pull the service images, and enough space for the images and the
@@ -52,15 +40,12 @@ curl -fsSLO https://raw.githubusercontent.com/opsmill/infrahub-sync/<version>/do
 The file pins the Sync image of that release. Run every later command from this
 directory.
 
-## Write the credentials
+## Set the three required values
 
-The file requires three credentials: the password of the `admin` account, the
-key that encrypts stored credentials, and the token of the `worker` account. The
-credentials that its services use between themselves have defaults, which suit a
-test deployment. For a deployment that holds real data, replace them as
-[The `.env` file](./compose-deployment.mdx#configuration-prerequisites)
-describes. This generates random values for all nine credentials anyway. It also
-gives `admin` an API token, and gives the bundled CLI the same token:
+Compose provides defaults for credentials used only between its services. It still
+requires an `admin` password, an encryption key for stored credentials, and a
+`worker` token. Create those three values in `.env`. The optional `admin` API token
+also lets the bundled CLI authenticate:
 
 ```sh
 rand() { od -An -tx1 -N"$1" /dev/urandom | tr -d ' \n'; }
@@ -68,12 +53,6 @@ admin_token=$(rand 24)
 # mktemp creates the file readable by you alone, whatever an existing .env allowed.
 env_file=$(mktemp .env.XXXXXX)
 cat > "$env_file" <<EOF
-INFRAHUB_SYNC_POSTGRES_ADMIN_PASSWORD=$(rand 24)
-INFRAHUB_SYNC_PRODUCT_PASSWORD=$(rand 24)
-INFRAHUB_SYNC_PREFECT_PASSWORD=$(rand 24)
-INFRAHUB_SYNC_PREFECT_AUTH_STRING=$(rand 24)
-INFRAHUB_SYNC_S3_ACCESS_KEY=$(rand 12)
-INFRAHUB_SYNC_S3_SECRET_KEY=$(rand 24)
 INFRAHUB_SYNC_ADMIN_ACCOUNT_PASSWORD=$(rand 24)
 INFRAHUB_SYNC_ENCRYPTION_KEY=$(head -c 32 /dev/urandom | base64)
 INFRAHUB_SYNC_WORKER_TOKEN=$(rand 24)
@@ -84,12 +63,12 @@ mv -f "$env_file" .env
 docker compose config --quiet
 ```
 
-`config --quiet` prints nothing when the three required credentials are set.
-Otherwise it names each missing one, for example
-`INFRAHUB_SYNC_ADMIN_ACCOUNT_PASSWORD is required`. Keep
-`.env` out of version control and never `source` it. Every variable it can set,
-including the image version, is listed in
-[The `.env` file](./compose-deployment.mdx#configuration-prerequisites).
+`config --quiet` prints nothing when all three required values are set. Otherwise
+it names the missing values. Keep `.env` out of version control and never
+`source` it. The defaults for internal service credentials suit a test deployment;
+set your own values for a deployment that holds real data, as
+[The `.env` file](./compose-deployment.mdx#configuration-prerequisites)
+describes. Every variable it can set, including the image version, is listed there.
 
 ## Start the deployment
 

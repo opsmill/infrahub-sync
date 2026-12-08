@@ -46,9 +46,10 @@ On a source read, the base-class `model_loader` applies each mapping entry's fil
 build in `load_report`. A destination read applies neither. Filtering,
 transforming or catching errors in an adapter means filters and transforms behave differently
 per system, and the plan does not list the records the adapter skipped. For a
-REST source, subclass `GenericrestapiAdapter` of `infrahub_sync.adapters.genericrestapi`, which
-Sync provides, instead of writing HTTP handling from scratch, and override only the settings defaults you
-need (see `adapters/peeringmanager/infrahub_sync_peeringmanager/adapter.py`).
+REST source, subclass `GenericrestapiAdapter` of the generic REST API adapter project
+(`infrahub_sync_genericrestapi.adapter` in `opsmill/infrahub-sync-adapters`) instead of writing HTTP
+handling from scratch, and override only the settings defaults you need (see
+`adapters/peeringmanager/infrahub_sync_peeringmanager/adapter.py` in that repository).
 
 ### Type and document the public surface
 
@@ -116,8 +117,8 @@ token = select_runtime_credential(settings, "token", ("NETBOX_TOKEN",))
 ```
 
 - The vendor client (`pynetbox`, `pynautobot`, …) is a dependency in the `pyproject.toml` of the
-  adapter project, not of the Sync package. Import it at the top of the module. The build carries it
-  in the adapter file, unless Sync provides it.
+  adapter project, not of the Sync package. Import it at the top of the module. Each sync worker installs
+  it from the lock of the project, unless Sync provides it.
 - Read each credential setting through `select_runtime_credential` in
   `infrahub_sync/configuration/credentials.py`, as the `aci`, `genericrestapi`, `nautobot`,
   `netbox` and `prometheus` adapters and the Infrahub adapter do. For a registered package it
@@ -136,8 +137,6 @@ token = select_runtime_credential(settings, "token", ("NETBOX_TOKEN",))
       `auth_method`. A stored credential holds only `token`, `username` and `password`, so the map
       says which of them fills the setting. Without a map, a credential that a block names reads
       as not used;
-    - `credential_environment_hints` in the same declaration, when the adapter reads new
-      environment variables;
     - the adapter's documentation page, with the fields that its block needs.
 
   No Compose file changes: no service receives a source or destination credential as a
@@ -148,7 +147,7 @@ token = select_runtime_credential(settings, "token", ("NETBOX_TOKEN",))
 
 ### Implement the planned-write surface as a whole, or not at all
 
-Applies to the Infrahub destination only. An adapter file states the role `source` only, so the
+Applies to the Infrahub destination only. The declaration of an installed adapter states the role `source` only, so the
 Infrahub adapter of the Sync package is the only destination. Both members are typed with Infrahub's concrete
 `PeerResolver`, so another destination cannot conform statically without importing the Infrahub
 adapter. An adapter-neutral resolver type is a tracked follow-up — raise it rather than working
@@ -201,7 +200,7 @@ If a destination does not implement both methods, the pre-write gate refuses `sy
 | Silently dropping an unresolvable peer on the apply path | Raise, naming the peer and the next action |
 | Implementing model `create` / `update` / `delete` for V3 writes | Implement the planned-write surface on the adapter |
 | Inline filtering / transforming in the adapter, or an adapter-own `model_loader` | `list_records` and `record_to_data`, with the base-class read loop |
-| Hand-rolled HTTP for a REST source | Subclass `GenericrestapiAdapter` of `infrahub_sync.adapters.genericrestapi`, which Sync provides |
+| Hand-rolled HTTP for a REST source | Subclass `GenericrestapiAdapter` of the generic REST API adapter project |
 | `except Exception: pass` | Catch the specific error; surface the rest |
 | `print()` for diagnostics | `structlog` with context |
 | Hardcoded URL or token | `select_runtime_credential` with the setting and the adapter's environment variables |

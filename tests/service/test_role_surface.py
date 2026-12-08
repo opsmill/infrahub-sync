@@ -20,16 +20,11 @@ from infrahub_sync.service.auth import StoreAccountResolver
 from infrahub_sync.service.config_routes import ConfigurationRoutes
 from infrahub_sync.service.flow import ServiceStage, service_sync_run
 from infrahub_sync.service.liveness import AutomaticResumeSubmitter, RunLivenessReconciler
-from infrahub_sync.service.orchestration import BUILD_DEFINITION, SERVICE_DEFINITION
+from infrahub_sync.service.orchestration import SERVICE_DEFINITION
 from infrahub_sync.service.route_permissions import DECLARED_ROUTES
 from infrahub_sync.service.schedules import ScheduleService
 from infrahub_sync.service.service import RunService
-from infrahub_sync.service.worker import (
-    BuildProcessJobConfiguration,
-    ServiceProcessJobConfiguration,
-    ServiceProcessWorker,
-    WorkerRole,
-)
+from infrahub_sync.service.worker import ServiceProcessJobConfiguration, ServiceProcessWorker
 
 # Include hidden routes and framework routes, which clients can reach without OpenAPI.
 HTTP_OPERATIONS = {
@@ -58,7 +53,6 @@ HTTP_OPERATIONS = {
     "operator": {
         "DELETE /adapter-sources/{name}",
         "DELETE /adapters/{name}/versions/{version}",
-        "GET /adapter-builds/{build_job_id}",
         "GET /adapter-sources",
         "GET /adapter-sources/{name}",
         "GET /adapters",
@@ -68,9 +62,6 @@ HTTP_OPERATIONS = {
         "POST /adapter-sources",
         "POST /adapter-sources/{name}/token",
         "POST /adapters/install/adapter-source",
-        "POST /adapters/install/file",
-        "POST /adapters/install/source",
-        "POST /adapters/{name}/activate",
         "DELETE /accounts/{name}",
         "DELETE /accounts/{name}/tokens/{token_id}",
         "DELETE /credentials/{name}",
@@ -125,7 +116,6 @@ HTTP_OPERATIONS = {
         "PUT /credentials/{name}/value",
     },
     "internal": {
-        "POST /worker/adapter-builds/{build_job_id}/credentials",
         "POST /worker/runs/{run_id}/credentials",
         "POST /worker/schedules/{schedule_id}/proposed-change-states",
     },
@@ -150,12 +140,12 @@ def test_every_registered_route_has_exactly_one_audience() -> None:
 
 def test_internal_execution_entry_points() -> None:
     """A new stage, automatic callback or Prefect worker override needs a policy decision."""
-    assert set(get_args(WorkerRole)) == {"sync", "build"}
-    assert (SERVICE_DEFINITION.deployment_name, BUILD_DEFINITION.deployment_name) == ("run", "build")
-    assert SERVICE_DEFINITION.entrypoint == BUILD_DEFINITION.entrypoint == "infrahub_sync.service.flow.service_sync_run"
-    # The flow dispatches an API run, a scheduled start (including a retry), or an adapter build.
+    # No build worker exists (spec 031, T237): one deployment runs every stage.
+    assert SERVICE_DEFINITION.deployment_name == "run"
+    assert SERVICE_DEFINITION.entrypoint == "infrahub_sync.service.flow.service_sync_run"
+    # The flow dispatches an API run or a scheduled start (including a retry).
     entry_ids = {name for name in inspect.signature(service_sync_run.fn).parameters if name.endswith("_id")}
-    assert entry_ids == {"run_id", "config_id", "schedule_id", "build_job_id"}
+    assert entry_ids == {"run_id", "config_id", "schedule_id"}
     assert set(get_args(ServiceStage)) == {"plan", "verify", "sync", "apply", "resume"}
     assert {name for name in vars(AutomaticResumeSubmitter) if not name.startswith("_")} == {
         "submit_check",
@@ -164,7 +154,7 @@ def test_internal_execution_entry_points() -> None:
 
     worker_hooks = {
         f"{cls.__name__}.{name}"
-        for cls in (ServiceProcessJobConfiguration, BuildProcessJobConfiguration, ServiceProcessWorker)
+        for cls in (ServiceProcessJobConfiguration, ServiceProcessWorker)
         for name, value in vars(cls).items()
         if inspect.isfunction(value)
         and value.__module__ == cls.__module__

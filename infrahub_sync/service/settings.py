@@ -23,31 +23,19 @@ module contains a value.
 person. It is off unless set, it is read again each time an ``apply`` is found interrupted, and it
 is validated once when the application is created.
 
-``INFRAHUB_SYNC_ADAPTER_FILE_MAX_BYTES``,
 ``INFRAHUB_SYNC_ADAPTER_UNPACKED_MAX_BYTES`` and ``INFRAHUB_SYNC_ADAPTER_MAX_MEMBERS`` are the limits
-on one adapter file: its size, its size once unpacked and its number of members.
-``INFRAHUB_SYNC_ADAPTER_CACHE_MAX_BYTES`` is the limit on the adapter files that a ``sync-worker``
-keeps, and ``INFRAHUB_SYNC_ADAPTER_UNPACK_DIR`` is the absolute path of the directory where a
-``sync-worker`` keeps one verified unpacked copy of each adapter file; unset means the scratch
-directory of the stage, where each run unpacks the file again.
+that the directory of an installed version applies: a size once unpacked and a number of files. The
+limit on the size of one adapter file is removed with the build of adapter files on a worker, its last
+reader (spec 031, T247). ``INFRAHUB_SYNC_ADAPTER_UNPACK_DIR`` is the absolute path of the
+directory where a ``sync-worker`` keeps the directory of each installed version that its runs load;
+unset means the scratch directory of the stage. The cache of adapter files on a worker and the
+setting of its limit are removed with the adapter file (spec 031, T222).
 
-``INFRAHUB_SYNC_ADAPTER_SOURCE_MAX_BYTES`` is the limit on one source archive, and
-``INFRAHUB_SYNC_BUILD_TIMEOUT_SECONDS`` the time limit of one build job on a ``sync-worker``; the Sync
-API reads it too, for the time that a build job may wait for a worker.
+``INFRAHUB_SYNC_ADAPTER_SOURCE_MAX_BYTES`` is the limit on one source archive.
 
-``INFRAHUB_SYNC_BUILD_INDEX_URL``, ``INFRAHUB_SYNC_BUILD_EXTRA_INDEX_URLS`` and
-``INFRAHUB_SYNC_BUILD_NETRC_FILE`` are the build network of the build worker: the main package index,
-the additional indexes and the netrc file of their user names and passwords (spec 031, FR-068). Only
-the build worker has them: a worker started with ``--role sync`` refuses to start when one is set
-(FR-068c). ``INFRAHUB_SYNC_BUILD_WORK_POOL`` names the work pool of build jobs, which bootstrap
-creates and the Sync API submits build jobs to (default ``infrahub-sync-build``).
-
-``INFRAHUB_SYNC_SOURCE_BUILDS`` says whether the Sync API accepts an install from a source archive or
-an adapter source. Unlike the other flags it means ``true`` when unset; ``false`` is prebuilt-only
-mode (FR-068a). The Sync API reads it once, when the application is built.
-
-No setting changes where a start reads the list of the adapter files of the image: it is
-``/opt/infrahub-sync/image_adapters.json`` in every image (decision 4 of 2026-11-30).
+The settings of the build worker are removed with it (spec 031, T247): the time limit of a build job,
+the work pool of build jobs and the package indexes of the build worker. No process reads them, so
+a value left in an environment changes nothing.
 """
 
 from __future__ import annotations
@@ -63,8 +51,13 @@ from urllib.parse import urlsplit
 import structlog
 
 from infrahub_sync.adapter_files.archive import DEFAULT_ARCHIVE_LIMITS
-from infrahub_sync.adapter_files.build import PUBLIC_PACKAGE_INDEX
-from infrahub_sync.adapter_files.build_network import index_address_key, index_address_refusal
+from infrahub_sync.adapter_files.build_network import (
+    PUBLIC_PACKAGE_INDEX,
+    index_address_key,
+    index_address_refusal,
+    proxy_environment,
+    proxy_secret_values,
+)
 from infrahub_sync.adapter_files.worker_download import PackageIndex, PackageIndexSetting
 
 from .credentials import TOKEN_PREFIXES, is_encodable
@@ -83,21 +76,14 @@ WORKER_API_URL_ENV = "INFRAHUB_SYNC_API_URL"
 ENCRYPTION_KEY_BYTES = 32
 HEALTH_CHECK_TIMEOUT_ENV = "INFRAHUB_SYNC_HEALTH_CHECK_TIMEOUT"
 HEALTH_MIN_WORKERS_ENV = "INFRAHUB_SYNC_HEALTH_MIN_WORKERS"
-ADAPTER_FILE_MAX_BYTES_ENV = "INFRAHUB_SYNC_ADAPTER_FILE_MAX_BYTES"
 ADAPTER_UNPACKED_MAX_BYTES_ENV = "INFRAHUB_SYNC_ADAPTER_UNPACKED_MAX_BYTES"
 ADAPTER_MAX_MEMBERS_ENV = "INFRAHUB_SYNC_ADAPTER_MAX_MEMBERS"
-ADAPTER_CACHE_MAX_BYTES_ENV = "INFRAHUB_SYNC_ADAPTER_CACHE_MAX_BYTES"
 ADAPTER_UNPACK_DIR_ENV = "INFRAHUB_SYNC_ADAPTER_UNPACK_DIR"
 ADAPTER_SOURCE_MAX_BYTES_ENV = "INFRAHUB_SYNC_ADAPTER_SOURCE_MAX_BYTES"
-BUILD_TIMEOUT_ENV = "INFRAHUB_SYNC_BUILD_TIMEOUT_SECONDS"
-BUILD_INDEX_URL_ENV = "INFRAHUB_SYNC_BUILD_INDEX_URL"
-BUILD_EXTRA_INDEX_URLS_ENV = "INFRAHUB_SYNC_BUILD_EXTRA_INDEX_URLS"
-BUILD_NETRC_FILE_ENV = "INFRAHUB_SYNC_BUILD_NETRC_FILE"
-# The settings that only the build worker has; a `sync` worker refuses to start with one (FR-068c).
-BUILD_NETWORK_VARIABLES = (BUILD_INDEX_URL_ENV, BUILD_EXTRA_INDEX_URLS_ENV, BUILD_NETRC_FILE_ENV)
-SOURCE_BUILDS_ENV = "INFRAHUB_SYNC_SOURCE_BUILDS"
-BUILD_WORK_POOL_ENV = "INFRAHUB_SYNC_BUILD_WORK_POOL"
-BUILD_WORK_POOL_DEFAULT = "infrahub-sync-build"
+# The package index settings of each sync worker and of the Sync API (spec 031, T228, FR-066, FR-068).
+RUNTIME_INDEX_URL_ENV = "INFRAHUB_SYNC_RUNTIME_INDEX_URL"
+RUNTIME_EXTRA_INDEX_URLS_ENV = "INFRAHUB_SYNC_RUNTIME_EXTRA_INDEX_URLS"
+RUNTIME_NETRC_FILE_ENV = "INFRAHUB_SYNC_RUNTIME_NETRC_FILE"
 
 PASSWORD_MIN_LENGTH = 12
 # The longest password that is checked or stored. A longer one is refused before any hash is
@@ -124,16 +110,10 @@ HEALTH_MIN_WORKERS_MAXIMUM = 999_999_999
 _HEALTH_MIN_WORKERS_MAX_DIGITS = len(str(HEALTH_MIN_WORKERS_MAXIMUM))
 
 _MEBIBYTE = 1024 * 1024
-# The build command applies the same three limits, so the base package holds them.
-ADAPTER_FILE_MAX_BYTES_DEFAULT = DEFAULT_ARCHIVE_LIMITS.max_file_bytes
+# The base package holds the defaults of the two limits.
 ADAPTER_UNPACKED_MAX_BYTES_DEFAULT = DEFAULT_ARCHIVE_LIMITS.max_unpacked_bytes
 ADAPTER_MAX_MEMBERS_DEFAULT = DEFAULT_ARCHIVE_LIMITS.max_members
-ADAPTER_CACHE_MAX_BYTES_DEFAULT = 256 * _MEBIBYTE
 ADAPTER_SOURCE_MAX_BYTES_DEFAULT = 16 * _MEBIBYTE
-BUILD_TIMEOUT_DEFAULT = 600
-# A ``waiting`` build job that no worker took within this many time limits of a build ends
-# ``failed`` with ``adapter-build-not-taken`` (decision of chunk 7 of Phase 11 of spec 031).
-BUILD_WAITING_LIMIT_FACTOR = 3
 # The largest accepted limit, for a size in bytes (about 931 GiB) and for a number of members. The
 # cap also keeps the text short: Python refuses to convert a very long text of digits.
 ADAPTER_LIMIT_MAXIMUM = 999_999_999_999
@@ -170,27 +150,6 @@ def automatic_resume_enabled() -> bool:
         ValueError: ``INFRAHUB_SYNC_AUTOMATIC_RESUME`` holds a value that is not accepted.
     """
     return _parse_flag(AUTOMATIC_RESUME_ENV, os.environ.get(AUTOMATIC_RESUME_ENV))
-
-
-def prebuilt_installs_enabled() -> bool:
-    """Return whether the API accepts a directly uploaded prebuilt adapter."""
-    name = "INFRAHUB_SYNC_PREBUILT_INSTALLS"
-    return _parse_flag(name, os.environ.get(name, "true"))
-
-
-def source_builds_enabled(environ: Mapping[str, str] | None = None) -> bool:
-    """Return whether the Sync API accepts an install from a source archive or an adapter source (FR-068a).
-
-    ``INFRAHUB_SYNC_SOURCE_BUILDS`` takes the words of ``INFRAHUB_SYNC_AUTOMATIC_RESUME``, but unset
-    means ``true``, unlike the other flags of this module. ``false`` is prebuilt-only mode.
-
-    Raises:
-        ValueError: the value is not one of the accepted words; the message names the variable,
-            never the value.
-    """
-    env = os.environ if environ is None else environ
-    value = env.get(SOURCE_BUILDS_ENV)
-    return True if value is None else _parse_flag(SOURCE_BUILDS_ENV, value)
 
 
 def web_directory() -> Path | None:
@@ -553,20 +512,8 @@ def _adapter_limit(env: Mapping[str, str], name: str, default: int) -> int:
     return limit
 
 
-def adapter_file_max_bytes(environ: Mapping[str, str] | None = None) -> int:
-    """Return the largest size, in bytes, of one adapter file.
-
-    Unset means the default of 64 MiB. An empty value is refused.
-
-    Raises:
-        AdapterSettingsError: the value is not a whole number from 1 to 999999999999.
-    """
-    env = os.environ if environ is None else environ
-    return _adapter_limit(env, ADAPTER_FILE_MAX_BYTES_ENV, ADAPTER_FILE_MAX_BYTES_DEFAULT)
-
-
 def adapter_unpacked_max_bytes(environ: Mapping[str, str] | None = None) -> int:
-    """Return the largest size, in bytes, of one adapter file once it is unpacked.
+    """Return the largest size, in bytes, of the directory of one installed version.
 
     Unset means the default of 256 MiB. An empty value is refused.
 
@@ -578,7 +525,7 @@ def adapter_unpacked_max_bytes(environ: Mapping[str, str] | None = None) -> int:
 
 
 def adapter_max_members(environ: Mapping[str, str] | None = None) -> int:
-    """Return the largest number of members of one adapter file.
+    """Return the largest number of files of the directory of one installed version.
 
     Unset means the default of 40000. An empty value is refused.
 
@@ -587,18 +534,6 @@ def adapter_max_members(environ: Mapping[str, str] | None = None) -> int:
     """
     env = os.environ if environ is None else environ
     return _adapter_limit(env, ADAPTER_MAX_MEMBERS_ENV, ADAPTER_MAX_MEMBERS_DEFAULT)
-
-
-def adapter_cache_max_bytes(environ: Mapping[str, str] | None = None) -> int:
-    """Return the largest total size, in bytes, of the adapter files that a ``sync-worker`` keeps.
-
-    Unset means the default of 256 MiB. An empty value is refused.
-
-    Raises:
-        AdapterSettingsError: the value is not a whole number from 1 to 999999999999.
-    """
-    env = os.environ if environ is None else environ
-    return _adapter_limit(env, ADAPTER_CACHE_MAX_BYTES_ENV, ADAPTER_CACHE_MAX_BYTES_DEFAULT)
 
 
 def adapter_unpack_dir(environ: Mapping[str, str] | None = None) -> Path | None:
@@ -631,16 +566,13 @@ def validate_settings() -> None:
         ValueError: A setting holds a value that is not accepted; the message names the variable.
     """
     automatic_resume_enabled()
-    source_builds_enabled()
-    prebuilt_installs_enabled()
     session_idle_seconds()
     health_check_timeout_seconds()
     health_min_workers()
-    adapter_file_max_bytes()
     adapter_unpacked_max_bytes()
     adapter_max_members()
     adapter_source_max_bytes()
-    build_timeout_seconds()
+    runtime_package_indexes()
 
 
 def adapter_source_max_bytes(environ: Mapping[str, str] | None = None) -> int:
@@ -655,57 +587,10 @@ def adapter_source_max_bytes(environ: Mapping[str, str] | None = None) -> int:
     return _adapter_limit(env, ADAPTER_SOURCE_MAX_BYTES_ENV, ADAPTER_SOURCE_MAX_BYTES_DEFAULT)
 
 
-def build_timeout_seconds(environ: Mapping[str, str] | None = None) -> int:
-    """Return the time limit, in seconds, of one build job (``INFRAHUB_SYNC_BUILD_TIMEOUT_SECONDS``).
-
-    Unset means the default of 600 seconds. When it passes, every process that the build started is
-    ended (FR-067a). The Sync API reads it too, for the waiting limit of a build job
-    (:func:`build_waiting_limit_seconds`).
-
-    Raises:
-        AdapterSettingsError: the value is not a whole number from 1 to 999999999999.
-    """
-    env = os.environ if environ is None else environ
-    return _adapter_limit(env, BUILD_TIMEOUT_ENV, BUILD_TIMEOUT_DEFAULT)
-
-
-def build_waiting_limit_seconds(environ: Mapping[str, str] | None = None) -> int:
-    """Return how long a build job may wait for a worker: three time limits of a build.
-
-    Raises:
-        AdapterSettingsError: ``INFRAHUB_SYNC_BUILD_TIMEOUT_SECONDS`` holds a value that is not accepted.
-    """
-    return BUILD_WAITING_LIMIT_FACTOR * build_timeout_seconds(environ)
-
-
 def _set_value(env: Mapping[str, str], name: str) -> str | None:
-    """Return the value of a build network setting, or ``None`` when it is unset or holds only spaces."""
+    """Return the value of a package index setting, or ``None`` when it is unset or holds only spaces."""
     value = env.get(name)
     return value if value is not None and value.strip() else None
-
-
-def build_work_pool(environ: Mapping[str, str] | None = None) -> str:
-    """Return the name of the work pool of build jobs: ``INFRAHUB_SYNC_BUILD_WORK_POOL``, ``infrahub-sync-build`` by default.
-
-    An empty value counts as unset. Bootstrap creates the pool, the deploy step binds the build
-    deployment to it, and the liveness reconciler reads its workers for build jobs (FR-068c).
-    """
-    env = os.environ if environ is None else environ
-    value = env.get(BUILD_WORK_POOL_ENV)
-    pool = value.strip() if value is not None and value.strip() else BUILD_WORK_POOL_DEFAULT
-    if pool == env.get("INFRAHUB_SYNC_SERVICE_WORK_POOL", "").strip():
-        msg = f"{BUILD_WORK_POOL_ENV} and INFRAHUB_SYNC_SERVICE_WORK_POOL must name different Prefect work pools"
-        raise AdapterSettingsError(msg)
-    return pool
-
-
-def build_network_variables_set(environ: Mapping[str, str] | None = None) -> tuple[str, ...]:
-    """Return the names of the build network settings that the environment sets, in a fixed order.
-
-    An empty value counts as unset, as :func:`build_package_indexes` reads it.
-    """
-    env = os.environ if environ is None else environ
-    return tuple(name for name in BUILD_NETWORK_VARIABLES if _set_value(env, name) is not None)
 
 
 def _checked_index_address(name: str, address: str) -> str:
@@ -721,7 +606,7 @@ def _checked_index_address(name: str, address: str) -> str:
     return address
 
 
-def _netrc_entries(path: str) -> dict[str, tuple[str | None, str | None]]:
+def _netrc_entries(path: str, variable: str) -> dict[str, tuple[str | None, str | None]]:
     """Return the ``login`` and the ``password`` of each ``machine`` entry of the netrc file, by host in lower case.
 
     The ``default`` entry is left out: a password never goes to a host that the file does not name.
@@ -732,7 +617,7 @@ def _netrc_entries(path: str) -> dict[str, tuple[str | None, str | None]]:
     try:
         parsed = netrc.netrc(path)
     except (OSError, ValueError, netrc.NetrcParseError):
-        msg = f"{BUILD_NETRC_FILE_ENV} names a file that does not exist, cannot be read or is not a netrc file"
+        msg = f"{variable} names a file that does not exist, cannot be read or is not a netrc file"
         raise AdapterSettingsError(msg) from None
     entries: dict[str, tuple[str | None, str | None]] = {}
     for host, (login, _account, password) in parsed.hosts.items():
@@ -742,15 +627,17 @@ def _netrc_entries(path: str) -> dict[str, tuple[str | None, str | None]]:
     return entries
 
 
-def build_package_indexes(environ: Mapping[str, str] | None = None) -> PackageIndexSetting:
-    """Return the package indexes of every build of this worker, with their user names and passwords (FR-068).
+def runtime_package_indexes(environ: Mapping[str, str] | None = None) -> PackageIndexSetting:
+    """Return the package indexes of a sync worker and of the Sync API, with their user names and passwords.
 
-    ``INFRAHUB_SYNC_BUILD_INDEX_URL`` is the main index (the public Python Package Index by
-    default), and ``INFRAHUB_SYNC_BUILD_EXTRA_INDEX_URLS`` the additional indexes, separated by
-    spaces, in their order. ``INFRAHUB_SYNC_BUILD_NETRC_FILE`` names a netrc file: each index takes
-    the ``login`` and the ``password`` of the ``machine`` entry of its host, compared without regard
-    to letter case; two indexes on one host share one entry; the ``default`` entry is not used.
-    ``uv`` never reads the file. An empty value counts as unset.
+    ``INFRAHUB_SYNC_RUNTIME_INDEX_URL`` is the main index; empty or unset means the public Python
+    Package Index (T228). ``INFRAHUB_SYNC_RUNTIME_EXTRA_INDEX_URLS`` holds the additional indexes,
+    separated by spaces, in their order. ``INFRAHUB_SYNC_RUNTIME_NETRC_FILE`` names the optional
+    netrc file of the user names and passwords: each index takes the ``login`` and the ``password``
+    of the ``machine`` entry of its host, compared without regard to letter case; two indexes on one
+    host share one entry; the ``default`` entry is not used, and ``uv`` never reads the file.
+    A sync worker installs a version with these indexes, and the Sync API reads the metadata of
+    each locked wheel from them during an install (FR-065, FR-066, FR-068).
 
     Raises:
         AdapterSettingsError: an address is not HTTPS, holds a user, a password, a query or a
@@ -758,17 +645,21 @@ def build_package_indexes(environ: Mapping[str, str] | None = None) -> PackageIn
             variable, never its value.
     """
     env = os.environ if environ is None else environ
-    main = _checked_index_address(BUILD_INDEX_URL_ENV, _set_value(env, BUILD_INDEX_URL_ENV) or PUBLIC_PACKAGE_INDEX)
+    return _package_indexes(env, RUNTIME_INDEX_URL_ENV, RUNTIME_EXTRA_INDEX_URLS_ENV, RUNTIME_NETRC_FILE_ENV)
+
+
+def _package_indexes(env: Mapping[str, str], main_name: str, extra_name: str, netrc_name: str) -> PackageIndexSetting:
+    """Return the indexes that three variables of ``env`` name; see :func:`runtime_package_indexes`."""
+    main = _checked_index_address(main_name, _set_value(env, main_name) or PUBLIC_PACKAGE_INDEX)
     additional = [
-        _checked_index_address(BUILD_EXTRA_INDEX_URLS_ENV, address)
-        for address in (_set_value(env, BUILD_EXTRA_INDEX_URLS_ENV) or "").split()
+        _checked_index_address(extra_name, address) for address in (_set_value(env, extra_name) or "").split()
     ]
     keys = [index_address_key(address) for address in (main, *additional)]
     if len(set(keys)) != len(keys):
-        msg = f"{BUILD_EXTRA_INDEX_URLS_ENV} names an address twice, or names the address of {BUILD_INDEX_URL_ENV}"
+        msg = f"{extra_name} names an address twice, or names the address of {main_name}"
         raise AdapterSettingsError(msg)
-    netrc_file = _set_value(env, BUILD_NETRC_FILE_ENV)
-    entries = {} if netrc_file is None else _netrc_entries(netrc_file)
+    netrc_file = _set_value(env, netrc_name)
+    entries = {} if netrc_file is None else _netrc_entries(netrc_file, netrc_name)
 
     def index(address: str) -> PackageIndex:
         host = (urlsplit(address).hostname or "").lower()
@@ -776,3 +667,38 @@ def build_package_indexes(environ: Mapping[str, str] | None = None) -> PackageIn
         return PackageIndex(address, username=username, password=password)
 
     return PackageIndexSetting(index(main), tuple(index(address) for address in additional))
+
+
+@dataclass(frozen=True)
+class RuntimeNetwork:
+    """The network of a sync worker or of the Sync API: indexes, proxy variables and certificates (FR-068, FR-073a).
+
+    ``setting`` holds the package indexes with their user names and passwords. ``proxy`` holds
+    the proxy variables that the environment sets, unchanged. ``ca_bundle`` is the file of
+    certificates that ``install_custom_ca_bundle`` named in ``SSL_CERT_FILE``, or ``None``. No other
+    variable of the environment is part of it.
+    """
+
+    setting: PackageIndexSetting
+    proxy: Mapping[str, str] = field(default_factory=dict, repr=False)
+    ca_bundle: Path | None = None
+
+    @property
+    def secret_values(self) -> tuple[str, ...]:
+        """Return the passwords of the indexes and the secret parts of the proxy, for redaction."""
+        return (*self.setting.secret_values, *proxy_secret_values(self.proxy))
+
+
+def runtime_network(environ: Mapping[str, str] | None = None) -> RuntimeNetwork:
+    """Return the network settings of this sync worker or Sync API, read from its environment.
+
+    Raises:
+        AdapterSettingsError: a package index setting holds a value that is not accepted.
+    """
+    env = os.environ if environ is None else environ
+    bundle = env.get("SSL_CERT_FILE")
+    return RuntimeNetwork(
+        setting=runtime_package_indexes(env),
+        proxy=proxy_environment(env),
+        ca_bundle=Path(bundle) if bundle else None,
+    )

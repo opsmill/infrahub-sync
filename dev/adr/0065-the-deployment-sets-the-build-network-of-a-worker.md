@@ -1,6 +1,6 @@
 # 65. The deployment sets the build network of a worker
 
-**Status**: Accepted
+**Status**: Superseded on 2026-12-07 by [ADR 0067](0067-adapters-are-installed-from-git-and-stored-in-the-product-store.md)
 **Date**: 2026-12-02
 **Source**: `dev/specs/031-registered-adapters/spec.md` (second session of 2026-12-02;
 FR-049c, FR-068, FR-068c, FR-073a), [ADR 0064](0064-the-sync-api-releases-the-access-values-of-a-build-to-its-worker.md)

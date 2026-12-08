@@ -1622,8 +1622,9 @@ def test_url_settings_refuse_credential_bearing_forms_without_echo(
 def test_multiple_invalid_url_settings_choose_the_same_first_error_across_hash_seeds() -> None:
     """Two settings of one block hold an invalid address; every hash seed reports the same one first.
 
-    The generic REST API adapter has two address settings (`url` and `api_endpoint`); its declaration
-    is part of the Sync package again since T147 (FR-076), so the script reads it from there.
+    No source adapter is left in the Sync package (T072). The generic REST adapter has two address
+    settings (`url` and `api_endpoint`); its declaration left the Sync package with T065, so the script
+    reads the declaration of `adapters/genericrestapi/`.
     """
     canaries = ("api-endpoint-query-canary", "url-query-canary")
     repository = str(Path(__file__).resolve().parents[2])
@@ -1639,11 +1640,10 @@ def test_multiple_invalid_url_settings_choose_the_same_first_error_across_hash_s
             validate_package_credentials,
         )
         from infrahub_sync.configuration.capabilities import PACKAGED_DECLARATIONS
-        from tests.declaration_sources import InMemoryDeclarationSource
+        from tests.declaration_sources import InMemoryDeclarationSource, reference_rest_declaration
 
         infrahub = PACKAGED_DECLARATIONS.get("infrahub")
-        generic_rest = PACKAGED_DECLARATIONS.get("genericrestapi")
-        declarations = InMemoryDeclarationSource([generic_rest, infrahub])
+        declarations = InMemoryDeclarationSource([reference_rest_declaration(), infrahub])
 
         package = ConfigurationPackage.model_validate(
             {{
@@ -1760,7 +1760,7 @@ def test_declared_references_validate_without_resolving_environment() -> None:
 
 
 def test_all_bundled_adapter_modules_have_static_declarations() -> None:
-    expected = {"genericrestapi", "infrahub"}
+    expected = {"infrahub"}
 
     assert set(PackagedDeclarationSource().names()) == expected
     assert set(PACKAGED_CAPABILITIES) == expected

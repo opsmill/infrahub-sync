@@ -21,11 +21,11 @@ from urllib.parse import urlsplit
 
 import pytest
 
-from infrahub_sync.adapter_files.archive import DEFAULT_ARCHIVE_LIMITS
 from tests.compose.conftest import (
     ADAPTER_UNPACK_OPTIONS,
     ADAPTER_UNPACK_ROOT,
     ADAPTER_UNPACK_SETTING,
+    ADAPTER_VOLUME,
     COMPOSE_FILE,
     CONTRACT_ENVIRONMENT,
     SCRATCH_OPTIONS,
@@ -48,7 +48,7 @@ if TYPE_CHECKING:
 IMMUTABLE_REFERENCE = re.compile(r"^(?:sha256:[0-9a-f]{64}|[^\s]+@sha256:[0-9a-f]{64})$")
 # Every Sync service, the opt-in CLI included, and the one image reference form
 # they all use: the registry repository and the release version, each overridable.
-ALL_SYNC_SERVICES = ("sync-bootstrap", "sync-api", "sync-worker", "sync-build-worker", "cli")
+ALL_SYNC_SERVICES = ("sync-bootstrap", "sync-api", "sync-worker", "cli")
 SYNC_IMAGE_FORM = re.compile(
     r'^\s*image:\s*"\$\{INFRAHUB_SYNC_DOCKER_IMAGE:-registry\.opsmill\.io/opsmill/infrahub-sync\}'
     r':\$\{VERSION:-(?P<version>[0-9][0-9A-Za-z.+-]*)\}"\s*$'
@@ -94,7 +94,7 @@ PERSISTENT_SERVICES = {"postgres", "object-store-init", "object-store"}
 # volume that nothing writes.
 CA_TARGET = "/etc/infrahub-sync/ca"
 CA_VOLUME = "sync-ca-certificates"
-CA_SERVICES = {"sync-bootstrap", "sync-api", "sync-worker", "sync-build-worker"}
+CA_SERVICES = {"sync-bootstrap", "sync-api", "sync-worker"}
 
 
 def writable_mounts(definition: Mapping[str, Any]) -> list[dict[str, Any]]:
@@ -104,6 +104,25 @@ def writable_mounts(definition: Mapping[str, Any]) -> list[dict[str, Any]]:
 
 def is_ca_mount(mount: Mapping[str, Any]) -> bool:
     return mount.get("target") == CA_TARGET and mount.get("read_only") is True
+
+
+def is_adapter_volume(mount: Mapping[str, Any]) -> bool:
+    """Whether a mount is the disk volume of the installed adapter versions of the sync worker (T256)."""
+    return (
+        mount.get("type") == "volume"
+        and mount.get("source") == ADAPTER_VOLUME
+        and mount.get("target") == ADAPTER_UNPACK_ROOT
+        and not mount.get("read_only")
+    )
+
+
+def _state_mounts(name: str, definition: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """The mounts of a service other than the CA mount and, for the sync worker, its adapter volume."""
+    return [
+        mount
+        for mount in definition.get("volumes") or []
+        if not is_ca_mount(mount) and not (name == "sync-worker" and is_adapter_volume(mount))
+    ]
 
 
 # The test-only override, and the host route it adds -- in the form Compose
@@ -124,7 +143,7 @@ REMOVED_CREDENTIAL_PREFIX = "INFRAHUB_SYNC_CREDENTIAL_"
 ENCRYPTION_KEY = "INFRAHUB_SYNC_ENCRYPTION_KEY"
 ENCRYPTION_KEY_RECEIVERS = {"sync-api"}
 WORKER_TOKEN = "INFRAHUB_SYNC_WORKER_TOKEN"  # noqa: S105 -- a setting name, not a value
-WORKER_TOKEN_RECEIVERS = {"sync-api", "sync-worker", "sync-build-worker"}
+WORKER_TOKEN_RECEIVERS = {"sync-api", "sync-worker"}
 WORKER_API_URL = "INFRAHUB_SYNC_API_URL"
 WORKER_API_ADDRESS = "http://sync-api:8000"
 ADMIN_TOKEN = "INFRAHUB_SYNC_ADMIN_ACCOUNT_TOKEN"  # noqa: S105 -- a setting name, not a value
@@ -144,7 +163,7 @@ CLIENT_CREDENTIAL_RECEIVERS = {CLI_SERVICE}
 PREFECT_CREDENTIAL_SETTING = "INFRAHUB_SYNC_PREFECT_AUTH_STRING"
 PREFECT_SERVER_CREDENTIAL = "PREFECT_SERVER_API_AUTH_STRING"
 PREFECT_CLIENT_CREDENTIAL = "PREFECT_API_AUTH_STRING"
-PREFECT_CREDENTIAL_RECEIVERS = {"sync-bootstrap", "sync-api", "sync-worker", "sync-build-worker"}
+PREFECT_CREDENTIAL_RECEIVERS = {"sync-bootstrap", "sync-api", "sync-worker"}
 
 # The Prefect server runs from the Sync image, so it is a Sync-image service:
 # it shares the reference the other Sync services use and is exempt from the
@@ -217,7 +236,9 @@ def test_a_sync_service_mounts_nothing_at_all(model: dict[str, Any], name: str) 
     transport exists to replace.
     """
     definition = service(model, name)
-    mounts = [mount for mount in definition.get("volumes") or [] if not is_ca_mount(mount)]
+    # The volume of the installed adapter versions holds no state of a run: a worker installs
+    # them again from the product store when the volume is empty (spec 031, T256).
+    mounts = _state_mounts(name, definition)
 
     assert mounts == [], f"{name} mounts {mounts}"
 
@@ -228,16 +249,22 @@ def test_a_sync_service_runs_read_only_over_the_image_declared_scratch(model: di
 
     A tmpfs mount takes its own ownership, so without the options a container
     running as 10001 finds a root-owned directory and fails on its first write.
-    The worker has one more tmpfs, for the adapter files it unpacks (spec 031,
-    FR-030a), after the three roots and with the same owner.
+    The Sync API has one more tmpfs, for the Infrahub adapter that it installs (FR-030a, FR-092,
+    T224), after the three roots and with the same owner. The worker installs its adapter versions
+    on a disk volume instead (T256).
     """
     definition = service(model, name)
     expected = [f"{root}:{SCRATCH_OPTIONS}" for root in SYNC_SCRATCH_ROOTS]
-    if name == "sync-worker":
+    if name == "sync-api":
         expected.append(f"{ADAPTER_UNPACK_ROOT}:{ADAPTER_UNPACK_OPTIONS}")
 
     assert definition.get("read_only") is True, f"{name} does not run on a read-only root filesystem"
     assert definition.get("tmpfs") == expected, f"{name} declares scratch {definition.get('tmpfs')}"
+
+
+# The services that install adapter versions on an exec mount: each sync worker, and the Sync API
+# for the Infrahub adapter (spec 031, FR-030a, FR-092, T224).
+ADAPTER_INSTALL_SERVICES = ("sync-api", "sync-worker")
 
 
 def _tmpfs_options(entry: str) -> list[str]:
@@ -246,47 +273,65 @@ def _tmpfs_options(entry: str) -> list[str]:
     return options.split(",") if options else []
 
 
-def _size_bytes(value: str) -> int:
-    """Return the bytes of a tmpfs `size=` value with a `k`, `m` or `g` suffix."""
-    units = {"k": 1024, "m": 1024**2, "g": 1024**3}
-    return int(value[:-1]) * units[value[-1].lower()]
+def test_only_the_worker_and_the_sync_api_have_a_mount_that_allows_loading_compiled_code(
+    cli_model: dict[str, Any],
+) -> None:
+    """An adapter whose libraries carry compiled code loads only from a mount without `noexec` (FR-030a).
 
-
-def test_only_the_worker_has_a_mount_that_allows_loading_compiled_code(cli_model: dict[str, Any]) -> None:
-    """An adapter file that carries compiled code loads only from a mount without `noexec` (FR-030a).
-
-    Docker mounts a tmpfs `noexec` unless an option says otherwise. Only the worker loads
-    adapter code, so it is the only service with an `exec` mount and with the setting that
-    points the unpack there.
+    Docker mounts a tmpfs `noexec` unless an option says otherwise, and a named volume without it.
+    The Sync API has an `exec` tmpfs for the Infrahub adapter that it installs (T224, FR-092); the
+    worker has the disk volume of its installed versions (T256). Only the worker has the setting that
+    points the install there; the Sync API gets it when it installs the Infrahub adapter (plan.md,
+    step 32). A run refuses a directory on a `noexec` mount with `adapter-unpack-dir-noexec`.
     """
     with_exec = {
         name
         for name, definition in services(cli_model).items()
         if any("exec" in _tmpfs_options(entry) for entry in definition.get("tmpfs") or [])
     }
+    with_volume = {
+        name
+        for name, definition in services(cli_model).items()
+        if any(is_adapter_volume(mount) for mount in definition.get("volumes") or [])
+    }
     with_setting = holders_of(cli_model, ADAPTER_UNPACK_SETTING)
 
-    assert with_exec == {"sync-worker"}, f"services with an exec tmpfs: {sorted(with_exec)}"
+    assert with_exec == {"sync-api"}, f"services with an exec tmpfs: {sorted(with_exec)}"
+    assert with_volume == {"sync-worker"}, f"services with the adapter volume: {sorted(with_volume)}"
     assert with_setting == {"sync-worker"}, f"services given {ADAPTER_UNPACK_SETTING}: {sorted(with_setting)}"
+    # A named volume of the local driver with no options mounts without `noexec`.
+    assert (cli_model.get("volumes") or {}).get(ADAPTER_VOLUME, {}).get("driver_opts") in (None, {})
 
 
-def test_the_worker_unpacks_adapter_files_on_its_exec_mount_with_a_size_limit(model: dict[str, Any]) -> None:
-    """The setting names the exec mount, and its limit holds two files at the default unpacked limit.
+def test_the_sync_api_of_the_development_stack_has_the_exec_mount_and_the_worker_the_volume(
+    development_model: dict[str, Any],
+) -> None:
+    """The development Sync API keeps its exec tmpfs (T224); the development worker has the volume (T256)."""
+    entries = [
+        entry for entry in service(development_model, "sync-api").get("tmpfs") or [] if "exec" in _tmpfs_options(entry)
+    ]
+    worker = service(development_model, "sync-worker")
 
-    The worker sets no limit on the runs it executes at once, and a copy that a run uses is never
-    removed (research R24). The copies of two files at the default limit of
-    `INFRAHUB_SYNC_ADAPTER_UNPACKED_MAX_BYTES` fit side by side.
+    assert entries == [f"{ADAPTER_UNPACK_ROOT}:{ADAPTER_UNPACK_OPTIONS}"], (
+        f"sync-api has the exec tmpfs mounts {entries}"
+    )
+    assert [mount for mount in worker.get("volumes") or [] if is_adapter_volume(mount)], "no adapter volume"
+    assert not [entry for entry in worker.get("tmpfs") or [] if "exec" in _tmpfs_options(entry)]
+    assert worker["environment"][ADAPTER_UNPACK_SETTING] == ADAPTER_UNPACK_ROOT
+
+
+def test_the_worker_installs_adapter_versions_on_its_disk_volume(model: dict[str, Any]) -> None:
+    """The setting names the volume, which holds the installed directories (T256).
+
+    The tmpfs of 512 MiB is replaced: a restart that keeps the volume finds its versions ready.
     """
     definition = service(model, "sync-worker")
-    entries = [entry for entry in definition["tmpfs"] if "exec" in _tmpfs_options(entry)]
+    volumes = [mount for mount in definition.get("volumes") or [] if is_adapter_volume(mount)]
 
-    assert len(entries) == 1, f"the worker has the exec tmpfs mounts {entries}"
-    target, _, _ = entries[0].partition(":")
-    sizes = [option.removeprefix("size=") for option in _tmpfs_options(entries[0]) if option.startswith("size=")]
-    assert definition["environment"][ADAPTER_UNPACK_SETTING] == target
-    assert target not in SYNC_SCRATCH_ROOTS
-    assert len(sizes) == 1, f"the exec tmpfs states no single size limit: {entries[0]}"
-    assert _size_bytes(sizes[0]) >= 2 * DEFAULT_ARCHIVE_LIMITS.max_unpacked_bytes
+    assert len(volumes) == 1, f"the worker has the adapter volumes {volumes}"
+    assert definition["environment"][ADAPTER_UNPACK_SETTING] == volumes[0]["target"]
+    assert volumes[0]["target"] not in SYNC_SCRATCH_ROOTS
+    assert not [entry for entry in definition.get("tmpfs") or [] if entry.startswith(f"{ADAPTER_UNPACK_ROOT}:")]
 
 
 def test_only_postgresql_and_the_object_store_keep_a_named_volume(model: dict[str, Any]) -> None:
@@ -298,8 +343,11 @@ def test_only_postgresql_and_the_object_store_keep_a_named_volume(model: dict[st
         if any(mount.get("type") == "volume" for mount in writable_mounts(definition))
     }
 
-    assert declared == PERSISTENT_VOLUMES | {CA_VOLUME}, f"the file declares the volumes {sorted(declared)}"
-    assert holders == PERSISTENT_SERVICES, f"named volumes are held by {sorted(holders)}"
+    assert declared == PERSISTENT_VOLUMES | {CA_VOLUME, ADAPTER_VOLUME}, (
+        f"the file declares the volumes {sorted(declared)}"
+    )
+    # The sync worker holds the volume of its installed adapter versions, which holds no state of a run (T256).
+    assert holders == PERSISTENT_SERVICES | {"sync-worker"}, f"named volumes are held by {sorted(holders)}"
 
 
 def test_prefect_keeps_no_state_of_its_own(model: dict[str, Any]) -> None:
@@ -406,11 +454,121 @@ def test_the_bootstrap_script_binds_every_value_as_a_variable(model: dict[str, A
     assert content.count("\\gexec") == 4, "every role and database creation is a guarded statement"
 
 
-def test_only_the_build_worker_mounts_the_optional_netrc_secret(cli_model: dict[str, Any]) -> None:
-    """Package index access is mounted on the build worker and never on a sync process."""
-    assert set(cli_model.get("secrets") or {}) == {"build-netrc"}
-    users = sorted(name for name, definition in services(cli_model).items() if definition.get("secrets"))
-    assert users == ["sync-build-worker"], f"these services read a secret file: {users}"
+# The package index settings of each sync worker and of the Sync API (spec 031, T228, T239a), and the
+# file that the optional netrc secret is mounted at.
+RUNTIME_NETRC_SECRET = "runtime-netrc"  # noqa: S105 - the name of a Compose secret, not a value
+RUNTIME_NETRC_TARGET = f"/run/secrets/{RUNTIME_NETRC_SECRET}"
+RUNTIME_INDEX_SETTINGS = ("INFRAHUB_SYNC_RUNTIME_INDEX_URL", "INFRAHUB_SYNC_RUNTIME_EXTRA_INDEX_URLS")
+PROXY_SETTINGS = ("HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY", "https_proxy", "http_proxy", "no_proxy")
+
+
+def _secret_users(resolved: Mapping[str, Any]) -> dict[str, set[str]]:
+    """Return, for each secret of the file, the services that mount it."""
+    users: dict[str, set[str]] = {}
+    for name, definition in services(resolved).items():
+        for entry in definition.get("secrets") or []:
+            users.setdefault(entry["source"], set()).add(name)
+    return users
+
+
+# The build worker is removed (spec 031, T248): no service, work pool, setting or secret of it stays.
+BUILD_WORKER_TEXTS = ("sync-build-worker", "INFRAHUB_SYNC_BUILD_", "BUILD_WORK_POOL", "build-netrc", "--role")
+SHIPPED_COMPOSE_FILES = (
+    COMPOSE_FILE,
+    DEVELOPMENT_COMPOSE / "docker-compose.yml",
+    COMPOSE_FILE.parent / "infrahub_sync" / "testcontainers" / "docker-compose.yml",
+)
+
+
+def test_the_only_secret_of_the_operator_file_is_the_runtime_netrc(cli_model: dict[str, Any]) -> None:
+    """The netrc secret of a build went with the build worker (T248)."""
+    assert set(cli_model.get("secrets") or {}) == {RUNTIME_NETRC_SECRET}
+
+
+@pytest.mark.parametrize("path", SHIPPED_COMPOSE_FILES, ids=["operator", "development", "testcontainers"])
+def test_no_compose_file_names_the_build_worker_its_pool_or_its_settings(path: Path) -> None:
+    """T246: no `sync-build-worker`, no build pool and no build setting in any Compose file."""
+    text = path.read_text(encoding="utf-8")
+
+    assert [name for name in BUILD_WORKER_TEXTS if name in text] == []
+
+
+@pytest.mark.parametrize("which", ["operator", "development"])
+def test_the_runtime_netrc_secret_is_mounted_on_the_sync_worker_and_the_sync_api_only(
+    cli_model: dict[str, Any], development_model: dict[str, Any], which: str
+) -> None:
+    """T239a: the optional netrc file of the package indexes is a secret of these two services (FR-068)."""
+    resolved = cli_model if which == "operator" else development_model
+
+    assert _secret_users(resolved)[RUNTIME_NETRC_SECRET] == set(ADAPTER_INSTALL_SERVICES)
+    for name in ADAPTER_INSTALL_SERVICES:
+        environment = service(resolved, name).get("environment") or {}
+        assert environment.get("INFRAHUB_SYNC_RUNTIME_NETRC_FILE") == RUNTIME_NETRC_TARGET, name
+
+
+@pytest.mark.parametrize("which", ["operator", "development"])
+@pytest.mark.parametrize("name", ADAPTER_INSTALL_SERVICES)
+def test_the_sync_worker_and_the_sync_api_have_the_package_index_settings_and_the_proxy(
+    cli_model: dict[str, Any], development_model: dict[str, Any], which: str, name: str
+) -> None:
+    """T239a: both services read the indexes, the netrc file and the proxy from their environment (FR-068, FR-073a)."""
+    resolved = cli_model if which == "operator" else development_model
+    environment = service(resolved, name).get("environment") or {}
+
+    missing = [setting for setting in (*RUNTIME_INDEX_SETTINGS, *PROXY_SETTINGS) if setting not in environment]
+    assert missing == [], f"{name} is not given {missing}"
+
+
+# The hosts that `sync-api` and `sync-worker` reach inside the Compose network, and loopback. Compose
+# appends them to the operator's own NO_PROXY, so a host proxy never carries a call between containers.
+INTERNAL_NO_PROXY = "sync-api,prefect-server,object-store,postgres,localhost,127.0.0.1"
+
+
+@pytest.mark.parametrize("path", SHIPPED_COMPOSE_FILES, ids=["operator", "development", "testcontainers"])
+@pytest.mark.parametrize(
+    ("operator_values", "expected"),
+    [
+        ({"NO_PROXY": "", "no_proxy": ""}, {"NO_PROXY": INTERNAL_NO_PROXY, "no_proxy": INTERNAL_NO_PROXY}),
+        (
+            {"NO_PROXY": "corp.example", "no_proxy": ""},
+            {"NO_PROXY": f"corp.example,{INTERNAL_NO_PROXY}", "no_proxy": f"corp.example,{INTERNAL_NO_PROXY}"},
+        ),
+        (
+            {"NO_PROXY": "corp.example", "no_proxy": "lower.example"},
+            {"NO_PROXY": f"corp.example,{INTERNAL_NO_PROXY}", "no_proxy": f"lower.example,{INTERNAL_NO_PROXY}"},
+        ),
+    ],
+    ids=["empty", "upper-case", "both-forms"],
+)
+def test_no_proxy_keeps_the_operator_entries_and_adds_the_internal_services(
+    compose_version: str,
+    path: Path,
+    operator_values: dict[str, str],
+    expected: dict[str, str],
+) -> None:
+    """The internal service names follow the operator's own entries, with no empty entry."""
+    del compose_version
+    # The development file puts its Sync services under the `sync` profile; the other files ignore it.
+    result = compose(
+        ["--profile", "sync", "config", "--format", "json"],
+        environment={**CONTRACT_ENVIRONMENT, **operator_values},
+        files=(path,),
+    )
+    assert result.returncode == 0, result.stderr
+    resolved = json.loads(result.stdout)
+
+    for name in ADAPTER_INSTALL_SERVICES:
+        environment = service(resolved, name).get("environment") or {}
+        assert {setting: environment.get(setting) for setting in expected} == expected, name
+
+
+def test_the_runtime_index_settings_are_read_from_their_own_variables() -> None:
+    """T239: the runtime index is a setting of its own, no longer mapped onto the build settings."""
+    for path in (COMPOSE_FILE, DEVELOPMENT_COMPOSE / "docker-compose.yml"):
+        text = path.read_text(encoding="utf-8")
+        assert 'INFRAHUB_SYNC_RUNTIME_INDEX_URL: "${INFRAHUB_SYNC_BUILD_INDEX_URL' not in text, path
+        assert "${INFRAHUB_SYNC_RUNTIME_INDEX_URL:-}" in text, path
+        assert "${INFRAHUB_SYNC_RUNTIME_NETRC_SECRET_FILE:-/dev/null}" in text, path
 
 
 # ---------------------------------------------------------------------------
@@ -1000,8 +1158,7 @@ def test_no_sync_service_takes_a_filesystem_input(model: dict[str, Any]) -> None
     readers = {
         name: mounts
         for name, definition in services(model).items()
-        if name.startswith("sync-")
-        and (mounts := [mount for mount in definition.get("volumes") or [] if not is_ca_mount(mount)])
+        if name.startswith("sync-") and (mounts := _state_mounts(name, definition))
     }
 
     assert readers == {}, f"Sync services taking a filesystem input: {sorted(readers)}"
@@ -1084,6 +1241,19 @@ def test_the_file_names_no_credential_variable(path: Path) -> None:
     ]
 
     assert lines == [], f"{path.name} names {REMOVED_CREDENTIAL_PREFIX}* on lines {lines}"
+
+
+@pytest.mark.parametrize(
+    "path", [COMPOSE_FILE, DEVELOPMENT_COMPOSE / "docker-compose.yml"], ids=["operator", "development"]
+)
+@pytest.mark.parametrize("variable", ["INFRAHUB_SYNC_SOURCE_BUILDS", "INFRAHUB_SYNC_PREBUILT_INSTALLS"])
+def test_the_file_sets_no_setting_of_a_prebuilt_or_uploaded_install(path: Path, variable: str) -> None:
+    """T217: the install of a prebuilt file and prebuilt-only mode are removed (FR-063, FR-068a removed)."""
+    lines = [
+        number for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1) if variable in line
+    ]
+
+    assert lines == [], f"{path.name} names {variable} on lines {lines}"
 
 
 def test_the_api_accepts_the_stored_credential_settings_it_is_given(

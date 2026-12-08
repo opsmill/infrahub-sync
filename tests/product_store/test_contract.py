@@ -77,8 +77,6 @@ EXPECTED_PUBLIC_NAMES = {
     "PLAN_ARTIFACT_ID",
     "SCHEDULE_START_OPERATION",
     "SCHEDULE_STOPPED_EVENT_TYPE",
-    "NOT_TAKEN_CAUSE",
-    "WORKER_LOST_CAUSE",
     "WRITE_PURPOSES",
     "Account",
     "AccountIdentifierAllocationError",
@@ -86,11 +84,10 @@ EXPECTED_PUBLIC_NAMES = {
     "AccountNotActiveError",
     "AccountSession",
     "AccountToken",
-    # The install, the activation and the history of an adapter version (spec 031, T131).
+    # The install and the history of an adapter version (spec 031, T131, T215).
     "ActiveVersion",
     "AdapterAction",
     "AdapterVersionActiveError",
-    "AdapterVersionNotKeptError",
     "HistoryEntry",
     "HistoryFinding",
     "HistoryPage",
@@ -98,11 +95,7 @@ EXPECTED_PUBLIC_NAMES = {
     "InvalidConfiguration",
     "InvalidVersion",
     "AccountTokenNameTakenError",
-    "AdapterFileChecksumError",
     "AdapterFileKeyError",
-    "AdapterFileStoreError",
-    "AdapterFileTooLargeError",
-    "AdapterFileUnavailableError",
     "AdapterVersion",
     "AdapterVersionChange",
     "AdapterVersionExistsError",
@@ -129,10 +122,6 @@ EXPECTED_PUBLIC_NAMES = {
     "ConfigurationVersionAllocationError",
     "ConfigurationVersionPage",
     "ConfigurationVersionSummary",
-    "BuildJob",
-    "BuildJobExistsError",
-    "BuildJobNotFoundError",
-    "BuildJobStateError",
     "CredentialIdentifierAllocationError",
     "CredentialInUseError",
     "CredentialNameTakenError",
@@ -156,10 +145,8 @@ EXPECTED_PUBLIC_NAMES = {
     "LookupResult",
     "MutationReceipt",
     "NewAdapterVersion",
-    "NewBuildJob",
     "AdapterSource",
     "AdapterSourceExistsError",
-    "AdapterSourceInUseError",
     "AdapterSourceNotFoundError",
     "EncryptedValue",
     "PrefectExecutionLink",
@@ -221,7 +208,8 @@ class _CursorAdapter:
     contract test below still exercises a real database engine. SQLite has neither
     ``information_schema`` nor ``ALTER TABLE ... ADD CONSTRAINT``, so this adapter emulates
     only the PostgreSQL-only statements the store's dialect-specific schema bootstrap issues:
-    the two catalog reads (constraints, and a table's columns) and ``ADD CONSTRAINT``. It does
+    the two catalog reads (constraints, and a table's columns), ``ADD CONSTRAINT`` and
+    ``DROP CONSTRAINT IF EXISTS``. It does
     not model transactional DDL or abort-on-error (see
     ``_FakePostgreSQLDatabase`` for the fake that does, used to prove the bootstrap fix itself).
     """
@@ -254,6 +242,14 @@ class _CursorAdapter:
                 )
             except sqlite3.IntegrityError as exc:
                 raise _FakeDriverError(sqlstate="42710") from exc
+            return self
+        if "DROP CONSTRAINT IF EXISTS" in stripped:
+            # The start-up of a later build drops the named check of an earlier build (T268).
+            constraint_name = stripped.split("DROP CONSTRAINT IF EXISTS", 1)[1].split()[0]
+            self._cursor.execute(
+                f"DELETE FROM {_POSTGRESQL_EMULATION_CONSTRAINTS_TABLE} WHERE constraint_name = ?",  # noqa: S608
+                (constraint_name,),
+            )
             return self
         if "pg_advisory_xact_lock" in stripped:
             # SQLite already serializes writers; the schema-initialization lock has no
@@ -296,6 +292,8 @@ class _ConnectionAdapter:
     def __init__(self, path: Path) -> None:
         self._connection = sqlite3.connect(path)
         self._connection.create_function("clock_timestamp", 0, lambda: datetime.now(timezone.utc).isoformat())
+        # The install transaction notifies the workers on PostgreSQL (spec 031, T254); SQLite has no `pg_notify`.
+        self._connection.create_function("pg_notify", 2, lambda _channel, _payload: None)
         self._connection.execute("PRAGMA foreign_keys = ON")
         self._connection.create_function(
             "infrahub_sync_execution_timestamp_microseconds",
@@ -5845,37 +5843,50 @@ def test_the_postgresql_receipt_check_names_the_schedule_kind() -> None:
     assert "'schedule'" in product_store_store._SQLITE_MUTATION_RECEIPT_RESOURCE_CHECK
 
 
-@pytest.mark.parametrize(
-    ("resource_kind", "resource_id"),
-    [("adapter_install", "netbox@1.5.0"), ("adapter_activation", "netbox@1.4.0")],
-)
-def test_an_adapter_install_or_activation_receipt_is_reserved_and_replayed(
-    listing_provider: ProductProjection, resource_kind: str, resource_id: str
-) -> None:
-    """The receipt check of both databases accepts the two kinds of spec 031, phase 11 (T130)."""
+def test_an_adapter_install_receipt_is_reserved_and_replayed(listing_provider: ProductProjection) -> None:
+    """The receipt check of both databases accepts the install kind of spec 031, phase 11 (T130)."""
     receipt = _schedule_receipt(
-        resource_kind=resource_kind, resource_id=resource_id, operation=resource_kind.replace("_", "-")
+        resource_kind="adapter_install", resource_id="netbox@1.5.0", operation="adapter-install"
     )
 
     reserved, created = listing_provider.reserve_mutation(receipt, run=None)
     replayed, created_again = listing_provider.reserve_mutation(receipt, run=None)
 
     assert (created, created_again) == (True, False)
-    assert reserved.resource_kind == replayed.resource_kind == resource_kind
-    assert reserved.resource_id == resource_id
+    assert reserved.resource_kind == replayed.resource_kind == "adapter_install"
+    assert reserved.resource_id == "netbox@1.5.0"
 
 
-@pytest.mark.parametrize("resource_kind", ["adapter_install", "adapter_activation"])
-def test_an_adapter_install_or_activation_receipt_cannot_carry_a_run(resource_kind: str) -> None:
+def test_an_adapter_install_receipt_cannot_carry_a_run() -> None:
     with pytest.raises(ValidationError, match="an adapter version mutation receipt cannot carry run"):
-        _schedule_receipt(resource_kind=resource_kind, resource_id="netbox@1.5.0", run_id="run-001")
+        _schedule_receipt(resource_kind="adapter_install", resource_id="netbox@1.5.0", run_id="run-001")
 
 
-@pytest.mark.parametrize("resource_kind", ["adapter_install", "adapter_activation"])
+def test_an_adapter_activation_receipt_is_refused_by_the_model_and_by_both_receipt_checks(tmp_path: Path) -> None:
+    """FR-056 is removed (T215): no receipt has the kind ``adapter_activation``."""
+    with pytest.raises(ValidationError):
+        _schedule_receipt(resource_kind="adapter_activation", resource_id="netbox@1.4.0")
+    assert "'adapter_activation'" not in product_store_store._MUTATION_RECEIPT_RESOURCE_CHECK
+    assert "'adapter_activation'" not in product_store_store._SQLITE_MUTATION_RECEIPT_RESOURCE_CHECK
+    database = tmp_path / "records.sqlite3"
+    SQLiteRunStore(database)
+    with (
+        sqlite3.connect(database) as connection,
+        pytest.raises(sqlite3.IntegrityError, match="mutation receipt resource identity is inconsistent"),
+    ):
+        connection.execute(
+            "INSERT INTO mutation_receipts (receipt_id, actor, key_digest, operation, request_fingerprint, "
+            "resource_kind, resource_id, state, created_at, updated_at) "
+            "VALUES ('m-1', 'operator', 'digest', 'adapter-activate', 'fingerprint', 'adapter_activation', "
+            "'netbox@1.4.0', 'reserved', 'now', 'now')"
+        )
+
+
 @pytest.mark.parametrize("run_id", [None, "run-001"])
-def test_sqlite_receipt_triggers_accept_an_adapter_install_or_activation_receipt_only_without_a_run(
-    tmp_path: Path, resource_kind: str, run_id: str | None
+def test_sqlite_receipt_triggers_accept_an_adapter_install_receipt_only_without_a_run(
+    tmp_path: Path, run_id: str | None
 ) -> None:
+    resource_kind = "adapter_install"
     database = tmp_path / "records.sqlite3"
     SQLiteRunStore(database)
     statement = (

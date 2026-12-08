@@ -103,7 +103,7 @@ Round 2, organized around the journeys:
 | Item | Current default |
 | --- | --- |
 | An "Install adapter" button on "All adapters" that asks where from (the cards of "Where from?") | Not added; offered, not answered. |
-| The reason of a check | A check sends the reason typed so far, or the fixed text "Check from the web interface before an install" when none is typed; the reason of the install is required. |
+| The reason of a check | A check sends the reason typed so far, or the fixed text "Check from the web interface before an install" when none is typed; the reason of the install is required. *Changed on 2026-12-08 by the product owner:* the reason is optional; a check and an install send `null` when none is typed. |
 | Changing the token of a source, or deleting a source | Not designed in the prototype. |
 | The package index setting (`GET` and `PUT /api/adapter-package-index`) | Not designed in the prototype. Closed on 2026-12-02: the setting is removed from the Sync API. |
 | History, activation of a kept version, removal of a version | Not designed in the prototype. |

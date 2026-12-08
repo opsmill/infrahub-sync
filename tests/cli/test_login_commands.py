@@ -264,8 +264,7 @@ def test_the_variable_is_presented_and_the_session_file_is_not_read(
 
     assert result.exit_code == 0, result.output
     assert sync_api.bearers == [f"Bearer {VARIABLE_TOKEN}"]
-    # A Sync API that does not send `source_builds` builds from source (FR-068b).
-    assert result.stdout == "actor: alice\nadministrator: false\nroles: none\npermissions: none\nsource_builds: true\n"
+    assert result.stdout == "actor: alice\nadministrator: false\nroles: none\npermissions: none\n"
     _assert_no_secret(result)
 
 

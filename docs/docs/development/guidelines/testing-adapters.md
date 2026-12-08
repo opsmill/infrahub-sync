@@ -63,7 +63,8 @@ live system are integration tests (see below).
 
 ### Test a source adapter in its own project
 
-**Always put the unit tests of a source adapter in `adapters/<name>/tests/`:**
+**Always put the unit tests of a source adapter in its project, under `adapters/<name>/tests/` of
+`opsmill/infrahub-sync-adapters`:**
 
 - The tests run in the environment of the project, with its lock and its vendor client. The vendor
   client is a dependency of the project, so a test does not need to skip when it is absent. Some
@@ -71,16 +72,14 @@ live system are integration tests (see below).
   environment of the project that call does not skip.
 - A project holds the tests of its own adapter. A case that applied to several adapters is written in
   each project; for example, the helper `peer_order.py` is in the `tests/` directory of the
-  `nautobot` and `netbox` projects, and in `tests/adapters/` of the repository for the generic REST
-  API adapter of the Sync package.
+  `nautobot` and `netbox` projects.
 - Keep standalone project tests independent of the repository’s `tests` and `development`
   packages. The NetBox benchmark test (`test_netbox_benchmark_changes.py`) exercises the
   repository’s datasets and imports their helpers from `development.netbox.datasets`. Run it
   from a checkout that includes those datasets.
-- The adapter file has its own test, `tests/adapters_parity/test_<name>_project.py` at the repository
-  root. Its tests marked `network` build the file and check the plan rows and fingerprint against
-  recorded source data. The NetBox test also checks the problems reported for a missing site and a
-  missing VRF. The IP Fabric test checks the problem reported for an empty required relationship.
+- The parity tests, which check the plan rows and fingerprint of a project against recorded source
+  data, were removed from this repository with the projects. Spec 031 (T279) moves them to
+  `opsmill/infrahub-sync-adapters`; when that repository holds them is not known.
 
 The Infrahub adapter is part of the Sync package, and its tests are in `tests/adapters/`.
 
@@ -131,8 +130,8 @@ the outermost observable you can reach offline:
 
 - One assertion target per test; parametrize configuration-parsing and mapping cases instead of
   looping inside a test.
-- Name a unit test module `test_<adapter>_*.py`: under `adapters/<name>/tests/` for a source
-  adapter, under `tests/adapters/` for the Infrahub adapter.
+- Name a unit test module `test_<adapter>_*.py`: under `adapters/<name>/tests/` of the adapters
+  repository for a source adapter, under `tests/adapters/` of this repository for the Infrahub adapter.
 - Mark anything that talks to a real system `@pytest.mark.integration` and keep it under
   `tests/integration/` so the offline default, `uv run invoke tests.tests-unit`, stays offline.
 

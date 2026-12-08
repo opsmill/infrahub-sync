@@ -107,6 +107,20 @@ events = service_product_projection().audit_events()
 print(json.dumps(sorted(event.actor + "/" + event.operation for event in events)))
 """
 
+# The adapters that a start installs from the list of maintained adapters of the Sync package
+# (spec 031, T271, T273). The list ships empty, so a start registers no adapter source, installs no
+# adapter and records no pending install.
+ADAPTERS = """
+import json
+from infrahub_sync.service.storage import service_product_projection
+projection = service_product_projection()
+print(json.dumps({
+    "sources": sorted(source.name for source in projection.list_adapter_sources()),
+    "active": sorted(version.adapter_name for version in projection.read_active_versions()),
+    "pending": sorted(row.adapter_name for row in projection.read_pending_installs()),
+}))
+"""
+
 
 @pytest.fixture(scope="module")
 def destination_url() -> str:
@@ -125,6 +139,7 @@ def converged(deployment: Deployment) -> dict[str, Any]:
         "prefect": probe_json(deployment, PREFECT),
         "configurations": probe_json(deployment, CONFIGURATIONS),
         "audit": probe_json(deployment, AUDIT),
+        "adapters": probe_json(deployment, ADAPTERS),
     }
 
 
@@ -152,6 +167,13 @@ def test_the_first_bootstrap_registered_no_configuration_and_recorded_no_event(
     """A started deployment holds an empty registry until an operator fills it."""
     assert converged["configurations"] == [], converged["configurations"]
     assert [event for event in converged["audit"] if "configs.register" in event] == [], converged["audit"]
+
+
+def test_with_the_empty_list_of_maintained_adapters_a_start_installs_no_adapter(
+    converged: dict[str, Any],
+) -> None:
+    """Decisions of T265 and T266: the list ships empty, so neither bootstrap nor the Sync API installs anything."""
+    assert converged["adapters"] == {"sources": [], "active": [], "pending": []}, converged["adapters"]
 
 
 def test_the_database_bootstrap_repeats_without_changing_anything(

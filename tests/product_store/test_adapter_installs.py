@@ -1,10 +1,13 @@
-"""The install and the activation of an adapter version in the product store (spec 031, T131).
+"""The install of an adapter version in the product store (spec 031, T131, T214).
 
-``ProductProjection.install_adapter_version`` and ``activate_adapter_version`` lock the adapter
-name and the row of its active version, validate the configurations whose source names the
-adapter, record the validations that pass, and write the history entry with its warning, the
-active version and the event, in one transaction (FR-051 to FR-057, FR-041a). With ``check``,
-nothing is written.
+``ProductProjection.install_adapter_version`` locks the adapter name and the row of its active
+version, validates the configurations whose source names the adapter, records the validations
+that pass, and writes the history entry with its warning, the active version and the event, in
+one transaction (FR-051 to FR-057, FR-041a). With ``check``, nothing is written. The version
+installed most recently is the active version, also when its number is lower, and an install of
+the same name, version and checksum makes that version active again (FR-014, FR-051). The expiry
+task removes, in the same transaction, the stored source of each other version that no unfinished run
+uses (FR-096); its cases are in ``test_adapter_removal.py``.
 
 The test adapter ``sample``: a package that sets ``encoding`` is valid with 1.0.0 and has an error
 finding with 1.1.0. Each case runs on three profiles, as the cases of ``test_adapter_versions.py``
@@ -14,28 +17,25 @@ proves the race only on the ``postgresql`` profile.
 
 from __future__ import annotations
 
-import sqlite3
 import threading
+from dataclasses import fields
 from datetime import timedelta
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, get_args
 
 import pytest
 
 from infrahub_sync.configuration import ConfigurationPackage
 from infrahub_sync.product_store import (
     AdapterAction,
-    AdapterVersionActiveError,
     AdapterVersionExistsError,
-    AdapterVersionNotFoundError,
-    AdapterVersionNotKeptError,
     AuditEvent,
     EventDetails,
     InstallSource,
     RelatedResource,
     ScheduleRecord,
 )
+from infrahub_sync.product_store.adapter_installs import HistoryEntry, SourceKind
 from infrahub_sync.product_store.adapter_versions import declaration_of_document
-from infrahub_sync.product_store.store import EarlierProductDatabaseError, SQLiteRunStore
 from tests.configuration.validation_packages import package_data
 from tests.product_store.sample_adapters import (
     ADMIN,
@@ -44,6 +44,7 @@ from tests.product_store.sample_adapters import (
     install_sample,
     new_sample_version,
     sample_package_data,
+    sample_stored_source,
 )
 from tests.product_store.test_configuration_adapters import _schedule_id
 from tests.product_store.test_contract import _PROFILES_WITH_POSTGRESQL, _projection_profile
@@ -55,7 +56,6 @@ if TYPE_CHECKING:
     from infrahub_sync.product_store import ProductProjection
 
 _INSTALLED = "infrahub_sync.adapter.installed"
-_ACTIVATED = "infrahub_sync.adapter.activated"
 _ROUNDS = 3
 
 
@@ -69,7 +69,7 @@ def _event_for(event_type: str) -> Callable[[AdapterAction], AuditEvent]:
         return AuditEvent(
             event_id=f"a-{action.history_id}",
             actor=ADMIN,
-            operation="adapter-install" if event_type == _INSTALLED else "adapter-activate",
+            operation="adapter-install",
             reason="a test action",
             outcome="accepted",
             created_at=T0,
@@ -90,28 +90,23 @@ def _event_for(event_type: str) -> Callable[[AdapterAction], AuditEvent]:
     return build
 
 
+_SOURCE = InstallSource(
+    kind="adapter-source",
+    details={"adapter_source": "acme", "address": "https://git.example.com/acme/adapters.git", "reference": "v1.0.0"},
+)
+
+
 def _install(projection: ProductProjection, version: str, *, check: bool = False, hours: int = 0) -> AdapterAction:
     new = new_sample_version(version)
     return projection.install_adapter_version(
         new,
+        stored_source=sample_stored_source(version),
         actor=ADMIN,
         reason=f"install {version}",
-        source=InstallSource(kind="archive", details={"sha256": "c" * 64}),
+        source=_SOURCE,
         check=check,
         now=T0 + timedelta(hours=hours),
         event_for=_event_for(_INSTALLED),
-    )
-
-
-def _activate(projection: ProductProjection, version: str, *, check: bool = False, hours: int = 0) -> AdapterAction:
-    return projection.activate_adapter_version(
-        SAMPLE,
-        version,
-        actor=ADMIN,
-        reason=f"activate {version}",
-        check=check,
-        now=T0 + timedelta(hours=hours),
-        event_for=_event_for(_ACTIVATED),
     )
 
 
@@ -142,7 +137,7 @@ def _validated_with(projection: ProductProjection, config_id: str, registry_vers
 
 
 def _adapter_events(projection: ProductProjection) -> list[AuditEvent]:
-    return [event for event in projection.audit_events() if event.event_type in {_INSTALLED, _ACTIVATED}]
+    return [event for event in projection.audit_events() if event.event_type == _INSTALLED]
 
 
 def _three_configurations(projection: ProductProjection) -> dict[str, str]:
@@ -187,7 +182,7 @@ def test_the_first_install_makes_the_version_active_and_records_the_history(proj
         False,
     )
     assert action.history_id is not None
-    assert (action.validated, action.configurations_not_valid, action.expired) == (0, (), ())
+    assert (action.validated, action.configurations_not_valid) == (0, ())
     active = projection.read_active_version(SAMPLE)
     assert active is not None
     assert (active.adapter_version, active.history_id, active.updated_at) == ("1.0.0", action.history_id, T0)
@@ -200,12 +195,13 @@ def test_the_first_install_makes_the_version_active_and_records_the_history(proj
         ADMIN,
         "install 1.0.0",
     )
-    assert (entry.sha256, entry.source_kind, entry.source, entry.build_job_id) == (
+    assert (entry.sha256, entry.source_kind, entry.source) == (
         new_sample_version("1.0.0").sha256,
-        "archive",
-        {"sha256": "c" * 64},
-        None,
+        "adapter-source",
+        dict(_SOURCE.details),
     )
+    # The build job of an install is removed with the build worker (T247).
+    assert not hasattr(entry, "build_job_id")
     assert (entry.invalid_configurations, entry.recorded_at, entry.file_kept) == (0, T0, True)
     (event,) = _adapter_events(projection)
     assert event.event_type == _INSTALLED
@@ -213,11 +209,27 @@ def test_the_first_install_makes_the_version_active_and_records_the_history(proj
     assert (event.details.adapter_version, event.details.from_adapter_version, event.details.source_kind) == (
         "1.0.0",
         None,
-        "archive",
+        "adapter-source",
     )
 
 
 # --- Which versions an install validates, the warning and the rows of passing validations ----------
+
+
+def test_an_install_without_a_reason_records_null_in_the_history(projection: ProductProjection) -> None:
+    """The reason is optional (product owner, 2026-12-08): the history records none, never a default text."""
+    action = projection.install_adapter_version(
+        new_sample_version("1.0.0"),
+        stored_source=sample_stored_source("1.0.0"),
+        actor=ADMIN,
+        reason=None,
+        source=_SOURCE,
+        now=T0,
+    )
+
+    assert action.history_id is not None
+    (entry,) = projection.read_adapter_history(SAMPLE).items
+    assert entry.reason is None
 
 
 def test_an_install_validates_the_latest_version_and_each_version_that_a_schedule_not_deleted_names(
@@ -281,35 +293,88 @@ def test_the_warning_is_stored_with_the_history_entry_without_a_message(projecti
     assert (event.details.invalid_configurations, event.details.from_adapter_version) == (2, "1.0.0")
 
 
-def test_an_activation_of_an_earlier_version_reads_the_recorded_validations(projection: ProductProjection) -> None:
+def test_an_install_of_an_earlier_version_makes_it_active_again(projection: ProductProjection) -> None:
+    """FR-014, FR-051: the same name, version and checksum, installed again, is the active version again."""
     _install(projection, "1.0.0")
     configurations = _three_configurations(projection)
     install = _install(projection, "1.1.0", hours=1)
 
-    action = _activate(projection, "1.0.0", hours=2)
+    action = _install(projection, "1.0.0", hours=2)
 
     # Every version was registered with 1.0.0 active, so each has a validation row: none is listed.
-    assert (action.action, action.outcome, action.previous_version) == ("activate", "unchanged", "1.1.0")
+    # The install of 1.1.0 removed the stored source of 1.0.0 (FR-096), so this install restores it.
+    assert (action.action, action.outcome, action.previous_version) == ("install", "restored", "1.1.0")
     assert (action.validated, action.configurations_not_valid) == (3, ())
     assert _validated_with(projection, configurations["prod"], 2) == ("1.0.0",)
-    # The history entry copies the source of the entry that installed 1.0.0.
     entries = projection.read_adapter_history(SAMPLE).items
     assert [(entry.action, entry.adapter_version, entry.previous_version) for entry in entries] == [
-        ("activate", "1.0.0", "1.1.0"),
+        ("install", "1.0.0", "1.1.0"),
         ("install", "1.1.0", "1.0.0"),
         ("install", "1.0.0", None),
     ]
-    assert (entries[0].source_kind, entries[0].source) == ("archive", {"sha256": "c" * 64})
     assert entries[0].history_id == action.history_id != install.history_id
     active = projection.read_active_version(SAMPLE)
     assert active is not None
     assert (active.adapter_version, active.history_id) == ("1.0.0", action.history_id)
-    assert sorted(event.event_type for event in _adapter_events(projection)) == sorted(
-        [_INSTALLED, _INSTALLED, _ACTIVATED]
-    )
+    assert [event.event_type for event in _adapter_events(projection)] == [_INSTALLED] * 3
 
 
-def test_an_install_and_an_activation_never_start_a_stopped_schedule(projection: ProductProjection) -> None:
+def test_the_version_installed_most_recently_is_active_also_when_its_number_is_lower(
+    projection: ProductProjection,
+) -> None:
+    """FR-051: the order of the installs decides the active version, not the version number."""
+    _install(projection, "1.1.0")
+
+    action = _install(projection, "1.0.0", hours=1)
+
+    assert (action.outcome, action.previous_version) == ("registered", "1.1.0")
+    active = projection.read_active_version(SAMPLE)
+    assert active is not None
+    assert (active.adapter_version, active.history_id) == ("1.0.0", action.history_id)
+
+
+def test_an_install_of_a_removed_version_with_the_same_checksum_makes_it_active_again(
+    projection: ProductProjection,
+) -> None:
+    """FR-014: the row of a removed version returns to ``registered`` and the version is active."""
+    _install(projection, "1.0.0")
+    _install(projection, "1.1.0", hours=1)
+    removed = projection.read_adapter_version(SAMPLE, "1.0.0")
+    assert removed is not None
+    assert removed.state == "removed"
+
+    action = _install(projection, "1.0.0", hours=3)
+
+    assert (action.outcome, action.previous_version) == ("restored", "1.1.0")
+    row = projection.read_adapter_version(SAMPLE, "1.0.0")
+    assert row is not None
+    assert row.state == "registered"
+    active = projection.read_active_version(SAMPLE)
+    assert active is not None
+    assert active.adapter_version == "1.0.0"
+
+
+def test_each_install_removes_the_stored_source_of_the_versions_that_no_run_uses(projection: ProductProjection) -> None:
+    """FR-058 is removed and FR-096 replaces it: no number of versions is kept, only what a run needs."""
+    versions = [f"1.{number}.0" for number in range(8)]
+    for hours, version in enumerate(versions):
+        action = projection.install_adapter_version(
+            new_sample_version("1.1.0", as_version=version),
+            stored_source=sample_stored_source("1.1.0", as_version=version),
+            actor=ADMIN,
+            reason=f"install {version}",
+            source=_SOURCE,
+            now=T0 + timedelta(hours=hours),
+        )
+        assert action.history_id is not None
+
+    rows = [projection.read_adapter_version(SAMPLE, version) for version in versions]
+    assert [row.state if row is not None else None for row in rows] == ["removed"] * 7 + ["registered"]
+    assert [row.removed_by if row is not None else None for row in rows] == ["sync:expiry"] * 7 + [None]
+    assert [projection.read_stored_source(SAMPLE, version) is not None for version in versions] == [False] * 7 + [True]
+
+
+def test_an_install_never_starts_a_stopped_schedule(projection: ProductProjection) -> None:
     """FR-041a: the state of a schedule is not an input or an output of an adapter action."""
     _install(projection, "1.0.0")
     _three_configurations(projection)
@@ -317,7 +382,7 @@ def test_an_install_and_an_activation_never_start_a_stopped_schedule(projection:
     before = [projection.lookup_schedule(_schedule_id(name)).value for name in names]
 
     _install(projection, "1.1.0", hours=1)
-    _activate(projection, "1.0.0", hours=2)
+    _install(projection, "1.0.0", hours=2)
 
     assert [projection.lookup_schedule(_schedule_id(name)).value for name in names] == before
     assert [schedule.state for schedule in before if schedule is not None] == ["active", "deleted", "paused"]
@@ -357,7 +422,7 @@ def test_a_check_of_a_declaration_returns_the_warning_with_no_checksum_and_write
     configurations = _three_configurations(projection)
     events = projection.audit_events()
     declaration = declaration_of_document(new_sample_version("1.1.0").declaration)
-    source = InstallSource(kind="archive", details={"sha256": "d" * 64})
+    source = InstallSource(kind="adapter-source", details={"adapter_source": "acme", "reference": "v1.1.0"})
 
     action = projection.check_adapter_declaration(SAMPLE, "1.1.0", declaration, source=source)
 
@@ -370,31 +435,6 @@ def test_a_check_of_a_declaration_returns_the_warning_with_no_checksum_and_write
     assert projection.read_adapter_version(SAMPLE, "1.1.0") is None
     assert len(projection.read_adapter_history(SAMPLE).items) == 1
     assert _validated_with(projection, configurations["lab"], 1) == ("1.0.0",)
-    assert projection.audit_events() == events
-
-
-def test_an_activation_with_check_returns_the_warning_and_writes_nothing(projection: ProductProjection) -> None:
-    _install(projection, "1.0.0")
-    configurations = _three_configurations(projection)
-    _install(projection, "1.1.0", hours=1)
-    _activate(projection, "1.0.0", hours=2)
-    history = projection.read_adapter_history(SAMPLE).items
-    events = projection.audit_events()
-    installed = history[0]
-
-    action = _activate(projection, "1.1.0", check=True, hours=3)
-
-    # 1.1.0 refuses the versions that set encoding; lab was recorded valid with 1.1.0 by its install.
-    assert (action.check, action.history_id, action.previous_version) == (True, None, "1.0.0")
-    assert [item.config_id for item in action.configurations_not_valid] == [
-        configurations["prod"],
-        configurations["paused"],
-    ]
-    assert _validated_with(projection, configurations["prod"], 2) == ("1.0.0",)
-    assert projection.read_adapter_history(SAMPLE).items == history
-    active = projection.read_active_version(SAMPLE)
-    assert active is not None
-    assert (active.adapter_version, active.history_id) == ("1.0.0", installed.history_id)
     assert projection.audit_events() == events
 
 
@@ -412,13 +452,13 @@ def test_installing_the_active_version_again_changes_nothing(projection: Product
     assert len(_adapter_events(projection)) == 1
 
 
-def test_installing_a_kept_version_that_is_not_active_makes_it_active(projection: ProductProjection) -> None:
+def test_installing_an_earlier_version_again_makes_it_active(projection: ProductProjection) -> None:
     _install(projection, "1.0.0")
     _install(projection, "1.1.0", hours=1)
 
     again = _install(projection, "1.0.0", hours=2)
 
-    assert (again.outcome, again.previous_version, again.action) == ("unchanged", "1.1.0", "install")
+    assert (again.outcome, again.previous_version, again.action) == ("restored", "1.1.0", "install")
     assert again.history_id is not None
     active = projection.read_active_version(SAMPLE)
     assert active is not None
@@ -432,50 +472,16 @@ def test_another_checksum_for_a_known_version_is_refused_and_writes_nothing(proj
     for check in (False, True):
         with pytest.raises(AdapterVersionExistsError):
             projection.install_adapter_version(
-                other, actor=ADMIN, reason="another file", source=InstallSource(kind="file"), check=check, now=T0
+                other,
+                stored_source=sample_stored_source("1.1.0", as_version="1.0.0"),
+                actor=ADMIN,
+                reason="another file",
+                source=_SOURCE,
+                check=check,
+                now=T0,
             )
 
     assert len(projection.read_adapter_history(SAMPLE).items) == 1
-
-
-def test_an_activation_is_refused_for_an_unknown_removed_or_active_version(projection: ProductProjection) -> None:
-    install_sample(projection, "1.0.0")
-    install_sample(projection, "1.1.0", now=T0 + timedelta(hours=1))
-    projection.activate_adapter_version(SAMPLE, "1.0.0", actor=ADMIN, reason="back", now=T0 + timedelta(hours=2))
-    projection.remove_adapter_version(SAMPLE, "1.1.0", actor=ADMIN, now=T0 + timedelta(hours=3))
-
-    with pytest.raises(AdapterVersionNotFoundError):
-        _activate(projection, "9.9.9")
-    with pytest.raises(AdapterVersionNotKeptError):
-        _activate(projection, "1.1.0")
-    with pytest.raises(AdapterVersionActiveError):
-        _activate(projection, "1.0.0")
-    with pytest.raises(AdapterVersionActiveError):
-        _activate(projection, "1.0.0", check=True)
-
-    assert len(projection.read_adapter_history(SAMPLE).items) == 3
-
-
-def test_an_activation_of_a_version_with_no_history_entry_takes_the_source_of_its_origin(
-    projection: ProductProjection,
-) -> None:
-    """A version that a start added, or that an earlier build registered, has no entry that installed it."""
-    _install(projection, "1.0.0")
-    projection.register_adapter_version(
-        new_sample_version("1.1.0").model_copy(update={"origin": "image"}),
-        actor="sync:bootstrap",
-        now=T0,
-    )
-
-    _activate(projection, "1.1.0", hours=1)
-
-    newest = projection.read_adapter_history(SAMPLE).items[0]
-    assert (newest.action, newest.adapter_version, newest.source_kind, newest.source) == (
-        "activate",
-        "1.1.0",
-        "image",
-        {},
-    )
 
 
 # --- The history ----------------------------------------------------------------------------------
@@ -484,7 +490,7 @@ def test_an_activation_of_a_version_with_no_history_entry_takes_the_source_of_it
 def test_the_history_is_paged_newest_first(projection: ProductProjection) -> None:
     _install(projection, "1.0.0")
     _install(projection, "1.1.0", hours=1)
-    _activate(projection, "1.0.0", hours=2)
+    _install(projection, "1.0.0", hours=2)
 
     first = projection.read_adapter_history(SAMPLE, limit=2)
     assert first.has_more
@@ -496,46 +502,11 @@ def test_the_history_is_paged_newest_first(projection: ProductProjection) -> Non
     assert projection.read_adapter_history("netbox").items == ()
 
 
-def test_a_prebuilt_file_under_a_reserved_name_is_recorded_and_an_activation_copies_it(
-    projection: ProductProjection,
-) -> None:
-    """Decision of 2026-12-01 (T181): the history entry records the option, and is false by default."""
-    reserved = projection.install_adapter_version(
-        new_sample_version("1.0.0"),
-        actor=ADMIN,
-        reason="install 1.0.0 under a reserved name",
-        source=InstallSource(kind="file", reserved_name_override=True),
-        now=T0,
-    )
-    _install(projection, "1.1.0", hours=1)
-
-    activation = _activate(projection, "1.0.0", hours=2)
-
-    assert reserved.source.reserved_name_override is True
-    assert activation.source == InstallSource(kind="file", reserved_name_override=True)
-    entries = projection.read_adapter_history(SAMPLE).items
-    assert [(entry.action, entry.adapter_version, entry.reserved_name_override) for entry in entries] == [
-        ("activate", "1.0.0", True),
-        ("install", "1.1.0", False),
-        ("install", "1.0.0", True),
-    ]
-    found = projection.read_adapter_history_entry(SAMPLE, activation.history_id or "")
-    assert found is not None
-    assert found.reserved_name_override is True
-
-
-def test_a_database_whose_history_has_no_column_for_the_option_is_refused(tmp_path: Path) -> None:
-    """The store has no migration: a history table of an earlier build of this branch is refused at start-up."""
-    database = tmp_path / "earlier-history.sqlite3"
-    with sqlite3.connect(database) as connection:
-        # The columns of the table before T181; the store creates nothing before its check.
-        connection.execute("CREATE TABLE adapter_history (history_id TEXT PRIMARY KEY, recorded_at TEXT NOT NULL)")
-    connection.close()
-
-    with pytest.raises(EarlierProductDatabaseError) as refusal:
-        SQLiteRunStore(database)
-
-    assert refusal.value.missing == {"adapter_history": ("reserved_name_override",)}
+def test_an_install_records_an_adapter_source_and_no_option_of_a_reserved_name() -> None:
+    """T217, T222: the source kinds ``archive``, ``file`` and ``image`` and ``reserved_name_override`` are removed."""
+    assert get_args(SourceKind) == ("adapter-source",)
+    assert "reserved_name_override" not in {item.name for item in fields(InstallSource)}
+    assert "reserved_name_override" not in {item.name for item in fields(HistoryEntry)}
 
 
 # --- Two actions at the same moment ---------------------------------------------------------------
@@ -548,10 +519,7 @@ def _both_at_once(actions: dict[str, Callable[[], object]]) -> dict[str, object]
 
     def act(name: str) -> None:
         barrier.wait(timeout=30)
-        try:
-            results[name] = actions[name]()
-        except (AdapterVersionActiveError, AdapterVersionNotKeptError) as error:
-            results[name] = error
+        results[name] = actions[name]()
 
     threads = [threading.Thread(target=act, args=(name,)) for name in actions]
     for thread in threads:
@@ -563,39 +531,47 @@ def _both_at_once(actions: dict[str, Callable[[], object]]) -> dict[str, object]
     return results
 
 
-def test_an_install_and_an_activation_of_the_same_adapter_at_the_same_moment_are_serialized(
-    projection: ProductProjection,
-) -> None:
-    """Both succeed, one after the other: the second one names the version of the first as the previous one."""
+def _install_as(projection: ProductProjection, version: str, *, hours: int, minutes: int = 0) -> AdapterAction:
+    """Install the file of 1.1.0 under ``version``: the same version always has the same checksum."""
+    return projection.install_adapter_version(
+        new_sample_version("1.1.0", as_version=version),
+        stored_source=sample_stored_source("1.1.0", as_version=version),
+        actor=ADMIN,
+        reason=f"install {version}",
+        source=_SOURCE,
+        now=T0 + timedelta(hours=hours, minutes=minutes),
+    )
+
+
+def test_two_installs_of_the_same_adapter_at_the_same_moment_are_serialized(projection: ProductProjection) -> None:
+    """A new version and an earlier version installed again both succeed, one after the other.
+
+    The second one names the version of the first as the previous one.
+    """
     _install(projection, "1.0.0")
     _install(projection, "1.1.0", hours=1)
 
     for round_number in range(_ROUNDS):
         version = f"1.{round_number + 2}.0"
-        new = new_sample_version("1.1.0", as_version=version)
         hours = 2 + round_number
         if (active := projection.read_active_version(SAMPLE)) is not None and active.adapter_version == "1.0.0":
-            _activate(projection, f"1.{round_number + 1}.0", hours=hours)
+            _install_as(projection, f"1.{round_number + 1}.0", hours=hours)
         results = _both_at_once(
             {
-                "install": lambda new=new, hours=hours: projection.install_adapter_version(
-                    new,
-                    actor=ADMIN,
-                    reason="install",
-                    source=InstallSource(kind="file"),
-                    now=T0 + timedelta(hours=hours, minutes=1),
+                "install": lambda version=version, hours=hours: _install_as(
+                    projection, version, hours=hours, minutes=1
                 ),
-                "activate": lambda hours=hours: _activate(projection, "1.0.0", hours=hours),
+                "again": lambda hours=hours: _install(projection, "1.0.0", hours=hours),
             }
         )
 
-        install, activate = results["install"], results["activate"]
+        install, again = results["install"], results["again"]
         assert isinstance(install, AdapterAction)
-        assert isinstance(activate, AdapterAction)
+        assert isinstance(again, AdapterAction)
         active = projection.read_active_version(SAMPLE)
         assert active is not None
-        # The action that committed last made its version active and saw the other one's version.
-        last, first = (install, activate) if active.history_id == install.history_id else (activate, install)
+        # The install that committed last made its version active and saw the other one's version.
+        last, first = (install, again) if active.history_id == install.history_id else (again, install)
         assert active.history_id == last.history_id
         assert active.adapter_version == last.adapter_version
         assert last.previous_version == first.adapter_version
@@ -607,6 +583,7 @@ def test_the_history_entry_keeps_no_secret_of_the_process(projection: ProductPro
     secret = "s3cr3t-value-of-the-process"  # noqa: S105 - a stand-in for a value of the process.
     projection.install_adapter_version(
         new_sample_version("1.0.0"),
+        stored_source=sample_stored_source("1.0.0"),
         actor=ADMIN,
         reason=f"install with {secret}",
         source=InstallSource(kind="adapter-source", details={"address": f"https://example.test/{secret}"}),
@@ -615,13 +592,19 @@ def test_the_history_entry_keeps_no_secret_of_the_process(projection: ProductPro
     )
     install_sample(projection, "1.1.0", now=T0 + timedelta(hours=1))
 
-    projection.activate_adapter_version(
-        SAMPLE, "1.0.0", actor=ADMIN, reason=f"back {secret}", secrets=(secret,), now=T0 + timedelta(hours=2)
+    projection.install_adapter_version(
+        new_sample_version("1.0.0"),
+        stored_source=sample_stored_source("1.0.0"),
+        actor=ADMIN,
+        reason=f"back {secret}",
+        source=_SOURCE,
+        secrets=(secret,),
+        now=T0 + timedelta(hours=2),
     )
 
     entries = projection.read_adapter_history(SAMPLE).items
-    assert all(secret not in entry.reason and secret not in str(entry.source) for entry in entries)
-    assert entries[0].reason.startswith("back ")
+    assert all(secret not in str(entry.reason) and secret not in str(entry.source) for entry in entries)
+    assert str(entries[0].reason).startswith("back ")
 
 
 def test_the_names_of_the_adapters_are_listed_by_page_in_byte_order(projection: ProductProjection) -> None:
@@ -631,9 +614,10 @@ def test_the_names_of_the_adapters_are_listed_by_page_in_byte_order(projection: 
             new = new_sample_version(version).model_copy(update={"adapter_name": name})
             projection.install_adapter_version(
                 new,
+                stored_source=sample_stored_source(version),
                 actor=ADMIN,
                 reason=f"install {name} {version}",
-                source=InstallSource(kind="file"),
+                source=_SOURCE,
                 now=T0,
             )
 

@@ -5,8 +5,8 @@
 # never writes to Entra ID.
 #
 # This file is the `configuration` of a configuration package. The example has no
-# package.yml yet: the adapter must first be registered with the Sync service as an
-# adapter file, built from adapters/msgraphsync/ (see README.md in this directory).
+# package.yml yet: a version of the adapter must first be installed from adapters/msgraphsync/
+# of opsmill/infrahub-sync-adapters (see README.md in this directory).
 #
 # Load schema.yml into Infrahub first: infrahubctl schema load schema.yml
 #

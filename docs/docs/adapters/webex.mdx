@@ -4,11 +4,11 @@ title: Webex adapter
 
 ## Use this adapter
 
-The `webex` adapter is an adapter project of its own, in [`adapters/webex/`](https://github.com/opsmill/infrahub-sync/tree/feature/v3-develop/adapters/webex). The command `infrahub-sync adapters build adapters/webex` builds its adapter file, which holds the adapter alone: the generic REST API adapter that it builds on is part of the Sync package. The Sync image carries this adapter file, and the first start of a deployment installs it and makes it active. The name `webex` is reserved: a project directory under this name is refused with `adapter-name-reserved`, and an Adapter Manager or an administrator installs another version from an adapter source of the OpsMill repository at a tag, or, at a site with no network, from the prebuilt file of an adapter release with `--allow-reserved-name`, as [Manage adapter versions](./managing-adapters.mdx#reserved-adapter-names) describes.
+The `webex` adapter is an adapter project of its own, in [`adapters/webex/`](https://github.com/opsmill/infrahub-sync-adapters/tree/001-adapters-workspace/adapters/webex) of the `opsmill/infrahub-sync-adapters` repository. The adapter builds on the generic REST API adapter of the same repository; see [Shared REST code](./git-runtime.md#shared-rest-code). The Sync image carries no `webex` adapter: an Adapter Manager or an administrator installs a version from Git, as [Manage adapter versions](./managing-adapters.mdx#install-an-adapter-version) describes.
 
-After the adapter file is registered, name `webex` as the source in a [configuration package](../configuration-package.mdx). Then register the package, create and review a plan, and apply the plan, as described in [Run a sync](../running-a-sync.mdx).
+After a version of the adapter is installed, name `webex` as the source in a [configuration package](../configuration-package.mdx). Then register the package, create and review a plan, and apply the plan, as described in [Run a sync](../running-a-sync.mdx).
 
-The Sync package holds neither the code nor a declaration of this adapter. Until the adapter file is registered, the Sync service does not accept a configuration package that names `webex`. A run loads the active version of the Webex adapter. While the adapter has no active version, its runs are refused with `adapter-not-installed`.
+The Sync package holds neither the code nor a declaration of this adapter. Until a version of the adapter is installed, the Sync service does not accept a configuration package that names `webex`. A run loads the active version of the Webex adapter. While the adapter has no active version, its runs are refused with `adapter-not-installed`.
 
 For a registered package, the worker gets the Webex credentials from the Sync API for each run. The adapter reads no `WEBEX_*` variable and no other environment variable of the worker. See [Credentials](#credentials).
 
@@ -61,7 +61,7 @@ In a registered package the adapter authenticates with one Webex access token.
 | --- | --- |
 | Access token | The field `token` of the stored credential that the source block names with `credential`. The package does not write the setting `token`: the worker fills it from the stored credential. |
 
-An administrator creates the stored credential before the package is registered. The command asks for the token and does not echo it:
+A Credential Manager or an administrator creates the stored credential before the package is registered. The command asks for the token and does not echo it:
 
 ```bash
 infrahub-sync credentials create webex-token
@@ -69,7 +69,7 @@ infrahub-sync credentials create webex-token
 
 See [Manage stored credentials](../guides/credentials.mdx).
 
-The adapter does not renew the token. When the token expires, Webex answers HTTP 401 and the run stops. An administrator then stores a new token in the stored credential.
+The adapter does not renew the token. When the token expires, Webex answers HTTP 401 and the run stops. A Credential Manager or an administrator then stores a new token in the stored credential.
 
 When the token is absent, the run stops before any request, and the message names the setting, never a value:
 
@@ -77,13 +77,13 @@ When the token is absent, the run stops before any request, and the message name
 Webex: the registered package gives no value for the setting token; name a stored credential with the field token in the source block
 ```
 
-A registered package does not state the setting `auth_method`. The adapter file does not declare it, so the Sync service refuses a package that states it. The method `service_app` of direct adapter use is not available: a service app needs a client ID, a client secret and a refresh token, and a stored credential cannot hold these three values. If the setting reaches the adapter in a registered run, the run stops before any request with:
+A registered package does not state the setting `auth_method`. The declaration of the adapter does not list it, so the Sync service refuses a package that states it. The method `service_app` of direct adapter use is not available: a service app needs a client ID, a client secret and a refresh token, and a stored credential cannot hold these three values. If the setting reaches the adapter in a registered run, the run stops before any request with:
 
 ```text
 Webex: auth_method service_app is not available in a registered configuration package: a stored credential cannot hold the client ID, the client secret and the refresh token. Use auth_method token and name a stored credential in the source block.
 ```
 
-A registered package does not state the settings `token_env`, `client_id_env`, `client_secret_env` and `refresh_token_env`, and it does not state an `{env: NAME}` reference. The adapter file does not declare the four settings, so the Sync service refuses a package that states one. If one reaches the adapter in a registered run, the run stops before any request:
+A registered package does not state the settings `token_env`, `client_id_env`, `client_secret_env` and `refresh_token_env`, and it does not state an `{env: NAME}` reference. The declaration of the adapter does not list the four settings, so the Sync service refuses a package that states one. If one reaches the adapter in a registered run, the run stops before any request:
 
 ```text
 Webex: the setting(s) token_env are not available in a registered configuration package: they name environment variables. Name a stored credential in the source block.
@@ -198,7 +198,7 @@ The example [`examples/webex_to_infrahub/`](https://github.com/opsmill/infrahub-
     infrahubctl schema load examples/webex_to_infrahub/schema.yml
     ```
 
-2. Check that the adapter has an active version, which a start installs from the Sync image:
+2. Check that the adapter has an active version, which an Adapter Manager or an administrator installs from Git:
 
     ```bash
     infrahub-sync adapters show webex
