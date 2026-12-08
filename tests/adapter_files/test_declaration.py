@@ -189,8 +189,9 @@ _INVALID_CASES: list[tuple[str, dict[str, Any], str]] = [
     ("platform-with-space", {"platform": "any other"}, "platform"),
     # roles
     ("roles-absent", {"roles": ...}, "roles"),
-    ("roles-destination", {"roles": ["destination"]}, "roles"),
-    ("roles-both", {"roles": ["source", "destination"]}, "roles"),
+    # A destination must state its schema read (spec 036, FR-002): the refused field is the read.
+    ("roles-destination-without-schema-read", {"roles": ["destination"]}, "destination_schema_read"),
+    ("roles-both-without-schema-read", {"roles": ["source", "destination"]}, "destination_schema_read"),
     ("roles-empty", {"roles": []}, "roles"),
     ("roles-source-twice", {"roles": ["source", "source"]}, "roles"),
     ("roles-unknown", {"roles": ["observer"]}, "roles.0"),
@@ -305,7 +306,6 @@ _INVALID_CASES: list[tuple[str, dict[str, Any], str]] = [
         {"credential_fields": {"fixed": {"tok\x00en": "secret"}, "by_setting": None}},
         "credential_fields.fixed.'tok en'",
     ),
-    ("unknown-field-of-a-packaged-declaration", {"destination_write_operations": []}, "destination_write_operations"),
 ]
 
 
@@ -368,12 +368,6 @@ def test_the_infrahub_declaration_is_not_a_declaration_of_an_adapter_file() -> N
     refused = _refusal(INFRAHUB_DECLARATION.read_bytes())
 
     assert refused.code == "adapter-declaration-invalid"
-
-
-def test_an_adapter_file_cannot_take_both_roles_under_the_name_infrahub() -> None:
-    refused = _refusal(_document(name="infrahub", roles=["source", "destination"]))
-
-    assert (refused.code, refused.field) == ("adapter-declaration-invalid", "roles")
 
 
 def test_a_packaged_declaration_of_a_source_adapter_is_read() -> None:

@@ -52,7 +52,7 @@ each phase ends with `uv run invoke tests.tests-unit`. Each user-visible change 
 
 ## Phase 2: Foundational (blocks every story)
 
-- [ ] T003 Test the destination facts of an installed declaration (FR-001, FR-002; [contracts/declaration.md](./contracts/declaration.md))
+- [X] T003 Test the destination facts of an installed declaration (FR-001, FR-002; [contracts/declaration.md](./contracts/declaration.md))
   in `tests/adapter_files/test_destination_declaration.py`: `["source"]`, `["destination"]` and
   `["source", "destination"]` parse; `destination_write_operations` defaults to `[]` and
   `destination_schema_read` to `false`; refused with `adapter-declaration-invalid` and the field name: the role
@@ -61,7 +61,7 @@ each phase ends with `uv run invoke tests.tests-unit`. Each user-visible change 
   `infrahub` is still refused with `adapter-name-reserved` (`infrahub_sync/service/adapter_checks.py:46`). The packaged declaration `infrahub_sync/adapters/infrahub.adapter.json` still parses with
   `parse_packaged_declaration`. Every declaration in `tests/fixtures/` that parses today still parses to the same
   facts.
-- [ ] T004 Implement T003 in `infrahub_sync/adapter_files/declaration.py` (step 1): move `destination_write_operations`
+- [X] T004 Implement T003 in `infrahub_sync/adapter_files/declaration.py` (step 1): move `destination_write_operations`
   from `PackagedDeclaration` (line 404) to `AdapterDeclaration`; add `destination_schema_read: bool = False`; replace
   `_require_source_only` of `AdapterFileDeclaration` (lines 367-373) with validators for the accepted role lists and
   the FR-002 rules, on `AdapterFileDeclaration` only; keep `PackagedDeclaration._require_packaged_roles` and
