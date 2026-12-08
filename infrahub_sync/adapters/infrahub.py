@@ -4,6 +4,7 @@ import copy
 import ipaddress
 import logging
 import os
+from inspect import signature
 from typing import TYPE_CHECKING, Any
 
 from diffsync import Adapter, DiffSyncModel
@@ -11,7 +12,7 @@ from infrahub_sdk import (
     Config,
     InfrahubClientSync,
 )
-from infrahub_sdk.exceptions import NodeNotFoundError
+from infrahub_sdk.exceptions import FieldNotLoadedError, NodeNotFoundError
 from infrahub_sdk.node.property import NodeProperty
 from infrahub_sdk.schema.main import GenericSchemaAPI, NodeSchemaAPI, RelationshipSchemaAPI
 from infrahub_sdk.utils import compare_lists
@@ -35,6 +36,9 @@ logger = logging.getLogger(__name__)
 # Adjust if the server renames this field.
 _TIMESTAMP_FILTER_KW = "node_metadata__updated_at__after"
 
+# SDK 1.24 added exact field selection (`only`). Older SDKs keep the additive `include`.
+_SDK_SUPPORTS_ONLY = "only" in signature(InfrahubClientSync.all).parameters
+
 if TYPE_CHECKING:
     from collections.abc import Iterable, Iterator, Mapping, MutableMapping
 
@@ -44,14 +48,41 @@ if TYPE_CHECKING:
 
 
 def _node_has_complete_attributes(node: InfrahubNodeSync, node_schema: MainSchemaTypesAPI) -> bool:
-    """Check if a node has all its non-optional attributes populated."""
+    """Check if a node has all its non-optional attributes populated.
+
+    An attribute that a query with `only` did not fetch is skipped: the sync did not ask
+    for it, and fetching the node again for it would add one request per peer.
+    """
     for attr_schema in node_schema.attributes:
         if attr_schema.optional:
             continue
         attr = getattr(node, attr_schema.name, None)
-        if attr is None or attr.value is None:
+        if attr is None:
+            return False
+        try:
+            value = attr.value
+        except FieldNotLoadedError:
+            continue
+        if value is None:
             return False
     return True
+
+
+def _field_selection(schema: MainSchemaTypesAPI | None, fields: list[str]) -> dict[str, Any]:
+    """Return the field selection keyword for a read of `fields`.
+
+    `only` fetches exactly `fields`. It is used when the SDK supports it, the schema is a
+    node schema (not a generic) and every field is an attribute or a relationship of it.
+    Otherwise `include` adds `fields` to the default query.
+    """
+    if (
+        _SDK_SUPPORTS_ONLY
+        and fields
+        and isinstance(schema, NodeSchemaAPI)
+        and set(fields).issubset([*schema.attribute_names, *schema.relationship_names])
+    ):
+        return {"only": fields}
+    return {"include": fields}
 
 
 def resolve_peer_node(
@@ -451,7 +482,9 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):
         element = next((el for el in self.config.schema_mapping if el.name == model_name), None)
         if element:
             # Retrieve all nodes corresponding to model_name (list of InfrahubNodeSync)
-            nodes = self.client.all(kind=model_name, include=list(model._attributes), populate_store=True)
+            nodes = self.client.all(
+                kind=model_name, populate_store=True, **self._model_field_selection(model_name, model)
+            )
 
             # Transform the list of InfrahubNodeSync into a list of (node, dict) tuples
             node_dict_pairs = [(node, self.infrahub_node_to_diffsync(node=node)) for node in nodes]
@@ -489,6 +522,31 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):
                 unique_id = item.get_unique_id()
                 self.client.store.set(key=unique_id, node=original_node)
                 self.update_or_add_model_instance(item)
+
+    def _model_field_selection(self, model_name: str, model: type[InfrahubModel]) -> dict[str, Any]:
+        """Return the field selection keyword for the read of every node of `model_name`.
+
+        On the destination, the read fetches only the fields the sync reads: the model's
+        identifiers and attributes, and every mapped attribute and relationship that
+        `infrahub_node_to_diffsync` converts. Any other read keeps the additive `include`.
+        """
+        schema = self.schema.get(model_name)
+        if self.target == "destination" and schema is not None:
+            attr_names, relationships = self._mapped_fields(model_name)
+            fields = list(
+                dict.fromkeys(
+                    [
+                        *model._identifiers,
+                        *model._attributes,
+                        *attr_names,
+                        *(rel_schema.name for rel_schema, _ in relationships),
+                    ]
+                )
+            )
+            selection = _field_selection(schema, fields)
+            if "only" in selection:
+                return selection
+        return {"include": list(model._attributes)}
 
     def _resolve_peer_unique_id(
         self,
