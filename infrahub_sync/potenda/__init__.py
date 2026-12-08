@@ -954,7 +954,7 @@ class Potenda:
         from infrahub_sync.plan.models import SourceSnapshotRecord
         from infrahub_sync.plan.problems import run_problem_pass
         from infrahub_sync.plan.writer import write_plan_artifact as write_artifact
-        from infrahub_sync.runtime_schema.worker import planned_dropdown_choices
+        from infrahub_sync.runtime_schema.worker import planned_dropdown_choices, registered_destination_snapshot
 
         resolve_tier = partial(tier_of, tiers=self.tiers, top_level=self.top_level)
         last_changes = destination_last_changes(self.destination)  # FR-007; `None` writes no last-change file
@@ -1015,6 +1015,20 @@ class Potenda:
             logger.debug("Plan artifact: skipped after the problem pass, this run has no run_dir/run_id")
             return None
 
+        destination_binding = getattr(self.destination, "destination_binding", None)
+        if destination_binding is None and registered_destination_snapshot(self.config) is not None:
+            # A destination outside Sync must name the destination the plan is applied to, which
+            # the plan checksum covers (spec 036, FR-004). Refused before anything is saved.
+            name = self.config.destination.name
+            msg = (
+                f"The destination adapter {name!r} gives no destination_binding, so the plan cannot record "
+                "which destination it is applied to. No plan was saved."
+            )
+            raise PlanVerificationError(
+                msg,
+                next_action=f"Use a version of the adapter {name!r} that sets destination_binding, then run `plan` again.",
+            )
+
         self._notify_plan_step("saving", ended=False)
         manifest = write_artifact(
             run_dir=self.run_dir,
@@ -1025,7 +1039,7 @@ class Potenda:
             operations=operations,
             # The resolved destination identity, when the adapter captured one; `None`
             # writes the manifest shape older plans carry.
-            destination_binding=getattr(self.destination, "destination_binding", None),
+            destination_binding=destination_binding,
             configuration_binding=self.configuration_binding,
             schema_fingerprint=self.schema_fingerprint,
             lineage=destination_lineage_record(self.destination),

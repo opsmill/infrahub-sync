@@ -28,7 +28,7 @@ from infrahub_sync.configuration.capabilities import (
 from infrahub_sync.configuration.capabilities import (
     UnknownAdapterCapabilitiesError as _UnknownAdapterCapabilitiesError,
 )
-from infrahub_sync.configuration.runtime import effective_destination_branch
+from infrahub_sync.configuration.runtime import destination_branch, effective_destination_branch
 from infrahub_sync.plan.keying import writable_convergence_reason
 
 from .domain import normalize_destination_schema
@@ -44,7 +44,7 @@ from .models import build_runtime_models
 from .projection import compute_consumed_schema_fingerprint
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Callable, Mapping
 
     from diffsync import DiffSyncModel
 
@@ -99,6 +99,10 @@ class RegisteredSourceClasses:
     model_base: type[Any]
 
 
+# The class method a destination adapter outside Sync reads its schema with (spec 036, FR-003).
+DESTINATION_SCHEMA_READ_METHOD: Final = "read_destination_schema"
+
+
 @dataclass(frozen=True, slots=True)
 class RegisteredDestinationClasses:
     """The classes and the declaration of a destination adapter outside the Sync package.
@@ -106,8 +110,8 @@ class RegisteredDestinationClasses:
     ``adapter_class`` and ``model_base`` are the classes that the field ``entry`` of
     ``declaration`` names. The process of the run imported them from the directory of the
     destination adapter version that it loaded (``infrahub_sync.adapter_files.loading``, spec 031
-    T281). The name and the fields are the ones of spec 036, which reads the destination schema
-    through the adapter class.
+    T281). The run reads the destination schema through the class method
+    ``read_destination_schema`` of ``adapter_class`` (spec 036, FR-003, FR-008).
     """
 
     adapter_class: type[Any]
@@ -129,9 +133,14 @@ class RuntimeModelPlan:
 
     ``source`` is ``None`` on a destination-only plan. Both sides, when present, come
     from the one snapshot this plan's ``schema_fingerprint`` was computed over.
+
+    ``branch`` is ``None`` for a destination without branches. ``registered_destination_snapshot``
+    is that snapshot when the run's destination is outside the Sync package
+    (``registered_destination``), and ``None`` for the Infrahub destination, whose plan keeps
+    reading the schema of its adapter (spec 036, FR-016).
     """
 
-    branch: str
+    branch: str | None
     schema_fingerprint: str
     destination: RuntimeSideModels
     source: RuntimeSideModels | None
@@ -139,6 +148,18 @@ class RuntimeModelPlan:
     # The choices of each mapped Dropdown attribute, by kind and attribute name, from the same
     # snapshot (spec 007 research R4). The plan checks each mapped value against them.
     dropdown_choices: Mapping[str, Mapping[str, tuple[str, ...]]] = field(default_factory=dict)
+    registered_destination_snapshot: DestinationSchemaSnapshot | None = None
+
+
+def registered_destination_snapshot(configuration: Any) -> DestinationSchemaSnapshot | None:
+    """The destination schema snapshot of a run whose destination is outside Sync, or `None`.
+
+    `None` for a run without a runtime model plan and for an Infrahub run.
+    """
+    plan = getattr(configuration, "_runtime_models", None)
+    if not isinstance(plan, RuntimeModelPlan):
+        return None
+    return plan.registered_destination_snapshot
 
 
 def mapped_dropdown_choices(
@@ -258,6 +279,33 @@ def _destination_classes(
     return registered.adapter_class, registered.model_base
 
 
+def _registered_destination_schema_read(
+    adapter: SyncAdapter, registered: RegisteredDestinationClasses
+) -> Callable[[ConfigurationPackage, str | None], Mapping[str, Any]]:
+    """Return the schema read of a destination outside Sync, refusing one the run cannot read.
+
+    Raises:
+        UnsupportedDestinationProfileError: the declaration is not the destination's, does not
+            state ``destination_schema_read``, or the class has no ``read_destination_schema``
+            class method (spec 036, FR-008).
+    """
+    declaration = registered.declaration
+    if declaration.name != adapter.name or not declaration.destination_schema_read:
+        msg = (
+            f"destination adapter {adapter.name!r} is outside the supported runtime-model profile: "
+            f"the declaration {declaration.name!r} given for it does not state destination_schema_read"
+        )
+        raise UnsupportedDestinationProfileError(msg)
+    read = getattr(registered.adapter_class, DESTINATION_SCHEMA_READ_METHOD, None)
+    if not callable(read):
+        msg = (
+            f"destination adapter {adapter.name!r} cannot be read: its class "
+            f"{registered.adapter_class.__qualname__!r} has no class method {DESTINATION_SCHEMA_READ_METHOD}"
+        )
+        raise UnsupportedDestinationProfileError(msg)
+    return read
+
+
 def _source_classes_of_sync(adapter: SyncAdapter) -> tuple[type[Any], type[Any]]:
     """Return the classes of a source adapter that is part of Sync: ``infrahub``.
 
@@ -298,18 +346,21 @@ def build_runtime_model_plan(  # pylint: disable=too-many-arguments,too-many-loc
 
     ``registered_source`` holds the classes that the run loaded from the registered adapter file
     of its source. Without it, the source must be the Infrahub adapter of the Sync package.
-    ``registered_destination`` holds the classes that the run loaded for a destination adapter
-    outside the Sync package (spec 031, T281). Without it, the destination must be the Infrahub
-    adapter of the Sync package. Both Infrahub classes are imported by their module and class
-    names, never through an entry point or the plugin loader (spec 031, research R10).
+    ``registered_destination`` holds the classes and the declaration that the run loaded for a
+    destination adapter outside the Sync package (spec 031, T281). Without it, the destination
+    must be the Infrahub adapter of the Sync package, whose schema is read through
+    ``read_destination_schema_snapshot``. Both Infrahub classes are imported by their module and
+    class names, never through an entry point or the plugin loader (spec 031, research R10).
 
-    The schema is read through ``read_destination_schema_snapshot``, which admits only a
-    destination that declares a schema accessor. The read of a destination outside Sync through
-    its adapter class is spec 036.
+    With ``registered_destination``, the schema is read through the class method
+    ``read_destination_schema`` of its adapter class, with the branch of ``destination_branch``
+    (``None`` for a destination without branches), the plan keeps the snapshot, and the Infrahub
+    destination classes are not resolved (spec 036).
 
     Raises:
         UnsupportedDestinationProfileError: the destination is outside the admitted
-            profile; raised before any schema I/O.
+            profile, or a ``registered_destination`` class has no ``read_destination_schema``;
+            raised before any schema I/O.
         DestinationBranchNotFoundError: the destination branch does not exist in Infrahub
             (accessor reason "nobranch").
         DestinationSchemaUnavailableError: the declared accessor could not deliver a
@@ -323,8 +374,23 @@ def build_runtime_model_plan(  # pylint: disable=too-many-arguments,too-many-loc
         UnsupportedSourceAdapterError: a plan or sync has no ``registered_source`` and its
             source is not the Infrahub adapter; raised before any schema I/O.
     """
-    _require_admitted_destination(instance, declarations)
-    destination_class, destination_base = _destination_classes(instance.destination, registered_destination)
+    branch: str | None
+    if registered_destination is None:
+        _require_admitted_destination(instance, declarations)
+        destination_class, destination_base = _destination_classes(instance.destination, None)
+        infrahub_branch = effective_destination_branch(instance.destination.settings, run_branch)
+        branch = infrahub_branch
+
+        def read_schema() -> Mapping[str, Any]:
+            return read_destination_schema_snapshot(package, infrahub_branch, declarations=declarations)
+    else:
+        schema_read = _registered_destination_schema_read(instance.destination, registered_destination)
+        destination_class, destination_base = _destination_classes(instance.destination, registered_destination)
+        branch = destination_branch(instance.destination.settings, instance.destination.name, run_branch)
+
+        def read_schema() -> Mapping[str, Any]:
+            return schema_read(package, branch)
+
     source_classes: tuple[type[Any], type[Any]] | None = None
     if scope == "both":
         source_classes = (
@@ -332,20 +398,20 @@ def build_runtime_model_plan(  # pylint: disable=too-many-arguments,too-many-loc
             if registered_source is None
             else (registered_source.adapter_class, registered_source.model_base)
         )
-    branch = effective_destination_branch(instance.destination.settings, run_branch)
     try:
         if package.configuration.destination.credential is None:
-            raw = read_destination_schema_snapshot(package, branch, declarations=declarations)
+            raw = read_schema()
         else:
             # The destination names a stored credential: the read takes the token that
             # `resolve_runtime_instance` wrote into the instance from the released values.
             released = (instance.destination.settings or {}).get("token")
             with destination_token(released if isinstance(released, str) else None):
-                raw = read_destination_schema_snapshot(package, branch, declarations=declarations)
+                raw = read_schema()
     except DestinationSchemaReadError as exc:
-        if exc.reason == "nobranch":
+        if exc.reason == "nobranch" and branch is not None:
             raise DestinationBranchNotFoundError(branch=branch) from None
-        raise DestinationSchemaUnavailableError(reason=exc.reason, branch=branch, detail=exc.detail) from None
+        # A destination without branches has no branch to name in the message.
+        raise DestinationSchemaUnavailableError(reason=exc.reason, branch=branch or "", detail=exc.detail) from None
     snapshot = normalize_destination_schema(raw)
     schema_fingerprint = compute_consumed_schema_fingerprint(configuration=instance, snapshot=snapshot)
     if scope == "both":
@@ -383,6 +449,7 @@ def build_runtime_model_plan(  # pylint: disable=too-many-arguments,too-many-loc
         source=source,
         generic_peers=snapshot.generic_peers,
         dropdown_choices=mapped_dropdown_choices(snapshot, instance),
+        registered_destination_snapshot=None if registered_destination is None else snapshot,
     )
 
 

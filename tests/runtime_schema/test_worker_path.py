@@ -783,31 +783,3 @@ def test_a_destination_without_the_classes_of_its_own_adapter_is_refused(name: s
 
     with pytest.raises(UnsupportedDestinationProfileError):
         worker_module._destination_classes(SyncAdapter(name=name, settings={}), registered)
-
-
-def test_the_plan_writes_with_the_loaded_destination_classes(
-    spy: _SnapshotSpy, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The model classes of the destination are built over the model base that the run loaded."""
-    package = _package()
-    instance = _instance(package, tmp_path)
-    loaded = _loaded_destination("infrahub")
-    # The Infrahub adapter is part of Sync, so a run never loads it; the lookup alone is replaced here.
-    monkeypatch.setattr(
-        worker_module,
-        "_destination_classes",
-        lambda _adapter, registered: (registered.adapter_class, registered.model_base),
-    )
-
-    plan = build_runtime_model_plan(
-        package=package,
-        instance=instance,
-        run_branch=None,
-        scope="destination",
-        declarations=PACKAGED_DECLARATIONS,
-        registered_destination=loaded,
-    )
-
-    assert plan.destination.adapter_class is loaded.adapter_class
-    assert all(issubclass(model, loaded.model_base) for model in plan.destination.models.values())
-    assert spy.branches == ["main"]

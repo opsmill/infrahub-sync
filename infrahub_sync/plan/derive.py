@@ -712,7 +712,7 @@ def operations_from_diff(  # pylint: disable=redefined-outer-name
     children = diff.children
     # Read once per derivation: the destination key a destination-only peer is recorded
     # against does not change mid-plan, and the warning is de-duplicated across the whole run.
-    peers = destination_only_peers(destination_adapter)
+    peers = destination_only_peers(destination_adapter, config)
     # Read once per kind rather than per element: an update's id is looked up by unique id,
     # and the destination store is already fully in memory by the time derivation runs.
     destination_ids_by_kind: dict[str, dict[str, str | None]] = {}
@@ -1038,7 +1038,7 @@ def warn_missing_convergence_key(
     by_kind = _identity_attributes_by_kind(operations)
     if hasattr(schema, "get"):
         found.extend(destination_identity_collision_groups(schema=schema, operations=operations))
-    peers = destination_only_peers(destination)
+    peers = destination_only_peers(destination, config)
     for kind in sorted(by_kind):
         node = schema.get(kind) if hasattr(schema, "get") else None
         if node is None:

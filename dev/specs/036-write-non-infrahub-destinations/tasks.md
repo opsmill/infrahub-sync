@@ -133,29 +133,29 @@ passes.
 Independent test: plan, apply, `verify` and resume with the test destination of T002 passed to the run directly.
 The run through the installed adapter version is T029, blocked on T281.
 
-- [ ] T012 [P] [US1] Test the run parameter `registered_destination` (FR-003, FR-004, FR-008, FR-014) in
+- [X] T012 [P] [US1] Test the run parameter `registered_destination` (FR-003, FR-004, FR-008, FR-014) in
   `tests/runtime_schema/test_registered_destination.py`: `build_runtime_model_plan` with
   `registered_destination` set to the T002 classes reads the schema through `read_destination_schema` with
   `branch=None`, records a schema fingerprint that changes when the snapshot changes, and skips
   `_registered_destination_classes`; a class without `read_destination_schema` is refused before any read, naming
   the adapter and the method; without `registered_destination`, an Infrahub run is unchanged (T001 passes).
-- [ ] T013 [US1] [#465] Implement T012 in `infrahub_sync/runtime_schema/worker.py` (step 5): add
+- [X] T013 [US1] [#465] Implement T012 in `infrahub_sync/runtime_schema/worker.py` (step 5): add
   `RegisteredDestinationClasses` (adapter class, model base, declaration) beside `RegisteredSourceClasses` (line 88)
   and the parameter `registered_destination` of `build_runtime_model_plan` (line 247); when given, use its
   `read_destination_schema` as the accessor and `destination_branch` for the branch and the `nobranch` mapping
   (lines 294-307), and do not call `_registered_destination_classes` (line 286). Do not change line 71 or
   `_registered_destination_classes` itself; T281 replaces them.
-- [ ] T014 [P] [US1] Test plan, apply, `verify` and resume with the test destination (US1 scenarios 1 to 6) in
+- [X] T014 [P] [US1] Test plan, apply, `verify` and resume with the test destination (US1 scenarios 1 to 6) in
   `tests/plan/test_external_destination_apply.py`: the plan has create and update operations and a binding with
   `branch: None`; apply writes each operation through `apply_planned_operation` and resolves peers through the
   resolver; `verify` reports `matches`, then `differs` after a change in the store, then `missing` after a removal;
   an apply stopped after two operations resumes without writing them again; a changed snapshot between plan and
   apply is refused as schema drift; a destination class without `destination_binding` is refused before the plan is
   saved.
-- [ ] T015 [US1] Implement what T014 needs outside `worker.py`: refuse a run whose destination gives no
+- [X] T015 [US1] Implement what T014 needs outside `worker.py`: refuse a run whose destination gives no
   `destination_binding` in `infrahub_sync/potenda/__init__.py` (near line 1027, not line 269), with a message that
   names the adapter.
-- [ ] T016 [P] [US1] Test and implement the destination-only peers of a destination outside Sync (FR-016) in
+- [X] T016 [P] [US1] Test and implement the destination-only peers of a destination outside Sync (FR-016) in
   `infrahub_sync/plan/destination_only_peer.py` (lines 59-75), `infrahub_sync/plan/derive.py` (lines 715, 1041) and
   `infrahub_sync/plan/problems.py` (line 783): when the run has a `registered_destination`, read
   `human_friendly_id` from the runtime snapshot; otherwise keep reading the adapter's `schema` attribute. Test in
