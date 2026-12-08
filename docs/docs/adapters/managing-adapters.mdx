@@ -471,8 +471,8 @@ Causes that need another action:
 - `adapter-version-not-validated`: the configuration version was not validated with the active version
   of its adapter, and the validation at run start found an error. The failure record lists the code and
   the location of each finding. Register a corrected configuration version with
-  `infrahub-sync configs version`, and change its schedule to that version with
-  `infrahub-sync schedules change`.
+  `infrahub-sync configs version`, and run that version with `--version`. For a scheduled run, change
+  the schedule to that version with `infrahub-sync schedules change`.
 
 A failed check of the installed content, such as a `.pth` file in the directory, fails the run with no
 cause code. A store error, a database error or an internal Sync error during the loading step is not one
