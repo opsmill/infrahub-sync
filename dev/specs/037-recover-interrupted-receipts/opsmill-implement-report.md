@@ -202,8 +202,8 @@ Date: 2026-12-08, Python 3.11.
   135 seconds.
 - `uv run invoke tests.check-310`: not run. The merged base removed Python 3.10 support and the
   task no longer exists.
-- Store tests on PostgreSQL: not run. `PRODUCT_STORE_TEST_POSTGRESQL_DSN` is not set in this
-  environment.
+- Store tests on PostgreSQL: not run at the time of T023; run later against a container, 603
+  passed (see §3).
 - `uv run infrahub-sync --help`, `configs --help`, `runs --help`: exit 0.
 
 ### Acceptance guide (T024)
@@ -223,7 +223,6 @@ Date: 2026-12-08, Python 3.11.
 
    No other existing test of replay, `idempotency-conflict` or `idempotency-in-progress` changed
    its expected result. The two configuration tests above also check `mutation_id` now.
-4. PostgreSQL: not run, because `PRODUCT_STORE_TEST_POSTGRESQL_DSN` is not set. The row lock of the
-   fence is tested on SQLite only in this environment.
+4. PostgreSQL: not run at the time of T024; run later against a container, 603 passed (see §3).
 5. Gates: `invoke format`, `invoke lint` and `ruff check .` passed, as listed above.
    `invoke tests.check-310` no longer exists.
