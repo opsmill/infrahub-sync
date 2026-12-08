@@ -25,8 +25,8 @@ class AdapterFileRefusedError(Exception):
 
     ``code`` is the code of the check, and the text of the error is its message. ``details`` is what
     the error envelope of the route carries, or ``None``. ``name`` and ``version`` are those of the
-    declaration, the version in its normal form; both are ``None`` for a refusal that comes before
-    the declaration gives a name and a version that a record can hold.
+    declaration, the version as the declaration states it; both are ``None`` for a refusal that comes
+    before the declaration gives a name and a version.
     """
 
     def __init__(
