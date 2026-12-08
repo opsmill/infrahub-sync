@@ -14,7 +14,9 @@ from __future__ import annotations
 import json
 import logging
 import re
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta, timezone
+from operator import itemgetter
 from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
@@ -244,6 +246,24 @@ def test_the_answer_is_stored_in_the_write_transaction_when_the_claim_time_match
     assert json.loads(body) == {"name": "netbox-lab", "answered": True}
     assert _saved(records, change)
     assert _saved(records, answer.events[0])
+
+
+def test_the_status_of_a_stored_answer_comes_from_the_written_value_when_status_for_is_set(
+    records: SQLiteRunStore,
+) -> None:
+    """An adapter install answers ``201`` or ``200`` by what its transaction found (spec 037, T011)."""
+    clock = ReceiptClock()
+    receipt = _reserve(records, clock)
+    claimed_at = records.claim_mutation(receipt.receipt_id, updated_at=clock.now())
+    assert claimed_at is not None
+    answer = replace(_answer(receipt, claimed_at, clock), status_for=itemgetter("status"))
+
+    with records._transaction() as cursor:
+        records._lock_claimed_receipt(cursor, answer)
+        records._store_receipt_answer(cursor, answer, {"name": "netbox-lab", "status": 200}, updated_at=clock.now())
+
+    state, _updated_at, status, _body = _row(records, receipt.receipt_id)
+    assert (state, status) == ("accepted", 200)
 
 
 def test_a_lock_with_a_lost_claim_raises(records: SQLiteRunStore) -> None:

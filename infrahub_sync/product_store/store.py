@@ -1960,6 +1960,7 @@ class _RunStore(Protocol):  # pylint: disable=too-many-public-methods
         event_for: Callable[[AdapterAction], AuditEvent] | None = None,
         expired_event_for: Callable[[AdapterVersionChange], AuditEvent] | None = None,
         require_adapter_source: bool = False,
+        answer: ReceiptAnswer[AdapterAction] | None = None,
     ) -> AdapterAction: ...
 
     def read_stored_source(self, adapter_name: str, adapter_version: str) -> StoredSource | None: ...
@@ -4351,8 +4352,8 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
     ) -> None:
         """Store ``answer`` on its receipt and save its events, at the end of a write's transaction.
 
-        ``answer.body_for(written)`` builds the body; it runs inside the open transaction and
-        must make no store call.
+        ``answer.body_for(written)`` builds the body, and ``answer.status_for(written)``, when
+        set, the status; they run inside the open transaction and must make no store call.
 
         Raises:
             ReceiptClaimLostError: The receipt is not ``processing`` with the claim time of
@@ -4364,7 +4365,7 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
                 "updated_at = ? WHERE receipt_id = ? AND state = 'processing' AND updated_at = ?"
             ),
             (
-                answer.status,
+                answer.status if answer.status_for is None else answer.status_for(written),
                 _json(answer.body_for(written)),
                 _receipt_time(updated_at),
                 answer.receipt_id,
@@ -6753,6 +6754,7 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
         event_for: Callable[[AdapterAction], AuditEvent] | None = None,
         expired_event_for: Callable[[AdapterVersionChange], AuditEvent] | None = None,
         require_adapter_source: bool = False,
+        answer: ReceiptAnswer[AdapterAction] | None = None,
     ) -> AdapterAction:
         """Install one adapter version and make it active, in one transaction (FR-014, FR-051 to FR-055, FR-057).
 
@@ -6777,12 +6779,18 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
         With ``require_adapter_source``, step 1 first locks the adapter source that ``new`` names and
         checks that it still has the address that the install read (T270).
 
+        With ``answer``, the transaction first locks the claimed receipt and checks its claim
+        time, and at its end stores the answer, built from the returned action, on the receipt
+        (spec 037), also for the outcome ``unchanged``.
+
         Raises:
             StoredSourceTooLargeError: the stored source is larger than ``max_source_bytes``.
             StoredSourceChecksumError: the SHA-256 of the stored source is not ``new.sha256``.
             AdapterVersionExistsError: the name and the version are recorded with another checksum.
             AdapterSourceNotFoundError: with ``require_adapter_source``, the adapter source was
                 deleted, or created again with another address, since the install read it.
+            ReceiptClaimLostError: ``answer`` is set and the receipt no longer holds its claim
+                time. Nothing was written.
         """
         stored_source_statements.require_size(stored_source.size_bytes, max_source_bytes)
         if stored_source.sha256 != new.sha256:
@@ -6790,6 +6798,8 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
             raise stored_source_statements.StoredSourceChecksumError(msg)
         at = _now(now)
         with self._transaction() as cursor:
+            if answer is not None:
+                self._lock_claimed_receipt(cursor, answer)
             if require_adapter_source:
                 source_statements.lock_adapter_source(
                     cursor, self._sql, new.adapter_source_name, new.adapter_source_address
@@ -6812,7 +6822,7 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
                     declarations,
                     secrets,
                 )
-                return install_statements.AdapterAction(
+                unchanged = install_statements.AdapterAction(
                     adapter_name=new.adapter_name,
                     adapter_version=new.adapter_version,
                     sha256=new.sha256,
@@ -6826,9 +6836,10 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
                     validated=validated,
                     configurations_not_valid=invalid,
                 )
+                return self._answered(cursor, answer, unchanged)
             change = adapter_statements.register_adapter_version(cursor, self._sql, new, actor=actor, now=at)
             self._store_source(cursor, new, stored_source, at)
-            return self._make_active(
+            action = self._make_active(
                 cursor,
                 change.version,
                 _ActivationRequest(
@@ -6845,6 +6856,13 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
                 ),
                 active,
             )
+            return self._answered(cursor, answer, action)
+
+    def _answered(self, cursor: _Cursor, answer: ReceiptAnswer[_Written] | None, written: _Written) -> _Written:
+        """Store ``answer`` from ``written`` at the end of a write's transaction when it is set; return ``written``."""
+        if answer is not None:
+            self._store_receipt_answer(cursor, answer, written, updated_at=_now(None))
+        return written
 
     def _store_source(self, cursor: _Cursor, new: NewAdapterVersion, stored: StoredSource, at: datetime) -> None:
         """Store the source of the version of ``new`` when it has none, after its version row (FR-014, FR-091)."""
@@ -9350,6 +9368,7 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
         event_for: Callable[[AdapterAction], AuditEvent] | None = None,
         expired_event_for: Callable[[AdapterVersionChange], AuditEvent] | None = None,
         require_adapter_source: bool = False,
+        answer: ReceiptAnswer[AdapterAction] | None = None,
     ) -> AdapterAction:
         """Install one adapter version and make it active (spec 031, FR-014, FR-051 to FR-055, FR-057).
 
@@ -9384,6 +9403,10 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
         names and checks that it still has the address that the install read: no transaction is
         open during the fetch, so an administrator can delete it in the meantime (T270).
 
+        With ``answer``, the answer of the request is stored on its claimed receipt in the same
+        transaction, redacted with ``secrets`` (spec 037). Its ``body_for`` and ``status_for`` run
+        inside the open transaction and must make no store call.
+
         Raises:
             AdapterSourceNotFoundError: with ``require_adapter_source``, the adapter source was
                 deleted, or created again with another address. Nothing was written.
@@ -9393,6 +9416,8 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
                 Nothing was written.
             AdapterVersionExistsError: the name and the version are recorded with another
                 checksum, in any state. Nothing was written.
+            ReceiptClaimLostError: ``answer`` is set and a newer attempt claimed the receipt.
+                Nothing was written.
         """
         return self._records.install_adapter_version(
             new,
@@ -9408,6 +9433,7 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
             event_for=_redacted_action_event_for(event_for, secrets),
             expired_event_for=_redacted_change_event_for(expired_event_for, secrets),
             require_adapter_source=require_adapter_source,
+            answer=_redacted_receipt_answer(answer, secrets),
         )
 
     def check_adapter_declaration(  # pylint: disable=too-many-arguments

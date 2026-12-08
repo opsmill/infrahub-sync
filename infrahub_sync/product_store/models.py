@@ -1703,6 +1703,11 @@ class ReceiptAnswer(Generic[T]):
     another store call opens another connection, which does not see the uncommitted row. When
     the answer needs more than the written value, the store method reads it with its own
     cursor and passes it in.
+
+    ``status_for``, when set, gives the status from the written value in place of ``status``,
+    for a request whose status depends on what the transaction found: an adapter install
+    answers ``201`` when the active version changed and ``200`` otherwise. The same rule as
+    ``body_for`` applies.
     """
 
     receipt_id: str
@@ -1710,3 +1715,4 @@ class ReceiptAnswer(Generic[T]):
     status: int
     body_for: Callable[[T], Mapping[str, Any]]
     events: Sequence[AuditEvent] = ()
+    status_for: Callable[[T], int] | None = None

@@ -36,7 +36,13 @@ version by installing it again (FR-051).
 
 Idempotency: an install takes ``Idempotency-Key``. The receipt stores the answer
 and a fingerprint of the request, so a repeat with the same key returns the stored answer, and the
-same key with another request is refused. A refusal releases the receipt.
+same key with another request is refused. A refusal releases the receipt. The transaction of an
+install also stores the answer on the receipt (spec 037), so a repeat returns that answer, also after
+the process stopped before it answered. A check writes nothing and stores its answer afterwards, only
+while it holds its claim. A process that stops before the commit leaves the receipt claimed: once the
+claim is older than the reclaim age, a repeat claims it again and runs the request. A first attempt
+that reaches its transaction after such a reclaim writes nothing and answers
+``409 idempotency-in-progress``.
 
 Audit: each refusal writes ``adapter.install_refused`` with the code of the refusal in ``cause``,
 and with the name and the version once they are known. No event, message or log line holds content
@@ -69,6 +75,8 @@ from infrahub_sync.product_store import (
     InstallSource,
     MutationReceipt,
     NewAdapterVersion,
+    ReceiptAnswer,
+    ReceiptClaimLostError,
 )
 from infrahub_sync.product_store.adapter_installs import EXPIRY_ACTOR
 from infrahub_sync.product_store.adapter_sources_stored import StoredSourceTooLargeError
@@ -229,6 +237,14 @@ class _Mutation:
     fingerprint: str
     key_digest: str
     reason: str | None
+
+
+@dataclass(frozen=True)
+class _Claim:
+    """The receipt of a request and the claim time that ``claim_mutation`` returned (spec 037)."""
+
+    receipt_id: str
+    claimed_at: str
 
 
 class AdapterActions:
@@ -468,24 +484,33 @@ class AdapterActions:
         projection = self._access.projection
         receipt_id, claimed_at = self._claim(mutation, f"adapter-source:{body.adapter_source}")
         try:
-            status, content = self._install_adapter_source(principal, body)
+            self._install_adapter_source(principal, body, _Claim(receipt_id, claimed_at))
+        except ReceiptClaimLostError:
+            # A newer attempt holds the receipt: the release leaves its claim in place.
+            projection.release_mutation(receipt_id, claimed_at=claimed_at, secrets=self._secrets)
+            logger.warning("adapter install claim lost", adapter_source=body.adapter_source, mutation_id=receipt_id)
+            raise ServiceAPIError(
+                409, "idempotency-in-progress", _IN_PROGRESS_MESSAGE, mutation_id=receipt_id
+            ) from None
         except ServiceAPIError:
             projection.release_mutation(receipt_id, claimed_at=claimed_at, secrets=self._secrets)
             raise
         except Exception:
             projection.release_mutation(receipt_id, claimed_at=claimed_at, secrets=self._secrets)
             raise
-        completed = projection.complete_mutation(
-            receipt_id, response_status=status, response_body=content, flow_run_id=None, secrets=self._secrets
-        )
+        # The answer stored with the install or the check, so the first answer and a repeat are the same.
+        completed = projection.lookup_mutation(principal.actor, mutation.key_digest).value
+        assert completed is not None
         assert completed.response_status is not None
         assert completed.response_body is not None
         return completed.response_status, completed.response_body
 
-    def _install_adapter_source(
-        self, principal: Principal, body: AdapterSourceInstallRequest
-    ) -> tuple[int, dict[str, Any]]:
-        """Fetch and check the source, then install it or check it. Return the status and the answer."""
+    def _install_adapter_source(self, principal: Principal, body: AdapterSourceInstallRequest, claim: _Claim) -> None:
+        """Fetch and check the source, then install it or check it, and store the answer on the receipt of ``claim``.
+
+        Raises:
+            ReceiptClaimLostError: a newer attempt claimed the receipt. Nothing was written.
+        """
         projection = self._access.projection
         adapter_source = projection.read_adapter_source(body.adapter_source)
         if adapter_source is None:
@@ -540,8 +565,17 @@ class AdapterActions:
                 invalid_configurations=len(action.configurations_not_valid),
             )
             result = install_result(action, libraries_checked=True)
-            return result["status"], result["body"]
-        return self._install_fetched(principal, body, adapter_source, fetched, origin)
+            # A check writes nothing: its answer is stored only while the receipt holds its claim.
+            projection.complete_mutation(
+                claim.receipt_id,
+                response_status=result["status"],
+                response_body=result["body"],
+                flow_run_id=None,
+                claimed_at=claim.claimed_at,
+                secrets=self._secrets,
+            )
+            return
+        self._install_fetched(principal, body, adapter_source, fetched, origin, claim)
 
     def _install_fetched(  # pylint: disable=too-many-arguments,too-many-positional-arguments
         self,
@@ -550,8 +584,9 @@ class AdapterActions:
         adapter_source: StoredAdapterSource,
         fetched: FetchedSource,
         origin: InstallSource,
-    ) -> tuple[int, dict[str, Any]]:
-        """Write the stored source, the version row, the history entry and the event in one transaction."""
+        claim: _Claim,
+    ) -> None:
+        """Write the stored source, the version row, the history entry, the event and the answer in one transaction."""
         subject = _Subject(checksum=fetched.stored.sha256, name=fetched.name, version=fetched.version)
         try:
             new = _new_version(fetched, adapter_source, reference=body.reference, directory=body.directory)
@@ -573,6 +608,13 @@ class AdapterActions:
                 event_for=_installed_event(principal.actor, body.reason, now),
                 expired_event_for=_expired_event(now),
                 require_adapter_source=True,
+                answer=ReceiptAnswer(
+                    receipt_id=claim.receipt_id,
+                    claimed_at=claim.claimed_at,
+                    status=_CHANGED_STATUS,
+                    body_for=_install_body,
+                    status_for=_install_status,
+                ),
             )
         except AdapterSourceNotFoundError:
             # Deleted, and maybe created again with another address, during the fetch (T270).
@@ -605,8 +647,6 @@ class AdapterActions:
             sha256=action.sha256,
             previous_version=action.previous_version,
         )
-        result = install_result(action)
-        return result["status"], result["body"]
 
     # ------------------------------------------------------------------
     # Install of a listed version by a start (T273)
@@ -985,6 +1025,16 @@ def install_result(action: AdapterAction, *, libraries_checked: bool = True) -> 
     changed = not action.check and action.outcome in {"registered", "restored"}
     status = _CHANGED_STATUS if changed else _UNCHANGED_STATUS
     return {"status": status, "body": _answer(action, libraries_checked=libraries_checked).model_dump(mode="json")}
+
+
+def _install_status(action: AdapterAction) -> int:
+    """Return the status of the answer of an install, from the action of its transaction; no store call."""
+    return install_result(action)["status"]
+
+
+def _install_body(action: AdapterAction) -> dict[str, Any]:
+    """Return the body of the answer of an install, from the action of its transaction; no store call."""
+    return install_result(action)["body"]
 
 
 def _fingerprint(request: Mapping[str, object]) -> str:
