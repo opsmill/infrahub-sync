@@ -539,7 +539,7 @@ def _not_started(reason: str, **changes: object) -> AutomaticResumeResource:
     return _automatic("ended", decision="no-resume", reason=reason, reason_text=f"the reason {reason}", **changes)
 
 
-@pytest.mark.parametrize("reason", ["check-found-differs", "approval-missing", "person-took-over", "limit-reached"])
+@pytest.mark.parametrize("reason", ["check-found-differs", "no-progress", "person-took-over", "limit-reached"])
 def test_runs_show_prints_the_next_line_under_the_latest_record_that_did_not_start(
     client: MagicMock,  # noqa: F811
     reason: str,

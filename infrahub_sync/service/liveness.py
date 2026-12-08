@@ -44,7 +44,7 @@ from .orchestration import (
     worker_is_live,
 )
 from .resume_view import AUTOMATIC_RESUME_ACTOR, run_has_saved_plan
-from .settings import approval_required, automatic_resume_enabled, build_waiting_limit_seconds
+from .settings import automatic_resume_enabled, build_waiting_limit_seconds
 
 RUN_ADMISSION_TTL_ENV = "INFRAHUB_SYNC_RUN_ADMISSION_TTL_SECONDS"
 # How many automatic resumes one run receives at most (FR-010).
@@ -231,16 +231,12 @@ def _no_resume_reason(
 ) -> AutomaticResumeReason | None:
     """The first reason not to resume the run automatically, or ``None`` (research R10, R11, R12).
 
-    The order is: not resumable, approval missing, no progress, limit reached.
+    The order is: not resumable, no progress, limit reached.
     """
     # The checks of `runs resume` that do not depend on the interruption being recorded yet:
     # a saved plan, not cancelled, and not a scheduled run with branch review.
     if not run_has_saved_plan(run) or run.phase == "cancelled" or branch_review:
         return "not-resumable"
-    # An approval is always recorded for the saved plan's checksum (`RunService.approve_run`),
-    # and a run's plan never changes, so a recorded approval matches the plan.
-    if approval_required() and run.approval is None:
-        return "approval-missing"
     if _automatic_resume_made_no_progress(run, link, previous_rows):
         return "no-progress"
     # A submitted resume counts even when no worker picked it up (FR-010).

@@ -1704,7 +1704,6 @@ AutomaticResumeDecision: TypeAlias = Literal["resume", "no-resume"]
 # Why an interrupted run was not resumed automatically (spec 030, FR-016).
 AutomaticResumeReason: TypeAlias = Literal[
     "not-resumable",
-    "approval-missing",
     "no-progress",
     "limit-reached",
     "check-failed",

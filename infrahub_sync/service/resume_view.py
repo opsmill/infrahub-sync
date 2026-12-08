@@ -304,7 +304,6 @@ _AUTOMATIC_RESUME_REASON_TEXTS = {
         "`runs resume` would refuse the run: it has no saved plan, it was cancelled, "
         "or it is a scheduled run with branch review"
     ),
-    "approval-missing": "the site requires approval and the run's plan has no recorded approval",
     "no-progress": "the previous automatic resume did not move the progress marker forward",
     "person-took-over": "a person ran `verify` or `runs resume` while the automatic resume waited for a live worker",
 }

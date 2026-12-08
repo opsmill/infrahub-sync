@@ -24,7 +24,7 @@ from infrahub_sync.product_store import (
     ProductRun,
     local_product_projection,
 )
-from infrahub_sync.product_store.models import ExecutionFinishWriteback, ExecutionMergeWriteback, RunApproval
+from infrahub_sync.product_store.models import ExecutionFinishWriteback, ExecutionMergeWriteback
 from infrahub_sync.service.app import create_app
 from infrahub_sync.service.auth import Principal, Resolution
 from infrahub_sync.service.events import (
@@ -70,7 +70,6 @@ if TYPE_CHECKING:
 NOW = datetime(2026, 11, 23, 12, tzinfo=timezone.utc)
 RUN_ID = "run-automatic-resume"
 FLOW_RUN_ID = "flow-interrupted"
-_CHECKSUM = "a" * 64
 _DIGEST = "b" * 64
 
 
@@ -115,7 +114,6 @@ def _run(
     *,
     plan: bool = True,
     phase: str = "applying",
-    approval: RunApproval | None = None,
 ) -> ProductRun:
     return ProductRun(
         run_id=RUN_ID,
@@ -124,7 +122,6 @@ def _run(
         actor="operator@example.com",
         started_at=NOW - timedelta(hours=1),
         phase=phase,
-        approval=approval,
         artifact_refs=(_plan_reference(),) if plan else (),
         prefect_executions=(link,),
     )
@@ -220,30 +217,11 @@ def test_a_run_that_runs_resume_refuses_is_not_resumable(run: ProductRun, branch
     assert _reason(_decide(run, branch_review=branch_review)) == "not-resumable"
 
 
-def test_not_resumable_comes_before_approval_missing(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_automatic_resume_when_old_setting_is_set(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The removed approval setting no longer holds a run back: the record waits for the check."""
     monkeypatch.setenv(REQUIRE_APPROVAL_ENV, "true")
 
-    assert _reason(_decide(_run(_link(), plan=False))) == "not-resumable"
-
-
-def test_a_required_approval_that_is_missing_ends_the_record(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv(REQUIRE_APPROVAL_ENV, "true")
-
-    assert _reason(_decide(_run(_link()))) == "approval-missing"
-
-
-def test_a_recorded_approval_lets_the_record_wait_for_the_check(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv(REQUIRE_APPROVAL_ENV, "true")
-    approval = RunApproval(approved_by="acct_reviewer", approved_at=NOW, plan_checksum=_CHECKSUM)
-
-    assert _reason(_decide(_run(_link(), approval=approval))) is None
-
-
-def test_approval_missing_comes_before_no_progress(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv(REQUIRE_APPROVAL_ENV, "true")
-    run = _run(_link("resume", marker=5))
-
-    assert _reason(_decide(run, (_resumed(FLOW_RUN_ID, start_after=5),))) == "approval-missing"
+    assert _reason(_decide(_run(_link()))) is None
 
 
 @pytest.mark.parametrize(
@@ -401,30 +379,6 @@ def test_rule_8_decides_with_the_claiming_worker_name(tmp_path) -> None:
         "infrahub-sync-service-a",
     )
     assert row.decided_at == NOW
-
-
-def test_rule_8_writes_an_ended_record_for_a_run_without_a_required_approval(
-    tmp_path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setenv(REQUIRE_APPROVAL_ENV, "true")
-    projection, owner = _claimed_write(tmp_path)
-
-    _reconcile(projection, _offline_pool(owner))
-
-    (row,) = projection.automatic_resumes_of(RUN_ID)
-    assert (row.state, row.decision, row.reason) == ("ended", "no-resume", "approval-missing")
-    # A record that ends at once records its event with the interruption (FR-017).
-    [event] = [
-        event for event in projection.audit_events(RUN_ID) if event.event_type == RUN_AUTOMATIC_RESUME_NOT_STARTED
-    ]
-    assert (event.actor, event.operation, event.outcome, event.reason) == (
-        AUTOMATIC_RESUME_ACTOR,
-        "automatic-resume",
-        "no-resume",
-        None,
-    )
-    assert event.details is not None
-    assert event.details.model_dump(exclude_none=True) == {"cause": "rule-8", "reason": "approval-missing"}
 
 
 @pytest.mark.parametrize("purpose", ["plan", "verify"])
@@ -1259,7 +1213,6 @@ def test_the_view_names_the_reserved_actor_of_the_automatic_resume() -> None:
             _ended("not-picked-up", check_flow_run_id="flow-check", resume_flow_run_id="flow-resume"),
             "no worker picked up the automatic resume in time",
         ),
-        (_ended("approval-missing"), "the site requires approval and the run's plan has no recorded approval"),
     ],
     ids=lambda value: value if isinstance(value, str) else None,
 )
@@ -1337,22 +1290,6 @@ def _not_resumable(api: _StepAPI, _monkeypatch: pytest.MonkeyPatch) -> str:
     return run_id
 
 
-def _approval_missing(api: _StepAPI, monkeypatch: pytest.MonkeyPatch) -> str:
-    """The site requires approval from the interruption on, and the run's plan has none."""
-    client, projection, _orchestration, _service = api
-    run_id = _planned_run(api)
-    applied = client.post(
-        f"/runs/{run_id}/apply",
-        headers=_headers("apply-key"),
-        json={"expected_checksum": _PLAN_CHECKSUM, "confirm_writes": True},
-    )
-    assert applied.status_code == 202, applied.json()
-    assert projection.claim_execution(run_id, _latest_flow_run_id(projection, run_id), worker_id=_STEP_WORKER_ID)
-    monkeypatch.setenv(REQUIRE_APPROVAL_ENV, "true")
-    _rule_8(api)
-    return run_id
-
-
 def _no_progress(api: _StepAPI, _monkeypatch: pytest.MonkeyPatch) -> str:
     """The automatic resume is itself interrupted before it saved a marker after its start."""
     run_id = _interrupted_with_record(api)
@@ -1421,7 +1358,6 @@ def _person_took_over(api: _StepAPI, _monkeypatch: pytest.MonkeyPatch) -> str:
 
 _NOT_STARTED = {
     "not-resumable": _not_resumable,
-    "approval-missing": _approval_missing,
     "no-progress": _no_progress,
     "limit-reached": _limit_reached,
     "check-failed": _check_failed,

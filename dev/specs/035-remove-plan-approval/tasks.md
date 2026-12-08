@@ -56,9 +56,9 @@
 **Goal**: automatic resume no longer holds a run back for a missing approval.
 **Independent test**: with both variables set and no approval, the decision is to resume.
 
-- [ ] T019 [US3] In `tests/service/test_automatic_resume.py`, turn the "approval missing" case into `test_automatic_resume_when_old_setting_is_set` (the decision is to resume). Run: fails.
-- [ ] T020 [US3] Remove the `approval-missing` branch from `infrahub_sync/service/liveness.py`, its text from `infrahub_sync/service/resume_view.py`, and `"approval-missing"` from `AutomaticResumeReason` in `infrahub_sync/product_store/models.py` (data model: the value is removed, all others stay). Remove approval cases from `tests/service/test_schedule_automatic_resume.py` and `tests/product_store/test_resume_admissions.py`.
-- [ ] T021 [US3] Run `uv run pytest tests/service tests/product_store -q -k "resume"`; pass; commit: `refactor(service): resume a lost run without an approval check`.
+- [X] T019 [US3] In `tests/service/test_automatic_resume.py`, turn the "approval missing" case into `test_automatic_resume_when_old_setting_is_set` (the decision is to resume). Run: fails.
+- [X] T020 [US3] Remove the `approval-missing` branch from `infrahub_sync/service/liveness.py`, its text from `infrahub_sync/service/resume_view.py`, and `"approval-missing"` from `AutomaticResumeReason` in `infrahub_sync/product_store/models.py` (data model: the value is removed, all others stay). Remove approval cases from `tests/service/test_schedule_automatic_resume.py` and `tests/product_store/test_resume_admissions.py`.
+- [X] T021 [US3] Run `uv run pytest tests/service tests/product_store -q -k "resume"`; pass; commit: `refactor(service): resume a lost run without an approval check`.
 
 ## Phase 5: User Story 2 — Schedule writes to the default branch (P1)
 
