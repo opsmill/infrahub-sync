@@ -88,20 +88,21 @@ Each entry gives the decision, why, and what else was considered. The design lea
 - **Decision**: a new table of destination check jobs in the product store, and a new stage `destination-check` of
   the existing service flow, submitted to the existing work pool. The two `/validate` routes answer `202` with the
   job when destination checks are requested; `GET /configs/checks/{check_id}` returns the state and the result.
-  The release of a stored credential to the job needs an amendment of constitution Principle VI, which only the
-  product owner can approve. Proposed text, added to the release rule of Principle VI: "or to a sync worker that
-  holds an active claim of a destination check job that an administrator started; the release is bound to the proof
-  of that claim and is limited to the credential that the destination of the checked package names." Until it is
-  approved, the job runs only for a package that names no stored credential, and the synchronous check stays for an
-  Infrahub destination that names one (plan step 9a).
-- **Why**: the Sync API cannot import adapter code (decision 8). The service flow and the work pool already carry
-  every worker task, with liveness and cancellation. Spec 032 FR-004 binds credential release to the proof of a
-  claim, so the job needs one.
-- **Alternatives**: a run record per check, which Principle VI already allows (rejected for now: it would appear in
-  the run list and history, and a plan-less run has no stage to hold; it stays the fallback if the amendment is
-  refused); a LISTEN/NOTIFY
-  channel claimed by workers, as for pre-heat (rejected: pre-heat has no result to return and no credential); keep
-  Infrahub synchronous and queue only the others (rejected: the design applies the job to every destination).
+  Every destination runs the check as a job, Infrahub included, and the Sync API reads no destination schema
+  (product owner, 2026-12-08). The release of a stored credential to the job needed an amendment of constitution
+  Principle VI, which the product owner approved on 2026-12-08 (version 4.1.0). Text added to the release rule of
+  Principle VI: "or to a sync worker that holds an active claim of a destination check job that an administrator
+  started; the release is bound to the proof of that claim and is limited to the credential that the destination of
+  the checked package names." The interim that kept a synchronous check for an Infrahub destination with a stored
+  credential is removed.
+- **Why**: the Sync API cannot import adapter code (decision 8), and the Sync image carries no vendor client (spec
+  031 FR-004), so only a sync worker can run the schema read of an adapter. The service flow and the work pool
+  already carry every worker task, with liveness and cancellation. Spec 032 FR-004 binds credential release to the
+  proof of a claim, so the job has one: its own verifier and expiry on the row of the job.
+- **Alternatives**: a run record per check, which Principle VI already allowed (rejected: it would appear in the run
+  list and history, and a plan-less run has no stage to hold); a LISTEN/NOTIFY channel claimed by workers, as for
+  pre-heat (rejected: pre-heat has no result to return and no credential); keep Infrahub synchronous and queue only
+  the others (rejected by the product owner on 2026-12-08: "everybody in the worker or in the API, but not mixed").
 
 ## R9. Passing the destination classes to a run before T281
 

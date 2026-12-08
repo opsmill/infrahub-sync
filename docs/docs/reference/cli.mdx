@@ -384,7 +384,9 @@ $ infrahub-sync configs validate [OPTIONS] {CONFIG} {version}
 
 * `--offset <int>`: Finding offset.  [default: 0]
 * `--limit <int>`: Maximum findings to return.  [default: 256]
-* `--branch <str>`: Also check the mapping and the import account&#x27;s permissions against this Infrahub branch, read with the destination&#x27;s stored credential. Exits 1 when a finding on the returned page is an error; read every page with --offset to check them all.
+* `--branch <str>`: Also check the mapping and the import account&#x27;s permissions against this Infrahub branch. A sync worker reads the destination with its stored credential. Exits 1 when a finding on the returned page is an error; read every page with --offset to check them all.
+* `--destination`: Also check the mapping against the destination schema, for any destination. A sync worker reads the destination; required for a destination without branches.
+* `--wait-seconds <float range>`: How long to wait for the sync worker that reads the destination. When the wait ends first, the command prints the check identifier and exits 2.  [default: 120.0; x&gt;=1]
 * `--help`: Show this message and exit.
 
 ### `infrahub-sync configs check`
@@ -409,7 +411,9 @@ $ infrahub-sync configs check [OPTIONS] {package}
 
 * `--offset <int>`: Finding offset.  [default: 0]
 * `--limit <int>`: Maximum findings to return.  [default: 256]
-* `--branch <str>`: Also check the mapping and the import account&#x27;s permissions against this Infrahub branch, read with the destination&#x27;s stored credential. `destination_read` says whether the service read the branch&#x27;s schema.
+* `--branch <str>`: Also check the mapping and the import account&#x27;s permissions against this Infrahub branch. A sync worker reads the destination with its stored credential; `destination_read` says whether the branch&#x27;s schema was read.
+* `--destination`: Also check the mapping against the destination schema, for any destination. A sync worker reads the destination; required for a destination without branches.
+* `--wait-seconds <float range>`: How long to wait for the sync worker that reads the destination. When the wait ends first, the command prints the check identifier and exits 2.  [default: 120.0; x&gt;=1]
 * `--help`: Show this message and exit.
 
 ### `infrahub-sync configs convert`

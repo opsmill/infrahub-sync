@@ -32,8 +32,10 @@ The chunk subagents did not return their reports through the hand-back channel. 
 ## Tasks not completed
 
 - T017, partly done. The Protocol `infrahub_sync/plan/peer_resolver.py` and its `ty` and runtime test are done. The import change at `infrahub_sync/plan/write_surface.py:23` is not made, because with it `ty` refuses `InfrahubAdapter` as a `PlannedWriteDestination`: the adapter types `peers` with its own resolver class. The fix belongs in `infrahub_sync/adapters/infrahub.py`, which this run must not edit (PR #465 or the move of the module).
-- T027, T028 and T032 are blocked until the product owner decides on the Principle VI amendment (research R8).
-- T029, T030 and T031 are blocked until spec 031 T281 lands (PR #465). T031 also needs the Peering Manager adapter.
+- T027, T028 and T032 are done (2026-12-08), after the product owner amended Principle VI to version 4.1.0 and
+  decided that every destination runs the check as a worker job. See tasks.md.
+- T029 and T030 are done (2026-12-08). T281 is done, and this branch is stacked on its branch
+  (`031-t281-load-destination-adapter`). T031 waits for the Peering Manager adapter.
 - T033 is a question for the product owner. It contains no code.
 
 ## Local-pass evidence
@@ -105,7 +107,10 @@ Limits of this review:
 ## Suggested next steps
 
 1. Tell the session on PR #465 about `infrahub_sync/plan/peer_resolver.py` and the `peers` annotation that blocks the rest of T017.
-2. When T281 lands, rebase this branch and do T029, T030 and T031, then finish T017.
-3. Get the product owner's answers on R8 (T027, T028, T032) and R11 (T033).
+2. T281 is done and stacked under this branch; T029 and T030 are done. Do T031 when the Peering Manager adapter
+   exists, then finish T017.
+3. The product owner answered R8 (T027, T028 and T032 are done) and R11 (T033). Ask the product owner to confirm
+   that "an administrator" in the 4.1.0 text of Principle VI covers an account with the Configuration Manager role
+   (spec.md, "Decided by the product owner (2026-12-08)").
 4. Run the PostgreSQL legs of the changed service and product-store tests.
 5. Open a pull request when the lead decides to.

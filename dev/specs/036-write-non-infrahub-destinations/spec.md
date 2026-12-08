@@ -28,10 +28,9 @@ Not decided yet:
 
 - spec 031 T276 (how Sync recognises the installed Infrahub adapter) and T278 (where a plan records the destination
   adapter version, and the cause code when that version cannot run), outside this specification;
-- whether the product owner amends constitution Principle VI so that a sync worker can receive a stored credential
-  for a destination check job (User Story 6 waits for this);
-- whether the product owner confirms that a `default-branch` schedule writes directly to a destination without
-  branches (constitution Principle I).
+- whether "an administrator" in the 4.1.0 text of constitution Principle VI also covers an account with the
+  Configuration Manager role, which may start a destination check today (see "Decided by the product owner
+  (2026-12-08)").
 
 ## Background: what Sync does today, on `feat/git-only-adapter-alpha`
 
@@ -126,9 +125,9 @@ consequence of the design, not new scope.
 - A destination outside Sync gets no permission check before apply in this delivery. A token that cannot write is
   found at apply and recorded as `permission_missing`.
 - The destination check job of User Story 6 needs the stored destination credential on a sync worker. Constitution
-  Principle VI allows a release only to a run in progress, so this part waits for the product owner to approve an
-  amendment of Principle VI (proposed in [research.md](./research.md), R8). Until then, a destination check of a
-  destination outside Sync reads nothing and says that the read runs in a worker.
+  Principle VI allowed a release only to a run in progress, so this part waited for the product owner to amend
+  Principle VI (proposed in [research.md](./research.md), R8). The product owner amended it on 2026-12-08; see
+  the next section.
 
 ### Decided by the product owner (2026-12-08)
 
@@ -138,6 +137,20 @@ consequence of the design, not new scope.
   Creating the schedule is the human approval, as constitution 4.0.0 Principle I and
   [ADR 0071](../../adr/0071-plan-approval-is-removed.md) state for Infrahub's default branch. Without that choice
   the request means branch review, and the Sync API refuses it with `destination-has-no-branches` (FR-013).
+- Where the destination check runs (User Story 6, FR-022): every destination, Infrahub included, runs the check of
+  the configuration page as a worker job ("everybody in the worker or in the API, but not mixed"). The Sync image
+  carries no vendor client (spec 031 FR-004), so only a sync worker can run the schema read of an adapter. The
+  interim of research R8 and plan step 9a, which kept a synchronous check in the Sync API for an Infrahub
+  destination with a stored credential, is removed: the Sync API never reads a destination schema itself.
+- Constitution Principle VI is amended to version 4.1.0 with the text of research R8: a stored credential may also
+  be released to a sync worker that holds an active claim of a destination check job that an administrator
+  started; the release is bound to the proof of that claim and limited to the credential that the destination of
+  the checked package names. The record of the amendment is
+  [ADR 0072](../../adr/0072-destination-adapters-read-their-schema-through-a-class-method.md).
+- How the build reads "an administrator" in the amendment (not confirmed by the product owner): an account that
+  may manage configurations, that is an administrator or an account with the Configuration Manager role (spec 034,
+  PR #466). These are the accounts that the check route admitted before this change. The release checks that this
+  account is still active and still holds that permission.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -150,9 +163,10 @@ runs `verify`, and resumes an apply that stopped, as it does when the destinatio
 **Why this priority**: this is the outcome the user asked for. Every other story supports it.
 
 **Independent Test**: with a destination adapter class that implements the contract and is passed to the run
-directly (until PR #465 lands spec 031 T281), plan, apply, `verify` and resume a configuration whose destination is
-not Infrahub, and check the plan, the written nodes, the verification report and the resume position. After T281,
-the same run goes against the Peering Manager live demo (quickstart).
+directly, or loaded from an installed version through the loader of spec 031 T281 (done; this branch is stacked on
+it), plan, apply, `verify` and resume a configuration whose destination is not Infrahub, and check the plan, the
+written nodes, the verification report and the resume position. Once the Peering Manager adapter exists, the same
+run goes against the Peering Manager live demo (quickstart).
 
 **Acceptance Scenarios**:
 
@@ -274,14 +288,15 @@ accepts the package.
 ### User Story 6 - Check a configuration against its destination from the configuration page (Priority: P3)
 
 An administrator checks a configuration against the destination schema from the configuration page or with
-`infrahub-sync configs validate --branch`. A sync worker reads the destination schema, and the page shows the
-result when the check ends. This applies to every destination, Infrahub included.
+`infrahub-sync configs validate --branch` (or `--destination`, for any destination). A sync worker reads the
+destination schema, and the page shows the result when the check ends. This applies to every destination, Infrahub
+included.
 
 **Why this priority**: the Sync API cannot import adapter code, so the check cannot read the schema of an adapter
-outside the Sync package in the Sync API process. The design puts this step last. It also waits for the product
-owner's decision on constitution Principle VI (credential release to a check job) and, for a destination outside
-Sync, for spec 031 T281. Once it ships, a site with no live sync worker can no longer check an Infrahub configuration
-against its destination: the check stays queued.
+outside the Sync package in the Sync API process. The design puts this step last. It needed the product owner's
+amendment of constitution Principle VI (credential release to a check job, version 4.1.0 of 2026-12-08) and, for a
+destination outside Sync, the loader of spec 031 T281 (done). A site with no live sync worker can no longer check an
+Infrahub configuration against its destination: the check stays queued.
 
 **Independent Test**: start a check, run the worker job, and read the result through the API, the command line and
 the page. Check that the Sync API process imports no adapter code.
@@ -298,9 +313,10 @@ the page. Check that the Sync API process imports no adapter code.
    page says that no worker has taken it.
 5. **Given** a check that does not read the destination (no branch, no destination checks requested), **When** an
    administrator runs it, **Then** the Sync API answers at once, as today, without a job.
-6. **Given** a destination outside Sync, **When** an administrator requests a destination check before the job
-   exists, **Then** the answer says `destination_read: "not_read"` with the reason `worker`, and registration is not
-   refused.
+6. **Given** a destination outside Sync, **When** an administrator requests a destination check with
+   `destination=true`, **Then** the sync worker loads the active version of the installed adapter with no run and
+   reads its schema through `read_destination_schema`, and registration is not refused. A `branch` for such a
+   destination is refused with `destination-has-no-branches`.
 
 ### Edge Cases
 
@@ -319,7 +335,6 @@ the page. Check that the Sync API process imports no adapter code.
   the plan checksum would not cover the destination address.
 - A run request names a branch for a destination without branches. The Sync API refuses it with
   `destination-has-no-branches`.
-- A registered destination outside Sync is refused at run time with the current message until spec 031 T281 lands.
 - A write is answered with 404 during an update. The node that the plan updates was removed; the record says
   `destination_peer_missing`, and the next action is a new plan, as for a missing peer.
 - A destination adapter returns a peer resolver or a node id of the wrong type. The run fails at that operation
@@ -407,7 +422,7 @@ the page. Check that the Sync API process imports no adapter code.
 
 - **FR-018**: The check that delays a scheduled start (`infrahub_sync/service/flow.py:899-938`) MUST load the
   destination adapter version through the same loader as a run and call its `read_destination_schema`, for any
-  destination, without a token, as today. This depends on spec 031 T281 offering a load that records no run.
+  destination, without a token, as today. Spec 031 T281 offers the load that records no run (done).
 
 #### Failures of HTTP writes
 
@@ -438,12 +453,12 @@ the page. Check that the Sync API process imports no adapter code.
 #### The schema check as a worker job
 
 - **FR-022**: A configuration check that reads the destination schema MUST run as a worker job, for every
-  destination. The Sync API queues the check and answers with its identifier; a sync worker loads the destination
-  adapter, reads the schema and records the result; the page and the command line show the result when the job
-  ends. A check that does not read the destination MUST still answer at once. The release of the destination
-  credential to the job MUST wait for the product owner's approval of a Principle VI amendment; until the job
-  exists, a destination check of a destination outside Sync MUST answer `destination_read: "not_read"` with the
-  reason `worker`.
+  destination, Infrahub included; the Sync API MUST NOT read a destination schema itself. The Sync API queues the
+  check and answers with its identifier; a sync worker loads the destination adapter, reads the schema and records
+  the result; the page and the command line show the result when the job ends. A check that does not read the
+  destination MUST still answer at once. The Sync API releases the destination credential to the job only as
+  constitution 4.1.0 Principle VI allows: to the sync worker that holds the active claim of the job, bound to the
+  proof of that claim, and only the credential that the destination of the checked package names.
 
 #### Documents
 
@@ -489,9 +504,8 @@ the page. Check that the Sync API process imports no adapter code.
 
 - PR #465 builds the loading of an installed destination adapter version for any destination (spec 031 T281),
   including the import paths of a source and a destination that both live outside Sync, and a load that records no
-  run for the scheduled-start check and the check job. Until it lands, this work tests its changes with destination
-  classes passed in directly, and a registered destination outside Sync is refused at run time with the current
-  message. Peering Manager runs end to end only after it.
+  run for the scheduled-start check and the check job. T281 is done, and this branch is stacked on its branch
+  (`031-t281-load-destination-adapter`). Peering Manager runs end to end once the Peering Manager adapter exists.
 - Spec 031 T278 decides where the destination adapter version is recorded. Recording it outside the checksummed
   plan content (for example in `run_adapter_uses`) keeps the Infrahub fingerprint unchanged; recording it in the
   checksummed content would break FR-015.

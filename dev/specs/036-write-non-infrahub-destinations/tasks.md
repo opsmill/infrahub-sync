@@ -250,14 +250,14 @@ Independent test: the acceptance scenarios of User Story 5 with a fake Sync API 
 
 ---
 
-## Phase 8: User Story 6 - Check a configuration against its destination as a worker job (Priority: P3), blocked on the product owner
+## Phase 8: User Story 6 - Check a configuration against its destination as a worker job (Priority: P3)
 
-Blocked on the product owner's decision on the Principle VI amendment (research R8): if it is refused, a run record
-for each check replaces the table, and T027, T028 and T032 are written again. Until then, T007 gives the interim
-answer (`destination_read: "not_read"`, reason `worker`) and the Infrahub check stays synchronous. Independent test:
+The product owner amended Principle VI to version 4.1.0 on 2026-12-08 (research R8) and decided that every
+destination, Infrahub included, runs this check as a worker job. The interim answer of T007
+(`destination_read: "not_read"`, reason `worker`) and the synchronous Infrahub check are removed. Independent test:
 the acceptance scenarios of User Story 6.
 
-- [ ] T027 [P] [US6] Test the job (FR-022, SC-006; [contracts/destination-check-job.md](./contracts/destination-check-job.md))
+- [x] T027 [P] [US6] Test the job (FR-022, SC-006; [contracts/destination-check-job.md](./contracts/destination-check-job.md))
   in `tests/service/test_destination_check_job.py` and `tests/product_store/test_destination_check_jobs.py`: both
   `/validate` routes answer `202` with `check_id`, `state: "queued"` and the findings that read no destination when
   `branch` or `destination=true` is given; `200` as today otherwise; `branch` for a destination without branches is
@@ -265,7 +265,7 @@ the acceptance scenarios of User Story 6.
   same body as today's synchronous answer for the same Infrahub package and branch, and `failed` with a failure type;
   `worker_seen: false` with no live worker; `404 check-not-found`; only the starter or an administrator reads it;
   the table works on SQLite and PostgreSQL; old jobs are removed with old run records.
-- [ ] T028 [US6] Implement T027 (step 9), with T032: the table and its store methods in `infrahub_sync/product_store/`
+- [x] T028 [US6] Implement T027 (step 9), with T032: the table and its store methods in `infrahub_sync/product_store/`
   (`store.py`, `configs.py`, a migration as the other tables do), the routes in
   `infrahub_sync/service/config_routes.py` (lines 833 and 910, and the new `GET`), the stage `destination-check` in
   `infrahub_sync/service/flow.py` (`ServiceStage`, line 262) that loads the destination adapter, reads the schema
@@ -274,6 +274,16 @@ the acceptance scenarios of User Story 6.
   `infrahub_sync/cli.py` (`configs validate`, line 948; `configs check`, line 1119), and the queued and running
   states in `frontend/src/features/configurations/PackageReview.tsx` and `package-review.ts` with tests in
   `PackageReview.test.tsx`. Add a changelog fragment of type `changed` for the `202` answer.
+  - Done 2026-12-08 (T027 and T028). The table is a new statements module,
+    `infrahub_sync/product_store/destination_checks.py`, created whole on an earlier database like the other
+    new tables; the store has no migration tool. The product store removes no run record, so a job that ended
+    more than seven days ago is removed when a new job is written. The worker part is
+    `infrahub_sync/service/destination_check_job.py`, called by the stage `destination-check` of `flow.py`. A
+    destination check of a version now needs the permission to manage configurations, as the route map already
+    required. `GET /configs/checks/{check_id}` also takes `offset` and `limit`, so `configs check` reads the later
+    pages of one job. Tests: `tests/product_store/test_destination_check_jobs.py` (SQLite and the PostgreSQL
+    dialect), `tests/service/test_destination_check_job.py`, and the synchronous-check tests of
+    `test_config_routes.py` and `test_stored_destination_token.py` rewritten to run the job.
 
 ---
 
@@ -308,15 +318,22 @@ the acceptance scenarios of User Story 6.
   to 7), after the adapters specification delivers the Peering Manager adapter, and record each step with its time
   in `quickstart-results.md` (SC-001).
 
-### Blocked on the product owner (Principle VI amendment, research R8)
+### Principle VI amendment (research R8), approved by the product owner on 2026-12-08
 
-- [ ] T032 [US6] With T028: amend constitution Principle VI in `.specify/memory/constitution.md` with the text that the
+- [x] T032 [US6] With T028: amend constitution Principle VI in `.specify/memory/constitution.md` with the text that the
   product owner approves (MINOR version), then add the claim proof of a check job (verifier only, expiry), the
   release of the destination credential to that claim in `infrahub_sync/service/credential_routes.py` (lines
   177-188), the load of a destination outside Sync in the `destination-check` stage (with `load_destination_adapter`
   of T281 and `run_id=None`, as T030 does), and remove the
   synchronous check and the interim answer of T007. Test claim, expiry, wrong job, cross-job proof and audit in
   `tests/service/test_destination_check_job.py` and `tests/service/test_worker_credentials_route.py`.
+  - Done 2026-12-08. Constitution 4.1.0 (`docs/docs/development/constitution.md`; `.specify/memory/constitution.md`
+    links to it), recorded in ADR 0072 and in an amendment section of ADR 0057. The release route is
+    `POST /worker/destination-checks/{check_id}/credentials` in `credential_routes.py`, with
+    `CredentialActions.release_check`; the release also checks that the account that started the check is
+    active and may manage configurations (the reading of "an administrator" recorded in spec.md, not confirmed by
+    the product owner). The Sync API no longer reads a destination schema: `destination_credential_values` and
+    the reader of `ConfigurationRoutes` are removed.
 
 ### Waiting for the product owner's confirmation (no code)
 
@@ -365,9 +382,9 @@ the acceptance scenarios of User Story 6.
 - Phase 4: T012 before T013; T014 after T013; T016 in parallel with T014; T017 last in the phase ([#465]).
 - Phase 5 after Phases 3 and 4.
 - Phases 6 and 7 depend only on Phase 2 and T002, and can run in parallel with Phases 3 to 5.
-- Phase 8 waits for the product owner (research R8); it also depends on Phase 2 and T011 (the branch rules).
+- Phase 8 is done (2026-12-08, after the product owner's answer on research R8); it depended on Phase 2 and T011.
 - Phase 9: T029 and T030 are done (2026-12-08, after the rebase onto T281); T031 waits for the Peering Manager
-  adapter of `opsmill/infrahub-sync-adapters`; T032 waits for the product owner; T033 is done.
+  adapter of `opsmill/infrahub-sync-adapters`; T032 and T033 are done.
 - Phase 10 after the phases it documents; T039 last.
 
 ### Parallel opportunities
@@ -385,5 +402,5 @@ the acceptance scenarios of User Story 6.
 3. The documents (Phase 10) for what is built.
 4. T029 and T030 are done on the T281 stack (2026-12-08); T031, the live quickstart, waits for the Peering Manager
    adapter.
-5. When the product owner answers: T027, T028 and T032 (or their run-record replacement), and T033.
+5. T027, T028 and T032 are done after the product owner's answer (2026-12-08); T033 is done.
 6. Rebase on PR #465 before and after each [#465] task, and on 035 when the stacks meet.

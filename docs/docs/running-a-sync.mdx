@@ -136,7 +136,12 @@ With `--branch`, validation also reads that branch and reports:
 - each permission that the import account lacks to view, create or update a mapped kind;
 - a `source` or `owner` setting that names no node, or more than one node.
 
-The Sync API reads the branch with the stored credential that the destination block names.
+A sync worker reads the branch, in a destination check job, with the stored credential that the
+destination block names; the Sync API never reads the destination itself. The command waits for the
+job, 120 seconds by default (`--wait-seconds`). When no sync worker takes the job in that time, the
+command prints the check identifier with `worker_seen: false` when no sync worker runs, and exits
+with code 2. For a destination without branches, use `--destination` instead of `--branch`. Both
+options need the Configuration Manager role or an administrator.
 
 The command exits with code 1 when one of these findings is an error. The finding codes are
 listed in [Durable product records](./reference/durable-product-records.mdx).

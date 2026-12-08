@@ -185,19 +185,27 @@ that it accepts.
 ```bash
 infrahub-sync configs check package.yml
 infrahub-sync configs check package.yml --branch main
+infrahub-sync configs check package.yml --destination
 ```
 
 - The command needs the Configuration Manager role, or an administrator, as `configs register`
   does. The Sync API refuses any other account with HTTP 403 and records the refused attempt in
-  the audit history. With `--branch`, the Sync API connects to the destination URL that the file
-  declares and sends the token of the stored credential that the destination names, so only a
-  Configuration Manager or an administrator can choose that URL; see
+  the audit history. With `--branch` or `--destination`, a sync worker connects to the destination
+  URL that the file declares and sends the token of the stored credential that the destination
+  names, so only a Configuration Manager or an administrator can choose that URL; see
   [Who can use a stored value](./guides/credentials.mdx#who-can-use-a-stored-value).
+- With `--branch` (an Infrahub branch) or `--destination` (any destination, and the only choice
+  for a destination without branches), the Sync API queues a destination check job, and a sync
+  worker reads the destination schema. The command waits for the job, 120 seconds by default
+  (`--wait-seconds`), and prints the same output as a check without a job. When the wait ends
+  first, the command prints the check identifier, its state and `worker_seen`, and exits with code
+  2. `worker_seen: false` means that no sync worker runs: start one, then run the command again.
+  A job that fails prints its failure type and a message, and the command exits 1.
 - The file is a YAML or JSON package. The CLI reads it and sends its content to the Sync API.
 - Without `--branch`, the command checks the declared content against the adapter
   declarations of the Sync release that runs now, and whether each stored credential that a
-  block names exists and holds the fields the block needs. With `--branch`, it also checks the
-  mapping and the import account's permissions against that Infrahub branch, as
+  block names exists and holds the fields the block needs. With `--branch` or `--destination`, it
+  also checks the mapping and the import account's permissions against the destination, as
   `configs validate --branch` does.
 - For the same file, branch and destination state, the findings are the findings that
   `configs validate` reports for the version that registering the file creates.
@@ -211,19 +219,19 @@ the page fields `offset`, `limit`, `total_findings` and `next_offset`, and one `
 for each finding on the page. Findings have the format described in
 [Validate a version](#validate-a-version).
 
-`destination_read` states whether the Sync API read the schema of the branch:
+`destination_read` states whether the sync worker read the schema of the destination:
 
 | Value | Meaning |
 | --- | --- |
-| `not_requested` | The command ran without `--branch`. |
-| `read` | The Sync API read the schema of the branch. |
-| `not_read` | The Sync API read nothing. The destination is an installed adapter that declares `destination_schema_read: true`, such as a Peering Manager version that declares the role `destination`: the Sync API does not load adapter code, so it cannot read that schema, and it adds no finding. A check that reads this schema in a sync worker is planned and not available yet. A package whose destination adapter is unknown or does not read a destination schema is refused before the check, with the refusal that registration gives. |
-| `timeout`, `unreachable` | The Sync API could not reach the destination. |
+| `not_requested` | The command ran without `--branch` and `--destination`. |
+| `read` | The sync worker read the schema of the destination. |
+| `not_read` | The sync worker read nothing: the destination adapter does not declare a schema read, and a finding says so. |
+| `timeout`, `unreachable` | The sync worker could not reach the destination. |
 | `unauthorized`, `forbidden` | The destination refused the destination token. |
 | `nobranch` | The branch does not exist in the destination. |
 | `rejected` | The destination answered but rejected the schema read, or returned a schema response that the Sync API cannot use. |
 | `unconfigured` | The package declares no destination URL. |
-| `credentials` | The destination token reference does not resolve in the service environment. |
+| `credentials` | The stored credential that the destination names cannot be read, or holds no token. |
 
 For every value other than `not_requested`, `read` and `not_read`, the findings also include a
 `destination-schema-read-failed` finding.
@@ -238,7 +246,9 @@ and only with `--branch`. The output is paged as the output of `configs validate
 ## Register a package from the web interface
 
 The web interface checks a package file as `configs check --branch` does, shows the result,
-and registers the package only when you select **Register**. See
+and registers the package only when you select **Register**. While a sync worker has not taken the
+check, the review shows "Waiting for a sync worker", and says when no sync worker has taken it
+yet; while the worker reads the destination, it shows "Reading the destination schema". See
 [Open the web interface](./compose-deployment.mdx#open-the-web-interface) to sign in.
 
 - To register a new configuration, drop the package file on the area **Register a

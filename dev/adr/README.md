@@ -181,7 +181,7 @@ sequence and a lowercase kebab-case title, no `adr-` prefix, for example `0001-u
   after 3 automatic resumes or after one that saved no progress, and how fixed idempotency keys
   submit each step once. Amends 0027.
 - [0057 — The Sync API stores credentials and releases them to the worker account](0057-the-sync-api-stores-credentials-and-releases-them-to-the-worker-account.md)
-  — **amended by 0071** — why a package names a stored credential in each block, how values are encrypted with a key
+  — **amended by 0071 and 0072** — why a package names a stored credential in each block, how values are encrypted with a key
   that only the Sync API holds, what the two routes of the `worker` account return, which stored
   versions are refused, and the limits of the execution check and of the receipt check.
   Supersedes 0039; partly supersedes 0026 and 0040.
@@ -249,9 +249,10 @@ sequence and a lowercase kebab-case title, no `adr-` prefix, for example `0001-u
 - [0072 — Destination adapters read their schema through a class method](0072-destination-adapters-read-their-schema-through-a-class-method.md)
   — why a destination adapter outside Sync reads its schema with the class method `read_destination_schema`, why
   its declaration states the yes/no field `destination_schema_read`, why that field sets schema validation in the
-  Sync API without a schema-read function, and why the peer resolver is a Protocol that names no adapter. The
-  destination check as a worker job is proposed and waits for the product owner's decision on constitution
-  principle VI.
+  Sync API without a schema-read function, why the peer resolver is a Protocol that names no adapter, and why the
+  destination check of the configuration page is a worker job for every destination. It amends constitution
+  principle VI to version 4.1.0: the Sync API releases the destination credential to the claim of a destination
+  check job.
 - [0073 — An adapter lock may take another directory of the same repository as a `directory` source](0073-an-adapter-lock-may-take-another-directory-of-the-same-repository.md)
   — why an install accepts a `directory` source inside the fetched repository with no build step of its own,
   why every other local source stays refused, how the stored source and its checksum hold each directory, and

@@ -1,7 +1,8 @@
 # 72. Destination adapters read their schema through a class method
 
-**Status**: Accepted for the method, the declaration field, the capabilities invariant and the peer resolver
-Protocol. Proposed, and waiting for the product owner, for the destination check as a worker job.
+**Status**: Accepted. The destination check as a worker job was accepted on 2026-12-08, with the product owner's
+amendment of constitution principle VI to version 4.1.0. Amends
+[ADR 0057](0057-the-sync-api-stores-credentials-and-releases-them-to-the-worker-account.md).
 **Date**: 2026-12-08
 **Source**: `dev/specs/036-write-non-infrahub-destinations/spec.md` (FR-003, FR-005, FR-006, FR-022, FR-024),
 `dev/specs/036-write-non-infrahub-destinations/research.md` (R1, R2, R4, R8),
@@ -73,30 +74,44 @@ loaded the adapter holds the function.
 the Infrahub resolver class. A peer that cannot be resolved raises `PeerNotFoundError` or `PeerAmbiguousError` from
 `infrahub_sync/plan/errors.py`.
 
-### The destination check as a worker job (proposed)
+### The destination check as a worker job
 
-This part is not built. It waits for the product owner's decision on an amendment of constitution Principle VI.
+The product owner decided on 2026-12-08 that every destination, Infrahub included, runs this check as a worker job:
+"everybody in the worker or in the API, but not mixed". The Sync image carries no vendor client (spec 031 FR-004),
+so only a sync worker can run the schema read of an adapter. The Sync API no longer reads a destination schema.
 
-The proposal of research R8:
+- The product store holds a table of destination check jobs (`infrahub_sync/product_store/destination_checks.py`).
+  A row holds the account that started the check, the package of an unregistered package or the configuration
+  version, the stored credential that the destination names, the branch, the page of findings that the request
+  asked for, the state (`queued`, `running`, `done`, `failed`), the claim (worker, flow run, verifier of the proof,
+  expiry) and the result or the failure type. A row that ended more than seven days ago is removed when a new row
+  is written: the product store removes no run record, so the jobs have their own retention.
+- When destination checks are requested (`branch`, or `destination=true` for any destination), the two routes
+  `POST /configs/validate` and `POST /configs/{config_id}/versions/{registry_version}/validate` run the checks
+  that read no destination, write the row, submit a flow run of the stage `destination-check` to the work pool,
+  and answer `202` with the job. `GET /configs/checks/{check_id}` returns the state and, when the job is done,
+  the answer that the route gave before checks became jobs. Starting a check needs permission to manage
+  configurations; only the account that started it, or an administrator, reads it.
+- A sync worker claims the row with a fresh proof; the store keeps only its verifier, and the claim expires after
+  ten minutes. The worker loads the destination adapter: the Infrahub module of Sync for Infrahub, until it moves,
+  and for any other destination the active version of the installed adapter, through the loader of spec 031
+  T281 with no run, installed from its stored source when the worker does not hold it. It asks
+  `POST /worker/destination-checks/{check_id}/credentials` for the destination credential, runs the checks that
+  the Sync API ran before, and records the result.
 
-- A new table of destination check jobs in the product store, and a new stage `destination-check` of the existing
-  service flow, submitted to the existing work pool.
-- When destination checks are requested, the two routes `POST /configs/validate` and
-  `POST /configs/{config_id}/versions/{registry_version}/validate` answer `202` with the job, and
-  `GET /configs/checks/{check_id}` returns its state and result.
-- A sync worker claims the job with a fresh proof, loads the destination adapter, calls `read_destination_schema`,
-  and records the findings.
+Constitution principle VI is amended to version 4.1.0 with the text of research R8: "or to a sync worker that
+holds an active claim of a destination check job that an administrator started; the release is bound to the
+proof of that claim and is limited to the credential that the destination of the checked package names." The
+release checks, in the transaction that records its event, that the job runs for the worker and flow run that
+ask, that the proof matches the verifier, that the claim has not expired, and that the account that started the
+check is active and may manage configurations. The Sync API reads "an administrator" in the amendment as an
+account that may manage configurations (the Configuration Manager role or an administrator), the accounts that
+the check route already admitted; the product owner has not confirmed this reading. The event
+`credential.released` names the worker, the account that started the check, the credential and its revision,
+and has no run.
 
-The job needs the stored destination credential on a sync worker. Principle VI allows the Sync API to release a
-stored value only through the worker route that releases the values of a run in progress. The proposed text, added
-to that rule: "or to a sync worker that holds an active claim of a destination check job that an administrator
-started; the release is bound to the proof of that claim and is limited to the credential that the destination of
-the checked package names." Only the product owner can approve it.
-
-Until the job exists, the check of a configuration whose destination is an installed adapter that states
-`destination_schema_read: true` reads nothing in the Sync API. It answers `destination_read: "not_read"` with no
-error finding, and records the reason `worker` in its result. The check of an Infrahub destination stays
-synchronous in the Sync API.
+The answer `202` on the two existing routes is a breaking change of the HTTP API: an older command line that sends
+`branch` receives a body with no destination findings and ignores `check_id`.
 
 ## Consequences
 
@@ -104,18 +119,20 @@ synchronous in the Sync API.
   declaration. Registration and the configuration check read that field without importing the adapter.
 - A configuration whose destination is an installed adapter that states the role `destination` can be registered
   and checked, and `infrahub-sync configs convert` converts a v2 configuration with such a destination.
-- A run through an installed destination adapter is not possible yet. Only a test passes the destination classes
-  to a run, through the parameter `registered_destination` of `build_runtime_model_plan`. A run loads an installed
-  destination adapter version once the adapter loader of spec 031 T281 lands on PR #465. The check that delays a
-  scheduled start also keeps its current schema read until then.
+- A run loads the installed destination adapter version through the adapter loader of spec 031 T281 and passes it
+  to `build_runtime_model_plan` as `registered_destination` (spec 036 T029). The check that delays a scheduled
+  start and the destination check job load the active version with no run (T030, T032). This branch is stacked on
+  the branch of T281.
 - The write surface is not yet typed with the Protocol. `infrahub_sync/plan/write_surface.py` still imports the
   resolver class of the Infrahub adapter, because the Infrahub adapter types its `peers` parameter with its own
   class, and that file is in `infrahub_sync/adapters/`. The Infrahub module adopts the Protocol when it moves out of
   Sync.
 - `isinstance` against the Protocol checks that the members exist, not their signatures, as ADR 0002 states for the
   write surface. `ty` checks the signatures where a resolver is typed as one.
-- If the product owner refuses the amendment of Principle VI, the check is written again as a run record for each
-  check, which Principle VI already allows, and contracts/destination-check-job.md is replaced.
+- A site with no live sync worker can no longer check a configuration against its destination: the check stays
+  queued, and the page and the command line say that no worker has taken it.
+- The Sync API process holds no destination token for a schema read. The token reaches only the sync worker that
+  holds the claim of the job.
 
 ## Alternatives Considered
 
@@ -127,9 +144,9 @@ synchronous in the Sync API.
 - **A function named in the declaration** (R2). Rejected by the user (design decision 7).
 - **Add `destination_schema_read: true` to the Infrahub declaration in the Sync package** (R4). Rejected: design
   decision 6 forbids edits to `infrahub_sync/adapters/`. The Infrahub move adds the field.
-- **A run record for each destination check** (R8). Rejected for now: the check would appear in the run list and
-  history, and a run without a plan has no stage to hold. It stays the fallback if the amendment is refused.
+- **A run record for each destination check** (R8). Rejected: the check would appear in the run list and history,
+  and a run without a plan has no stage to hold.
 - **A PostgreSQL `LISTEN`/`NOTIFY` channel that workers claim, as for pre-heat** (R8). Rejected: pre-heat has no
   result to return and needs no credential.
-- **Keep the Infrahub check synchronous and queue only the other destinations** (R8). Rejected: the design applies
-  the job to every destination.
+- **Keep the Infrahub check synchronous and queue only the other destinations** (R8). Rejected by the product owner
+  on 2026-12-08: every destination runs in the worker, not mixed.
