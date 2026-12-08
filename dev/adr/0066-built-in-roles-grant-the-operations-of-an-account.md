@@ -51,7 +51,8 @@ had to make each of them an administrator, which also gave each of them every ot
   environment. The other roles of that account do not matter. Any other change, or a change to their
   own roles, becomes a request that an administrator other than the requester and the account
   changed decides. When an Account Manager set the account's password, a grant waits for a handoff
-  by an administrator if the account would then hold a role that this manager lacks. The handoff
+  by an administrator if the account would then hold a role that the manager who set its password, or
+  any manager who set it earlier, lacks. The handoff
   sets a new password and ends every session and API token.
 - **An Account Manager changes and resets only accounts that hold nothing they lack.** Disabling,
   enabling, deleting, unlocking, setting the password, and listing or deleting the API tokens of an

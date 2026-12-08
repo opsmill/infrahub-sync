@@ -139,16 +139,16 @@ own token, and to recover access when every other administrator is locked out.
 [ADR 0066](0066-built-in-roles-grant-the-operations-of-an-account.md) adds four built-in roles, which give management operations to an account that is not an
 administrator. The body above is unchanged and records the decision as it was taken.
 
-- An Account Manager creates, changes, disables, enables and deletes ordinary accounts, sets their
-  passwords and manages their API tokens. For these operations, an Account Manager acts only on an
-  account that is not an administrator, is not their own, and holds nothing that the Account Manager
-  lacks.
+- An Account Manager creates ordinary accounts. Disabling, enabling, deleting, unlocking, setting the
+  password, and listing or deleting the API tokens of an account are open to an Account Manager only
+  for an account that is not an administrator, is not their own, and holds nothing that the Account
+  Manager lacks. Role changes follow the next rule instead.
 - An Account Manager grants or revokes a role at once only when they hold that role and the account
   changed is not their own, whatever other roles that account holds. Any other grant or revoke,
   including a change to their own roles, becomes a request that an administrator other than the
-  requester and the account changed decides. When the Account Manager set the account's password, a
-  grant that would give the account a role this manager lacks waits for a handoff by an
-  administrator.
+  requester and the account changed decides. When an Account Manager set the account's password, a
+  grant waits for a handoff by an administrator if the account would then hold a role that the
+  manager who set its password, or any manager who set it earlier, lacks.
 - Setting the administrator level, deciding a role request and completing a sign-in handoff still
   need an administrator.
 - Every account except `worker` views and runs syncs without a role.
