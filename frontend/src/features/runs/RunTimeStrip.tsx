@@ -583,7 +583,7 @@ function StepTip({
           ))}
           {wait && (
             <TipRow
-              label={wait.to ? "In review" : "In review, still waiting"}
+              label={wait.to ? "Time in review" : "In review, still waiting"}
               from={wait.from}
               to={wait.to}
               swatch={wait.to ? "bg-subtle-muted" : "bg-warning-strong"}

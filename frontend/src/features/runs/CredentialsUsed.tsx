@@ -91,7 +91,7 @@ export function CredentialsUsed({ used }: { used: CredentialUsed[] }) {
               <thead className="bg-content-muted">
                 <tr>
                   <th scope="col" className={TH}>
-                    Block and credential
+                    System and credential
                   </th>
                   {stages.map((stage) => (
                     <th key={stage} scope="col" className={cn(TH, "w-24 text-right")}>
