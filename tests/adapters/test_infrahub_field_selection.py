@@ -18,7 +18,13 @@ from infrahub_sdk.node import InfrahubNodeSync
 
 # The SDK sets this marker on nodes a query with `only` returns; no public API builds one offline.
 from infrahub_sdk.node._only import OnlyMarker  # noqa: PLC2701
-from infrahub_sdk.schema import BranchSchema, GenericSchemaAPI, NodeSchemaAPI, RelationshipSchemaAPI
+from infrahub_sdk.schema import (
+    BranchSchema,
+    GenericSchemaAPI,
+    MainSchemaTypesAPI,
+    NodeSchemaAPI,
+    RelationshipSchemaAPI,
+)
 
 from infrahub_sync import (
     SchemaMappingField,
@@ -667,3 +673,131 @@ def test_source_read_with_only_feeds_filters_and_transforms_the_peer_data() -> N
     fetch.assert_not_called()
     devices = {item.get_unique_id(): item.get_attrs() for item in adapter.get_all("InfraDevice")}
     assert devices == {"leaf1": {"serial": "SN-leaf1@paris", "site": "paris"}}
+
+
+GENERIC_SITE_SCHEMA = GenericSchemaAPI.model_validate(
+    {
+        "name": "GenericLocation",
+        "namespace": "Infra",
+        "attributes": [{"name": "description", "kind": "Text", "optional": True}],
+        "used_by": ["InfraLocationSite"],
+    }
+)
+LOCATION_SITE_SCHEMA = NodeSchemaAPI.model_validate(
+    {
+        "name": "LocationSite",
+        "namespace": "Infra",
+        "inherit_from": ["InfraGenericLocation"],
+        "attributes": [
+            {"name": "description", "kind": "Text", "optional": True, "inherited": True},
+            # Defined on the concrete kind only: a peer built from the generic's fields lacks it.
+            {"name": "name", "kind": "Text"},
+        ],
+    }
+)
+LOCATED_DEVICE_SCHEMA = NodeSchemaAPI.model_validate(
+    {
+        "name": "LocatedDevice",
+        "namespace": "Infra",
+        "attributes": [{"name": "name", "kind": "Text"}],
+        "relationships": [{"name": "location", "peer": "InfraGenericLocation", "cardinality": "one", "optional": True}],
+    }
+)
+
+
+class InfraLocationSite(InfrahubModel):
+    """DiffSync model of a site implementing a generic location, keyed on its name."""
+
+    _modelname = "InfraLocationSite"
+    _identifiers = ("name",)
+    _attributes = ()
+
+    name: str
+
+
+class InfraLocatedDevice(InfrahubModel):
+    """DiffSync model of a device whose location relationship targets a generic."""
+
+    _modelname = "InfraLocatedDevice"
+    _identifiers = ("name",)
+    _attributes = ("location",)
+
+    name: str
+    location: str | None = None
+
+
+@TARGETS
+@pytest.mark.parametrize("sdk_supports_only", [True, False], ids=["only", "include"])
+def test_peer_of_a_generic_kind_missing_a_concrete_identifier_is_fetched_again(
+    monkeypatch: pytest.MonkeyPatch,
+    sdk_supports_only: bool,  # noqa: FBT001
+    target: str,
+) -> None:
+    """A device is read before the site its generic location relationship points to.
+
+    The prefetched site is built from the generic's fields, so it lacks `name`, which only
+    the concrete kind defines. The conversion must fetch the site again, as the additive
+    `include` read did, instead of failing on the field the read did not fetch.
+    """
+    monkeypatch.setattr(infrahub_adapter, "_SDK_SUPPORTS_ONLY", sdk_supports_only)
+    schemas: dict[str, MainSchemaTypesAPI] = {
+        "InfraGenericLocation": GENERIC_SITE_SCHEMA,
+        "InfraLocationSite": LOCATION_SITE_SCHEMA,
+        "InfraLocatedDevice": LOCATED_DEVICE_SCHEMA,
+    }
+    client = InfrahubClientSync(config=Config(address="http://infrahub.invalid", default_branch="main"))
+    client.schema.set_cache(BranchSchema(hash="test", nodes=schemas), branch="main")
+    location_peer = {
+        "node": {
+            "id": "site-1",
+            "hfid": None,
+            "display_label": "paris",
+            "__typename": "InfraLocationSite",
+            "description": {"value": "main site"},
+        }
+    }
+    device = {
+        "id": "device-1",
+        "__typename": "InfraLocatedDevice",
+        "display_label": "leaf1",
+        "name": {"value": "leaf1"},
+        "location": location_peer,
+    }
+    client.execute_graphql = MagicMock(  # ty: ignore[invalid-assignment]
+        return_value={"InfraLocatedDevice": {"count": 1, "edges": [{"node": device}]}}
+    )
+
+    def _get(id: str, **_: Any) -> InfrahubNodeSync:  # noqa: A002, ANN401
+        site = InfrahubNodeSync(client=client, schema=LOCATION_SITE_SCHEMA, data={"id": id, "name": {"value": "paris"}})
+        client.store.set(node=site)
+        return site
+
+    fetch = MagicMock(side_effect=_get)
+    client.get = fetch  # ty: ignore[invalid-assignment]
+    adapter = _adapter(target, client)
+    Adapter.__init__(adapter)  # noqa: PLC2801  # pylint: disable=non-parent-init-called
+    adapter.schema = schemas
+    adapter.InfraLocationSite = InfraLocationSite  # ty: ignore[unresolved-attribute]
+    adapter.InfraLocatedDevice = InfraLocatedDevice  # ty: ignore[unresolved-attribute]
+    adapter.config.schema_mapping = [
+        SchemaMappingModel(
+            name="InfraLocationSite",
+            mapping="dcim.sites",
+            identifiers=["name"],
+            fields=[SchemaMappingField(name="name", mapping="name")],
+        ),
+        SchemaMappingModel(
+            name="InfraLocatedDevice",
+            mapping="dcim.devices",
+            identifiers=["name"],
+            fields=[
+                SchemaMappingField(name="name", mapping="name"),
+                SchemaMappingField(name="location", mapping="location", reference="InfraLocationSite"),
+            ],
+        ),
+    ]
+
+    adapter.model_loader("InfraLocatedDevice", InfraLocatedDevice)
+
+    assert adapter.get("InfraLocatedDevice", "leaf1").get_attrs() == {"location": "paris"}
+    fetch.assert_called_once_with(id="site-1", kind="InfraLocationSite", populate_store=True)

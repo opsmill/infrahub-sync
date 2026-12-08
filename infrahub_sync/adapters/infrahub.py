@@ -704,7 +704,14 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):
         identifiers = tuple(peer_model._identifiers)
         # Only the identifiers are converted: converting every relationship of the peer would
         # follow loops such as device > primary IP address > interface > device without end.
-        peer_data = self.infrahub_node_to_diffsync(peer_node, fields=identifiers)
+        try:
+            peer_data = self.infrahub_node_to_diffsync(peer_node, fields=identifiers)
+        except FieldNotLoadedError:
+            # A peer prefetched through a relationship to a generic is built from the generic's
+            # fields and lacks those only its concrete kind defines. The additive `include`
+            # left them empty and the peer was fetched again; do the same here.
+            peer_node = self.client.get(id=peer_node.id, kind=peer_kind, populate_store=True)
+            peer_data = self.infrahub_node_to_diffsync(peer_node, fields=identifiers)
         missing = tuple(k for k in identifiers if k not in peer_data)
         if missing:
             # The other fields of the peer are read from its schema, not converted, for the
