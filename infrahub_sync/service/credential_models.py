@@ -134,3 +134,17 @@ class ReleasedCredentials(BaseModel):
 
     run_id: str
     blocks: dict[str, ReleasedBlock]
+
+
+class ReleasedCheckCredentials(BaseModel):
+    """The answer of ``POST /worker/destination-checks/{check_id}/credentials`` (spec 036, T032).
+
+    ``blocks`` holds at most the block ``destination``: the stored credential that the destination of
+    the checked package names, with the fields its adapter needs. It is empty when the destination
+    names no stored credential, or its adapter needs no field.
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    check_id: str
+    blocks: dict[str, ReleasedBlock]

@@ -58,6 +58,7 @@ from infrahub_sync.runtime_schema import (
 from .capabilities import (
     DeclarationSource,
     DestinationAccessAccessor,
+    DestinationSchemaAccessor,
     DestinationSchemaReadError,
     UnknownCredentialMethodError,
     credential_field_map,
@@ -103,17 +104,22 @@ class DestinationSchemaOptions:
     declared destination branch.
 
     ``credential_values`` reads the fields of a stored credential by its name, for a
-    destination block that names one (spec 027, FR-004). The Sync API passes a function that
-    decrypts the current revision inside the request and adds each value to the request's
-    redaction registry. It raises :class:`DestinationSchemaReadError` with the reason
-    ``credentials`` when the credential cannot be read. Without it, the read of such a
-    destination becomes one ``destination-schema-read-failed`` finding and sends no request.
+    destination block that names one (spec 027, FR-004). The destination check job passes a
+    function that returns the fields the Sync API released to its claim (spec 036, T032). It
+    raises :class:`DestinationSchemaReadError` with the reason ``credentials`` when the credential
+    cannot be read. Without it, the read of such a destination becomes one
+    ``destination-schema-read-failed`` finding and sends no request.
+
+    ``schema_read`` is the schema read of a destination adapter outside Sync that the caller loaded:
+    the class method ``read_destination_schema`` of its adapter class (spec 036, FR-008, FR-022).
+    It is used only for a destination that declares the read and has no read in Sync.
     """
 
     branch: str | None = None
     credential_values: Callable[[str], Mapping[str, str]] | None = dataclass_field(
         default=None, repr=False, compare=False
     )
+    schema_read: DestinationSchemaAccessor | None = dataclass_field(default=None, repr=False, compare=False)
 
 
 @dataclass(frozen=True, slots=True)
@@ -447,9 +453,11 @@ def collect_destination_schema_findings(
     not_read_reason: str | None = None
     schema_read = False
     # An accessor implies the declaration. A destination that declares the read without an
-    # accessor in this process is read by a worker that loads its adapter (spec 036, FR-022);
-    # until that job exists, it is not read here.
+    # accessor in Sync is read through the adapter that the destination check job loaded
+    # (`options.schema_read`, spec 036, FR-022); a process that loaded none does not read it.
     accessor = capabilities.destination_schema_accessor
+    if accessor is None and capabilities.destination_schema_validation and options is not None:
+        accessor = options.schema_read
     if accessor is None and capabilities.destination_schema_validation:
         not_read_reason = _NOT_READ_WORKER
     elif accessor is None:

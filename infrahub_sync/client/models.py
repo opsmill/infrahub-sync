@@ -2204,6 +2204,56 @@ class PackageCheckResource(_ResourceModel):
     next_offset: int | None
 
 
+DestinationCheckState = Literal["queued", "running", "done", "failed"]
+DestinationCheckFailure = Literal[
+    "adapter_unavailable",
+    "credential_unavailable",
+    "check_expired",
+    "orchestration_unavailable",
+    "internal_error",
+]
+
+
+class DestinationCheckQueuedResource(_ResourceModel):
+    """The answer ``202`` of a validation that asked for destination checks (spec 036, FR-022).
+
+    The Sync API ran the checks that read no destination, whose findings this page holds, and queued a
+    destination check job for a sync worker. ``GET /configs/checks/{check_id}`` returns its state.
+    """
+
+    check_id: str = Field(pattern=r"^chk-[0-9a-f]{32}$")
+    state: Literal["queued"]
+    package_checksum: str = Field(pattern=r"^[0-9a-f]{64}$")
+    findings: tuple[ValidationFindingResource, ...]
+    offset: int
+    limit: int
+    total_findings: int
+    next_offset: int | None
+
+
+class DestinationCheckResource(_ResourceModel):
+    """The state of one destination check job, and its result when it is done (spec 036, FR-022).
+
+    ``worker_seen`` is ``false`` while the check is queued and no sync worker reported that it runs.
+    ``claimed_at`` is set from the time a worker took the check. A ``done`` check holds the answer that
+    the route that queued it gave before checks became jobs: ``package_check`` for
+    ``POST /configs/validate`` and ``version_check`` for
+    ``POST /configs/{config_id}/versions/{registry_version}/validate``. A ``failed`` check holds
+    ``failure`` and a ``message`` with no text of the destination.
+    """
+
+    check_id: str = Field(pattern=r"^chk-[0-9a-f]{32}$")
+    state: DestinationCheckState
+    created_at: datetime
+    worker_seen: bool | None = None
+    claimed_at: datetime | None = None
+    ended_at: datetime | None = None
+    failure: DestinationCheckFailure | None = None
+    message: str | None = None
+    package_check: PackageCheckResource | None = None
+    version_check: ValidationReportResource | None = None
+
+
 class ErrorDetail(_ResourceModel):
     """Parse the public fields in a general API error."""
 

@@ -55,19 +55,23 @@ _METHODS = frozenset({"get", "post", "put", "patch", "delete"})
 EXEMPT_ROUTES = frozenset({("GET", "/version"), ("GET", "/health"), ("POST", "/auth/sign-in")})
 WORKER_PREFIX = "/worker/"
 # Every route that accepts the ``worker`` account (spec 027, FR-004 and FR-005; spec 031, FR-069).
-# The first is the only route whose answer holds a value: the values of a run; the second answers
-# with states only. The route that fetched the source of a run from Git is removed (T244, FR-030),
-# and so is the route that gave a build job the token of an adapter source (T247, FR-069).
+# The first and the third answer with values: the values of a run, and the destination credential of a
+# destination check job (spec 036, T032); the second answers with states only. The route that fetched
+# the source of a run from Git is removed (T244, FR-030), and so is the route that gave a build job the
+# token of an adapter source (T247, FR-069).
 WORKER_ROUTES = frozenset(
     {
         ("POST", "/worker/runs/{run_id}/credentials"),
         ("POST", "/worker/schedules/{schedule_id}/proposed-change-states"),
+        # Spec 036, T032: the release of the destination credential to a destination check job.
+        ("POST", "/worker/destination-checks/{check_id}/credentials"),
     }
 )
 # The body of each worker route that names nothing: the execution of a run.
 _WORKER_BODIES: dict[str, dict[str, str] | None] = {
     "/worker/runs/{run_id}/credentials": {"flow_run_id": "none"},
     "/worker/schedules/{schedule_id}/proposed-change-states": {"flow_run_id": "none"},
+    "/worker/destination-checks/{check_id}/credentials": {"flow_run_id": "none"},
 }
 
 
@@ -117,7 +121,7 @@ def test_the_enumeration_reaches_the_routes_of_the_included_routers() -> None:
     assert set(_OPERATIONS) >= EXEMPT_ROUTES
 
 
-def test_the_worker_routes_are_exactly_the_two_routes_of_the_contract() -> None:
+def test_the_worker_routes_are_exactly_the_routes_of_the_contract() -> None:
     assert {operation for operation in _OPERATIONS if WORKER_PREFIX in operation[1]} == WORKER_ROUTES
 
 

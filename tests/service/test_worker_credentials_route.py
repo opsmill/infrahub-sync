@@ -26,6 +26,7 @@ pytest.importorskip("cryptography")
 from structlog.testing import capture_logs
 
 from infrahub_sync.product_store.claim_proof import CLAIM_HEADER, ReleaseClaim
+from infrahub_sync.product_store.destination_checks import DestinationCheckJob
 from infrahub_sync.product_store.run_adapter_uses import DESTINATION_ROLE
 from infrahub_sync.product_store.store import SQLiteRunStore
 from infrahub_sync.service.auth import apply_worker_account
@@ -204,6 +205,83 @@ def test_another_execution_proof_cannot_release_run_credentials(released: Releas
 
     _refused(response, 403, "claim-proof-refused")
     assert released.released_events() == []
+
+
+def _claimed_check(released: Released, flow_run_id: str) -> str:
+    """Queue a destination check of the registered package and claim it for ``flow_run_id`` (spec 036, T032)."""
+    store = released.api.store
+    admin = store.lookup_account_by_name("admin")
+    assert admin is not None
+    check_id = "chk-" + uuid4().hex
+    store.create_destination_check(
+        DestinationCheckJob(
+            check_id=check_id,
+            actor=admin.account_id,
+            kind="package",
+            config_id=None,
+            registry_version=None,
+            package=_package(),
+            package_checksum="a" * 64,
+            destination_name="infrahub",
+            credential_name=DESTINATION_CREDENTIAL,
+            branch="main",
+            page_offset=0,
+            page_limit=256,
+            state="queued",
+            created_at=account_api.T0,
+        ),
+        now=account_api.T0,
+    )
+    assert store.claim_destination_check(
+        check_id,
+        worker_id=str(uuid4()),
+        flow_run_id=flow_run_id,
+        proof=released.api.proof(f"check-{check_id}"),
+        claimed_at=account_api.T0,
+    )
+    return check_id
+
+
+def test_the_proof_of_a_run_releases_nothing_to_a_destination_check(released: Released) -> None:
+    """Spec 036, T032: the claim proof of a run execution is not the proof of a check job, and back."""
+    released.store_credentials()
+    run_id, flow_run_id = released.run()
+    check_id = _claimed_check(released, flow_run_id)
+    api = released.api
+
+    to_the_check = api.client.post(
+        f"/worker/destination-checks/{check_id}/credentials",
+        headers=api.worker_headers(WORKER_TOKEN, flow_run_id),
+        json={"flow_run_id": flow_run_id},
+    )
+    to_the_run = released.release(run_id, flow_run_id, headers=api.worker_headers(WORKER_TOKEN, f"check-{check_id}"))
+
+    _refused(to_the_check, 403, "claim-proof-refused")
+    _refused(to_the_run, 403, "claim-proof-refused")
+    assert released.released_events() == []
+
+
+def test_a_destination_check_receives_only_the_destination_block(released: Released) -> None:
+    """Spec 036, T032, constitution 4.1.0 Principle VI: the credential that the destination names, nothing else."""
+    released.store_credentials()
+    _run_id, flow_run_id = released.run()
+    check_id = _claimed_check(released, flow_run_id)
+    api = released.api
+
+    response = api.client.post(
+        f"/worker/destination-checks/{check_id}/credentials",
+        headers=api.worker_headers(WORKER_TOKEN, f"check-{check_id}"),
+        json={"flow_run_id": flow_run_id},
+    )
+
+    assert response.status_code == 200, response.json()["error"]["code"]
+    blocks = response.json()["blocks"]
+    assert sorted(blocks) == ["destination"]
+    assert _digest(blocks["destination"]["fields"]["token"]) == _digest(DESTINATION_TOKEN)
+    source_released = SOURCE_TOKEN in response.text
+    assert not source_released
+    events = released.released_events()
+    assert [(event.run_id, event.operation) for event in events] == [(None, "credential-release-destination-check")]
 
 
 def test_the_proof_of_a_run_releases_nothing_on_the_removed_build_route(released: Released) -> None:

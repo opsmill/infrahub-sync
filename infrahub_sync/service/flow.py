@@ -17,7 +17,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from tempfile import gettempdir
-from typing import Any, Literal, NoReturn
+from typing import TYPE_CHECKING, Any, Literal, NoReturn
 from uuid import UUID
 
 import httpx
@@ -170,6 +170,7 @@ from .credential_client import (
     read_schedule_proposed_change_states,
     release_run_credentials,
 )
+from .destination_check_job import DestinationCheckFailedError, run_destination_check
 from .events import (
     SCHEDULE_PROPOSED_CHANGE_FAILED,
     SCHEDULE_PROPOSED_CHANGE_KEPT,
@@ -204,6 +205,9 @@ from .settings import (
 )
 from .storage import service_guard_secrets, service_guard_session, service_product_projection
 from .worker_install import adapter_load_settings, with_stored_source_install
+
+if TYPE_CHECKING:
+    from infrahub_sync.product_store.destination_checks import CheckFailure
 
 logger = structlog.get_logger(__name__)
 _REGISTERED_VERSION_UNAVAILABLE = "registered configuration version is unavailable"
@@ -275,6 +279,8 @@ _RECORDED_DESTINATION_STAGES = ("apply", "resume", "verify")
 # Every stage the service worker runs. A `resume` applies the rest of an interrupted run's
 # saved plan (spec 016).
 ServiceStage = Literal["plan", "verify", "apply", "sync", "resume"]
+# The stage of a destination check job, which is not a run (spec 036, FR-022).
+DestinationCheckStage = Literal["destination-check"]
 
 
 class RegisteredPlanVerificationError(PlanVerificationError, ValueError):
@@ -2582,7 +2588,7 @@ def _service_run_name() -> str:
 @flow(name=SERVICE_FLOW_NAME, flow_run_name=_service_run_name)
 def service_sync_run(  # pylint: disable=too-many-positional-arguments,too-many-locals
     run_id: str | None = None,
-    stage: ServiceStage = "sync",
+    stage: ServiceStage | DestinationCheckStage = "sync",
     config_id: str | None = None,
     registry_version: int | None = None,
     package_checksum: str | None = None,
@@ -2592,6 +2598,7 @@ def service_sync_run(  # pylint: disable=too-many-positional-arguments,too-many-
     configuration_name: str | None = None,
     confirm_left_out: bool = False,
     schedule_id: str | None = None,
+    check_id: str | None = None,
 ) -> dict[str, Any] | State[Any]:
     """Execute one API-reserved stage or one scheduled start, and publish its durable product data.
 
@@ -2605,6 +2612,9 @@ def service_sync_run(  # pylint: disable=too-many-positional-arguments,too-many-
     the start runs, executes the `sync` stage of the run that the admission created
     (spec 021, research R2). A start that creates no run ends the flow run as completed.
 
+    A flow run of a destination check job carries `check_id` and the stage `destination-check`
+    instead, and no run (spec 036, FR-022): see `_destination_check`.
+
     A refused execution claim, and a failure whose recorded evidence has a cause, end the flow
     run with a returned `Failed` state, so no traceback passes through Prefect's engine; any
     other failure raises its sanitized copy (plan.md, "Failure exit for known error classes").
@@ -2616,6 +2626,8 @@ def service_sync_run(  # pylint: disable=too-many-positional-arguments,too-many-
     """
     del configuration_name
     with redaction_scope() as secrets:
+        if check_id is not None or stage == "destination-check":
+            return _destination_check(check_id, stage, run_id=run_id, schedule_id=schedule_id, secrets=secrets)
         return _service_sync_run(
             run_id,
             stage,
@@ -2629,6 +2641,74 @@ def service_sync_run(  # pylint: disable=too-many-positional-arguments,too-many-
             schedule_id=schedule_id,
             secrets=secrets,
         )
+
+
+@worker_claim_scope()
+def _destination_check(
+    check_id: str | None,
+    stage: str,
+    *,
+    run_id: str | None,
+    schedule_id: str | None,
+    secrets: list[str],
+) -> dict[str, Any] | State[Any]:
+    """Run one destination check job: claim it with the proof of this flow run, check, record the outcome.
+
+    The job is not a run (spec 036, FR-022, research R8). The worker claims the row of the job with
+    a fresh proof, whose verifier only the store keeps; the Sync API releases the destination
+    credential of the job to that claim only (constitution 4.1.0, Principle VI). The check itself is
+    `destination_check_job.run_destination_check`. A check that cannot give a result is failed with
+    a failure type; the flow run then ends with a returned `Failed` state and no traceback.
+    """
+    run_logger, prefect_context = _run_logger()
+    lines = SyncFlowLines(run_logger, secrets)
+    if check_id is None or stage != "destination-check" or run_id is not None or schedule_id is not None:
+        return _refused_flow_run(
+            lines, "a destination check flow run carries check_id, the stage destination-check, and no run"
+        )
+    worker_id = _canonical_uuid(os.environ.get("PREFECT__WORKER_ID"))
+    flow_run_id = _prefect_flow_run_id()
+    if worker_id is None:
+        raise RuntimeError(_WORKER_EXECUTION_ID_INVALID)
+    _require_current_worker_identity(flow_run_id, worker_id)
+    proof = current_claim_proof()
+    assert proof is not None
+    projection = _runtime()
+    if not projection.claim_destination_check(check_id, worker_id=worker_id, flow_run_id=flow_run_id, proof=proof):
+        return _refused_flow_run(lines, f"destination check {check_id} is not queued; nothing was checked")
+    job = projection.read_destination_check(check_id)
+    assert job is not None
+    result: dict[str, Any] | None = None
+    failure: CheckFailure | None = None
+    try:
+        with (
+            stage_scratch("destination-check") as scratch,
+            _remote_log_bridge(run_logger, prefect_context=prefect_context, secrets=secrets),
+        ):
+            result = run_destination_check(
+                projection,
+                job,
+                flow_run_id=flow_run_id,
+                scratch=scratch.root,
+                settings=with_stored_source_install(_adapter_load_settings()),
+                secrets=secrets,
+            )
+    except DestinationCheckFailedError as failed:
+        failure = failed.failure
+    except Exception as exc:  # noqa: BLE001  # pylint: disable=broad-exception-caught
+        # Only the class: the text of an error can hold text of the destination.
+        lines.log(logging.ERROR, "destination check %s failed (%s)", check_id, type(exc).__name__)
+        failure = "internal_error"
+    recorded = projection.finish_destination_check(
+        check_id, worker_id=worker_id, flow_run_id=flow_run_id, proof=proof, result=result, failure=failure
+    )
+    if failure is not None or not recorded:
+        outcome = failure or "claim-lost"
+        return _refused_flow_run(lines, f"destination check {check_id} ended without a result ({outcome})")
+    lines.info(
+        f"destination check {check_id} done: destination read {result.get('destination_read', 'read') if result else 'none'}"
+    )
+    return {"check_id": check_id, "state": "done"}
 
 
 @worker_claim_scope()

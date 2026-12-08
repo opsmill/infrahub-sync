@@ -283,6 +283,8 @@ def test_service_and_direct_prefect_flow_schemas_are_separate_and_exact() -> Non
         "confirm_left_out",
         # A flow run of a Prefect schedule carries this parameter instead of run_id (spec 021).
         "schedule_id",
+        # A flow run of a destination check job carries this parameter instead (spec 036, FR-022).
+        "check_id",
     )
     # The parameter of a build job is removed with the build worker (spec 031, T247).
     assert "build_job_id" not in inspect.signature(service_sync_run.fn).parameters
@@ -1007,7 +1009,7 @@ async def test_prefect_extras_executor_receives_opaque_key_unchanged() -> None:
     assert submission.flow_run_id == str(client.flow_run.id)
     assert client.keys == ["opaque-prefect-key"]
     # The deployment fills the defaults of the parameters the request leaves out.
-    assert client.parameters == [{**parameters, "confirm_left_out": False, "schedule_id": None}]
+    assert client.parameters == [{**parameters, "confirm_left_out": False, "schedule_id": None, "check_id": None}]
     assert client.names == ["Plan sync of netbox-to-infrahub"]
     assert client.flow_run.tags == sorted(
         {

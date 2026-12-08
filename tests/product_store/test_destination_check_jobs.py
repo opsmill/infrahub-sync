@@ -121,15 +121,16 @@ def test_the_release_is_authorized_only_for_the_active_claim(projection: Product
     projection.create_destination_check(_job(actor), now=_NOW)
     _claimed(projection)
 
-    def authorize(**overrides: object) -> DestinationCheckJob | None:
-        arguments: dict[str, object] = {
-            "worker_id": _WORKER,
-            "flow_run_id": _FLOW_RUN,
-            "proof": _PROOF,
-            "now": _NOW + timedelta(seconds=1),
-        }
-        arguments.update(overrides)
-        return projection.authorize_destination_check_release("chk-1", **arguments)  # type: ignore[arg-type]
+    def authorize(
+        *,
+        worker_id: str = _WORKER,
+        flow_run_id: str = _FLOW_RUN,
+        proof: SecretStr | None = _PROOF,
+        now: datetime = _NOW + timedelta(seconds=1),
+    ) -> DestinationCheckJob | None:
+        return projection.authorize_destination_check_release(
+            "chk-1", worker_id=worker_id, flow_run_id=flow_run_id, proof=proof, now=now
+        )
 
     assert authorize() is not None
     assert authorize(proof=None) is None
