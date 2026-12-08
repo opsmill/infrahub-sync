@@ -1,0 +1,76 @@
+tests/product_store/test_adapter_installs.py
+  s_a92f64a5701aea::t_6aace3e140cc20 219-234
+  s_a92f64a5701aea::t_9db4fb518f137a 606-607
+tests/cli/test_adapters_command.py
+  s_a92f64a5701aea::t_7a10e807bf45b9 549-590
+  s_a92f64a5701aea::t_27b6b968bcee0d 728-731,734-742
+  s_a92f64a5701aea::t_4a7453950d15ee 363-388
+  s_a92f64a5701aea::t_37ab40c1b06bda 591,743
+tests/client/test_adapters.py
+  s_a92f64a5701aea::t_1c60e95f2d962a 175,207,484-494
+  s_a92f64a5701aea::t_5a170fb26d9309 28-33,173-174,176-206,208-216
+tests/service/test_adapter_install_adapter_source.py
+  s_a92f64a5701aea::t_00c5fbc2771468 431-451
+tests/service/test_adapter_removal_route.py
+  s_a92f64a5701aea::t_5834015123cb04 226,236
+  s_a92f64a5701aea::t_3f55f5e14b10e8 224-225
+  s_a92f64a5701aea::t_1652f51e323fe3 227-229,233-235
+  s_a92f64a5701aea::t_7503d09a0a263e 237-239
+  s_3a4aefdec610a8::t_fec2e23564d836 230-232,240-247,320,325
+AGENTS.md
+  s_a92f64a5701aea::t_aaa36aa12f218d 119
+changelog/+optional-adapter-reason.changed.md
+  s_a92f64a5701aea::t_e4f100a8402da7 1
+dev/specs/031-registered-adapters/contracts/cli.md
+  s_a92f64a5701aea::t_5f70f668b6b402 112-114,122,126-129,207,210-212
+dev/specs/031-registered-adapters/contracts/http-api.md
+  s_a92f64a5701aea::t_853f13f29ddcad 199-201,274-277,420-421,551-553
+docs/docs/adapters/managing-adapters.mdx
+  s_a92f64a5701aea::t_384a9ae033999a 33,51-52,118-119,150-152,263,271
+docs/docs/reference/cli.mdx
+  s_a92f64a5701aea::t_1c77343dc9a19a 1600,1651,1687
+docs/docs/reference/sync-http-api.mdx
+  s_a92f64a5701aea::t_5a5203cb6848c2 429,513,540-541,683-684
+infrahub_sync/cli_adapters.py
+  s_a92f64a5701aea::t_ff21ff1319d52d 423,441,448,543,595,604
+infrahub_sync/client/client.py
+  s_a92f64a5701aea::t_465a81b713e537 997,1005-1006,1035,1046
+infrahub_sync/client/models.py
+  s_a92f64a5701aea::t_7fc8892f141fd7 1975,2081-2082,2089,2110-2111
+infrahub_sync/product_store/adapter_installs.py
+  s_a92f64a5701aea::t_774761bb70dbeb 283,439,490
+infrahub_sync/product_store/store.py
+  s_a92f64a5701aea::t_78643555f47376 388,1840,6247,8761,10170
+infrahub_sync/service/adapter_actions.py
+  s_a92f64a5701aea::t_e546c1beba5757 232,440-441,734,866,1019
+infrahub_sync/service/adapter_models.py
+  s_a92f64a5701aea::t_2bac53e46d24dd 148
+infrahub_sync/service/adapter_removal.py
+  s_a92f64a5701aea::t_ab828c98ed621d 4,19-20,32,86,107,119
+infrahub_sync/service/adapter_routes.py
+  s_a92f64a5701aea::t_e8c62579124cee 10-11,14,90-91,188
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "01bec54b4e41c9517140ceded0882eea26f41bba",
+  "prompts": {},
+  "sessions": {
+    "s_3a4aefdec610a8": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-a45fc2ee4813da90a",
+        "model": "unknown"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    },
+    "s_a92f64a5701aea": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b6646cdc-761f-49ae-8ecb-fd1a240d5946",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
