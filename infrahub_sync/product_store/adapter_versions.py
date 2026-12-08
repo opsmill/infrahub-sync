@@ -515,8 +515,8 @@ class ActiveVersionReader(Protocol):
 class AdapterRegistryReader(ActiveVersionReader, Protocol):
     """What a :class:`RegistryDeclarationSource` reads; ``ProductProjection`` provides it."""
 
-    def read_run_adapter_use(self, run_id: str) -> RunAdapterUse | None:
-        """Return the adapter version that a run loaded for its source, or ``None``."""
+    def read_run_adapter_use(self, run_id: str, role: str = SOURCE_ROLE) -> RunAdapterUse | None:
+        """Return the adapter version that a run loaded for ``role``, the source by default, or ``None``."""
         ...
 
 
@@ -557,8 +557,9 @@ class RegistryDeclarationSource:
     ``validated`` is the version of the source adapter in the form that the store transaction
     takes: the transaction refuses the registration when the active version is another one by then
     (``ConfigurationAdapterChangedError``, ``409 config-adapter-changed``). The version of the
-    destination adapter is not part of ``validated``: recording it waits for spec 031 T278
-    (spec 036, research R3).
+    destination adapter is not part of ``validated``: the first plan with a destination version
+    validates the configuration version with it and records the pass with the role
+    ``destination`` (spec 031, T278, ``validate_version_for_destination``).
     """
 
     def __init__(
@@ -691,9 +692,11 @@ def declarations_of_configuration(
       starts its plan, for example when the run is created.
 
     The destination adapter ``destination_name``, when it is not part of Sync and is not the source
-    adapter, gets the declaration of its active version in both cases: a run records the adapter
-    version of its source only (spec 036, research R3).
+    adapter, follows the same rule with the role ``destination``: the declaration of the version
+    that the run recorded for its destination (spec 031, T281), or else of its active version
+    (spec 036, FR-010).
     """
+    destination_version = _destination_version_of_run(reader, source_name, destination_name, run_id)
     used = None if run_id is None else reader.read_run_adapter_use(run_id)
     if used is not None and used.adapter_name == source_name and source_name not in SYNC_ADAPTER_NAMES:
         loaded = reader.read_adapter_version(used.adapter_name, used.adapter_version)
@@ -702,9 +705,31 @@ def declarations_of_configuration(
                 source_name,
                 version=loaded,
                 destination_name=destination_name,
-                destination_version=_active_destination_version(reader, source_name, destination_name),
+                destination_version=destination_version,
                 fallback=fallback,
             )
-    return RegistryDeclarationSource.for_package(
-        reader, source_name, destination_name=destination_name, fallback=fallback
+    return RegistryDeclarationSource(
+        source_name,
+        version=active_adapter_version(reader, source_name),
+        destination_name=destination_name,
+        destination_version=destination_version,
+        fallback=fallback,
     )
+
+
+def _destination_version_of_run(
+    reader: AdapterRegistryReader, source_name: str, destination_name: str | None, run_id: str | None
+) -> AdapterVersion | None:
+    """Return the destination version that the run ``run_id`` recorded, else the active one, or ``None``.
+
+    ``None`` for a destination that is part of Sync or is the source adapter. A run records the
+    version of its destination with the role ``destination`` when a stage loads it (spec 031, T281).
+    """
+    if destination_name is None or not _installed_destination(source_name, destination_name):
+        return None
+    used = None if run_id is None else reader.read_run_adapter_use(run_id, role=DESTINATION_ROLE)
+    if used is not None and used.adapter_name == destination_name:
+        recorded = reader.read_adapter_version(used.adapter_name, used.adapter_version)
+        if recorded is not None:
+            return recorded
+    return active_adapter_version(reader, destination_name)

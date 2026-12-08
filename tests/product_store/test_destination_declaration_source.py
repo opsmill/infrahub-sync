@@ -27,6 +27,7 @@ from infrahub_sync.product_store.store import local_product_projection
 from tests.helpers.installed_destination import (
     PEERINGMANAGER,
     PEERINGMANAGER_MODULE,
+    destination_declaration,
     install_peeringmanager,
     source_only_declaration,
 )
@@ -102,10 +103,15 @@ def test_the_declarations_of_a_package_validate_with_the_source_version_only(pro
 
 
 class _RunThatLoaded:
-    """The registry of ``projection``, with a run that recorded the source version 1.0.0 when it loaded it."""
+    """The registry of ``projection``, with a run that recorded the source version 1.0.0 when it loaded it.
 
-    def __init__(self, projection: ProductProjection) -> None:
+    With ``destination``, the run recorded that version of `peeringmanager` for its destination too
+    (spec 031, T281); otherwise it recorded no destination version.
+    """
+
+    def __init__(self, projection: ProductProjection, destination: str | None = None) -> None:
         self._projection = projection
+        self._destination = destination
 
     def read_adapter_version(self, adapter_name: str, adapter_version: str) -> AdapterVersion | None:
         return self._projection.read_adapter_version(adapter_name, adapter_version)
@@ -113,13 +119,18 @@ class _RunThatLoaded:
     def read_active_version(self, adapter_name: str) -> ActiveVersion | None:
         return self._projection.read_active_version(adapter_name)
 
-    @staticmethod
-    def read_run_adapter_use(run_id: str) -> RunAdapterUse | None:
+    def read_run_adapter_use(self, run_id: str, role: str = "source") -> RunAdapterUse | None:
+        if role == "destination":
+            if self._destination is None:
+                return None
+            name, version = PEERINGMANAGER, self._destination
+        else:
+            name, version = SAMPLE, "1.0.0"
         return RunAdapterUse(
             run_id=run_id,
-            role="source",
-            adapter_name=SAMPLE,
-            adapter_version="1.0.0",
+            role=role,
+            adapter_name=name,
+            adapter_version=version,
             sha256="0" * 64,
             recorded_at=datetime(2026, 12, 8, tzinfo=UTC),
         )
@@ -139,6 +150,29 @@ def test_a_run_reads_the_source_version_it_loaded_and_the_active_destination_ver
     destination = declarations.get(PEERINGMANAGER)
     assert destination is not None
     assert "destination" in destination.roles
+
+
+def test_a_run_reads_the_destination_version_it_recorded_after_a_newer_install(
+    projection: ProductProjection,
+) -> None:
+    """Spec 036 with spec 031 T281: a run records its destination version, and reads its declaration."""
+    install_samples(projection, "1.0.0", "1.1.0")
+    install_peeringmanager(projection)
+    newer = destination_declaration()
+    newer.update(version="3.0.0", allowed_settings=["url", "token", "username", "password", "auth_method"])
+    install_peeringmanager(projection, newer)
+
+    declarations = declarations_of_configuration(
+        _RunThatLoaded(projection, destination="2.0.0"), SAMPLE, destination_name=PEERINGMANAGER, run_id="run-1"
+    )
+    before_the_run = declarations_of_configuration(projection, SAMPLE, destination_name=PEERINGMANAGER)
+
+    destination = declarations.get(PEERINGMANAGER)
+    assert destination is not None
+    assert "verify_ssl" in destination.allowed_settings
+    active = before_the_run.get(PEERINGMANAGER)
+    assert active is not None
+    assert "verify_ssl" not in active.allowed_settings
 
 
 def test_a_destination_with_no_active_version_is_a_missing_adapter(projection: ProductProjection) -> None:

@@ -50,8 +50,9 @@ class _UnreadableDestination:
     """A store whose active version of `peeringmanager` holds a document that is not a declaration."""
 
     @staticmethod
-    def read_run_adapter_use(run_id: str) -> None:
-        del run_id
+    def read_run_adapter_use(run_id: str, role: str = "source") -> None:
+        """The run recorded no adapter version, for its source or its destination."""
+        del run_id, role
 
     @staticmethod
     def read_active_version(adapter_name: str) -> object | None:

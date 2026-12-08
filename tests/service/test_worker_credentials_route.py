@@ -26,12 +26,13 @@ pytest.importorskip("cryptography")
 from structlog.testing import capture_logs
 
 from infrahub_sync.product_store.claim_proof import CLAIM_HEADER, ReleaseClaim
+from infrahub_sync.product_store.run_adapter_uses import DESTINATION_ROLE
 from infrahub_sync.product_store.store import SQLiteRunStore
 from infrahub_sync.service.auth import apply_worker_account
 from infrahub_sync.service.credential_crypto import CredentialCipher
 from infrahub_sync.service.orchestration import Submission
 from tests.configuration.validation_packages import package_data
-from tests.helpers.installed_destination import PEERINGMANAGER, install_peeringmanager
+from tests.helpers.installed_destination import PEERINGMANAGER, destination_declaration, install_peeringmanager
 from tests.helpers.stored_credentials import TEST_ENCRYPTION_KEY, create_stored_credential
 from tests.product_store.sample_adapters import install_samples, sample_package_data
 from tests.service import account_api
@@ -510,6 +511,48 @@ def test_the_credential_of_an_installed_destination_is_released_with_the_fields_
     assert sorted(blocks) == ["destination"]
     assert sorted(blocks["destination"]["fields"]) == ["password", "username"]
     assert _digest(blocks["destination"]["fields"]["password"]) == _digest(DESTINATION_TOKEN)
+
+
+@pytest.mark.registered_declarations_only
+def test_a_run_whose_installed_destination_names_a_stored_credential_gets_the_fields_of_the_version_it_loaded(
+    released: Released,
+) -> None:
+    """Spec 036 with spec 031 T281: the fields come from the destination version that the run recorded.
+
+    The stage loads the destination adapter version before it asks for its credentials, and records
+    it with the role `destination`. A newer install after that, whose declaration needs other fields
+    for the same method, does not change what the run is released.
+    """
+    store = released.api.store
+    install_samples(store, "1.1.0")
+    loaded = install_peeringmanager(store).version
+    assert loaded is not None
+    create_stored_credential(store, DESTINATION_CREDENTIAL, {"username": "sync", "password": DESTINATION_TOKEN})
+    data = sample_package_data("to-peering-manager")
+    data["configuration"]["destination"] = {
+        "name": PEERINGMANAGER,
+        "credential": DESTINATION_CREDENTIAL,
+        "settings": {"url": "https://peering-manager.example", "auth_method": "basic"},
+    }
+    run_id, flow_run_id = released.run(package=data)
+    store.record_run_adapter_use(
+        run_id,
+        adapter_name=PEERINGMANAGER,
+        adapter_version=loaded.adapter_version,
+        sha256_hex=loaded.sha256,
+        role=DESTINATION_ROLE,
+    )
+    newer = destination_declaration()
+    newer["version"] = "3.0.0"
+    newer["credential_fields"]["by_setting"]["values"]["basic"] = {"token": "token"}
+    install_peeringmanager(store, newer)
+
+    response = released.release(run_id, flow_run_id)
+
+    assert response.status_code == 200, response.json()["error"]["code"]
+    blocks = response.json()["blocks"]
+    assert sorted(blocks) == ["destination"]
+    assert sorted(blocks["destination"]["fields"]) == ["password", "username"]
 
 
 def test_a_missing_credential_is_refused_and_names_the_block(released: Released) -> None:

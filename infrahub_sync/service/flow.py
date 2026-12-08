@@ -1137,15 +1137,16 @@ def _declarations_of_run(
 ) -> RegistryDeclarationSource:
     """Return the declarations that a stage of a run reads its settings with, or refuse an unreadable one.
 
-    A destination adapter that is not part of Sync gets the declaration of its active version
-    (spec 036, FR-010), so the stage reads its settings and credential fields from it.
+    A destination adapter that is not part of Sync gets the declaration of the version that the run
+    recorded for its destination (spec 031, T281), or else of its active version (spec 036,
+    FR-010), so the stage reads its settings and credential fields from it.
 
     Raises:
         AdapterLoadError: ``adapter-declaration-unreadable`` (FR-030e), as the loading step refuses
             it: the stored declaration of the adapter version cannot be read. The error names the
             adapter version that the run recorded, or else the active version, and holds no field
             and no value of the document. When the declaration of the source adapter can be read,
-            the error names the active version of the destination adapter.
+            the error names the destination version that the run recorded, or else its active version.
     """
     try:
         return declarations_of_configuration(
@@ -1157,11 +1158,16 @@ def _declarations_of_run(
         with suppress(ValueError, TypeError):
             declarations_of_configuration(projection, source_name, run_id=run_id, fallback=_DECLARATIONS)
             # The declaration of the source adapter can be read: the destination's cannot.
-            active_destination = projection.read_active_version(destination_name)
+            recorded = projection.read_run_adapter_use(run_id, role=DESTINATION_ROLE)
+            unreadable = (
+                recorded
+                if recorded is not None and recorded.adapter_name == destination_name
+                else projection.read_active_version(destination_name)
+            )
             raise AdapterLoadError(
                 "adapter-declaration-unreadable",  # noqa: EM101 - the cause code of the error, not its message.
                 adapter_name=destination_name,
-                adapter_version=None if active_destination is None else active_destination.adapter_version,
+                adapter_version=None if unreadable is None else unreadable.adapter_version,
             ) from None
         used = projection.read_run_adapter_use(run_id)
         if used is not None and used.adapter_name == source_name:
@@ -1174,25 +1180,6 @@ def _declarations_of_run(
             adapter_name=source_name,
             adapter_version=version,
         ) from None
-
-
-class _RunDeclarationsWithDestination:
-    """The declarations of a run, with the declaration of the destination adapter version that it loaded.
-
-    `RegistryDeclarationSource` gives the declaration of the source adapter version, the declaration
-    of the active version of a destination adapter outside Sync (spec 036, FR-010) and, for every
-    other name, the declarations of the Sync package. A stage that loaded a destination version
-    reads the declaration of that version, which differs from the active one when an apply, a
-    resume or a verify runs after a newer install (spec 031, T281).
-    """
-
-    def __init__(self, run: DeclarationSource, destination: AdapterDeclaration) -> None:
-        self._run = run
-        self._destination = destination
-
-    def get(self, name: str) -> AdapterDeclaration | None:
-        """Return the declaration of the loaded destination for its name, and the one of the run otherwise."""
-        return self._destination if name == self._destination.name else self._run.get(name)
 
 
 def _loaded_destination(  # pylint: disable=too-many-arguments
@@ -1366,17 +1353,14 @@ def _worker_execution_context(
     # The declaration of the adapter version that the run recorded (spec 031, research R12).
     # Before a run records one: the declaration of the active version of the adapter. The
     # Infrahub adapter: the declaration of the Sync package. A destination adapter that is not
-    # part of Sync: the declaration of its active version (spec 036, FR-010). Read before
-    # the request for the stored credentials, as the loading step is: an apply, a resume and a
-    # verify load no adapter file, so this is where they meet a stored declaration that
-    # cannot be read (FR-030e).
+    # part of Sync: the declaration of the version that the stage loaded and recorded above with
+    # the role `destination` (T281), which is the plan's for an apply, a resume and a verify, also
+    # after a newer install (spec 036, FR-010). Read before the request for the stored
+    # credentials, as the loading step is: an apply, a resume and a verify load no source adapter
+    # file, so this is where they meet a stored declaration that cannot be read (FR-030e).
     declarations: DeclarationSource = _declarations_of_run(
         projection, package.configuration.source.name, package.configuration.destination.name, run_id
     )
-    if destination is not None:
-        # The declaration of the destination version that the stage loaded, which is the one the
-        # plan recorded for an apply, a resume and a verify, also after a newer install (T281).
-        declarations = _RunDeclarationsWithDestination(declarations, destination.declaration)
     released: dict[str, Mapping[str, Mapping[str, str]]] = {}
     if named_credentials(package, STAGE_CREDENTIAL_BLOCKS.get(stage, CREDENTIAL_BLOCKS)):
         if credentials is None:
