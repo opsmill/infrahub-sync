@@ -17,7 +17,6 @@ from infrahub_sync.configuration.removed_credential_format import STORED_VERSION
 from infrahub_sync.product_store import ExecutionFinishWriteback
 from infrahub_sync.service import serve
 from infrahub_sync.service.schedule_cadence import next_start
-from infrahub_sync.service.settings import REQUIRE_APPROVAL_ENV
 from tests.helpers.removed_credential_format import (
     REMOVED_IDENTIFIER,
     REMOVED_REFERENCE_NAME,
@@ -883,13 +882,16 @@ def test_a_change_to_the_default_branch_answers_with_the_open_branch(api: Schedu
     assert changed.json()["open_branch"] == expected
 
 
-def test_a_schedule_that_writes_to_the_default_branch_is_created_when_approval_is_not_required(
+def test_create_default_branch_schedule_when_old_setting_is_set(
     api: ScheduleApi, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """User story 2, scenario 1: the write target is an explicit choice, and its runs have no branch row."""
-    monkeypatch.delenv(REQUIRE_APPROVAL_ENV, raising=False)
+    """The write target is an explicit choice, the removed approval setting is ignored, and runs have no branch row."""
+    monkeypatch.setenv("INFRAHUB_SYNC_REQUIRE_APPROVAL", "true")
 
-    created = api.create(write_target="default-branch")
+    response = api.client.post("/schedules", json=api.body(write_target="default-branch"), headers=headers())
+
+    assert response.status_code == 201, response.text
+    created = response.json()
 
     assert (created["state"], created["write_target"], created["write_when_left_out"]) == (
         "active",

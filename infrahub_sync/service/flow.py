@@ -195,7 +195,6 @@ from .settings import (
     adapter_max_members,
     adapter_unpack_dir,
     adapter_unpacked_max_bytes,
-    approval_required,
 )
 from .storage import service_guard_secrets, service_guard_session, service_product_projection
 
@@ -918,11 +917,9 @@ def _destination_not_ready(
     cannot be reached, answers with a server error or does not answer in time makes the start
     wait. The start waits only while it can still run one recheck later, within its late-start
     duration; after that the start runs, and its run records the destination failure. A schedule
-    that is not active, a schedule that the admission stops because it writes to the default
-    branch while approval is required (or the approval setting cannot be read), and any other
-    failure, wait for nothing: the admission decides.
+    that is not active, and any other failure, wait for nothing: the admission decides.
     """
-    if schedule.state != "active" or _stopped_by_approval(schedule):
+    if schedule.state != "active":
         return None
     last_wait = start + timedelta(seconds=schedule.start_late_by_at_most_seconds - DESTINATION_RECHECK_SECONDS)
     if now > last_wait:
@@ -946,20 +943,6 @@ def _destination_not_ready(
     except (ConfigurationPackageParseError, RuntimeSchemaError):
         return None
     return None
-
-
-def _stopped_by_approval(schedule: ScheduleRecord) -> bool:
-    """Whether the admission stops this schedule, or creates no run, because of the approval setting.
-
-    A schedule that writes to the default branch while approval is required is stopped, and a
-    value of the setting that is not accepted creates no run: neither waits for its destination.
-    """
-    if schedule.write_target != "default-branch":
-        return False
-    try:
-        return approval_required()
-    except ValueError:
-        return True
 
 
 def _schedule_package(projection: ProductProjection, schedule: ScheduleRecord) -> ConfigurationPackage:

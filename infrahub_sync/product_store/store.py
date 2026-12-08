@@ -5640,7 +5640,7 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
         sets ``last_start_at`` to the start when it is later. A start queued under the ``queue``
         policy becomes ``waiting_start_at``; any other decision on the waiting start clears it,
         and that start is exempt from the check against ``last_start_at``. A decision with the
-        cause ``approval-required`` or ``owner-not-found`` also moves the schedule to the state
+        cause ``owner-not-found`` also moves the schedule to the state
         ``stopped`` with that reason. For a start that runs it also writes the run, its
         receipt already accepted, its ``sync`` write admission, its one execution already
         claimed by ``worker_id``, and a ``pending`` branch row for a run with branch review.
@@ -5802,16 +5802,15 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
             raise ScheduleChangedError(msg)
 
     def _stop_for_cause(self, cursor: _Cursor, schedule_id: str, cause: str | None, now: datetime) -> None:
-        """Stop the schedule when the cause of the decision is ``approval-required`` or ``owner-not-found``.
+        """Stop the schedule when the cause of the decision is ``owner-not-found``.
 
-        The worker found, when it admitted a start, that the schedule writes to the default
-        branch while the Sync API requires approval (research R6), or that the owner's account
-        is disabled or deleted. The stop is saved in the transaction of that admission, with the
+        The worker found, when it admitted a start, that the owner's account is disabled or
+        deleted. The stop is saved in the transaction of that admission, with the
         events of the decision, and the cause is the reason. ``updated_at`` moves, so a request
         of the Sync API made from the schedule as it was read is refused and reads it again.
         Any other cause does nothing.
         """
-        if cause not in {"approval-required", "owner-not-found"}:
+        if cause != "owner-not-found":
             return
         cursor.execute(
             self._sql(

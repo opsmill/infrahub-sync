@@ -71,7 +71,6 @@ from .orchestration import (
 )
 from .paging import FilterValue, decode_cursor, timestamp_cursor, timestamp_key
 from .service import ServiceAPIError, page_size_or_refuse
-from .settings import REQUIRE_APPROVAL_ENV, approval_required
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Collection, Sequence
@@ -127,14 +126,10 @@ _RESUME_ACTIONS: Final = {
     "owner-not-found": (
         "the owner's account is disabled or deleted; enable the account, or have another account take the schedule over"
     ),
-    "approval-required": (
-        f"this Sync API requires approval ({REQUIRE_APPROVAL_ENV}) and the schedule writes to the default "
-        "branch; change the write target of the schedule to branch-review"
-    ),
 }
 
 # The reasons for which the Sync API stops a schedule that cannot run.
-_StopReason = Literal["owner-not-found", "approval-required"]
+_StopReason = Literal["owner-not-found"]
 
 # How far ahead `POST /schedules/next-starts` searches for start times: 1830 days, five years of
 # 366 days, so the search covers at least five calendar years.
@@ -569,8 +564,7 @@ class ScheduleService:  # pylint: disable=too-many-instance-attributes
         if replayed is not None:
             return replayed
         # Checked before the configuration is read, so a caller can ask whether a write target is
-        # delivered without registering a configuration first. The approval refusal comes first.
-        self._require_approval_allows(context, write_target=write_target)
+        # delivered without registering a configuration first.
         self._require_delivered(context, write_target=write_target)
         declared_branch = self._declared_branch(context, request.config_id, request.registry_version)
         self._require_cadence(context, request.cron, request.timezone)
@@ -641,8 +635,7 @@ class ScheduleService:  # pylint: disable=too-many-instance-attributes
     ) -> tuple[int, dict[str, Any]]:
         """Change one or more settings of a schedule; a setting that the request leaves out keeps its value.
 
-        A change of the write target to ``branch-review`` makes a schedule active again that was
-        stopped because the Sync API requires approval, and sets ``write_when_left_out`` to
+        A change of the write target to ``branch-review`` sets ``write_when_left_out`` to
         false. ``left_out_set_by`` and ``left_out_set_at`` are set when the setting changes from
         false to true, and cleared when it changes to false.
 
@@ -690,8 +683,6 @@ class ScheduleService:  # pylint: disable=too-many-instance-attributes
                 merged.update(left_out_set_by=principal.actor, left_out_set_at=now)
             elif not merged["write_when_left_out"]:
                 merged.update(left_out_set_by=None, left_out_set_at=None)
-            if schedule.state_reason == "approval-required" and merged["write_target"] != "default-branch":
-                merged.update(state="active", state_reason=None)
             if merged["state"] == "active" and any(
                 getattr(schedule, name) != merged[name] for name in _CHANGEABLE_SETTINGS
             ):
@@ -732,8 +723,7 @@ class ScheduleService:  # pylint: disable=too-many-instance-attributes
 
         A resume of an active schedule changes nothing. A stopped schedule whose stored reason
         still holds stays as it is, and the resume is refused. Otherwise, a paused or stopped
-        schedule whose owner's account is disabled or deleted, or that writes to the default branch
-        while the Sync API requires approval, cannot run: the resume stores it in the state
+        schedule whose owner's account is disabled or deleted cannot run: the resume stores it in the state
         ``stopped`` with that reason and its ``schedule.stopped`` event, in one write, and is
         refused. A schedule that stopped for ``repeated-failures`` becomes active only when no
         such reason holds, and the store then sets its count of failed runs to zero.
@@ -749,7 +739,7 @@ class ScheduleService:  # pylint: disable=too-many-instance-attributes
             if schedule.state == "active":
                 return schedule
             reason = schedule.state_reason
-            if reason in ("owner-not-found", "approval-required") and self._reason_holds(schedule, reason):
+            if reason == "owner-not-found" and self._reason_holds(schedule, reason):
                 raise self._stopped_refusal(context.of(schedule), reason)
             # A paused schedule, or a stopped one whose stored reason no longer holds (also
             # `repeated-failures`), that cannot run is stopped with the reason that holds now
@@ -785,67 +775,25 @@ class ScheduleService:  # pylint: disable=too-many-instance-attributes
     ) -> tuple[int, dict[str, Any]]:
         """Make the caller the account responsible for future starts of the schedule.
 
-        A schedule stopped because its owner's account is disabled or deleted becomes active, unless it
-        writes to the default branch while the Sync API requires approval: it then stays stopped
-        with the reason ``approval-required``, as the start of the API process would stop it, and
-        the ``schedule.stopped`` event records the new reason. A schedule stopped for another
-        reason keeps its state. A manually paused schedule stays paused.
+        A schedule stopped because its owner's account is disabled or deleted becomes active. A
+        schedule stopped for another reason keeps its state. A manually paused schedule stays paused.
 
         Raises:
             ServiceAPIError: ``403 forbidden`` for a caller without the right to manage the schedule,
                 ``404 schedule-not-found`` or ``409 schedule-deleted``.
         """
         context = _Request(principal.actor, TAKE_OVER, request.reason)
-        # Set by the last decision: whether the schedule stays stopped for another reason.
-        stopped_again: list[ScheduleRecord] = []
 
         def taken_over(schedule: ScheduleRecord, now: datetime) -> ScheduleRecord:
             del now
-            stopped_again.clear()
             changes: dict[str, Any] = {}
             if schedule.owner != principal.actor:
                 changes["owner"] = principal.actor
             if schedule.state_reason == "owner-not-found":
-                if self._reason_holds(schedule, "approval-required"):
-                    changes.update(state="stopped", state_reason="approval-required")
-                    stopped_again.append(schedule)
-                else:
-                    changes.update(state="active", state_reason=None)
+                changes.update(state="active", state_reason=None)
             return schedule.model_copy(update=changes) if changes else schedule
 
-        try:
-            answer = await self._act(schedule_id, context, request.model_dump(mode="json"), idempotency_key, taken_over)
-        except ServiceAPIError as error:
-            # The change is stored when only the task manager could not be reached.
-            if error.code == "orchestration-unavailable":
-                self._record_stopped_again(stopped_again, principal.actor)
-            raise
-        self._record_stopped_again(stopped_again, principal.actor)
-        return answer
-
-    def _record_stopped_again(self, schedules: Sequence[ScheduleRecord], actor: str) -> None:
-        """Write the ``schedule.stopped`` event of a take-over that left the schedule stopped for approval."""
-        for schedule in schedules:
-            self._projection.record_audit(
-                schedule_event(
-                    event_type=SCHEDULE_STOPPED,
-                    actor=actor,
-                    operation=TAKE_OVER,
-                    reason=None,
-                    outcome="approval-required",
-                    schedule_id=schedule.schedule_id,
-                    config_id=schedule.config_id,
-                    registry_version=schedule.registry_version,
-                    created_at=self._clock(),
-                ),
-                secrets=self._secrets,
-            )
-            logger.warning(
-                "schedules.stopped",
-                schedule_id=schedule.schedule_id,
-                state_reason="approval-required",
-                step="take-over",
-            )
+        return await self._act(schedule_id, context, request.model_dump(mode="json"), idempotency_key, taken_over)
 
     # ------------------------------------------------------------------
     # The match with Prefect, and the start of the API process
@@ -860,19 +808,15 @@ class ScheduleService:  # pylint: disable=too-many-instance-attributes
     async def start(self) -> None:
         """Run the step of the start of the API process; it never stops the process from starting.
 
-        The step stops each active schedule whose owner's account is disabled or deleted, or
-        that writes to the default branch while the Sync API requires approval, and
+        The step stops each active schedule whose owner's account is disabled or deleted, and
         writes the event of each stop. It then makes the Prefect schedules match the stored
         schedules. When Prefect or the product store fails, the failure is logged and the
         schedules that Prefect does not hold keep ``prefect_synced`` false.
 
         A store error of the stop step is tried again ``_STOP_ATTEMPTS`` times in all, with a
         wait between the attempts. When every attempt fails, the error is logged and the match
-        is skipped, so Prefect does not turn on a schedule that should be stopped. A worker that
-        reads the approval setting checks it before each scheduled run as well (research R6), so
-        a schedule that this step could not stop writes nothing to the default branch there. The
-        Compose files pass the setting to the worker; the Helm chart does not yet, so on
-        Kubernetes this step is the only stop.
+        is skipped, so Prefect does not turn on a schedule that should be stopped. The worker
+        checks the owner's account before each scheduled run as well.
         """
         for attempt in range(1, _STOP_ATTEMPTS + 1):
             try:
@@ -892,16 +836,13 @@ class ScheduleService:  # pylint: disable=too-many-instance-attributes
 
     def _reason_holds(self, schedule: ScheduleRecord, reason: _StopReason) -> bool:
         """Return whether one reason to stop the schedule holds now."""
-        if reason == "owner-not-found":
-            return self._resolver.principal_of(schedule.owner) is None
-        return schedule.write_target == "default-branch" and approval_required()
+        del reason
+        return self._resolver.principal_of(schedule.owner) is None
 
     def _stop_reason(self, schedule: ScheduleRecord) -> _StopReason | None:
         """Return the reason for which the Sync API stops the schedule when it starts, or ``None``."""
         if self._reason_holds(schedule, "owner-not-found"):
             return "owner-not-found"
-        if self._reason_holds(schedule, "approval-required"):
-            return "approval-required"
         return None
 
     def _stop_schedules_that_cannot_run(self) -> None:
@@ -1370,22 +1311,10 @@ class ScheduleService:  # pylint: disable=too-many-instance-attributes
         except schedule_cadence.InvalidCadenceError as error:
             raise self._refusal(context, 422, _cadence_code(error), error.reason) from None
 
-    def _require_approval_allows(self, context: _Request, *, write_target: str | None) -> None:
-        """Refuse the write target `default-branch` while the Sync API requires an approved plan."""
-        if write_target == "default-branch" and approval_required():
-            raise self._refusal(
-                context,
-                409,
-                "approval-required-for-schedule",
-                f"this Sync API requires an approved plan before any write ({REQUIRE_APPROVAL_ENV}), so a "
-                "schedule cannot write to the default branch; use the write target branch-review",
-            )
-
     def _require_write_settings(
         self, context: _Request, *, write_target: str | None, write_when_left_out: bool, declared_branch: str | None
     ) -> None:
-        """Refuse a write target that the approval setting or the configuration version does not allow."""
-        self._require_approval_allows(context, write_target=write_target)
+        """Refuse a write target that the configuration version does not allow."""
         if write_target == "branch-review" and declared_branch is not None:
             raise self._refusal(
                 context,

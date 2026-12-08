@@ -2973,10 +2973,6 @@ _STOPPED_ACTIONS = {
         "another account takes the schedule over with `schedules take-over`; or an administrator or an Account "
         "Manager enables the owner's account and the schedule is resumed"
     ),
-    "approval-required": (
-        "change the write target to branch review with `schedules change SCHEDULE --write-to-branch-review`; "
-        "the schedule is then active again"
-    ),
     "repeated-failures": "check the last runs of the schedule, then resume it",
 }
 _REASON_HELP = "Optional audit reason."

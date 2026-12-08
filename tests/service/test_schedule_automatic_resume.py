@@ -32,7 +32,7 @@ from infrahub_sync.product_store.models import ExecutionFinishWriteback
 from infrahub_sync.service.app import create_app
 from infrahub_sync.service.liveness import automatic_resume_key
 from infrahub_sync.service.service import RunService
-from infrahub_sync.service.settings import AUTOMATIC_RESUME_ENV, REQUIRE_APPROVAL_ENV
+from infrahub_sync.service.settings import AUTOMATIC_RESUME_ENV
 from tests.configuration.validation_packages import DESTINATION_CREDENTIAL, SOURCE_CREDENTIAL
 from tests.helpers.stored_credentials import create_stored_credential_names
 from tests.service.accounts import seed_accounts
@@ -65,7 +65,6 @@ _FAILED_RUNS_BEFORE = 2
 @pytest.fixture(autouse=True)
 def _automatic_resume_on(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv(AUTOMATIC_RESUME_ENV, "true")
-    monkeypatch.delenv(REQUIRE_APPROVAL_ENV, raising=False)
 
 
 @pytest.fixture

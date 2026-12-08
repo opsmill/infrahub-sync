@@ -1361,7 +1361,7 @@ ScheduleWriteTarget: TypeAlias = Literal["branch-review", "default-branch"]
 ScheduleOverlapPolicy: TypeAlias = Literal["reject", "queue"]
 ScheduleState: TypeAlias = Literal["active", "paused", "stopped", "deleted"]
 # Why a schedule is in the state ``stopped``.
-ScheduleStateReason: TypeAlias = Literal["owner-not-found", "approval-required", "repeated-failures"]
+ScheduleStateReason: TypeAlias = Literal["owner-not-found", "repeated-failures"]
 ScheduleBranchState: TypeAlias = Literal["pending", "open", "removed", "replaced", "kept"]
 # The fewest and the most seconds a scheduled run may start after its start time.
 MIN_START_LATE_SECONDS = 60
@@ -1585,9 +1585,6 @@ ScheduledStartNotRunCause: TypeAlias = Literal[
     "skipped-start-waiting",
     "queued",
     "failed",
-    # The worker's own check of research R6: the schedule writes to the default branch while the
-    # Sync API requires approval. The admission also stops the schedule with this reason.
-    "approval-required",
     # The owner's account is disabled or deleted, so no run can act as the owner. The admission
     # also stops the schedule with this reason.
     "owner-not-found",
