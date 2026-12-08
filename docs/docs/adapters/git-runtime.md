@@ -63,7 +63,7 @@ that starts while the worker has not installed its version yet installs it in th
 | Git repository of the adapter source | The project: `pyproject.toml`, `uv.lock`, the declaration and the package of the adapter | Read during an install only. A tag that moves later changes no installed version, because Sync records the commit. |
 | Product database | The adapter sources with their encrypted tokens, the versions with their stored sources, the active version of each adapter, the history, the pending installs, the readiness of each sync worker, and the adapter version that each run used | Durable. The stored source of a version that is not active and that no unfinished run uses is removed by the next install that makes another version of the adapter active. |
 | Sync worker: `<INFRAHUB_SYNC_ADAPTER_UNPACK_DIR>/installed/<name>/<version>/<sha256>` | The installed directory of a version: the package of the adapter, its declaration and the libraries that Sync does not provide | Kept while the version is active or a stage uses it. The Compose files mount the named volume `sync-worker-adapters` there, so the directories survive a restart of the container. |
-| Sync worker: `<INFRAHUB_SYNC_ADAPTER_UNPACK_DIR>/uv` | The cache of `uv` | Never pruned by Sync. It grows with each new library version. |
+| Sync worker: the scratch directory of one install | The cache of `uv` of that install: the wheels it downloads, each checked against the SHA-256 of `uv.lock` | Removed when the install ends. No other install reads it. |
 | Object store | No adapter. Plans and run artifacts only | Separate from adapter code. |
 
 The `sha256` in the path of a directory is the checksum of the stored source of the version. Beside the

@@ -190,7 +190,6 @@ class Site:
 @pytest.fixture
 def site(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, sample_adapter_files: dict[str, Path]) -> Iterator[Site]:
     """A site whose worker recovers each version from its built file and reads a stand-in destination."""
-    monkeypatch.setattr(service_flow, "_ADAPTER_CACHE_DIRECTORY", tmp_path / "adapter-cache")
     monkeypatch.setattr(service_worker_install, "stored_source_installer", sample_installer)
     monkeypatch.setattr("infrahub_sync.adapters.infrahub.InfrahubClientSync", _InfrahubClient)
     monkeypatch.setattr(worker_module, "read_destination_schema_snapshot", lambda *_args, **_kwargs: SNAPSHOT)
@@ -769,16 +768,13 @@ def test_a_refused_run_asked_for_no_credential_value(
     assert _CountedCredentials.requests == 0
 
 
-def test_a_stored_version_that_sets_source_adapter_is_refused_before_any_credential_request(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
+def test_a_stored_version_that_sets_source_adapter_is_refused_before_any_credential_request(tmp_path: Path) -> None:
     """Also for an adapter with no registered version: no store is read for this refusal (FR-024a)."""
     data = credential_package_data()
     data["configuration"]["source"]["adapter"] = "acme_adapter.adapter:AcmeAdapter"
     stored = _StoredVersion(ConfigurationPackage.model_validate(data))
     credentials = _CountedCredentials()
     _CountedCredentials.requests = 0
-    monkeypatch.setattr(service_flow, "_ADAPTER_CACHE_DIRECTORY", tmp_path / "adapter-cache")
 
     with pytest.raises(AdapterLoadError) as refused:
         service_flow._worker_execution_context(

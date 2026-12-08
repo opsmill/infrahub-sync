@@ -172,7 +172,6 @@ def prepare_directory(  # pylint: disable=too-many-arguments,too-many-locals
     proxy: Mapping[str, str] | None = None,
     uv: str | None = None,
     python: str | None = None,
-    cache_directory: Path | None = None,
     libraries: str | None = None,
 ) -> PreparedDirectory:
     """Install verified binary dependencies and stage the Git files without invoking a project build backend.
@@ -193,7 +192,6 @@ def prepare_directory(  # pylint: disable=too-many-arguments,too-many-locals
         proxy=proxy,
         uv=uv,
         python=python,
-        cache_directory=cache_directory,
     )
     members = runtime_members(source, wheels)
     check_member_names([*members, DECLARATION_FILE_NAME])

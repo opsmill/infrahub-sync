@@ -380,8 +380,9 @@ a worker reads the active versions at its start only, and a run installs a newer
   version counts as ready when its directory and its manifest exist.
 - The worker removes the directory of a version that is no longer active and that no running stage
   uses. It never removes an active version, whatever its size.
-- The `uv` cache of the worker is in `<INFRAHUB_SYNC_ADAPTER_UNPACK_DIR>/uv`. Sync does not prune it, so
-  it grows with each new library version.
+- Each install downloads the wheels of its libraries into a `uv` cache of its own, checks each wheel
+  against the SHA-256 that `uv.lock` records, and removes that cache when the install ends. No install
+  reads the cache of another install.
 - Without `INFRAHUB_SYNC_ADAPTER_UNPACK_DIR`, the worker installs nothing ahead of a run: each run
   installs its version into its own scratch directory, which is removed when the run ends.
 - A failure of an install ahead of a run never stops the worker: the cause is recorded as the last
@@ -406,7 +407,7 @@ accepted makes that run fail.
 | `INFRAHUB_SYNC_ADAPTER_SOURCE_MAX_BYTES` | 16 MiB | Sync API | The largest size of one stored source, in bytes. A larger source is refused with `adapter-source-too-large`. |
 | `INFRAHUB_SYNC_ADAPTER_UNPACKED_MAX_BYTES` | 256 MiB | Sync API, worker | The largest size of the installed directory of one version, in bytes. It does not bound the total of the installed versions. |
 | `INFRAHUB_SYNC_ADAPTER_MAX_MEMBERS` | 40000 | Sync API, worker | The largest number of files in the installed directory of one version. |
-| `INFRAHUB_SYNC_ADAPTER_UNPACK_DIR` | not set | worker | The absolute path of the directory where the worker keeps its installed versions and its `uv` cache. |
+| `INFRAHUB_SYNC_ADAPTER_UNPACK_DIR` | not set | worker | The absolute path of the directory where the worker keeps its installed versions. |
 | `INFRAHUB_SYNC_RUNTIME_INDEX_URL` | the public Python Package Index | Sync API, worker | The main package index. |
 | `INFRAHUB_SYNC_RUNTIME_EXTRA_INDEX_URLS` | none | Sync API, worker | The additional package indexes, separated by spaces. |
 | `INFRAHUB_SYNC_RUNTIME_NETRC_FILE` | none | Sync API, worker | The `netrc` file of the user names and passwords of the indexes. |

@@ -321,10 +321,9 @@ def test_the_sync_api_of_the_development_stack_has_the_exec_mount_and_the_worker
 
 
 def test_the_worker_installs_adapter_versions_on_its_disk_volume(model: dict[str, Any]) -> None:
-    """The setting names the volume, which holds the installed directories and the cache of `uv` (T256).
+    """The setting names the volume, which holds the installed directories (T256).
 
-    The tmpfs of 512 MiB is replaced: a restart that keeps the volume finds its versions ready, and
-    the cache of `uv` is in `<unpack directory>/uv`, on the same file system as `installed/`.
+    The tmpfs of 512 MiB is replaced: a restart that keeps the volume finds its versions ready.
     """
     definition = service(model, "sync-worker")
     volumes = [mount for mount in definition.get("volumes") or [] if is_adapter_volume(mount)]

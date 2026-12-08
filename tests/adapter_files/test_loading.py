@@ -80,7 +80,7 @@ class Site:
         self.scratch.mkdir()
         # The checksum of each version whose directory a run recovered, in order.
         self.recovered: list[str] = []
-        self.settings = AdapterLoadSettings(cache_directory=None, install=self.recover)
+        self.settings = AdapterLoadSettings(install=self.recover)
 
     def recover(self, version: AdapterVersion, stored: StoredSource, work: Path) -> Path:
         """Install the directory of a version from its stored source, as a worker does, and record it."""
@@ -1099,7 +1099,7 @@ def recover(version, _stored, work):
 started = time.perf_counter()
 loaded = load_registered_adapter(
     projection, run_id=run_id, config_id=config_id, registry_version=1, package=package, scratch=scratch,
-    settings=AdapterLoadSettings(cache_directory=None, install=recover),
+    settings=AdapterLoadSettings(install=recover),
 )
 seconds = time.perf_counter() - started
 Path(ready).write_text("ready")

@@ -513,7 +513,7 @@ def test_the_classes_of_a_registered_adapter_file_reach_engine_assembly(
             registry_version=version.registry_version,
             package=package,
             scratch=tmp_path / "scratch",
-            settings=AdapterLoadSettings(cache_directory=None, install=recover_sample_directory),
+            settings=AdapterLoadSettings(install=recover_sample_directory),
         )
         assert loaded is not None
         declarations = declarations_of_configuration(

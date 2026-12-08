@@ -81,7 +81,7 @@ service that installs adapter versions.
 | `/var/lib/infrahub-sync` | `HOME` |
 | `/var/lib/infrahub-sync/prefect` | `PREFECT_HOME` |
 | `/tmp/infrahub-sync` | `TMPDIR` |
-| `/var/lib/infrahub-sync-unpack` | The adapter versions that a worker installs and the cache of `uv`, when `INFRAHUB_SYNC_ADAPTER_UNPACK_DIR` names it. The image creates it owned by `10001:10001`. |
+| `/var/lib/infrahub-sync-unpack` | The adapter versions that a worker installs, when `INFRAHUB_SYNC_ADAPTER_UNPACK_DIR` names it. The image creates it owned by `10001:10001`. |
 
 Hand each mount to the runtime user. A mount takes its own ownership, so a bare
 `--tmpfs` arrives owned by root and the container cannot write to it however the image

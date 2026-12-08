@@ -117,7 +117,7 @@ class PreheatSite:
         return recover_sample_directory(version, stored, work)
 
     def settings(self, install: Callable[..., Path] | None = None) -> AdapterLoadSettings:
-        return AdapterLoadSettings(cache_directory=None, unpack_directory=self.unpack, install=install or self.recover)
+        return AdapterLoadSettings(unpack_directory=self.unpack, install=install or self.recover)
 
     def pre_heat(
         self,
@@ -434,7 +434,7 @@ def test_the_pre_heat_of_a_worker_with_no_unpack_directory_installs_nothing(site
     site.install("1.0.0")
     pre_heat = AdapterPreheat(
         site.projection,
-        AdapterLoadSettings(cache_directory=None, install=site.recover),
+        AdapterLoadSettings(install=site.recover),
         host_name=HOST,
         started_at=STARTED,
     )
@@ -579,7 +579,7 @@ def test_two_active_versions_larger_than_the_size_limit_both_stay_installed_and_
     )
     pre_heat = AdapterPreheat(
         store,
-        AdapterLoadSettings(limits=limits, cache_directory=None, unpack_directory=site.unpack, install=store.install),
+        AdapterLoadSettings(limits=limits, unpack_directory=site.unpack, install=store.install),
         host_name=HOST,
         started_at=STARTED,
     )
@@ -620,7 +620,7 @@ def test_an_install_longer_than_the_stale_time_keeps_the_row_of_the_worker_fresh
 
     pre_heat = AdapterPreheat(
         store,
-        AdapterLoadSettings(cache_directory=None, unpack_directory=site.unpack, install=install),
+        AdapterLoadSettings(unpack_directory=site.unpack, install=install),
         host_name=HOST,
         started_at=STARTED,
         refresh_seconds=0.02,

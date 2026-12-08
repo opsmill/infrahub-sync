@@ -34,7 +34,6 @@ from pydantic_core import to_json
 
 from infrahub_sync.adapter_files.declaration import AdapterDeclaration, AdapterDeclarationError
 from infrahub_sync.adapter_files.loading import (
-    DEFAULT_CACHE_DIRECTORY,
     AdapterLoadError,
     AdapterLoadSettings,
     load_registered_adapter,
@@ -1046,10 +1045,6 @@ def _earlier_proposed_changes_reader(
     return read
 
 
-# Where this worker keeps the cache of `uv` of a recovery of a Git install (spec 031).
-_ADAPTER_CACHE_DIRECTORY: Path | None = DEFAULT_CACHE_DIRECTORY
-
-
 @contextmanager
 def _loaded_adapters_released() -> Iterator[None]:
     """Release what the loading step of the stage left in this process, however the stage ends."""
@@ -1065,7 +1060,7 @@ def _adapter_load_settings() -> AdapterLoadSettings:
     Raises:
         AdapterSettingsError: a variable holds a value that is not accepted.
     """
-    return adapter_load_settings(_ADAPTER_CACHE_DIRECTORY)
+    return adapter_load_settings()
 
 
 def _settings_for_run(run_id: str, credentials: _RunCredentials | None) -> AdapterLoadSettings:

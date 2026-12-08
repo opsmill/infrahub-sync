@@ -153,9 +153,6 @@ AdapterLoadCause = Literal[
 The last three are the codes of the download step, which a failed install by a run reuses (T230).
 """
 
-DEFAULT_CACHE_DIRECTORY: Final = Path("/var/lib/infrahub-sync/adapters")
-"""Where a worker keeps the cache of ``uv`` for the install of a version, below ``uv``."""
-
 _LIBRARY_CAUSES: Final = frozenset({"adapter-library-version", "adapter-library-provided", "adapter-library-missing"})
 # The codes of the download step that end a run whose install of its version failed (T230).
 _INSTALL_CAUSES: Final = frozenset(
@@ -256,7 +253,6 @@ class AdapterEntryOutsideDirectoryError(RuntimeError):
 class AdapterLoadSettings:
     """The deployment settings of the loading step. The caller reads them and passes them in.
 
-    ``cache_directory`` holds the cache of ``uv`` of an install, or is ``None`` for no cache.
     ``unpack_directory`` is the value of ``INFRAHUB_SYNC_ADAPTER_UNPACK_DIR``, or ``None`` for the
     scratch directory of the stage. ``install`` installs a version from its stored source, whose
     SHA-256 the loading step checked, into a scratch directory, and returns the directory
@@ -264,7 +260,6 @@ class AdapterLoadSettings:
     """
 
     limits: ArchiveLimits = DEFAULT_ARCHIVE_LIMITS
-    cache_directory: Path | None = DEFAULT_CACHE_DIRECTORY
     unpack_directory: Path | None = None
     install: Callable[[AdapterVersion, StoredSource, Path], Path] | None = None
 

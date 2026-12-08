@@ -443,10 +443,10 @@ during an install, and the worker applies it again when it installs the version.
 ### Installed adapter versions on the worker {#installed-adapter-versions}
 
 Each worker installs every active adapter version into `INFRAHUB_SYNC_ADAPTER_UNPACK_DIR`, from the
-stored source of the version and the package indexes, and keeps the cache of `uv` beside the
-installed versions. It removes the directory of a version that is no longer active and that no run
-uses, after each install pass and every 60 seconds. It does not remove anything from the cache of
-`uv`, which grows with each new library version. The [Compose
+stored source of the version and the package indexes. Each install downloads its wheels into a `uv`
+cache of its own, checks each wheel against the SHA-256 that `uv.lock` records, and removes that cache
+when the install ends. The worker removes the directory of a version that is no longer active and
+that no run uses, after each install pass and every 60 seconds. The [Compose
 deployment](./compose-deployment.mdx#adapter-unpack-directory) describes the same behavior.
 
 An adapter with compiled code, such as `ipfabricsync` and `msgraphsync`, loads only from a directory

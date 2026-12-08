@@ -91,7 +91,7 @@ def test_the_pre_heat_installs_on_a_notification_and_reads_everything_again_afte
     assert first is not None
     pre_heat = AdapterPreheat(
         projection,
-        AdapterLoadSettings(cache_directory=None, unpack_directory=unpack, install=recover_sample_directory),
+        AdapterLoadSettings(unpack_directory=unpack, install=recover_sample_directory),
         host_name="sync-worker-postgresql",
         started_at=_STARTED,
         listen=lambda: postgresql_listener(schema.dsn),

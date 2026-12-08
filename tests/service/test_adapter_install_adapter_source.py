@@ -811,9 +811,7 @@ def test_private_git_install_recovers_on_a_new_worker_and_reuses_the_verified_co
             run = site.api.store.lookup_run(run_id).value
             assert run is not None
             flow_id = run.prefect_executions[-1].flow_run_id
-            settings = AdapterLoadSettings(
-                cache_directory=tmp_path / disk / "cache", unpack_directory=tmp_path / disk / "imports"
-            )
+            settings = AdapterLoadSettings(unpack_directory=tmp_path / disk / "imports")
             monkeypatch.setattr(worker_install, "install_version", counting)
             install = worker_install.stored_source_installer(settings, network=network)
             with worker_claim_scope() as proof:
@@ -829,7 +827,6 @@ def test_private_git_install_recovers_on_a_new_worker_and_reuses_the_verified_co
                         package=package,
                         scratch=tmp_path,
                         settings=AdapterLoadSettings(
-                            cache_directory=settings.cache_directory,
                             unpack_directory=settings.unpack_directory,
                             install=install,
                         ),

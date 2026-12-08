@@ -605,8 +605,9 @@ volumes:
   - "sync-worker-adapters:/var/lib/infrahub-sync-unpack"
 ```
 
-- The installed versions are in `installed/` of the volume, and the cache of `uv` is in `uv/` beside
-  it. Both are on one file system, so `uv` links files instead of copying them.
+- The installed versions are in `installed/` of the volume. Each install downloads its wheels into a
+  `uv` cache of its own in a scratch directory below `installed/`, checks each wheel against the SHA-256 that `uv.lock` records,
+  and removes that cache when the install ends.
 - Docker mounts a named volume without the option `noexec`, so the worker can load compiled code from
   it. The adapters `ipfabricsync` and `msgraphsync` use libraries with compiled code. The three scratch
   mounts of the Sync services are `tmpfs` mounts with `noexec`.
@@ -621,8 +622,7 @@ volumes:
   is no longer active and that no running stage uses, and what a stopped install left. It never
   removes an active version, whatever its size. A version that a run still uses is removed at the next
   pass after the run ends.
-- The worker does not remove anything from the cache of `uv`. The cache grows on the volume with each
-  new library version. To empty it, stop the worker, remove the volume with
+- To remove every installed version, stop the worker, remove the volume with
   `docker volume rm <project>_sync-worker-adapters`, and start the worker again; it installs every
   active version again.
 - All replicas of `sync-worker` on one host share the one volume. A worker marks the directory that a

@@ -23,14 +23,13 @@ from __future__ import annotations
 
 import platform
 from dataclasses import replace
-from pathlib import Path
 from typing import TYPE_CHECKING
 
 from infrahub_sync.adapter_files.archive import DEFAULT_ARCHIVE_LIMITS, ArchiveLimits
 from infrahub_sync.adapter_files.declaration import parse_declaration
 from infrahub_sync.adapter_files.git_runtime import prepare_directory
 from infrahub_sync.adapter_files.libraries import check_libraries, packaged_provided_libraries, target_of
-from infrahub_sync.adapter_files.loading import DEFAULT_CACHE_DIRECTORY, AdapterLoadSettings
+from infrahub_sync.adapter_files.loading import AdapterLoadSettings
 from infrahub_sync.adapter_files.process_group import Deadline
 from infrahub_sync.adapter_files.source_archive import check_source
 from infrahub_sync.product_store.adapter_sources_stored import unpack_source
@@ -40,6 +39,7 @@ from .settings import adapter_max_members, adapter_unpack_dir, adapter_unpacked_
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+    from pathlib import Path
 
     from infrahub_sync.adapter_files.libraries import ProvidedLibraries
     from infrahub_sync.product_store.adapter_sources_stored import StoredSource
@@ -76,7 +76,6 @@ def install_version(  # pylint: disable=too-many-arguments
     *,
     network: RuntimeNetwork,
     limits: ArchiveLimits,
-    cache_directory: Path | None = None,
     provided: ProvidedLibraries | None = None,
     machine: str | None = None,
     uv: str | None = None,
@@ -85,9 +84,9 @@ def install_version(  # pylint: disable=too-many-arguments
     """Install the stored source ``stored`` into the scratch directory ``work``, and return the directory.
 
     The caller checked the SHA-256 of ``stored`` against the version row. ``network`` holds the
-    package indexes, the proxy variables and the certificates of this worker; ``cache_directory`` the
-    cache of ``uv``, or ``None`` for a cache in ``work``. ``libraries`` is the text of the stored
-    libraries of the version: the ``METADATA`` of the installed wheels is compared with it (FR-102).
+    package indexes, the proxy variables and the certificates of this worker. The cache of ``uv`` is
+    in ``work``, private to this install. ``libraries`` is the text of the stored libraries of the
+    version: the ``METADATA`` of the installed wheels is compared with it (FR-102).
 
     Raises:
         SourceArchiveError: the files of the stored source break a rule of a source.
@@ -114,7 +113,6 @@ def install_version(  # pylint: disable=too-many-arguments
         ca_bundle=network.ca_bundle,
         proxy=network.proxy,
         uv=uv,
-        cache_directory=cache_directory,
         libraries=libraries,
     )
     declaration = parse_declaration(prepared.view.declaration)
@@ -132,7 +130,6 @@ def stored_source_installer(
     The install compares the installed wheels with the stored libraries of the version (FR-102).
     ``install_version`` is read when the installer is called, so a test can replace it.
     """
-    cache = None if settings.cache_directory is None else Path(settings.cache_directory) / "uv"
 
     def install(version: AdapterVersion, stored: StoredSource, work: Path) -> Path:
         return install_version(
@@ -140,20 +137,17 @@ def stored_source_installer(
             work,
             network=network,
             limits=settings.limits,
-            cache_directory=cache,
             libraries=version.libraries,
         )
 
     return install
 
 
-def adapter_load_settings(fallback_cache: Path | None = DEFAULT_CACHE_DIRECTORY) -> AdapterLoadSettings:
+def adapter_load_settings() -> AdapterLoadSettings:
     """Return the loading settings of this worker, read from its environment, with no install.
 
-    The installed versions are below ``INFRAHUB_SYNC_ADAPTER_UNPACK_DIR``. When it is set, the cache
-    of ``uv`` is on the same volume, in ``<unpack directory>/uv`` beside ``installed``, so that ``uv``
-    links files instead of copying them (FR-030a, T256). When it is unset, the cache is below
-    ``fallback_cache``.
+    The installed versions are below ``INFRAHUB_SYNC_ADAPTER_UNPACK_DIR`` (FR-030a, T256). Each install
+    downloads its wheels into a cache in its own scratch directory, which no other install reads.
 
     Raises:
         AdapterSettingsError: a variable holds a value that is not accepted.
@@ -165,7 +159,6 @@ def adapter_load_settings(fallback_cache: Path | None = DEFAULT_CACHE_DIRECTORY)
             max_unpacked_bytes=adapter_unpacked_max_bytes(),
             max_members=adapter_max_members(),
         ),
-        cache_directory=fallback_cache if unpack is None else unpack,
         unpack_directory=unpack,
     )
 

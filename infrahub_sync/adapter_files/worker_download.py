@@ -12,6 +12,11 @@ states the rules. The step reaches the network and runs no code of the project:
   ``--python-version`` and ``--python-platform`` (``<machine>-manylinux_<glibc>``, the C library of
   the image). Installing a wheel runs no code; ``uv`` writes the console scripts of a wheel into
   ``bin/`` and copies a ``.pth`` file, and the build process removes both.
+- Every install downloads its wheels into a cache of its own, ``<directory>/cache``, and ``uv`` checks
+  each downloaded wheel against the SHA-256 of the lock (``--require-hashes``). No install reads a
+  cache that another install or an adapter can write, and no install runs with ``--offline``:
+  ``uv`` does not hash the unpacked files of its cache again, so a file changed in a shared cache
+  would be installed as it is.
 - The package index of each library (FR-068, research R25, fifth session): the index that its
   ``uv.lock`` entry names, when that address is the main index or an additional index of the setting;
   otherwise the main index, and when the main index does not hold the locked file, each additional
@@ -295,7 +300,6 @@ class _Run:
     deadline: Deadline
     secrets: tuple[str, ...]
     proxy: Mapping[str, str] = field(default_factory=dict)
-    cache_directory: Path | None = None
     count: int = 0
 
     def install(self, index: PackageIndex, packages: Sequence[LockedPackage]) -> bool:
@@ -320,7 +324,7 @@ class _Run:
             "--target",
             str(self.directory / "libraries"),
             "--cache-dir",
-            str(self.cache_directory or self.directory / "cache"),
+            str(self.directory / "cache"),
             "--python-version",
             self.target.python_version,
             "--python-platform",
@@ -337,12 +341,6 @@ class _Run:
         ]
         env = uv_environment(index, self.ca_bundle, proxy=self.proxy)
         try:
-            if self.cache_directory is not None and self.cache_directory.is_dir():
-                cached = run_in_process_group(
-                    [*arguments, "--offline"], env=env, cwd=self.directory, deadline=self.deadline
-                )
-                if cached.returncode == 0:
-                    return True
             finished = run_in_process_group(
                 arguments,
                 env=env,
@@ -401,7 +399,6 @@ def _install_from(run: _Run, index: PackageIndex, packages: Sequence[LockedPacka
 def download_libraries(  # pylint: disable=too-many-arguments
     packages: Iterable[LockedPackage],
     *,
-    cache_directory: Path | None = None,
     target: Target,
     setting: PackageIndexSetting,
     directory: Path,
@@ -414,8 +411,9 @@ def download_libraries(  # pylint: disable=too-many-arguments
     """Install the wheels of ``packages`` into ``directory/libraries``, and return that directory.
 
     ``packages`` are the libraries that the file carries (:meth:`ProjectLock.libraries`). ``directory``
-    is a new, empty directory of the step; the step also writes its requirement files and the cache
-    of ``uv`` there. ``ca_bundle`` is the file of certificates to trust, ``uv`` the program (the
+    is a new, empty directory of the step, private to this install; the step also writes its
+    requirement files there, and ``uv`` downloads the wheels into ``directory/cache``, a cache that
+    no other install reads (module docstring). ``ca_bundle`` is the file of certificates to trust, ``uv`` the program (the
     ``uv`` on the path by default) and ``python`` the interpreter that ``uv`` reads the layout of the
     target directory from (this interpreter by default). ``proxy`` holds the proxy variables of the
     caller, which each run of ``uv`` takes (FR-073a).
@@ -433,7 +431,6 @@ def download_libraries(  # pylint: disable=too-many-arguments
     (directory / "libraries").mkdir(parents=True, exist_ok=True)
     run = _Run(
         uv=program,
-        cache_directory=cache_directory,
         python=python or sys.executable,
         target=target,
         directory=directory,
