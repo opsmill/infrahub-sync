@@ -62,8 +62,8 @@ class NoSupportedAdapterVersionError(Exception):
 class ConversionDeclarations:
     """The declarations one conversion reads: the source adapter's, then the Sync package's.
 
-    ``source`` is the declaration of the source adapter read from an adapter file or the Sync
-    API, or ``None`` when the source adapter comes from the Sync package. ``registered`` names
+    ``source`` is the declaration of the source adapter read from the Sync API, or ``None`` when
+    the Sync API holds none for it: the Infrahub adapter, or an adapter with no active version. ``registered`` names
     the adapters that have an active version in the Sync API; :meth:`names` lists them with the Sync package's,
     for a refusal of a name that none of them holds.
     """
@@ -100,8 +100,8 @@ class ConversionDeclarations:
 def needs_declaration(source_name: str) -> bool:
     """Return whether the source adapter's declaration comes from the Sync API.
 
-    The Infrahub adapter and the generic REST API adapter are part of Sync: their declarations
-    always come from the Sync package (FR-022b, FR-076).
+    The Infrahub adapter is part of Sync: its declaration always comes from the Sync package
+    (FR-022b). Every other adapter, the generic REST API adapter included, is installed.
     """
     return source_name not in SYNC_ADAPTER_NAMES
 
@@ -112,8 +112,7 @@ def declarations_from_api(client: AdapterVersionReader, source_name: str) -> Con
     The declaration is the one of the active version of ``source_name`` (spec 031, FR-022). With
     no active version, the declarations hold none for the source adapter, so the conversion refuses
     it as registration does (``missing-adapter``): an Adapter Manager installs the adapter with
-    ``infrahub-sync adapters install``, or the engineer passes ``--adapter-file``. The Sync package
-    holds only the Infrahub declaration.
+    ``infrahub-sync adapters install``. The Sync package holds only the Infrahub declaration.
 
     Raises:
         NoSupportedAdapterVersionError: the active version does not support the version of the

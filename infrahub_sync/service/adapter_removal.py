@@ -164,6 +164,12 @@ class AdapterRemovals:
             status=_REMOVED_STATUS,
             body_for=self._answer_body,
         )
+        # The receipt is released on every exit but an answer, a stop that is not an `Exception`
+        # included, so a retry with the same key runs again instead of answering
+        # `409 idempotency-in-progress` (issue 469). The release names the claim time: after the
+        # transaction that stored the answer the receipt is `accepted`, and after a lost claim a newer
+        # attempt holds it, so in both cases the release changes nothing.
+        removed = False
         try:
             change = projection.remove_adapter_version(
                 name,
@@ -174,23 +180,21 @@ class AdapterRemovals:
                 answer=answer,
                 secrets=self._secrets,
             )
+            removed = True
         except ReceiptClaimLostError:
-            # A newer attempt holds the receipt: the release leaves its claim in place.
-            projection.release_mutation(stored.receipt_id, claimed_at=claimed_at, secrets=self._secrets)
+            # A newer attempt holds the receipt: the release in `finally` leaves its claim in place.
             logger.warning("adapter removal claim lost", adapter=name, version=version, mutation_id=stored.receipt_id)
             raise ServiceAPIError(
                 409, "idempotency-in-progress", _IN_PROGRESS_MESSAGE, mutation_id=stored.receipt_id
             ) from None
         except AdapterVersionNotFoundError:
-            projection.release_mutation(stored.receipt_id, claimed_at=claimed_at, secrets=self._secrets)
             raise self._refusal(request, 404, "adapter-version-not-found", _NOT_FOUND_MESSAGE) from None
         except AdapterVersionActiveError as error:
-            projection.release_mutation(stored.receipt_id, claimed_at=claimed_at, secrets=self._secrets)
             message = _ACTIVE_MESSAGE.format(version=error.version.adapter_version, name=error.version.adapter_name)
             raise self._refusal(request, 409, "adapter-version-active", message) from None
-        except Exception:
-            projection.release_mutation(stored.receipt_id, claimed_at=claimed_at, secrets=self._secrets)
-            raise
+        finally:
+            if not removed:
+                projection.release_mutation(stored.receipt_id, claimed_at=claimed_at, secrets=self._secrets)
         completed = projection.lookup_mutation(stored.actor, stored.key_digest).value
         logger.info(
             "adapter version removal answered",

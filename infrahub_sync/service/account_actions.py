@@ -844,9 +844,14 @@ def review_role_request(
 ) -> RoleRequestResource:
     """Make one independent terminal decision and present account names."""
     receipt = _role_receipt(service, principal.actor, key, decision, request_id, body={})
-    request = service.accounts.projection.review_role_request(
-        receipt, approve=decision == "approve", credential_id=principal.credential_id
-    )
+    try:
+        request = service.accounts.projection.review_role_request(
+            receipt, approve=decision == "approve", credential_id=principal.credential_id
+        )
+    except RoleDecisionError as exc:
+        # The account whose role the request changes; a request that does not exist names none.
+        target = exc.account_id or principal.actor
+        raise decision_refusal(service, principal.actor, target, "decide-role-request", str(exc)) from None
     return _public_requests(service, (request,))[0]
 
 

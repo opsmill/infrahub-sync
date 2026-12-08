@@ -2,7 +2,8 @@
 
 One case for each stop point of ``quickstart.md`` section 1, for each change: create, set token and
 delete. A stop is a ``ProcessStop`` raised from a patched call: it passes every ``except Exception`` of
-the service, as the end of the process does, so no handler releases the receipt.
+the service, as the end of the process does, so no handler releases the receipt. The request is sent
+inside ``killed_process``, because a killed process runs no ``finally`` either.
 
 The projection reads the real time for a claim, so a case cannot move a clock past the reclaim age. The
 cases that retry after the reclaim age build the store with a reclaim age of zero; the case of a request
@@ -33,7 +34,7 @@ from infrahub_sync.service.events import (
     ADAPTER_SOURCE_TOKEN_CHANGED,
 )
 from tests.helpers.stored_credentials import TEST_ENCRYPTION_KEY
-from tests.product_store.receipt_helpers import ProcessStop
+from tests.product_store.receipt_helpers import ProcessStop, killed_process
 from tests.service.account_api import AccountApi, build_account_api
 from tests.service.adapter_access_api import admin_headers, store_dump
 
@@ -193,7 +194,7 @@ def test_interrupted_adapter_source_change_after_the_commit_returns_the_stored_a
         raise ProcessStop
 
     monkeypatch.setattr(api.store, operation.method, change_then_stop)
-    with pytest.raises(ProcessStop):
+    with killed_process(api.store), pytest.raises(ProcessStop):
         operation.send(api)
     monkeypatch.setattr(api.store, operation.method, change)
     assert receipts.current().state == "accepted"
@@ -223,7 +224,7 @@ def test_interrupted_adapter_source_change_inside_the_transaction_saves_nothing_
         return build_event(event_type, **arguments)
 
     monkeypatch.setattr(adapter_access_actions, "adapter_access_event", stop_at_the_event)
-    with pytest.raises(ProcessStop):
+    with killed_process(api.store), pytest.raises(ProcessStop):
         operation.send(api)
     monkeypatch.setattr(adapter_access_actions, "adapter_access_event", build_event)
 
@@ -250,7 +251,7 @@ def test_interrupted_adapter_source_change_after_the_claim_and_the_retry_makes_i
     change = getattr(api.store, operation.method)
 
     monkeypatch.setattr(api.store, operation.method, _stop)
-    with pytest.raises(ProcessStop):
+    with killed_process(api.store), pytest.raises(ProcessStop):
         operation.send(api)
     monkeypatch.setattr(api.store, operation.method, change)
     assert receipts.current().state == "processing"
@@ -271,7 +272,7 @@ def test_interrupted_adapter_source_change_in_progress_is_refused_before_the_rec
     change = getattr(api.store, operation.method)
 
     monkeypatch.setattr(api.store, operation.method, _stop)
-    with pytest.raises(ProcessStop):
+    with killed_process(api.store), pytest.raises(ProcessStop):
         operation.send(api)
     monkeypatch.setattr(api.store, operation.method, change)
 

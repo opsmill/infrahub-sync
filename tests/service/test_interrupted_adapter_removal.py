@@ -2,7 +2,8 @@
 
 One case for each stop point of ``quickstart.md`` section 1. A stop is a ``ProcessStop`` raised from a
 patched call: it passes every ``except Exception`` of the service, as the end of the process does, so
-no handler releases the receipt.
+no handler releases the receipt. The request is sent inside ``killed_process``, because a killed
+process runs no ``finally`` either.
 
 The projection reads the real time for a claim, so a case cannot move a clock past the reclaim age. The
 cases that retry after the reclaim age build the store with a reclaim age of zero; the case of a request
@@ -24,7 +25,7 @@ from infrahub_sync.product_store import MutationReceipt, ProductProjection
 from infrahub_sync.product_store.store import FileArtifactStore, SQLiteRunStore
 from infrahub_sync.service import adapter_removal
 from infrahub_sync.service.events import ADAPTER_REMOVED
-from tests.product_store.receipt_helpers import ProcessStop
+from tests.product_store.receipt_helpers import ProcessStop, killed_process
 from tests.product_store.sample_adapters import SAMPLE, register_adapter_file
 from tests.service.account_api import AccountApi, build_account_api
 
@@ -113,7 +114,7 @@ def test_interrupted_removal_after_the_commit_returns_the_stored_answer(
         raise ProcessStop
 
     monkeypatch.setattr(api.store, "remove_adapter_version", remove_then_stop)
-    with pytest.raises(ProcessStop):
+    with killed_process(api.store), pytest.raises(ProcessStop):
         _remove(api)
     monkeypatch.setattr(api.store, "remove_adapter_version", remove)
     assert receipts.current().state == "accepted"
@@ -140,7 +141,7 @@ def test_interrupted_removal_inside_the_transaction_saves_nothing_and_the_retry_
         return build_event(event_type, **arguments)
 
     monkeypatch.setattr(adapter_removal, "adapter_event", stop_at_the_removed_event)
-    with pytest.raises(ProcessStop):
+    with killed_process(api.store), pytest.raises(ProcessStop):
         _remove(api)
     monkeypatch.setattr(adapter_removal, "adapter_event", build_event)
 
@@ -169,7 +170,7 @@ def test_interrupted_removal_after_the_claim_and_the_retry_removes_the_version(
         raise ProcessStop
 
     monkeypatch.setattr(api.store, "remove_adapter_version", stop)
-    with pytest.raises(ProcessStop):
+    with killed_process(api.store), pytest.raises(ProcessStop):
         _remove(api)
     monkeypatch.setattr(api.store, "remove_adapter_version", remove)
     assert receipts.current().state == "processing"
@@ -193,7 +194,7 @@ def test_interrupted_removal_in_progress_is_refused_before_the_reclaim_age(
         raise ProcessStop
 
     monkeypatch.setattr(api.store, "remove_adapter_version", stop)
-    with pytest.raises(ProcessStop):
+    with killed_process(api.store), pytest.raises(ProcessStop):
         _remove(api)
     monkeypatch.setattr(api.store, "remove_adapter_version", remove)
 

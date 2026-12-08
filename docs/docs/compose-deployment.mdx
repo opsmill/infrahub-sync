@@ -674,7 +674,8 @@ When an Adapter Manager or an Adapter Manager or an administrator installs an ad
 network during the request:
 
 - The fetch reaches the `https://` address of the adapter source, and follows no redirect. The fetch
-  of one install may take 600 seconds; this limit has no setting.
+  and the reads of the package indexes of one install may take 600 seconds together; this limit has
+  no setting.
 - The check of the libraries reaches the main package index and each additional index, and reads the
   metadata of each wheel that the lock of the adapter names. With the default, the public Python
   Package Index, these are `pypi.org` and `files.pythonhosted.org`.

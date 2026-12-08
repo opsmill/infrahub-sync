@@ -943,6 +943,18 @@ def _infrahub_reachable(address: str) -> bool:
     return True
 
 
+def _sync_api_reachable(address: str) -> bool:
+    """Report whether the Sync API answers at all; a stopped stack lets the suite report itself."""
+    import httpx  # noqa: PLC0415 -- lazy so importing the tasks package never requires the service extras
+
+    try:
+        # A proxy of the host must not answer for the Sync API of this stack.
+        httpx.get(f"{address}/api/health", timeout=5, trust_env=False)
+    except httpx.HTTPError:
+        return False
+    return True
+
+
 def _start_settings(context: Context, network: str = "", preset: str = "") -> DevSettings:
     """The settings of a task that starts a preset, refused when it would expose Infrahub."""
     settings = dev_settings(context, infrahub_network=network, preset=preset)
@@ -1342,15 +1354,44 @@ def dev_seed(context: Context) -> None:
     load_smoke_dataset(context, settings.infrahub_url, settings.infrahub_admin_token)
 
 
+def _smoke_environment(settings: DevSettings) -> dict[str, str]:
+    """The Sync API token that `dev.smoke` installs the NetBox adapter with, as `_install_demo_adapter` reads it.
+
+    Raises:
+        DevStackError: the `admin` account's token comes from ADMIN_ACCOUNT_TOKEN and the shell sets
+            no INFRAHUB_SYNC_API_TOKEN.
+    """
+    if bearer_label(settings.admin_token) == API_TOKEN:
+        return {SYNC_TOKEN_VARIABLE: API_TOKEN}
+    if os.environ.get(SYNC_TOKEN_VARIABLE):
+        return {}
+    msg = (
+        f"the `admin` account's API token comes from ADMIN_ACCOUNT_TOKEN; set {SYNC_TOKEN_VARIABLE} "
+        "to that token, or to another API token, before `uv run invoke dev.smoke`"
+    )
+    raise DevStackError(msg)
+
+
 @task(name="smoke")
 def dev_smoke(context: Context) -> None:
-    """Seed the smoke dataset, then run the smoke suite against the running stack."""
+    """Seed the smoke dataset and install the NetBox adapter, then run the smoke suite against the running stack.
+
+    The NetBox package rows of the suite register a package whose source is `netbox`, which
+    registration refuses without an installed version (`missing-adapter`). The task installs the
+    version that `dev.demo` installs, from `opsmill/infrahub-sync-adapters` at a pinned commit: the
+    Sync API reads GitHub, so the stack needs access to the network. While that repository is
+    private, set INFRAHUB_SYNC_DEV_ADAPTER_SOURCE_TOKEN to a token that can read it. An install of
+    the active version changes nothing. When the Sync API does not answer, the task installs nothing
+    and the suite reports the stack's state; a refused install stops the task before the suite.
+    """
     settings = _seed_settings(context)
     # The seed and the suite write; neither may reach a stack of another Compose project.
     mismatch = smoke_stack_mismatch(context, settings)
     if mismatch is not None:
         msg = f"{mismatch}; the smoke dataset and the smoke suite write only to the stack that dev.smoke names"
         raise DevStackError(msg)
+    # Before the seed writes: a missing token stops the task with nothing written.
+    environment = _smoke_environment(settings)
     stack = "dev"
     if in_dependencies_mode(context, settings):
         print(
@@ -1363,6 +1404,10 @@ def dev_smoke(context: Context) -> None:
         load_smoke_dataset(context, settings.infrahub_url, settings.infrahub_admin_token)
     else:
         print(f" - [{NAMESPACE}] Infrahub is not reachable; the smoke suite will report the stack's state")
+    if _sync_api_reachable(settings.sync_api_url):
+        _install_demo_adapter(settings, environment)
+    else:
+        print(f" - [{NAMESPACE}] The Sync API is not reachable; the smoke suite will report the stack's state")
     print(f" - [{NAMESPACE}] Running the smoke suite against {settings.project}")
     with context.cd(ESCAPED_REPO_PATH):
         # Single-process deliberately: the suite's modules share one Infrahub branch and
@@ -1560,7 +1605,7 @@ DEMO_ADAPTER_SOURCE = "opsmill"
 DEMO_ADAPTER_ADDRESS = "https://github.com/opsmill/infrahub-sync-adapters.git"
 DEMO_ADAPTER_COMMIT = "1814498101e0e9c163ff32e249e587c6423cd021"
 DEMO_ADAPTER_DIRECTORY = "adapters/netbox"
-DEMO_ADAPTER_REASON = "Development stack: the adapter of the NetBox demo, installed by `invoke dev.demo`"
+DEMO_ADAPTER_REASON = "Development stack: the NetBox adapter, installed by `invoke dev.demo` or `invoke dev.smoke`"
 # The token that the adapter source of the demo uses to read the repository, while the repository is private.
 DEMO_ADAPTER_TOKEN_VARIABLE = "INFRAHUB_SYNC_DEV_ADAPTER_SOURCE_TOKEN"  # noqa: S105 - a variable name
 ADAPTER_SOURCE_NOT_FOUND_CODE = "adapter-source-not-found"

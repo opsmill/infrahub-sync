@@ -18,6 +18,7 @@ import ipaddress
 import socket
 import ssl
 import threading
+import time
 import zipfile
 from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -195,6 +196,8 @@ class PackageIndexServer:
     ) -> None:
         self.host = host
         self.seen: list[Seen] = []
+        # Seconds between two bytes of a body: an index that sends its answer slowly.
+        self.drip: float = 0.0
         self._credentials = credentials
         self._file_host = file_host
         self._files: dict[str, bytes] = {}
@@ -222,7 +225,16 @@ class PackageIndexServer:
                 self.send_header("Content-Type", content_type)
                 self.send_header("Content-Length", str(len(body)))
                 self.end_headers()
-                self.wfile.write(body)
+                if not server.drip:
+                    self.wfile.write(body)
+                    return
+                for index in range(len(body)):
+                    try:
+                        self.wfile.write(body[index : index + 1])
+                        self.wfile.flush()
+                    except OSError:
+                        return
+                    time.sleep(server.drip)
 
         self._httpd = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         self._httpd.socket = context.wrap_socket(self._httpd.socket, server_side=True)

@@ -149,8 +149,8 @@ The decision stands. The implementation of spec 031 changed these facts of the r
   file. An install fails with `502` when the repository or the package index does not answer, and a locked
   file that the index does not hold refuses the install. The Consequences said that a missing file or an index
   that cannot be reached is found only by the pre-heat or the first run; that is no longer the case.
-- **The fetch has a fixed time limit of 600 seconds**, with no setting. The CLI waits 660 seconds for the
-  answer of the install request.
+- **The fetch has a fixed time limit of 600 seconds**, with no setting, which the reads of the package
+  index share. The CLI waits 660 seconds for the answer of the install request.
 - **The size limit of a stored source** is `INFRAHUB_SYNC_ADAPTER_SOURCE_MAX_BYTES`, 16 MiB by default. A larger
   source is refused with `adapter-source-too-large` before anything is stored.
 - **Deleting an adapter source is not refused.** A version installed from it keeps running from its stored

@@ -39,7 +39,9 @@ if TYPE_CHECKING:
 #   A directory is removed or installed again only under an exclusive lock taken without waiting,
 #   so a directory in use is never removed.
 # - ``<sha256>.make``: a run that installs the directory holds an exclusive lock on it, so two runs
-#   that need it at the same time install it once.
+#   that need it at the same time install it once. The removal of the pre-heat takes it too, without
+#   waiting, before ``<sha256>.use``: an install turns its exclusive lease into a shared one under
+#   it, and on Linux ``flock`` releases the exclusive lock before it takes the shared one.
 # - ``.unpacking-<sha256>-*`` and ``.removing-*``: a directory being installed or being removed. One
 #   that a process left when it was stopped is removed by the next install of a directory, and by the
 #   pre-heat.
@@ -276,8 +278,11 @@ def remove_inactive_directories(root: Path, active: Collection[tuple[str, str]])
 
     ``active`` holds the ``(adapter name, version)`` of each active version: nothing below the
     directory of an active version is removed, whatever its size (FR-030c, T258). A directory is
-    removed only under an exclusive lock on ``<sha256>.use`` taken without waiting, so a directory
-    that a running stage leases stays until a later call. What a stopped install or removal left is
+    removed only under exclusive locks on ``<sha256>.make`` and then ``<sha256>.use``, both taken
+    without waiting, so a directory that a running stage leases, or that an install is making or
+    leasing, stays until a later call. The ``.make`` lock covers the moment when an install turns its
+    exclusive lease into a shared one: on Linux, ``flock`` releases the first lock before it takes
+    the second. What a stopped install or removal left is
     removed as well. The lock files stay.
     """
     kept = set(active)
@@ -288,13 +293,19 @@ def remove_inactive_directories(root: Path, active: Collection[tuple[str, str]])
         for entry in sorted(copies.iterdir()):
             if not COPY_NAME.fullmatch(entry.name):
                 continue
-            lease = _lock_without_waiting(copies / f"{entry.name}{USE_SUFFIX}")
-            if lease is None:
+            making = _lock_without_waiting(copies / f"{entry.name}{_MAKE_SUFFIX}")
+            if making is None:
                 continue
             try:
-                remove_copy(copies, entry.name)
+                lease = _lock_without_waiting(copies / f"{entry.name}{USE_SUFFIX}")
+                if lease is None:
+                    continue
+                try:
+                    remove_copy(copies, entry.name)
+                finally:
+                    os.close(lease)
             finally:
-                os.close(lease)
+                os.close(making)
 
 
 def _remove_abandoned(copies: Path, entry: Path, name: str) -> None:

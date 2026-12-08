@@ -16,6 +16,7 @@ from fastapi import FastAPI
 
 from infrahub_sync.account_roles import EVERY_ACCOUNT_PERMISSIONS
 from infrahub_sync.client import RoleChangeRequest, SyncClient
+from infrahub_sync.product_store.models import RelatedResource
 from infrahub_sync.service import account_actions
 from infrahub_sync.service.auth import StoreAccountResolver
 from infrahub_sync.service.permissions import Permission, Role
@@ -473,3 +474,29 @@ def test_a_delegated_action_refused_in_its_transaction_records_the_target(
     (refusal,) = [e for e in api.account_events() if e.outcome == "refused-forbidden"]
     assert (refusal.actor, refusal.operation) == (manager_id, operation)
     assert {resource.id for resource in refusal.related} == {manager_id, api.identifier("alice")}
+
+
+def test_a_refused_role_decision_is_recorded_against_the_account_of_the_request(role_accounts: RoleAccounts) -> None:
+    """The refusal names the account whose role the request changes, not the administrator who decided."""
+    api = role_accounts.api
+    admin = role_accounts.tokens["admin"]
+    manager = role_accounts.tokens["manager-one"]
+    api.store.set_account_role(api.identifier("manager-one"), Role.ACCOUNT_MANAGER, granted=True)
+    asked = api.call(
+        "POST",
+        "/accounts/alice/role-changes",
+        {**manager, "Idempotency-Key": "ask"},
+        json={"action": "grant", "role": "configuration-manager"},
+    )
+    assert asked.status_code == 202
+    path = f"/role-requests/{asked.json()['request_id']}/decision"
+    assert (
+        api.call("POST", path, {**admin, "Idempotency-Key": "approve"}, json={"decision": "approve"}).status_code == 200
+    )
+
+    refused = api.call("POST", path, {**admin, "Idempotency-Key": "decline"}, json={"decision": "decline"})
+
+    assert (refused.status_code, refused.json()["error"]["code"]) == (409, "role-request-conflict")
+    (event,) = api.refusals("refused-role-request-conflict")
+    assert event.actor == api.identifier("admin")
+    assert RelatedResource(kind="account", id=api.identifier("alice")) in event.related

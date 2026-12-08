@@ -653,8 +653,8 @@ def accounts_delete(
 ) -> None:
     """Delete an account. This cannot be reversed; `accounts disable` can.
 
-    The name, the password, the API tokens and the sessions of the account are removed. Its runs
-    and audit events stay, and display `Deleted account` and a short identifier, which
+    The name, the password, the API tokens and the sessions of the account are removed. Its runs,
+    role requests, role decisions and audit events stay, and display `Deleted account` and a short identifier, which
     this command prints. The name can be given to a new account, which has no right over the old
     runs.
     """

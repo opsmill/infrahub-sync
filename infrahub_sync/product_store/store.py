@@ -6091,61 +6091,78 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
         """
         with self._transaction() as cursor:
             before = account_statements.read_role_request(cursor, self._sql, receipt.resource_id)
-            subjects, custodians = account_statements.lock_access_participants(
-                cursor, self._sql, before.target_id, before.requester_id, receipt.actor
-            )
-            request = account_statements.read_role_request(cursor, self._sql, before.request_id)
-            account_statements.AccountAuthority(receipt.actor, credential_id).recheck(cursor, self._sql)
-            account_statements.require_manager(subjects, receipt.actor, administrator=True)
-            if receipt.actor in (request.target_id, request.requester_id):
-                raise account_statements.RoleDecisionError(account_statements.ROLE_CHANGE_FORBIDDEN)
-            granted = request.action == "grant"
-            target = None
-            if approve:
-                account_statements.require_manager(subjects, request.requester_id)
-                target = account_statements.require_target(subjects, request.target_id)
-                if granted:
-                    account_statements.require_custody(target, subjects, custodians, role=request.role)
-            state = "approved" if approve else "declined"
-            decision = request.model_copy(
-                update={"state": state, "decider_id": receipt.actor, "decided_at": receipt.created_at}
-            )
-            result = request if request.state != "pending" else decision
-            receipt = receipt.model_copy(update={"response_body": result.model_dump(mode="json")})
-            self._record_role_receipt(cursor, receipt)
-            if request.state != "pending":
-                if request.state != state:
-                    raise account_statements.RoleDecisionError(account_statements.ROLE_REQUEST_CONFLICT)
-                return request
-            if target is not None:
-                if (request.role in target.roles) == granted:
-                    raise account_statements.RoleDecisionError(account_statements.ROLE_REQUEST_CONFLICT)
-                account_statements.set_account_role(cursor, self._sql, request.target_id, request.role, granted=granted)
-            cursor.execute(
-                self._sql(
-                    "UPDATE account_role_requests SET state = ?, decider_id = ?, decided_at = ? WHERE request_id = ?"
+            try:
+                return self._decide_role_request(cursor, receipt, before, approve=approve, credential_id=credential_id)
+            except account_statements.RoleDecisionError as error:
+                # The refusal is recorded against the account whose role the request changes.
+                error.account_id = before.target_id
+                raise
+
+    def _decide_role_request(
+        self,
+        cursor: _Cursor,
+        receipt: MutationReceipt,
+        before: AccountRoleRequest,
+        *,
+        approve: bool,
+        credential_id: str | None,
+    ) -> AccountRoleRequest:
+        """Lock the parties of ``before``, recheck them and record the decision, in the caller's transaction."""
+        subjects, custodians = account_statements.lock_access_participants(
+            cursor, self._sql, before.target_id, before.requester_id, receipt.actor
+        )
+        request = account_statements.read_role_request(cursor, self._sql, before.request_id)
+        account_statements.AccountAuthority(receipt.actor, credential_id).recheck(cursor, self._sql)
+        account_statements.require_manager(subjects, receipt.actor, administrator=True)
+        if receipt.actor in (request.target_id, request.requester_id):
+            raise account_statements.RoleDecisionError(account_statements.ROLE_CHANGE_FORBIDDEN)
+        granted = request.action == "grant"
+        target = None
+        if approve:
+            account_statements.require_manager(subjects, request.requester_id)
+            target = account_statements.require_target(subjects, request.target_id)
+            if granted:
+                account_statements.require_custody(target, subjects, custodians, role=request.role)
+        state = "approved" if approve else "declined"
+        decision = request.model_copy(
+            update={"state": state, "decider_id": receipt.actor, "decided_at": receipt.created_at}
+        )
+        result = request if request.state != "pending" else decision
+        receipt = receipt.model_copy(update={"response_body": result.model_dump(mode="json")})
+        self._record_role_receipt(cursor, receipt)
+        if request.state != "pending":
+            if request.state != state:
+                raise account_statements.RoleDecisionError(account_statements.ROLE_REQUEST_CONFLICT)
+            return request
+        if target is not None:
+            if (request.role in target.roles) == granted:
+                raise account_statements.RoleDecisionError(account_statements.ROLE_REQUEST_CONFLICT)
+            account_statements.set_account_role(cursor, self._sql, request.target_id, request.role, granted=granted)
+        cursor.execute(
+            self._sql(
+                "UPDATE account_role_requests SET state = ?, decider_id = ?, decided_at = ? WHERE request_id = ?"
+            ),
+            (state, receipt.actor, receipt.created_at.isoformat(), request.request_id),
+        )
+        self._insert_event(
+            cursor,
+            AuditEvent(
+                event_id=f"a-{uuid4().hex}",
+                run_id=None,
+                actor=receipt.actor,
+                outcome=state,
+                reason=None,
+                operation=f"{receipt.operation}-{request.action}-{request.role.value}",
+                event_type="infrahub_sync.account.role_decided",
+                created_at=receipt.created_at,
+                related=tuple(
+                    RelatedResource(kind="account", id=i)
+                    for i in sorted({receipt.actor, request.requester_id, request.target_id})
                 ),
-                (state, receipt.actor, receipt.created_at.isoformat(), request.request_id),
-            )
-            self._insert_event(
-                cursor,
-                AuditEvent(
-                    event_id=f"a-{uuid4().hex}",
-                    run_id=None,
-                    actor=receipt.actor,
-                    outcome=state,
-                    reason=None,
-                    operation=f"{receipt.operation}-{request.action}-{request.role.value}",
-                    event_type="infrahub_sync.account.role_decided",
-                    created_at=receipt.created_at,
-                    related=tuple(
-                        RelatedResource(kind="account", id=i)
-                        for i in sorted({receipt.actor, request.requester_id, request.target_id})
-                    ),
-                    details=EventDetails(reason_detail={"request_id": request.request_id}),
-                ),
-            )
-            return decision
+                details=EventDetails(reason_detail={"request_id": request.request_id}),
+            ),
+        )
+        return decision
 
     def list_role_requests(self, actor: str, *, after: str, limit: int) -> tuple[AccountRoleRequest, ...]:
         """Read a cursor page scoped to the current manager.

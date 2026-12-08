@@ -244,4 +244,4 @@ This is an exception to the rule that start-up changes no existing table.
 
 ## Amendment, 2026-12-08: plan approval is removed
 
-[ADR 0071](0071-plan-approval-is-removed.md) removes plan approval from Infrahub Sync. `approve` no longer exists, and a configuration version keeps no approvals. The body above is unchanged; where it describes plan approval, this amendment takes precedence.
+[ADR 0071](0071-plan-approval-is-removed.md) removes plan approval from Infrahub Sync. `approve` no longer exists, and runs keep no approval record, so a configuration version has no approvals to keep. The body above is unchanged; where it describes plan approval, this amendment takes precedence.

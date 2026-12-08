@@ -590,8 +590,13 @@ uv run invoke dev.infrahub
 uv run invoke dev.smoke
 ```
 
-`dev.smoke` seeds the smoke dataset and then runs `pytest -m smoke tests/dev_stack/smoke -q`
-against the running stack. It writes: the seed creates a device on `main` and forks the
+`dev.smoke` seeds the smoke dataset, installs the NetBox adapter that `dev.demo` installs, and then
+runs `pytest -m smoke tests/dev_stack/smoke -q` against the running stack. The install reads
+`opsmill/infrahub-sync-adapters` on GitHub at a pinned commit, so the stack needs access to the
+network, and `INFRAHUB_SYNC_DEV_ADAPTER_SOURCE_TOKEN` while that repository is private. The NetBox
+package rows of the suite register a package whose source is `netbox`, which registration refuses
+without an installed version. When the Sync API does not answer, `dev.smoke` installs nothing and the
+suite runs. When the Sync API refuses the install, `dev.smoke` stops before the suite runs. It writes: the seed creates a device on `main` and forks the
 `preview-smoke` branch, and the suite drives real plan and apply runs against that branch.
 Every test in it skips rather than fails when the stack is not reachable. Every test also
 skips when the container that publishes the Sync API port belongs to another Compose project than

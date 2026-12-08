@@ -1,6 +1,6 @@
 # 27. An interrupted apply resumes from its saved position
 
-**Status**: Accepted; amended by [ADR 0071](0071-plan-approval-is-removed.md)
+**Status**: Accepted; amended by [ADR 0056](0056-a-lost-worker-resumes-automatically-when-the-site-allows-it.md) and [ADR 0071](0071-plan-approval-is-removed.md)
 **Date**: 2026-11-13, amended 2026-11-24 (see [Amendment, 2026-11-24](#amendment-2026-11-24-automatic-resume)), and 2026-12-08 (see [Amendment, 2026-12-08](#amendment-2026-12-08-plan-approval-is-removed))
 **Source**: `dev/specs/archive/016-resume-interrupted-apply/research.md` (R1, R2, R4, R5, R6, R7, R8, R11, R12, R13, R14)
 

@@ -210,7 +210,13 @@ ROLE_KEY_CONFLICT = "idempotency-conflict"
 
 
 class RoleDecisionError(ValueError):
-    """A fixed refusal code for a role or level decision under the subjects' locks."""
+    """A fixed refusal code for a role or level decision under the subjects' locks.
+
+    ``account_id`` is the account whose role the refused decision changes, when the refusal knows
+    it: the decision of a role request sets it to the target of the request.
+    """
+
+    account_id: str | None = None
 
 
 class AccountNameTakenError(ValueError):

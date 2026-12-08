@@ -491,3 +491,31 @@ def test_the_classes_that_a_run_loaded_stay_usable_after_the_removal(api: Accoun
     assert Path(module.__file__ or "").is_file()
     assert instance._runtime_models.source.adapter_class is adapter_class
     assert adapter_class.__name__ == "SampleAdapter"
+
+
+class _Stopped(BaseException):
+    """Stands in for a stop that is not an `Exception`, such as a cancellation or an interrupt."""
+
+
+def test_a_stop_during_the_removal_releases_its_retry_key(
+    api: AccountApi, files: dict[str, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Issue 469: a receipt left in progress would answer the retry `409 idempotency-in-progress`."""
+    install_adapter_file(api.store, files["1.0.0"])
+    _unfinished_run(api, "run-unfinished", "1.0.0")
+    install_adapter_file(api.store, files["1.1.0"], now=T0 + timedelta(hours=1))
+    real_remove = api.store.remove_adapter_version
+    stops = [_Stopped()]
+
+    def stopping_once(*arguments: Any, **keywords: Any) -> Any:  # noqa: ANN401 - the arguments of the removal
+        if stops:
+            raise stops.pop()
+        return real_remove(*arguments, **keywords)
+
+    monkeypatch.setattr(api.store, "remove_adapter_version", stopping_once)
+
+    with pytest.raises(_Stopped):
+        _remove(api, key="stopped")
+    retried = _remove(api, key="stopped")
+
+    assert retried.status_code == 200, retried.text

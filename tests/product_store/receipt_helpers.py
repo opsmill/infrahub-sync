@@ -8,6 +8,7 @@ the reclaim age instead of waiting.
 
 from __future__ import annotations
 
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
@@ -35,7 +36,28 @@ class ProcessStop(BaseException):
 
     It is not ``KeyboardInterrupt``: pytest treats a ``KeyboardInterrupt`` as the operator
     stopping the session, and ends the whole test run.
+
+    A ``finally`` still runs on it, which the end of a process never does. A test of a service
+    that releases its receipt in a ``finally`` sends the stopped request inside ``killed_process``.
     """
+
+
+@contextmanager
+def killed_process(store: Any) -> Iterator[None]:  # noqa: ANN401 - the projection or the record store.
+    """Make the receipt release of ``store`` change nothing inside the block, as after the end of a process.
+
+    A killed process runs no ``finally``, so the release that the service makes in a ``finally``
+    on every exit that is not an answer does not happen for the stopped request. A request sent
+    after the block releases as usual.
+    """
+
+    def no_release(*_arguments: Any, **_keywords: Any) -> None:  # noqa: ANN401
+        # A killed process runs no finally.
+        return
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(store, "release_mutation", no_release)
+        yield
 
 
 @dataclass

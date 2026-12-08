@@ -483,21 +483,24 @@ class AdapterActions:
             return replayed
         projection = self._access.projection
         receipt_id, claimed_at = self._claim(mutation, f"adapter-source:{body.adapter_source}")
+        # The receipt is released on every exit but an answer, a stop that is not an `Exception`
+        # included, so a retry with the same key runs again instead of answering
+        # `409 idempotency-in-progress` (issue 469). The release names the claim time: after the
+        # transaction that stored the answer the receipt is `accepted`, and after a lost claim a newer
+        # attempt holds it, so in both cases the release changes nothing.
+        answered = False
         try:
             self._install_adapter_source(principal, body, _Claim(receipt_id, claimed_at))
+            answered = True
         except ReceiptClaimLostError:
-            # A newer attempt holds the receipt: the release leaves its claim in place.
-            projection.release_mutation(receipt_id, claimed_at=claimed_at, secrets=self._secrets)
+            # A newer attempt holds the receipt: the release in `finally` leaves its claim in place.
             logger.warning("adapter install claim lost", adapter_source=body.adapter_source, mutation_id=receipt_id)
             raise ServiceAPIError(
                 409, "idempotency-in-progress", _IN_PROGRESS_MESSAGE, mutation_id=receipt_id
             ) from None
-        except ServiceAPIError:
-            projection.release_mutation(receipt_id, claimed_at=claimed_at, secrets=self._secrets)
-            raise
-        except Exception:
-            projection.release_mutation(receipt_id, claimed_at=claimed_at, secrets=self._secrets)
-            raise
+        finally:
+            if not answered:
+                projection.release_mutation(receipt_id, claimed_at=claimed_at, secrets=self._secrets)
         # The answer stored with the install or the check, so the first answer and a repeat are the same.
         completed = projection.lookup_mutation(principal.actor, mutation.key_digest).value
         assert completed is not None
@@ -1020,9 +1023,11 @@ def _answer(action: AdapterAction, *, libraries_checked: bool) -> AdapterActionA
 def install_result(action: AdapterAction, *, libraries_checked: bool = True) -> dict[str, Any]:
     """Return the status and the body of the answer of an install: ``201`` when the active version changed.
 
-    The install from an adapter source answers with it in the request (contracts/http-api.md).
+    The install from an adapter source answers with it in the request (contracts/http-api.md). The
+    active version changed when the install recorded a history entry, also for a kept version whose
+    row the install left unchanged.
     """
-    changed = not action.check and action.outcome in {"registered", "restored"}
+    changed = not action.check and action.changed_active_version
     status = _CHANGED_STATUS if changed else _UNCHANGED_STATUS
     return {"status": status, "body": _answer(action, libraries_checked=libraries_checked).model_dump(mode="json")}
 

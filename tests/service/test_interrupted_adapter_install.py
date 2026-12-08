@@ -2,7 +2,8 @@
 
 One case for each stop point of ``quickstart.md`` section 1, and the install with ``check``. A stop is a
 ``ProcessStop`` raised from a patched call: it passes every ``except Exception`` of the service, as the
-end of the process does, so no handler releases the receipt.
+end of the process does, so no handler releases the receipt. The request is sent inside
+``killed_process``, because a killed process runs no ``finally`` either.
 
 The repository is served over HTTPS by ``git http-backend`` in a thread of the test, and the package
 index by a thread of the test, as in ``test_adapter_install_adapter_source.py``. Nothing reaches
@@ -35,7 +36,7 @@ from infrahub_sync.service.settings import RUNTIME_INDEX_URL_ENV
 from tests.adapter_files.git_server import GIT, GitServer, TestRepository
 from tests.adapter_files.package_index import PackageIndexServer, TestAuthority, marker_library_wheel
 from tests.helpers.stored_credentials import TEST_ENCRYPTION_KEY
-from tests.product_store.receipt_helpers import ProcessStop
+from tests.product_store.receipt_helpers import ProcessStop, killed_process
 from tests.service.account_api import AccountApi, build_account_api
 from tests.service.adapter_access_api import admin_headers
 
@@ -178,7 +179,7 @@ def test_interrupted_install_after_the_commit_returns_the_stored_answer(
         raise ProcessStop
 
     monkeypatch.setattr(store, "install_adapter_version", install_then_stop)
-    with pytest.raises(ProcessStop):
+    with killed_process(store), pytest.raises(ProcessStop):
         site.install()
     monkeypatch.setattr(store, "install_adapter_version", install)
     assert site.receipt().state == "accepted"
@@ -204,7 +205,7 @@ def test_interrupted_install_inside_the_transaction_runs_again_after_the_reclaim
         return build
 
     monkeypatch.setattr(adapter_actions, "_installed_event", stopping_event)
-    with pytest.raises(ProcessStop):
+    with killed_process(site.api.store), pytest.raises(ProcessStop):
         site.install()
     assert site.receipt().state == "processing"
     assert site.api.store.read_adapter_version("marker", "1.0.0") is None
@@ -224,7 +225,7 @@ def test_interrupted_install_before_the_change_runs_again_after_the_reclaim_age(
     """The process stops after the claim, during the fetch: the retry installs as a first attempt."""
     fetch = adapter_actions.fetch_and_check
     _stop_on_fetch(monkeypatch)
-    with pytest.raises(ProcessStop):
+    with killed_process(site.api.store), pytest.raises(ProcessStop):
         site.install()
     assert site.receipt().state == "processing"
     monkeypatch.setattr(adapter_actions, "fetch_and_check", fetch)
@@ -276,7 +277,7 @@ def test_interrupted_install_in_progress_keeps_its_protection(
     site = _site(tmp_path, monkeypatch, authority, index, git_server, None)
     fetch = adapter_actions.fetch_and_check
     _stop_on_fetch(monkeypatch)
-    with pytest.raises(ProcessStop):
+    with killed_process(site.api.store), pytest.raises(ProcessStop):
         site.install()
     monkeypatch.setattr(adapter_actions, "fetch_and_check", fetch)
 
@@ -303,7 +304,7 @@ def test_interrupted_check_before_its_answer_runs_the_check_again_after_the_recl
         raise ProcessStop
 
     monkeypatch.setattr(store, "complete_mutation", stopping_complete)
-    with pytest.raises(ProcessStop):
+    with killed_process(store), pytest.raises(ProcessStop):
         site.install(check=True)
     monkeypatch.setattr(store, "complete_mutation", complete)
     assert site.receipt().state == "processing"

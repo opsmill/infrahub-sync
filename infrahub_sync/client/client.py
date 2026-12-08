@@ -128,8 +128,8 @@ _HEALTH_STATUS_BY_CODE = {200: "healthy", 503: "unhealthy"}
 _SERVICE_URL_ARG = "service_url"
 _TOKEN_ARG = "token"
 _TIMEOUT_ARG = "timeout"
-# The Sync API fetches and checks an adapter source during the install request, for at most 600 seconds
-# (contracts/http-api.md); the client waits for that answer with a margin for the store and the reply.
+# The Sync API fetches an adapter source and reads the package index during the install request, for at
+# most 600 seconds together (contracts/http-api.md); the client waits for that answer with a margin for the store and the reply.
 _INSTALL_REQUEST_TIMEOUT_SECONDS = 660.0
 _OFFSET_ARG = "offset"
 _LIMIT_ARG = "limit"

@@ -571,11 +571,17 @@ class AdapterAccessActions:
         if claimed_at is None:
             raise ServiceAPIError(409, "idempotency-in-progress", _IN_PROGRESS_MESSAGE, mutation_id=stored.receipt_id)
         answer = ReceiptAnswer(receipt_id=stored.receipt_id, claimed_at=claimed_at, status=status, body_for=body_for)
+        # The receipt is released on every exit but an answer, a stop that is not an `Exception`
+        # included, so a retry with the same key runs again instead of answering
+        # `409 idempotency-in-progress` (issue 469). The release names the claim time: after the
+        # transaction that stored the answer the receipt is `accepted`, and after a lost claim a newer
+        # attempt holds it, so in both cases the release changes nothing.
+        answered = False
         try:
             act(now, answer)
+            answered = True
         except ReceiptClaimLostError:
-            # A newer attempt holds the receipt: the release leaves its claim in place.
-            projection.release_mutation(stored.receipt_id, claimed_at=claimed_at, secrets=secrets)
+            # A newer attempt holds the receipt: the release in `finally` leaves its claim in place.
             logger.warning(
                 "adapter source claim lost",
                 operation=mutation.operation,
@@ -585,9 +591,9 @@ class AdapterAccessActions:
             raise ServiceAPIError(
                 409, "idempotency-in-progress", _IN_PROGRESS_MESSAGE, mutation_id=stored.receipt_id
             ) from None
-        except Exception:
-            projection.release_mutation(stored.receipt_id, claimed_at=claimed_at, secrets=secrets)
-            raise
+        finally:
+            if not answered:
+                projection.release_mutation(stored.receipt_id, claimed_at=claimed_at, secrets=secrets)
         completed = projection.lookup_mutation(stored.actor, stored.key_digest).value
         assert completed is not None
         assert completed.response_status is not None

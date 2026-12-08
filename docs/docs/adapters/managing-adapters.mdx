@@ -179,7 +179,8 @@ What the install does, during the one request:
    the history of the adapter. On PostgreSQL, the transaction sends a notification, so each sync worker
    installs the version before a run needs it.
 
-The fetch of one install has a time limit of 600 seconds, which no setting changes. The command waits up
+The fetch of one install and the reads of the package index have a time limit of 600 seconds together,
+which no setting changes. The command waits up
 to 660 seconds for the answer. The Sync API keeps answering other requests during a fetch.
 
 The command prints the name, the version, the checksum of the stored source, the SHA-256 of the lock,
@@ -428,6 +429,10 @@ The largest maintained adapter, `msgraphsync`, installs to about 142 MiB and abo
 
 ## When a run cannot load its adapter {#when-a-run-cannot-load-its-adapter}
 
+A configuration holds no adapter version of its own. Each run loads the active version of the adapter
+that its source names. When the configuration version has no recorded validation with that version, the
+run validates it first.
+
 The worker checks the adapter before the run reads anything from the source, and before the run
 receives the value of a stored credential. A run that cannot load its adapter fails before any read,
 with the failure type `adapter_unavailable` and one cause code. `infrahub-sync runs list` adds the column
@@ -465,7 +470,9 @@ Causes that need another action:
   new configuration version without that setting.
 - `adapter-version-not-validated`: the configuration version was not validated with the active version
   of its adapter, and the validation at run start found an error. The failure record lists the code and
-  the location of each finding.
+  the location of each finding. Register a corrected configuration version with
+  `infrahub-sync configs version`, and run that version with `--version`. For a scheduled run, change
+  the schedule to that version with `infrahub-sync schedules change`.
 
 A failed check of the installed content, such as a `.pth` file in the directory, fails the run with no
 cause code. A store error, a database error or an internal Sync error during the loading step is not one
@@ -503,26 +510,13 @@ describes the other reasons a schedule stops.
 The Sync service refuses to start on a product database that an alpha release of Sync 3.0 created,
 because every alpha release stored plan approval columns that this build removed
 ([Durable product records](../reference/durable-product-records.mdx#record-and-identity-contract)). Start the upgraded service on a
-new, empty product database, then register each configuration again.
+new, empty product database.
 
-The image carries no adapter other than Infrahub. After an upgrade, install each other adapter from Git
-before running a configuration that uses it. Run `infrahub-sync adapters list` to see which versions are
-active.
-
-A configuration holds no adapter version of its own, and none is needed. Each run loads the active
-version of the adapter that its source names:
-
-- When the adapter has no active version, the run is refused with `adapter-not-installed`.
-- When the configuration version has no recorded validation with the active version, the run validates
-  it first. A version with an error finding is refused with `adapter-version-not-validated`, and the
-  failure record lists the code and the location of each finding. Register a corrected configuration
-  version with `infrahub-sync configs version`, and change its schedule to that version with
-  `infrahub-sync schedules change`.
-- A stored configuration version that sets `source.adapter` is refused with
-  `adapter-override-not-supported`. Register a new configuration version without that setting.
-
-Scheduled runs that are refused for their adapter appear in the run list and do not stop their
-schedule.
+The image carries no adapter other than Infrahub, and the new product database holds no adapter
+version. Before you register the configurations again, install from Git each adapter that their sources
+name, as [Install an adapter version](#install-an-adapter-version) describes: registration refuses a
+configuration whose source adapter has no installed version, with the finding `missing-adapter`. Run
+`infrahub-sync adapters list` to view which versions are active.
 
 ## Related pages
 

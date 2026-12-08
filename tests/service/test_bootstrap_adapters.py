@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import logging
 import platform
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
@@ -473,13 +474,14 @@ def test_a_start_that_git_refuses_completes_shows_the_pending_install_and_succee
     assert site.api.store.read_pending_installs() == ()
 
 
-def test_bootstrap_registers_the_official_adapter_source_and_the_refused_install_stays_pending(
-    site: Site, repository: TestRepository, git_server: GitServer
+def test_a_listed_adapter_with_a_reserved_name_is_skipped_and_not_retried(
+    site: Site, repository: TestRepository, git_server: GitServer, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """FR-031, decisions of T266 and T276: a new deployment registers `opsmill`; an install of `infrahub` is refused.
+    """The install of `infrahub` is refused while it is part of Sync, so a start skips it instead of retrying.
 
-    The install of the Infrahub adapter at bootstrap is tested with the cut-over (T283). Until then the
-    refusal of the name keeps the install pending, with its cause.
+    A pending install would be tried again every 300 seconds and refused each time with
+    `adapter-name-reserved`. The install of the Infrahub adapter at bootstrap comes with the cut-over
+    (T283), which removes this guard. A pending install that an earlier start recorded is removed.
     """
     commit = repository.commit(marker_project_named("infrahub"))
     listed = MaintainedAdapter(
@@ -489,31 +491,37 @@ def test_bootstrap_registers_the_official_adapter_source_and_the_refused_install
         tag="infrahub/v1.0.0",
         commit=commit,
     )
-
-    (pending,) = _start(site, [listed])
-
-    (source,) = site.api.store.list_adapter_sources()
-    assert (source.name, source.address, source.token) == (OFFICIAL_SOURCE_NAME, git_server.address(), None)
-    assert (pending.adapter_name, pending.kind) == ("infrahub", "install")
-    assert pending.cause.startswith("adapter-git")
-    created = [event for event in site.api.events() if event.event_type == "infrahub_sync.adapter.source_created"]
-    assert [event.actor for event in created] == [BOOTSTRAP_ACTOR]
-
-    token = site.api.client.post(
-        "/adapter-sources/opsmill/token", headers=admin_headers("token"), json={"token": TOKEN}
+    site.api.store.record_pending_install(
+        PendingInstall(
+            adapter_name="infrahub",
+            kind="install",
+            adapter_version="1.0.0",
+            tag="infrahub/v1.0.0",
+            git_commit=commit,
+            cause="adapter-name-reserved",
+            recorded_at=NOW,
+        )
     )
-    assert token.status_code == 200, token.text
-    (again,) = _start(site, [listed])
 
-    assert again.cause == "adapter-name-reserved"
-    assert [source.name for source in site.api.store.list_adapter_sources()] == [OFFICIAL_SOURCE_NAME]
+    with caplog.at_level(logging.WARNING):
+        pending = _start(site, [listed])
+
+    assert pending == ()
+    assert site.api.store.read_pending_installs() == ()
+    assert site.api.store.list_adapter_sources() == ()
     assert _active(site, "infrahub") is None
+    assert "its name is reserved" in caplog.text
 
 
 def test_bootstrap_records_a_pending_install_when_the_name_opsmill_has_another_address(
-    site: Site, git_server: GitServer
+    site: Site, git_server: GitServer, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Decision of T266: no adapter source has the listed address, and `opsmill` names another repository."""
+    """Decision of T266: no adapter source has the listed address, and `opsmill` names another repository.
+
+    Only a listed `infrahub` with no active version needs an install at start, and its name stays
+    reserved until the cut-over (T283); the test removes the reservation as the cut-over will.
+    """
+    monkeypatch.setattr(adapter_bootstrap, "SYNC_ADAPTER_NAMES", frozenset())
     site.create_source(OFFICIAL_SOURCE_NAME, "https://git.example.com/someone/adapters.git")
     listed = MaintainedAdapter(
         name="infrahub",

@@ -6,7 +6,9 @@ every :data:`~infrahub_sync.product_store.pending_installs.PENDING_RETRY_SECONDS
 pending, :func:`converge_listed_adapters` installs a listed version in two cases:
 
 - ``install`` (bootstrap, FR-031): the Infrahub adapter has no active version. Bootstrap installs only
-  the Infrahub adapter (decision of T266);
+  the Infrahub adapter (decision of T266). While its name is reserved (``SYNC_ADAPTER_NAMES``), a
+  listed ``infrahub`` is skipped with a warning and records no pending install, until the cut-over
+  (T283);
 - ``migration`` (FR-032): the active version was installed from the listed repository and directory,
   and ``version_causes`` gives a cause for it under this Sync release. An active version from another
   repository or directory, a fork included, and an active version that can run are never changed.
@@ -32,7 +34,7 @@ from typing import TYPE_CHECKING, Final, Protocol
 
 import structlog
 
-from infrahub_sync.adapter_files.declaration import INFRAHUB_ADAPTER_NAME
+from infrahub_sync.adapter_files.declaration import INFRAHUB_ADAPTER_NAME, SYNC_ADAPTER_NAMES
 from infrahub_sync.adapter_files.libraries import target_of
 from infrahub_sync.product_store.adapter_sources import AdapterSourceExistsError
 from infrahub_sync.product_store.pending_installs import PendingInstall, PendingKind
@@ -224,6 +226,16 @@ def _converge_one(  # pylint: disable=too-many-arguments
     now: Callable[[], datetime],
 ) -> PendingInstall | None:
     """Install one listed version when the start needs it. Return the pending install, or ``None``."""
+    if entry.name in SYNC_ADAPTER_NAMES:
+        # The install of an adapter that is part of Sync is refused with `adapter-name-reserved`, so
+        # a pending install would only be refused again every 300 seconds. The cut-over of the
+        # Infrahub adapter (T283) removes this guard.
+        logger.warning(
+            "listed adapter version skipped: its name is reserved for an adapter that is part of Sync",
+            adapter=entry.name,
+            version=entry.version,
+        )
+        return None
     kind: PendingKind | None = None
     try:
         kind = _needed(store, entry, provided, target)

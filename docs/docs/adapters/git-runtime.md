@@ -40,7 +40,8 @@ sequenceDiagram
    repository at the tag or the commit, below the directory, with `git` and the token of the adapter
    source. It checks the files as data, reads the metadata of each locked wheel from its package
    indexes for both processor types of the image, and validates the configurations that name the
-   adapter. No code of the project or of a library runs. The fetch has a time limit of 600 seconds.
+   adapter. No code of the project or of a library runs. The fetch and the reads of the package indexes
+   have a time limit of 600 seconds together.
 2. In one transaction, the Sync API stores the files of the project as the stored source of the version,
    with the commit SHA and the SHA-256 of the lock, makes the version active and records the history
    entry. On PostgreSQL, the transaction sends a notification on the channel `infrahub_sync_adapters`.
