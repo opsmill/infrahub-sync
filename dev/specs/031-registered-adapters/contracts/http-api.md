@@ -1,5 +1,20 @@
 # Contract: HTTP API
 
+Revised on 2026-12-07 for the Git-only model ([spec.md](../spec.md), sessions of 2026-12-05 and 2026-12-07; records
+0067 to 0070). The changes of that day:
+
+- removed: the install of a prebuilt file, the upload of a source archive, the activation, the build jobs, the worker
+  route that released the token of an adapter source to a build, reserved names, the automatic removal of kept files,
+  and `source_builds` of `GET /api/me` (FR-099);
+- the only install route is `POST /api/adapters/install/adapter-source`, and the Sync API fetches the source during
+  the request (FR-061, FR-062);
+- the read routes and the health check add the commit SHA, worker readiness and pending installs (FR-016, FR-034a,
+  FR-095, FR-097);
+- `infrahub` and `genericrestapi` are installed adapters and are recorded (FR-022b, FR-023).
+
+The JSON field names that this revision adds are not known unless a source names them. Where this file writes "not
+known", the specification does not decide the fact.
+
 Revised on 2026-11-30 for one active version of each adapter, the install from a source, the activation, the
 history, the removal of a kept version, the adapter sources and the package index setting ([spec.md](../spec.md),
 the two sessions of 2026-11-30). The move route (`POST /api/adapters/{name}/versions/{version}/move`) and the
@@ -15,6 +30,16 @@ All routes are under `/api`, in the `v3-unstable` API. Errors use the service er
 ## Read routes (any account)
 
 ### `GET /api/me`
+
+*Changed on 2026-12-07 (FR-068a, FR-068b): `source_builds` and `INFRAHUB_SYNC_SOURCE_BUILDS` are removed. The
+route answers as before this specification:*
+
+```json
+{"actor": "admin", "administrator": true, "approval_required": false}
+```
+
+*A site that allows no install gives no account the `manage-adapters` permission (FR-017). The text below is
+history.*
 
 Unchanged, plus one field (FR-068b, second session of 2026-12-02):
 
@@ -35,7 +60,31 @@ Lists the adapters, one item for each adapter. Paged with the cursor of ADR 0032
 
 Query: `name` (optional), `limit`, `cursor`.
 
-Each item:
+*Changed on 2026-12-07 (FR-016, FR-057, FR-095, FR-097, FR-099).* Each item gives:
+
+- the name of the adapter, `infrahub` and `genericrestapi` included (FR-022b);
+- the active version, its checksum of the stored source, and whether it supports this Sync version;
+- the account that installed the active version, or `start` for bootstrap and the migration, and the time;
+- its source: the adapter source, the address, the tag or commit that the request named, the directory and the
+  commit SHA. No item has an origin "from the Sync image", a source archive or a prebuilt file, and no item holds a
+  token;
+- for each version, the number of sync workers that have it ready (FR-095);
+- a pending install or migration, with its cause (FR-097);
+- the number of configurations whose source names the adapter.
+
+Removed from the item: `kept_versions` (FR-058), `newer_maintained_version` (FR-034: whether Sync reports that the
+list names a newer version than an active version that can run is not known), `reserved_name_override` (FR-020),
+and the origin `image`. The JSON field names of the commit SHA, the tag, the SHA-256 of the lock, the readiness count
+and the pending install are not known.
+
+*Decided on 2026-12-07 (T267), not confirmed by the product owner:* `pending_install` of a list item and of
+`GET /api/adapters/{name}` is `null`, or `{"kind", "version", "tag", "commit", "cause", "recorded_at"}`, where
+`kind` is `install` or `migration`. Only an adapter that has a version has an item, so the pending install of an
+adapter with no version (the Infrahub adapter of a new deployment) shows in the health check only.
+
+*Decided on 2026-12-07 (T251), not confirmed by the product owner:* `active.ready_workers` of a list item, and
+`ready_workers` of each version of `GET /api/adapters/{name}`, are the number of sync workers whose row of
+`adapter_worker_readiness` is younger than 180 seconds and holds the version with its checksum. The example below is the shape before 2026-12-07, kept as history.
 
 ```json
 {
@@ -57,6 +106,8 @@ Each item:
 }
 ```
 
+Rules before 2026-12-07, kept as history:
+
 - `origin` is `image` or `api`. `origin_text` is "from the Sync image" or "installed by an administrator"
   (decision F).
 - `source.kind` is `archive`, `adapter-source`, `file` or `image`. `adapter_source`, `address`, `reference`,
@@ -71,6 +122,10 @@ Each item:
 
 ### `GET /api/adapters/{name}`
 
+*Changed on 2026-12-07 (FR-016, FR-058, FR-096): `versions` lists every version that Sync has known, whether its
+stored source is still present or was removed by the expiry task. No version is "kept" for an activation. The
+field that says whether the stored source is present is not known.*
+
 The item above, plus `versions` (each kept and removed version, in the shape of the next route without
 `declaration`) and `configurations_not_valid`: each configuration listed by the history entry that made the
 active version active and that has no later validation with it, as `{config_id, name, registry_version}`.
@@ -81,6 +136,23 @@ active version active and that has no later validation with it, as `{config_id, 
 In the routes that name `{version}`, the Sync API reads the version in its normal form. A text that is not a
 version, such as one with a control character, is answered `404 adapter-version-not-found` before any receipt,
 audit event or log line, so the text is never recorded.
+
+*Changed on 2026-12-07 (FR-013, FR-091, records 0067 and 0068):*
+
+- *`size_bytes`, `python_tag` and `platform` are removed: there is no adapter file.*
+- *`kept` and `state = registered` no longer mean "the file is kept". The field that says whether the stored source
+  is present is not known.*
+- *The version adds the checksum of the stored source, the SHA-256 of the lock, the adapter source, the address,
+  the tag or commit, the directory, the commit SHA, the actor (an account or `start`) and the time (FR-013).
+  Decided on 2026-12-07 (T227) by the implementer, not confirmed by the product owner: `sha256` is the checksum of
+  the stored source, and the other fields are `lock_sha256`, `adapter_source`, `address`, `reference`, `directory`
+  and `commit`, the keys of the `source` of a history entry, next to `registered_by` and `registered_at`. T237 adds
+  them. `size_bytes`, `python_tag` and `platform` left the answer with T233.*
+- *`declaration` is the declaration read from the directory of the adapter (FR-007).*
+- *The number of sync workers that have the version ready is added (FR-095); its field name is not known.*
+- *`origin` is no longer `image`. Its new values are not known.*
+
+The example below is the shape before 2026-12-07, kept as history.
 
 ```json
 {
@@ -109,6 +181,25 @@ audit event or log line, so the text is never recorded.
 ### `GET /api/adapters/{name}/history`
 
 The history of one adapter, newest first. Paged with the cursor of ADR 0032.
+
+*Changed on 2026-12-07 (FR-057, record 0068):*
+
+- *An entry records each install: by an account, by bootstrap and by the migration. `actor` is the account, or
+  `start` for bootstrap and the migration.*
+- *Each entry gives the version, the time, the reason, the adapter source and its address, the tag or commit that
+  the request named, the directory, the commit SHA and the checksum.*
+- *The `activate` action is removed. Whether `start` stays a value of `action`, beside the actor `start`, is not
+  known.*
+- *The source kinds `archive`, `file` and `image` are removed (FR-057, FR-060). Whether `source.kind` stays, with
+  `adapter-source` as its one value, is not known.*
+- *`build_job_id` and `reserved_name_override` are removed (FR-099, FR-020).*
+- *`file_kept` is replaced by a field that says whether the stored source of the version is present; its name is not
+  known. The entry stays after the expiry task removes the stored source (FR-057, FR-096).*
+
+*Changed on 2026-12-08 by the product owner:* the reason is optional. `reason` is `null` for an entry whose request
+gave no reason.
+
+The example and the rules below are the shape before 2026-12-07, kept as history.
 
 ```json
 {
@@ -140,7 +231,10 @@ The history of one adapter, newest first. Paged with the cursor of ADR 0032.
   `allow_reserved_name`, and for each activation of such a version, which copies the source of its install
   (decision of 2026-12-01). The CLI shows such a source as "file under a reserved name".
 
-### `GET /api/adapter-builds/{build_job_id}`
+### `GET /api/adapter-builds/{build_job_id}` (removed)
+
+*Removed on 2026-12-07 (FR-062, FR-074, FR-099, record 0067): there is no build job. The install answers in its
+request. The text below is history.*
 
 The state of one build job (FR-062). Any account can read it.
 
@@ -172,11 +266,30 @@ The state of one build job (FR-062). Any account can read it.
 ## Mutations (administrator level)
 
 Each refuses another account with `403 forbidden` and records the refusal as an event, as the stored
-credential routes do. A `reason` is required for an install, an activation and a removal: 1 to 512
-characters, printable and trimmed. A reason that holds a secret of the process or the prefix of a token answers
-`422 secret-parameter-refused`.
+credential routes do. A `reason` is required for an install: 1 to 512 characters, printable and trimmed. A reason
+that holds a secret of the process or the prefix of a token answers `422 secret-parameter-refused`. *Changed on
+2026-12-07: the activation is removed (FR-056). Whether the removal of a version by an administrator stays, with its
+reason, is not known (FR-042).*
 
-### The answer of an install and of an activation
+*Changed on 2026-12-08 by the product owner:* the reason is optional, for an install, a check and a removal. A
+missing reason is recorded as `null`, never as a default text. A reason that is given keeps its rules: 1 to 512
+characters, printable and trimmed, and no secret of the process or token prefix.
+
+### The answer of an install
+
+*Changed on 2026-12-07 (FR-014, FR-053, FR-055, FR-062): the activation is removed, so this is the answer of an
+install only. The Sync API answers it in the install request (FR-062).*
+
+- *`adapter.sha256` is the checksum of the stored source (FR-013). The answer adds the commit SHA and the SHA-256
+  of the lock; their field names are not known.*
+- *`reserved_name_override` is removed (FR-020).*
+- *Whether `check` stays is not known (FR-055). When it stays: `history_id` is null, no active version changes, and
+  no version, stored source or history entry is stored. Whether a check fetches the whole source and runs every
+  check of FR-015 is not known. The rules on a check of a source archive and on the job of a check are removed
+  (FR-060, FR-062).*
+- *`libraries_checked` is kept in the example as history. Whether it stays is not known.*
+
+The example below is the shape before 2026-12-07, with the rules that still apply after it.
 
 ```json
 {
@@ -216,7 +329,12 @@ characters, printable and trimmed. A reason that holds a secret of the process o
   the option `allow_reserved_name`, also with `check`, and for an activation of such a version. It is false
   otherwise, also when the option was given with a name that is not reserved (decision of 2026-12-01).
 
-### `POST /api/adapters/install/file`
+### `POST /api/adapters/install/file` (removed)
+
+*Removed on 2026-12-07 (FR-063, FR-099, record 0067): there is no adapter file, and `allow_reserved_name` goes with
+the reserved names (FR-020). A request to this path answers `404`, as any unknown path does. The text below is
+history; the rule on `200` and `201` for a known name and version is replaced in
+`POST /api/adapters/install/adapter-source`.*
 
 Installs a prebuilt adapter file (FR-063).
 
@@ -259,7 +377,11 @@ present and goes on.
 After that transaction, Sync removes the files of the versions that FR-058 no longer keeps (see "Automatic
 removal").
 
-### `POST /api/adapters/install/source`
+### `POST /api/adapters/install/source` (removed)
+
+*Removed on 2026-12-07 (FR-060, FR-099, record 0067): the upload of a source archive is removed, so that every
+installed version has a commit SHA and a repository address. A request to this path answers `404`. The text below is
+history.*
 
 Installs from a source archive (FR-060, FR-062).
 
@@ -288,7 +410,67 @@ Installs from a source archive (FR-060, FR-062).
 
 ### `POST /api/adapters/install/adapter-source`
 
-Installs from an adapter source (FR-061).
+Installs from an adapter source (FR-061). *Changed on 2026-12-07: this is the only install route (FR-061, FR-099).
+The Sync API fetches the source during the request and answers with the result of the install; there is no build
+job (FR-062, record 0067).*
+
+The route after 2026-12-07:
+
+- The body names an adapter source, a tag or a full commit, and a directory of the repository, with the reason. The
+  directory is required (FR-061). *Changed on 2026-12-08 by the product owner:* the reason is optional; it can be
+  absent or `null`. The request carries no token and no address. *Decided on 2026-12-07 (T231), not
+  confirmed by the product owner:* `check` stays; it fetches the source, runs every check of FR-015 and stores
+  nothing (FR-055).
+- The Sync API reads the repository with `git` (FR-079) at the address stored with the adapter source, with its
+  token when one is set. The token never leaves the Sync API: it is used only in the `git` processes of this fetch,
+  and only for the address stored with it (FR-069). Each `git` process gets the environment of FR-073 and FR-073a.
+- The Sync API checks the source as data, with no code of the project or of a library run (FR-008, FR-064), and
+  refuses the install, names the cause and makes no version active when (FR-015):
+    - the declaration is missing, cannot be read, or has a format version that this Sync release does not read;
+    - the running Sync is outside the `sync_versions` range of the declaration;
+    - a library that the adapter carries requires a library that Sync provides, at a version that the running Sync
+      does not satisfy;
+    - the adapter carries a library that Sync provides;
+    - the project has no `uv.lock`;
+    - the lock takes a library from a local path, a directory, Git or a URL: `adapter-source-local-path`, which names
+      the dependency, before anything is stored (FR-075). A workspace member is accepted under the rule of
+      [`brief-adapters-workspace.md`](../brief-adapters-workspace.md);
+    - the stored source would be larger than the size limit (FR-091);
+    - the source contains a module with the name of a module that Sync or a provided library has;
+    - the package of the adapter holds compiled code (FR-067);
+    - an adapter that is not the Infrahub adapter states the role `destination` (FR-011).
+- The install reads the metadata of each locked wheel from the package index for `linux/amd64` and `linux/arm64`
+  (research R33, T235, `infrahub_sync/adapter_files/wheel_metadata.py`). It refuses the install, and stores nothing,
+  with `adapter-library-no-wheel` when a locked file is missing for a processor type, `adapter-library-no-hash`,
+  `adapter-library-hash-mismatch`, `adapter-package-index-unavailable`, or `adapter-library-metadata-unreadable`
+  (new on 2026-12-07, T235: no existing code names a metadata file that cannot be read) (FR-015). *Decided on 2026-12-07 (T225), not confirmed by the product owner:* the size limit of a stored source is
+  `INFRAHUB_SYNC_ADAPTER_SOURCE_MAX_BYTES`, 16 MiB by default, with the cause code `adapter-source-too-large`, as for
+  the source archive of the alpha; it applies to the bytes of the stored source (FR-091). How Sync recognises
+  the Infrahub adapter, by its name or by its address and directory, is not known (FR-011).
+- The cause codes of the other refusals, and of a repository, tag, commit or directory that cannot be read, are not
+  known for this route. Before 2026-12-07 they were build job causes (see "Build job causes (removed)").
+- A name and version keeps one checksum (FR-014):
+    - an install of a new name and version stores it and makes it active;
+    - an install of a known name and version with the same checksum makes it the active version again, and stores
+      its source again when the expiry task removed it;
+    - an install of a known name and version with another checksum is refused with `409 adapter-version-exists`.
+- The status codes of a successful install are not known. The answer is "The answer of an install".
+- The Sync API writes the stored source, the version row, the history entry, the change of the active version, the
+  validation rows, the warning and the audit event in one transaction (FR-091, FR-062). No object is written to S3.
+  The transaction sends a PostgreSQL notification, so that each sync worker pre-heats the version (FR-094).
+- The install validates and warns as FR-052 and FR-053 state, and does not start a stopped schedule (FR-041a).
+- A refusal writes the event `adapter.install_refused`, with the code in `cause` (FR-021).
+- *Recorded on 2026-12-07 (chunk 6, T237):* the route answers `201` with the answer of an install when the active
+  version changed, and `200` when the version was active already and for `check`. A refusal of a check of FR-015,
+  FR-075 or FR-101 answers `422` with its code; a repository or a package index that does not answer gives `502`
+  with `adapter-git-unavailable` or `adapter-package-index-unavailable`. A repository read with no tag of that name
+  or a directory that the commit does not hold gives `422` with `adapter-git-reference-not-found` or
+  `adapter-source-directory-not-found`. With `check`, `libraries_checked` is `true`, because the check reads the
+  metadata of each locked wheel, and `adapter.sha256` is null. The fetch of one install has a time limit of 600
+  seconds, the default of the build job of the alpha; no setting changes it.
+
+The example and the rules below are the route before 2026-12-07. The rules on the job, the worker, the release of the
+token, reserved names and prebuilt-only mode are removed; they stay as history.
 
 ```json
 {"adapter_source": "opsmill", "reference": "adapters/netbox/1.5.0", "directory": "adapters/netbox", "reason": "NetBox adapter fix", "check": false}
@@ -335,7 +517,11 @@ Installs from an adapter source (FR-061).
   the token, or answers with a redirect, which `git` does not follow), `adapter-git-reference-not-found` or
   `adapter-source-directory-not-found`.
 
-### `POST /api/adapters/{name}/activate`
+### `POST /api/adapters/{name}/activate` (removed)
+
+*Removed on 2026-12-07 (FR-056, record 0068): the active version is the version installed most recently. An
+administrator goes back to an earlier version by installing its tag. `adapter.activated` and
+`adapter.activation_refused` are no longer written. The text below is history.*
 
 Makes a kept version active (FR-056): an earlier one, a newer one, or a version that a start added. There is no
 rollback route.
@@ -356,26 +542,74 @@ rollback route.
 
 ### `DELETE /api/adapters/{name}/versions/{version}`
 
-Removes the file of a kept version that is not active (FR-042).
+*Changed on 2026-12-08 by the product owner:* the route stays. *Decided on 2026-12-07 (T261) by the advisor:* it was
+removed, with its refusal of the active version and `adapter.removal_refused`; chunk 10 removed them in
+`37338b2d8`, and they are restored.
 
-- Query: `reason`, required. A DELETE request carries it in the query, as the deletion of an account does.
-- Headers: `Idempotency-Key`.
+Removes any version that is not the active version (FR-042), for a holder of `manage-adapters` (administrators).
+
+- Query: `reason`, optional. A DELETE request carries it in the query, as the deletion of an account does.
+  *Changed on 2026-12-08 by the product owner:* the reason is optional. A request without one is removed with no
+  reason in the event.
+- Headers: `Idempotency-Key`. A refusal releases the receipt, so the same key can be sent again.
 - `200` with the version, `"state": "removed"`.
-- `409 adapter-version-active` when the version is active. The message names `adapters activate` and the
-  install (FR-043).
-- `404 adapter-version-not-found`.
-- Removing a removed version returns `200` and changes nothing: no event is written.
-- An accepted removal writes `adapter.removed` with the reason. A refusal writes `adapter.removal_refused`.
-- The transaction locks the row of `adapter_active_versions`, then the row of the version, checks that the version
-  is not active, sets the state and writes the event. The object is deleted after that transaction. When the
-  object store cannot delete it, the answer is still `200`, one log line names the version, and the object is left.
-- The removal changes no history entry.
+- `409 adapter-version-active` when the version is active. The message names `adapters install` (FR-043).
+- `404 adapter-version-not-found`. `403 forbidden` for an account that is not an administrator.
+  `422 secret-parameter-refused` for a reason that holds a secret of the process.
+- In one transaction that locks the adapter name, the row of `adapter_active_versions` and the row of the version,
+  the removal checks that the version is not active, deletes the row of `adapter_version_sources`, sets
+  `state = removed`, `removed_by` (the account) and `removed_at`, and writes `adapter.removed` with the account and
+  the reason, as the expiry task does for `sync:expiry`. The version row, the history entries and the run records
+  stay (FR-044).
+- A saved plan that is not applied (a run in phase `planned`), or a run that is not finished, does not refuse the
+  removal. A later verify, apply or resume of a plan whose recorded adapter version (`run_adapter_uses`) is removed
+  is refused with `409 adapter-version-removed`, before any receipt is reserved, and the message says to create and
+  review a new plan with `infrahub-sync plan`. The refusal is recorded in the audit history of the run with the
+  outcome `refused-adapter-version-removed`. A version that the expiry task removed (`removed_by = sync:expiry`)
+  does not refuse the plan: the expiry task keeps the version of each run that can still be verified, applied or
+  resumed, and its behavior does not change.
+- A stage that runs at that moment keeps its lease and its installed directory, and finishes. A worker removes the
+  directory later, as for any inactive version (FR-030c).
+- Removing a removed version, by an account or by the expiry task, returns `200` and changes nothing: no event is
+  written.
+- Each refusal writes `adapter.removal_refused` with its code in `cause`.
+- An install of the same name, version and checksum stores the source again and returns the version to
+  `registered` (FR-014).
 
-The race of the earlier contract, where a registration and a removal of the same file at the same moment left a
-version with no object, is closed: both lock the row of `adapter_active_versions` of the adapter. A removal and an
-activation of the same version lock it too, so they never both succeed (FR-042).
+### Removal of a stored source by the expiry task
 
-### Automatic removal
+*Changed on 2026-12-07 (FR-058 removed, FR-096, record 0068): the rule of five kept files is removed.*
+
+- The expiry task (`sync:expiry`) removes the stored source of a version when the version is not active and no
+  unfinished run uses it, including a run whose saved plan recorded that version of the Infrahub adapter (FR-093,
+  record 0069).
+- Version rows and history rows are kept. A finished run keeps its record of the version, the commit and the SHA-256
+  of the lock (FR-044, FR-096).
+- The removal is written to the audit record with the actor, the adapter name, the version and the checksum
+  (FR-021). The name of its event is not known.
+- How often the expiry task runs is not known.
+
+*Decided on 2026-12-07 (T262) by the advisor, not confirmed by the product owner:* no new loop; the trigger of
+`sync:expiry` that existed before and its event `adapter.removed` are kept. *Recorded on 2026-12-07 (chunk 10):*
+
+- The expiry task runs in the transaction of each install that makes a version active, for the adapter of that
+  install, after the active version is written. An install of the version that is active already, and a check,
+  remove nothing. No other trigger exists: the source of a version whose last unfinished run ends after an install
+  stays until the next install of that adapter that makes a version active.
+- A run is unfinished while it has no `finished_at` or an execution that has not ended, while its saved plan can
+  still be applied (phase `planned`), and while its interrupted write can still be resumed
+  (`reconciliation_required` in any phase but `cancelled`, as `runs resume` reads it). An interrupted plan is
+  planned again, never resumed, so it keeps nothing. A run uses a version when `run_adapter_uses` names it, for any
+  role.
+- For each other `registered` version of the adapter, the expiry task deletes its row of `adapter_version_sources`
+  and sets the version row to `removed` with `removed_by = sync:expiry` and `removed_at`: `state` says whether the
+  stored source is present (T261). An install of the same name, version and checksum stores the source again and
+  sets the row back to `registered` (FR-014).
+- Each removal writes `adapter.removed` with the actor `sync:expiry`, the operation `adapter-install`, the adapter
+  version and the checksum, and no reason. The reason `kept-versions-limit` of the earlier rule is not written.
+- `kept`, `state` and `file_kept` of the resources show whether the stored source is present: no new field.
+
+The rule before 2026-12-07, kept as history:
 
 After a transaction that makes a version active, Sync keeps, for that adapter, the files of the five versions
 installed or added most recently (ordered by `registered_at`, including the versions that a start added), and the
@@ -403,6 +637,9 @@ Each item: `name`, `address`, `token_set` (true or false), `created_by`, `create
   break or a tab. The message does not quote the token.
 - The token is encrypted with the key of stored credentials before it is written (FR-072a). It is not in the
   answer, the event or any log line. Writes `adapter.source_created`.
+- *Changed on 2026-12-07 (FR-031, FR-087): the OpsMill repository is `https://github.com/opsmill/infrahub-sync-adapters`.
+  On a new deployment, bootstrap registers it as an adapter source with no action of an administrator. The name that
+  bootstrap gives it, and the actor of its event, are not known.*
 
 ### `POST /api/adapter-sources/{name}/token`
 
@@ -416,6 +653,17 @@ another.
 `204`, and the event `adapter.source_deleted`. `409 adapter-source-in-use` while a build job of it is `waiting`
 or `building` (FR-072).
 
+*Changed on 2026-12-07 (FR-072): there is no build job, so that refusal is removed. Whether a deletion is refused
+while an active version or the list of maintained adapters (FR-032a) names the adapter source, and with which code,
+is not known. History entries keep their copy of the name and the address.*
+
+*Decided on 2026-12-07 (T270), not confirmed by the product owner:* the deletion is not refused, also while an
+active version was installed from the adapter source, and `409 adapter-source-in-use` is removed. An active version
+runs from its stored source, and its row and its history keep the name and the address, so the adapter list and the
+adapter page still show them. An install locks the adapter source again in the transaction that stores the version:
+when the adapter source was deleted during the fetch, or created again with another address, the install answers
+`404 adapter-source-not-found`, writes `adapter.install_refused`, and stores nothing.
+
 ## The package index setting (removed)
 
 Removed on 2026-12-02 (second session of [spec.md](../spec.md), FR-068): `GET` and `PUT /api/adapter-package-index`,
@@ -425,9 +673,21 @@ paths answers `404`, as any unknown path does. The deployment sets the package i
 environment of each worker: `INFRAHUB_SYNC_BUILD_INDEX_URL`, `INFRAHUB_SYNC_BUILD_EXTRA_INDEX_URLS` and
 `INFRAHUB_SYNC_BUILD_NETRC_FILE` (contracts/cli.md, "Environment of the deployment").
 
+*Changed on 2026-12-07 (FR-068): the build worker and its settings are removed. Each sync worker and the Sync API read
+the same package index settings from their environment: `INFRAHUB_SYNC_RUNTIME_INDEX_URL`, the additional indexes,
+the optional netrc file and the proxy variables. The names of the settings of the additional indexes and of the netrc
+file are not known. No route of the Sync API reads or changes them.*
+
 ## Worker routes
 
-### `POST /api/worker/adapter-builds/{build_job_id}/credentials`
+*Changed on 2026-12-07: the worker route of a build job is removed. This revision adds no worker route. A worker
+records the versions that it has ready and its last pre-heat error (FR-095) in the product store directly, in
+`adapter_worker_readiness` (T251), as it reads the active versions there.*
+
+### `POST /api/worker/adapter-builds/{build_job_id}/credentials` (removed)
+
+*Removed on 2026-12-07 (FR-069, FR-099, record 0067): the token of an adapter source never leaves the Sync API, and
+there is no build job. `adapter.build_access_released` is no longer written. The text below is history.*
 
 Releases the access values of one build job to the `worker` account (FR-069), as
 `POST /api/worker/runs/{run_id}/credentials` releases those of a run.
@@ -467,7 +727,10 @@ Releases the access values of one build job to the `worker` account (FR-069), as
   written under another key; `503 credential-key-not-configured`. The kind `package-index` is removed.
 - Writes `adapter.build_access_released` with the build job, the adapter source and its address, and no value.
 
-### The build job of the worker
+### The build job of the worker (removed)
+
+*Removed on 2026-12-07 (FR-068c, FR-099, record 0067): the build worker, its work pool and the `build` role are
+removed. The text below is history.*
 
 The worker reports the states of a build job and the result through the product database, as it reports a run.
 The plan states how a worker takes a job ([plan.md](../plan.md)): a flow run of the service deployment with the
@@ -480,7 +743,14 @@ worker identity that took the job, which is a build worker. With no build worker
 The worker ends the job `built` after the install, with the result of the install, so `install` of
 `GET /api/adapter-builds/{build_job_id}` is set for every `built` job that is not a check.
 
-### Build job causes
+### Build job causes (removed)
+
+*Removed on 2026-12-07 (FR-062, FR-074, FR-099): there is no build job. Some of these causes describe a refusal that
+the install of FR-015 or FR-075 still makes, or a failure of the `git` read of the Sync API or of the `uv` install on a
+worker. Which of these codes the new install, the pre-heat and a run use is not known, except
+`adapter-source-local-path` (FR-075). `adapter-name-reserved`, `adapter-source-builds-disabled` and every
+`adapter-build-*` code are removed with the reserved names, prebuilt-only mode and the build (FR-020, FR-068a,
+FR-099). The table below is history.*
 
 | Cause code | When |
 | --- | --- |
@@ -516,8 +786,11 @@ install refusal in `install`, with the state `built`.
   version gives the finding `missing-adapter` (error), with the adapter name in the message.
 - `adapter_version` of `POST /api/configs/{config_id}/versions` is removed, with `422
   config-schedule-version-not-valid` and `409 config-uses-no-adapter-version`.
-- `409 config-adapter-changed` when an install, an activation or a start changed the active version between the
-  validation and the registration. The caller sends the request again.
+- `409 config-adapter-changed` when an install changed the active version between the validation and the
+  registration: an install by an account, by bootstrap or by the migration. The caller sends the request again.
+  *Changed on 2026-12-07: the activation is removed (FR-056).*
+- *Changed on 2026-12-07 (FR-022b): a source that names `infrahub` or `genericrestapi` is validated with the active
+  version of that installed adapter and recorded, as any other adapter is.*
 - `422 config-uses-another-adapter` is removed: a configuration has no adapter of its own since 2026-11-30, so a
   new configuration version may name another adapter, and is validated at registration (confirmed by the
   product owner, 2026-11-30, second session).
@@ -532,6 +805,13 @@ install refusal in `install`, with the state `built`.
 
 - The run resource holds `adapter` (`name`, `version`, `sha256`), or null for a run that loaded no source
   adapter.
+- *Changed on 2026-12-07 (FR-023, FR-093): the run records, for each installed adapter that it loaded, the Infrahub
+  adapter included, the adapter name, the version, the commit SHA and the SHA-256 of the lock, and `runs show`
+  displays them. A plan also records the version of the Infrahub adapter that verify, apply and resume load. The JSON
+  field names, whether `sha256` stays, and the shape that holds more than one adapter are not known.*
+- *Recorded on 2026-12-07 (chunk 6, T245):* `adapter` of the run resource holds `name`, `version`, `sha256` (the
+  checksum of the stored source), `commit` and `lock_sha256`; the last two are null for a run recorded before
+  them. `runs show` prints them on its `adapter:` line. The shape for more than one adapter is not known.
 
 ### Run refusals at start
 
@@ -539,6 +819,45 @@ A run that cannot load its adapter fails its stage before any read, with a failu
 the codes below. "Repair list" marks the causes that an install or an activation by an administrator repairs
 (`ADAPTER_CAUSES_AN_ADAPTER_ACTION_REPAIRS`, renamed from `ADAPTER_CAUSES_A_MOVE_REPAIRS`; decision 2). The
 action is an install or an activation.
+
+*Changed on 2026-12-07 (FR-026, FR-026c, FR-027, FR-030, FR-030a to FR-030d, FR-093):*
+
+- *The repair list names the causes that an install repairs; the activation is removed.*
+- *A plan or sync loads the active version of its source adapter and of the Infrahub adapter. Verify, apply and
+  resume load the Infrahub adapter version that the plan recorded (FR-093).*
+- *Before any read, the run checks the three cases of FR-015 (`adapter-sync-version-unsupported`,
+  `adapter-library-version`, `adapter-library-provided`), computes the digest of the installed directory and compares
+  it with the manifest that the worker wrote (FR-027, FR-030c). A run whose version is not installed on its worker
+  installs it from the stored source and the package index (FR-030). *Decided on 2026-12-07 (T230), not confirmed by
+  the product owner:* a directory that differs from its manifest is installed again only when no other stage leases
+  it; otherwise the run is refused with `adapter-checksum-mismatch` (FR-030c).*
+- *When the Infrahub adapter version that the plan recorded cannot run under the current Sync, apply is refused, and
+  the message says that a new plan is needed (FR-093). Its cause code is not known.*
+- *Until bootstrap or the migration installs the listed version, a run that needs the adapter is refused with the
+  cause of the pending install (FR-031, FR-097). Its cause code is not known.* *Decided on 2026-12-07 (T267), not
+  confirmed by the product owner:* no new code. A run whose adapter has no active version keeps
+  `adapter-not-installed` (the decision named `missing-adapter`, which is the finding of a registration, not the
+  cause of a run), and its failure adds `pending_install: {"cause": ...}` and names the pending install in its text.
+  A run whose active version cannot run keeps the cause of that version.
+- *These causes describe the adapter file and are removed with it: `adapter-platform-mismatch`,
+  `adapter-file-unavailable`, `adapter-file-too-large`, `adapter-file-unreadable`, `adapter-entry-outside-file`
+  (FR-099).*
+- *Decided on 2026-12-07 (T230), not confirmed by the product owner: `adapter-checksum-mismatch` stays, for an
+  installed directory that differs from its manifest (FR-030c). `adapter-version-removed` stays, for a version whose
+  stored source the expiry task removed (FR-096).*
+- *`adapter-unpack-dir-noexec` and `adapter-unpack-dir-error` stay, for the volume of installed versions (FR-030a,
+  FR-030d). Whether the setting that the message names keeps the name `INFRAHUB_SYNC_ADAPTER_UNPACK_DIR` is not
+  known.*
+- *A failure of the install by a run reuses the codes of the download step
+  (`infrahub_sync/adapter_files/worker_download.py`): `adapter-package-index-unavailable` for a package index that
+  cannot be reached or refuses the user name and password, `adapter-library-hash-mismatch` for a wheel whose hash
+  differs from the lock, and `adapter-library-no-wheel` for a lock that records no wheel for the processor type of
+  the worker (FR-065). Decided on 2026-12-07 (T230), not confirmed by the product owner.*
+- *Recorded on 2026-12-07 (chunk 6, T243):* the three codes of the download step are cause codes of a run
+  (`AdapterLoadCause`) with their own texts in the failure record. None is in the repair list. A stored source whose
+  SHA-256 is not the checksum of the version is refused with `adapter-checksum-mismatch`, before the install.
+
+The table below is the table before 2026-12-07; the notes above change it.
 
 | Cause code | Repair list | When |
 | --- | --- | --- |
@@ -549,9 +868,9 @@ action is an install or an activation.
 | `adapter-library-provided` | yes | The file carries a library that this Sync release provides itself. |
 | `adapter-library-missing` | yes | The adapter requires a library that neither the file nor this Sync release has. |
 | `adapter-platform-mismatch` | no | The file does not fit the Python version or the processor type of the worker. |
-| `adapter-version-removed` | yes | The file of the version was removed between the read of the active version and the read of the file. |
+| `adapter-version-removed` | yes | The expiry task removed the stored source of the version between the read of the active version and the install by the run (FR-096; T230). *Before 2026-12-07: the file of the version was removed between the read of the active version and the read of the file.* |
 | `adapter-file-unavailable` | no | The object cannot be read. |
-| `adapter-checksum-mismatch` | no | Size or SHA-256 differs from the row, in the object store or in the cache of the worker. A cached file that differs is removed, so the next run reads the object store. |
+| `adapter-checksum-mismatch` | no | The installed directory differs from its manifest, and another stage leases it, so the worker cannot install it again (FR-030c; T230). *Before 2026-12-07: size or SHA-256 differed from the row, in the object store or in the cache of the worker.* |
 | `adapter-file-too-large` | no | The recorded size is over the file limit of this deployment, or the file passes the limit on the unpacked size or on the members when the worker unpacks it. |
 | `adapter-file-unreadable` | yes | The verified bytes are not a zip archive that follows the rules of [adapter-file.md](./adapter-file.md). |
 | `adapter-declaration-unreadable` | yes | The stored declaration of the version cannot be read (FR-030e; decision 3). The name is a choice of this revision. |
@@ -578,6 +897,37 @@ No run with the failure type `adapter_unavailable` counts toward the failed runs
 ### `GET /api/health`
 
 The check `adapters`, next to `dependencies` and `workers` (FR-034, FR-034a).
+
+*Changed on 2026-12-07 (FR-034, FR-034a, FR-095, FR-097):*
+
+- *The check reports each active version that cannot run under this Sync release, with the number of configurations
+  whose source names the adapter; each pending install or migration, with its cause; and the configurations that are
+  not valid with the active version of their adapter.*
+- *It adds the number of workers that have each version ready, and the last pre-heat error of each worker.*
+- *`newer_maintained_versions` and `newer_versions` are removed with the versions that a start added. Whether Sync
+  reports that the list of maintained adapters names a newer version than an active version that can run is not
+  known (FR-034).*
+- *Without sign-in the check shows only the status and the counts. With sign-in it adds the adapter names, the
+  versions and the cause codes. It never shows the identifier or the name of a configuration.*
+- *An install repairs what the check reports; the activation is removed. The Sync API tries a pending install again
+  at an interval that is not known, and an administrator can start the install of the listed version by a route
+  that is not known (FR-097).*
+- *Decided on 2026-12-07 (T267), not confirmed by the product owner:* `pending_installs`, the number of pending
+  installs, is in every answer; with sign-in, `pending` gives one item for each, `{"name", "kind", "version",
+  "cause", "recorded_at"}`. A pending install makes the check `degraded`. No route or flag starts the install of the
+  listed version: an administrator runs the ordinary `adapters install`, whose transaction ends the pending install.
+  Decision of T269: the check reports no newer listed version.
+- *The JSON field names of the pending installs are not known (T267). Decided on 2026-12-07 (T251), not confirmed by
+  the product owner, for the readiness:*
+    - *`workers_reporting`: the number of sync workers whose row of `adapter_worker_readiness` is younger than 180
+      seconds; `workers_with_preheat_error`: how many of them have a last pre-heat error. Both are in every answer.*
+    - *With sign-in, `ready`: one item for each active version, `{"name", "version", "workers"}`, where `workers` is
+      the number of those sync workers that have it ready; and `preheat_errors`: one item for each sync worker with a
+      last pre-heat error, `{"worker", "adapter", "version", "code", "recorded_at"}`, where `worker` is the host name
+      of the worker and `code` is a cause code or the class name of the error, never its text.*
+    - *A pre-heat error makes the check `degraded`.*
+
+The examples and rules below are the check before 2026-12-07.
 
 Without sign-in:
 
@@ -616,6 +966,24 @@ one with the number of configurations that are not valid. A start with nothing t
 
 ## Events
 
+*Changed on 2026-12-07 (FR-021, FR-099):*
+
+- *`adapter.installed` records each install: by an account, by bootstrap and by the migration, with the actor `start`
+  for bootstrap and the migration. Whether the refusal of an install by bootstrap or by the migration uses
+  `adapter.install_refused` is not known.*
+- *`adapter.activated` and `adapter.activation_refused` are no longer written (FR-056).*
+- *`adapter.build_failed` and `adapter.build_access_released` are no longer written (FR-099).*
+- *The removal of a stored source by the expiry task is written to the audit record with the actor, the adapter name,
+  the version and the checksum (FR-021). Its event name is not known. `adapter.removed` with the reason
+  `kept-versions-limit` is no longer written (FR-058).*
+- *Changed on 2026-12-08 by the product owner:* `adapter.removed` by an administrator, with the account and the
+  reason, and `adapter.removal_refused`, with the code in `cause`, stay (FR-042, FR-043).
+- *The detail keys `build_job_id` and `reserved_name_override` are removed, and `source_kind` no longer takes the
+  values `archive`, `file` or `image`. `git_commit` stays. Whether the details add the tag, the directory or the
+  SHA-256 of the lock is not known.*
+
+The list below is the list before 2026-12-07.
+
 Family `adapter`, with the related resource kinds `adapter_version` (identifier `<name>@<version>`) and
 `adapter_source` (its name). The kind `adapter_package_index` is removed on 2026-12-02 (second session):
 
@@ -650,6 +1018,8 @@ and no file content.
   validation of the pair is enough, otherwise it validates the version there. An install or an activation that
   committed in between is seen, and the request is refused with the same code and its findings. The refusal stores
   nothing and releases its receipt.
+- *Changed on 2026-12-07 (FR-026b, FR-056): the activation is removed. An install by an account, by bootstrap or by
+  the migration that committed in between is seen.*
 
 ### `GET /api/schedules` and `GET /api/schedules/{schedule_id}`
 
@@ -665,3 +1035,6 @@ and no file content.
 - A run refused for its adapter neither adds one to the count of failed runs in a row nor sets it to zero.
 - An install or an activation does not change the state of a schedule. A stopped schedule stays stopped until the
   administrator starts it again (FR-041a).
+- *Changed on 2026-12-07 (FR-026c, FR-041a): the activation is removed. `waiting_for_adapter_action` says that the
+  schedule waits for an install, and both fields are `null` after an install. An install by an account or by the
+  migration does not start a stopped schedule.*

@@ -171,10 +171,12 @@ and `uv run invoke tests.tests-unit`, and carries a news fragment under `changel
       and platform; run T017 and T020; write the archive with sorted members and a fixed timestamp; load the
       classes named by `entry` from the archive in a new process. Leave no file when a check fails.
   Obsolete since 2026-11-30 (fourth session): the path through `uv export`, `uv build`, the build backend and the load check is removed; T174 makes `adapters build` a thin caller of the one build code
+  *Removed on 2026-12-07: `adapters build` and `infrahub_sync/adapter_files/build.py` go with the build code (T248)*
 - [X] T025 Test T024 in `tests/adapter_files/test_build.py` with the two versions of the test adapter of
       T007, and a session fixture `sample_adapter_files` in `tests/conftest.py` that later tests reuse. A
       second build of the same inputs gives the same SHA-256.
   Obsolete since 2026-11-30 (fourth session): T174 rewrites the test for the one build code
+  *Removed on 2026-12-07: `tests/adapter_files/test_build.py` goes with the build code (T246)*
 
 ### Registration (plan.md step 4; FR-013 to FR-021)
 
@@ -203,6 +205,7 @@ and `uv run invoke tests.tests-unit`, and carries a news fragment under `changel
       `infrahub_sync/product_store/store.py`: `put_adapter_file` (key
       `adapters/<name>/<version>/<sha256>/file`, `put(if_absent=True)`, an object already present counts as
       success), `read_adapter_file` (bounded read, then size and SHA-256 checks) and `delete_adapter_file`.
+  *Removed on 2026-12-07: no adapter object is written to the object store (T222, FR-091)*
 - [X] T032 Add `infrahub_sync/maintained_adapters.json` (the ten names) and a reader in
       `infrahub_sync/adapter_files/__init__.py`, with a test that it equals the names of the declarations.
   Obsolete since 2026-11-30 (Phase 11): `maintained_adapters.json` is removed (decision F); T145 removes it, and T143 reserves the names of the image list instead
@@ -394,14 +397,17 @@ bootstrap registers them.
 - [X] T058 [US2] Change the `Dockerfile` and `.dockerignore`: a build stage runs T057 for the platform of
       the image and the runtime stage copies the files to `/opt/infrahub-sync/adapters/`, root-owned and
       read-only. Update `tests/image/test_build_context.py`.
+  *Removed on 2026-12-07: the Sync image carries no adapter (T222, FR-004)*
 - [X] T059 [US2] Add the bootstrap step in `infrahub_sync/service/bootstrap.py` (`_converge`, after the
       schema step `:394` and before the record `:409`): for each file under `/opt/infrahub-sync/adapters/`
       whose SHA-256 is in `image_adapters.json` and whose name and version has no row in any state, store the
       object and insert the row with origin `image` and the signature state `image`, or `opsmill` when a `.sig` file
       verifies. A file that is not listed is skipped with one log line (FR-031, FR-032, FR-032a).
+  *Superseded on 2026-12-07 by T273: bootstrap registers the official adapter source and installs from the list of the Sync package*
 - [X] T060 [P] [US2] Test T059 in `tests/service/test_bootstrap_adapters.py`: an empty database, a second
       start, a removed version that is not registered again, a file that is not listed, a file whose row
       exists with another checksum (skipped, logged), and no change to any configuration.
+  *Superseded on 2026-12-07 by T271*
 - [X] T061 [US2] Add the health check `adapters` to `infrahub_sync/service/health.py` and one log line for
       each case at start (FR-034): adapter versions in use that do not support this Sync version or fail
       `check_stored_libraries`, and the count of configurations with no adapter version. Tests in
@@ -758,6 +764,7 @@ after no adapter action.
       `INFRAHUB_SYNC_ADAPTER_UNPACK_DIR`. The root `docker-compose.yml` passes only
       `INFRAHUB_SYNC_ADAPTER_UNPACK_DIR`, so the page names an override file for the others. The question to
       the owners of the Helm chart remains open. R22 records the proposed chart settings checked on 2026-12-02.
+  *Superseded on 2026-12-07 by T256 and T289: a disk volume replaces the memory-backed volumes*
 - [x] T100 Run `uv run invoke docs.generate`, `uv run invoke docs.docusaurus`, `uv run rumdl check .`, the
       Vale check of CI, and every command of "Checks before a pull request" in quickstart.md.
       Run on 2026-11-26 at `cd7963cc5`: `docs.generate` changed nothing; `docs.docusaurus` built with no
@@ -787,6 +794,7 @@ of [handoff.md](./handoff.md). Change `spec.md` first (T103), then the code.
   `docker-compose.yml`, set `INFRAHUB_SYNC_ADAPTER_UNPACK_DIR` to it, and keep the three existing mounts as
   they are; extend the Compose tests under `tests/` that pin the mounts; document the requirement in the
   deployment documentation under `docs/docs/`
+  *Superseded on 2026-12-07 by T256: a disk volume replaces the tmpfs*
 - [x] T105 Run the check for a mount that refuses compiled code before the unpack in
   `infrahub_sync/adapter_files/loading.py`, and name `INFRAHUB_SYNC_ADAPTER_UNPACK_DIR` in the message of
   `adapter-unpack-dir-noexec`
@@ -820,6 +828,7 @@ of [handoff.md](./handoff.md). Change `spec.md` first (T103), then the code.
   of 33,240,078 bytes: first load 1.343 s (unpack 1.131 s); second and third loads 0.535 s and 0.518 s with
   `copy_reused=True` (verify 0.370 s and 0.357 s). SC-008 is met. The copy takes 184,448 KiB of the
   524,288 KiB unpack `tmpfs`.
+  *Superseded on 2026-12-07 by T240 and T241: a local manifest replaces the copy check of an adapter file*
 
 Outside this branch: on pull request 129 of `opsmill/infrahub-helm`, one `emptyDir` with a size limit for
 the unpack directory and one end-to-end test that loads an adapter file with compiled code.
@@ -924,11 +933,13 @@ additional indexes of the package index setting (T159, T153).
   `read_history`. Test: `tests/product_store/test_adapter_installs.py` (which versions are validated, the warning,
   the rows of passing validations, `check` writes nothing, an install and an activation of the same adapter at the
   same moment). FR-051 to FR-057, FR-041a
+  *Superseded on 2026-12-07 in part by T215: `activate_adapter_version` and its check form go*
 - [X] T132 [US4] Add the automatic removal to T131: after each activation, keep the five versions installed or
   added most recently (by `registered_at`, the versions of a start included) and the active version, and remove the
   others, the oldest first, with `removed_by = sync:expiry` and the event `adapter.removed`. Test:
   `tests/product_store/test_adapter_kept_files.py` (seven installs; an active version older than five newer ones; a
   removed version installed again counts as recent). FR-058, US4 scenario 3
+  *Removed on 2026-12-07: there are no kept files (T215, FR-058 removed)*
 - [X] T133 [US4] Change `remove_adapter_version` in `infrahub_sync/product_store/adapter_versions.py`: refuse the
   active version with `409 adapter-version-active`, lock the row of `adapter_active_versions` first, and keep the
   history. Test: rewrite `tests/product_store/test_adapter_removal.py` and
@@ -954,11 +965,14 @@ additional indexes of the package index setting (T159, T153).
   `tests/service/test_adapter_activate_route.py` (an activation reads no object and no address outside the
   deployment, SC-011),
   `tests/service/test_adapter_history_route.py`. FR-013 to FR-017, FR-021, FR-053, FR-055, FR-056, FR-059
+  *Superseded on 2026-12-07 in part by T215 and T217: the activation route and `POST /api/adapters/install/file` go*
 - [X] T137 [US1] Add `install_adapter_file`, `activate_adapter`, `adapter_history` and the new list and show to
   `infrahub_sync/client/client.py` and its models; `adapters install --file`, `adapters activate`, `adapters history`,
   `adapters show NAME [VERSION]` and the list of one row for each adapter to `infrahub_sync/cli_adapters.py`; remove
   `adapters register`. Test: `tests/client/` and `tests/cli/` tests of the adapter commands; regenerate
   `docs/docs/reference/cli.mdx`. FR-016, FR-048
+  *Superseded on 2026-12-07 in part by T215 and T218: `install_adapter_file`, `activate_adapter`, `adapters install
+  --file` and `adapters activate` go*
 - [X] T138 Remove the move and the per-configuration adapter version: `infrahub_sync/service/adapter_move.py`,
   `infrahub_sync/product_store/adapter_moves.py`, the move route, `move_adapter` of the client, `adapters move`,
   `configs move-adapter`, `configs version --adapter-version` (`infrahub_sync/cli.py`),
@@ -989,17 +1003,20 @@ additional indexes of the package index setting (T159, T153).
   of T132. Change the docstring of `infrahub_sync/service/bootstrap.py` (decision E). Test:
   `tests/service/test_bootstrap_adapters.py` (empty database, alpha database, newer image version, active version
   that cannot run, removed version not added again). FR-031, FR-032, FR-034
+  *Superseded on 2026-12-07 by T273: the migration of FR-032 replaces the start rule of record 0062*
 - [X] T142 [US2] Remove `INFRAHUB_SYNC_DEV_IMAGE_ADAPTER_LIST`: bootstrap reads only
   `/opt/infrahub-sync/image_adapters.json` (`infrahub_sync/service/settings.py`, `adapter_bootstrap.py`,
   `infrahub_sync/adapter_files/image.py`), the image build writes the list there only (`development/Dockerfile`),
   and `development/docker-compose.yml` no longer sets it. Test: `tests/service/test_bootstrap_adapters.py`,
   `tests/image/` and `tests/compose/` tests of the list. FR-032a, decision 4
+  *Superseded on 2026-12-07 by T272: the list of maintained adapters in the Sync package replaces the image list*
 - [X] T143 [US5] Refuse an install under a reserved name with `adapter-name-reserved`: `infrahub`, `genericrestapi`
   and the names of `/opt/infrahub-sync/image_adapters.json`, for a prebuilt file
   (`infrahub_sync/service/adapter_actions.py`); T151 and T155 apply the same check to a source archive and an
   adapter source. A prebuilt file never installs a reserved name; the one exception, an adapter source of the
   OpsMill repository at a release tag, is built in T163. Test: `tests/service/test_adapter_install.py`. FR-020,
   SC-016
+  *Removed on 2026-12-07: the reserved names are removed (T217, FR-020 removed)*
 - [X] T144 [US2] Change the health check `adapters` (`infrahub_sync/service/health.py`,
   `infrahub_sync/service/adapter_health.py`): without sign-in only the status and the counts; with sign-in the
   names, the versions and the cause codes; the newer maintained versions and the configurations that are not valid.
@@ -1022,6 +1039,7 @@ additional indexes of the package index setting (T159, T153).
   `genericrestapi` MAY be part of the Sync package, as a base that other adapters build on, next to the Infrahub
   adapter. One amendment, version 2.1.0 to 2.2.0, with principle VI (third session of 2026-11-30). Test:
   `uv run rumdl check docs dev/adr`. FR-049b
+  *Superseded on 2026-12-07 by constitution 3.0.0 and T282: `genericrestapi` leaves the Sync package (FR-100)*
 - [X] T147 Move `genericrestapi` back into the Sync package: `adapters/genericrestapi/` to
   `infrahub_sync/adapters/genericrestapi.py` and `infrahub_sync/adapters/genericrestapi.adapter.json` (a declaration
   stored in the Sync package); a source that names it records and loads no adapter version; `adapters/webex/` and
@@ -1029,6 +1047,7 @@ additional indexes of the package index setting (T159, T153).
   `local-projects`; relock both projects; the image no longer carries its file. After T146 and T158. Test: the parity tests of
   `tests/adapters_parity/` for `genericrestapi`, `peeringmanager` and `webex`, the project tests of `webex` and
   `peeringmanager`, and `tests/configuration/test_declaration_parity.py`. FR-005, FR-022b, FR-076
+  *Superseded on 2026-12-07 by T282: `genericrestapi` leaves the Sync package (FR-076)*
 - [X] T148 Remove `local-projects` (fourth session of 2026-11-30; critique E3): from
   `infrahub_sync/adapter_files/build.py`, from the projects that still state it, and from the documentation. Done
   with T174. Test: `tests/adapter_files/test_build.py`. FR-081
@@ -1045,12 +1064,14 @@ additional indexes of the package index setting (T159, T153).
   state changes, end), with `adapter-build-worker-lost` for a job whose worker is no longer alive, using the worker
   liveness of record 0056. Test: `tests/product_store/test_adapter_builds.py` on SQLite and PostgreSQL. FR-062,
   FR-074, critique E4
+  *Removed on 2026-12-07: there are no build jobs (T247, FR-074 removed)*
 - [X] T151 [US3] Implement `infrahub_sync/adapter_files/source_archive.py`: the rules of "The source archive"
   (`contracts/adapter-file.md`), the refusals at send (`adapter-source-invalid`, `adapter-source-lock-missing`,
   `adapter-source-local-path`, `adapter-source-installer-arguments`, `adapter-source-compiled-code`,
   `adapter-name-reserved`), and the packing
   of a project directory for the CLI. Test: `tests/adapter_files/test_source_archive.py`, one case for each refusal.
   FR-060, FR-066, FR-067, FR-075
+  *Superseded on 2026-12-07 by T217 and T237: the upload and the packing go; `check_source` stays for the fetch*
 - [X] T152 [US3] Implement `infrahub_sync/adapter_files/lock.py`: read `uv.lock` as TOML and walk the requirements of
   the project for the target, with the rules of the earlier `adapters build` for markers, provided libraries and
   extras. It is part of the one build code (FR-081); no parity test between two build paths is written (fourth
@@ -1079,6 +1100,7 @@ additional indexes of the package index setting (T159, T153).
   marker file, and whose lock holds a wheel with a console script and a `.pth` file. Test:
   `tests/adapter_files/test_worker_build.py`: no marker file after a build, and the built file passes the checks of
   FR-015. FR-064, FR-067, FR-067a, FR-067b, SC-012, critique E9
+  *Removed on 2026-12-07: there is no build process (T248); the marker test moves to the install on a worker (T240)*
 - [X] T155 [US3] Implement the build job in the worker, `infrahub_sync/service/adapter_build_flow.py`: check first
   whether a flow run of the service deployment can carry a build job without a change to the admission rule
   (`infrahub_sync/service/worker.py`, research R25), and use a loop that takes `waiting` jobs if it cannot; then the
@@ -1087,14 +1109,17 @@ additional indexes of the package index setting (T159, T153).
   and the install through T131.
   Test: `tests/service/test_adapter_build_flow.py` (each state, each cause of "Build job causes", a lost worker).
   FR-062, FR-063, FR-067b, FR-074, FR-029
+  *Removed on 2026-12-07: there are no build jobs (T247)*
 - [X] T156 [US3] Add `POST /api/adapters/install/source` and `GET /api/adapter-builds/{build_job_id}`, with `--check`
   for a source archive (the declaration only, no build, `libraries_checked: false`) and
   `adapter-source-builds-disabled` when the package index setting is `none`
   (`infrahub_sync/service/adapter_routes.py`, `adapter_actions.py`, `adapter_models.py`). Test:
   `tests/service/test_adapter_install_source.py`. FR-055, FR-060, FR-062, FR-068
+  *Removed on 2026-12-07: the source archive install goes (T217) and so does the build job route (T247)*
 - [X] T157 [US3] Add `adapters install DIRECTORY` (packing, waiting, `--no-wait`) and `adapters build-status` to
   `infrahub_sync/cli_adapters.py`, and their client methods. Test: the CLI tests of the adapter commands, with the
   messages of `contracts/cli.md`. FR-060, FR-062, SC-010
+  *Removed on 2026-12-07: `adapters install DIRECTORY` goes (T218) and so does `adapters build-status` (T248)*
 
 ### The package index setting and adapter sources (plan step 18)
 
@@ -1114,6 +1139,7 @@ additional indexes of the package index setting (T159, T153).
   the state `building`, only the worker identity that took it, each value with its stored address (the adapter source, the
   main index and each additional index). Test:
   `tests/service/test_adapter_build_release.py`. After T158. FR-069, SC-013
+  *Removed on 2026-12-07: the token of an adapter source never leaves the Sync API (T247, FR-069)*
 - [X] T161 Add adapter sources: the table `adapter_sources`, `infrahub_sync/product_store/adapter_sources.py`, the
   routes of `contracts/http-api.md`, `adapters sources list`, `create`, `set-token` and `delete`, the refusal of a
   deletion while a job of the source is `waiting` or `building`, and the events. Test:
@@ -1133,6 +1159,7 @@ additional indexes of the package index setting (T159, T153).
   `--check` runs on a worker as a job stored with `check = true`, which stores no version, no file and no history
   entry. Test: `tests/service/test_adapter_install_adapter_source.py` (a reserved name at a tag, at a commit and from
   another address; a check) and the CLI tests. FR-020, FR-055, FR-057, FR-061, SC-001, SC-016
+  *Superseded on 2026-12-07 by T236 and T237: the install fetches in the request, with no job and no reserved name*
 
 ### A package index in the development stack (plan step 18a)
 
@@ -1142,24 +1169,28 @@ additional indexes of the package index setting (T159, T153).
   `127.0.0.1:${PACKAGE_INDEX_PORT:-8443}`, with the certificate that T178 writes for the names `package-index` and
   `localhost`. Test: a test in `tests/compose/` that reads the file and checks the profile, the image digest, the
   read-only mount and that the port is published on the loopback address only. FR-083
+  *Removed on 2026-12-07: the development stack has no package index of adapter packages (T287)*
 - [X] T178 Add `invoke adapters.publish-local` to `tasks/adapters.py`: build the wheels of the maintained adapter
   packages with `uv build --wheel` and a fixed `SOURCE_DATE_EPOCH`; write `simple/index.html` and one page for each
   package with the SHA-256 of each file; create the development certificate authority and the certificate of the
   service when they are missing, and put the certificate authority where `INFRAHUB_SYNC_CA_CERTIFICATES` reads it.
   Safe to run again. Test: `tests/tasks/test_adapters_publish_local.py`: the generated simple index lists each
   package, each link carries the SHA-256 of its file, and a second run writes the same bytes. FR-077, FR-083
+  *Removed on 2026-12-07: `invoke adapters.publish-local` goes (T284)*
 - [X] T179 Change the presets of `tasks/dev.py`: `package-index` in `ALL_PROFILES`; a flag of the presets `preview`
   and `demo` that selects the profile; `dev.demo` and `dev.preview` run `adapters.publish-local`, and `dev.demo` adds
   `https://package-index/simple/` as an additional index through the Sync API when it is missing. The download step
   of T153 trusts the development certificate authority through `INFRAHUB_SYNC_CA_CERTIFICATES` (FR-073). Test: the tests of the presets
   in `tests/tasks/` (the profiles of each preset, `ALL_PROFILES`, and a second `dev.demo` that adds no second
   index). After T153, T159 and T178. FR-083
+  *Superseded on 2026-12-07 by T287*
 - [X] T180 Describe the profile, the task and the demo flow in the developer documentation of the development stack
   (`docs/docs/development/guidelines/testing-tiers.md` and the page of the development stack), with how an author
   locks a project against `https://localhost:8443/simple/` with `SSL_CERT_FILE` set to
   `development/package-index/ca.pem`; add `adapters.publish-local` to "Invoke Tasks" of `AGENTS.md`. Operator pages
   are not changed. Test: `uv run invoke docs.docusaurus`, Vale on the changed pages, and
   `uv run rumdl check AGENTS.md`. FR-083
+  *Superseded on 2026-12-07 by T287 and T290*
 
 ### Release of the adapters (plan step 19)
 
@@ -1172,6 +1203,7 @@ additional indexes of the package index setting (T159, T153).
   additional index, for sites with no network. The adapter packages are also published with the release of the image
   (`trigger-push-stable.yml`). It needs the PyPI publishing of each package name, set up by an administrator of PyPI.
   Test: `tests/test_workflow_contracts.py`. FR-047, FR-077, FR-081, FR-082, SC-009
+  *Removed on 2026-12-07: the adapters are released in `opsmill/infrahub-sync-adapters` and not published to PyPI (T284, FR-047)*
 - [X] T165 Make the release notes of each Sync release name the maintained adapter versions of its image and the
   earlier versions that it no longer runs, and attach `provided_libraries.json` to the release (`RELEASING.md`, the
   release workflow). Test: `tests/test_workflow_contracts.py`. FR-006, decision K
@@ -1182,6 +1214,7 @@ additional indexes of the package index setting (T159, T153).
   and make `invoke adapters.lock` (`tasks/adapters.py`) hold each library that Sync provides at the version that Sync
   provides; lock the projects again. Test: `tests/test_provided_libraries.py` and a test of the task in `tests/tasks/`.
   FR-048a, decision 8
+  *Removed on 2026-12-07: the adapter projects and `adapters.lock` leave this repository (T284)*
 - [X] T167 Make a bare `pytest` run only the offline tests (a marker expression in `addopts` of `pyproject.toml`),
   and make the smoke tests skip when the container that publishes the API port belongs to another Compose project
   than the one that `invoke dev.smoke` names (`tests/dev_stack/`, `tasks/`). Test: `tests/test_unit_tier.py` and a
@@ -1191,6 +1224,7 @@ additional indexes of the package index setting (T159, T153).
   `adapters remove` needs human approval; `adapters sources create`, `set-token` and `delete` and
   `adapters package-index set`, `add-index` and `remove-index` need human approval; `adapters sources list` and
   `adapters package-index show` are safe (third and fifth sessions of 2026-11-30). Test: `uv run rumdl check AGENTS.md`. FR-071, decision 7
+  *Superseded on 2026-12-07 by T290*
 
 ### Documentation and records (plan step 21)
 
@@ -1203,6 +1237,7 @@ additional indexes of the package index setting (T159, T153).
   index); link it from `docs/docs/development/guides/adding-an-adapter.md`
   and the other developer guides. Test: `uv run invoke docs.docusaurus` with no broken link, and Vale on the page.
   FR-050, FR-078
+  *Superseded on 2026-12-07 by T288: the author guide describes the install from Git*
 - [X] T170 Update `docs/docs/adapters/managing-adapters.mdx` (install, activate, history, remove, adapter sources,
   package index and its additional indexes), the deployment pages (the addresses that a build reaches and that
   limiting the network is the job of the operator; `git` and `uv` in the image; the additional indexes, with the case
@@ -1210,11 +1245,13 @@ additional indexes of the package index setting (T159, T153).
   it from source), the reference (`uv run invoke docs.generate`) and the upgrade notes.
   Test: `uv run invoke docs.docusaurus`, `uv run rumdl check .`, Vale on the changed pages. FR-050, FR-080,
   critique E10
+  *Superseded on 2026-12-07 by T288 and T289*
 - [X] T171 Bring records 0062 and 0063 and research R25 up to date with what T153, T155 and T162 found (the flags of
   `uv`, how a build job is dispatched, how `git` gets the token), and with the answers to the open questions. Test:
   `uv run rumdl check dev/adr`
 - [ ] T172 Run quickstart.md scenarios 3 to 6 and 8 in a development stack of its own project name, and record the
   results in `quickstart-results.md`. SC-001, SC-010 to SC-016
+  *Superseded on 2026-12-07 by T291*
 - [X] T173 Run the checks of a pull request: `uv run invoke format`, `uv run invoke lint`, `uv run ruff check .`,
   `uv run invoke tests.tests-unit`, `uv run invoke tests.check-310`, `uv run invoke docs.docusaurus`, and the CLI
   sanity commands of `AGENTS.md`
@@ -1235,6 +1272,7 @@ additional indexes of the package index setting (T159, T153).
   each refusal, no marker file of T154, a target other than the computer), `tests/image/`,
   `tests/test_workflow_contracts.py`, and the parity tests of plans in `tests/adapters_parity/` with the files that
   the build code makes (SC-002), `ipfabricsync` included. FR-045, FR-046, FR-081, FR-082
+  *Removed on 2026-12-07: `adapters build` and the image stage go (T248, T222)*
 - [ ] T175 Make the image stage and CI call the one build code: the stage `adapter-files` of
   `development/Dockerfile` and `infrahub_sync/adapter_files/image.py` (`invoke adapters.build-all`), and the job
   `adapters` of `.github/workflows/workflow-tests.yml`. Both pass `https://jawah.github.io/urllib3.future/isolation/simple/` as an
@@ -1261,6 +1299,7 @@ additional indexes of the package index setting (T159, T153).
   `tests/service/test_adapter_install.py` (the option, its refusals, the receipt, an activation, a start),
   `tests/service/test_adapter_install_source.py`, `tests/product_store/test_adapter_installs.py` and
   `test_adapter_versions.py` (also on PostgreSQL), `tests/cli/test_adapters_command.py`
+  *Removed on 2026-12-07: the install of a prebuilt file and the reserved names go (T217)*
 
 ### Order of Phase 11
 
@@ -1297,25 +1336,30 @@ account views the list with no control.
   another account; the reading of a `.zip` built in the test, stored and deflated, with and without `uv.lock`,
   with a `*.dist-info` directory, with neither, without the declaration, and not a `.zip`. FR-085, FR-086, FR-087,
   FR-090
+  *Superseded on 2026-12-07 in part by T219: `frontend/src/domain/adapter-zip.test.ts` goes*
 - [X] T183 Implement `frontend/src/domain/adapters.ts` (the name rule, the OpsMill address, the tag prefix, the
   origin of an adapter, the side column) and `frontend/src/domain/adapter-zip.ts` (the central directory and the
   declaration, with `DecompressionStream("deflate-raw")`), until T182 passes. FR-085 to FR-087, FR-090
+  *Superseded on 2026-12-07 in part by T219: `frontend/src/domain/adapter-zip.ts` goes*
 - [X] T184 Regenerate `frontend/src/api/types.generated.ts` from the OpenAPI document of `create_app` of this
   branch with no running stack, and add to `frontend/src/api/` the adapter types, the queries (every page of
   `GET /adapters`, `GET /adapter-sources` for an administrator only, `GET /adapter-builds/{id}` polled until `built`
   or `failed`), the requests (a raw `application/zip` body with `reason`, `check` and `allow_reserved_name` in the
   query and an `Idempotency-Key`; the JSON install from an adapter source; `POST /adapter-sources` outside the
   mutation cache, as a request that carries a secret) and the words of the adapter refusals. FR-084 to FR-089
+  *Superseded on 2026-12-07 in part by T219 and T249: the `.zip` request and the build job query go*
 - [X] T185 Test the page in `frontend/src/features/adapters/AdaptersPage.test.tsx` (jsdom, mocked fetch client):
   install from a source (check, then install, build followed to `built`); add a source, then its install opens;
   update a row with the tag filled in; a prebuilt file under a reserved name refused, then accepted with the option
   and a new key; `409 adapter-version-exists`; a failed build with its cause; configurations not valid listed;
   another account views no control and sends no request to `/adapter-sources`; a build job survives a change of
   side entry and a reload. FR-084 to FR-090, SC-017
+  *Superseded on 2026-12-07 in part by T219 and T249: the cases of a `.zip`, a reserved name and a build job go*
 - [X] T186 Build the page until T185 passes: the route `frontend/src/routes/adapters.tsx` (`source`, `entry` and
   `build` in the search), `frontend/src/features/adapters/`, the navigation entry "Adapters" between "Schedules"
   and "Credentials" in `frontend/src/routes/__root.tsx`, and `frontend/src/routeTree.gen.ts`. No import from
   `frontend/src/proto/`. FR-084 to FR-090
+  *Superseded on 2026-12-07 in part by T249: `build` in the search of the route goes*
 - [X] T187 Describe the page in `docs/docs/` where the web interface and the management of adapters are described,
   and add `changelog/+adapters-web-page.added.md`. FR-084
 
@@ -1364,6 +1408,7 @@ and the Adapters page offers only a prebuilt file.
   twice, a netrc file that does not exist or cannot be read; the netrc entry of the host of each index, compared
   without regard to letter case; a `default` entry that is not used; two indexes on one host that share one entry.
   FR-068
+  *Superseded on 2026-12-07 by T238: the sync workers and the Sync API read the package index settings*
 - [X] T190 [P] Test the environments of `uv` and `git` in `tests/adapter_files/test_worker_download.py` and
   `tests/adapter_files/test_git_source.py`:
     - each environment holds exactly the certificates, the proxy variables that the caller's environment sets
@@ -1388,12 +1433,14 @@ and the Adapters page offers only a prebuilt file.
   `adapter.install_refused`; the release route refuses a job of an archive, of an adapter source and of a check,
   and the worker ends each `failed` with that cause before any download; the install of a prebuilt file, an
   activation and the adapter source routes still answer. FR-055, FR-068a, FR-068b, FR-069, SC-019
+  *Removed on 2026-12-07: prebuilt-only mode goes (T216, FR-068a removed)*
 - [X] T192 [P] Test the CLI in `tests/cli/test_adapters_command.py` and `tests/cli/test_client_commands.py`: with
   `source_builds: false`, `adapters install DIRECTORY` and `adapters install --source`, with and without `--check`,
   exit 1 with the code and the message of the refusal, and the mocked client receives only `GET /api/me` (no packing,
   no upload); `adapters install --file` does not read the setting; a refusal of the Sync API after a `true` answer is
   printed the same way; `whoami` prints `source_builds`; `adapters package-index` is an unknown command.
   FR-068a, FR-068b, SC-019
+  *Removed on 2026-12-07: `source_builds` goes (T216, FR-068b removed)*
 - [X] T193 [P] Test the removal in `tests/service/test_adapter_build_release.py` and the store tests of
   `tests/product_store/`: the answer of the release route holds `build_job_id` and `adapter_source` only; the paths
   of `/api/adapter-package-index` answer `404`; a new store creates no table `adapter_package_index` or
@@ -1407,6 +1454,7 @@ and the Adapters page offers only a prebuilt file.
   `worker_build_environment` of `infrahub_sync/service/adapter_build_flow.py`): the three settings of FR-068 with the
   `netrc` module of the standard library, read when the worker starts; the indexes and the netrc entries replace
   the values that the release route gave (`_package_index`, `ReleasedBuildIndex`). Until T189 passes. FR-068
+  *Superseded on 2026-12-07 by T239*
 - [X] T195 Pass the proxy and the certificates to `uv` and `git`: `uv_environment` of
   `infrahub_sync/adapter_files/worker_download.py` and `git_environment` of
   `infrahub_sync/adapter_files/git_source.py` take the proxy variables of the caller's environment; the redaction
@@ -1420,9 +1468,11 @@ and the Adapters page offers only a prebuilt file.
   `infrahub_sync/service/credential_actions.py`; the worker asks for the access values of every job; `source_builds`
   in `PrincipalResource` (`infrahub_sync/service/app.py`, `/api/me`) and in the client model
   (`infrahub_sync/client/models.py`). Until T191 passes. FR-055, FR-068a, FR-068b, FR-069
+  *Removed on 2026-12-07: prebuilt-only mode goes (T217)*
 - [X] T197 Refuse in the CLI before an upload (`infrahub_sync/cli_adapters.py`): read `GET /api/me` before packing
   a directory or sending an adapter source install; print `source_builds` in `whoami` (`infrahub_sync/cli.py`).
   Until T192 passes. FR-068a, FR-068b
+  *Removed on 2026-12-07: there is no upload to refuse (T218)*
 - [X] T198 Amend constitution principle VI, proposed version 2.2.1 to 2.3.0, in the same change as T199
   (`docs/docs/development/constitution.md`), and write a new record under `dev/adr/` as the written proposal. The
   maintainer reviews and approves the proposed text below before it is merged (the amendment rule of the
@@ -1476,6 +1526,8 @@ and the Adapters page offers only a prebuilt file.
         - Alternatives: the package index setting of the Sync API (record 0064; removed because these values
           describe the host); environment variables for each index (rejected: a numbered name for each additional
           index, and Compose secrets and Kubernetes Secrets arrive as files).
+
+  *Superseded on 2026-12-07 by constitution 3.0.0 and record 0067 (FR-100, done)*
 - [X] T199 Remove the package index setting, in the same change as T198: the routes of `contracts/http-api.md`,
   "The package index setting (removed)", and their actions and models (`infrahub_sync/service/adapter_routes.py`,
   `adapter_actions.py`, `adapter_models.py`); the store code and the creation of the two tables
@@ -1493,13 +1545,16 @@ and the Adapters page offers only a prebuilt file.
   worker service only, with an optional Compose secret for the netrc file mounted in it only, and
   `INFRAHUB_SYNC_SOURCE_BUILDS` to the Sync API. Test: the tests of the presets in `tests/tasks/` and of the Compose
   files in `tests/compose/`. FR-068, FR-068a, FR-083
+  *Superseded on 2026-12-07 by T287: there is no build worker*
 - [X] T201 [P] Test the Adapters page in prebuilt-only mode in `frontend/src/features/adapters/AdaptersPage.test.tsx`
   (mocked `GET /api/me` with `source_builds: false`): no "Install from <source>" and no "+ Add a source";
   `entry=add` shows "All adapters"; a source archive dropped is refused with "Building from source is turned off on
   this deployment" and no request; a prebuilt file is checked and installed as before; Update offers only the drop
   area, for an adapter of an adapter source and of the Sync image. FR-090a, SC-019
+  *Removed on 2026-12-07: prebuilt-only mode goes (T219, FR-090a removed)*
 - [X] T202 Build the page until T201 passes (`frontend/src/features/adapters/`, `frontend/src/domain/adapters.ts`),
   reading `source_builds` from the query of `GET /api/me` that the page already makes. FR-090a
+  *Removed on 2026-12-07: prebuilt-only mode goes (T219)*
 - [X] T203 Write the Compose and Kubernetes examples of FR-080 in `docs/docs/compose-deployment.mdx` and
   `docs/docs/kubernetes-deployment.mdx`: the build worker service and Deployment (FR-068c), the index settings and
   the netrc file as a Compose secret and as a Secret mounted as a file, given to the build worker only, the proxy variables with a `NO_PROXY` that names the Sync API, the object store, the
@@ -1508,6 +1563,7 @@ and the Adapters page offers only a prebuilt file.
   `INFRAHUB_SYNC_CA_DIRECTORY` in Kubernetes, with the OpenShift ConfigMap labelled
   `config.openshift.io/inject-trusted-cabundle`), `INFRAHUB_SYNC_SOURCE_BUILDS`, and a restart in place of an image
   rebuild. Test: `uv run invoke docs.docusaurus`, Vale on the changed pages. FR-080
+  *Superseded on 2026-12-07 by T289: there is no build worker*
 - [X] T204 Update the other pages and labels: `docs/docs/adapters/managing-adapters.mdx` (no package index setting;
   prebuilt-only mode), `docs/docs/adapters/authoring-adapters.mdx` and `docs/docs/adapters/ipfabric.mdx`
   (`INFRAHUB_SYNC_BUILD_EXTRA_INDEX_URLS` for `ipfabricsync`), `docs/docs/adapters/local-adapters.mdx`,
@@ -1516,15 +1572,18 @@ and the Adapters page offers only a prebuilt file.
   `guides/testing-an-adapter.md`, `guidelines/testing-tiers.md`), the CLI and HTTP API references
   (`uv run invoke docs.generate`), and the `adapters package-index` labels of `AGENTS.md`, which go. Test:
   `uv run invoke docs.docusaurus`, `uv run rumdl check .`, Vale on the changed pages. FR-071, FR-078, FR-080
+  *Superseded on 2026-12-07 by T288 to T290*
 - [X] T205 Update `quickstart.md`: the test package index of the prerequisites, scenario 4, scenario 7 (prebuilt-only
   mode in place of `adapters package-index set --none`, with a check refused too), scenario 9 (the isolation index in
   `INFRAHUB_SYNC_BUILD_EXTRA_INDEX_URLS`) and section 9 (the presets set the worker setting); add a scenario for a
   worker behind a proxy (SC-018). Test: `uv run rumdl check --no-exclude dev/specs/031-registered-adapters/quickstart.md`.
   SC-018, SC-019
+  *Superseded on 2026-12-07 by T291*
 - [X] T206 Update the news fragments of this branch: rewrite `changelog/+adapter-package-index.added.md` for the
   worker settings, the netrc file and the proxy; `changelog/+adapter-build-access-release.security.md` for the
   release of the token only; `changelog/+dev-stack-package-index.housekeeping.md` for the presets; add
   `changelog/+adapter-prebuilt-only-mode.added.md` for `INFRAHUB_SYNC_SOURCE_BUILDS` and `source_builds`.
+  *Superseded on 2026-12-07 by T293*
 - [X] T207 Run the checks of a pull request: `uv run invoke format`, `uv run invoke lint`, `uv run ruff check .`,
   `uv run invoke tests.tests-unit`, `uv run invoke tests.check-310`, the frontend tests,
   `uv run invoke docs.docusaurus`, and the CLI sanity commands of `AGENTS.md`
@@ -1547,26 +1606,31 @@ build job is a flow run of the one service deployment (`SERVICE_DEFINITION` of
   `INFRAHUB_SYNC_BUILD_EXTRA_INDEX_URLS` or `INFRAHUB_SYNC_BUILD_NETRC_FILE` refuses to start, and its message names
   the variable and not the value; the liveness reconciler ends a lost build job from the workers of the build pool,
   and a job that no build worker takes ends `adapter-build-not-taken`. FR-068c, FR-074
+  *Removed on 2026-12-07: there is no build worker (T246)*
 - [X] T209 [P] Test the Compose files in `tests/compose/`: the root `docker-compose.yml` and
   `development/docker-compose.yml` each hold a build worker service that runs the worker with `--role build` on the
   build pool; only that service has the index settings and the netrc secret; every worker has the proxy variables
   and the certificate mount; the worker that runs syncs has none of the three build settings. FR-068c, FR-080
+  *Removed on 2026-12-07: there is no build worker (T246)*
 - [X] T210 Route build jobs to the build worker until T208 passes: a build definition next to `SERVICE_DEFINITION`
   in `infrahub_sync/service/orchestration.py`, submitted by the build job code of the Sync API; the second
   deployment in `infrahub_sync/service/deploy.py`; the build pool in `infrahub_sync/service/bootstrap.py` (and in the
   bootstrap record if the record must name it); `--role` and the two admission rules in
   `infrahub_sync/service/worker.py`; the start check of a `sync` worker; the build pool in the liveness reconciler
   (`infrahub_sync/service/liveness.py`). FR-068c, FR-074
+  *Removed on 2026-12-07: there is no build worker (T247)*
 - [X] T211 Add the build worker service until T209 passes: `sync-build-worker` in the root `docker-compose.yml` and
   in `development/docker-compose.yml` (the `sync` profile), with the same image, the worker token, the certificate
   mount and the proxy variables as `sync-worker`, the scratch mounts that a build needs, `--role build` and the build
   pool; `tasks/dev.py` lists it with the services of the `sync` preset. Then T200 puts the build settings on it. Test:
   T209 and the tests of the presets in `tests/tasks/`. FR-068c
+  *Removed on 2026-12-07: there is no build worker (T248)*
 - [X] T212 Describe the build worker in the Kubernetes documentation (`docs/docs/kubernetes-deployment.mdx`): the
   build worker Deployment, the build pool, and the index settings and netrc Secret given to it only. The chart is in
   `opsmill/infrahub-helm`, outside this repository; the page states what the chart must add for it (a second worker
   Deployment with `--role build`, the value of the build pool, the netrc Secret), and the change of the chart is
   made in that repository. Test: `uv run invoke docs.docusaurus`, Vale on the page. FR-068c, FR-080
+  *Superseded on 2026-12-07 by T289: there is no build worker*
 
 ### Order of Phase 13
 
@@ -1580,6 +1644,1123 @@ build job is a flow run of the one service deployment (`SERVICE_DEFINITION` of
 - T201 before T202; T202 after T196 (`source_builds` in `GET /api/me`) and T199 (the regenerated types).
 - T203 to T206 after the behavior they describe; T207 last, after T212.
 - [P] tasks: T189 to T193, T201, T208 and T209 touch files of their own.
+
+## Phase 14: adapters installed from Git, with no build worker and no adapter file (2026-12-07)
+
+**Goal**: an administrator installs an adapter version from an adapter source; the Sync API fetches the source from
+Git during the install request and stores it in PostgreSQL; each sync worker installs the locked wheels itself,
+writes a manifest and pre-heats every active version; the build worker, the adapter file, activation, the kept
+files, the reserved names and the image adapters are removed ([spec.md](spec.md), sessions of 2026-12-05 and
+2026-12-07; [plan.md](plan.md), steps 23 to 33; records 0067 to 0070; research R27 to R33).
+
+The steps, their order and their reasons are in plan.md, "Order of implementation". The requirement status of each
+FR and SC is in [requirements-map-2026-12-07.md](requirements-map-2026-12-07.md). Line references are to the head of
+`feat/git-only-adapter-alpha` on 2026-12-07. Each change that touches code ends with the checks of "Path
+Conventions" and carries a news fragment (T293).
+
+A task "Decide ... with the product owner" stands where the spec, the plan, data-model.md or `contracts/` say that a
+fact is not known. It comes before the task that needs the answer. Each answer is recorded in `spec.md` (a new
+clarification session), `data-model.md` and the contract that names the point, in the same change as the answer.
+
+Tasks of earlier phases that this phase removes or replaces carry a line "Superseded on 2026-12-07" or "Removed on
+2026-12-07". Their boxes stay as they were.
+
+*Decisions of the product owner on 2026-12-08* ([spec.md](spec.md), session of 2026-12-08;
+[overnight-2026-12-07.md](overnight-2026-12-07.md), "Decisions of 2026-12-08"):
+
+- `adapters remove` stays for a version that is not active (T261).
+- The reason of an install, a check or a removal is optional (`01bec54b4`, `97847ae35`, `a243b278e`). No task of
+  this phase names it. `adapter_history.reason` accepts `NULL` with no migration: a database created by an earlier
+  build of this branch must be created again, or altered with
+  `ALTER TABLE adapter_history ALTER COLUMN reason DROP NOT NULL`.
+- Pull request #465 carries all the work of this phase, and the adapter projects leave this repository with it (T284,
+  T282 in part).
+- An install matches a wheel link whose file name is percent-encoded (`bfd0bb7ec`). No task of this phase names it.
+- Open on 2026-12-08: T274 (the CI check of the list), T282 (the Infrahub adapter stays in
+  `infrahub_sync/adapters/infrahub.py`) and T291. Blocked
+  until the interface of the Infrahub module is decided: T276, T277, T278, T280, T281 and T283.
+
+**Independent test**: in a development stack, an administrator installs the NetBox adapter from a Git repository at
+a tag; each sync worker has the version ready before the first plan; the plan runs with no build worker, no adapter
+file and no object in S3; a second install of an earlier tag makes that version active.
+
+### The spike, before step 26
+
+- [X] T213 Measure the time of a first install of `msgraphsync` through a proxy (plan.md, "Spike still open";
+  spec.md, Open Questions). Write a throw-away script under the scratch directory of the session (not in the
+  repository) that runs `prepare_directory` (`infrahub_sync/adapter_files/git_runtime.py:87`) for `msgraphsync` with
+  an empty `uv` cache, through a local HTTP proxy that accepts `CONNECT` (as `tests/adapter_files/connect_proxy.py`
+  does), against the public Python Package Index, on `linux/amd64` and on `linux/arm64` if a computer of that type is
+  available. The script refuses an unknown argument. Record in a new section "R34. Time of a first install of
+  `msgraphsync`" of `research.md` and in `quickstart-results.md`: the time of the install, the time of a second
+  install with the `uv` cache kept, the size of the directory, and the time of `directory_digest` (line 53) over
+  the installed directory, which a run computes before each import (plan.md, "Technical Context"). No product code
+  changes. SC-008, FR-027, FR-030, FR-094
+
+**Checkpoint**: the time that an install by a run adds, and the time of the digest on each run, are recorded in R34
+and `quickstart-results.md`. SC-008 sets 1 second for loading a version that the pre-heat installed.
+
+### Remove activation and the kept files (plan step 23)
+
+- [X] T214 [P] Change the tests first, each failing before T215:
+    - remove `tests/service/test_adapter_activate_route.py` and `tests/product_store/test_adapter_kept_files.py`;
+    - `tests/product_store/test_adapter_installs.py`: the version installed most recently is active, also when its
+      number is lower; an install of the same name, version and checksum makes it active again; no automatic
+      removal after an install;
+    - `tests/service/test_adapter_history_route.py` and `tests/service/test_adapter_events.py`: no `activate` action
+      and no `adapter_activation` receipt kind;
+    - `tests/service/test_failure_cause.py`, `tests/service/test_health_adapters.py` and
+      `tests/cli/test_schedule_commands.py`: the repair list, the health check and the hints of `schedules show`
+      name `adapters install` and not `adapters activate`;
+    - `tests/cli/test_adapters_command.py` and `tests/client/test_adapters.py`: `adapters activate` is an unknown
+      command, and the client has no `activate_adapter`;
+    - `frontend/src/features/adapters/AdaptersPage.test.tsx`: no control activates an earlier version.
+
+  FR-014, FR-017, FR-026c, FR-051, FR-056 (removed), FR-058 (removed)
+- [X] T215 Remove activation and the kept files until T214 passes: the route
+  `POST /api/adapters/{name}/activate` (`infrahub_sync/service/adapter_routes.py:334`) with its action and models
+  (`adapter_actions.py`, `adapter_models.py`); `activate_adapter_version` and the automatic removal of kept files
+  (`infrahub_sync/product_store/adapter_installs.py`); the `activate` action and the receipt kind
+  `adapter_activation` (`infrahub_sync/product_store/store.py`); `activate_adapter`
+  (`infrahub_sync/client/client.py`, `models.py`); `adapters activate` (`infrahub_sync/cli_adapters.py`); the
+  activation in the repair list of `infrahub_sync/service/failure_cause.py`, in
+  `infrahub_sync/service/adapter_health.py:13-14` and in the hints of `infrahub_sync/cli.py`; the activation
+  control of `frontend/src/features/adapters/AdaptersPage.tsx`; regenerate `frontend/src/api/types.generated.ts`.
+  FR-014, FR-017, FR-026c, FR-051, FR-056 (removed), FR-057, FR-058 (removed), FR-099
+
+**Checkpoint**: the active version of each adapter is the version installed most recently, and no route, command or
+page activates a version.
+
+### Remove prebuilt and uploaded installs and the reserved names (plan step 24)
+
+- [X] T216 [P] Change the tests first, each failing before T217 to T219:
+    - remove `tests/service/test_adapter_install_source.py` and `tests/service/test_adapter_source_builds_setting.py`;
+    - `tests/service/test_adapter_install.py`: `POST /api/adapters/install/file` answers `404`, and the shared
+      refusals move to the install from an adapter source;
+    - `tests/service/test_adapter_install_adapter_source.py`: no case of a reserved name, of
+      `allow_reserved_name` or of `INFRAHUB_SYNC_SOURCE_BUILDS`;
+    - `tests/adapter_files/test_source_archive.py`: only `check_source` and `AdapterSource`, with no packing and no
+      upload;
+    - `tests/product_store/test_adapter_installs.py` and `tests/product_store/test_adapter_versions.py`, on SQLite
+      and on PostgreSQL: no `reserved_name_override` column and no `archive` or `file` source kind;
+    - `tests/cli/test_adapters_command.py`: `adapters install --file`, `adapters install DIRECTORY` and
+      `--allow-reserved-name` are refused by the CLI; `tests/cli/test_client_commands.py`: `whoami` prints no
+      `source_builds`;
+    - `tests/compose/test_compose_contract.py`: the root `docker-compose.yml` sets no
+      `INFRAHUB_SYNC_SOURCE_BUILDS` and no `INFRAHUB_SYNC_PREBUILT_INSTALLS`.
+
+  FR-020 (removed), FR-060 (removed), FR-063 (removed), FR-068a (removed), FR-068b (removed), FR-099
+- [X] T217 Remove the installs of a prebuilt file and of an uploaded source archive, and the reserved names, in the
+  Sync API until T216 passes: `POST /api/adapters/install/file` and `POST /api/adapters/install/source`
+  (`infrahub_sync/service/adapter_routes.py`, `adapter_actions.py`, `adapter_models.py`);
+  `INFRAHUB_SYNC_SOURCE_BUILDS` (`infrahub_sync/service/settings.py`, `adapter_actions.py:39-40`,
+  `credential_actions.py`) and `source_builds` of `GET /api/me` (`infrahub_sync/service/app.py`);
+  `INFRAHUB_SYNC_PREBUILT_INSTALLS` and `prebuilt_installs`; the reserved names and `OPSMILL_REPOSITORY`
+  (`infrahub_sync/service/adapter_checks.py:54`); `reserved_name_override` and the source kinds `archive` and `file`
+  (`infrahub_sync/product_store/store.py`, `adapter_installs.py`, `adapter_versions.py`); the packing and the upload
+  of a source archive (`infrahub_sync/adapter_files/source_archive.py`, keeping `AdapterSource` and `check_source`);
+  the two variables in `docker-compose.yml:290-291`. After this task, an install names an adapter source only and
+  still runs as a build job. FR-020 (removed), FR-060 (removed), FR-063 (removed), FR-068a (removed), FR-068b
+  (removed), FR-099
+- [X] T218 Remove the same installs from the client and the CLI until T216 passes: `install_adapter_file`, the
+  source archive install and `source_builds`, `prebuilt_installs` (`infrahub_sync/client/client.py`,
+  `infrahub_sync/client/models.py:875-876`); `adapters install --file`, `adapters install DIRECTORY`,
+  `--allow-reserved-name` and the read of `GET /api/me` before an upload (`infrahub_sync/cli_adapters.py`); the
+  `source_builds` line of `whoami` (`infrahub_sync/cli.py`). FR-048, FR-060 (removed), FR-068b (removed)
+- [X] T219 Remove the `.zip` panel and prebuilt-only mode from the Adapters page:
+  `frontend/src/features/adapters/ZipParts.tsx`, `frontend/src/domain/adapter-zip.ts` and
+  `frontend/src/domain/adapter-zip.test.ts`; the upload requests of `frontend/src/api/actions.ts:347,357`; the reserved
+  name choice and the read of `source_builds` in `frontend/src/features/adapters/AdaptersPage.tsx` and
+  `frontend/src/domain/adapters.ts`; regenerate `frontend/src/api/types.generated.ts`. Test:
+  `frontend/src/features/adapters/AdaptersPage.test.tsx` and `frontend/src/domain/adapters.test.ts` (no drop area, no
+  `.zip` refusal, no prebuilt-only text). FR-085, FR-086 (removed), FR-089 (removed), FR-090a (removed), SC-017
+
+**Checkpoint**: an install names an adapter source only. It still runs as a build job until step 26.
+
+### Remove what is left of the image adapters (plan step 25)
+
+- [X] T220 Decide with the product owner whether `configs convert --adapter-file` goes, or reads a declaration from
+  an adapter directory (`contracts/cli.md`, "Changes to existing commands"), and which of
+  `INFRAHUB_SYNC_ADAPTER_FILE_MAX_BYTES`, `INFRAHUB_SYNC_ADAPTER_UNPACKED_MAX_BYTES`,
+  `INFRAHUB_SYNC_ADAPTER_MAX_MEMBERS` and `INFRAHUB_SYNC_ADAPTER_CACHE_MAX_BYTES` stay (`contracts/cli.md`,
+  "Settings of the Sync API and the sync workers in the Git-only model"). T222 needs the answers, because
+  `archive.py` reads that file and the limits describe an adapter file and its unpacked copy. FR-099
+  *Decided on 2026-12-07 by the advisor during the unattended run, not confirmed by the product owner:* `configs convert --adapter-file` is removed, because adapter files no longer exist (decision 2).
+  *Recorded on 2026-12-07 (chunk 4):* `contracts/cli.md` says so. The limits half was not decided:
+  `INFRAHUB_SYNC_ADAPTER_CACHE_MAX_BYTES` goes because its only reader went with the cache of adapter files; the
+  other three limits stay while the build job and the directory check read them.
+- [X] T221 [P] Change the tests first, each failing before T222 and T223:
+    - remove `tests/image/test_image_adapter_files.py` and `tests/adapter_files/test_image.py`;
+    - `tests/service/test_bootstrap_adapters.py` and `tests/product_store/test_adapter_start.py`: bootstrap reads no
+      image list and installs nothing from the image; no `image` origin;
+    - `tests/service/test_health_adapters.py`: no newer image version is reported;
+    - `tests/compose/test_configuration_free_startup.py`: a new stack registers no image adapter;
+    - `tests/demo/test_wheel_assets.py`: the check of `image_adapters.json` goes;
+    - `tests/adapter_files/test_loading.py`, `tests/adapter_files/test_unpacked_copy.py`,
+      `tests/adapter_files/test_archive.py` and `tests/service/test_failure_cause.py`: the file path of loading,
+      the copy check of an adapter file and the causes of an adapter file go;
+    - `frontend/src/domain/adapters.test.ts`: the side column has no entry for the Sync image.
+
+  FR-032, FR-034, FR-084, FR-099
+- [X] T222 Remove the image adapters and the adapter file path until T221 passes:
+    - `infrahub_sync/adapter_files/image.py`; the empty list that the runtime stage writes
+      (`development/Dockerfile:177-178`); the start rule of record 0062
+      (`infrahub_sync/service/adapter_bootstrap.py:272`); the `image` origin (`infrahub_sync/product_store/store.py`,
+      `adapter_versions.py`); the newer image versions (`infrahub_sync/service/adapter_health.py:80`); the names of
+      image adapters (`infrahub_sync/adapter_files/names.py`);
+    - the file path of `infrahub_sync/adapter_files/loading.py`: `_verified_file`, `_unpacked`, `_read_cached`,
+      `_write_cached`, `_evict`, `_private_unpack`, `_copy_for_run`; the copy check of
+      `infrahub_sync/adapter_files/unpacked_copies.py` (`make_copy`, `copy_mismatch` and the functions they use); the
+      zip code of `infrahub_sync/adapter_files/archive.py`, keeping `ArchiveView`, `ArchiveLimits`, `DIST_INFO_SUFFIX`,
+      `AdapterFileError`, `carried_distribution` and `check_member_names`, which `git_runtime.py` imports;
+    - `put_adapter_file`, `read_adapter_file` and `delete_adapter_file` (`infrahub_sync/product_store/store.py`,
+      `infrahub_sync/service/storage.py`); the causes `adapter-platform-mismatch`, `adapter-file-unavailable`,
+      `adapter-checksum-mismatch`, `adapter-file-too-large`, `adapter-file-unreadable` and
+      `adapter-entry-outside-file` (`infrahub_sync/service/failure_cause.py`);
+    - `configs convert --adapter-file` as T220 decides (`infrahub_sync/cli.py`);
+    - the adapter file limits that T220 removes (`infrahub_sync/service/settings.py`), with their cases in
+      `tests/service/test_settings_adapters.py`.
+
+  The plan names these file path parts under "Reduced" with no step; they go here because after steps 24 and 25 no
+  version is an adapter file. FR-030b, FR-032, FR-034, FR-099
+  *Done on 2026-12-07 (chunk 4) except one item, which waits for blocked T284:* the empty list of
+  `development/Dockerfile` stays, because `.github/workflows/ci-docker-image.yml` and `workflow-publish.yml` copy
+  it out of the image for the release notes; no Sync code reads it. The `/opt/infrahub-sync/adapters` directory is
+  removed. `invoke adapters.build-all` and the release tooling keep their code in `tasks/image_adapters.py` until
+  T284. Deviations: `adapter-checksum-mismatch` stays, because T230 decided to reuse it for a directory that differs
+  from its install (a recovered directory that differs is refused with it); the checks that gave the five other
+  causes stay and fail the loading step with no cause code (FR-030f): `AdapterPlatformError`,
+  `AdapterDirectoryUnavailableError`, `AdapterEntryOutsideDirectoryError`. `check_adapter_file` stays for
+  `tests/adapter_files/test_worker_build.py` until the build of adapter files goes (step 27).
+  *Done on 2026-12-08 (chunk B, with T284):* the empty list of `development/Dockerfile` is removed, with the steps of
+  `ci-docker-image.yml` and `workflow-publish.yml` that copied it out and attached it, `tasks/image_adapters.py` and
+  `invoke release.adapter-notes-section`.
+- [X] T223 Remove the Sync image from the side column of the Adapters page (`frontend/src/domain/adapters.ts`,
+  `frontend/src/features/adapters/`) until T221 passes. FR-084, FR-085
+
+**Checkpoint**: the Sync image carries no adapter list and no adapter file is read anywhere. The Infrahub adapter is
+still part of the Sync package, so a new deployment still runs plans.
+
+### Add the fetch by the Sync API, the stored source and the install on a worker (plan step 26)
+
+The member rule of `lock.py` is not ready (dependency of step 32), so this step is tested with one lock for each
+project (spec.md, Dependencies).
+
+- [X] T224 Give `sync-api` a disk volume of its own that allows execution, of the same kind as the volume of
+  `sync-worker`, for its installed Infrahub adapter, in `docker-compose.yml`, `development/docker-compose.yml` and
+  `infrahub_sync/testcontainers/docker-compose.yml` (plan.md, step 26: a default, to confirm during implementation;
+  T277). The Sync API installs the Infrahub adapter there from step 32. Test: `tests/compose/test_compose_contract.py`.
+  FR-030a, FR-092
+  *Recorded on 2026-12-07 (chunk 5):* `sync-api` has the tmpfs of `sync-worker` that allows execution,
+  `/var/lib/infrahub-sync-unpack` with `exec,size=512m`, in the three Compose files. A tmpfs, not a disk volume,
+  because the volume of `sync-worker` is still a tmpfs and no Sync service may mount a volume
+  (`test_a_sync_service_mounts_nothing_at_all`); T256 moves both to a disk volume. `INFRAHUB_SYNC_ADAPTER_UNPACK_DIR`
+  is not set on `sync-api`: step 32 sets it with the install of the Infrahub adapter. Tests:
+  `test_a_sync_service_runs_read_only_over_the_image_declared_scratch`,
+  `test_only_the_worker_and_the_sync_api_have_a_mount_that_allows_loading_compiled_code` and
+  `test_the_sync_api_of_the_development_stack_has_the_exec_mount_of_the_worker`.
+- [X] T225 Decide with the product owner the name, the default and the cause code of the size limit of a stored
+  source. The alpha has `INFRAHUB_SYNC_ADAPTER_SOURCE_MAX_BYTES`, 16 MiB, for a source archive
+  (`infrahub_sync/adapter_files/source_archive.py:99`). FR-091
+  *Decided on 2026-12-07 by the advisor during the unattended run, not confirmed by the product owner:* Reuse the code and the setting that `source_archive.py:99` already has for this limit (`INFRAHUB_SYNC_ADAPTER_SOURCE_MAX_BYTES`, 16 MiB).
+  *Recorded on 2026-12-07 (chunk 5):* `adapter_sources_stored.pack_source` refuses a source over the limit with
+  `adapter-source-too-large` before anything is stored; the limit applies to the bytes of the stored source and is an
+  argument with the default `SOURCE_ARCHIVE_MAX_BYTES`, so the product store reads no environment variable. Recorded
+  in data-model.md, "The stored source", and `contracts/http-api.md`, the install route.
+- [X] T226 Decide with the product owner where a deployment with a SQLite product store keeps the stored source. The
+  plan proposes the same table in the SQLite store (plan.md, "Technical Context"). FR-091
+  *Decided on 2026-12-07 by the advisor during the unattended run, not confirmed by the product owner:* A SQLite product store keeps the stored source in the same table.
+  *Recorded on 2026-12-07 (chunk 5):* `adapter_version_sources` is part of the one `_SCHEMA` text of SQLite and
+  PostgreSQL. Recorded in data-model.md, "The stored source".
+- [X] T227 Decide with the product owner the names of what this step adds to the product store and the HTTP API:
+  the table and columns of the stored source; the columns of `adapter_versions` for the adapter source, the address,
+  the tag or commit of the request, the directory, the commit SHA and the lock SHA-256; whether `run_adapter_uses`
+  keeps `sha256` next to the commit SHA and the lock SHA-256; the values of `origin`; whether `action` keeps `start`
+  and `source_kind` stays; the event detail keys and the JSON field names (data-model.md; `contracts/http-api.md`).
+  FR-013, FR-016, FR-023, FR-057
+  *Decided on 2026-12-07 by the advisor during the unattended run, not confirmed by the product owner:* The implementer chooses the names and records them in data-model.md: a table `adapter_version_sources`; columns of `adapter_versions` for the source name, the address, the requested reference, the directory, the commit SHA and the lock SHA-256; `run_adapter_uses` keeps `sha256` (the checksum of the stored source) and gains the commit SHA and the lock SHA-256.
+  *Recorded on 2026-12-07 (chunk 5):* data-model.md and `contracts/http-api.md` hold the names. The table is
+  `adapter_version_sources` (`adapter_name`, `adapter_version`, `sha256`, `size_bytes`, `content` as base64 text,
+  `stored_at`). `adapter_versions` gains `adapter_source_name`, `adapter_source_address`, `git_reference`,
+  `directory`, `git_commit` and `lock_sha256`, the names of the removed build job columns. `run_adapter_uses` keeps
+  `sha256` and gains `git_commit` and `lock_sha256`, nullable until T245 writes them. The JSON fields are
+  `adapter_source`, `address`, `reference`, `directory`, `commit` and `lock_sha256`, the keys of the `source` of a
+  history entry (T237 and T245 add them). The decision did not cover `origin`, `action` and `source_kind`. The
+  narrowest choice keeps each as it is: the check of `origin` accepts `api` only, `action` keeps `install` and
+  `start`, and `source_kind` keeps `adapter-source` as its only value. No event detail key changes.
+- [X] T228 Decide with the product owner the names of the package index settings that the sync workers and the Sync
+  API read: the setting of the additional indexes (the alpha has `INFRAHUB_SYNC_RUNTIME_EXTRA_INDEX_URLS`), the
+  netrc setting, the default of `INFRAHUB_SYNC_RUNTIME_INDEX_URL`, whether the directory of installed versions keeps
+  `INFRAHUB_SYNC_ADAPTER_UNPACK_DIR`, and how a sync worker reads the index of `urllib3-future` that the lock of
+  `ipfabricsync` names (data-model.md, "What the sync workers and the Sync API read from their environment").
+  FR-030a, FR-066, FR-068, FR-082
+  *Decided on 2026-12-07 by the advisor during the unattended run, not confirmed by the product owner:* The alpha names stay: `INFRAHUB_SYNC_RUNTIME_INDEX_URL` (empty means PyPI) and `INFRAHUB_SYNC_RUNTIME_EXTRA_INDEX_URLS`. The new `INFRAHUB_SYNC_RUNTIME_NETRC_FILE` names the netrc file. `INFRAHUB_SYNC_ADAPTER_UNPACK_DIR` stays. `ipfabricsync` reaches the `urllib3-future` index through the additional indexes, and the documentation names that index.
+  *Recorded on 2026-12-07 (chunk 5):* recorded in data-model.md, "What the sync workers and the Sync API read from
+  their environment" and "The installed directory and its manifest". No code reads `INFRAHUB_SYNC_RUNTIME_NETRC_FILE`
+  yet: T239 adds it.
+- [X] T229 Decide with the product owner the name of an installed directory and the format of the manifest and of
+  the digest. The plan proposes the adapter name, the version and the checksum of the stored source; the handoff
+  proposed the set of wheel hashes of one adapter (plan.md, "Kept and changed"; data-model.md, "The installed
+  directory and its manifest"). FR-030c
+  *Decided on 2026-12-07 by the advisor during the unattended run, not confirmed by the product owner:* A directory is named `<name>/<version>/<sha256 of the stored source>`. The manifest is JSON with a format number and the digest of `directory_digest` from the alpha.
+  *Recorded on 2026-12-07 (chunk 5):* data-model.md, "The installed directory and its manifest", records
+  `<name>/<version>/<sha256 of the stored source>` and `{"format": 1, "digest": "…"}`. T241 implements them.
+- [X] T230 Decide with the product owner what a run does after it finds a directory that does not match its
+  manifest, and the cause codes of that case, of a failed install by a run (an index that cannot be reached, a wheel
+  whose hash differs from the lock), and of `adapter-version-removed` after the expiry task (`contracts/http-api.md`,
+  "Run refusals at start"). `adapter-library-missing` stays as the fourth library case (decided on 2026-12-07,
+  research R33). FR-027, FR-030c, FR-065
+  *Decided on 2026-12-07 by the advisor during the unattended run, not confirmed by the product owner:* A directory that does not match its manifest is installed again only when no other stage leases it; otherwise the run is refused. Existing codes are reused: `adapter-checksum-mismatch` for the mismatch, and `adapter-version-removed` after the expiry task. A new code is added only where no existing code carries the meaning, after a grep.
+  *Recorded on 2026-12-07 (chunk 5):* `contracts/http-api.md`, "Run refusals at start": `adapter-checksum-mismatch`
+  and `adapter-version-removed` stay with their new meaning, and a failed install by a run reuses
+  `adapter-package-index-unavailable`, `adapter-library-hash-mismatch` and `adapter-library-no-wheel` of
+  `worker_download.py`. No new code. Recorded in data-model.md, "The installed directory and its manifest". T243
+  implements them.
+- [X] T231 Decide with the product owner whether `adapters install --check` stays, and whether it fetches the whole
+  source and runs every check of FR-015 (spec.md, Open Questions; `contracts/cli.md`; `contracts/web-interface.md`,
+  "Check"); and whether the check of an adapter file for content that would run or be imported without the adapter
+  asking for it, or for a file that no carried library and no part of the adapter accounts for, applies to an
+  installed directory (spec.md, FR-015). T236 and T240 need the answers. FR-015, FR-055
+  *Decided on 2026-12-07 by the advisor during the unattended run, not confirmed by the product owner:* `adapters install --check` stays. It fetches the source and runs every check of FR-015, and stores nothing. The checks of the content of a file (no `.pth` file, no entry point of the adapter group) apply to the installed directory.
+  *Recorded on 2026-12-07 (chunk 5):* recorded in `contracts/http-api.md`, the install route, and in data-model.md,
+  `adapter_history` and "The installed directory and its manifest". T236 and T240 implement it.
+- [X] T232 [P] Test the stored source in a new `tests/product_store/test_adapter_sources_stored.py`, on SQLite and on
+  PostgreSQL: the source row, the version row and the history entry are written in one transaction or not at all; the
+  SHA-256 of the row is `adapter_versions.sha256`; a source over the size limit of T225 is refused and stores nothing;
+  an install of the same name, version and checksum stores the source again when it was removed; another checksum is
+  refused with `409 adapter-version-exists`; the row holds no token and no wheel. Change
+  `tests/product_store/test_contract.py`, `tests/product_store/test_adapter_versions.py` and
+  `tests/product_store/test_adapter_installs.py` for the redefined tables. FR-013, FR-014, FR-091
+  *Recorded on 2026-12-07 (chunk 5):* `tests/product_store/test_adapter_sources_stored.py` runs on `local`,
+  `postgresql-emulated` and `postgresql`. `test_adapter_versions.py`, `test_adapter_installs.py`,
+  `test_adapter_removal.py`, `test_configuration_adapters.py` and `tests/product_store/sample_adapters.py` follow the
+  redefined tables. `test_contract.py` needed no change. `test_adapter_versions.py` adds the refusal of a database
+  whose `adapter_versions` still holds the columns of the adapter file.
+- [X] T233 Add the stored source (new `infrahub_sync/product_store/adapter_sources_stored.py`) and redefine the
+  tables of record 0067 in `_SCHEMA` of `infrahub_sync/product_store/store.py`, with the names of T227: the stored
+  source table; `adapter_versions` without `size_bytes`, `python_tag` and `platform`, and with the facts of FR-013;
+  `adapter_history` without the removed source kinds; `run_adapter_uses` with the commit SHA and the lock SHA-256.
+  The tables are new on this branch, so they are redefined with no migration; a development stack needs empty
+  volumes. Until T232 passes. FR-013, FR-023, FR-091
+  *Recorded on 2026-12-07 (chunk 5):* `adapter_sources_stored.py` packs a source as sorted, length-prefixed paths
+  and contents, with no compression, and refuses a wheel and a source over the limit. `install_adapter_version`
+  takes `stored_source` and `max_source_bytes`. It refuses a source whose SHA-256 is not the checksum of the
+  version, and stores the source after the version row in the same transaction. A version whose source was removed
+  gets it again. `read_stored_source` reads it back. `_COLUMNS_ADDED_SINCE_AN_EARLIER_BUILD` and
+  `_COLUMNS_REMOVED_SINCE_AN_EARLIER_BUILD` refuse a development database with the earlier shape.
+  `size_bytes`, `python_tag` and `platform` left the version answer, the client, `adapters show` and the generated
+  types of the web interface.
+
+  Consequence until T241 and T243: `adapter_versions.sha256` is now the checksum of the stored source, while
+  `loading.py` still compares it with the digest of the installed directory. A run of a version installed from this
+  commit on therefore ends with `adapter-checksum-mismatch`, and the build flow stores the source that its job read.
+
+  `loading.py` changed in four places that read the removed fields:
+    - the copy budget is the unpacked limit: each new directory reserves the whole limit, so with the default
+      `copies_max_bytes` every unused directory is removed before a new one is made, and the `.bytes` record of a
+      directory states the limit. Nothing is refused (`_evict_copies` removes what it can). T241 and T243 replace
+      it with the size of the manifest;
+    - the log line no longer has `size_bytes`;
+    - `_fits_this_process` and `_require_loadable_mount` read `python_tag` and `platform` from the stored
+      declaration, pure by default.
+
+  `register_adapter_version` still writes a version row with no source; no shipped code calls it outside the
+  store.
+- [X] T234 [P] Test the read of wheel metadata in a new `tests/adapter_files/test_wheel_metadata.py`, with the local
+  index of `tests/adapter_files/package_index.py`: an index that serves the PEP 658 metadata file; a mirror that does
+  not, where the wheel is downloaded and read as data and not kept; a metadata file that does not match the hash that
+  the index gives for it; a downloaded wheel that does not match the hash of the lock; a locked file that is missing
+  for `linux/arm64`, refused with the library and the processor type; an index that cannot be reached, refused with
+  nothing stored and no change of the active version; the requirements of each library stored with its version and
+  read by `version_causes` (`infrahub_sync/service/adapter_health.py:87`) for the four library cases of FR-015,
+  `adapter-library-missing` included; no marker file of `tests/fixtures/adapter_projects/marker/` after the read.
+  FR-015, FR-027, FR-064, FR-065, FR-101
+  *Recorded on 2026-12-07 (chunk 5):* `tests/adapter_files/test_wheel_metadata.py`. `package_index.py` serves the
+  PEP 658 metadata file only when a test asks for it (`add(..., metadata=True)`), with `data-core-metadata` or
+  `data-dist-info-metadata`, so the pages of the other tests are unchanged. The test of an index that cannot be
+  reached checks the refusal of the read. The install request that would store nothing does not exist before T237.
+- [X] T235 Read the metadata of each locked wheel during the install (decided on 2026-12-07, research R33): for each
+  library of the lock, for `linux/amd64` and `linux/arm64` at the Python version of the image, read the PEP 658
+  metadata file from the index and check it against the hash that the index gives for that file, or download the
+  wheel when a mirror does not serve that file and check it against the hash of the lock; store the requirements
+  of each library with its version in `adapter_versions.libraries`; keep no wheel. In a new module of
+  `infrahub_sync/adapter_files/` (the plan names no module) and in
+  `stored_libraries` (`infrahub_sync/adapter_files/libraries.py:408`), which builds the ranges from this metadata in
+  place of installed wheels. The Sync API reads the package index settings of T239 from this step. Until T234
+  passes. FR-015, FR-027, FR-064, FR-065, FR-068, FR-101
+  *Recorded on 2026-12-07 (chunk 5):* new `infrahub_sync/adapter_files/wheel_metadata.py`, `read_locked_libraries`.
+  It reads each wheel of the lock for both targets of `image_targets`, from the PEP 658 file or from the wheel in
+  memory, and writes no file. The JSON text comes from the new `stored_libraries_of`, so `version_causes` reads it
+  unchanged. `stored_libraries(view)` stays for the build flow until T247. The adapter project is an entry, with the
+  `requires-dist` of the lock. Two refusals reuse the codes of `worker_download.py`, `adapter-library-no-wheel` with
+  the processor type and `adapter-package-index-unavailable`. One code is new: `adapter-library-metadata-unreadable`,
+  for a metadata file that cannot be read or names another library, because no existing code carries that meaning.
+  The reader takes the indexes, the certificate bundle and the proxy variables as arguments and reads no environment
+  variable. T239 reads the settings and T237 calls the reader during the install request.
+- [X] T236 [P] Test the install from an adapter source in the request, in
+  `tests/service/test_adapter_install_adapter_source.py` (rewritten), with the local repository of
+  `tests/adapter_files/git_server.py` and the local index: the answer comes from the request with no build job and no
+  claim; the request names an adapter source, a tag or a full commit, and a required directory; each refusal of FR-015,
+  FR-075 and FR-101 stores no source, no version and no history entry; the token is in the environment of the `git`
+  process of the Sync API only and in no answer, log line or event (FR-069); no marker file after the fetch; `--check`
+  as T231 decides; one lock for each project. Change `tests/cli/test_adapters_command.py` and
+  `tests/client/test_adapters.py` for `adapters install --source NAME --ref REFERENCE --directory PATH` with no wait for
+  a build. FR-013, FR-015, FR-055, FR-061, FR-062, FR-064, FR-067, FR-069, FR-075, FR-101, SC-010, SC-013
+  *Recorded on 2026-12-07 (chunk 6):* `tests/service/test_adapter_install_adapter_source.py` is rewritten: 27
+  cases plus the run case of T241. The Sync API reads `INFRAHUB_SYNC_RUNTIME_INDEX_URL` and `SSL_CERT_FILE` of the
+  test when it starts. The client and the CLI tests follow `--directory` required and no `--no-wait`.
+  `tests/test_stored_credential_marker.py` and `tests/service/test_account_presentation.py` follow the install with
+  no build job.
+- [X] T237 Fetch and store the source in the install request until T236 passes: the `git` reader
+  (`infrahub_sync/adapter_files/git_source.py`, `git_references.py`) reads the tree at the commit below the
+  directory, the root `pyproject.toml` and `uv.lock`, and the workspace members that the adapter uses; the checks of
+  the declaration, the lock (`infrahub_sync/adapter_files/lock.py`) and the libraries run as data; the stored
+  source, the version row, the history entry and the event are written in one transaction
+  (`infrahub_sync/product_store/adapter_installs.py`), in `infrahub_sync/service/adapter_actions.py`,
+  `adapter_routes.py` and `adapter_models.py`; the CLI and the client wait for no build
+  (`infrahub_sync/cli_adapters.py`, `infrahub_sync/client/client.py`). No job is created. FR-013, FR-015, FR-021,
+  FR-057, FR-061, FR-062, FR-064, FR-067, FR-075, FR-091
+  *Recorded on 2026-12-07 (chunk 6):* new `infrahub_sync/service/adapter_source_install.py` (`fetch_and_check`) reads
+  the tree, runs `check_source`, the Sync versions, the module names (new `source_module_findings` in
+  `libraries.py`), packs the stored source under `INFRAHUB_SYNC_ADAPTER_SOURCE_MAX_BYTES`, calls
+  `read_locked_libraries` with the settings of T239, and checks the stored libraries for both processor types.
+  `AdapterActions.install_adapter_source` writes everything through `install_adapter_version` with the configured
+  `max_source_bytes`. Status codes: recorded in `contracts/http-api.md`. The Sync API gets the cipher of stored
+  credentials for the token. `register_adapter_version` of the store still writes a row with no source; no shipped
+  code calls it. The web interface still expects a build job until T249.
+- [X] T238 [P] Test the package index settings of the sync workers and of the Sync API in
+  `tests/service/test_settings_adapters.py`: the names of T228; a list of additional indexes in order; an address that
+  is not HTTPS or that holds a user, a password, a query or a fragment is refused with a message that names the
+  variable and not the value; a netrc file that does not exist or cannot be read; the proxy variables and the
+  certificates pass to `uv` on the worker and to `git` and the metadata read in the Sync API, and nothing else of the
+  environment (`tests/adapter_files/test_worker_download.py`, `tests/adapter_files/test_git_source.py`). Move the
+  cases of `tests/service/test_adapter_build_settings.py` that still hold. FR-066, FR-068, FR-073, FR-073a, SC-018
+  *Recorded on 2026-12-07 (chunk 6):* cases added to `tests/service/test_settings_adapters.py`; the parsing cases of
+  `test_adapter_build_settings.py` are copied for the runtime names, which stays until T246. The environment of `uv`
+  and `git` is covered by the existing cases of `test_worker_download.py` and `test_git_source.py`.
+- [X] T239 Read the package index settings on each sync worker and in the Sync API until T238 passes
+  (`infrahub_sync/service/settings.py`, `infrahub_sync/adapter_files/build_network.py`):
+  `INFRAHUB_SYNC_RUNTIME_INDEX_URL` with its own setting in place of the mapping onto the build settings
+  (`infrahub_sync/service/git_adapter_runtime.py:47-52`), the additional indexes and the netrc file of T228, the proxy
+  variables and the certificates. The build settings stay until T247. FR-066, FR-068, FR-073, FR-073a
+  *Recorded on 2026-12-07 (chunk 6):* `runtime_package_indexes`, `RuntimeNetwork` and `runtime_network` in
+  `settings.py`; `validate_settings` reads them, so the Sync API does not start with a value it refuses.
+  `git_adapter_runtime.py` is removed (T241) with its mapping onto the build settings.
+- [X] T239a Pass the package index settings of T228, the optional netrc file as a secret, and the proxy variables to
+  `sync-worker` and `sync-api` in `docker-compose.yml`, `development/docker-compose.yml` and
+  `infrahub_sync/testcontainers/docker-compose.yml`. Test: `tests/compose/test_compose_contract.py` (both services
+  have the settings, and the netrc secret is mounted in those two services only). FR-068, FR-073a
+  *Recorded on 2026-12-07 (chunk 6):* the secret is `runtime-netrc`, from
+  `INFRAHUB_SYNC_RUNTIME_NETRC_SECRET_FILE` (default `/dev/null`), mounted at `/run/secrets/runtime-netrc` on
+  `sync-api` and `sync-worker`. Both services get the index settings and the six proxy variables.
+  `docs/docs/compose-deployment.mdx` documents the three variables. `tests/compose/test_build_worker.py` accepts the
+  new secret on the two services.
+- [X] T240 [P] Test the install on a worker and the manifest in a new `tests/adapter_files/test_manifest.py` and in
+  `tests/adapter_files/test_unpacked_copy.py`: the worker reads the stored source and refuses it when its SHA-256
+  differs; `prepare_directory` builds in a scratch location; the manifest and the directory are published by atomic
+  rename; a stopped install leaves no published directory; `verify` of `acquire_git_directory` reads the manifest; the
+  declaration of the directory holds the `python_tag` and `platform` of the worker and the version row holds neither;
+  the name of the directory as T229 decides. Move the marker test of SC-012 from
+  `tests/adapter_files/test_worker_build.py` to the install on a worker, with `tests/fixtures/adapter_projects/marker/`.
+  FR-030, FR-030c, FR-064, FR-065, SC-005, SC-012
+  *Recorded on 2026-12-07 (chunk 6):* `tests/adapter_files/test_manifest.py` (new) and
+  `tests/adapter_files/test_installed_directories.py`, which is the test file of `unpacked_copies.py`
+  (`test_unpacked_copy.py` does not exist). The SC-012 case runs the install on a worker in `test_manifest.py`; the
+  case of `test_worker_build.py` stays until T246 removes that file.
+- [X] T241 Install a version on a worker from the stored source until T240 passes: `prepare_directory`
+  (`infrahub_sync/adapter_files/git_runtime.py:87`) takes its input from the stored source in place of
+  `read_run_git_source` (`infrahub_sync/service/git_adapter_runtime.py:36`), writes `python_tag` and `platform` into the
+  declaration of the directory only (line 130), and its digest goes into the manifest (new
+  `infrahub_sync/adapter_files/manifest.py`); `acquire_git_directory`
+  (`infrahub_sync/adapter_files/unpacked_copies.py:220`) verifies against the manifest; `download_libraries`
+  (`infrahub_sync/adapter_files/worker_download.py`) keeps `--require-hashes` and `--only-binary :all:` and uses the
+  `uv` cache of `cache_directory` (line 283); `_adapter_members` (`infrahub_sync/adapter_files/worker_build.py:327`) and
+  `runtime_members` (line 358) move next to the download step; `infrahub_sync/service/git_adapter_runtime.py` is
+  replaced. FR-030, FR-030c, FR-064, FR-065, FR-067
+  *Recorded on 2026-12-07 (chunk 6):* new `infrahub_sync/adapter_files/manifest.py` and
+  `infrahub_sync/service/worker_install.py` (`install_version`, `stored_source_installer`).
+  `AdapterLoadSettings.install` replaces `recover_git`. `acquire_git_directory` returns an `AcquiredDirectory`. The
+  members functions moved to `worker_download.py` with `BuildProcessError`. The install runs `check_libraries` on the
+  installed directory (T231); a finding fails the loading step with no cause code (`InstalledContentRefusedError`).
+  `git_adapter_runtime.py` is removed.
+- [X] T242 [P] Test the run check in `tests/adapter_files/test_loading.py` and
+  `tests/service/test_flow_adapter_loading.py`: a run checks the four library cases of FR-015 against the requirements
+  stored at the install, and computes the digest of its directory and compares it with the manifest before the import;
+  `_git_directory` no longer compares with `version.sha256`; a run whose version is not installed on its worker installs
+  it from the stored source and the index; a difference and a failed install end the run with the causes of T230; the
+  log line of loading names the install, the digest check and the import. FR-027, FR-030, FR-030b, FR-030c
+  *Recorded on 2026-12-07 (chunk 6):* in `test_loading.py`, the cases of a recovered directory are replaced by the
+  cases of T230. The red tests that pinned `…/git/<sha256>` or one step set for both runs now pin the name of T229
+  and the `install` step and `ready` field of FR-030b.
+- [X] T243 Check the directory of a run against its manifest until T242 passes: `_git_directory`
+  (`infrahub_sync/adapter_files/loading.py:530`) without the comparison of line 537 and with the directory name of
+  T229 in place of line 560; the causes of T230 in `infrahub_sync/service/failure_cause.py`; the log line of loading
+  (FR-030b) in `loading.py` and `infrahub_sync/service/flow.py`. FR-027, FR-030, FR-030b, FR-030c, FR-030d
+  *Recorded on 2026-12-07 (chunk 6):* the log line has `ready` and `install_seconds`, which is left out of
+  `verify_seconds`. `size_bytes` is gone. `flow.py` writes no log line of loading, so it only passes the installer.
+  `failure_cause.py` has a text for each of the three codes of the download step.
+- [X] T244 Remove the route that a run of the alpha calls to have the Sync API fetch its source again:
+  `POST /worker/runs/{run_id}/adapter-source` (`infrahub_sync/service/credential_routes.py:197`),
+  `credential_actions.py:635` and `read_run_git_source` (`infrahub_sync/service/credential_client.py:299`). Test:
+  `tests/service/test_credential_routes.py`, `tests/service/test_credential_client.py` and
+  `tests/service/test_worker_route_boundary.py` (the path answers `404`, and no run path reaches Git). FR-030, FR-069,
+  FR-099
+  *Recorded on 2026-12-07 (chunk 6):* `RunGitSource` and `RunGitSourceRequest` of `adapter_access_models.py` are
+  removed too. `test_http_api.py` follows the removed path.
+- [X] T245 Record the commit SHA and the SHA-256 of the lock for each adapter that a run loads, with the names of
+  T227: `infrahub_sync/product_store/run_adapter_uses.py`, `infrahub_sync/service/flow.py`, `RunResource`
+  (`infrahub_sync/service/service.py`), `infrahub_sync/client/models.py` and `runs show` (`infrahub_sync/cli.py`).
+  Test: `tests/product_store/test_adapter_versions.py`, `tests/service/test_flow_adapter_loading.py` and
+  `tests/cli/test_client_commands.py`. FR-023, SC-004
+  *Recorded on 2026-12-07 (chunk 6):* the loading step writes `version.git_commit` and `version.lock_sha256`;
+  `RunAdapterResource` gains `commit` and `lock_sha256`. `test_http_api.py` checks them in the run answer.
+
+**Checkpoint**: an install from an adapter source runs in the request with no build job; each worker installs from
+the stored source and checks a manifest; no run reaches Git; the build job path has no caller.
+
+### Remove the build worker (plan step 27)
+
+- [X] T246 [P] Change the tests first, each failing before T247 to T249:
+    - remove `tests/compose/test_build_worker.py`, `tests/service/test_build_worker_routing.py`,
+      `tests/product_store/test_adapter_builds.py`, `tests/service/test_adapter_build_flow.py`,
+      `tests/service/test_adapter_build_release.py`, `tests/service/test_adapter_build_settings.py`,
+      `tests/adapter_files/test_build.py` and `tests/adapter_files/test_worker_build.py` (after T240 moved the cases
+      that hold);
+    - `tests/compose/test_compose_contract.py` and `tests/dev_stack/test_dev_tasks.py`: no `sync-build-worker`, no
+      build pool and no build settings in any Compose file or preset;
+    - `tests/service/test_service_worker_admission.py` and `tests/service/test_service_worker.py`: the worker has no
+      `--role`, and a worker with a former build setting in its environment starts;
+    - `tests/service/test_settings.py`: `INFRAHUB_SYNC_BUILD_TIMEOUT_SECONDS`, `INFRAHUB_SYNC_BUILD_WORK_POOL`,
+      `INFRAHUB_SYNC_BUILD_INDEX_URL`, `INFRAHUB_SYNC_BUILD_EXTRA_INDEX_URLS` and `INFRAHUB_SYNC_BUILD_NETRC_FILE`
+      are not read;
+    - `tests/service/test_worker_route_boundary.py`: `/worker/adapter-builds/{id}/credentials` answers `404`;
+    - `tests/image/test_build_proxy.py`: the proxy test of the image tier runs against the `uv` and `git` of the
+      sync worker and the Sync API.
+
+  FR-045, FR-046, FR-068c, FR-074, FR-081 and FR-088 (removed), FR-069, FR-099
+  *Done on 2026-12-07 (chunk 7) except one item, which waits for blocked T284:* `tests/adapter_files/test_build.py`
+  and `tests/adapter_files/test_worker_build.py` stay, because `infrahub_sync/adapter_files/build.py` and the build
+  process of `worker_build.py` stay for `tasks/image_adapters.py`, `tasks/adapters.py`, `tests/adapters_parity/` and
+  the fixture `sample_adapter_files` until T284. `check_adapter_file` stays with its one reader,
+  `test_worker_build.py`. The other six files are removed and the other tests are changed.
+  *Done on 2026-12-08 (chunk B, with T284):* `tests/adapter_files/test_build.py` and
+  `tests/adapter_files/test_worker_build.py` are removed; `marker_library_wheel` moves to
+  `tests/adapter_files/package_index.py`. The fixture `sample_adapter_files` stays, because the loading tests
+  (`tests/adapter_files/test_loading.py`, `tests/service/test_flow_adapter_loading.py`) test the loading step and
+  not the build: it now assembles each file from the fixture project with `project_adapter_file`
+  (`tests/adapter_files/archives.py`), with no build. `tests/cli/test_adapters_command.py` tests that `adapters build`
+  is an unknown command.
+- [X] T247 Remove the build worker from the service until T246 passes:
+    - `infrahub_sync/service/adapter_build_flow.py`, `infrahub_sync/product_store/adapter_builds.py`, the tables of
+      build jobs and `build_release_claims` (`infrahub_sync/product_store/store.py`), and `build_job_id` of the
+      history;
+    - the build work pool in `infrahub_sync/service/orchestration.py`, `deploy.py`, `bootstrap.py` and
+      `liveness.py`; the roles and `build_settings_refusal` of `infrahub_sync/service/worker.py:548`;
+    - the build settings of `infrahub_sync/service/settings.py`, after moving `PUBLIC_PACKAGE_INDEX` out of
+      `infrahub_sync/adapter_files/build.py` (`settings.py:71` imports it);
+    - the build events `adapter.build_failed` and `adapter.build_access_released`
+      (`infrahub_sync/service/events.py`) and the build causes (`infrahub_sync/service/failure_cause.py`);
+    - `GET /api/adapter-builds/{id}` (`infrahub_sync/service/adapter_routes.py`) and the route that released the
+      token to a build job (`infrahub_sync/service/credential_routes.py:213`, `credential_client.py:247`).
+
+  FR-045, FR-046, FR-068c, FR-074 and FR-081 (removed), FR-069, FR-099, principle VI
+  *Done on 2026-12-07 (chunk 7):* `INFRAHUB_SYNC_ADAPTER_FILE_MAX_BYTES` goes with its last reader, the build flow;
+  `INFRAHUB_SYNC_ADAPTER_UNPACKED_MAX_BYTES` and `INFRAHUB_SYNC_ADAPTER_MAX_MEMBERS` stay, read by the install on the
+  Sync API (`process_adapter_settings`) and on each worker (`flow.py`, `_adapter_load_settings`). A database whose
+  `adapter_history` still has `build_job_id` is refused at start-up; the tables of build jobs are no longer created.
+  The refusal `409 adapter-source-in-use` now names only the versions that use the source for their Git recovery.
+- [X] T248 Remove the build code and its commands until T246 passes: `infrahub_sync/adapter_files/build.py` with
+  `adapters build`, the build process of `infrahub_sync/adapter_files/worker_build.py`, and `adapters build-status`
+  (`infrahub_sync/cli_adapters.py`, `infrahub_sync/client/client.py`); the service `sync-build-worker` in
+  `docker-compose.yml:413`, `development/docker-compose.yml:382` and `infrahub_sync/testcontainers/docker-compose.yml`,
+  and in the services of the `sync` preset of `tasks/dev.py`. FR-045, FR-046, FR-068c (removed), FR-099
+  *Done on 2026-12-07 (chunk 7) except one item, which waits for blocked T284:* `adapters build`, `adapters
+  build-status`, `get_adapter_build`, the service `sync-build-worker`, its secret `build-netrc` and `dev.build-worker`
+  are removed. `infrahub_sync/adapter_files/build.py` and the build process of `worker_build.py` stay for the release
+  tooling and the tests that T284 removes. `PUBLIC_PACKAGE_INDEX` moves to `build_network.py`.
+  *Changed on 2026-12-08 (final fixes):* `adapters build` stays until T284, because the CI job `adapters` calls it.
+  *Done on 2026-12-08 (chunk B, with T284):* `infrahub_sync/adapter_files/build.py`,
+  `infrahub_sync/adapter_files/worker_build.py`, `adapters build` and `check_adapter_file` are removed.
+  `build_network.py` stays, because `git_source.py`, `wheel_metadata.py`, `worker_download.py` and the settings read
+  it. No archive-limit setting goes: `INFRAHUB_SYNC_ADAPTER_UNPACKED_MAX_BYTES`, `INFRAHUB_SYNC_ADAPTER_MAX_MEMBERS`
+  and `INFRAHUB_SYNC_ADAPTER_SOURCE_MAX_BYTES` are still read by the install and by each worker.
+- [X] T249 Remove the build job panel of the Adapters page: `frontend/src/features/adapters/BuildPanel.tsx`, the
+  build query and request (`frontend/src/api/queries.ts:557`, `frontend/src/api/actions.ts:382`), and `build` in the
+  search of `frontend/src/routes/adapters.tsx` and `frontend/src/features/adapters/search.ts`; regenerate
+  `frontend/src/api/types.generated.ts`. Test: `frontend/src/features/adapters/AdaptersPage.test.tsx` (an install
+  answers with the version, with no build to follow). FR-085, FR-088 (removed)
+  *Done on 2026-12-07 (chunk 7):* the answer of a check or an install shows in a new panel,
+  `frontend/src/features/adapters/AnswerPanel.tsx`. `types.generated.ts` is generated again from the OpenAPI document
+  of the served application; the directory of the project is then required, so the install form asks for it.
+
+**Checkpoint**: the token of an adapter source never leaves the Sync API (FR-069, principle VI);
+`rg -n "adapter_build|build_job|sync-build-worker|role build" infrahub_sync tests frontend/src` finds only text that
+says that they are removed.
+
+### Add the pre-heat and the readiness (plan step 28)
+
+- [X] T250 Decide with the product owner the name of the notification channel and what the notification carries.
+  The plan proposes that it carries nothing that the worker trusts, and that the worker reads the active versions
+  from the product store (research R29, "Not known"; data-model.md, `adapter_active_versions`). FR-094
+  *Decided on 2026-12-07 by the advisor during the unattended run, not confirmed by the product owner:* The channel is `infrahub_sync_adapters`. The notification carries only the adapter name, and the worker reads the active versions from the product store.
+  *Recorded on 2026-12-07 (chunk 8):* applied. `ADAPTERS_CHANNEL = "infrahub_sync_adapters"`
+  (`infrahub_sync/product_store/adapter_installs.py`); the install transaction calls `pg_notify` with the adapter name on
+  PostgreSQL only. Recorded in `data-model.md` (`adapter_active_versions`).
+- [X] T251 Decide with the product owner where each worker records its readiness, how a worker is identified, when
+  the record of a worker that no longer runs is removed, whether the Sync API records its readiness in the same
+  place, and the field and column names of the readiness counts and the last pre-heat error in `GET /api/health`,
+  `GET /api/adapters/{name}` and `adapters show`. The plan proposes a table of the product store (data-model.md,
+  "Worker readiness"; `contracts/cli.md`). FR-016, FR-034a, FR-095
+  *Decided on 2026-12-07 by the advisor during the unattended run, not confirmed by the product owner:* A table `adapter_worker_readiness`, keyed by the host name and the start time of the worker. The pre-heat thread refreshes the row every 60 seconds, and rows older than 180 seconds are removed. The Sync API writes a row of its own. The alive-file loop never writes it, because it must call no other service.
+  *Recorded on 2026-12-07 (chunk 8):* applied. Table `adapter_worker_readiness` (`host_name`, `started_at`, `role`,
+  `ready_versions`, `last_error_code`, `last_error_adapter`, `last_error_version`, `last_error_at`, `refreshed_at`),
+  in `data-model.md`. Names chosen where the decision named none: `ready_workers` on the active version and on each
+  version of the adapter routes; `workers_reporting`, `workers_with_preheat_error`, `ready` and `preheat_errors` in
+  the `adapters` check, a pre-heat error making it `degraded` (`contracts/http-api.md`); `ready on <n> workers` in
+  `adapters list` and `adapters show`, and the field `ready_workers` (`contracts/cli.md`). The `sync-api` row is
+  written from T281, which makes the Sync API pre-heat; until then no row of the Sync API exists.
+- [X] T252 Decide with the product owner the text and the layout of the readiness and of a pending install on the
+  Adapters page (`contracts/web-interface.md`). FR-084, FR-095, FR-097
+  *Decided on 2026-12-07 by the advisor during the unattended run, not confirmed by the product owner:* The build and zip panels are removed, and the new fields are shown in the existing layout only. No new layout is designed.
+  *Recorded on 2026-12-07 (chunk 8):* applied in `contracts/web-interface.md`: the readiness is one more part of
+  the line that holds the count of configurations, "ready on <n> sync workers". The pending install is shown in the
+  same line by the step that stores it (T267).
+- [X] T253 [P] Test the pre-heat in a new `tests/service/test_adapter_preheat.py`: the worker reads every active
+  version at its start; a notification starts a pre-heat; a reconnection reads every active version again; with
+  SQLite, the worker reads them at its start only; a pre-heat that fails does not stop the worker and is recorded as
+  its last error; the pre-heat runs outside the event loop, and the alive file of `run_with_alive_file` keeps its
+  timer (`tests/service/test_worker_alive.py`); a run whose version is not ready installs it itself. Add a new
+  `tests/integration/test_adapter_preheat_postgresql.py`, marked opt-in, for `NOTIFY` in the install transaction,
+  `LISTEN` and a reconnection against PostgreSQL. Test also, in `tests/adapter_files/test_manifest.py`, that a worker
+  that installs a version, by pre-heat or for a run, reads the `METADATA` of the installed wheels and compares the
+  requirements with those that the Sync API stored, and that a difference refuses the version on that worker and is
+  recorded as a pre-heat error. FR-030, FR-094, FR-095, FR-102, SC-020
+  *Recorded on 2026-12-07 (chunk 8):* `tests/service/test_adapter_preheat.py`, the opt-in
+  `tests/integration/test_adapter_preheat_postgresql.py` (added to `invoke tests.tests-product-store-postgresql`), and
+  the comparison of the installed `METADATA` in `tests/adapter_files/test_manifest.py`. Seen red before T254. The
+  PostgreSQL test was not run here: no server.
+- [X] T254 Add the pre-heat until T253 passes: `NOTIFY` in the install transaction
+  (`infrahub_sync/product_store/adapter_installs.py`) with the channel of T250; a new
+  `infrahub_sync/service/adapter_preheat.py` with one `LISTEN` connection through `psycopg`, in a thread or a child
+  process, which installs each active version through T241; its start in `infrahub_sync/service/worker.py`, beside
+  `run_with_alive_file` (line 626), so that `run_in_process_group` (`infrahub_sync/adapter_files/process_group.py:68`)
+  never blocks the alive file; the comparison of the `METADATA` of the installed wheels with the stored requirements
+  in the install on a worker (`infrahub_sync/adapter_files/git_runtime.py`, T241), whose difference refuses the
+  version on that worker and is recorded as a pre-heat error. FR-094, FR-095, FR-102
+  *Recorded on 2026-12-07 (chunk 8):* `infrahub_sync/service/adapter_preheat.py` (a daemon thread with one
+  `LISTEN` connection), started in `worker.main` beside `run_with_alive_file`. The install is the one of a run
+  (`loading.preheat_version`), which closes its lease at once. The comparison is
+  `git_runtime.check_installed_requirements`: each installed library must be stored with its version, and its
+  `Requires-Dist` entries must be within the stored ones, which are the union of both processor types; the
+  `*.dist-info` that Sync writes for the project of the adapter is not compared. A difference raises
+  `adapter-library-metadata-mismatch`. A run that finds it fails as an ordinary failure; the pre-heat of the same
+  active version records it as the last error. The last error is cleared when a pass ends with no error, or when a
+  refresh finds its version ready (a run installed it). Without `INFRAHUB_SYNC_ADAPTER_UNPACK_DIR` the pre-heat installs
+  nothing.
+- [X] T255 Record and show the readiness until T253 passes, as T251 decides: the record of each worker
+  (`infrahub_sync/product_store/store.py` and a statement module); the count of workers that have each version
+  ready and the last pre-heat error in `infrahub_sync/service/health.py`, `infrahub_sync/service/adapter_health.py`,
+  `infrahub_sync/service/adapter_routes.py` and `adapter_models.py`; `adapters show` (`infrahub_sync/cli_adapters.py`)
+  and the client models. Test: `tests/service/test_health.py`, `tests/service/test_health_adapters.py`,
+  `tests/cli/test_adapters_command.py`. FR-016, FR-034a, FR-095
+  *Recorded on 2026-12-07 (chunk 8):* the readiness rows are read in `adapter_health.py`, `adapter_actions.py`
+  and the models; `adapters list` and `adapters show` print them. `health.py` needed no change beyond the answer
+  without sign-in (`app.py`), which drops the two new lists.
+- [X] T256 Give each sync worker one disk volume that allows the execution of compiled libraries, for the installed
+  directories and the `uv` cache, in place of the tmpfs of 512 MiB (`docker-compose.yml:385`), in
+  `docker-compose.yml`, `development/docker-compose.yml` and `infrahub_sync/testcontainers/docker-compose.yml`, with
+  the setting name of T228; move the `uv` cache from `/var/lib/infrahub-sync/adapters/uv`
+  (`infrahub_sync/adapter_files/loading.py:165`) onto the volume. Test: `tests/compose/test_compose_contract.py` and
+  `tests/compose/test_compose_minimum.py`, with the check of FR-030a that the directory allows loading compiled code
+  (`adapter-unpack-dir-noexec`). FR-030a
+  *Recorded on 2026-12-07 (chunk 8):* the sync workers mount the named volume `sync-worker-adapters` at
+  `/var/lib/infrahub-sync-unpack` in the three Compose files; `sync-api` keeps its tmpfs. The image creates the
+  directory owned by the runtime user (`development/Dockerfile`), so Docker gives a new volume that owner. With the
+  setting set, the `uv` cache is `<unpack directory>/uv` (`worker_install.adapter_load_settings`). The size of the
+  tmpfs (512 MiB) goes with it, but the bound on the installed directories stays: an install still removes unused
+  directories until the total fits `INFRAHUB_SYNC_ADAPTER_UNPACKED_MAX_BYTES` (256 MiB by default), so a pre-heat of
+  several large active versions can remove another active version that no run leases. T258 to T260 decide this.
+  Not checked against a running daemon here.
+- [X] T257 Show the readiness and a pending install on the Adapters page as T252 decides
+  (`frontend/src/features/adapters/`, `frontend/src/api/`). Test:
+  `frontend/src/features/adapters/AdaptersPage.test.tsx`. FR-084, FR-095, FR-097
+  *Recorded on 2026-12-07 (chunk 8):* partial. The Adapters page shows "ready on <n> sync workers" in the line
+  of the configurations, as T252 decides. No pending install is shown: the API has no field for it until T267
+  decides how it is stored. Left open for that part.
+  *Recorded on 2026-12-07 (chunk 11):* done. After the readiness, the same line shows "pending migration to
+  <version>: <cause>" or "pending install of <version>: <cause>" from `pending_install` of the adapter (T267), with
+  no new layout. A pending install of an adapter with no version has no row on the page: the API lists only adapters
+  that have a version, and the health check shows it. Test: `AdaptersPage.test.tsx`, "AdaptersPage, readiness".
+
+**Checkpoint**: an install reaches every sync worker through a notification; each worker records what it has
+ready; a restart that keeps the volume finds its versions ready.
+
+### Add the eviction on the workers (plan step 29)
+
+- [X] T258 Decide with the product owner whether a limit on the size of the volume of installed versions stays, and
+  whether the `uv` cache is pruned. The handoff proposed to prune what no active version uses ("Cleanup")
+  (plan.md, step 29; data-model.md; `contracts/cli.md`). FR-030a, FR-030c
+  *Decided on 2026-12-07 by the advisor during the unattended run, not confirmed by the product owner:* `INFRAHUB_SYNC_ADAPTER_UNPACKED_MAX_BYTES` stays, and no active version is removed to meet it. Before `uv cache prune` is used, the implementer checks what it removes. If it leaves unused wheels, no pruner is written, and the task says so.
+  *Recorded on 2026-12-07 (chunk 9):* `INFRAHUB_SYNC_ADAPTER_UNPACKED_MAX_BYTES` stays as the limit on the unpacked
+  size of one version: the check of an installed directory (`worker_install.adapter_load_settings`) and the Sync API
+  (`adapter_actions.py`) read it. It no longer bounds the total of the installed directories, which the size eviction
+  read through `AdapterLoadSettings.copies_max_bytes`; that field, the `max_bytes` argument of
+  `acquire_git_directory`, the `<sha256>.bytes` file and `manifest.directory_size` are removed with their last
+  reader. `uv cache prune` (uv 0.12.9, on the development host, not in the image) was run on a cache that held a wheel
+  whose install target was deleted: it answered "No unused entries found" and kept the wheel. No pruner is written,
+  and the `uv` cache is not pruned. Recorded in `data-model.md` and `contracts/cli.md`.
+- [X] T259 [P] Test the eviction in `tests/adapter_files/test_unpacked_copy.py` and
+  `tests/service/test_adapter_preheat.py`: the pre-heat removes the directory of a version that is no longer active
+  and that no stage leases; it keeps a leased directory and every active version; it removes what a stopped install
+  left in the scratch location; the `uv` cache as T258 decides. FR-030c
+  *Recorded on 2026-12-07 (chunk 9):* `tests/adapter_files/test_unpacked_copy.py` does not exist; the tests of
+  `unpacked_copies` are in `tests/adapter_files/test_installed_directories.py`, so the tests are there. A test in
+  `tests/service/test_adapter_preheat.py` keeps two active versions, each within the limit and together above it,
+  installed and ready after a pass and a refresh. No test for the `uv` cache, which T258 leaves unpruned.
+- [X] T260 Replace the eviction by size (`_evict_copies`, `infrahub_sync/adapter_files/unpacked_copies.py:320`) by
+  the rule of FR-030c, and call it and `sweep_private_directories` (line 147) from the pre-heat
+  (`infrahub_sync/service/adapter_preheat.py`), until T259 passes. FR-030c
+  *Recorded on 2026-12-07 (chunk 9):* `sweep_private_directories` was removed by T222; its part is in
+  `_evict_copies`, now `_remove_leftovers`. `unpacked_copies.remove_inactive_directories` removes, under the
+  exclusive `<sha256>.use` lock taken without waiting, each directory whose `(name, version)` is not active, and what
+  a stopped install left; it keeps the lock files. `loading.remove_inactive_versions` calls it, and the pre-heat calls
+  that after each pass and on each 60-second refresh (`AdapterPreheat.refresh`), with the active versions read again.
+  The refresh installs nothing. An install now removes only what a stopped process left. A process with no pre-heat
+  (the Sync API until FR-092 is built) removes no installed directory.
+
+**Checkpoint**: no worker removes an active or leased version, and a worker keeps no directory of a version that is
+no longer active.
+
+### Add the removal of stored sources (plan step 30)
+
+- [X] T261 Decide with the product owner whether `adapters remove` and `DELETE /api/adapters/{name}/versions/{version}`
+  stay, with a removal by an administrator, its refusal of the active version and the events `adapter.removed` and
+  `adapter.removal_refused`, and what `state`, `removed_by` and `removed_at` of `adapter_versions` then describe
+  (spec.md, Open Questions; data-model.md, "Removal of a version"). The handoff of 2026-12-05 proposed to remove the
+  command; no answer confirms it. FR-042, FR-043, FR-048, FR-071
+  *Decided on 2026-12-07 by the advisor during the unattended run, not confirmed by the product owner:* `adapters remove` and `DELETE /api/adapters/{name}/versions/{version}` are removed: decision 7 removes going back to a kept version, and the cleanup is automatic.
+  *Recorded on 2026-12-07 (chunk 10):* the command, the route, the client method `remove_adapter_version`, the
+  store method of the same name, `AdapterVersionActiveError`, `adapter.removal_refused` and the CLI message of
+  `adapter-version-active` are removed. The decision did not cover `state`, `removed_by` and `removed_at`; the
+  narrowest reading was taken: they stay and describe the stored source (`removed` by `sync:expiry` once the
+  expiry task removed it). The receipt kind `adapter_version` stays in the check of `mutation_receipts`, because a
+  database can hold a receipt of an earlier removal. Recorded in `data-model.md`, `contracts/http-api.md` and
+  `contracts/cli.md`. The user documentation, `AGENTS.md` and `changelog/+adapters-remove.added.md` still describe
+  the command: T288 and T290 update them.
+  *Changed on 2026-12-08 by the product owner:* `adapters remove`, `DELETE /api/adapters/{name}/versions/{version}`,
+  the client and store methods `remove_adapter_version`, `AdapterVersionActiveError` (`409 adapter-version-active`)
+  and `adapter.removal_refused` are restored. The removal removes any version that is not active: it removes the
+  stored source and sets `state = removed` with `removed_by` the account, as the expiry task does, and
+  `adapter.removed` names the account and the reason. An unfinished run does not stop it; a later verify, apply or
+  resume of a plan of that version is refused with `409 adapter-version-removed`, and the message says to make a new
+  plan. A running stage keeps its lease and its installed directory. The expiry task and the removal of kept
+  versions after an install (removed by chunk 2) do not change. Recorded in `spec.md` (session of 2026-12-08,
+  FR-042 to FR-044, FR-048, FR-071), `data-model.md`, `contracts/http-api.md` and `contracts/cli.md`.
+- [X] T262 Decide with the product owner what starts the expiry task and how often it runs, the name of the event of
+  the removal of a stored source, and whether `adapters show` says that the stored source was removed. The plan
+  proposes the reconcile loop of the Sync API (`infrahub_sync/service/app.py:535-564`); the sources name none
+  (`contracts/http-api.md`; `contracts/cli.md`). FR-021, FR-096
+  *Decided on 2026-12-07 by the advisor during the unattended run, not confirmed by the product owner:* No new loop. The existing trigger of `sync:expiry` and its event `adapter.removed` are kept.
+  *Recorded on 2026-12-07 (chunk 10):* chunk 2 had removed that trigger (`df6a48510`); it is added back in
+  `_make_active`, the transaction of each install that makes a version active, for the adapter of the install.
+  An install of the active version again and a check remove nothing, and no other trigger exists, so the source of
+  a version whose last unfinished run ends after an install stays until the next such install of that adapter.
+  The event is `adapter.removed` by `sync:expiry` with the operation `adapter-install` and no reason; the reason
+  `kept-versions-limit` is not written. `adapters show` gains no field: `state`, `kept` and `file_kept` already
+  show `removed`. Recorded in `contracts/http-api.md` and `contracts/cli.md`.
+- [X] T263 [P] Test the removal in `tests/product_store/test_adapter_removal.py` (rewritten), on SQLite and on
+  PostgreSQL: the expiry task removes the stored source of a version that is not active and that no unfinished run
+  uses; it keeps the source while a run of verify, apply or resume of a plan that recorded the version is
+  unfinished; it keeps the version row, the history rows and the run records; an install of the same checksum
+  stores the source again. Change `tests/service/test_adapter_removal_route.py`, `tests/cli/test_adapters_command.py`
+  and `tests/service/test_adapter_events.py` as T261 and T262 decide. FR-014, FR-021, FR-044, FR-093, FR-096
+  *Recorded on 2026-12-07 (chunk 10):* a run is unfinished while it has no `finished_at` or an execution that has
+  not ended, while its saved plan can still be applied (phase `planned`) and while its interrupted write can still
+  be resumed (`reconciliation_required` and not `cancelled`); the store cases cover each, three of them through a
+  claimed execution and an interruption. `test_adapter_removal_route.py` now tests that the route is removed, what an earlier run and
+  configuration version show after the expiry task (FR-044), and that a run in progress keeps its source. Removed
+  by name, because T261 removes what they test: every test of the route,
+  `test_a_run_in_progress_ends_as_it_would_have_when_its_adapter_version_is_removed` (replaced by
+  `test_a_run_in_progress_keeps_the_stored_source_of_its_adapter_version`),
+  `test_the_classes_that_a_run_loaded_stay_usable_after_the_removal`, the CLI and client tests of `remove`, and
+  `test_adapter_versions.py::test_removing_a_version_with_no_row_is_refused`. A new case in
+  `test_adapter_install_adapter_source.py` checks the event of the install route. The tests whose install of a
+  second version now removes the source of the first were changed to the rule of FR-096.
+- [X] T264 Make the expiry task remove stored sources until T263 passes: `expire_versions`
+  (`infrahub_sync/product_store/adapter_installs.py:642`) becomes the removal of stored sources, started as T262
+  decides; the event in `infrahub_sync/service/events.py`; `infrahub_sync/service/adapter_removal.py`,
+  `adapter_routes.py`, `infrahub_sync/cli_adapters.py` and `infrahub_sync/client/client.py` as T261 decides.
+  FR-021, FR-042, FR-043, FR-044, FR-048, FR-096
+  *Recorded on 2026-12-07 (chunk 10):* `expire_versions` was removed by chunk 2; its place is
+  `adapter_installs.expire_sources`, which `_make_active` calls. `install_adapter_version` takes
+  `expired_event_for`, and `AdapterAction.expired` lists the versions. `adapter_actions._expired_event` builds the
+  event. `service/adapter_removal.py` is deleted. `frontend/src/api/types.generated.ts` is regenerated without the
+  route.
+
+**Checkpoint**: the product store keeps the source of each active version and of each version that an unfinished
+run uses, and of no other.
+
+### Add bootstrap of the official source, the release list and the migration (plan step 31)
+
+- [X] T265 Decide with the product owner the file name, the location in the Sync package, the format and the key
+  names of the list of maintained adapters, whether it holds other fields, and the name of the CI job that checks it
+  (`contracts/maintained-adapters-list.md`). FR-032a, FR-098
+  *Decided on 2026-12-07 by the advisor during the unattended run, not confirmed by the product owner:* `infrahub_sync/maintained_adapters.json` with the keys `name`, `repository`, `directory`, `tag` and `commit`. It ships empty tonight, and the code it drives is tested with a fixture list. The CI job over real entries belongs to the cut-over (Blocked).
+  *Recorded on 2026-12-07 (chunk 11):* the document is `{"adapters": [...]}`; each entry has exactly the five text
+  fields, and no other field. The tag has the form `<name>/v<version>`, the commit is 40 lower-case hexadecimal
+  characters, and a name appears once. No CI job name is chosen: the job belongs to the cut-over (T274). Recorded in
+  `contracts/maintained-adapters-list.md`.
+- [X] T266 Decide with the product owner whether bootstrap of a new deployment installs only the Infrahub adapter or
+  also the other adapters of the list, the name that bootstrap gives the adapter source of
+  `opsmill/infrahub-sync-adapters`, the stored actor value of bootstrap and the migration (`sync:bootstrap` or
+  another), and the reason text of their history entries (spec.md, Open Questions; data-model.md). FR-031, FR-057
+  *Decided on 2026-12-07 by the advisor during the unattended run, not confirmed by the product owner:* Bootstrap installs only the Infrahub adapter. It finds the adapter source by its normalized address first; it names a new one `opsmill`. If the name `opsmill` belongs to another address, it records a pending install with that cause. The actor is `start`. With an empty list, bootstrap does nothing tonight.
+  *Recorded on 2026-12-07 (chunk 11):* the cause is `adapter-source-exists`, the code of a name conflict when an
+  administrator creates an adapter source. The stored actor stays `sync:bootstrap`, shown as `Sync (start)`: an
+  account can be named `start`, and `sync:` keeps the reserved actor apart from account identifiers. The reason
+  text of the history entry is "install of the version that the list of maintained adapters of this Sync release
+  names". The pass runs in the Sync API, not in the bootstrap job, because only the Sync API holds the encryption
+  key of the tokens and the package index settings. Recorded in `data-model.md` and `contracts/cli.md`.
+- [X] T267 Decide with the product owner the interval at which the Sync API tries a pending install again, how a
+  pending install and its cause are stored, the route or command with which an administrator starts the install of
+  the listed version, and the cause code of a run refused while the install is pending (data-model.md, "Pending
+  installs and migrations"; `contracts/http-api.md`). FR-034, FR-097
+  *Decided on 2026-12-07 by the advisor during the unattended run, not confirmed by the product owner:* A pending install is retried every 300 seconds. A run whose adapter has no installed version keeps the existing `missing-adapter` code, with the pending cause as detail. No new route or flag: an administrator runs the ordinary `adapters install` of the listed version.
+  *Recorded on 2026-12-07 (chunk 11):* the decision left the storage open; the narrowest choice that the worker can
+  read is a row of the new table `adapter_pending_installs` (`infrahub_sync/product_store/pending_installs.py`),
+  because the refusal of a run is raised on the worker, which shares only the product store with the Sync API. The
+  cause code of a run is not `missing-adapter`, which is the finding of a registration: a run whose adapter has no
+  active version keeps its existing code `adapter-not-installed`, and the failure adds
+  `pending_install: {"cause": ...}`. The pending install is the field `pending_install` of the adapter list and page,
+  and `pending_installs` and `pending` of the health check. The install of any version of the adapter removes the
+  row in its transaction. Recorded in `data-model.md`, `contracts/http-api.md` and `contracts/cli.md`.
+- [X] T268 Decide with the product owner what a deployment of 3.0.0a6, or of 3.0.0a7 if it is published, does at its
+  first start with this release: its active versions came from the Sync image or from
+  `https://github.com/opsmill/infrahub-sync`, so the migration does not replace them (spec.md, Open Questions).
+  FR-032
+  *Decided on 2026-12-07 by the advisor during the unattended run, not confirmed by the product owner:* No migration code. The tag `3.0.0a6` has no table `adapter_versions`, so an upgrade from it starts as a new deployment. A test opens a product store created by `3.0.0a6` with this branch; the result goes under Risks.
+  *Recorded on 2026-12-07 (chunk 11):* no migration code. 3.0.0a7 has the same tables as 3.0.0a6 (compared with
+  the stores of tag `3.0.0a6` and commit `a14806269`). The statements of an a6 database are in
+  `tests/fixtures/product_store_3_0_0a6.sql` (SQLite) and `product_store_3_0_0a6_postgresql_emulated.sql`;
+  `tests/product_store/test_adapter_start.py` opens each and installs a version with its adapter source, receipt and
+  event. The PostgreSQL emulator of `test_contract.py` gained `DROP CONSTRAINT IF EXISTS`, which no earlier test
+  reached. The result is under "Risks found in this revision" in `plan.md`.
+- [X] T269 Decide with the product owner whether Sync tells the administrator that the list names a newer version
+  than an active version that can still run (spec.md, Open Questions). FR-034
+  *Decided on 2026-12-07 by the advisor during the unattended run, not confirmed by the product owner:* No notice of a newer listed version: it is not in the sessions, and the run adds no scope.
+  *Recorded on 2026-12-07 (chunk 11):* a start leaves an active version that can run as it is, and neither the
+  adapter page nor the health check has a field for a newer listed version
+  (`test_a_start_never_changes_an_active_version_that_can_run_and_reports_no_newer_listed_version`).
+- [X] T270 Decide with the product owner whether a deletion of an adapter source is refused while an active version
+  or the list of maintained adapters names it (spec.md, Open Questions). FR-072
+  *Decided on 2026-12-07 by the advisor during the unattended run, not confirmed by the product owner:* No refusal, if a test shows that an active version still runs and is still recognized after its adapter source row is deleted. If the test fails, the refusal is added.
+  *Recorded on 2026-12-07 (chunk 11):* the test passes, so no refusal is added, and the refusal that existed
+  (`409 adapter-source-in-use` while a registered version was installed from the adapter source, for a Git recovery
+  that the stored source replaced) is removed with `AdapterSourceInUseError` and its CLI message.
+  `test_private_git_install_recovers_on_a_new_worker_and_reuses_the_verified_copy` deletes the adapter source, then
+  loads the version on two workers, and the adapter list and page still show the adapter source name and address.
+  An install whose adapter source is deleted during the fetch now ends with `404 adapter-source-not-found` and
+  stores nothing: `install_adapter_version(require_adapter_source=True)` locks the row and compares the address
+  (`adapter_sources.lock_adapter_source`); tested for a deletion, and for a deletion followed by a new adapter source
+  of the same name at another address. The list of maintained adapters names no adapter source, so it gives no
+  refusal either. `docs/docs/reference/sync-http-api.mdx` and `cli.mdx` still describe the refusal: T288 and T290
+  update them.
+- [X] T271 [P] Test bootstrap and the migration in `tests/service/test_bootstrap_adapters.py` (rewritten) and
+  `tests/product_store/test_adapter_start.py`, with a local Git repository and a stored token while
+  `opsmill/infrahub-sync-adapters` is private: a new deployment registers the official adapter source; a start
+  installs the listed version of an adapter whose active version came from the listed address and directory and
+  that `version_causes` refuses; it never replaces an adapter from another address or directory, a fork included
+  (SC-023), and never changes an active version that can run; a start that cannot reach Git or the index logs,
+  completes, shows the pending install with its cause, and tries again (SC-022); the history actor is `start`; a run
+  is refused with the cause of T267 until the install succeeds; bootstrap installs what T266 decides; an alpha
+  database starts as T268 decides; the report of a newer listed version as T269 decides. Change
+  `tests/service/test_health_adapters.py` and `tests/compose/test_bootstrap_idempotence.py`. The install of the
+  Infrahub adapter at bootstrap is tested in T283.
+  FR-031, FR-032, FR-034, FR-041a, FR-057, FR-097, SC-022, SC-023
+  *Recorded on 2026-12-07 (chunk 11):* `test_bootstrap_adapters.py` keeps its cases and adds the pass over a local
+  Git repository served with a token and a local package index: the shipped empty list reads and writes nothing; a
+  migration of an active version from the listed repository (another spelling of its address) that cannot run, with
+  the actor of a start and the listed tag; no change for another repository or directory, nor for a version that can
+  run (T269); a Git refusal leaves the version, records and shows the pending install, logs one warning, and a later
+  pass with the token installs and clears it; bootstrap creates `opsmill` and keeps the install of `infrahub`
+  pending, first for the missing token, then for `adapter-name-reserved` (T276 is blocked); `opsmill` at another
+  address gives `adapter-source-exists`; an administrator's install ends a pending install; the retry loop waits 300
+  seconds between passes; `create_app` starts the pass only with a listed adapter. The alpha database is tested in
+  `tests/product_store/test_adapter_start.py` (T268). The refusal of a run is tested in
+  `tests/adapter_files/test_loading.py` and `tests/service/test_failure_cause.py`. `test_bootstrap_idempotence.py`
+  adds a probe that the empty list leaves no adapter source, no active version and no pending install; it needs
+  Docker and was not run here.
+- [X] T272 Add the list of maintained adapters to the Sync package as T265 decides, with its reader and its
+  inclusion in the built package (`pyproject.toml`), in place of `/opt/infrahub-sync/image_adapters.json`. Test: a
+  new `tests/service/test_maintained_adapters_list.py` for the reader, and `tests/demo/test_wheel_assets.py`, which
+  checks the contents of the built wheel, for the list. FR-032a
+  *Recorded on 2026-12-07 (chunk 11):* the list ships empty. The reader is
+  `infrahub_sync/service/maintained_adapters.py` (`packaged_maintained_adapters`, `parse_maintained_adapters`,
+  `normalized_address`). `pyproject.toml` needs no change: Hatch puts every file of the `infrahub_sync` package in the
+  wheel, as it does for `provided_libraries.json`, and `test_wheel_assets.py` checks it. `development/Dockerfile`
+  still writes the empty `/opt/infrahub-sync/image_adapters.json`, because `ci-docker-image.yml` and
+  `workflow-publish.yml` copy it out of the image and the release workflows are blocked (T284); no module of the Sync
+  package reads it. `tests/adapter_files/test_names.py` no longer asserts that the package has no list.
+- [X] T273 Implement bootstrap and the migration until T271 passes: `infrahub_sync/service/adapter_bootstrap.py` and
+  `infrahub_sync/service/bootstrap.py` register the adapter source with the name of T266 and install from the list
+  what T266 decides; the start of an alpha deployment as T268 decides; the pending install
+  and its retry as T267 decides (`infrahub_sync/service/app.py`); the pending install in the adapter list and the
+  health check, with the newer listed version as T269 decides (`infrahub_sync/service/adapter_health.py`,
+  `health.py`, `infrahub_sync/cli_adapters.py`); the
+  refusal of the deletion of an adapter source as T270 decides (`infrahub_sync/product_store/adapter_sources.py`).
+  FR-031, FR-032, FR-034, FR-041a, FR-057, FR-072, FR-097
+  *Recorded on 2026-12-07 (chunk 11):* `adapter_bootstrap.converge_listed_adapters` is the pass;
+  `AdapterActions.install_listed` installs a listed version with the steps of an install by an administrator, fetched
+  at the listed commit, and records `adapter.install_refused` by `sync:bootstrap` for a refusal. `app.py` runs the
+  pass in a thread at start, and every 300 seconds while one stays pending, only when the list names an adapter;
+  `serve.py` passes the list of the package, which is empty, so a deployment of this build starts no pass.
+  `bootstrap.py` is unchanged (see T266). The adapter list, the adapter page, `adapters list` and `adapters show`
+  show the pending install; the health check counts it and lists it with sign-in. T270 removed the refusal of a
+  deletion. The OpenAPI types of the web interface are regenerated.
+- [ ] T274 Add the CI check of the list: a test that runs `version_causes` for each listed adapter under the
+  libraries of `infrahub_sync/provided_libraries.json`, with the requirements that the metadata read of T235 gives,
+  and a job of `.github/workflows/workflow-tests.yml` or `.github/workflows/trigger-release.yml` that runs it with
+  the name of T265; describe the four steps of a release in `RELEASING.md`. Test: a new
+  `tests/test_maintained_adapters_release_check.py` for the check, and `tests/test_workflow_contracts.py` for the job.
+  FR-098, SC-006, SC-021
+  *Recorded on 2026-12-07 (chunk 11):* partial. `maintained_adapters.listed_version_causes` is the check and
+  `tests/test_maintained_adapters_release_check.py` tests it with the shipped list and a list of the test; the
+  unit tier runs it. `RELEASING.md` describes the four steps. No job is added to a workflow: the decision of T265
+  puts the CI job over real entries in the cut-over, and the release workflows are blocked (T284). Left open for the
+  job and `tests/test_workflow_contracts.py`.
+- [X] T275 Make "Add the OpsMill repository" of the Adapters page save
+  `https://github.com/opsmill/infrahub-sync-adapters` (`frontend/src/domain/adapters.ts`,
+  `frontend/src/features/adapters/SourceForms.tsx`), and the OpsMill address of the CLI rule
+  (`infrahub_sync/cli_adapter_access.py`). Test: `frontend/src/domain/adapters.test.ts`,
+  `tests/cli/test_adapter_source_names.py` and `tests/fixtures/adapter_source_names.json`. FR-087
+  *Recorded on 2026-12-07 (chunk 11):* `OPSMILL_ADDRESS` and `isOpsmillAddress` name
+  `https://github.com/opsmill/infrahub-sync-adapters`, so the computed name is `opsmill-infrahub-sync-adapters`;
+  `https://github.com/opsmill/infrahub-sync` is no longer the OpsMill repository. `cli_adapter_access.py` holds no
+  OpsMill address: the CLI part is the shared fixture and the constant of its test.
+
+**Checkpoint**: a new deployment registers the official adapter source; a start after an upgrade replaces only the
+official adapters that cannot run; a start with no network completes and retries.
+
+### Move the Infrahub module and `genericrestapi` out, and remove the adapter projects (plan step 32)
+
+This step depends on work outside this phase; see "Dependencies of Phase 14 outside this phase".
+
+- [ ] T276 Decide with the product owner how Sync recognises the Infrahub adapter, whose declaration states the role
+  `destination`: by its name, or by its address and directory (spec.md, Open Questions; data-model.md). FR-011
+  *Decided on 2026-12-07 by the advisor during the unattended run, not confirmed by the product owner:* Blocked with the cut-over: see the Blocked section of overnight-2026-12-07.md. Until then, an install named `infrahub` stays refused.
+- [ ] T277 Confirm the default of the plan for the installed directory of the Infrahub adapter in the Sync API: the
+  disk volume of T224, of its own and with execution allowed (plan.md, steps 26 and 32: "default, to confirm during
+  implementation"). FR-030a names the volume of the sync worker only. If the default does not hold, stop and ask the
+  product owner before T281. FR-030a, FR-092
+  *Blocked on 2026-12-08:* waits for the interface of the Infrahub module (T276, T278). The Sync API installs no
+  Infrahub adapter yet.
+- [ ] T278 Decide with the product owner where a plan records the Infrahub adapter version, in `run_adapter_uses` or
+  with the plan; the cause code of an apply refused because that version cannot run; and whether the destination
+  gets rows in `configuration_version_adapters` and `run_adapter_uses` with the role `destination` (data-model.md;
+  `contracts/http-api.md`). FR-022b, FR-023, FR-093
+  *Decided on 2026-12-07 by the advisor during the unattended run, not confirmed by the product owner:* Blocked with the cut-over: see the Blocked section of overnight-2026-12-07.md.
+- [X] T279 Decide with the product owner how the parity tests of SC-002 run against the projects of
+  `opsmill/infrahub-sync-adapters` once `adapters/` leaves this repository (plan.md, step 32). SC-002
+  *Decided on 2026-12-07 by the advisor during the unattended run, not confirmed by the product owner:* Blocked with the cut-over: see the Blocked section of overnight-2026-12-07.md.
+  *Decided on 2026-12-08 by the product owner (removal of the adapters from this repository):* the parity tests of
+  SC-002 move to `opsmill/infrahub-sync-adapters`, with the adapter projects. `tests/adapters_parity/` is removed
+  here, and so is the static setting guard over the adapter projects
+  (`tests/configuration/test_adapter_setting_conformance.py` keeps the adapters of the Sync package only).
+- [ ] T280 [P] Test the four uses of the Infrahub module with the installed Infrahub adapter: `PeerResolver` of the
+  write surface (`tests/plan/test_verify.py`, `tests/plan/test_destination_only_peer.py`), branch review in the Sync
+  API (`tests/service/test_branch_review_operations.py`), `InfrahubAdapter` of the engine
+  (`tests/test_potenda_check_plan.py`) and the destination module of the runtime schema (`tests/runtime_schema/`).
+  Test that verify, apply and resume load the version that the plan recorded, also after a newer install, and that
+  apply is refused with a message that asks for a new plan when that version cannot run
+  (`tests/service/test_flow_adapter_loading.py`, `tests/cli/test_runs_resume.py`). Change
+  `tests/test_plugin_loader_adapter_paths.py` and `tests/configuration/test_declaration_parity.py` for a Sync package
+  with no adapter. FR-002, FR-011, FR-026, FR-092, FR-093, SC-007
+  *Blocked on 2026-12-08:* waits for the interface of the Infrahub module (T276, T278) and for an Infrahub project in
+  `opsmill/infrahub-sync-adapters`.
+- [ ] T281 Load the installed Infrahub adapter until T280 passes, as T276 to T278 decide: `PeerResolver`
+  (`infrahub_sync/plan/write_surface.py:23`), `infrahub_sdk_config` and `resolved_endpoint`
+  (`infrahub_sync/service/branch_review.py:38`), `InfrahubAdapter` (`infrahub_sync/potenda/__init__.py:269`) and
+  the destination module (`infrahub_sync/runtime_schema/worker.py:71`); the Sync API installs and pre-heats the
+  Infrahub adapter on the volume of T224 with the package index settings of T239 (`infrahub_sync/service/app.py`,
+  T254); verify, apply and
+  resume load the recorded version (`infrahub_sync/service/flow.py`). FR-002, FR-026, FR-068, FR-092, FR-093
+  *Blocked on 2026-12-08:* waits for T276 to T278 and T280.
+- [ ] T282 Empty the Sync package of adapters: remove `infrahub_sync/adapters/` (the Infrahub module and
+  `genericrestapi`), `SYNC_ADAPTER_NAMES` (`infrahub_sync/adapter_files/declaration.py:41`) and the skip of the Sync
+  package adapters (`infrahub_sync/adapter_files/loading.py:435`, `infrahub_sync/configuration/capabilities.py:809`,
+  `infrahub_sync/plugin_loader.py`). Test: T280, and `tests/image/test_no_vendor_client.py` (the image holds no
+  adapter). FR-002, FR-005, FR-076, SC-007
+  *Done in part on 2026-12-08 (chunk B, removal of the adapters by the product owner):* `genericrestapi` leaves the
+  Sync package: `infrahub_sync/adapters/genericrestapi.py` and its declaration are removed, and
+  `SYNC_ADAPTER_NAMES` holds only `infrahub`, so a registered run of `genericrestapi` needs an installed version. The
+  helpers `endpoint_records.py`, `references.py`, `rest_api_client.py` and `utils.py` stay, because the projects of
+  `opsmill/infrahub-sync-adapters` at commit `1814498101e0e9c163ff32e249e587c6423cd021` import them. The task stays
+  open: the Infrahub module stays until T276 to T281 are decided.
+- [ ] T283 Test that bootstrap installs the Infrahub adapter at the listed commit, and that every plan and sync is
+  refused with the cause of the pending install until that install succeeds, in
+  `tests/service/test_bootstrap_adapters.py` and `tests/compose/test_configuration_free_startup.py`. FR-031, FR-097,
+  SC-003
+  *Blocked on 2026-12-08:* waits for T281 and for a tagged Infrahub project in `opsmill/infrahub-sync-adapters`, which
+  has no tags yet.
+- [X] T284 Remove the adapter projects of this repository and their release, as T279 decides for the parity tests:
+  `adapters/`; `.github/workflows/trigger-adapter-release.yml`; the adapter part of
+  `.github/workflows/workflow-publish.yml`; the job `adapters` of `.github/workflows/workflow-tests.yml`; the lines that
+  name `adapters/` in `.github/workflows/ci-docker-image.yml` and `.github/workflows/trigger-release.yml`; the run of
+  `adapters.lock` in `.github/workflows/trigger-push-stable.yml` and `.github/workflows/update-infrahub-sdk.yml`; the
+  invoke tasks `adapters.lock`, `adapters.build-all` and `adapters.publish-local` (`tasks/adapters.py`;
+  `adapters.provided-libraries` stays); the adapter part of `RELEASING.md`. Test: `tests/test_workflow_contracts.py`,
+  `tests/test_provided_libraries.py`, `tests/test_task_inventory.py`, `tests/adapters_parity/`; remove
+  `tests/tasks/test_adapter_release.py`, `tests/tasks/test_adapters_lock.py` and
+  `tests/tasks/test_adapters_publish_local.py`. FR-001, FR-047, FR-048a, FR-077 (removed), FR-082 (removed), FR-099
+  *Done on 2026-12-08 (chunk B, removal of the adapters by the product owner):* the adapter projects are in
+  `opsmill/infrahub-sync-adapters` (branch `001-adapters-workspace`). Removed: `adapters/`,
+  `trigger-adapter-release.yml`, the `adapter` input and the jobs `publish_adapter_packages` and `record_adapters` of
+  `workflow-publish.yml`, the job `adapters` of `workflow-tests.yml`, the adapter-tag condition of
+  `trigger-release.yml` and the guard against an adapter tag of `trigger-push-stable.yml` (the repository has no
+  `adapters/*` tag), the lock runs and `adapters/*/uv.lock` of `trigger-push-stable.yml` and
+  `update-infrahub-sdk.yml`, `invoke adapters.lock`, `adapters.build-all` and `adapters.publish-local`,
+  `invoke release.check-adapter-release` and `release.adapter-notes-section`, the adapter part of `RELEASING.md`, the
+  `adapters/**` filters, the `adapters/` entries of `pyproject.toml`, `.yamllint.yml` and `.gitignore`, and the
+  pytest marker `network`, whose only tests were the parity tests. Tests: `tests/test_workflow_contracts.py`,
+  `tests/test_provided_libraries.py`, `tests/test_task_inventory.py` and `tests/adapter_files/test_lock.py` are
+  changed; `tests/tasks/` and `tests/adapters_parity/` are removed. The tests that use an adapter as an example source
+  read a copy of the nine declarations, of the generic REST API declaration and of the NetBox module in
+  `tests/fixtures/maintained_adapters/`.
+
+**Checkpoint**: the Sync package and the image carry no adapter (SC-007); a new deployment plans and syncs only after
+bootstrap installs the Infrahub adapter from Git.
+
+### Update the documentation and the development stack (plan step 33)
+
+- [X] T285 Decide with the product owner what the development stack needs to install adapters from Git, now that its
+  package index served adapter packages, and what `invoke dev.demo` and `infrahub-sync demo prepare netbox` install
+  (spec.md, Open Questions; `contracts/cli.md`, "Development tasks"). FR-083
+  *Decided on 2026-12-07 by the advisor during the unattended run, not confirmed by the product owner:* The local Git server of the development stack serves this repository's own `adapters/` tree. Nothing is copied from the private repository.
+  *Changed on 2026-12-08 by the product owner's removal of the adapters:* `adapters/` left this repository, so the
+  stack has no Git server: the service `git-server`, its profile, `development/git_server.py` and
+  `tasks/git_server.py` are removed. `invoke dev.demo` creates the adapter source `opsmill` for
+  `https://github.com/opsmill/infrahub-sync-adapters.git` when it is missing, and installs `adapters/netbox` at commit
+  `1814498101e0e9c163ff32e249e587c6423cd021`, which needs network access. While that repository is private, the
+  source needs a token that can read it: `dev.demo` passes `INFRAHUB_SYNC_DEV_ADAPTER_SOURCE_TOKEN` when the shell
+  sets it.
+  *Recorded on 2026-12-08 (chunk 12):* applied in T287. The Git server serves this repository's own `adapters/` tree; nothing is copied from the private repository. `invoke dev.demo` installs `adapters/netbox` from it; `infrahub-sync demo prepare netbox` installs nothing and its help says that an administrator installs the NetBox adapter first. Recorded in spec.md, Open Questions, and `contracts/cli.md`, "Development tasks".
+- [X] T286 Decide with the product owner how an author outside OpsMill extends a maintained adapter, now that it is
+  not on PyPI (spec.md, Open Questions). FR-078
+  *Decided on 2026-12-07 by the advisor during the unattended run, not confirmed by the product owner:* The documentation states what the product does: an adapter source is any registered HTTPS repository, a fork included.
+  *Recorded on 2026-12-08 (chunk 12):* applied in T288: `authoring-adapters.mdx` and `managing-adapters.mdx` state that an adapter source is any registered HTTPS repository, a fork included, and that only the name `infrahub` is reserved, so a fork installed under a maintained name replaces that adapter for every configuration. Recorded in spec.md, Open Questions.
+- [X] T287 Change the development stack as T285 decides: `development/docker-compose.yml` loses `package-index`,
+  `package-index-server` and the secret `build-netrc` (lines 427, 457 and 485; T248 removes `sync-build-worker`, line
+  382), and keeps the
+  volumes of `sync-api` (T224) and of the sync workers (T256); the presets and `ALL_PROFILES` of `tasks/dev.py`;
+  `invoke dev.demo` and `infrahub-sync demo prepare netbox` (`infrahub_sync/demo/prepare.py`, `infrahub_sync/cli.py`),
+  which rely on the NetBox adapter of the image today. Test: `tests/dev_stack/test_dev_tasks.py`,
+  `tests/dev_stack/test_profiles.py`, `tests/demo/test_prepare.py`, `tests/cli/test_demo_prepare.py`,
+  `tests/test_development_stack_docs.py`; remove `tests/compose/test_package_index_profile.py`. FR-083
+  *Recorded on 2026-12-08 (chunk 12):* `development/docker-compose.yml` replaces `package-index` and `package-index-server` with the service `git-server` (profile `git-server`), which runs the new `development/git_server.py` (`git http-backend` over HTTPS, a fetch only, no token) with the Python and `git` of the Sync image, as root because the key is readable by the owner of the checkout only, on port 8443 of the network and `127.0.0.1:${GIT_SERVER_PORT:-8443}`. New `tasks/git_server.py` writes `development/git-server/` (ignored by Git): a bare repository whose branch `main` holds one commit of the `adapters/` tree on disk, with a fixed author and date, and the certificates through `ensure_certificates`, which gains `names`. `tasks/dev.py`: `Preset.git_server` and `GIT_SERVER_PROFILE` replace the package index; the CA folder is `development/git-server/ca-certificates/`; `dev.demo` creates the adapter source `development-stack` with no token when missing, stops when it names another address, and installs `adapters/netbox` at the commit before `demo prepare`; a refusal `409 adapter-version-exists` (files changed, version unchanged) stops the task with the two files whose version to raise. `demo prepare netbox` gains only a help paragraph. The volumes of `sync-api` and of the sync workers are unchanged. Tests: new `tests/dev_stack/test_git_server.py` (a fetch at depth one by commit over HTTPS, a refused push, a run from a subdirectory, and the address and install request of `dev.demo` through the real address checks and request model); `test_dev_tasks.py`, `test_deps_mode.py`, `test_profiles.py` and `conftest.py` follow; `tests/compose/test_package_index_profile.py` is removed. `tests/demo/test_prepare.py`, `tests/cli/test_demo_prepare.py` and `tests/test_development_stack_docs.py` needed no change. Nothing ran against a Docker daemon.
+  *Changed on 2026-12-08 (chunk B, `5a3a995a4`):* the service `git-server`, its profile, `development/git_server.py`
+  and `tasks/git_server.py` are removed with `adapters/`, as T285 records.
+- [X] T288 Update the adapter pages: `docs/docs/adapters/managing-adapters.mdx` (install from Git, no activation, the
+  readiness, the pending install, the removal of stored sources), `docs/docs/adapters/authoring-adapters.mdx` (the
+  Git-only install and the answer of T286), `docs/docs/adapters/local-adapters.mdx`,
+  `docs/docs/adapters/git-runtime.md`, `docs/docs/adapters/ipfabric.mdx` (the index of T228),
+  `docs/docs/adapters/infrahub.mdx`, `docs/docs/adapters/genericrestapi.mdx`, and the developer pages
+  `docs/docs/development/guides/adding-an-adapter.md`, `docs/docs/development/guides/testing-an-adapter.md` and
+  `docs/docs/development/knowledge/repository-tour.md`. Test: `uv run invoke docs.docusaurus`, `uv run rumdl check .`,
+  Vale on the changed pages. FR-050, FR-078
+  *Recorded on 2026-12-08 (chunk 12):* the adapter pages and the three developer pages describe the install from Git. Deviations: `genericrestapi` is not in `SYNC_ADAPTER_NAMES` since `43e1c591e`, so a registered run of it needs an installed version that this repository cannot give; `genericrestapi.mdx` says so, and the docstrings of `loading.py`, `plugin_loader.py` and `capabilities.py` that still call it part of Sync are left. Renamed headings keep their anchors. `git-runtime.md` no longer shows its two SVG diagrams of the build worker; the files stay in `docs/docs/adapters/images/`. Stale lines in the other adapter pages are fixed. Vale was run on the changed pages.
+- [X] T289 Update the deployment pages: `docs/docs/compose-deployment.mdx`, `docs/docs/kubernetes-deployment.mdx`,
+  `docs/docs/container-image.mdx`, `docs/docs/development-stack.mdx` and `docs/docs/custom-certificates.mdx`. They
+  describe the egress of the Sync API to Git and to the package index, the index settings, the netrc file and that
+  any installed adapter can read it, the volumes of installed versions of the sync workers and of `sync-api`, that
+  an install fails when the package index cannot be reached (FR-101), that the SBOM of the image does not cover
+  adapters, and the known risk of the installed Infrahub adapter in the Sync API (FR-092). The Kubernetes page states
+  what the chart of `opsmill/infrahub-helm` must change (no build worker Deployment, the volume); that change is
+  made in that repository. Test: `uv run invoke docs.docusaurus`, Vale on the changed pages. FR-068, FR-080, FR-092,
+  FR-101
+  *Recorded on 2026-12-08 (chunk 12):* the four pages and the development stack page follow the code: one volume `sync-worker-adapters` for the sync workers of one host, `flock` leases that do not hold across hosts, `sync-api` on its in-memory mount where it installs nothing yet, removal of inactive versions that no run uses after each pass and every 60 seconds, the `uv` cache not pruned, the runtime index settings and the secret `runtime-netrc` that any installed adapter can read, the egress of the Sync API to Git and the index, `502 adapter-package-index-unavailable`, and the SBOM that does not cover installed adapters. FR-092 is described as the code stands: the Infrahub adapter is still the module of the package. The Kubernetes page lists what the chart of `opsmill/infrahub-helm` must change; that change is not made here. The anchor `#adapter-build-network` became `#adapter-install-network`.
+- [X] T290 Update the references and `AGENTS.md`: regenerate `docs/docs/reference/cli.mdx` with
+  `uv run invoke docs.generate`; update `docs/docs/reference/sync-http-api.mdx`; in `AGENTS.md`, "Available
+  adapters" (no adapter in `infrahub_sync/adapters/`), "CLI Commands" (the labels of `adapters install`, the
+  removal of `activate`, `build` and `build-status`, and `adapters remove` and `--check` as T261 and T231 decide),
+  "Invoke Tasks" (no `adapters.publish-local`) and "Adding a New Adapter"; `.github/copilot-instructions.md` is a
+  link and needs no change. Test: `uv run rumdl check AGENTS.md`, `uv run invoke docs.docusaurus`. FR-071
+  *Recorded on 2026-12-08 (chunk 12):* `cli.mdx` is regenerated; the help of `adapters` no longer names the removal of a kept version (`cli_adapters.py`), and the help of `demo prepare netbox` names the install of the NetBox adapter. `sync-http-api.mdx` drops the removed routes, `409 adapter-source-in-use` and `source_builds`, and gains the install answers, `ready_workers`, `pending_install` and the health fields. `AGENTS.md` follows: the adapter list, `whoami`, `adapters list`/`show`/`history`, `adapters install`, no `activate`, `build`, `build-status` or `remove`, `demo prepare netbox`, the presets and the invoke tasks. `adapters.publish-local` and `adapters.build-all` stay in "Invoke Tasks" with the note that no preset runs them, because T284, which removes them, is blocked.
+  *Changed on 2026-12-08:* `adapters remove` is back in "CLI Commands" (T261), and `adapters.publish-local` and
+  `adapters.build-all` left "Invoke Tasks" with T284. The help of `adapters` in `infrahub_sync/cli_adapters.py`
+  still says "Build an adapter file", so the regenerated `cli.mdx` says it too; the fix is a code change.
+- [ ] T291 Rewrite `quickstart.md` for the Git-only model and run it in a development stack of its own project
+  name; record the results in `quickstart-results.md`. Test:
+  `uv run rumdl check --no-exclude dev/specs/031-registered-adapters/quickstart.md`. SC-001, SC-003, SC-005, SC-010,
+  SC-012, SC-013, SC-018, SC-020, SC-022, SC-023
+  *Recorded on 2026-12-08 (chunk 12):* partial. `quickstart.md` is rewritten for the Git-only model and passes `rumdl check --no-exclude`. It was not run in a development stack: Docker gives no answer on this computer, and the run did not try to start it. `quickstart-results.md` records that, with the offline test of the Git server. Left open for the run.
+- [X] T292 Bring `docs/docs/development/knowledge/` and records 0067 to 0070 up to date with what the implementation
+  found, where a record states a fact that the code changed. Test: `uv run rumdl check dev/adr docs`
+  *Recorded on 2026-12-08 (chunk 12):* records 0067 to 0070 each gain a dated amendment of what the implementation changed (the runtime `netrc` setting and secret, the index read during the install and its `502`, the 600-second fetch, the stored source limit, no refusal of an adapter source deletion, `sync:bootstrap` shown as `Sync (start)`, the empty list and the retry every 300 seconds, `adapter_pending_installs`, the reserved name `infrahub`, the shared volume and `flock`, the tmpfs of `sync-api`, the unpruned `uv` cache, the removal on each refresh, readiness without a digest check). The decisions are unchanged. `adapter-anatomy.md`, `configuration-foundation.md` and `image-publishing.md` no longer describe adapter files, and 25 other pages, READMEs and examples lose stale mentions of removed commands. Found: the `adapters` job of `.github/workflows/workflow-tests.yml` still calls `infrahub-sync adapters build`, which no longer exists, so that CI job fails; the fix is a workflow change of blocked T284.
+  *Changed on 2026-12-08:* the `adapters` job is removed with T284. The amendments of records 0067 to 0069 now say
+  that the build code and `genericrestapi` left this repository, that `adapters remove` stays, that the reason is
+  optional and that a percent-encoded wheel link is matched.
+- [X] T293 Add the news fragments of this phase under `changelog/`, for example
+  `changelog/+adapters-installed-from-git.changed.md` and `changelog/+adapter-build-worker.removed.md` (new), and
+  rewrite or delete the fragments of this branch that describe what this phase removes:
+  `changelog/+adapter-active-version.added.md` (activation), `changelog/+adapter-build-worker.added.md`,
+  `changelog/+adapters-build.added.md`, `changelog/+adapter-prebuilt-only-mode.added.md`,
+  `changelog/+adapter-install-file-reserved-name.added.md`, `changelog/+adapters-install-directory.added.md`,
+  `changelog/+adapter-install-source.added.md`, `changelog/+adapter-package-index.added.md`,
+  `changelog/+adapter-build-access-release.security.md`, `changelog/+adapters-in-the-image.added.md`,
+  `changelog/+adapter-release-workflow.added.md` and `changelog/+git-adapter-runtime.changed.md`. Test:
+  `uv run --extra dev towncrier build --draft`
+  *Recorded on 2026-12-08 (chunk 12):* new `changelog/+adapters-installed-from-git.changed.md` and `changelog/+dev-stack-git-server.housekeeping.md`. 21 fragments of features that this phase removed and that no release had are deleted, among them `+adapter-build-worker.added.md`, `+adapters-build.added.md`, `+adapter-prebuilt-only-mode.added.md`, `+source-only-adapters.added.md`, `+adapters-remove.added.md`, `+adapters-in-the-image.added.md`, `+adapter-install-source.added.md`, `+adapter-install-file-reserved-name.added.md`, `+adapters-install-directory.added.md`, `+adapter-package-index.added.md`, `+adapter-build-access-release.security.md` and `+dev-stack-package-index.housekeeping.md`; 39 others are rewritten, among them `+adapter-active-version.added.md`, `+git-adapter-runtime.changed.md`, `+adapter-install-adapter-source.added.md`, `+adapter-sources.added.md` and the eight `*-adapter-file-only.removed.md`. No `+adapter-build-worker.removed.md` is added: no release had the build worker, so the new `.changed` fragment names what is not part of the release. `+adapter-release-workflow.added.md` is cut to the tag and the install from it; it says that the other steps of the workflow, which stays until T284, are to be removed. The docstrings and the output of `invoke adapters.publish-local` no longer say that the stack serves its folder. `towncrier build --draft` succeeds.
+  *Changed on 2026-12-08:* `+adapters-remove.added.md` is restored with T261 and shows `--reason` as optional; new
+  `+adapters-moved-out.removed.md`, `+optional-adapter-reason.changed.md` and
+  `+wheel-link-percent-encoded.fixed.md`; `+dev-stack-git-server.housekeeping.md` and
+  `+registered-adapters-scaffolding.housekeeping.md` are deleted, `+adapter-signature-removed.removed.md` is deleted
+  because no release verified a signature, `+git-adapter-runtime.changed.md` is merged into
+  `+adapters-installed-from-git.changed.md`, and the fragments no longer name `adapters build`,
+  the build worker or the adapter file, which no release had.
+- [X] T294 Run the checks of a pull request: `uv run invoke format`, `uv run invoke lint`, `uv run ruff check .`,
+  `uv run invoke tests.tests-unit`, `uv run invoke tests.check-310`, the frontend tests,
+  `uv run invoke docs.docusaurus`, and the CLI sanity commands of `AGENTS.md`
+  *Recorded on 2026-12-08 (chunk 12):* partial. `uv run invoke format`, `uv run invoke lint`, `uv run ruff check .`, `uv run invoke docs.docusaurus` and the CLI sanity commands (`--help`, `configs --help`, `runs --help`, `adapters --help`) pass. The unit tier runs in the orchestrator's final check. `tests.check-310` and the frontend tests were not run in this chunk.
+  *Recorded on 2026-12-08 (final check, on `f79ebebf8`):* `uv run invoke tests.tests-unit` gives 14385 passed, 5
+  skipped, 6 expected failures; `uv run invoke tests.check-310` passed its three legs on `af10d07c5` (9545 passed);
+  the frontend tests pass (647); `uv run invoke docs.docusaurus`, `uv run rumdl check .` and the four CLI sanity
+  commands pass.
+
+**Checkpoint**: the documentation, `AGENTS.md`, the CLI reference and the development stack describe the Git-only
+model, and every check of a pull request passes.
+
+### Dependencies of Phase 14 outside this phase
+
+These are not tasks of this phase. The member rule of `lock.py` is in this repository; the brief plans it.
+
+- `opsmill/infrahub-sync-adapters` becomes a uv workspace with `genericrestapi` as a member, and the member rule of
+  `infrahub_sync/adapter_files/lock.py` (`lock.py:71`, `:419-438`) accepts workspace members
+  ([brief-adapters-workspace.md](brief-adapters-workspace.md)). Step 32 (T280 to T284) needs both.
+- `opsmill/infrahub-sync-adapters` holds the Infrahub adapter as a project. T283 needs it.
+- The release step of `opsmill/infrahub-sync-adapters` (FR-098, step 2): a workflow locks each adapter again against
+  `infrahub_sync/provided_libraries.json` of the Sync release branch, runs its tests, and tags each adapter whose lock
+  changed as `<name>/v<version>`. T274 checks the list against tags that this step made, and each Sync release
+  needs it before its list is updated. FR-047, FR-048a, FR-098
+- `opsmill/infrahub-sync-adapters` becomes public "after the test" (spec.md, session 2026-12-05, decision 13). Until
+  then, bootstrap and the tests of the new model need a stored token (T271, T283).
+- The chart of `opsmill/infrahub-helm` (T289).
+
+### Order of Phase 14
+
+- T213 first.
+- Steps in their order: 23 (T214, T215), 24 (T216 to T219), 25 (T220 to T223), 26 (T224 to T245), 27 (T246 to
+  T249), 28 (T250 to T257), 29 (T258 to T260), 30 (T261 to T264), 31 (T265 to T275), 32 (T276 to T284), 33 (T285
+  to T294). Each step leaves the branch working.
+- In each step, each Decide task before the tasks that name it, and each test task before its implementation.
+- Step 26: T224 at any time in the step; T239a after T239; T232 before T233; T234 before T235; T236 before T237,
+  after T233 and T235; T238 before T239, and T239 before T235 and T237; T240 before T241; T242 before T243, after
+  T241; T244 and T245 after T241.
+- Step 27 after step 26, so that the install has a path with no build job. T246 before T247 to T249.
+- T254 after T241; T256 with T254. T260 after T254. T264 after T245, so that the run records name each version.
+- T272 before T273; T274 after T235 and T272. T283 after T273 and T281.
+- T290 after T231 and T261. T293 at any time; T294 last.
+- [P] tasks: the test tasks of each step touch files of their own and can run beside the Decide tasks of their
+  step.
 
 ## Dependencies & Execution Order
 
@@ -1596,6 +2777,8 @@ build job is a flow run of the one service deployment (`SERVICE_DEFINITION` of
 - **Phase 11** needs phases 1 to 10. Its order is in its own section, "Order of Phase 11".
 - **Phase 12** needs the routes of Phase 11 and T181. Its order is in "Order of Phase 12".
 - **Phase 13** needs phases 11 and 12. Its order is in "Order of Phase 13".
+- **Phase 14** needs phases 11 to 13, and replaces parts of them. Its order is in "Order of Phase 14", and its
+  dependencies outside this phase are in "Dependencies of Phase 14 outside this phase".
 
 ### User Story Dependencies
 

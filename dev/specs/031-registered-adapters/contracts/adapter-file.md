@@ -1,12 +1,21 @@
 # Contract: the adapter file and its declaration
 
+Revised on 2026-12-07 for the Git-only model ([spec.md](../spec.md), sessions of 2026-12-05 and 2026-12-07; records
+0067 to 0070). The adapter file is removed; the declaration format and `provided_libraries.json` stay. The stored
+source of a version and the installed directory on a worker replace the file. The list of maintained adapters is in
+[maintained-adapters-list.md](./maintained-adapters-list.md). A section marked "(removed)" keeps its earlier text as
+history.
+
 Revised on 2026-11-30 ([spec.md](../spec.md), the two sessions of 2026-11-30): the signature and
 `adapters/release-lock.json` are removed (decision F); the names of the adapters that the image carries are
 reserved (FR-020); the source archive and the build of a worker are added (decisions C and D, answers 1 and 6 of
 the second session); the start installs or adds the files of the image by the rule of decision E; the generic REST
 API adapter is part of the Sync package (FR-076).
 
-## The archive
+## The archive (removed)
+
+*Removed on 2026-12-07 (FR-063, FR-067b, FR-099, record 0067): no zip archive is built, stored in S3 or attached to a
+release. The stored source and the installed directory replace it (see the next two sections).*
 
 - One zip archive. Members are regular files only. No encryption, no duplicate names, no names that
   differ only in case, no absolute path and no `..` component.
@@ -40,7 +49,54 @@ API adapter is part of the Sync package (FR-076).
   `direct_url.json`, `uv_*.json`, the directory `bin/` and byte code. It writes each `RECORD` again for
   the files that stay.
 
+## The stored source of an adapter version
+
+New on 2026-12-07 (FR-013, FR-062, FR-091, record 0067). The Sync API fetches the source from Git during the install
+request, once for each version, checks it, and stores it in PostgreSQL. The source has one row for each version,
+written in the same transaction as the version row and the history entry. The row holds:
+
+- the adapter directory, the directory of the repository that the install request names (FR-061);
+- the root `pyproject.toml` and `uv.lock` of the workspace;
+- the workspace members that the adapter uses. A member is accepted under the rule of
+  [`brief-adapters-workspace.md`](../brief-adapters-workspace.md), which is outside this specification (FR-005,
+  FR-075).
+
+Rules:
+
+- The row holds no wheel. No adapter object is written to S3.
+- Sync records the SHA-256 of the stored source, and the SHA-256 of the lock (FR-013).
+- A size limit refuses an install whose source is too large (FR-015, FR-091). The name and the default of the limit
+  are not known. The refusal code is not known.
+- The expiry task (`sync:expiry`) removes the stored source when the version is not active and no unfinished run
+  uses it (FR-096). An install of the same name and version with the same checksum stores the source again
+  (FR-014).
+- Which files of the adapter directory the fetch reads, and the format of the row, are not known. The table and
+  column names are in [data-model.md](../data-model.md).
+
+## The installed directory on a worker
+
+New on 2026-12-07 (FR-030, FR-030a, FR-030c, FR-065, FR-067, record 0070). A sync worker, and the Sync API for the
+Infrahub adapter (FR-092), installs a version into a directory of its own:
+
+- The worker builds the directory in a scratch location from verified inputs: the stored source, checked against
+  its SHA-256 in PostgreSQL, and each wheel that the lock records for the platform of the worker, checked by
+  `uv --require-hashes` against the lock, from the package index of the sync workers (FR-068).
+- The code of the adapter and of the workspace members it uses is copied as files. The build backend that
+  `pyproject.toml` names does not run (FR-064, FR-067).
+- The worker computes the digest of the directory, writes it to a manifest next to the directory, and publishes
+  both by atomic rename.
+- Before the import, each run computes the digest of the directory again and compares it with the manifest. A run
+  that finds a difference does not import the directory. What it does next is not known.
+- The directories and the `uv` cache are on one disk volume that allows the execution of compiled libraries
+  (FR-030a).
+
+The digest algorithm and the format and the file name of the manifest are not known.
+
 ## `infrahub-sync-adapter.json`, format version 1
+
+*Changed on 2026-12-07 (FR-007, FR-011): the declaration is a file of the adapter directory, not a member of an
+adapter file. Sync reads it as data and runs no code (FR-008). The format version stays 1 in the sources; whether
+the rows below that name the file change is not known.*
 
 ```json
 {
@@ -63,15 +119,25 @@ API adapter is part of the Sync package (FR-076).
     "adapter": "infrahub_sync_netbox.adapter:NetboxAdapter",
     "model": "infrahub_sync_netbox.adapter:NetboxModel"
   },
-  "credential_environment_hints": ["NETBOX_TOKEN"],
   "request_error_modules": ["pynetbox."]
 }
 ```
 
 The values above are an example of the shape. The real values for each maintained adapter are in the
-`infrahub-sync-adapter.json` file of its project under `adapters/`, for example
-`adapters/netbox/infrahub-sync-adapter.json`. Until spec 031 they were in four tables of the Sync package,
+`infrahub-sync-adapter.json` file of its project in `opsmill/infrahub-sync-adapters` (FR-001, FR-007). Until
+2026-12-07 the projects were under `adapters/` of this repository, for example
+`adapters/netbox/infrahub-sync-adapter.json`. Until spec 031 the values were in four tables of the Sync package,
 which are removed.
+
+Points of the table below that the model of 2026-12-07 changes:
+
+- `name`: the name `infrahub` is no longer refused. The Infrahub adapter and `genericrestapi` are installed adapters
+  (FR-002, FR-022b, FR-076), and reserved names are removed (FR-020).
+- `python_tag` and `platform`: they described the carried libraries of an adapter file. A version row no longer
+  holds them (see [data-model.md](../data-model.md)). Whether format 1 still states them is not known.
+- `roles`: the Infrahub adapter states the role `destination`; every other adapter states the role `source` only,
+  and Sync refuses another adapter that states `destination` (FR-011).
+- `entry`: the rule "inside the file" applied to an adapter file. The rule for an installed directory is not known.
 
 | Field | Rule |
 | --- | --- |
@@ -87,7 +153,6 @@ which are removed.
 | `incremental_extraction` | Boolean. |
 | `rules` | Names of rules that this Sync release knows. An unknown name is refused. Format 1 knows `relative-mapping-endpoints`. |
 | `entry` | `module:Class` for the adapter class and the model base. The module must be inside the file. |
-| `credential_environment_hints` | Names only, shown in a message when a credential is missing. |
 | `request_error_modules` | Module name prefixes that mark an error as a request error of the vendor client. |
 
 An unknown field is refused. A later format version adds fields. Sync checks `format_version` before
@@ -111,7 +176,10 @@ Example of `credential_fields` for an adapter with an `auth_method` setting:
 }
 ```
 
-## A declaration stored in the Sync package
+## A declaration stored in the Sync package (removed)
+
+*Removed on 2026-12-07 (FR-002, FR-076, FR-100, record 0069): the Sync package holds no adapter and no declaration.
+Whether the declaration in an adapter directory accepts `destination_write_operations` is not known.*
 
 The same document, read by a second model (`PackagedDeclaration`; an adapter file is read by
 `AdapterFileDeclaration`). The differences:
@@ -124,6 +192,17 @@ The same document, read by a second model (`PackagedDeclaration`; an adapter fil
 
 ## The declaration of the Infrahub adapter
 
+*Changed on 2026-12-07 (FR-002, FR-011, record 0069): the Infrahub adapter is a project of
+`opsmill/infrahub-sync-adapters`, and its declaration is in its adapter directory, in the same format as the other
+adapters. It states the role `destination`. These points are not known:*
+
+- *whether it also states the role `source`, as the declaration in the Sync package did;*
+- *how Sync recognises the Infrahub adapter: by its name, or by its address and directory (FR-011);*
+- *where its schema accessor, its access accessor and its lineage check are, now that the whole module leaves the
+  Sync package.*
+
+*The text below describes the declaration in the Sync package before 2026-12-07.*
+
 A declaration stored in the Sync package, `infrahub_sync/adapters/infrahub.adapter.json`. It states
 `"roles": ["source", "destination"]`, and it is the only declaration that may: Sync accepts both roles
 only under the name `infrahub`. It states `"destination_write_operations": ["create", "update"]`. It
@@ -131,7 +210,10 @@ has no `entry`. Its schema accessor, its access accessor and its lineage check s
 Whether the destination schema can be validated is not a field: it is true when Sync has a schema
 accessor for the adapter.
 
-## The declarations in the Sync package
+## The declarations in the Sync package (removed)
+
+*Removed on 2026-12-07 (FR-002, FR-076, record 0069): the Infrahub adapter and `genericrestapi` leave the Sync
+package, which holds no declaration.*
 
 The Sync package holds the declaration of the Infrahub adapter, `infrahub_sync/adapters/infrahub.adapter.json`,
 and, since 2026-11-30, the declaration of the generic REST API adapter, which returns to the Sync package as a
@@ -140,7 +222,37 @@ file only. Until each source adapter moved to its own adapter file (T063 to T072
 stored in the Sync package as `infrahub_sync/adapters/declarations/<name>.adapter.json`; the directory
 and its reading are removed (T073).
 
-## Checks on a file
+## Checks of an install
+
+*Changed on 2026-12-07 (FR-015, FR-067, FR-075, record 0067): the checks applied to an adapter file; they now apply
+to the source that the Sync API fetches from Git, before anything is stored. The install refuses, names the cause,
+and makes no version active, when:*
+
+- the declaration is missing, cannot be read, or has a format version that this Sync release does not read;
+- the running Sync is outside the `sync_versions` range of the declaration;
+- a library that the adapter carries requires a library that Sync provides, at a version that the running Sync does
+  not satisfy;
+- the adapter carries a library that Sync provides;
+- the project has no `uv.lock`, or its lock takes a library from a local path, a directory, Git or a URL
+  (`adapter-source-local-path`, which names the dependency; FR-075). A workspace member is accepted under the rule of
+  [`brief-adapters-workspace.md`](../brief-adapters-workspace.md);
+- the stored source would be larger than the size limit (FR-091);
+- the source contains a module with the name of a module that Sync or a provided library has
+  (`adapter-module-collision`);
+- the package of the adapter holds compiled code (`adapter-compiled-code-not-supported`, FR-067).
+
+A name and version that is known with another checksum is refused with `409 adapter-version-exists` (FR-014).
+
+*Removed on 2026-12-07: `adapter-name-reserved` (FR-020), `adapter-platform-mismatch`, `adapter-file-unreadable` and
+the file limits of `adapter-file-too-large`. These points are not known (FR-015):*
+
+- *whether the install checks that the lock holds a wheel and a hash for each platform of the image;*
+- *whether the checks of `adapter-file-unexpected-member` and `adapter-file-record-mismatch`, for content that would
+  run or be imported without the adapter asking for it or for a file that no carried library and no part of the
+  adapter accounts for, apply to an installed directory;*
+- *the order of the checks, the refusal code of the size limit, and which codes of the tables below stay.*
+
+*The text below describes the checks of an adapter file before 2026-12-07.*
 
 The install (of a prebuilt file and of the file of a build job) and the build command apply all of them. A failure
 names its cause.
@@ -213,6 +325,11 @@ member path, a version specifier). They hold no other content of the file.
 
 ## `provided_libraries.json`
 
+*Kept on 2026-12-07 (FR-006, FR-098): `infrahub_sync/provided_libraries.json` stays the published list. The first
+step of a Sync release fixes it, and a workflow of `opsmill/infrahub-sync-adapters` then locks each adapter again
+against those versions (FR-048a). The bullets below that name the build command describe the model before
+2026-12-07.*
+
 ```json
 {
   "sync_version": "3.0.0",
@@ -248,7 +365,11 @@ member path, a version specifier). They hold no other content of the file.
 - `sync_version` is the version of `pyproject.toml` when the file is generated. Sync uses the version of
   the installed Sync distribution instead when there is one.
 
-## `image_adapters.json`
+## `image_adapters.json` (removed)
+
+*Removed on 2026-12-07 (FR-032a, FR-099, record 0068): the Sync image carries no adapter. A data file in the Sync
+Python package replaces `/opt/infrahub-sync/image_adapters.json`; see
+[maintained-adapters-list.md](./maintained-adapters-list.md).*
 
 The list that the image build wrote (FR-032a). It holds the name, the version and the SHA-256 of each adapter
 file that the image carries, and the start installs or adds no other file. Every image holds it at
@@ -286,7 +407,12 @@ removed (decision F).
   `1.5.0`). Two development versions of one project version are ordered by their eight characters, and
   not by the time of their build.
 
-## The adapter files that a start installs or adds
+## The adapter files that a start installs or adds (removed)
+
+*Removed on 2026-12-07 (FR-031, FR-032, FR-099, record 0068): a start installs no file of the image. Bootstrap
+installs the Infrahub adapter, and the migration at a start installs the listed version of an adapter that cannot
+run; see [maintained-adapters-list.md](./maintained-adapters-list.md). A start that cannot install continues
+(FR-097), so `image-adapters-not-registered` no longer stops the start.*
 
 The bootstrap job handles the adapter files of `/opt/infrahub-sync/adapters/` after it has restored the
 schedules and before it writes the bootstrap record. For each file named `*.adapter.zip`:
@@ -324,7 +450,10 @@ writes nothing.
 The start now decides which adapter version runs, which record 0060 and research R14 said that bootstrap must
 not do. Decision E changes that rule (research R25).
 
-## The source archive
+## The source archive (removed)
+
+*Removed on 2026-12-07 (FR-060, FR-099): `adapters install DIRECTORY`, the upload routes and the source archive are
+removed. An install always names an adapter source (FR-061). The stored source replaces what a build job read.*
 
 What `infrahub-sync adapters install DIRECTORY` sends, and what a build job reads (FR-060).
 
@@ -348,7 +477,12 @@ What `infrahub-sync adapters install DIRECTORY` sends, and what a build job read
   archive on the count and the unpacked size of the files among them (`adapter-source-invalid`), and a refusal
   ends the build job.
 
-## The build
+## The build (removed)
+
+*Removed on 2026-12-07 (FR-045, FR-046, FR-067a, FR-081, FR-099, record 0067): the build worker, the build job and
+the build process are removed. The Sync API fetches the source from Git, with the token used only in its own `git`
+processes (FR-062, FR-069), and each worker installs the locked wheels itself (see "The installed directory on a
+worker"). The environment of each `uv` and `git` process is in FR-073 and FR-073a.*
 
 The one build code (FR-081) turns a source into an adapter file without running code of the project (FR-064 to
 FR-067b, FR-073). Its callers are the build job of a worker, the stage of the image build that builds the

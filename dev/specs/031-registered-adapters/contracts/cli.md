@@ -1,5 +1,24 @@
 # Contract: CLI
 
+Revised on 2026-12-07 for the Git-only model ([spec.md](../spec.md), sessions of 2026-12-05 and 2026-12-07; records
+0067 to 0070). An install always names an adapter source, a tag or a full commit, and a directory (FR-061). These
+commands and options are removed:
+
+- `adapters activate` (FR-056);
+- `adapters build-status`, because an install uses no build job (FR-062, FR-099);
+- `adapters install --file` and `--allow-reserved-name` (FR-063, FR-020, FR-099);
+- `adapters install DIRECTORY` (FR-060);
+- the `source_builds` line of `whoami` (FR-068b).
+
+*Changed on 2026-12-08 (final fixes):* `adapters build` stays until T284, because the CI job `adapters` calls it. It
+is the one adapter command that is not a Sync API client command.
+
+*Decided on 2026-12-07 (T261) by the advisor, not confirmed by the product owner:* `adapters remove` is removed
+(FR-043, FR-048, FR-071). Every adapter command is a Sync API client command (FR-048). The earlier notes below are kept as history.
+
+*Changed on 2026-12-08 by the product owner:* `adapters remove` stays (FR-042, FR-043, FR-048, FR-071). See
+"`infrahub-sync adapters remove`" below.
+
 Revised on 2026-11-30 for one active version of each adapter ([spec.md](../spec.md), the two sessions of
 2026-11-30). `adapters register`, `adapters move`, `configs move-adapter` and `configs version --adapter-version`
 are removed. `adapters install`, `adapters activate`, `adapters history`, `adapters build-status`,
@@ -11,8 +30,10 @@ deployment sets the package indexes, the proxy and the certificates of a build i
 `adapters install DIRECTORY` and `adapters install --source` are refused in prebuilt-only mode; `whoami` prints
 `source_builds`.
 
-A command group, `infrahub-sync adapters`, in its own module as `cli_credentials.py` is. Every command except
-`build` is a Sync API client command (FR-048). `build` runs the one build code of the worker locally (FR-081).
+A command group, `infrahub-sync adapters`, in its own module as `cli_credentials.py` is. Every command is a Sync
+API client command (FR-048). *Changed on 2026-12-07 (FR-048, FR-081): `build` ran the one build code of the worker
+locally; it is removed.* *Changed on 2026-12-08 (final fixes): `build` stays until T284, because the CI job
+`adapters` calls it.*
 
 ## `infrahub-sync adapters list`
 
@@ -20,13 +41,23 @@ A command group, `infrahub-sync adapters`, in its own module as `cli_credentials
 infrahub-sync adapters list [--name NAME] [--limit N] [--cursor CURSOR] [--json]
 ```
 
-One row for each adapter: name, active version, origin, whether the active version supports this Sync version,
-the number of kept versions, the number of configurations, and the newer maintained version when a start added
-one (decision E).
+*Changed on 2026-12-07 (FR-016, FR-034, FR-095, FR-097):* the origin `from the Sync image`, the kinds `archive` and
+`file`, the number of kept versions and the newer maintained version that a start added are removed.
 
-- The origin column is `from the Sync image` or `installed by an administrator`, followed by the kind of the
-  source (`archive`, `adapter-source <name> <reference> <directory> <commit>`, `file`) (decision F).
-- The support column is `supported` or `not-supported`.
+One row for each adapter (FR-016):
+
+- the name and the active version;
+- who installed the active version: the account, or `start` for bootstrap and the migration;
+- its source: the adapter source, the address, the tag or commit, the directory and the commit SHA;
+- whether the active version supports this Sync version: `supported` or `not-supported`;
+- the number of sync workers that have the active version ready (FR-095);
+- a pending install or migration, with its cause (FR-097);
+- the number of configurations whose source names the adapter.
+
+The text of the pending-install column is not known (T267). *Decided on 2026-12-07 (T267), not confirmed by the
+product owner:* a row with a pending install ends with `pending <install|migration> <version>: <cause>`. *Decided on 2026-12-07 (T251), not confirmed by the
+product owner:* the readiness column is `ready on <n> workers`, after the support column.
+
 - When the deployment has no adapter, the command prints `no adapter is installed` on standard error and exits 0.
 - The command prints one page. When more adapters follow, it prints
   `more adapters: rerun with --cursor <cursor>` on standard error.
@@ -39,12 +70,25 @@ one (decision E).
 infrahub-sync adapters show NAME [VERSION] [--declaration] [--json]
 ```
 
-- Without `VERSION`: the adapter page (`GET /api/adapters/{name}`): the active version with its origin and
-  source, the kept and removed versions, the newer maintained version, and the configurations that are not valid
-  with the active version. The origin of a version installed from a prebuilt file under a reserved name with
-  `--allow-reserved-name` ends with `file under a reserved name` (decision of 2026-12-01).
-- With `VERSION`: the fields of that version, whether it is active and kept, and with `--declaration` the
-  declaration as JSON, after the fields.
+*Changed on 2026-12-07 (FR-016, FR-095, FR-097, FR-099):* kept versions, the newer maintained version and the
+origin `file under a reserved name` are removed.
+
+- Without `VERSION`: the adapter page (`GET /api/adapters/{name}`):
+    - the active version, who installed it (the account or `start`) and its source: the adapter source, the
+      address, the tag or commit, the directory and the commit SHA;
+    - for each version, the number of sync workers that have it ready (FR-095);
+    - a pending install or migration, with its cause (FR-097);
+    - the configurations that are not valid with the active version.
+- With `VERSION`: the fields of that version, whether it is active, and with `--declaration` the declaration as
+  JSON, after the fields. Whether it shows that the expiry task removed the stored source (FR-096) is not known.
+  *Recorded on 2026-12-07 (T262, chunk 10):* the decision added no field. The existing `state` field shows
+  `removed` once the expiry task removed the stored source, and each `version` line of the adapter shows `removed`
+  in place of `kept`.
+- The field names for a pending install are not known (T267). *Decided on 2026-12-07 (T267), not confirmed by the
+  product owner:* the field `pending_install: <install|migration> <version> (<tag>, <commit>): <cause>` after
+  `configurations`, only when there is one. *Decided on 2026-12-07 (T251), not confirmed by the
+  product owner:* the field `ready_workers` after `supports_this_sync_version`, and each `version` line ends with
+  `ready on <n> workers`. With `VERSION`, the field `ready_workers` after `supports_this_sync_version`.
 - `--json` prints the answer of the Sync API.
 - Safe (decision 7).
 
@@ -54,72 +98,79 @@ infrahub-sync adapters show NAME [VERSION] [--declaration] [--json]
 infrahub-sync adapters history NAME [--limit N] [--cursor CURSOR] [--json]
 ```
 
-One row for each install, activation and activation by a start, newest first: the time, the action, the version,
-the version before, the actor, the source, whether the file is still kept, the number of configurations that were
-not valid, and the reason. The source of a prebuilt file installed under a reserved name with
-`--allow-reserved-name`, and of an activation of such a version, is `file under a reserved name`. Safe.
+*Changed on 2026-12-07 (FR-057, record 0068):* the activation, the `file` and `image` sources and the source
+`file under a reserved name` are removed.
+
+One row for each install by an account, by bootstrap or by the migration, newest first (FR-057):
+
+- the time, the version and the version before;
+- the actor: the account, or `start` for bootstrap and the migration;
+- the adapter source, its address, the tag or commit of the request, the directory, the commit SHA and the
+  checksum;
+- the number of configurations that were not valid, and the reason.
+
+*Changed on 2026-12-08 by the product owner:* the reason is optional. An entry without a reason shows an empty
+column.
+
+The row showed whether the file was still kept. Whether it shows that the expiry task removed the stored source
+(FR-096) is not known. *Recorded on 2026-12-07 (T262, chunk 10):* the existing column shows `removed` once the
+expiry task removed the stored source of the version of the entry. Safe.
 
 ## `infrahub-sync adapters install`
 
 ```text
-infrahub-sync adapters install DIRECTORY --reason TEXT [--check] [--yes] [--no-wait] [--idempotency-key KEY] [--json]
-infrahub-sync adapters install --file FILE --reason TEXT [--allow-reserved-name] [--check] [--yes]
+infrahub-sync adapters install --source NAME --ref REFERENCE --directory PATH [--reason TEXT] [--check] [--yes]
                                [--idempotency-key KEY] [--json]
-infrahub-sync adapters install --source NAME --ref REFERENCE [--directory PATH] --reason TEXT [--check] [--yes]
-                               [--no-wait] [--idempotency-key KEY] [--json]
 ```
 
-Exactly one of `DIRECTORY`, `--file` and `--source` is given; otherwise exit 2 with no request sent.
+*Changed on 2026-12-08 by the product owner:* the reason is optional. Without `--reason`, the command sends the
+reason as `null`, never a default text. A reason that is given keeps its checks: 1 to 512 printable characters, with
+no space at either end, and no secret or token prefix.
 
-- Prebuilt-only mode (FR-068a, second session of 2026-12-02): with `DIRECTORY` or `--source`, with or without
-  `--check`, the command first reads `GET /api/me`. When `source_builds` is `false`, it exits 1 with the code
-  `adapter-source-builds-disabled` and its message, which names the prebuilt adapter file, `adapters build` and
-  `adapters install --file`. It packs nothing and sends no install request. When the Sync API refuses the request
-  anyway (the setting changed in between), the command prints the same code and message and exits 1. `--file` does
-  not read the setting.
-- `DIRECTORY` is an adapter project. The command reads `infrahub-sync-adapter.json` to find the package of the
-  adapter (the top-level package that `entry` names), and packs into one source archive: `pyproject.toml`,
-  `uv.lock`, `infrahub-sync-adapter.json` and the regular files of that package. It packs nothing else: no
-  virtual environment, no test, no byte code and no symbolic link. A project with no `uv.lock` exits 1 with the
-  message `the project has no uv.lock` and the remedy `uv lock`, with no request sent (FR-060). The command sends
-  the archive to `POST /api/adapters/install/source`.
-- `--file` sends a prebuilt adapter file to `POST /api/adapters/install/file`. No build job runs.
-- `--allow-reserved-name` applies to `--file` only (decision of 2026-12-01): it sends `allow_reserved_name=true`, so
-  that a file whose declaration names an adapter of the Sync image, such as a file attached to an adapter release,
-  is installed at a site with no network. With `DIRECTORY` or `--source` it exits 2 with no request sent. When the
-  answer holds `reserved_name_override: true`, the command prints on standard error `warning: the adapter name
-  NAME is reserved: the Sync image carries this adapter. Version VERSION is installed from a prebuilt file because
-  of --allow-reserved-name; Sync does not check where the file comes from, so its origin is taken on trust` (with
-  `--check`: `would be installed`). With a name that is not reserved, the option changes nothing and the command
-  prints no warning. `infrahub` and `genericrestapi` stay refused.
-- `--source` names an adapter source (`adapters sources`), with `--ref` (a tag or a full commit SHA; a release tag of
-  the OpsMill repository, which is any tag of it, for a reserved name, FR-020) and an optional
-  `--directory`, and sends them to `POST /api/adapters/install/adapter-source`. The command never reads or sends a
-  token. `--source` without `--ref`, and `--ref` or `--directory` without `--source`, exit 2 with no request sent;
-  a reference or a directory outside the rules of the route exits with no request sent.
-- For a source, the command prints the identifier of the build job, then waits: it reads
-  `GET /api/adapter-builds/{build_job_id}` until the job is `built` or `failed` and the install has a result, and
-  prints each state once. With `--no-wait` it prints the identifier and exits 0; `adapters build-status` reads the
-  result later.
-- The result: the name, the version, the checksum, the version that was active before, and the warning of
-  FR-053: one line for each configuration that is not valid with the new version, with its versions and the
-  schedules that name them, one `finding: version N: CODE: LOCATION` line for each finding (at most twenty for a
-  configuration), and the counts. For `adapter-version-not-validated`, the hint names `configs version` and
-  `schedules change`.
+*Changed on 2026-12-07 (FR-060, FR-061, FR-062, FR-063, FR-020, FR-099):* `DIRECTORY`, `--file`,
+`--allow-reserved-name` and `--no-wait` are removed, with prebuilt-only mode and the build job that the command
+waited for. `--directory` is required.
+
+- `--source` names an adapter source (`adapters sources`), `--ref` a tag or a full commit SHA, and `--directory` the
+  directory of the repository that holds the adapter (FR-061). The command sends them to
+  `POST /api/adapters/install/adapter-source`. It never reads or sends a token (FR-069).
+- A missing `--source`, `--ref` or `--directory` exits 2 with no request sent. A reference or a directory outside
+  the rules of the route exits with no request sent.
+- The Sync API fetches the source from Git during the request, checks it and stores it (FR-062, FR-091). The
+  command waits for the answer of that one request and prints its result. No job is created.
+- The result: the name, the version, the checksum of the stored source, the SHA-256 of the lock, the commit SHA,
+  the version that was active before, and the warning of FR-053:
+    - one line for each configuration that is not valid with the new version, with its versions and the schedules
+      that name them;
+    - one `finding: version N: CODE: LOCATION` line for each finding, at most twenty for a configuration;
+    - the counts.
+
+  For `adapter-version-not-validated`, the hint names `configs version` and `schedules change`.
+- An install of a name and version that exists with the same checksum makes that version active again, and stores
+  its source again when the source was removed. Another checksum exits 1 with `adapter-version-exists`
+  (FR-014).
 - Exit 0 when the version became active, also when configurations are not valid: the warning is printed on
-  standard error too. Exit 1 when the install or the build job was refused or failed; the command prints the code
-  and the message of the cause. On `adapter-source-local-path` the message names the dependency and says to
-  publish it to the package index (FR-075). On `adapter-name-reserved` it names the reserved name (FR-020), and the
-  message names `--allow-reserved-name` for a prebuilt file.
-- `--check` prints the same result and changes nothing (FR-055). For a directory or an adapter source it runs no
-  build, and prints `libraries not checked: --check reads only the declaration`. For an adapter source it waits for
-  the job of the worker that runs the check; that job record is stored, marked as a check.
+  standard error too. Exit 1 when the install was refused; the command prints the code and the message of the
+  cause. On `adapter-source-local-path` the message names the dependency (FR-075).
+- `--check` (FR-055): whether it stays is not known, and so is whether it fetches the whole source and runs every
+  check of FR-015. When it stays, it prints the same warning, changes no active version, and stores no version,
+  no source and no history entry.
 - Without `--yes` and without `--check`, the command asks for confirmation. When standard input is not a
   terminal, it sends no request and exits 2, as `credentials delete` does.
 - Without `--idempotency-key`, the command makes a new key for each run and prints it before the request.
-- Administrator level required. Human approval required; with `--check`, safe (decision 7).
+- Administrator level required (`manage-adapters`, FR-017). Human approval required; with `--check`, safe
+  (FR-071).
+- The command by which an administrator starts the install of the version that the list of maintained adapters
+  names, after a start could not install it (FR-097), is not known.
 
-## `infrahub-sync adapters build-status`
+History, before 2026-12-07: the command also took an adapter project directory, which it packed into a source
+archive, and a prebuilt adapter file with `--file` and `--allow-reserved-name`. For an adapter source it printed the
+identifier of a build job and waited for it, or exited at once with `--no-wait`.
+
+## `infrahub-sync adapters build-status` (removed)
+
+*Removed on 2026-12-07 (FR-062, FR-099, record 0067): an install uses no build job, and the install command prints
+its result in the same request.*
 
 ```text
 infrahub-sync adapters build-status BUILD_JOB_ID [--wait] [--json]
@@ -128,7 +179,10 @@ infrahub-sync adapters build-status BUILD_JOB_ID [--wait] [--json]
 Prints the state of a build job and, once it has one, the result of its install, in the form of
 `adapters install`. With `--wait` it waits as `adapters install` does. Safe.
 
-## `infrahub-sync adapters activate`
+## `infrahub-sync adapters activate` (removed)
+
+*Removed on 2026-12-07 (FR-056, FR-099, record 0068): the active version is the version installed most recently. An
+administrator goes back to an earlier version by installing its tag.*
 
 ```text
 infrahub-sync adapters activate NAME VERSION --reason TEXT [--check] [--yes] [--idempotency-key KEY] [--json]
@@ -146,18 +200,29 @@ infrahub-sync adapters activate NAME VERSION --reason TEXT [--check] [--yes] [--
 
 ## `infrahub-sync adapters remove`
 
+*Changed on 2026-12-08 by the product owner:* the command stays. *Decided on 2026-12-07 (T261) by the advisor:* it
+was removed; chunk 10 removed it in `37338b2d8`, and it is restored.
+
 ```text
-infrahub-sync adapters remove NAME VERSION --reason TEXT [--yes] [--idempotency-key KEY]
+infrahub-sync adapters remove NAME VERSION [--reason TEXT] [--yes] [--idempotency-key KEY]
 ```
 
-- Removes the file of a kept version that is not active (FR-042).
-- Without `--yes`, the command asks for confirmation. When standard input is not a terminal, it sends no
-  request and exits 2.
+*Changed on 2026-12-08 by the product owner:* the reason is optional. Without `--reason`, the command sends no
+`reason` query parameter, and the event of the removal records no reason. A reason that is given keeps its checks.
+
+- Removes any version that is not the active version (FR-042). The Sync API removes the stored source and marks the
+  version `removed` with the account, as the expiry task does. The record of the version, its history entries and
+  the run records stay (FR-044).
+- A saved plan that is not applied, or a run that is not finished, does not stop the removal. A later `verify`,
+  `apply` or `runs resume` of a plan of that version is refused with `adapter-version-removed`, and prints a `hint:`
+  line that says to create and review a new plan with `infrahub-sync plan`. A stage that runs at that moment
+  finishes.
+- Without `--yes`, the command asks for confirmation. When standard input is not a terminal, it sends no request
+  and exits 2.
 - Prints the idempotency key before the request, then the name, the version, the state and the checksum.
-- On `adapter-version-active`, prints that the active version cannot be removed and names `adapters activate` and
-  `adapters install`, and exits 1.
-- Administrator level required. Human approval required (decision 7). It cannot be reversed without the file or
-  the source.
+- On `adapter-version-active`, prints that the active version cannot be removed and names `adapters install`, and
+  exits 1 (FR-043).
+- Administrator level required. Human approval required. An install of the same source stores it again.
 
 ## `infrahub-sync adapters sources`
 
@@ -182,8 +247,17 @@ infrahub-sync adapters sources delete NAME [--yes] [--idempotency-key KEY]
   requires `name` (decided by the product owner on 2026-12-01).
 - `set-token --remove` removes the token. The address of an adapter source does not change; to change it, delete
   the adapter source and create another.
-- `delete` asks for confirmation without `--yes`; it is refused with `adapter-source-in-use` while a build job of
-  the adapter source is `waiting` or `building`.
+- `delete` asks for confirmation without `--yes`. *Changed on 2026-12-07 (FR-072):* it was refused with
+  `adapter-source-in-use` while a build job of the adapter source was `waiting` or `building`; there is no build
+  job. Whether a deletion is refused while an active version or the list of maintained adapters names the adapter
+  source is not known. *Decided on 2026-12-07 (T270), not confirmed by the product owner:* it is not refused; the
+  versions installed from the adapter source keep running from their stored sources.
+- The token is used only by the Sync API, in the `git` processes that fetch from that adapter source during an
+  install (FR-069).
+- Bootstrap creates the adapter source of `https://github.com/opsmill/infrahub-sync-adapters` on a new deployment
+  (FR-031). The name that bootstrap gives it is not known. *Decided on 2026-12-07 (T266), not confirmed by the
+  product owner:* a start finds the adapter source by its normalized address, or creates it with the name
+  `opsmill`. When `opsmill` names another address, the install stays pending with `adapter-source-exists`.
 - Administrator level required. In `AGENTS.md`, the commands that change need human approval, and `list` and
   `show` are safe (third session of 2026-11-30).
 
@@ -194,8 +268,14 @@ Removed on 2026-12-02 (second session of [spec.md](../spec.md), FR-068): `show`,
 unknown command. The deployment names the package indexes in the environment of each worker (see "Environment of
 the deployment"); for example, `INFRAHUB_SYNC_BUILD_EXTRA_INDEX_URLS=https://jawah.github.io/urllib3.future/isolation/simple/`
 lets a worker build `ipfabricsync` from source, and the version of the image runs without it (FR-082).
+*Changed on 2026-12-07 (FR-066, FR-082):* the build worker and its settings are removed, and the image carries no
+adapter. How a sync worker reads the index that the lock of `ipfabricsync` names is not known.
 
-## `infrahub-sync adapters build`
+## `infrahub-sync adapters build` (stays until T284)
+
+*Removed on 2026-12-07 (FR-045, FR-046, FR-099, record 0067): there is no adapter file and no build process. The text
+below is kept as history.* *Changed on 2026-12-08 (final fixes): the command stays until T284, because the CI job
+`adapters` calls it. It runs the build code of `infrahub_sync/adapter_files/build.py` and needs no Sync API.*
 
 ```text
 infrahub-sync adapters build DIRECTORY [--output DIRECTORY] [--platform PLATFORM] [--python-tag TAG] [--index URL]
@@ -237,7 +317,9 @@ The image build stage and the CI job `adapters` call the same code. The earlier 
 
 ## Changes to existing commands
 
-- `runs show` prints the adapter name, version and checksum of the run.
+- `runs show` prints, for each adapter that the run loaded, the Infrahub adapter included, the adapter name, the
+  version, the commit SHA and the SHA-256 of the lock (FR-023). *Changed on 2026-12-07: it printed the checksum of
+  an adapter file, and the Infrahub adapter was not recorded.* The line names are not known.
 - `configs show` and `configs list` print the adapter name, the active version of that adapter, and whether the
   latest configuration version is valid with it. `configs versions` prints the adapter versions that each
   configuration version was validated with.
@@ -251,20 +333,48 @@ The image build stage and the CI job `adapters` call the same code. The earlier 
   valid with the active version.
 - `schedules list` and `schedules show` show that the runs of a schedule are refused for their adapter, with the
   name of the configuration (FR-026c). Such a refused run does not count toward the failed runs that stop the
-  schedule. An install or an activation does not start a stopped schedule again (FR-041a).
+  schedule. An install, by an account or by the migration, does not start a stopped schedule again (FR-041a).
     - For a cause of the repair list (contracts/http-api.md), `schedules show` prints the lines
       `waiting_for_adapter_action` (the name of the configuration, or its identifier when the package has no
       name), `adapter_action_adapter`, `adapter_action_reason` and `adapter_action_refused_run_id`. The hint on
-      standard error names `runs show <run>`, `adapters install` and `adapters activate`.
+      standard error names `runs show <run>` and `adapters install`. *Changed on 2026-12-07 (FR-026c): it also
+      named `adapters activate`, which is removed.*
     - For any other cause, `schedules show` prints `refused_for_adapter`, `adapter_refusal_adapter`,
       `adapter_refusal_reason` and `adapter_refusal_run_id`; the hint names only `runs show <run>`. For
       `adapter-version-not-validated` the hint also names `configs version` and `schedules change`.
-- `configs convert` reads the declaration of the named adapter from the Sync API, or from
-  `--adapter-file FILE`.
-- `whoami` prints `source_builds: true` or `source_builds: false` after `approval_required`, from `GET /api/me`
-  (FR-068b, second session of 2026-12-02).
+- `configs convert` reads the declaration of the named adapter from the Sync API. *Changed on 2026-12-07 (FR-099,
+  T220):* `--adapter-file FILE` is removed with the adapter file; the CLI refuses it as an unknown option (exit 2).
+  The advisor decided this during the unattended run; the product owner has not confirmed it.
+- `whoami` prints no `source_builds` line. *Removed on 2026-12-07 (FR-068b, FR-099): it printed `source_builds: true`
+  or `source_builds: false` from `GET /api/me`.* A site that allows no install gives no account the
+  `manage-adapters` permission (FR-017).
+- `AGENTS.md` labels `adapters install` and `adapters sources create`, `set-token` and `delete` as needing human
+  approval, and `adapters install --check`, `adapters list`, `adapters show`, `adapters history` and
+  `adapters sources list` as safe (FR-071). The labels of `adapters activate` and
+  `adapters build-status` go. `adapters build` stays until T284 (changed on 2026-12-08, final fixes).
 
 ## Development tasks
+
+*Changed on 2026-12-07 (FR-048a, FR-083, FR-099; handoff-2026-12-05.md, "Other surfaces that the change touches"):*
+
+- The maintained adapters are not published to a package index, so `invoke adapters.publish-local`, the
+  `package-index` service of the development stack and `invoke adapters.build-all` go.
+- A workflow of `opsmill/infrahub-sync-adapters` writes the lock of the maintained adapters (FR-048a, FR-098), in
+  place of `invoke adapters.lock`. The sources do not say whether `invoke adapters.lock` stays in this repository.
+- What the development stack needs to install adapters from Git is not known (FR-083). *Recorded on 2026-12-08
+  (chunk 12, T285 and T287):* the `preview` and `demo` presets start the service `git-server` (Compose profile
+  `git-server`), which runs `development/git_server.py` with the Python and `git` of the Sync image and serves
+  `development/git-server/repositories/infrahub-sync.git` read-only over HTTPS, at
+  `https://git-server:8443/infrahub-sync.git` on the network of the stack and on `127.0.0.1:${GIT_SERVER_PORT:-8443}`.
+  Before the containers start, `tasks/git_server.py` writes that bare repository, whose branch `main` holds one commit
+  of the `adapters/` tree of the checkout with a fixed author and date, and the certificate of `git-server` and
+  `localhost`, signed by the development certificate authority; the tasks set `INFRAHUB_SYNC_CA_CERTIFICATES` to
+  `development/git-server/ca-certificates/`. `invoke dev.demo` creates the adapter source `development-stack` with no
+  token when it does not exist, installs `adapters/netbox` at that commit, then runs `infrahub-sync demo prepare
+  netbox`, which installs nothing. The `package-index` and `package-index-server` services are removed;
+  `invoke adapters.publish-local` stays until T284. Nothing was run against a Docker daemon.
+
+The text below describes the development tasks before 2026-12-07.
 
 - `invoke adapters.publish-local`: builds the wheels of the maintained adapter packages (`infrahub-sync-<name>`)
   with a fixed `SOURCE_DATE_EPOCH`, writes them with a generated simple index (PEP 503, with the SHA-256 of each
@@ -282,6 +392,61 @@ The image build stage and the CI job `adapters` call the same code. The earlier 
   added the index through `adapters package-index add-index`.*
 
 ## Environment of the deployment
+
+### Settings of the Sync API and the sync workers in the Git-only model
+
+*Changed on 2026-12-07 (FR-030a, FR-068, FR-068a, FR-068c, FR-073, FR-073a, FR-099; records 0067 and 0070).* The
+deployment sets these values, and the service reads them when it starts. Sync stores none of them. A change takes
+effect when the service starts again, with no image rebuild.
+
+- The package index: the Sync API and each sync worker read the same settings (FR-068):
+    - the index address, `INFRAHUB_SYNC_RUNTIME_INDEX_URL`;
+    - the additional indexes; the name of this setting is not known;
+    - an optional netrc file, mounted from a secret on `sync-worker` and on the Sync API, for an index that needs a
+      user name and a password; the name of this setting is not known. Any installed adapter can read that file.
+
+  The documented default is a public index, or a mirror or a proxy that authenticates by network.
+- The proxy: each of `HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY`, `https_proxy`, `http_proxy` and `no_proxy` that the
+  environment sets is copied, with the same name and value, into the environment of each `uv` process of the Sync
+  API and of the sync workers, and of each `git` process of the Sync API (FR-073a).
+- The certificates: the files of `INFRAHUB_SYNC_CA_CERTIFICATES`, read from `INFRAHUB_SYNC_CA_DIRECTORY`, are given
+  to `uv` as `SSL_CERT_FILE` and to `git` as `GIT_SSL_CAINFO` (FR-073a).
+- The volume of installed versions: each sync worker keeps its installed versions and the `uv` cache on one disk
+  volume that allows the execution of compiled libraries, a named volume in the release Compose file and an
+  `emptyDir` or a persistent volume in Kubernetes. It replaces the `tmpfs` mount of 512 MiB (FR-030a). Whether the
+  setting of that directory keeps the name `INFRAHUB_SYNC_ADAPTER_UNPACK_DIR` is not known.
+- The size limit of a stored source (FR-091): its name and its default are not known.
+- The interval at which the Sync API tries again an install that a start could not make (FR-097) is not known.
+
+Removed on 2026-12-07:
+
+- `INFRAHUB_SYNC_SOURCE_BUILDS` (FR-068a);
+- `INFRAHUB_SYNC_BUILD_INDEX_URL`, `INFRAHUB_SYNC_BUILD_EXTRA_INDEX_URLS` and `INFRAHUB_SYNC_BUILD_NETRC_FILE`, with
+  the build worker; an operator who set them for the build worker sets the package index settings above on the
+  sync workers and on the Sync API instead (FR-068c, record 0067);
+- `INFRAHUB_SYNC_BUILD_TIMEOUT_SECONDS` and `INFRAHUB_SYNC_BUILD_WORK_POOL` (FR-099; handoff-2026-12-05.md, "Other
+  surfaces that the change touches");
+- the refusal of a sync worker whose environment sets a build network setting.
+
+The sources do not say which of `INFRAHUB_SYNC_ADAPTER_FILE_MAX_BYTES`, `INFRAHUB_SYNC_ADAPTER_UNPACKED_MAX_BYTES`,
+`INFRAHUB_SYNC_ADAPTER_MAX_MEMBERS` and `INFRAHUB_SYNC_ADAPTER_SOURCE_MAX_BYTES` stay. They describe an adapter file,
+its unpacked copy and a source archive, which are removed. Whether a limit on the size of the volume stays is not
+known (FR-030c). T220 did not decide this part. *Changed on 2026-12-07 (T222):*
+
+- `INFRAHUB_SYNC_ADAPTER_CACHE_MAX_BYTES` is removed: its only reader was the cache of adapter files on a worker,
+  which is removed with the adapter file.
+- The three other limits of an adapter file stay for now, because the build job (until step 27) and the check of
+  the directory of an installed version still read them.
+
+*Decided on 2026-12-07 (T258), not confirmed by the product owner:* `INFRAHUB_SYNC_ADAPTER_UNPACKED_MAX_BYTES` stays,
+and no active version is removed to meet it. *Recorded on 2026-12-07 (chunk 9):* the setting is the limit on the
+unpacked size of one version. It no longer bounds the total of the installed directories: a sync worker removes the
+directory of a version only when the version is no longer active and no running stage leases it (FR-030c). The `uv`
+cache is not pruned.
+
+### Settings before 2026-12-07
+
+The table and the text below describe the settings of the model of 2026-12-02, with the build worker.
 
 | Variable | Default | Read by |
 | --- | --- | --- |
