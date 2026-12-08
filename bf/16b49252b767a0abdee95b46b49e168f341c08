@@ -15,6 +15,10 @@ tests/service/test_schedules_adapter_validation.py
   s_0d23ea8744f689::t_be31ddf4d2c82a 24-25,256-327
 infrahub_sync/product_store/store.py
   s_00d0b273a0d301::t_dcbcf93b8c9012 77,173,6947-6949,6974-6978,7239-7241,7343-7345,7355-7357,9542-9545,10754-10787
+tests/adapter_files/test_destination_loading.py
+  s_0d23ea8744f689::t_8e60d29d58e214 448-452
+tests/service/test_flow_and_prefect.py
+  s_0d23ea8744f689::t_8f39ea346cab89 1343-1345
 ---
 {
   "schema_version": "authorship/3.0.0",
