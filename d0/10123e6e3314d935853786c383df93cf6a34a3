@@ -1,0 +1,56 @@
+frontend/src/domain/schedules.test.ts
+  s_f029e0e96f516c::t_f19aebdcadf49a 364
+frontend/src/features/runs/RunActions.tsx
+  s_f029e0e96f516c::t_6e306b3a791f8f 609
+  s_f029e0e96f516c::t_52734d49b56c07 14
+  s_f029e0e96f516c::t_7398376292c6a5 538
+frontend/src/features/runs/RunPage.tsx
+  s_f029e0e96f516c::t_291d30b0e76160 291,496
+  s_f029e0e96f516c::t_3cbbdb6eed8b5f 639
+  s_f029e0e96f516c::t_52734d49b56c07 19
+  s_f029e0e96f516c::t_e6786c71dc370d 508,570
+frontend/src/features/schedules/ScheduleAccess.test.tsx
+  s_f029e0e96f516c::t_f19aebdcadf49a 76,104,217-219,223,228
+frontend/src/features/runs/RunsPage.tsx
+  s_f029e0e96f516c::t_e6786c71dc370d 123
+frontend/src/features/schedules/ScheduleActionDialogs.tsx
+  s_f029e0e96f516c::t_97cae8ba55eda1 227-229
+frontend/src/features/schedules/ScheduleFormDialog.tsx
+  s_f029e0e96f516c::t_2a5a3915161a86 955,984
+frontend/src/features/configurations/detail.ts
+  s_f029e0e96f516c::t_5e5f6417669fea 116
+frontend/src/features/runs/RunAccess.test.tsx
+  s_f029e0e96f516c::t_b316b7e064491b 233,237
+  s_f029e0e96f516c::t_f19aebdcadf49a 29
+  s_f029e0e96f516c::t_79b4dbfccbe99b 173
+  s_f029e0e96f516c::t_6e99d369a4b623 328-329,331
+frontend/src/features/runs/StartRunDialog.tsx
+  s_f029e0e96f516c::t_5e5f6417669fea 155
+frontend/src/domain/schedule-events.ts
+  s_f029e0e96f516c::t_b6ba6e0cd41d75 94
+dev/specs/035-remove-plan-approval/tasks.md
+  s_f029e0e96f516c::t_013284506db974 83-86
+frontend/src/routes/accounts.tsx
+  s_f029e0e96f516c::t_e6786c71dc370d 872-873
+  s_f029e0e96f516c::t_9e67a899e4086d 220
+frontend/src/features/schedules/form-rules.ts
+  s_f029e0e96f516c::t_b6ba6e0cd41d75 14-15,17
+frontend/src/api/types.generated.ts
+  s_f029e0e96f516c::t_a6c84699d89e7e 59,3224,3226
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "d010123e6e3314d935853786c383df93cf6a34a3",
+  "prompts": {},
+  "sessions": {
+    "s_f029e0e96f516c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f5607306-e3e7-4a52-bd7f-4f555dc38226",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
