@@ -58,15 +58,20 @@ Each entry gives the decision, why, and what else was considered. The design lea
 
 ## R6. Classes of HTTP write failures
 
-- **Decision**: 400, 409 and 422 as `destination_rejected_write`; 401 and 403 unchanged; 404 as
-  `destination_peer_missing`; 5xx as a new type `destination_server_error`; timeouts and connection failures
-  unchanged. Only when the explicit chain holds `OperationApplyFailedError`, so a read failure keeps its class.
-- **Why**: the design lists these classes and leaves the exact status codes to the builder. 409 is the answer of a
-  Django REST Framework uniqueness conflict, which is a rejected payload. No existing type describes a server
-  error; `system_unreachable` would tell the operator to check the network. `FailureType` is client contract
+- **Decision**: 401 and 403 unchanged; 404 as `destination_peer_missing`; 429 and 5xx as a new type
+  `destination_unavailable`; every other 4xx as `destination_rejected_write`; timeouts and connection failures
+  unchanged. Only when the explicit chain holds `OperationApplyFailedError`, so a read failure keeps its class. The
+  adapter retries a 429 as `Retry-After` says; Sync does not retry a write.
+- **Why**: the design lists these classes and leaves the exact status codes to the builder. Constitution II asks
+  for explicit handling of rate limits, so 429 is named. Django REST Framework answers a failed validation,
+  uniqueness included, with 400; 409 and the other 4xx statuses are answers in which the destination refused the
+  request, so they are a rejected write. A 404 during an update means the planned node was removed; the design names
+  a missing peer, and both need a new plan, so one type covers both. No existing type describes a destination that
+  did not process the request; `system_unreachable` would tell the operator to check the network. `FailureType` is client contract
   (`infrahub_sync/client/models.py:1478`), so the new type is documented in
   [contracts/failure-types.md](./contracts/failure-types.md).
-- **Alternatives**: map 5xx to `system_unreachable` (rejected: not true); map 404 to `destination_rejected_write`
+- **Alternatives**: map 5xx to `system_unreachable` (rejected: not true); name the new type
+  `destination_server_error` (rejected: a 429 is not a server error); map 404 to `destination_rejected_write`
   (rejected: the design names a missing peer).
 
 ## R7. The converter
@@ -81,13 +86,20 @@ Each entry gives the decision, why, and what else was considered. The design lea
 ## R8. Mechanism of the worker-job schema check
 
 - **Decision**: a new table of destination check jobs in the product store, and a new stage `destination-check` of
-  the existing service flow, submitted to the existing work pool. The job has its own claim proof, which the worker
-  credential route accepts like the proof of a run execution claim. The two `/validate` routes answer `202` with the
+  the existing service flow, submitted to the existing work pool. The two `/validate` routes answer `202` with the
   job when destination checks are requested; `GET /configs/checks/{check_id}` returns the state and the result.
+  The release of a stored credential to the job needs an amendment of constitution Principle VI, which only the
+  product owner can approve. Proposed text, added to the release rule of Principle VI: "or to a sync worker that
+  holds an active claim of a destination check job that an administrator started; the release is bound to the proof
+  of that claim and is limited to the credential that the destination of the checked package names." Until it is
+  approved, the job runs only for a package that names no stored credential, and the synchronous check stays for an
+  Infrahub destination that names one (plan step 9a).
 - **Why**: the Sync API cannot import adapter code (decision 8). The service flow and the work pool already carry
   every worker task, with liveness and cancellation. Spec 032 FR-004 binds credential release to the proof of a
   claim, so the job needs one.
-- **Alternatives**: a run record per check (rejected: it would appear in the run list and history); a LISTEN/NOTIFY
+- **Alternatives**: a run record per check, which Principle VI already allows (rejected for now: it would appear in
+  the run list and history, and a plan-less run has no stage to hold; it stays the fallback if the amendment is
+  refused); a LISTEN/NOTIFY
   channel claimed by workers, as for pre-heat (rejected: pre-heat has no result to return and no credential); keep
   Infrahub synchronous and queue only the others (rejected: the design applies the job to every destination).
 
@@ -108,6 +120,7 @@ Each entry gives the decision, why, and what else was considered. The design lea
 
 - **Decision**: no amendment in this work. A schedule for a destination without branches can use only the write
   target `default-branch`, which writes to the destination directly; creating the schedule is the approval, as for
-  Infrahub's default branch.
+  Infrahub's default branch. The reading is recorded in spec.md and waits for the product owner's confirmation or
+  the 035 amendment.
 - **Why**: project 1 is amending Principle I at the same time; a second amendment would collide. The note is raised
   for the product owner after the rebase on 035.

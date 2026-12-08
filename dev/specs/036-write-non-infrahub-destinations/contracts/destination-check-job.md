@@ -1,5 +1,14 @@
 # Contract: the destination check as a worker job
 
+Delivered in two parts (plan step 9). Part 9a ships the routes, the table, the command line and the page, and runs
+only jobs whose package names no stored credential. Part 9b, blocked on the product owner's approval of the
+Principle VI amendment (research R8) and on spec 031 T281, adds the claim proof, the credential release and the
+load of a destination outside Sync. Until 9b, an Infrahub check that names a stored credential stays synchronous,
+and a destination outside Sync answers `destination_read: "not_read"` with the reason `worker`.
+
+The answer `202` on the existing routes is a breaking change: an older command line that sends `branch` receives
+no destination findings and ignores `check_id`. A changelog fragment and the HTTP API reference say so.
+
 ## Routes
 
 ### `POST /configs/validate` and `POST /configs/{config_id}/versions/{registry_version}/validate`

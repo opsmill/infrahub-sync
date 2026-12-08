@@ -8,7 +8,7 @@
 | --- | --- | --- | --- |
 | `roles` | list of `source`, `destination` | required | An installed declaration may state `["source"]`, `["destination"]` or `["source", "destination"]`. A packaged declaration keeps its rule (`destination` only for `infrahub`). |
 | `destination_write_operations` | list of `create`, `update`, `delete`, distinct | `[]` | Moved from `PackagedDeclaration`. Only with the role `destination`. |
-| `destination_schema_read` | boolean | `false` | Must be `true` when the role `destination` is stated, and `false` otherwise. |
+| `destination_schema_read` | boolean | `false` | On an installed declaration (`AdapterFileDeclaration`) only: must be `true` when the role `destination` is stated, and `false` otherwise. A `PackagedDeclaration` keeps its current rules, so the packaged Infrahub declaration, which states the role `destination` without this field, still parses. |
 
 `format_version` stays 1. Unknown fields stay refused.
 
@@ -21,10 +21,11 @@
 - Rule: an accessor present implies `destination_schema_validation`. The reverse no longer holds.
 - `DestinationSchemaAccessor` = `(ConfigurationPackage, str | None) -> Mapping[str, Any]`.
 
-## Destination binding (unchanged shape)
+## Destination binding (unchanged shape, now part of the adapter contract)
 
 `DestinationBindingRecord` (`infrahub_sync/plan/models.py:416`): `url: str`, `branch: str | None`. A destination
-without branches records `branch: None`. The adapter builds the record; Infrahub's record is unchanged.
+without branches records `branch: None`. The adapter exposes it as `destination_binding`, which the plan reads
+(`infrahub_sync/potenda/__init__.py:1027`) and the plan checksum covers. Infrahub's record is unchanged.
 
 ## Registered destination classes (new, run only)
 
@@ -41,8 +42,8 @@ later.
 
 ## Failure type (changed)
 
-`FailureType` (`infrahub_sync/client/models.py:1478`) gains `destination_server_error`. It is a destination type
-(`_DESTINATION_TYPES`) and resumable.
+`FailureType` (`infrahub_sync/client/models.py:1478`) gains `destination_unavailable` (an HTTP 429 or 5xx answer to a write). It is a
+destination type (`_DESTINATION_TYPES`) and its next action names a resume (`_RESUMABLE_TYPES`).
 
 ## Destination check job (new table)
 

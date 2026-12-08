@@ -24,6 +24,7 @@ The other fields are unchanged. See [declaration.md](./declaration.md) for the i
 | `new_peer_resolver` | method | `() -> PeerResolver` | apply and resume, once per apply |
 | `apply_planned_operation` | method | `(*, operation: PlannedOperation, peers: PeerResolver) -> str` | apply and resume, once per operation; returns the node id |
 | `DestinationNodeReader` methods | methods | as in `infrahub_sync/plan/destination_check.py:77` | `verify` and resume |
+| `destination_binding` | attribute | `DestinationBindingRecord` (`url`, and `branch=None` without branches) | the plan, which records it and covers it with the plan checksum (`infrahub_sync/potenda/__init__.py:1027`) |
 
 Rules:
 
@@ -32,7 +33,7 @@ Rules:
   read that fails. It reads the token from `destination_token`. It performs I/O only when called.
 - `branch` is `None` for a destination without branches. Only Infrahub has branches.
 - `PeerResolver` is the Protocol of `infrahub_sync/plan/peer_resolver.py`.
-- The adapter builds its `DestinationBindingRecord` with `branch=None` when it has no branches.
+- Sync refuses a run whose destination gives no `destination_binding`, before the plan is saved.
 - A failed HTTP write raises an exception whose cause chain holds a `requests.HTTPError` or an
   `httpx.HTTPStatusError` with its response, so that Sync can classify it ([failure-types.md](./failure-types.md)).
 

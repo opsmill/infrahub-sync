@@ -54,7 +54,7 @@ Each reference below was checked against this branch.
 - The check of a scheduled start reads the destination schema (`infrahub_sync/service/flow.py:899-938`).
 - The v2-to-v3 converter refuses every destination except Infrahub (`infrahub_sync/configuration/conversion.py:503`)
   and reads only the source declaration from the Sync API
-  (`infrahub_sync/configuration/conversion_declarations.py:108-136`). It fills Infrahub IP namespaces from the live
+  (`infrahub_sync/configuration/conversion_declarations.py:109-135`). It fills Infrahub IP namespaces from the live
   schema (`infrahub_sync/cli.py:1076-1086`).
 - A destination always has a branch: `effective_destination_branch` returns `main` when nothing else is set
   (`infrahub_sync/configuration/runtime.py:20-32`).
@@ -105,7 +105,19 @@ consequence of the design, not new scope.
   opens a destination (`infrahub_sync/utils.py:191`, `:334`), so no declaration field is added for branches. A
   destination without branches gets no branch, and a branch-review schedule is refused for it.
 - A failed HTTP write of a planned operation is classified with the existing failure types where one is true, and
-  with one new type, `destination_server_error`, for a 5xx answer, because no existing type describes it.
+  with one new type, `destination_unavailable`, for a 429 or 5xx answer (the destination did not process the
+  request), because no existing type describes it. The adapter waits and retries a 429 as its `Retry-After` header
+  says; Sync classifies the answer that is left when the adapter gives up.
+- A schedule with the write target `default-branch` for a destination without branches writes to the destination
+  directly, and creating the schedule is its approval, as for Infrahub's default branch. This reading of
+  constitution Principle I waits for the product owner's confirmation, or for the Principle I amendment of project
+  1 (035).
+- A destination outside Sync gets no permission check before apply in this delivery. A token that cannot write is
+  found at apply and recorded as `permission_missing`.
+- The destination check job of User Story 6 needs the stored destination credential on a sync worker. Constitution
+  Principle VI allows a release only to a run in progress, so this part waits for the product owner to approve an
+  amendment of Principle VI (proposed in [research.md](./research.md), R8). Until then, a destination check of a
+  destination outside Sync reads nothing and says that the read runs in a worker.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -190,29 +202,32 @@ and the schema-read field, and check the findings. Check that no adapter module 
 
 ### User Story 4 - An operator understands why a write to Peering Manager failed (Priority: P2)
 
-An operator reviews a failed apply to Peering Manager. The run record names the failure in the same terms as an
-Infrahub failure: a rejected payload, a refused token, a missing permission, a missing peer, a destination server
-error or a timeout.
+An operator reviews a failed apply to Peering Manager. The run record names Peering Manager as the destination and
+names the failure with the same failure types as an Infrahub failure: a rejected payload, a refused token, a missing
+permission, a missing peer, a destination that did not process the request, or a timeout.
 
 **Why this priority**: today a failed HTTP write that is not 401 or 403 is recorded as `internal_error`, which does
 not tell the operator what to fix.
 
-**Independent Test**: raise HTTP errors with each status code from a test destination during apply, and check the
-failure type, the operator message and the resume advice that the run records.
+**Independent Test**: raise HTTP errors with each status code from a test destination named `peeringmanager`
+during apply, and check the failure type, the destination named in the record, the operator message and the next
+action that the run records.
 
 **Acceptance Scenarios**:
 
-1. **Given** a write answered with 400 or 422, **When** the run fails, **Then** its failure type is
-   `destination_rejected_write`.
+1. **Given** a write answered with 400, 409, 422 or another 4xx status not listed below, **When** the run fails,
+   **Then** its failure type is `destination_rejected_write`, and the record says "Peering Manager rejected a
+   write", not "Infrahub".
 2. **Given** a write answered with 401 or 403, **When** the run fails, **Then** its failure type is `token_rejected`
    or `permission_missing`, as today.
 3. **Given** a write answered with 404, **When** the run fails, **Then** its failure type is
    `destination_peer_missing`.
-4. **Given** a write answered with a 5xx status, **When** the run fails, **Then** its failure type is
-   `destination_server_error`, and the run can be resumed.
+4. **Given** a write answered with 429 or a 5xx status, **When** the run fails, **Then** its failure type is
+   `destination_unavailable`, and the next action names a resume.
 5. **Given** a write that timed out, **When** the run fails, **Then** its failure type is `system_timeout`, as today.
-6. **Given** any failed HTTP write, **When** the failure is shown, **Then** the message names the status code and
-   the operation, and contains no response body, token or request header.
+6. **Given** any failed HTTP write, including one wrapped in an exception of the adapter, **When** the failure is
+   shown, **Then** the message names the destination adapter, the status code and the operation, and contains no
+   response body, token, request header or text of an exception that Sync does not define.
 
 ### User Story 5 - Convert a v2 configuration that wrote to Peering Manager (Priority: P3)
 
@@ -243,7 +258,10 @@ An administrator checks a configuration against the destination schema from the 
 result when the check ends. This applies to every destination, Infrahub included.
 
 **Why this priority**: the Sync API cannot import adapter code, so the check cannot read the schema of an adapter
-outside the Sync package in the Sync API process. The design puts this step last.
+outside the Sync package in the Sync API process. The design puts this step last. It also waits for the product
+owner's decision on constitution Principle VI (credential release to a check job) and, for a destination outside
+Sync, for spec 031 T281. Once it ships, a site with no live sync worker can no longer check an Infrahub configuration
+against its destination: the check stays queued.
 
 **Independent Test**: start a check, run the worker job, and read the result through the API, the command line and
 the page. Check that the Sync API process imports no adapter code.
@@ -260,6 +278,9 @@ the page. Check that the Sync API process imports no adapter code.
    page says that no worker has taken it.
 5. **Given** a check that does not read the destination (no branch, no destination checks requested), **When** an
    administrator runs it, **Then** the Sync API answers at once, as today, without a job.
+6. **Given** a destination outside Sync, **When** an administrator requests a destination check before the job
+   exists, **Then** the answer says `destination_read: "not_read"` with the reason `worker`, and registration is not
+   refused.
 
 ### Edge Cases
 
@@ -274,6 +295,13 @@ the page. Check that the Sync API process imports no adapter code.
   read succeeds or the wait ends.
 - A destination adapter declares `destination_schema_read: true` but its class has no `read_destination_schema`
   method. The run is refused before any schema read, naming the adapter and the missing method.
+- A destination adapter class gives no `destination_binding`. The run is refused before the plan is saved, because
+  the plan checksum would not cover the destination address.
+- A run request names a branch for a destination without branches. The Sync API refuses it with
+  `destination-has-no-branches`.
+- A registered destination outside Sync is refused at run time with the current message until spec 031 T281 lands.
+- A write is answered with 404 during an update. The node that the plan updates was removed; the record says
+  `destination_peer_missing`, and the next action is a new plan, as for a missing peer.
 - A destination adapter returns a peer resolver or a node id of the wrong type. The run fails at that operation
   with the existing apply failure, and resume can continue after the adapter is fixed.
 - A configuration sets `destination.settings.branch` for a destination without branches. The configuration check
@@ -295,13 +323,18 @@ the page. Check that the Sync API process imports no adapter code.
   installed today still reads the same.
 - **FR-002**: An install MUST refuse a declaration that states the role `destination` without
   `destination_schema_read: true`, and a declaration that states write operations without the role `destination`.
-  A declaration with `destination_schema_read: true` and no role `destination` MUST also be refused.
+  A declaration with `destination_schema_read: true` and no role `destination` MUST also be refused. These rules
+  apply to the declaration of an installed adapter only; the packaged Infrahub declaration keeps its current rule and
+  MUST still parse.
 - **FR-003**: A destination adapter class MUST provide a class method `read_destination_schema(package, branch)`
   that returns the destination schema snapshot. `branch` is `None` for a destination without branches. The method
   reads the destination token from the same context variable as today (`destination_token`), so no caller builds
   an adapter instance to read the schema.
 - **FR-004**: A destination adapter class MUST provide `new_peer_resolver()`, `apply_planned_operation(*,
-  operation, peers)` and the `DestinationNodeReader` methods that `verify` and resume use.
+  operation, peers)`, the `DestinationNodeReader` methods that `verify` and resume use, and a
+  `destination_binding` attribute holding a `DestinationBindingRecord` (address, and `branch: None` without
+  branches), which the plan checksum covers (`infrahub_sync/potenda/__init__.py:1027`). Sync MUST refuse a run whose
+  destination gives no binding.
 - **FR-005**: Sync MUST define the peer resolver as an adapter-neutral Protocol in `infrahub_sync/plan/`, with
   `remember(kind, identity, node_id)` and `resolve(*, peer_kind, identity, referring_operation_id)`, the signatures
   of the class at `infrahub_sync/adapters/infrahub.py:468`, and type the write surface with it. The Infrahub class
@@ -330,8 +363,9 @@ the page. Check that the Sync API process imports no adapter code.
 
 #### Destinations without branches
 
-- **FR-012**: Only the Infrahub destination has branches. For any other destination, a run MUST NOT compute a
-  branch or map a `nobranch` read failure, and its destination binding MUST record `branch: None`.
+- **FR-012**: Only the destination adapter named exactly `infrahub` has branches. For any other destination, a run
+  MUST NOT compute or store a branch or map a `nobranch` read failure, its destination binding MUST record
+  `branch: None`, and a run request that names a branch MUST be refused with `destination-has-no-branches`.
 - **FR-013**: The Sync API MUST refuse a schedule with the write target `branch-review` for a destination without
   branches, and the configuration check MUST report `destination.settings.branch` for such a destination.
 
@@ -340,9 +374,10 @@ the page. Check that the Sync API process imports no adapter code.
 - **FR-014**: The plan of a destination other than Infrahub MUST carry the same type checks, from the snapshot that
   `read_destination_schema` returns, and its fingerprint MUST change when that snapshot changes.
 - **FR-015**: The plan fingerprint and the plan checksum of an Infrahub destination MUST NOT change.
-- **FR-016**: The derivation of destination-only peers MUST read the human-friendly ID of a kind from the
-  destination schema snapshot, not from the Infrahub SDK schema object of the adapter
-  (`infrahub_sync/plan/destination_only_peer.py:59-75`), with the same result for Infrahub.
+- **FR-016**: For a destination outside Sync, the derivation of destination-only peers MUST read the human-friendly
+  ID of a kind from the destination schema snapshot. For Infrahub it keeps reading the Infrahub SDK schema of the
+  adapter (`infrahub_sync/plan/destination_only_peer.py:59-75`) until the Infrahub module moves, so the Infrahub
+  result cannot change.
 - **FR-017**: The payload field check before dispatch (`infrahub_sync/potenda/__init__.py:261-285`) MUST stay
   limited to Infrahub. For other destinations the plan's type checks against the snapshot cover the payload.
 
@@ -350,18 +385,20 @@ the page. Check that the Sync API process imports no adapter code.
 
 - **FR-018**: The check that delays a scheduled start (`infrahub_sync/service/flow.py:899-938`) MUST load the
   destination adapter version through the same loader as a run and call its `read_destination_schema`, for any
-  destination. This depends on spec 031 T281.
+  destination, without a token, as today. This depends on spec 031 T281 offering a load that records no run.
 
 #### Failures of HTTP writes
 
-- **FR-019**: A failed write of a planned operation whose cause carries an HTTP status code MUST be classified:
-  - 400, 409 and 422 as `destination_rejected_write`;
+- **FR-019**: A failed write of a planned operation whose cause chain carries an HTTP status code MUST be classified:
   - 401 and 403 as `token_rejected` and `permission_missing`, as today;
-  - 404 as `destination_peer_missing`;
-  - 500 to 599 as `destination_server_error`, a new failure type that a resume can follow;
+  - 404 as `destination_peer_missing`, with the next action "plan again";
+  - 429 and 500 to 599 as `destination_unavailable`, a new failure type whose next action names a resume;
+  - every other 4xx status (400, 409, 422 and the rest) as `destination_rejected_write`, with the next action "plan
+    again";
   - a timeout or a connection failure as `system_timeout` or `system_unreachable`, as today.
-- **FR-020**: The message of a failed HTTP write MUST name the status code and the planned operation, and MUST NOT
-  contain the response body, a token or a request header.
+- **FR-020**: The record and message of a failed HTTP write MUST name the destination adapter of the configuration,
+  the status code and the planned operation. They MUST NOT contain the response body, a token, a request header or
+  the text of an exception that Sync does not define.
 
 #### The v2-to-v3 converter
 
@@ -374,7 +411,10 @@ the page. Check that the Sync API process imports no adapter code.
 - **FR-022**: A configuration check that reads the destination schema MUST run as a worker job, for every
   destination. The Sync API queues the check and answers with its identifier; a sync worker loads the destination
   adapter, reads the schema and records the result; the page and the command line show the result when the job
-  ends. A check that does not read the destination MUST still answer at once.
+  ends. A check that does not read the destination MUST still answer at once. The release of the destination
+  credential to the job MUST wait for the product owner's approval of a Principle VI amendment; until the job
+  exists, a destination check of a destination outside Sync MUST answer `destination_read: "not_read"` with the
+  reason `worker`.
 
 #### Documents
 
@@ -404,12 +444,13 @@ the page. Check that the Sync API process imports no adapter code.
 
 - **SC-001**: A team plans, applies, verifies and resumes a sync to Peering Manager with the same four commands it
   uses for Infrahub, and the resumed apply writes no node twice (quickstart against the live demo, after T281).
-- **SC-002**: For every Infrahub fixture in the test suite, the schema fingerprint and plan checksum are equal
-  before and after the change (0 differences).
+- **SC-002**: For every Infrahub fixture listed in plan step 0, including one with a destination-only peer and one
+  with a relationship update, the schema fingerprint and plan checksum are equal before and after the change (0
+  differences).
 - **SC-003**: No test that registers, checks or installs a configuration with an installed destination adapter
   imports a module of that adapter in the Sync API process (0 imports).
-- **SC-004**: 100% of the HTTP status classes listed in FR-019 produce the failure type that FR-019 names, and none
-  produces `internal_error`.
+- **SC-004**: Every HTTP status from 400 to 599 on a failed write produces the failure type that FR-019 names, and
+  none produces `internal_error`.
 - **SC-005**: A v2 configuration with a Peering Manager destination converts without a refusal, and the package
   registers with no error finding.
 - **SC-006**: The destination check from the configuration page shows the same findings as the synchronous check of
@@ -418,8 +459,10 @@ the page. Check that the Sync API process imports no adapter code.
 ## Assumptions
 
 - PR #465 builds the loading of an installed destination adapter version for any destination (spec 031 T281),
-  including the import paths of a source and a destination that both live outside Sync. Until it lands, this work
-  tests its changes with destination classes passed in directly. Peering Manager runs end to end only after it.
+  including the import paths of a source and a destination that both live outside Sync, and a load that records no
+  run for the scheduled-start check and the check job. Until it lands, this work tests its changes with destination
+  classes passed in directly, and a registered destination outside Sync is refused at run time with the current
+  message. Peering Manager runs end to end only after it.
 - Spec 031 T278 decides where the destination adapter version is recorded. Recording it outside the checksummed
   plan content (for example in `run_adapter_uses`) keeps the Infrahub fingerprint unchanged; recording it in the
   checksummed content would break FR-015.
