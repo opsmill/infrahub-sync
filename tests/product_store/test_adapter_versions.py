@@ -845,7 +845,8 @@ def test_a_postgresql_database_created_before_adapter_versions_opens_and_gains_t
                         .replace(":origin", "%(origin)s")
                         .replace(":state", "%(state)s")
                         .replace(":removed_by", "%(removed_by)s")
-                        .replace(":removed_at", "%(removed_at)s"),
+                        .replace(":removed_at", "%(removed_at)s")
+                        .replace(":lock_sha256", "%(lock_sha256)s"),
                         {**_ROW, **change},
                     )
                 admin.rollback()

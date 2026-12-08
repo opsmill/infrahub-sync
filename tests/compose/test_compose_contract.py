@@ -1488,7 +1488,7 @@ def development_model(compose_version: str) -> dict[str, Any]:
         ["--profile", "sync", "config", "--format", "json"], files=(DEVELOPMENT_FILE,), inherit_environment=False
     )
     assert result.returncode == 0, result.stderr
-    return json.loads(result.unredacted())
+    return json.loads(result.unredacted_stdout())
 
 
 def test_the_development_stack_gives_the_key_to_the_api_alone(development_model: dict[str, Any]) -> None:

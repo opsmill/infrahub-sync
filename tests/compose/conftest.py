@@ -255,7 +255,7 @@ def resolve_privately(environment: Mapping[str, str], *, files: Sequence[Path] =
     result = compose(["config", "--format", "json"], environment=environment, files=files)
     if result.returncode != 0:
         pytest.fail(f"docker compose config refused the file: {result.stderr.strip()}")
-    return json.loads(result.unredacted())
+    return json.loads(result.unredacted_stdout())
 
 
 @lru_cache(maxsize=1)
