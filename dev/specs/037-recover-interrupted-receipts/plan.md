@@ -58,8 +58,8 @@ commit with explicit paths. Commits end with `Co-Authored-By: Claude Opus 5.5
 <noreply@anthropic.com>` and carry no `Claude-Session` trailer. Nothing is pushed and no pull
 request is opened without the user asking.
 
-0. **Rebase** on the head of `feat/adapter-runtime-and-browser-session` (it has moved past
-   `82cd69d55`).
+0. **Merge** the head of `feat/adapter-runtime-and-browser-session` into this branch (it has
+   moved past `82cd69d55`). Merge, not rebase, so that no push needs force.
 1. **Store: claim time, reclaim and fence.** `claim_mutation` returns the claim time, claims
    `reserved` or a `processing` receipt older than the reclaim age (store parameter, default 15
    minutes), and logs `mutation receipt reclaimed` for a reclaim. The claim time is written with
@@ -106,13 +106,16 @@ request is opened without the user asking.
 - **The PR #463 branch moves.** Steps 2–7 touch files that PR #463 and the session building
   spec 031 T281 (branch `031-t281-load-destination-adapter`) also change: that session changes
   `install_adapter_version` as little as it can and may add a migration to `run_adapter_uses`.
-  Rebase before step 1, before step 3 and before the pull request, and agree the merge order
+  Merge it in before step 1, before step 3 and before the pull request, and agree the merge order
   with that session. Another session is dropping Python 3.10 on that branch and replacing
   `timezone.utc` with `UTC` across about 200 files; new code follows the form the merged branch
   uses, and `invoke tests.check-310` runs only if it still exists.
 - **A reclaimed live install.** A live install longer than 15 minutes is reclaimed; the fence
-  rolls back its late commit, and the operator gets an error on the first attempt. The fetch
-  limit (600 seconds) makes this unlikely.
+  rolls back its late commit, and the first attempt answers `409 idempotency-in-progress`. The
+  fetch limit (600 seconds) makes this unlikely; whether the library checks share that limit is
+  measured in T018.
+- **Requests with no store write** (`adapters install --check`, a schedule already in the target
+  state) keep `complete_mutation`, checked against the claim time (research R2).
 - **Lexical comparison of times.** The claim time is stored as an ISO 8601 text in UTC with the
   same offset everywhere, so the age comparison in SQL compares text. Step 1 tests it on both
   databases.

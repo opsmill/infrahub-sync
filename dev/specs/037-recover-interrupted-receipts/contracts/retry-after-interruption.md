@@ -22,9 +22,12 @@ Every request that takes an `Idempotency-Key` and changes stored state:
 | Situation when the retry arrives | Answer today | Answer after this change |
 | --- | --- | --- |
 | First attempt finished and stored its answer | The stored answer | Unchanged: the stored answer |
-| First attempt still running in a live process | `409 idempotency-in-progress` | Unchanged: `409 idempotency-in-progress` |
-| First attempt saved its change, then the process stopped or the answer step failed | `409 idempotency-in-progress`, on every retry | The answer of the saved change, the same status and body as an uninterrupted request |
-| First attempt stopped before its change was saved | `409 idempotency-in-progress`, on every retry, for most requests | The request runs as a first attempt |
+| First attempt running for less than 15 minutes | `409 idempotency-in-progress` | Unchanged: `409 idempotency-in-progress` |
+| First attempt running for 15 minutes or more | `409 idempotency-in-progress` | The retry runs. The first attempt then answers `409 idempotency-in-progress` and saves nothing |
+| First attempt saved its change, then the process stopped | `409 idempotency-in-progress`, on every retry | The answer of the saved change, the same status and body as an uninterrupted request |
+| First attempt stopped before its change was saved, less than 15 minutes ago | `409 idempotency-in-progress` | Unchanged: `409 idempotency-in-progress` |
+| First attempt stopped before its change was saved, 15 minutes or more ago | `409 idempotency-in-progress`, on every retry, for most requests | The request runs as a first attempt |
+| First attempt failed with an error in a live process | Depends on the request; a configuration `503` left `409` on every retry | The request runs as a first attempt, at once |
 | Same key, different content | `409 idempotency-conflict` | Unchanged |
 
 ## Guarantees

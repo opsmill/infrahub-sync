@@ -38,6 +38,33 @@ check fails, the transaction raises and rolls the change back.
 A stop then leaves one of two states: the change and the answer both saved, so a retry returns
 the answer; or neither saved, so the request can run again.
 
+**The answer builder makes no store call.** `body_for` runs inside the open write
+transaction. A read through another store method opens another connection, which does not see
+the uncommitted row and on SQLite can wait for the lock. So `body_for` is a pure function of the
+values the store passes it. When the answer needs more than the written row, the store method
+reads it with its own cursor in the same transaction and passes it in:
+
+- configuration registration reads the configuration summary that `register` reads today with
+  `lookup_configuration` after its write;
+- the injected `AdapterRemoval._resource` and the adapter install `install_result` are checked to
+  be pure; if one is not, the store passes what it reads;
+- a schedule answer stored with the change is built from the written schedule row; fields that
+  need other reads (`last_run_id`, `open_branch`, adapter fields) are filled when the answer is
+  replaced after the match with Prefect (R5).
+
+**Requests that answer without a store write.** Some requests finish without a store write:
+
+- `adapters install --check`, which changes nothing;
+- a schedule change, pause, resume or delete whose schedule is already in the target state
+  (`wanted is schedule` in `schedules.py`).
+
+These keep `complete_mutation`, which takes the claim time and stores the answer only when the
+receipt is still `processing` with that claim time, and raises `ReceiptClaimLostError`
+otherwise. A stop before it leaves no change behind, so a reclaim runs the request again safely.
+An adapter removal of a version already removed (`unchanged`) and a new configuration version
+with a known checksum still run their store transaction, so they use `ReceiptAnswer` like the
+other cases.
+
 **Rationale.**
 
 - It removes the cause instead of guessing after the fact: no rule has to decide whether a
@@ -68,8 +95,19 @@ blocks the key, because `claim_mutation` claims only `reserved`.
 
 **Decision.** `claim_mutation` also claims a `processing` receipt whose claim is older than the
 reclaim age, and returns the claim time it set. The reclaim age is a constant of 15 minutes, a
-parameter of the store for tests, longer than the longest request (an adapter install: up to
-600 seconds of fetch, then its checks).
+parameter of the store for tests. It is meant to be longer than the longest request: an adapter
+install fetches under `FETCH_TIME_LIMIT_SECONDS = 600`
+(`service/adapter_source_install.py`). Whether the checks of the locked libraries against the
+package indexes fall under the same deadline was not confirmed; T018 measures it. The age is a
+matter of comfort, not of safety: a live request older than 15 minutes is reclaimed, and the
+check below makes its late commit fail, so only one attempt saves a change.
+
+The operator sees the age: after a stop before the change, a retry answers
+`409 idempotency-in-progress` until the claim is 15 minutes old, then runs. The spec states this
+(FR-002).
+
+`reserve_mutation` on an existing receipt inserts nothing and does not write `updated_at`
+(checked: it only inserts a new row), so the claim time stays the value the claim set.
 
 **Fence.** A reclaim sets a new claim time. The first attempt, if it is in fact still alive,
 fails the check of R2 when it reaches its transaction, so its change is rolled back and only one

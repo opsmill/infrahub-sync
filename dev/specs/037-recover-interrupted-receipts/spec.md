@@ -61,7 +61,9 @@ between the change and its stored answer. They retry with the same key.
    the change the first attempt made (for example `credential-exists` for a credential the first
    attempt created).
 2. Given a request whose change was not saved when the process stopped, when the operator
-   retries with the same key, the Sync API runs the request as a first attempt.
+   retries with the same key 15 minutes or more after the first attempt began, the Sync API runs
+   the request as a first attempt. A retry sooner answers `409 idempotency-in-progress`, because
+   the Sync API cannot tell a stopped request from one that is still running.
 3. Given either case, the Sync API records the request's audit event once.
 
 ### US3 — A request that is still running keeps its protection (P1)
@@ -69,11 +71,12 @@ between the change and its stored answer. They retry with the same key.
 An Adapter Manager installs an adapter version. The fetch of the source takes up to 600 seconds.
 While it runs, a second request with the same key arrives.
 
-1. Given a request that is still running in a live Sync API process, a second request with the
-   same key answers `409 idempotency-in-progress`, as it does today. The fix never runs a request
-   twice at the same time.
-2. Given a request that is still running, the fix never stores an answer for it other than the
-   answer of that request.
+1. Given a request that has been running for less than 15 minutes in a live Sync API process, a
+   second request with the same key answers `409 idempotency-in-progress`, as it does today.
+2. Given a request that has been running for 15 minutes or more, a second request with the same
+   key runs. The first request then cannot save its change: it answers
+   `409 idempotency-in-progress`, and only the second request's change and answer are saved.
+3. Whatever the timing, one request saves its change once.
 
 ### US4 — Other requests on a run are not blocked by a stuck receipt (P2)
 
@@ -107,11 +110,11 @@ then sends a request on the same run, such as `runs cancel` or `runs resume`.
 | ID | Required behavior |
 | --- | --- |
 | FR-001 | After the Sync API process stops between a request's change and its stored answer, a retry with the same retry key, the same account and the same request content returns the answer of the saved change. It does not answer `409 idempotency-in-progress`. |
-| FR-002 | After the Sync API process stops before a request's change is saved, a retry with the same key runs the request as a first attempt. |
+| FR-002 | After the Sync API process stops before a request's change is saved, a retry with the same key, sent 15 minutes or more after the first attempt began, runs the request as a first attempt. A retry sooner answers `409 idempotency-in-progress`. |
 | FR-003 | FR-001 and FR-002 hold for every request listed in US1 and US2. The fix applies to all of them in the same way. |
 | FR-004 | The retry never applies a change twice: one adapter version removed or installed, one credential, adapter source, schedule or configuration version created or changed, and one Prefect schedule or flow run for one request. |
 | FR-005 | The Sync API records the audit event of a request once, whether or not a retry follows a stop. |
-| FR-006 | A request that is still running in a live Sync API process keeps today's protection: another request with the same key answers `409 idempotency-in-progress`, and nothing else stores an answer on its receipt. |
+| FR-006 | A request that has been running for less than 15 minutes keeps today's protection: another request with the same key answers `409 idempotency-in-progress`, and nothing else stores an answer on its receipt. A request running longer can be taken over by a retry; it then answers `409 idempotency-in-progress` and saves nothing. |
 | FR-007 | A failure inside a live process between the change and the stored answer (an error while storing or building the answer) leaves the receipt in a state that FR-001 recovers. |
 | FR-008 | A stuck receipt on a run does not make another request on the run answer `run-execution-conflict` once FR-001 or FR-002 applies to it. |
 | FR-009 | A retry with the same key and different request content still answers `409 idempotency-conflict`. |
@@ -135,9 +138,10 @@ then sends a request on the same run, such as `runs cancel` or `runs resume`.
   FR-011 adds.
 - **SC-002** In those tests, the number of saved changes and audit events after the retry equals
   the number after one uninterrupted request.
-- **SC-003** A second request with the same key, sent while the first request is still running,
-  answers `409 idempotency-in-progress` in 100 % of the tests, including an adapter install that
-  takes longer than any time limit the plan introduces.
+- **SC-003** A second request with the same key, sent while the first request has been running
+  for less than 15 minutes, answers `409 idempotency-in-progress` in 100 % of the tests, including
+  an adapter install held during its fetch. When the first request has run longer and a retry
+  takes it over, the tests count one saved change.
 - **SC-004** No existing test of idempotent replay, idempotency conflict or in-progress refusal
   changes its expected result.
 

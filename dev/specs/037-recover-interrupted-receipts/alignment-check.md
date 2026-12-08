@@ -22,6 +22,7 @@ completion."
 | Minor | added | Not in the issue | FR-007 | A failure inside a live process, not only a stop. Added because the same code path (`complete_mutation` outside the `try` in the removal) gives the same symptom; it does not change the scope of requests. |
 | Minor | added | Not in the issue | FR-008, US4 | A stuck receipt must not block other requests on a run. Research R7 finds that no code change is needed; it adds one test. |
 | Minor | added | Not in the issue | FR-010 | Secrets stay out of stored answers. Restates an existing rule for the new storage path. |
+| Minor | changed | Needed: "or lets the request run again safely" | FR-002, FR-006, US3 | After a stop before the change, the request runs again only once the first attempt is 15 minutes old; until then the retry still answers `409`. A request running longer than 15 minutes can be taken over by a retry. The issue sets no time; the wait follows from the mechanism and is stated so the user can confirm it. |
 | Note | decided | "Not decided yet: same transaction, or recover a `processing` receipt older than a set time" | Research R2, R3 (spec stays neutral) | The plan does both: the answer is stored with the change, and an old claim can be claimed again after 15 minutes, with the claim time as a check. The issue left this open; it is a decision for the user to confirm, not drift. |
 
 ## Action
