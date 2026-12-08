@@ -61,6 +61,11 @@ During this design, on 2026-12-08:
    carries only a yes/no fact, so the Sync API and the registration can check it without importing adapter code.
 8. **The schema check started from the configuration page** runs as a worker job, because the Sync API process cannot
    import adapter code.
+9. **Destination adapter version.** The plan records the destination adapter version that built it. Apply, `verify`
+   and resume load that version, and refuse with `adapter-version-changed` when it is no longer installed.
+10. **Schema reads before a run.** The check that delays a scheduled start until the destination answers
+    (`service/flow.py:899-938`) and the v2-to-v3 converter (`configuration/conversion_live_schema.py:79-84`, called from
+    `cli.py:1082`) load the destination adapter version and call its schema-read method, as a run does.
 
 ## Goals
 
@@ -107,7 +112,19 @@ These would make the work a failure even if writing works:
 This corrects the survey of 2026-12-08, which was made on `feature/v3-develop`.
 
 - **Destination admission.** `runtime_schema/worker.py:175` (`_require_admitted_destination`) refuses a destination
-  that has no capability declaration or that does not declare a schema read. It no longer refuses by adapter name.
+  that has no capability declaration or that does not declare a schema read. It does not check the adapter name.
+- **Loading the destination classes.** `runtime_schema/worker.py:209-223` (`_registered_destination_classes`) refuses
+  every destination except `infrahub` ("a run writes through the Infrahub adapter of Sync") and imports the Infrahub
+  classes of the Sync package. `adapter_files/loading.py:12-14` installs and imports only the adapter that the source
+  names, and an apply, a resume and a `verify` load no adapter (`loading.py:45-46`). `utils.py:319-335`
+  (`PlanApplier.open_existing`) takes the destination class from these runtime models. So no run can load a destination
+  adapter that lives outside Sync today.
+- **Other schema reads.** Besides the run and the configuration page, two places read the destination schema: the check
+  that delays a scheduled start (`service/flow.py:899-938`, before any adapter is loaded) and the v2-to-v3 converter
+  (`configuration/conversion_live_schema.py:79-84`). The token reaches the read through a context variable
+  (`destination_token`, `worker.py:301-303`; `schema_validation.py:361`).
+- **The capabilities invariant.** `configuration/capabilities.py:130` requires `destination_schema_validation` to be
+  true exactly when a schema-read function exists, and `schema_validation.py:438-440` relies on it.
 - **Declarations.** Each adapter has a JSON declaration (`infrahub-sync-adapter.json` in the adapters repository,
   `infrahub_sync/adapters/infrahub.adapter.json` for Infrahub) with `roles` and `destination_write_operations`.
   Peering Manager declares `roles: ["source"]` (PR #1, `adapters/peeringmanager/infrahub-sync-adapter.json`).
@@ -156,15 +173,31 @@ A destination adapter outside Sync:
    - a new yes/no field says that the adapter reads its destination schema (name left to the builder, for example
      `destination_schema: true`). Registration and the Sync API read this field without importing code.
 2. **Implements** on its adapter class:
-   - a method with a fixed name that returns the destination schema snapshot (name left to the builder, for example
-     `read_destination_schema`), with the arguments that `_read_infrahub_destination_schema` takes today, apart from the
-     branch for a destination without branches;
+   - a class method with a fixed name that returns the destination schema snapshot (name left to the builder, for
+     example `read_destination_schema`). *My call:* it takes the configuration package and the branch, as
+     `DestinationSchemaAccessor` does today (`capabilities.py:42`), with `None` as the branch for a destination without
+     branches. It reads the token from the same context variable as today, so no caller builds an adapter instance;
    - `new_peer_resolver()`, returning an object that satisfies the `PeerResolver` Protocol;
    - `apply_planned_operation(*, operation, peers)`, returning the node id;
    - the `DestinationNodeReader` methods that `verify` and resume use.
 
 ### Sync spec (branch 036)
 
+- **Load the destination adapter from its installed version.** This is likely the largest part of the Sync spec.
+  - Extend `adapter_files/loading.py` so that a run installs and imports the destination adapter version as it does the
+    source, for plan, apply, `verify` and resume.
+  - Replace `_registered_destination_classes` (`worker.py:209-223`) with a lookup of the loaded destination classes.
+    Infrahub keeps its classes from the Sync package until the Codex move.
+  - Record both adapter versions of a run (`run_adapter_uses`). The plan records the destination adapter version, and
+    apply, `verify` and resume load that version or refuse with `adapter-version-changed` (decision 9).
+  - A source and a destination that both live outside Sync load in one process. The builder checks that their import
+    paths do not clash (`loading.py` step 6 appends each directory after Sync's modules).
+- **The capabilities invariant.** Change `capabilities.py:130` and `schema_validation.py:438-440`: in the Sync API
+  process, the declared yes/no field sets `destination_schema_validation` without a schema-read function. Only a
+  process that has loaded the adapter holds the function.
+- **The check that delays a scheduled start and the v2-to-v3 converter** load the destination adapter version and call
+  its schema-read method (decision 10). Remove the converter's refusal of every destination except Infrahub
+  (`configuration/conversion.py`, `conversion_live_schema.py`).
 - **`PeerResolver` Protocol.** Define it in `plan/` with `remember` and `resolve`, with the signatures of the class in
   `infrahub.py:468`. Type `plan/write_surface.py` with the Protocol. The Infrahub class already matches it, so
   `infrahub.py` does not change.
@@ -193,15 +226,22 @@ A destination adapter outside Sync:
 ### Adapters spec (stacked on PR #1)
 
 - **HTTP client with writes.** A client in the adapters repository that sends GET, POST and PATCH, and follows `next`
-  for every list read. The pagination fix also applies when Peering Manager is a source.
+  for every list read. The pagination fix also applies when Peering Manager is a source. *My call:* the new client
+  lives in the adapters repository, and 036 does not edit `infrahub_sync/adapters/rest_api_client.py`. genericrestapi
+  keeps importing `RestApiClient`, `peer_unique_id` and `derive_identifier_key` from Sync
+  (`adapters/genericrestapi/infrahub_sync_genericrestapi/adapter.py:17-19`) until the Codex move on #465 decides
+  where those helpers go.
 - **Shared OpenAPI reader.** Reads a drf-spectacular OpenAPI 3 document and returns a `DestinationSchemaSnapshot` in the
   Infrahub shape:
   - each mapped endpoint becomes a kind;
   - attributes take kinds from `ATTRIBUTE_TYPE_DOMAIN`;
   - foreign keys become relationships to the peer kind;
   - read-only fields are marked not writable;
-  - identity comes from the mapping's `identifiers` in the configuration and is translated into identity component
-    paths, so that `writable_convergence_reason` passes.
+  - identity comes from the mapping's `identifiers` in the configuration and is written into the snapshot as the kind's
+    `human_friendly_id`, so that `writable_convergence_reason` passes (it reads `human_friendly_id` and
+    `uniqueness_constraints`, `plan/keying.py:218-219`). *My call:* the snapshot then depends on the configuration, and
+    the plan fingerprint (`runtime_schema/projection.py:160`) changes when the identifiers change. That is accepted,
+    because a change of identifiers changes the plan anyway.
   The reader uses the request component of each schema (for example `WritableX` or `XRequest`) for what is writable and
   the response component for what is read. The builder checks how the live Peering Manager document names them.
 - **Django REST Framework destination base.** A base class that implements the contract above for a tool built on
@@ -226,8 +266,8 @@ My call, from the user's answer on test targets:
 
 ### Order
 
-1. Sync spec: the contract (Protocol, declaration field, schema-read method, branch-less binding, HTTP failure
-   classification). The adapters spec cannot be admitted as a destination before this lands.
+1. Sync spec: loading the destination adapter version in a run, then the contract (Protocol, declaration field,
+   schema-read method, capabilities invariant, branch-less binding, HTTP failure classification). The adapters spec cannot be admitted as a destination before this lands.
 2. Adapters spec: HTTP client and pagination, OpenAPI reader, DRF base, Peering Manager, then NetBox and Nautobot schema
    reads. The reader and the client can start in parallel with step 1.
 3. The schema check as a worker job and the documents can come last.
