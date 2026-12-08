@@ -409,28 +409,62 @@ class InfraRack(InfrahubModel):
     device: str | None = None
 
 
-def _answer_with_rack_prefetch(query: str, **_: Any) -> dict[str, Any]:  # noqa: ANN401
-    """Answer sites, then a rack with its peers prefetched, then devices whose sites are references."""
+class InfraRackWithUnknownField(InfrahubModel):
+    """DiffSync model of a rack whose mapping names a field its schema lacks, so the read keeps `include`."""
+
+    _modelname = "InfraRack"
+    _identifiers = ("name",)
+    _attributes = ("device", "unknown")
+
+    name: str
+    device: str | None = None
+    unknown: str | None = None
+
+
+def _rack_answer(query: str, **_: Any) -> dict[str, Any]:  # noqa: ANN401
+    """Answer sites, a rack and devices, with or without peers, as the query asks."""
     kind = query.split("{")[1].strip().split("(")[0].split()[0]
     if kind == "InfraRack":
+        site_reference = {"node": {"id": "site-1", "hfid": None, "display_label": None, "__typename": "InfraSite"}}
         rack = {
             "id": "rack-1",
             "__typename": "InfraRack",
             "display_label": "r1",
             "name": {"value": "r1"},
-            # The prefetched site replaces the site read in full: it holds the default fields.
-            "site": _site_edge("site-1", "paris"),
-            "device": _device_edge("device-1", "leaf1", "site-1", "paris"),
+            # A prefetched site holds the default fields; an `include` read that does not name
+            # `site` still stores it, as a reference without attributes.
+            "site": _site_edge("site-1", "paris") if "description" in query else site_reference,
+            # A device peer holds the default fields of its kind, `role` included.
+            "device": {
+                "node": {**_device_edge("device-1", "leaf1", "site-1", "paris")["node"], "role": {"value": "leaf"}}
+            },
         }
         return {"InfraRack": {"count": 1, "edges": [{"node": rack}]}}
+    if kind == "InfraDevice" and "description" in query:
+        edges = [
+            _device_edge("device-1", "leaf1", "site-1", "paris"),
+            _device_edge("device-2", "leaf2", "site-2", "lyon"),
+        ]
+        return {"InfraDevice": {"count": 2, "edges": edges}}
     return _answer_per_kind(query)
 
 
-def test_prefetched_peer_that_replaces_a_stored_node_still_resolves() -> None:
-    """A read that prefetches a kind already in the store replaces those stored nodes with peer copies.
+@pytest.mark.parametrize(
+    ("rack_model", "rack_fields", "rack_selection"),
+    [
+        pytest.param(InfraRack, ["name", "site", "device"], "only+prefetch", id="only-with-prefetch"),
+        pytest.param(InfraRackWithUnknownField, ["name", "device", "unknown"], "include", id="include"),
+    ],
+)
+def test_read_after_a_read_that_replaced_stored_peers_prefetches_them_again(
+    rack_model: type[InfrahubModel], rack_fields: list[str], rack_selection: str
+) -> None:
+    """A read that stores peers can replace the nodes of a kind read in full earlier.
 
-    A peer copy holds the default fields of its kind, which include every attribute and every
-    relationship of cardinality one, so a later read that skips prefetch still resolves it.
+    A prefetch stores peer copies with the default fields of the peer kind. An `include`
+    read stores a peer for every relationship of the node, and a relationship it does not
+    name holds a reference without attributes. Either way, the kind no longer counts as read
+    in full, so the device read prefetches its sites again instead of resolving the copies.
     """
     adapter, execute, fetch = _adapter_with_canned_devices("destination")
     adapter.client.schema.set_cache(
@@ -440,31 +474,40 @@ def test_prefetched_peer_that_replaces_a_stored_node_still_resolves() -> None:
         branch="main",
     )
     adapter.schema["InfraRack"] = RACK_SCHEMA
-    adapter.InfraRack = InfraRack  # ty: ignore[unresolved-attribute]
+    adapter.InfraRack = rack_model  # ty: ignore[unresolved-attribute]
     adapter.config.schema_mapping.append(
         SchemaMappingModel(
             name="InfraRack",
             mapping="dcim.racks",
             identifiers=["name"],
             fields=[
-                SchemaMappingField(name="name", mapping="name"),
-                SchemaMappingField(name="site", mapping="site", reference="InfraSite"),
-                SchemaMappingField(name="device", mapping="device", reference="InfraDevice"),
+                SchemaMappingField(name=name, mapping=name, reference="InfraSite" if name == "site" else None)
+                if name != "device"
+                else SchemaMappingField(name="device", mapping="device", reference="InfraDevice")
+                for name in rack_fields
             ],
         )
     )
-    execute.side_effect = _answer_with_rack_prefetch
+    execute.side_effect = _rack_answer
+    client_all = adapter.client.all
+    selections: list[str] = []
+
+    def _all(*args: Any, **kwargs: Any) -> Any:  # noqa: ANN401
+        sel = "only" if "only" in kwargs else "include"
+        selections.append(sel + ("+prefetch" if kwargs.get("prefetch_relationships") else ""))
+        return client_all(*args, **kwargs)
+
+    adapter.client.all = _all  # ty: ignore[invalid-assignment]
 
     adapter.model_loader("InfraSite", InfraSite)
     site_read_in_full = adapter.client.store.get(key="site-1", kind="InfraSite")
-    # Devices are not read yet, so the rack read prefetches its peers, sites included.
-    adapter.model_loader("InfraRack", InfraRack)
+    adapter.model_loader("InfraRack", rack_model)
     assert adapter.client.store.get(key="site-1", kind="InfraSite") is not site_read_in_full
     adapter.model_loader("InfraDevice", InfraDevice)
 
-    assert "description" not in _query(execute)
+    assert selections == ["only", rack_selection, "only+prefetch"]
     fetch.assert_not_called()
-    assert adapter.get("InfraRack", "r1").get_attrs() == {"site": "paris", "device": "leaf1"}
+    assert adapter.get("InfraRack", "r1").get_attrs()["device"] == "leaf1"
     sites = {item.get_unique_id(): item.get_attrs()["site"] for item in adapter.get_all("InfraDevice")}
     assert sites == {"leaf1": "paris", "leaf2": "lyon"}
 
@@ -483,6 +526,56 @@ def test_model_loader_skips_prefetch_when_the_peer_kind_was_read_in_full(target:
         "populate_store": True,
         "only": ["name", "serial", "site"],
     }
+
+
+def test_model_loader_prefetches_after_a_generic_read_stored_peers_of_an_implementing_kind() -> None:
+    """A generic read returns nodes of the kinds implementing it, which store the peers of their relationships."""
+    client = MagicMock()
+    client.all.return_value = []
+    adapter = _adapter("destination", client)
+    adapter.config.schema_mapping.append(
+        SchemaMappingModel(name="InfraGenericDevice", mapping="x", identifiers=["name"])
+    )
+
+    class InfraGenericDevice(InfraDevice):
+        _modelname = "InfraGenericDevice"
+        _attributes: ClassVar[tuple[str, ...]] = ()
+
+    adapter.model_loader("InfraSite", InfraSite)
+    adapter.model_loader("InfraGenericDevice", InfraGenericDevice)
+    adapter.model_loader("InfraDevice", InfraDevice)
+
+    assert client.all.call_args_list[-1].kwargs.get("prefetch_relationships") is True
+
+
+@pytest.mark.parametrize(
+    ("kind_read", "selection"),
+    [
+        pytest.param(
+            "InfraDevice",
+            {"only": ["name", "serial", "site"], "prefetch_relationships": True},
+            id="a-prefetch-replaces-an-implementing-kind",
+        ),
+        pytest.param("InfraSite", {"only": ["name"]}, id="a-read-of-an-implementing-kind"),
+    ],
+)
+def test_a_generic_stops_counting_as_read_in_full_when_an_implementing_kind_is_stored_again(
+    kind_read: str, selection: dict[str, Any]
+) -> None:
+    """A relationship to a generic resolves its peers under the kinds implementing it.
+
+    Once a read stores nodes of one of those kinds again, the generic read earlier no longer
+    describes what the store holds for it.
+    """
+    adapter = _adapter("destination", MagicMock())
+    adapter.schema["InfraGenericSite"] = SITE_GENERIC_SCHEMA
+    adapter._kinds_read_in_full().update({"InfraGenericSite", "InfraGenericDevice"})
+
+    adapter._record_full_read(kind_read, selection)
+
+    assert "InfraGenericSite" not in adapter._kinds_read_in_full()
+    # A generic that the read does not concern stays recorded.
+    assert ("InfraGenericDevice" in adapter._kinds_read_in_full()) is (kind_read != "InfraDevice")
 
 
 def test_model_loader_prefetches_when_the_peer_kind_was_only_read_incrementally() -> None:
