@@ -116,6 +116,7 @@ from infrahub_sync.adapter_files.libraries import (
 )
 from infrahub_sync.adapter_files.manifest import MANIFEST_SUFFIX
 from infrahub_sync.adapter_files.worker_download import DownloadError
+from infrahub_sync.product_store.adapter_installs import EXPIRY_ACTOR
 from infrahub_sync.product_store.adapter_versions import (
     ConfigurationAdapterChangedError,
     active_adapter_version,
@@ -588,7 +589,11 @@ def load_destination_adapter(  # pylint: disable=too-many-arguments
             if recorded and run_id is not None
             else _active_destination_version(store, destination.name)
         )
-        _require_usable(version, sync_version or installed_sync_version(), provided)
+        # A saved-plan stage accepts a version that the expiry task removed, as the Sync API admits
+        # it: only a withdrawn plan can still be verified then, and the worker loads the directory
+        # that it still holds. A worker without it cannot install it: its stored source is gone.
+        expired = recorded and version.state == "removed" and version.removed_by == EXPIRY_ACTOR
+        _require_usable(version, sync_version or installed_sync_version(), provided, expired=expired)
         if not recorded and config_id is not None and registry_version is not None:
             _require_valid_for_destination(store, version, config_id, registry_version, declarations)
         times.step("check")
@@ -981,13 +986,18 @@ def _validated_version(  # pylint: disable=too-many-arguments
     raise RuntimeError(msg)
 
 
-def _require_usable(version: AdapterVersion, sync_version: str, provided: ProvidedLibraries | None) -> None:
-    """Refuse an adapter version that this process cannot use (step 3)."""
+def _require_usable(
+    version: AdapterVersion, sync_version: str, provided: ProvidedLibraries | None, *, expired: bool = False
+) -> None:
+    """Refuse an adapter version that this process cannot use (step 3).
+
+    With ``expired``, a version that the expiry task removed is not refused for its state.
+    """
 
     def refusal(code: AdapterLoadCause) -> AdapterLoadError:
         return AdapterLoadError(code, adapter_name=version.adapter_name, adapter_version=version.adapter_version)
 
-    if version.state != "registered":
+    if version.state != "registered" and not expired:
         raise refusal(code="adapter-version-removed")
     # Before the validation of step 4, which reads the same declaration.
     _declaration(version)

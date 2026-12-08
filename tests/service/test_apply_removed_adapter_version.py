@@ -226,3 +226,29 @@ def test_a_resume_of_a_write_whose_destination_adapter_version_was_removed_is_re
     _assert_removed_refusal(refused.json())
     assert _resume_submissions(orchestration) == []
     assert _resume_outcomes(projection, run_id) == ["refused-adapter-version-removed"]
+
+
+def test_a_verify_of_a_withdrawn_plan_whose_destination_version_the_expiry_task_removed_is_not_refused(
+    service_api: _API,  # noqa: F811 - the imported fixture.
+    sample_adapter_files: dict[str, Path],
+) -> None:
+    """The behaviour of the source row; the worker loads the directory that it still holds (T281)."""
+    client, projection, orchestration = service_api
+    run_id = _planned_run(service_api, left_out=0)
+    first = install_adapter_file(projection, sample_adapter_files["1.0.0"]).version
+    assert first is not None
+    projection.record_run_adapter_use(
+        run_id, adapter_name=SAMPLE, adapter_version="1.0.0", sha256_hex=first.sha256, role=DESTINATION_ROLE
+    )
+    projection.finish_run(run_id, phase="cancelled", outcome="cancelled", summary={}, results={})
+    install_adapter_file(projection, sample_adapter_files["1.1.0"], now=T0 + timedelta(hours=1))
+    expired = projection.read_adapter_version(SAMPLE, "1.0.0")
+    assert expired is not None
+    assert (expired.state, expired.removed_by) == ("removed", EXPIRY_ACTOR)
+
+    response = client.post(
+        f"/runs/{run_id}/verify", headers={**AUTH, "Idempotency-Key": "verify-destination-expired"}, json={}
+    )
+
+    assert response.status_code == 202, response.text
+    assert _stages(orchestration) == ["plan", "verify"]

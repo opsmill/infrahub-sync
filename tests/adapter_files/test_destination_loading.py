@@ -29,6 +29,7 @@ from infrahub_sync.adapter_files.loading import (
 )
 from infrahub_sync.configuration import ConfigurationPackage, parse_stored_configuration_package
 from infrahub_sync.product_store import ProductProjection, ProductRun
+from infrahub_sync.product_store.adapter_installs import EXPIRY_ACTOR
 from infrahub_sync.product_store.run_adapter_uses import DESTINATION_ROLE, SOURCE_ROLE
 from infrahub_sync.product_store.store import FileArtifactStore, SQLiteRunStore
 from tests.adapter_files.archives import project_adapter_file
@@ -476,3 +477,42 @@ def test_a_saved_plan_stage_whose_recorded_checksum_differs_from_the_version_is_
         TARGET,
         "1.0.0",
     )
+
+
+# --- A destination version that the expiry task removed (the behaviour of the source row) -----------
+
+
+def _withdrawn_plan_with_an_expired_destination(site: Site) -> None:
+    """Plan with 1.0.0, withdraw the plan, then install 1.1.0: the expiry task removes 1.0.0."""
+    site.install("1.0.0")
+    site.run()
+    site.load(_package())
+    release_loaded_adapters()
+    site.projection.finish_run(RUN_ID, phase="cancelled", outcome="cancelled", summary={}, results={})
+    site.install("1.1.0")
+    expired = site.projection.read_adapter_version(TARGET, "1.0.0")
+    assert expired is not None
+    assert (expired.state, expired.removed_by) == ("removed", EXPIRY_ACTOR)
+
+
+def test_a_verify_of_a_withdrawn_plan_loads_a_destination_version_that_the_expiry_task_removed(site: Site) -> None:
+    """As the Sync API admits that verify, the worker loads the directory that it still holds."""
+    _withdrawn_plan_with_an_expired_destination(site)
+
+    loaded = site.load(_package(), recorded=True)
+
+    assert loaded.version == "1.0.0"
+    assert sys.modules[loaded.adapter_class.__module__].VERSION == "1.0.0"
+
+
+def test_an_expired_destination_version_whose_directory_is_gone_is_refused_with_adapter_version_removed(
+    site: Site,
+) -> None:
+    """The stored source went with the expiry, so a worker that no longer holds the directory cannot install it."""
+    _withdrawn_plan_with_an_expired_destination(site)
+    # The installed directory is read-only; moving it away stands for a worker that never held it.
+    (site.scratch / "installed" / TARGET / "1.0.0").rename(site.root / "gone")
+
+    refused = _refusal(site, _package(), recorded=True)
+
+    assert (refused.code, refused.adapter_name, refused.adapter_version) == ("adapter-version-removed", TARGET, "1.0.0")
