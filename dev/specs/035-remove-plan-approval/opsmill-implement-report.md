@@ -1,6 +1,8 @@
 # Implementation report: removal of plan approval
 
-- **Status**: DONE, with one review finding left for the user (see "Review findings").
+- **Status**: INCOMPLETE. All 45 tasks are done, but one important review finding is open for the
+  user: the CLI `sync` command has no confirmation, which the new Principle I relies on (see
+  "Review findings"). It blocks a push or a pull request, not the end of this run.
 - **Spec directory**: `dev/specs/035-remove-plan-approval`
 - **Branch**: `035-remove-plan-approval`, cut from `034-delegate-account-roles` (PR #466) at
   `d49639440`. Not pushed; no pull request.
@@ -80,6 +82,18 @@ Review mode: command (/code-review)
 - Older ADRs whose bodies describe approval keep their bodies and get "amended by ADR 0071" in
   their status line.
 - The `before_specify` git hook was not run, because the branch already existed.
+- The PostgreSQL legs, the smoke tests, the Compose lifecycle test and the live integration tests
+  were not run, because the Docker engine on this machine does not answer (deferred rows in the
+  evidence table).
+- One test was deleted without a replacement: "an automatic resume interrupted before the move
+  counts once when the next record ends" used the approval setting to end the next record at
+  once, and no other reason does that. This is lost coverage of the resume count, not of approval.
+- `docs/docs/kubernetes-deployment.mdx` keeps one sentence saying that the Sync API does not read
+  the variable that `settings.requireApproval` sets, because the Helm chart still has the value.
+- Gates rerun at the final commit: `invoke format`, `invoke lint` (exit 0, pylint 0 diagnostics),
+  `ruff check .`, `docs.generate` and the type regeneration left the tree unchanged. A search of
+  `infrahub_sync/cli.py` confirms that only `configs convert`, `runs cancel` and
+  `schedules delete` ask for a confirmation.
 - The design and the constitution wording were approved by the product owner as reported by
   another session; this session did not receive that approval directly.
 
