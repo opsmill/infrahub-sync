@@ -1,0 +1,26 @@
+tests/service/test_interrupted_credentials.py
+  s_715001323f65d5::t_7a7b73efe09a04 104,199
+  s_715001323f65d5::t_3152e808618ad4 1-103,105-198,200-356
+infrahub_sync/service/credential_actions.py
+  s_715001323f65d5::t_fc8a29c1cc3cc5 19-24,86-87,123,342,351,372,380,399,406,425,429,433,776,778,782-785,819-824,826-838,861,868
+infrahub_sync/product_store/store.py
+  s_715001323f65d5::t_ef1aa2f7937021 1874,1890,1901,1905-1909,6473,6483,6489-6492,6497-6498,6504-6505,6518,6554,6560-6563,6567-6568,6571-6572,6578,6588,6592-6595,6599-6600,6603-6604,6610,6613-6617,6623-6626,6635-6636,6639-6640,6644,9236,9245-9248,9252-9253,9263,9283,9290-9293,9297-9298,9307,9318,9323-9326,9330-9331,9339,9347,9354-9357,9365-9366,9368-9372
+dev/specs/037-recover-interrupted-receipts/tasks.md
+  s_715001323f65d5::t_35bc435f46cd56 70
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "ade7c6784e11cce265ead8bee682705f11f87028",
+  "prompts": {},
+  "sessions": {
+    "s_715001323f65d5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fc38f036-0db8-4300-b189-9084bca2efa4",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
