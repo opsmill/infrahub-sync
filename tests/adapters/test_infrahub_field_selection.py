@@ -276,6 +276,9 @@ def test_destination_read_stores_peers_so_conversion_sends_no_other_request(
     adapter.model_loader("InfraDevice", InfraDevice)
 
     assert execute.call_count == 1
+    # The canned response holds each site's attributes; the query must ask for them too.
+    query = " ".join(execute.call_args.kwargs["query"].split())
+    assert "site { node { id hfid display_label __typename name { value } description { value } } }" in query
     fetch.assert_not_called()
     sites = {item.get_unique_id(): item.get_attrs()["site"] for item in adapter.get_all("InfraDevice")}
     assert sites == {"leaf1": "paris", "leaf2": "lyon"}
