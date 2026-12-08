@@ -119,6 +119,6 @@ block.
 
 1. Run the PostgreSQL legs (`tests/product_store/test_postgresql_isolation.py` and the
    PostgreSQL parametrisations) and the smoke tests once Docker answers.
-4. Open a follow-up in the Helm chart repository to remove `settings.requireApproval`.
-5. After PR #466 merges, rebase this branch onto `feature/v3-develop`, then open a pull request
+2. Open a follow-up in the Helm chart repository to remove `settings.requireApproval`.
+3. After PR #466 merges, rebase this branch onto `feature/v3-develop`, then open a pull request
    when asked.
