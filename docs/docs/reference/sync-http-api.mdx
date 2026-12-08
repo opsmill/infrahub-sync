@@ -112,9 +112,6 @@ runs and schedules of every account:
   and `cancel-write`;
 - the schedule operations `manage-plan-schedules` and `manage-write-schedules`.
 
-No permission is named after plan approval. An account that holds `apply` can also approve a plan
-with `POST /runs/{run_id}/approve`, for as long as Sync keeps plan approval.
-
 Each account other than `admin` and `worker` also holds a set of built-in roles. Each role adds a
 fixed set of permissions. The Sync API checks the roles of the account at each request, so a
 change applies from the next request of an existing session or API token. The roles, with their
