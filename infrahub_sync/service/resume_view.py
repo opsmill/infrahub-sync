@@ -20,15 +20,13 @@ from infrahub_sync.client.models import (
     ResumeResource,
 )
 from infrahub_sync.product_store import PLAN_ARTIFACT_ID, WRITE_PURPOSES, run_apply_progress
+from infrahub_sync.product_store.models import AUTOMATIC_RESUME_ACTOR
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
 
     from infrahub_sync.product_store import AutomaticResume, MutationReceipt, PrefectExecutionLink, ProductRun
 
-# The actor of the check and the resume that Sync submits by itself; never an account (research R5).
-# The account name middleware shows it as `Sync (automatic resume)` in every answer.
-AUTOMATIC_RESUME_ACTOR = "sync:automatic-resume"
 # How many commits after the saved position may have reached the destination when the failing
 # operation is unknown and the last save succeeded: the worker saves at least every 500 commits
 # (R3). Recorded deletes are never dispatched, so they are not commits and are not counted.
@@ -350,6 +348,11 @@ def _refused_text(row: AutomaticResume) -> str:
     # The resume is submitted only after a check ran, so a refusal after a check is the resume's.
     step = "check" if row.check_flow_run_id is None else "resume"
     code = (row.reason_detail or {}).get("code")
+    if code == "writer-not-found":
+        return (
+            "the account that sent the interrupted write is disabled or deleted, or the saved record of the write"
+            " names no account. Another account can verify and resume the run"
+        )
     refused = f"the Sync API refused the automatic {step}"
     return refused if code is None else f"{refused} with the code {code}"
 

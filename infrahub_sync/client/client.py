@@ -17,6 +17,8 @@ import httpx
 from pydantic import BaseModel, ConfigDict, ValidationError, field_validator
 from typing_extensions import Self
 
+from infrahub_sync.account_roles import Permission
+
 from .errors import (
     APIError,
     ClientInputError,
@@ -91,6 +93,11 @@ from .models import (
     RegisteredVersionResource,
     ResultsResource,
     ResumeRunRequest,
+    RoleChangeRequest,
+    RoleChangeResource,
+    RoleDecisionRequest,
+    RoleRequestPage,
+    RoleRequestResource,
     RunLogPage,
     RunPage,
     RunResource,
@@ -112,6 +119,9 @@ if TYPE_CHECKING:
 _Model = TypeVar("_Model", bound=BaseModel)
 _Item = TypeVar("_Item")
 
+_ROLE_REQUEST_ID = re.compile(r"req-[0-9a-f]{32}")
+_ROLE_REQUEST_LIMIT = 100
+_REQUEST_ID_ARG = "request_id"
 _IDENTIFIER = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 _DIGEST = re.compile(r"sha-256=(?P<digest>[0-9a-f]{64})")
 # 413 is the answer of the adapter registration to a file above the limit of the deployment.
@@ -148,6 +158,11 @@ _STAGE_ARG = "stage"
 _LIST_SCHEDULES = "list_schedules"
 _SCHEDULE_ID_ARG = "schedule_id"
 _STATE_ARG = "state"
+_OPERATION_ARG = "operation"
+# The operations a schedule starts (`ScheduleOperation` in models.py).
+_SCHEDULE_OPERATIONS = frozenset({"plan", "sync"})
+# The settings that only a sync schedule has; a plan schedule refuses a request that names one.
+_SCHEDULE_WRITE_SETTINGS = ("write_target", "write_when_left_out")
 _TRIGGER_TYPE_ARG = "trigger_type"
 # The trigger types a run records (`TriggerType` in models.py).
 _TRIGGER_TYPES = frozenset({"manual", "scheduled"})
@@ -260,6 +275,25 @@ def _refused_findings(details: Mapping[str, object] | None) -> tuple[RefusedFind
         return ()
     parsed = _RefusedPackageDetails.model_validate(details)
     return tuple(RefusedFinding(item.code, item.severity, item.location, item.message) for item in parsed.findings)
+
+
+def _schedule_body(request: CreateScheduleRequest | ChangeScheduleRequest) -> dict[str, Any]:
+    """Return the JSON body of a schedule create or change request.
+
+    A plan schedule has no write settings, and the Sync API refuses a plan request whose body names
+    one, even with its default or a null value (``schedule-plan-write-settings``). The body of a
+    plan request therefore leaves out each write setting that the caller did not set. A change
+    request that leaves out ``operation`` can change a plan schedule, and a null setting of a
+    change keeps its value, so the body of a change also leaves out each write setting that is null.
+    """
+    body = request.model_dump(mode="json")
+    for name in _SCHEDULE_WRITE_SETTINGS:
+        left_out = name not in request.model_fields_set
+        if (request.operation == "plan" and left_out) or (
+            isinstance(request, ChangeScheduleRequest) and getattr(request, name) is None
+        ):
+            body.pop(name, None)
+    return body
 
 
 class SyncClient:  # pylint: disable=too-many-public-methods
@@ -548,7 +582,7 @@ class SyncClient:  # pylint: disable=too-many-public-methods
 
         The service stores nothing. With ``branch``, it also reads the destination schema of that
         Infrahub branch; ``destination_read`` in the result says whether the read succeeded.
-        An administrator token is required.
+        The calling account needs permission to manage configurations.
         """
 
         return self._request_model(
@@ -654,20 +688,29 @@ class SyncClient:  # pylint: disable=too-many-public-methods
             "/schedules",
             model=ScheduleResource,
             success={201},
-            body=request,
+            body=_schedule_body(request),
             idempotency_key=idempotency_key,
         )
 
-    def list_schedules(
+    def list_schedules(  # pylint: disable=too-many-arguments
         self,
         config_id: str | None = None,
         state: str | None = None,
         limit: int | None = None,
         cursor: str | None = None,
+        operation: str | None = None,
     ) -> SchedulePage:
-        """Return one page of schedules, newest first; without ``state``, deleted schedules are left out."""
+        """Return one page of schedules, newest first; without ``state``, deleted schedules are left out.
+
+        ``operation`` keeps the ``plan`` or the ``sync`` schedules only. Without it, the Sync API
+        returns the schedules of each operation that the account may read.
+        """
 
         params: dict[str, str | int] = {}
+        if operation is not None:
+            if operation not in _SCHEDULE_OPERATIONS:
+                raise ClientInputError(_OPERATION_ARG)
+            params[_OPERATION_ARG] = operation
         if config_id is not None:
             params[_CONFIG_ID_ARG] = self._identifier(config_id, _CONFIG_ID_ARG)
         if state is not None:
@@ -680,11 +723,22 @@ class SyncClient:  # pylint: disable=too-many-public-methods
         )
 
     def iter_schedules(
-        self, config_id: str | None = None, state: str | None = None, limit: int | None = None
+        self,
+        config_id: str | None = None,
+        state: str | None = None,
+        limit: int | None = None,
+        operation: str | None = None,
     ) -> Iterator[ScheduleResource]:
         """Yield every schedule that matches the filters, newest first, reading pages until ``next_cursor`` is null."""
 
-        return self._iterate(_LIST_SCHEDULES, self.list_schedules, config_id=config_id, state=state, limit=limit)
+        # `_iterate` takes its own `operation` argument, so the filter is bound here.
+        return self._iterate(
+            _LIST_SCHEDULES,
+            lambda **page: self.list_schedules(operation=operation, **page),
+            config_id=config_id,
+            state=state,
+            limit=limit,
+        )
 
     def get_schedule(self, schedule_id: str) -> ScheduleResource:
         """Return one schedule, also a deleted schedule."""
@@ -699,7 +753,7 @@ class SyncClient:  # pylint: disable=too-many-public-methods
     ) -> ScheduleResource:
         """Change one or more settings of a schedule; the answer holds the new ``next_start_at``."""
 
-        return self._schedule_action("change_schedule", schedule_id, "change", request, idempotency_key)
+        return self._schedule_action("change_schedule", schedule_id, "change", _schedule_body(request), idempotency_key)
 
     def pause_schedule(
         self, schedule_id: str, request: ScheduleActionRequest, idempotency_key: str
@@ -737,7 +791,12 @@ class SyncClient:  # pylint: disable=too-many-public-methods
         return self._schedule_action("take_over_schedule", schedule_id, "take-over", request, idempotency_key)
 
     def _schedule_action(
-        self, operation: str, schedule_id: str, suffix: str, request: BaseModel, idempotency_key: str
+        self,
+        operation: str,
+        schedule_id: str,
+        suffix: str,
+        request: BaseModel | dict[str, Any],
+        idempotency_key: str,
     ) -> ScheduleResource:
         schedule_id = self._identifier(schedule_id, _SCHEDULE_ID_ARG)
         return self._request_model(
@@ -863,7 +922,7 @@ class SyncClient:  # pylint: disable=too-many-public-methods
         description: str | None = None,
         idempotency_key: str | None = None,
     ) -> CredentialResource:
-        """Create a stored credential with its first value. Administrator only.
+        """Create a stored credential with its first value. Requires manage-credentials.
 
         The values are sent in the request body only, as given; the answer holds no value. A call
         without ``idempotency_key`` sends a new key.
@@ -892,7 +951,7 @@ class SyncClient:  # pylint: disable=too-many-public-methods
         token: str | None = None,
         idempotency_key: str | None = None,
     ) -> CredentialResource:
-        """Replace the whole set of fields of a stored credential; its revision goes up by one. Administrator only.
+        """Replace the whole set of fields of a stored credential; its revision goes up by one. Requires manage-credentials.
 
         The values are sent in the request body only, as given. A call without ``idempotency_key``
         sends a new key.
@@ -912,7 +971,7 @@ class SyncClient:  # pylint: disable=too-many-public-methods
     def set_credential_description(
         self, name: str, description: str, *, idempotency_key: str | None = None
     ) -> CredentialResource:
-        """Replace the description of a stored credential; its revision stays. Administrator only."""
+        """Replace the description of a stored credential; its revision stays. Requires manage-credentials."""
 
         name = self._credential_name(name)
         return self._request_model(
@@ -926,7 +985,7 @@ class SyncClient:  # pylint: disable=too-many-public-methods
         )
 
     def delete_credential(self, name: str, *, idempotency_key: str | None = None) -> None:
-        """Delete a stored credential and every revision of its value. Administrator only.
+        """Delete a stored credential and every revision of its value. Requires manage-credentials.
 
         The deletion cannot be reversed. A call without ``idempotency_key`` sends a new key.
 
@@ -1010,7 +1069,7 @@ class SyncClient:  # pylint: disable=too-many-public-methods
         check: bool = False,
         idempotency_key: str | None = None,
     ) -> AdapterActionResource:
-        """Make a kept version of an adapter active, and return the warning. Administrator only.
+        """Make a kept version of an adapter active, and return the warning. Requires manage-adapters.
 
         The Sync API validates the configurations whose source names the adapter, and makes the
         version active also when some are not valid: the answer lists them. With ``check``, it
@@ -1090,7 +1149,7 @@ class SyncClient:  # pylint: disable=too-many-public-methods
         request_timeout: float | None = None,
         allow_reserved_name: bool = False,
     ) -> tuple[int, AdapterActionResource]:
-        """Install the prebuilt adapter file at ``path``, and return the status and the answer. Administrator only.
+        """Install the prebuilt adapter file at ``path``, and return the status and the answer. Requires manage-adapters.
 
         The file is read and sent in parts, so it is never held whole in memory. The version
         becomes active also when configurations are not valid with it: the answer lists them. The
@@ -1159,7 +1218,7 @@ class SyncClient:  # pylint: disable=too-many-public-methods
         idempotency_key: str | None = None,
         request_timeout: float | None = None,
     ) -> tuple[int, AdapterBuildResource | AdapterActionResource]:
-        """Send the source archive of an adapter project, and return the status and the answer. Administrator only.
+        """Send the source archive of an adapter project, and return the status and the answer. Requires manage-adapters.
 
         The Sync API stores the archive with a build job and answers ``202`` with the job, which a
         worker builds and installs: :meth:`get_adapter_build` reads it. With ``check``, it
@@ -1217,7 +1276,7 @@ class SyncClient:  # pylint: disable=too-many-public-methods
         check: bool = False,
         idempotency_key: str | None = None,
     ) -> AdapterBuildResource:
-        """Install from an adapter source at a tag or a commit, and return the build job. Administrator only.
+        """Install from an adapter source at a tag or a commit, and return the build job. Requires manage-adapters.
 
         The request names the adapter source, never a token or an address (FR-061). The Sync API
         records a build job and answers ``202`` with it; a worker reads the repository, builds and
@@ -1417,7 +1476,7 @@ class SyncClient:  # pylint: disable=too-many-public-methods
         )
 
     def list_accounts(self, state: str = "all") -> tuple[AccountResource, ...]:
-        """Return the accounts in one state: ``active``, ``disabled`` or ``all``. Administrator only."""
+        """Return the accounts in one state: ``active``, ``disabled`` or ``all``."""
 
         if not isinstance(state, str) or state not in _ACCOUNT_STATES:
             raise ClientInputError(_STATE_ARG)
@@ -1426,7 +1485,7 @@ class SyncClient:  # pylint: disable=too-many-public-methods
     def create_account(
         self, name: str, password: str, *, administrator: bool = False, reason: str | None = None
     ) -> AccountResource:
-        """Create an account with its first password. Administrator only.
+        """Create an account with its first password.
 
         The password is sent in the request body only.
         """
@@ -1448,13 +1507,68 @@ class SyncClient:  # pylint: disable=too-many-public-methods
         )
 
     def get_account(self, name: str) -> AccountResource:
-        """Return one account by its name. Administrator only."""
+        """Return one account by its name."""
 
         name = self._account_name(name)
         return self._request_model("get_account", "GET", f"/accounts/{name}", model=AccountResource, success={200})
 
+    def change_account_role(
+        self, name: str, request: RoleChangeRequest, *, idempotency_key: str | None = None
+    ) -> RoleChangeResource:
+        """Grant or revoke one ordinary role. Retry the same decision with the same key."""
+        name = self._account_name(name)
+        return self._request_model(
+            "change_account_role",
+            "POST",
+            f"/accounts/{name}/role-changes",
+            model=RoleChangeResource,
+            success={200, 202},
+            body=request,
+            idempotency_key=self._new_key(idempotency_key),
+        )
+
+    def list_role_requests(self, *, cursor: str | None = None, limit: int | None = None) -> RoleRequestPage:
+        """Read one page of role requests visible to the authenticated account."""
+        params = self._page_params(limit, cursor)
+        if limit is not None and limit > _ROLE_REQUEST_LIMIT:
+            raise ClientInputError(_LIMIT_ARG)
+        if cursor is not None and not _ROLE_REQUEST_ID.fullmatch(cursor):
+            raise ClientInputError(_CURSOR_ARG)
+        return self._request_model(
+            "list_role_requests",
+            "GET",
+            "/role-requests",
+            model=RoleRequestPage,
+            success={200},
+            params=params,
+        )
+
+    def decide_role_request(
+        self, request_id: str, decision: RoleDecisionRequest, *, idempotency_key: str | None = None
+    ) -> RoleRequestResource:
+        """Record an independent administrator's decision about one request."""
+        if not isinstance(request_id, str) or not _ROLE_REQUEST_ID.fullmatch(request_id):
+            raise ClientInputError(_REQUEST_ID_ARG)
+        return self._request_model(
+            "decide_role_request",
+            "POST",
+            f"/role-requests/{request_id}/decision",
+            model=RoleRequestResource,
+            success={200},
+            body=decision,
+            idempotency_key=self._new_key(idempotency_key),
+        )
+
+    def handoff_account(self, name: str, new_password: str, *, reason: str | None = None) -> None:
+        """Complete independent credential handoff, invalidating earlier sessions and tokens."""
+        name = self._account_name(name)
+        body = {"new_password": self._text(new_password, _NEW_PASSWORD_ARG)}
+        self._request_empty(
+            "handoff_account", "POST", f"/accounts/{name}/handoff", body=self._with_reason(body, reason)
+        )
+
     def set_account_disabled(self, name: str, disabled: bool, *, reason: str | None = None) -> AccountResource:
-        """Disable an account, which deletes its tokens and its sessions, or enable it again. Administrator only."""
+        """Disable an account, which deletes its tokens and its sessions, or enable it again."""
 
         name = self._account_name(name)
         if not isinstance(disabled, bool):
@@ -1469,7 +1583,7 @@ class SyncClient:  # pylint: disable=too-many-public-methods
         )
 
     def set_account_password(self, name: str, new_password: str, *, reason: str | None = None) -> None:
-        """Replace the password of an account. Administrator only.
+        """Replace the password of an account.
 
         The password is sent in the request body only.
         """
@@ -1481,7 +1595,7 @@ class SyncClient:  # pylint: disable=too-many-public-methods
         )
 
     def unlock_account(self, name: str, *, reason: str | None = None) -> None:
-        """End the refusal of an account's sign-ins that follows repeated failures. Administrator only."""
+        """End the refusal of an account's sign-ins that follows repeated failures."""
 
         name = self._account_name(name)
         body = self._with_reason({}, reason)
@@ -1506,7 +1620,7 @@ class SyncClient:  # pylint: disable=too-many-public-methods
         )
 
     def delete_account(self, name: str, *, reason: str | None = None) -> str:
-        """Delete an account and return what its records display from now on. Administrator only.
+        """Delete an account and return what its records display from now on.
 
         The deletion cannot be reversed. The answer is ``Deleted account`` and a short identifier.
         """
@@ -1524,13 +1638,13 @@ class SyncClient:  # pylint: disable=too-many-public-methods
         return deleted.placeholder
 
     def list_account_tokens(self, name: str) -> tuple[TokenResource, ...]:
-        """Return the API tokens of an account, without any value. Administrator only."""
+        """Return the API tokens of an account, without any value."""
 
         name = self._account_name(name)
         return self._request_list("list_account_tokens", f"/accounts/{name}/tokens", TokenResource)
 
     def delete_account_token(self, name: str, token_id: str, *, reason: str | None = None) -> None:
-        """Delete one API token of an account. Administrator only."""
+        """Delete one API token of an account."""
 
         name = self._account_name(name)
         token_id = self._identifier(token_id, _TOKEN_ID_ARG)
@@ -2121,6 +2235,7 @@ class SyncClient:  # pylint: disable=too-many-public-methods
             error = self._parse_api_error(payload, response.status_code, config_route=config_route)
         except (ValidationError, KeyError, TypeError, ValueError):
             raise ProtocolError(operation, response.status_code) from None
+        error.operation = operation
         raise error
 
     @staticmethod
@@ -2154,9 +2269,13 @@ class SyncClient:  # pylint: disable=too-many-public-methods
                 schedules=_text_list(detail.details, "schedules"),
                 details=detail.details,
             )
+        required = (detail.details or {}).get("permissions") if (status, detail.code) == (403, "forbidden") else None
         return APIError(
             detail.status,
             detail.code,
+            required_permissions=tuple(p for p in Permission if p.value in required)
+            if isinstance(required, list)
+            else (),
             run_id=detail.run_id,
             mutation_id=detail.mutation_id,
             left_out=detail.left_out,

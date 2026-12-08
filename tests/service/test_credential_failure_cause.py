@@ -85,11 +85,11 @@ def test_a_version_in_the_removed_credential_format_says_to_register_a_new_versi
     assert record["system"] is None
 
 
-def test_a_missing_credential_names_the_command_and_the_administrator() -> None:
+def test_a_missing_credential_names_the_command_and_the_credential_manager() -> None:
     record = failure_record("plan", _unavailable("credential-missing"), declarations=PACKAGED_DECLARATIONS)
 
     assert f"`infrahub-sync credentials create {NAME}`" in record["next_action"]
-    assert "administrator" in record["next_action"]
+    assert "Credential Manager" in record["next_action"]
 
 
 def test_the_failure_is_found_under_the_error_that_wraps_it() -> None:

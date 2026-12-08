@@ -71,6 +71,7 @@ from infrahub_sync.service.service import (
 from infrahub_sync.service.settings import REQUIRE_APPROVAL_ENV
 from tests.configuration.validation_packages import DESTINATION_CREDENTIAL, SOURCE_CREDENTIAL, package
 from tests.helpers.stored_credentials import create_stored_credential_names
+from tests.helpers.write_account import write_account
 from tests.plan.artifact_fixtures import CONFIG_VERSION, operation_record, write_artifact
 from tests.service.accounts import account_identifier, seed_accounts
 from tests.service.execution_fixtures import bind_granting_guard
@@ -648,20 +649,18 @@ def test_a_resumed_run_that_ended_applied_is_not_approvable(service_api: _API) -
     assert "'applied'" in response.json()["error"]["message"]
 
 
-def test_only_the_runs_actor_or_an_administrator_may_resume_it(service_api: _API) -> None:
+@pytest.mark.parametrize(("token", "actor"), [(OTHER_TOKEN, "other"), (ADMIN_TOKEN, "admin")])
+def test_another_account_and_an_administrator_resume_the_run(service_api: _API, token: str, actor: str) -> None:
     client, projection, orchestration = service_api
     run_id = _interrupted_run(service_api)
     _verified(service_api, run_id)
 
-    forbidden = _resume(client, run_id, key="other-key", token=OTHER_TOKEN)
-    accepted = _resume(client, run_id, key="admin-key", token=ADMIN_TOKEN)
+    accepted = _resume(client, run_id, key=f"{actor}-key", token=token)
 
-    assert forbidden.status_code == 403
-    assert _error_code(forbidden) == "forbidden"
     assert accepted.status_code == 202, accepted.json()
-    assert accepted.json()["resumes"][0]["actor"] == "admin"
+    assert accepted.json()["resumes"][0]["actor"] == actor
     assert len(_resume_submissions(orchestration)) == 1
-    assert _resume_outcomes(projection, run_id) == ["refused-authorization", "accepted"]
+    assert _resume_outcomes(projection, run_id) == ["accepted"]
 
 
 # --- an interrupted `sync` run (user story 3, FR-017) ----------------------------------------
@@ -998,11 +997,11 @@ def test_the_window_after_a_successful_save_counts_500_commits_not_positions(
 # --- the worker and the engine ----------------------------------------------------------------
 
 
-def _receipt(run_id: str, name: str, operation: str) -> MutationReceipt:
+def _receipt(projection: ProductProjection, run_id: str, name: str, operation: str) -> MutationReceipt:
     now = datetime.now(timezone.utc)
     return MutationReceipt(
         receipt_id=f"m-{name}",
-        actor="owner",
+        actor=write_account(projection),
         key_digest=sha256(f"{name}:{run_id}".encode()).hexdigest(),
         operation=operation,
         target_run_id=run_id,
@@ -1059,13 +1058,13 @@ def _store_run(tmp_path: Path, run_id: str) -> ProductProjection:
 
 def _admit_apply(projection: ProductProjection, run_id: str, purpose: str = "apply") -> str:
     """Admit and claim the run's write execution: an `apply`, or a `sync` (user story 3)."""
-    reserved, _created = projection.reserve_mutation(_receipt(run_id, purpose, purpose), admit_write=True)
+    reserved, _created = projection.reserve_mutation(_receipt(projection, run_id, purpose, purpose), admit_write=True)
     assert reserved.state == "reserved"
     return _start(projection, run_id, reserved, purpose)
 
 
 def _pass_verify(projection: ProductProjection, run_id: str) -> None:
-    reserved, _created = projection.reserve_mutation(_receipt(run_id, "verify", "verify"))
+    reserved, _created = projection.reserve_mutation(_receipt(projection, run_id, "verify", "verify"))
     assert reserved.state == "reserved"
     flow_run_id = _start(projection, run_id, reserved, "verify")
     assert projection.commit_claimed_execution(
@@ -1080,7 +1079,7 @@ def _pass_verify(projection: ProductProjection, run_id: str) -> None:
 
 
 def _admit_resume(projection: ProductProjection, run_id: str, name: str = "resume", *, claim: bool = True) -> str:
-    reserved, _created = projection.reserve_resume(run_id, _receipt(run_id, name, "resume"))
+    reserved, _created = projection.reserve_resume(run_id, _receipt(projection, run_id, name, "resume"))
     assert reserved.state == "reserved", reserved.response_body
     return _start(projection, run_id, reserved, "resume", claim=claim)
 
@@ -1588,7 +1587,10 @@ def takeover_api(tmp_path: Path) -> _TakeOverAPI:
     projection = local_product_projection(tmp_path.resolve())
     resolver = seed_accounts(
         projection,
-        {"owner": {"token": OWNER_TOKEN}, "admin": {"token": ADMIN_TOKEN, "administrator": True}},
+        {
+            "owner": {"token": OWNER_TOKEN},
+            "admin": {"token": ADMIN_TOKEN, "administrator": True},
+        },
         environment_token=True,
     ).resolver
     orchestration = _FakeOrchestration()

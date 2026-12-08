@@ -34,6 +34,7 @@ from infrahub_sync.service.service import PLAN_ARTIFACT_ID, RunService
 from tests.configuration.validation_packages import DESTINATION_CREDENTIAL, SOURCE_CREDENTIAL
 from tests.helpers.stored_credentials import create_stored_credential_names
 from tests.service.accounts import seed_accounts
+from tests.service.schedule_fixtures import ADMIN_TOKEN as SCHEDULE_ADMIN_TOKEN
 from tests.service.schedule_fixtures import OWNER_TOKEN as SCHEDULE_OWNER_TOKEN
 from tests.service.schedule_fixtures import WORKER_ID as SCHEDULE_WORKER_ID
 from tests.service.schedule_fixtures import NoDeploymentSchedules, schedule_api
@@ -106,7 +107,7 @@ def _package() -> ConfigurationPackage:
 @pytest.fixture
 def events_api(tmp_path: Path) -> tuple[TestClient, ProductProjection]:
     projection = local_product_projection(tmp_path.resolve())
-    resolver = seed_accounts(projection, {"owner": {"token": OWNER_TOKEN}}).resolver
+    resolver = seed_accounts(projection, {"owner": {"token": OWNER_TOKEN, "administrator": True}}).resolver
     service = RunService(projection, _FakeOrchestration(), secrets=resolver.secret_values)
     return TestClient(create_app(service, resolver)), projection
 
@@ -288,7 +289,7 @@ def test_order_desc_with_a_schedule_and_until_pages_without_overlap(
     for reason in ("first", "second", "third", "fourth"):
         action = "pause" if reason in {"first", "third"} else "resume"
         assert api.post(schedule_id, action, reason=reason).status_code == 200
-    read = {"Authorization": f"Bearer {SCHEDULE_OWNER_TOKEN}"}
+    read = {"Authorization": f"Bearer {SCHEDULE_ADMIN_TOKEN}"}
     newest = api.client.get("/events", headers=read, params={"related": f"schedule:{schedule_id}", "order": "desc"})
     every = [item["event_id"] for item in newest.json()["items"]]
     assert [item["reason"] for item in newest.json()["items"]] == ["fourth", "third", "second", "first", None]
@@ -525,7 +526,7 @@ def test_related_schedule_returns_the_schedule_events_and_the_events_of_its_runs
 
     response = api.client.get(
         "/events",
-        headers={"Authorization": f"Bearer {SCHEDULE_OWNER_TOKEN}"},
+        headers={"Authorization": f"Bearer {SCHEDULE_ADMIN_TOKEN}"},
         params={"related": f"schedule:{schedule_id}"},
     )
 

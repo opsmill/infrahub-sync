@@ -119,7 +119,7 @@ def stored_credential_findings(
     """Return one finding for each of ``blocks`` whose named stored credential cannot serve it.
 
     - ``credential-not-found``: no credential has the name. The message names the fields the
-      credential needs and the command that creates it, and says that an administrator runs it.
+      credential needs and the command that creates it, and says that a Credential Manager runs it.
     - ``credential-field-missing``: the credential does not hold a field that the block's
       adapter and ``auth_method`` need. The message names the fields.
     - ``credential-method-unknown``: the block's ``auth_method`` is not one its adapter
@@ -156,7 +156,7 @@ def stored_credential_findings(
             listed = ordered_fields(needed)
             message = (
                 f"{block} names the stored credential {name!r}, which does not exist; it needs the "
-                f"field{'' if len(listed) == 1 else 's'} {', '.join(listed)}; an administrator "
+                f"field{'' if len(listed) == 1 else 's'} {', '.join(listed)}; a Credential Manager "
                 f"can create it with `{create_command(name, needed)}`"
             )
             findings.append(StoredCredentialFinding(CREDENTIAL_NOT_FOUND, block, name, message, needed_fields=needs))
@@ -165,7 +165,7 @@ def stored_credential_findings(
         if missing:
             message = (
                 f"the stored credential {name!r} that {block} names does not hold the fields "
-                f"{', '.join(missing)}, which adapter {adapter.name!r} needs; an administrator can set "
+                f"{', '.join(missing)}, which adapter {adapter.name!r} needs; a Credential Manager can set "
                 f"them with `{set_command(name, needed)}`"
             )
             findings.append(

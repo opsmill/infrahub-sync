@@ -212,7 +212,7 @@ def _flow(site: Site, monkeypatch: pytest.MonkeyPatch, version: ConfigurationVer
     flow_run_id = site.run(version, run_id)
     monkeypatch.setattr(service_flow, "_runtime", lambda: site.projection)
     monkeypatch.setattr(
-        service_flow, "_claim_current_execution", lambda _projection, _run_id: (flow_run_id, _WORKER_ID)
+        service_flow, "_claim_current_execution", lambda _projection, _run_id, _stage: (flow_run_id, _WORKER_ID)
     )
     monkeypatch.setattr(service_flow, "create_markdown_artifact", lambda **_kwargs: None)
     return service_sync_run(  # ty: ignore[no-matching-overload] - TODO: ty cannot select prefect's ParamSpec return_state overload

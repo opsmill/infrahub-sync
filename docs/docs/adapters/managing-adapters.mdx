@@ -4,15 +4,16 @@ title: Manage adapter versions
 
 A source adapter reaches a deployment as an adapter file: one zip archive that holds the code of one
 version of the adapter, its declaration, and the third-party libraries that Sync does not provide.
-An administrator installs a version of an adapter, and the installed version becomes the active
+An Adapter Manager or an administrator installs a version of an adapter, and the installed version becomes the active
 version of that adapter for every configuration. A configuration names an adapter, not an adapter
 version: each run loads the version that is active when the run starts, and records the adapter
 name, version and checksum that it loaded.
 
-This page describes how an administrator installs, activates and removes adapter versions, reads the
-history of an adapter, records the adapter sources and the package indexes that a build reads, and
-which addresses a build reaches. It also lists the settings of the deployment for adapter files, and
-what happens to runs and schedules when a run cannot load its adapter.
+This page describes how an Adapter Manager or an administrator installs and activates adapter
+versions, how an administrator removes a kept version and records the adapter sources, how to read
+the history of an adapter, how the operator of the deployment sets the package indexes that a build
+reads, and which addresses a build reaches. It also lists the settings of the deployment for adapter
+files, and what happens to runs and schedules when a run cannot load its adapter.
 
 The Infrahub adapter and the generic REST API adapter (`genericrestapi`) are part of Sync. A source or
 a destination that names `infrahub`, and a source that names `genericrestapi`, uses the adapter of
@@ -22,15 +23,23 @@ To write an adapter of your own, see [Write an adapter](./authoring-adapters.mdx
 
 ## Who can do what
 
-- Every signed-in account can list the adapters, view an adapter and one of its versions, read the
-  history of an adapter, and view a build job.
-- Only an administrator can install a version, make a version active, remove a kept version, and
-  view or change the adapter sources. Sync refuses these actions for
-  any other account and records the refusal in the audit record.
+| Action | Roles that allow it |
+| --- | --- |
+| List the adapters, view one adapter with its versions, view one version, read its history, and view a build job | Every signed-in account, with or without a role |
+| Install a version, check an install, and make a kept version active | Adapter Manager |
+| Remove a kept version | Administrator only |
+| List, view, create and delete adapter sources, and change their tokens | Administrator only |
+
+An administrator can perform every action. Sync refuses the other accounts with
+`403 forbidden`, and records the refusal in the audit record. An Adapter Manager can install from an
+adapter source that an administrator recorded, with `adapters install --source NAME`, but cannot list
+or change the adapter sources. Adapter Manager does not allow registering a configuration or changing
+a stored credential. Roles and how to grant them are described in
+[Built-in roles](../guides/accounts.mdx#built-in-roles).
 
 Each install, activation and removal, and each refusal of one of them, is written to the audit
 record with the account, the adapter name, the version and the checksum. The history of the adapter
-records each install and activation with the reason that the administrator gives.
+records each install and activation with the reason that the account gives.
 
 ## The Adapters page of the web interface
 
@@ -45,7 +54,9 @@ filters the list by where the adapters come from:
 - "Uploaded files": prebuilt files and source archives;
 - "Add a source", for an administrator.
 
-An administrator does each of these on the page, without the CLI:
+An administrator does each of these on the page, without the CLI. An Adapter Manager installs and
+updates adapters on the page too; the side column does not list the adapter sources for an Adapter
+Manager, so the install form asks for the name of a source that an administrator saved:
 
 - **Install from an adapter source.** Choose the adapter source on the side, then "Install from
   `<name>`", and type the tag or the commit and the directory. "Check" runs the check on a worker and
@@ -114,7 +125,7 @@ infrahub-sync adapters history netbox
 `adapters list` prints one row for each adapter, ordered by name, with these columns:
 
 - the name and the active version
-- the origin of the active version: `from the Sync image`, or `installed by an administrator` with
+- the origin of the active version: `from the Sync image`, or `installed through the Sync API` with
   the kind of its source
 - whether the active version supports the Sync version of the deployment (`supported` or
   `not-supported`)
@@ -215,8 +226,8 @@ Two independent settings on the Sync API control which install requests it accep
 - `INFRAHUB_SYNC_SOURCE_BUILDS=false` refuses installs and checks from a project directory or an adapter source.
 - `INFRAHUB_SYNC_PREBUILT_INSTALLS=false` refuses uploads of prebuilt files, including checks.
 
-With both settings disabled, a run can still use an active version, and an administrator can still
-activate a kept version. Existing versions run with the access described in
+With both settings disabled, a run can still use an active version, and an Adapter Manager or an
+administrator can still activate a kept version. Existing versions run with the access described in
 [What an adapter can access during a run](#adapter-runtime-access).
 
 ### Follow a build job
@@ -614,7 +625,7 @@ makes it active, with no action from the administrator and no network. Run
 `infrahub-sync adapters history <name>` to view the entry `start` of each.
 
 The build worker uses the public Python Package Index by default, and reads it only when an
-administrator installs from a source. The build worker reaches a package index and an adapter
+Adapter Manager or an administrator installs from a source. The build worker reaches a package index and an adapter
 source only for a build, as [The network of a build](#network-of-a-build) describes.
 
 A configuration registered with an alpha release of Sync 3.0 holds no adapter version of its own, and

@@ -694,7 +694,7 @@ def _fail_events(projection: ProductProjection, monkeypatch: pytest.MonkeyPatch)
 
 
 def _account_actions(
-    account: Account, session_id: str, token_id: str
+    account: Account, session_id: str, token_id: str, administrator: Account
 ) -> dict[str, Callable[[ProductProjection], object]]:
     """Return each store call of an account action that writes its event, by operation."""
     return {
@@ -733,7 +733,10 @@ def _account_actions(
             account.account_id, now=_T0, event=_event(account, "disable-account")
         ),
         "set-account-level": lambda p: p.set_account_level(
-            account.account_id, administrator=True, now=_T0, event=_event(account, "set-account-level")
+            account.account_id,
+            administrator=True,
+            now=_T0,
+            event=_event(account, "set-account-level").model_copy(update={"actor": administrator.account_id}),
         ),
         "unlock-account": lambda p: p.clear_sign_in_attempts("Alice", event=_event(account, "unlock-account")),
     }
@@ -761,7 +764,8 @@ def test_a_failed_event_rolls_the_action_back(
     session = projection.create_account_session(account.account_id, digest=_digest("session"), now=_T0)
     token = projection.create_account_token(account.account_id, name="ci", digest=_digest("token"), now=_T0)
     projection.record_sign_in_failure("alice", now=_T0)
-    action = _account_actions(account, session.session_id, token.token_id)[operation]
+    administrator = projection.create_account(name="operator", password_hash=None, administrator=True)
+    action = _account_actions(account, session.session_id, token.token_id, administrator)[operation]
     before = {
         table: _stored(projection, f"SELECT COUNT(*) FROM {table}")  # noqa: S608 - fixed table names.
         for table in ("accounts", "account_sessions", "account_tokens", "sign_in_attempts", "audit_events")

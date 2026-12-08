@@ -177,6 +177,8 @@ def _admission_refusal(
     The role of the configuration chooses the deployment: the service deployment for a ``sync``
     worker, the build deployment for a ``build`` worker, each with its rule on ``build_job_id``.
     """
+    # The child binds the requested stage to its durable execution and rechecks the
+    # writer at claim, after this process-level deployment admission.
     role: WorkerRole = getattr(configuration, "role", "sync")
     definition = _DEFINITIONS[role]
     if deployment is None or flow is None or not _names_the_deployment(flow_run, deployment, flow, definition):

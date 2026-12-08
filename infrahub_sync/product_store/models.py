@@ -15,6 +15,7 @@ from packaging.specifiers import InvalidSpecifier, SpecifierSet
 from packaging.version import InvalidVersion, Version
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, StrictStr, field_validator, model_validator
 
+from infrahub_sync.account_roles import Permission, Role, effective_permissions
 from infrahub_sync.configuration.capabilities import (
     CredentialField,  # noqa: TC001 - Pydantic resolves this annotation at runtime.
 )
@@ -129,6 +130,9 @@ class ApplyProgress(BaseModel):
 # final, because a terminal execution never takes a marker again; `unknown` when the run has no
 # such execution.
 ApplyProgressSave: TypeAlias = Literal["saved", "ended", "unknown"]
+
+
+AUTOMATIC_RESUME_ACTOR = "sync:automatic-resume"
 
 
 class PrefectExecutionLink(BaseModel):
@@ -553,6 +557,7 @@ class MutationReceipt(BaseModel):
         "adapter_install",
         "adapter_activation",
         "adapter_source",
+        "account-role",
     ] = "run"
     resource_id: str = Field(min_length=1)
     run_id: str | None = Field(default=None, pattern=_IDENTIFIER_PATTERN)
@@ -851,13 +856,14 @@ ScheduleSettingName: TypeAlias = Literal[
     "registry_version",
     "cron",
     "timezone",
+    "operation",
     "write_target",
     "write_when_left_out",
     "overlap_policy",
     "start_late_by_at_most_seconds",
 ]
 # The stored value of one setting. Strict, so ``True`` and ``1`` read back as they were stored.
-ScheduleSettingValue: TypeAlias = StrictBool | StrictInt | StrictStr
+ScheduleSettingValue: TypeAlias = StrictBool | StrictInt | StrictStr | None
 
 
 class ScheduleSettingChange(BaseModel):
@@ -866,8 +872,10 @@ class ScheduleSettingChange(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     field: ScheduleSettingName
-    before: ScheduleSettingValue
-    after: ScheduleSettingValue
+    # ``None`` when the setting had no value, such as the write target of a plan schedule. The
+    # stored details leave out empty values, so a missing key reads back as ``None``.
+    before: ScheduleSettingValue = None
+    after: ScheduleSettingValue = None
 
 
 class EventDetails(BaseModel):
@@ -1034,6 +1042,21 @@ def _require_aware(value: datetime | None) -> datetime | None:
     return value
 
 
+class AccountRoleRequest(BaseModel):
+    """A single delegated change bound to immutable requester, subject and reviewer identities."""
+
+    model_config = ConfigDict(frozen=True)
+    request_id: str
+    requester_id: str
+    target_id: str
+    role: Role
+    action: Literal["grant", "revoke"]
+    state: Literal["pending", "approved", "declined"] = "pending"
+    created_at: datetime
+    decider_id: str | None = None
+    decided_at: datetime | None = None
+
+
 class Account(BaseModel):
     """One local account of the Sync API.
 
@@ -1044,6 +1067,8 @@ class Account(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     account_id: str = Field(pattern=ACCOUNT_ID_PATTERN)
+    roles: tuple[Role, ...] = ()
+    custodian_id: str | None = Field(default=None, pattern=ACCOUNT_ID_PATTERN)
     short_id: str = Field(pattern=_ACCOUNT_SHORT_ID_PATTERN)
     name: str | None = None
     # The lower-case name. Unique among the accounts that have one.
@@ -1060,6 +1085,17 @@ class Account(BaseModel):
     deleted_at: datetime | None = None
 
     _aware = field_validator("created_at", "updated_at", "password_changed_at", "deleted_at")(_require_aware)
+
+    def allows(self, permission: Permission) -> bool:
+        """Check a current human permission, including account status and the worker exception."""
+        return (
+            not self.disabled
+            and self.deleted_at is None
+            and permission
+            in effective_permissions(
+                self.roles, administrator=self.administrator, worker=self.environment_managed and self.name == "worker"
+            )
+        )
 
 
 class AccountToken(BaseModel):
@@ -1361,7 +1397,8 @@ class ScheduleRecord(BaseModel):
     # Sync API checks them before it saves the schedule.
     cron: str = Field(min_length=1)
     timezone: str = Field(default="UTC", min_length=1)
-    write_target: ScheduleWriteTarget = "branch-review"
+    operation: Literal["plan", "sync"] = "sync"
+    write_target: ScheduleWriteTarget | None = "branch-review"
     write_when_left_out: bool = False
     # The actor who last turned ``write_when_left_out`` on, and when. Both are ``None`` while
     # it is off.
@@ -1396,6 +1433,11 @@ class ScheduleRecord(BaseModel):
 
     @model_validator(mode="after")
     def _require_consistent_settings(self) -> ScheduleRecord:
+        if (self.operation == "plan") != (self.write_target is None) or (
+            self.operation == "plan" and self.write_when_left_out
+        ):
+            msg = "only a sync schedule has write settings"
+            raise ValueError(msg)
         if (self.state == "stopped") is (self.state_reason is None):
             msg = "a schedule holds a state reason only in the state stopped, and always there"
             raise ValueError(msg)
@@ -1503,7 +1545,9 @@ class ScheduleFilters(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     config_id: str | None = Field(default=None, pattern=_IDENTIFIER_PATTERN)
+    prefect_synced: bool | None = None
     state: ScheduleState | None = None
+    operation: Literal["plan", "sync"] | None = None
 
 
 # One page of schedules, newest first.
@@ -1591,10 +1635,11 @@ class _ScheduledStartFacts(BaseModel):
 class ScheduledStartRun(_ScheduledStartFacts):
     """The decision that a scheduled start runs: the run to create, and whether it has branch review.
 
-    The run is a ``sync`` run with the trigger type ``scheduled``, not finished, with no artifact
-    reference and no execution: the store adds its one execution, already claimed. With
-    ``branch_review`` the run's destination branch is the derived branch name, and the store
-    writes a ``schedule_branches`` row in the state ``pending`` for it.
+    The run is a ``plan`` run of a ``plan`` schedule or a ``sync`` run of a ``sync`` schedule, with the
+    trigger type ``scheduled``, not finished, with no artifact reference and no execution: the store
+    adds its one execution, already claimed. With ``branch_review``, only for a ``sync`` run, the
+    run's destination branch is the derived branch name, and the store writes a ``schedule_branches``
+    row in the state ``pending`` for it.
     """
 
     kind: Literal["started"] = "started"
@@ -1604,8 +1649,8 @@ class ScheduledStartRun(_ScheduledStartFacts):
     @model_validator(mode="after")
     def _require_a_new_scheduled_sync(self) -> ScheduledStartRun:
         run = self.run
-        if run.trigger_type != "scheduled" or run.operation != "sync":
-            msg = "a scheduled start creates a sync run with the trigger type scheduled"
+        if run.trigger_type != "scheduled" or run.operation not in {"plan", "sync"}:
+            msg = "a scheduled start creates a plan or sync run with the trigger type scheduled"
             raise ValueError(msg)
         if run.finished_at is not None or run.outcome is not None or run.artifact_refs or run.prefect_executions:
             msg = "the run of a scheduled start must be unfinished, with no artifact reference and no execution"
@@ -1613,7 +1658,7 @@ class ScheduledStartRun(_ScheduledStartFacts):
         if run.configuration_binding is None or run.actor is None:
             msg = "the run of a scheduled start requires its configuration version and its actor"
             raise ValueError(msg)
-        if self.branch_review and run.destination_branch is None:
+        if self.branch_review and (run.operation != "sync" or run.destination_branch is None):
             msg = "a run with branch review requires its branch"
             raise ValueError(msg)
         return self

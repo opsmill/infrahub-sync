@@ -30,6 +30,7 @@ pytest.importorskip("fastapi")
 pytest.importorskip("prefect")
 pytest.importorskip("cryptography")
 
+from infrahub_sync.account_roles import Role
 from infrahub_sync.adapter_files.archive import DEFAULT_ARCHIVE_LIMITS
 from infrahub_sync.adapter_files.libraries import packaged_provided_libraries
 from infrahub_sync.adapter_files.source_archive import project_files, source_archive_limits
@@ -220,7 +221,17 @@ def _no_token(_job: BuildJob) -> BuildAccess:
 def test_an_install_records_a_waiting_job_with_the_address_of_the_adapter_source(site: Site) -> None:
     site.create_source("acme", "https://git.example.com/network/adapters.git", TOKEN)
 
-    response = site.install(reference="adapter-acme/1.0.0", directory="adapters/acme")
+    site.api.store.set_account_role(site.api.identifier("alice"), Role.ADAPTER_MANAGER, granted=True)
+    response = site.api.client.post(
+        PATH,
+        headers={**site.api.token_headers("alice"), "Idempotency-Key": "delegated-build"},
+        json={
+            "adapter_source": "acme",
+            "reference": "adapter-acme/1.0.0",
+            "directory": "adapters/acme",
+            "reason": REASON,
+        },
+    )
 
     assert response.status_code == 202, response.text
     body = response.json()
@@ -239,7 +250,7 @@ def test_an_install_records_a_waiting_job_with_the_address_of_the_adapter_source
     assert job is not None
     assert (job.adapter_source_address, job.requested_by) == (
         "https://git.example.com/network/adapters.git",
-        site.api.identifier("admin"),
+        site.api.identifier("alice"),
     )
     assert TOKEN not in response.text
     assert TOKEN not in store_dump(site.root)

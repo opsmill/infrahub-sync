@@ -3,10 +3,10 @@
 ``adapter_router`` builds them and ``app.py`` mounts them once:
 
 - ``GET /adapters`` (one item for each adapter), ``GET /adapters/{name}``,
-  ``GET /adapters/{name}/history`` and ``GET /adapters/{name}/versions/{version}``, for every
-  signed-in account (FR-016, FR-059);
-- ``POST /adapters/install/file``, for a caller that holds ``manage-adapters`` (administrators,
-  FR-017), with ``Idempotency-Key`` and the query parameters ``reason``, ``check`` and
+  ``GET /adapters/{name}/history`` and ``GET /adapters/{name}/versions/{version}``, for a caller that holds
+  ``read-adapters`` (every account except ``worker``);
+- ``POST /adapters/install/file``, for a caller that holds ``manage-adapters`` (Adapter Managers and
+  administrators), with ``Idempotency-Key`` and the query parameters ``reason``, ``check`` and
   ``allow_reserved_name``. Its body is the bytes of an adapter file, ``application/zip``;
 - ``POST /adapters/install/source``, for a holder of ``manage-adapters``, with the same headers and
   query parameters. Its body is the bytes of a source archive, ``application/zip``; the Sync API
@@ -15,10 +15,10 @@
   ``Idempotency-Key``. Its body names an adapter source, a tag or a commit, an optional directory,
   the reason and ``check``; the Sync API records a build job of the adapter source and starts it, and
   never reads the repository (FR-061);
-- ``GET /adapter-builds/{build_job_id}``, for every signed-in account: the state of one build job;
+- ``GET /adapter-builds/{build_job_id}``, for holders of ``read-adapters``: the state of one build job;
 - ``POST /adapters/{name}/activate``, for a holder of ``manage-adapters``, with
   ``Idempotency-Key``: it makes a kept version active (FR-056);
-- ``DELETE /adapters/{name}/versions/{version}``, for a holder of ``manage-adapters``, with
+- ``DELETE /adapters/{name}/versions/{version}``, for a holder of ``delete-adapter-versions``, with
   ``Idempotency-Key`` and the query parameter ``reason``: it removes a kept version that is not
   active (``adapter_removal``).
 
@@ -147,7 +147,7 @@ def adapter_router(
     router = APIRouter()
 
     def manage(operation: str) -> Any:
-        """Return the dependency that lets a holder of ``manage-adapters`` through, and records a refusal."""
+        """Check the permission for this operation before reading a streamed file."""
 
         def require(principal: Annotated[Principal, Depends(authenticate)]) -> Principal:
             actions.require_permission(principal, operation)
@@ -215,7 +215,7 @@ def adapter_router(
         declaration and the metadata of the file; it does not run the adapter.
 
         A file whose declaration names an adapter of the Sync image is refused with
-        ``adapter-name-reserved`` unless ``allow_reserved_name`` is true. With it, the administrator
+        ``adapter-name-reserved`` unless ``allow_reserved_name`` is true. With it, the installer
         takes the origin of the file on trust: the history entry, the event and the answer record
         ``reserved_name_override``. ``infrahub`` and ``genericrestapi`` are refused with it too.
         """

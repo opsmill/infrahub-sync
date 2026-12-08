@@ -47,8 +47,8 @@ if TYPE_CHECKING:
 adapters_app = typer.Typer(
     help=(
         "Build an adapter file, and list and view the adapters of the Sync API with their active version, their "
-        "history and their build jobs. Installing or activating an adapter version, and removing a kept version, "
-        "need an administrator."
+        "history and their build jobs. Installing and activating require Adapter Manager or an administrator. "
+        "Removing a kept version requires an administrator."
     )
 )
 # Fixed text for each refusal of the adapter routes, by code.
@@ -320,8 +320,8 @@ def adapters_list(
 ) -> None:
     """List the adapters, one row for each: the active version, its origin, its support and the counts.
 
-    The columns are the name, the active version, its origin (`from the Sync image`, or `installed by
-    an administrator` with the kind of its source), whether it supports the version of this Sync API
+    The columns are the name, the active version, its origin (`from the Sync image`, or `installed through the
+    Sync API` with the kind of its source), whether it supports the version of this Sync API
     (`supported` or `not-supported`), the number of kept versions, the number of configurations whose
     latest version names the adapter, and the newer version that a start added, when there is one.
     The rows are ordered by name. When more adapters follow, the command prints the cursor of the
@@ -749,7 +749,7 @@ def adapters_install(  # pylint: disable=too-many-arguments,too-many-positional-
         help=_ALLOW_RESERVED_NAME_HELP,
     ),
 ) -> None:
-    """Install an adapter version and make it active for every configuration. Needs an administrator.
+    """Install an adapter version and make it active for every configuration. Requires Adapter Manager or an administrator.
 
     Give exactly one of DIRECTORY, --file and --source. With DIRECTORY, the command packs the adapter project
     into a source archive (pyproject.toml, uv.lock, infrahub-sync-adapter.json and the package of the
@@ -883,7 +883,7 @@ def adapters_activate(  # pylint: disable=too-many-arguments,too-many-positional
     idempotency_key: str | None = typer.Option(None, "--idempotency-key", help=_KEY_HELP),
     as_json: bool = typer.Option(False, "--json", help=_JSON_HELP),  # noqa: FBT003
 ) -> None:
-    """Make a kept version of an adapter active for every configuration. Needs an administrator.
+    """Make a kept version of an adapter active for every configuration. Requires Adapter Manager or an administrator.
 
     The version can be an earlier one, a newer one, or one that a start added. The Sync API builds
     nothing and reads no address outside the deployment. The command prints the result as `adapters

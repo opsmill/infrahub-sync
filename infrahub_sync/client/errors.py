@@ -3,6 +3,10 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from infrahub_sync.account_roles import Permission
 
 
 class SyncClientError(Exception):
@@ -91,9 +95,11 @@ class APIError(SyncClientError):
         configurations: tuple[str, ...] | None = None,
         schedules: tuple[str, ...] | None = None,
         details: dict[str, object] | None = None,
+        required_permissions: tuple[Permission, ...] = (),
     ) -> None:
         self.status = status
         self.code = code
+        self.operation: str | None = None
         self.run_id = run_id
         self.mutation_id = mutation_id
         # Set on a `left-out-confirmation-required` refusal: the count the plan leaves out.
@@ -105,6 +111,7 @@ class APIError(SyncClientError):
         self.schedules = schedules
         # The structured context of a refusal, such as the configuration that already has the
         # name of a package on `configuration-name-in-use`. Absent from most refusals.
+        self.required_permissions = required_permissions
         self.details = details
         super().__init__("the Sync API refused the request")
 

@@ -615,7 +615,7 @@ def _credential_unavailable_template(link: BaseException | None) -> _Template:
     the credential name, the field names and the refusal code come from the typed attributes
     of the error, which keeps them only when they have the form of one; no text of the error
     or of an answer is used. A missing credential names the command that creates it and says
-    that an administrator runs it (critique P5).
+    that a Credential Manager runs it (critique P5).
     """
     if not isinstance(link, CredentialUnavailableError):
         # `CredentialSettingsError`: the worker's own variables, checked before any request.
@@ -637,15 +637,15 @@ def _credential_unavailable_template(link: BaseException | None) -> _Template:
         ),
         "credential-missing": (
             f"The stored credential {name} that {block} names does not exist",
-            f"Ask an administrator to create it with {create}, {_PLAN_AGAIN}",
+            f"Ask a Credential Manager to create it with {create}, {_PLAN_AGAIN}",
         ),
         "credential-field-missing": (
             f"The stored credential {name} does not hold {fields} that {block} needs",
-            f"Ask an administrator to set its value with {change}, {_PLAN_AGAIN}",
+            f"Ask a Credential Manager to set its value with {change}, {_PLAN_AGAIN}",
         ),
         "credential-undecryptable": (
             f"The Sync API cannot decrypt the stored credential {name} with its current key",
-            f"Check {_ENCRYPTION_KEY_ENV} of the Sync API, or ask an administrator to set the value again "
+            f"Check {_ENCRYPTION_KEY_ENV} of the Sync API, or ask a Credential Manager to set the value again "
             f"with {change}, {_PLAN_AGAIN}",
         ),
         # No run of this version can start again, so the next action does not end with a new
@@ -665,7 +665,7 @@ def _credential_unavailable_template(link: BaseException | None) -> _Template:
     return templates.get(link.reason, refused)
 
 
-_ADAPTER_ADMINISTRATOR = "Ask an administrator to"
+_ASK_ADAPTER_MANAGER = "Ask an Adapter Manager to"
 _NEW_VERSION_WITHOUT_OVERRIDE = (
     "Register a new version of the configuration without `source.adapter`, then plan with the new version."
 )
@@ -749,14 +749,14 @@ def _adapter_unavailable_template(link: BaseException | None) -> _Template:
     install = "`infrahub-sync adapters install`"
     activate = f"`infrahub-sync adapters activate {name} <version>`"
     action = (
-        f"{_ADAPTER_ADMINISTRATOR} install another version of the adapter with {install}, or to make a kept "
+        f"{_ASK_ADAPTER_MANAGER} install another version of the adapter with {install}, or to make a kept "
         f"version active with {activate}, {_PLAN_AGAIN}"
     )
     register_action = (
-        f"{_ADAPTER_ADMINISTRATOR} install the adapter file again with {install}, or to make a kept version "
+        f"{_ASK_ADAPTER_MANAGER} install the adapter file again with {install}, or to make a kept version "
         f"active with {activate}, {_PLAN_AGAIN}"
     )
-    administrator = f"{_ADAPTER_ADMINISTRATOR[0].lower()}{_ADAPTER_ADMINISTRATOR[1:]}"
+    ask_manager = "ask an Adapter Manager to"
     templates: dict[str, _Template] = {
         "adapter-override-not-supported": (
             f"The configuration version of the run sets `source.adapter` for the adapter {name}, which Sync "
@@ -765,7 +765,7 @@ def _adapter_unavailable_template(link: BaseException | None) -> _Template:
         ),
         "adapter-not-installed": (
             f"The adapter {name} has no active version in this deployment",
-            f"{_ADAPTER_ADMINISTRATOR} install a version of the adapter with `infrahub-sync adapters install`, "
+            f"{_ASK_ADAPTER_MANAGER} install a version of the adapter with `infrahub-sync adapters install`, "
             f"{_PLAN_AGAIN}",
         ),
         "adapter-version-not-validated": (
@@ -793,12 +793,12 @@ def _adapter_unavailable_template(link: BaseException | None) -> _Template:
             f"The file of the adapter {name} {version or ''}".rstrip()
             + " does not fit the Python version or the processor type of the worker",
             f"Build a file of the adapter for the Python version and the processor type of the worker, and ask "
-            f"an administrator to install it with {install}, {_PLAN_AGAIN}",
+            f"an Adapter Manager to install it with {install}, {_PLAN_AGAIN}",
         ),
         "adapter-file-unavailable": (
             f"The worker cannot read the file of the adapter {name} {version or ''}".rstrip()
             + " from the object store",
-            f"Check that the worker reaches the object store. When the file is missing there, {administrator} "
+            f"Check that the worker reaches the object store. When the file is missing there, {ask_manager} "
             f"install the file again with {install}, or to make a kept version active with {activate}. Then plan "
             "again.",
         ),
@@ -806,7 +806,7 @@ def _adapter_unavailable_template(link: BaseException | None) -> _Template:
             f"The file of the adapter {name} {version or ''}".rstrip()
             + " does not have the size and the SHA-256 that its record states",
             f"Plan again: the worker reads the object store again. When the plan fails the same way, the file "
-            f"in the object store changed; {administrator} install the file again with {install}, or to make a "
+            f"in the object store changed; {ask_manager} install the file again with {install}, or to make a "
             f"kept version active with {activate}.",
         ),
         "adapter-file-too-large": (

@@ -22,6 +22,7 @@ pytest.importorskip("prefect")
 from fastapi.testclient import TestClient
 from pydantic import BaseModel
 
+from infrahub_sync.account_roles import Role
 from infrahub_sync.adapter_files.source_archive import pack_project
 from infrahub_sync.client import models as client_models
 from infrahub_sync.client.models import ResumeResource
@@ -226,6 +227,11 @@ def _headers(store: ProductProjection, account: Account) -> dict[str, str]:
 def _api_fixture(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> _Api:
     store = local_product_projection(tmp_path.resolve())
     owner = store.create_account(name=_OWNER, password_hash=_HASH, administrator=False, now=_T0)
+    for role in (
+        Role.ADAPTER_MANAGER,
+        Role.CONFIGURATION_MANAGER,
+    ):
+        store.set_account_role(owner.account_id, role, granted=True)
     administrator = store.create_account(name=_ADMINISTRATOR, password_hash=_HASH, administrator=True, now=_T0)
     service = RunService(store, _RecordingOrchestration())
     reads: list[list[str]] = []
@@ -378,8 +384,8 @@ def _event_answers(api: _Api) -> list[Response]:
     _approve(api)
     _approve(api, key="approve-2", headers=api.owner_headers)
     return [
-        api.client.get("/events", headers=api.owner_headers),
-        api.client.get("/events", headers=api.owner_headers, params={"run_id": _RUN_ID}),
+        api.client.get("/events", headers=api.administrator_headers),
+        api.client.get("/events", headers=api.administrator_headers, params={"run_id": _RUN_ID}),
     ]
 
 
@@ -655,7 +661,7 @@ def test_an_event_list_shows_names_for_the_actor_and_the_related_account(api: _A
     _planned_run(api)
     _approve(api)
 
-    events = api.client.get("/events", headers=api.owner_headers, params={"run_id": _RUN_ID})
+    events = api.client.get("/events", headers=api.administrator_headers, params={"run_id": _RUN_ID})
 
     items = events.json()["items"]
     assert [item["actor"] for item in items] == [_ADMINISTRATOR]
@@ -920,7 +926,9 @@ def test_an_event_of_the_automatic_resume_shows_it_by_name(api: _Api) -> None:
     api.reads.clear()
 
     answer = api.client.get(
-        "/events", headers=api.owner_headers, params={"run_id": _RUN_ID, "event_type": RUN_AUTOMATIC_RESUME_STARTED}
+        "/events",
+        headers=api.administrator_headers,
+        params={"run_id": _RUN_ID, "event_type": RUN_AUTOMATIC_RESUME_STARTED},
     )
 
     assert answer.status_code == 200, answer.text

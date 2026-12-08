@@ -777,3 +777,36 @@ def test_each_command_documents_its_options_and_takes_no_value(
         assert option in text
     assert "--password " not in text
     assert "--token " not in text
+
+
+def test_forbidden_rotation_names_the_credential_manager_role(sync_api: FakeSyncAPI) -> None:
+    sync_api.answers["PUT /credentials/netbox-lab/value"] = httpx.Response(
+        403,
+        json={
+            "error": {
+                "status": 403,
+                "code": "forbidden",
+                "message": MARKER,
+                "details": {"permission": "manage-credentials"},
+            }
+        },
+    )
+    result = _invoke("credentials", "set", "netbox-lab", "--token-stdin", stdin=f"{MARKER}\n")
+    assert result.exit_code == 1
+    assert "Credential Manager" in result.stderr
+    _assert_no_value(result)
+
+
+@pytest.mark.parametrize(
+    ("command", "role"),
+    [
+        (("credentials", "create"), "Credential Manager"),
+        (("credentials", "set"), "Credential Manager"),
+        (("credentials", "describe"), "Credential Manager"),
+        (("credentials", "delete"), "Credential Manager"),
+        (("adapters", "install"), "Adapter Manager"),
+        (("adapters", "activate"), "Adapter Manager"),
+    ],
+)
+def test_mutation_help_names_the_required_role(command: tuple[str, str], role: str) -> None:
+    assert role in _help(*command)

@@ -40,6 +40,7 @@ if TYPE_CHECKING:
     from httpx import Response
     from pydantic import SecretStr
 
+    from infrahub_sync.account_roles import Role
     from infrahub_sync.product_store import Account, AuditEvent, ProductProjection
     from infrahub_sync.service.adapter_actions import AdapterRegistrationSettings
 
@@ -255,12 +256,14 @@ def bearer(value: str) -> dict[str, str]:
     return {"Authorization": f"Bearer {value}"}
 
 
-def build_account_api(
+def build_account_api(  # noqa: PLR0913 - optional fixture providers select independent service profiles.
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     *,
     credential_key: bytes | None = None,
     adapter_settings: AdapterRegistrationSettings | None = None,
+    alice_roles: tuple[Role, ...] = (),
+    projection: ProductProjection | None = None,
 ) -> AccountApi:
     """Return the API with ``admin``, ``root`` and ``alice``, under the text gate and a clock at ``T0``.
 
@@ -271,7 +274,7 @@ def build_account_api(
     monkeypatch.setenv(SESSION_IDLE_SECONDS_ENV, str(IDLE_SECONDS))
     gate = TextGate()
     monkeypatch.setattr(credentials, "PASSWORD_VERIFICATION_GATE", gate)
-    store = local_product_projection(tmp_path.resolve())
+    store = projection if projection is not None else local_product_projection(tmp_path.resolve())
     clock = Clock()
     admin = store.create_account(
         name=ADMIN_ACCOUNT_NAME,
@@ -299,5 +302,7 @@ def build_account_api(
     application = create_app(service, resolver, routes, credential_cipher=cipher, adapter_settings=adapter_settings)
     api = AccountApi(client=TestClient(application), store=store, service=service, clock=clock, gate=gate)
     api.add("root", administrator=True)
-    api.add("alice")
+    alice = api.add("alice")
+    for role in alice_roles:
+        store.set_account_role(alice.account_id, role, granted=True)
     return api

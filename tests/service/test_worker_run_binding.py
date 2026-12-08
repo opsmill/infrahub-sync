@@ -20,7 +20,6 @@ pytest.importorskip("opsmill_prefect_extras")
 from infrahub_sync.product_store import PrefectExecutionLink, ProductRun, local_product_projection
 from infrahub_sync.service import flow as service_flow
 from infrahub_sync.service.flow import service_sync_run
-from tests.service.execution_fixtures import append_execution
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -38,8 +37,8 @@ NO_BINDING_REFUSAL = (
 Carrier = tuple[str | None, int | None, str | None]
 
 
-def _stored_run(cache: Path, binding: tuple[str, int, str] | None) -> ProductProjection:
-    """Store one run with a submitted execution, bound to `binding` or to no configuration."""
+def _stored_run(cache: Path, binding: tuple[str, int, str] | None, stage: str = "plan") -> ProductProjection:
+    """Store one run with a claimed execution, bound to `binding` or to no configuration."""
     projection = local_product_projection(cache)
     config_id, registry_version, package_checksum = binding or (None, None, None)
     projection.create_run(
@@ -53,15 +52,17 @@ def _stored_run(cache: Path, binding: tuple[str, int, str] | None) -> ProductPro
             actor="owner",
             started_at=datetime.now(timezone.utc),
             phase="accepted",
+            prefect_executions=(
+                PrefectExecutionLink(
+                    flow_run_id=FLOW_RUN_ID,
+                    purpose=stage,
+                    attempt=1,
+                    claimed_at=datetime.now(timezone.utc),
+                    claiming_worker_id=WORKER_ID,
+                ),
+            ),
             summary={"sync_name": "inventory"},
         )
-    )
-    append_execution(
-        projection,
-        RUN_ID,
-        PrefectExecutionLink(
-            flow_run_id=FLOW_RUN_ID, purpose="plan", attempt=1, submitted_at=datetime.now(timezone.utc)
-        ),
     )
     return projection
 
@@ -71,7 +72,7 @@ def constructed(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     """Claim as a known worker, and record every runtime or write guard the stage constructs."""
     built: list[str] = []
     monkeypatch.setenv("PREFECT__WORKER_ID", WORKER_ID)
-    monkeypatch.setattr(service_flow, "_prefect_flow_run_id", lambda: FLOW_RUN_ID)
+    monkeypatch.setattr(service_flow, "_claim_current_execution", lambda *_args: (FLOW_RUN_ID, WORKER_ID))
     monkeypatch.setattr(service_flow, "_require_current_worker_identity", lambda *_args: None)
     monkeypatch.setattr(service_flow, "_run_logger", lambda: (logging.getLogger("test-service"), False))
     monkeypatch.setattr(service_flow, "resolve_runtime_instance", lambda *_args, **_kwargs: built.append("runtime"))
@@ -90,7 +91,7 @@ def test_a_stored_run_without_a_configuration_gets_one_fixed_refusal(
     carrier: Carrier,
 ) -> None:
     """Every stage refuses with the same text, before a runtime, an artifact or a guard exists."""
-    projection = _stored_run(tmp_path / "product", None)
+    projection = _stored_run(tmp_path / "product", None, stage)
     monkeypatch.setattr(service_flow, "_runtime", lambda: projection)
 
     with pytest.raises(RuntimeError) as refusal:

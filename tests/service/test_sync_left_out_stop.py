@@ -121,7 +121,7 @@ class _Harness:
     def admit_apply(self) -> MutationReceipt:
         """Reserve the confirmed apply through the store's normal write admission."""
         reserved, _created = self.projection.reserve_mutation(
-            _receipt("m-confirmed-apply", run_id=_RUN_ID, operation="apply"), admit_write=True
+            _receipt(self.projection, "m-confirmed-apply", run_id=_RUN_ID, operation="apply"), admit_write=True
         )
         return reserved
 
@@ -148,7 +148,7 @@ def _harness(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, report: PlanRep
     binding = (registered.config_id, registered.registry_version, registered.package_checksum)
     # Created with its write admission in one reservation, as `RunService.create_run` does.
     created, _new = projection.reserve_mutation(
-        _receipt("m-sync", run_id=_RUN_ID, operation="sync"),
+        _receipt(projection, "m-sync", run_id=_RUN_ID, operation="sync"),
         run=ProductRun(
             run_id=_RUN_ID,
             operation="sync",

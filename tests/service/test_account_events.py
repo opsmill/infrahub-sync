@@ -130,7 +130,7 @@ def test_each_account_action_writes_one_event_that_names_the_account_acted_on(
 def test_every_account_event_type_matches_the_pattern_of_the_store() -> None:
     names = [name for name in dir(event_types) if name.startswith("ACCOUNT_")]
 
-    assert len(names) == 13
+    assert len(names) == 14
     for name in names:
         value = getattr(event_types, name)
         assert value.startswith("infrahub_sync.account.")

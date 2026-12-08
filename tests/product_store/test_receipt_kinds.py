@@ -69,10 +69,10 @@ _ADAPTER_ACTIVATION_SQLITE_CHECK = (
     "AND NEW.run_id IS NULL AND NEW.prefect_key IS NULL AND NEW.target_run_id IS NULL AND NEW.flow_run_id IS NULL)"
 )
 _CURRENT_SQLITE_TRIGGERS = {
-    "mutation_receipts_kinds_with_adapter_source_insert",
-    "mutation_receipts_kinds_with_adapter_source_update",
+    "mutation_receipts_kinds_with_account_role_insert",
+    "mutation_receipts_kinds_with_account_role_update",
 }
-_CURRENT_CONSTRAINT = "mutation_receipts_kinds_with_adapter_source"
+_CURRENT_CONSTRAINT = "mutation_receipts_kinds_with_account_role"
 _INSERT_RECEIPT = (
     "INSERT INTO mutation_receipts (receipt_id, actor, key_digest, operation, request_fingerprint, "
     "resource_kind, resource_id, run_id, state, created_at, updated_at) "

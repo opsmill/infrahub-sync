@@ -10,7 +10,6 @@ import {
   differsFromOpening,
   formValuesOf,
   lateStartLabel,
-  OWNER_ONLY_TEXT,
   type ScheduleAction,
   scheduleActions,
   scheduleErrorField,
@@ -25,6 +24,7 @@ function schedule(over: Partial<Schedule> = {}): Schedule {
     registry_version: 3,
     cron: "0 2 * * *",
     timezone: "Europe/Paris",
+    operation: "sync",
     write_target: "branch-review",
     write_when_left_out: false,
     overlap_policy: "reject",
@@ -39,73 +39,94 @@ function schedule(over: Partial<Schedule> = {}): Schedule {
   };
 }
 
-const me = (actor: string, administrator = false): Principal => ({
+const me = (
+  actor: string,
+  permissions: Principal["permissions"] = [],
+  administrator = false
+): Principal => ({
   actor,
   administrator,
+  handoff_required_for: [],
+  roles: [],
+  permissions,
   approval_required: false,
   source_builds: true,
   prebuilt_installs: true,
 });
 
-const OWNER = me("alice");
-const ADMIN = me("root", true);
-const OTHER = me("bob");
+const READ: Principal["permissions"] = ["read-plan-schedules", "read-write-schedules"];
+const OWNER = me("alice", [...READ, "manage-write-schedules"]);
+// Accounts with part of the schedule permissions, as an older Sync API can answer.
+const WRITE_MANAGER = me("bob", [...READ, "manage-write-schedules"]);
+const PLAN_MANAGER = me("carol", ["read-plan-schedules", "manage-plan-schedules"]);
+const READER = me("dave", READ);
+const ADMIN = me("root", [...READ, "manage-plan-schedules", "manage-write-schedules"], true);
+const PLAN: Partial<Schedule> = { operation: "plan", write_target: null };
 
-type Row = [string, Principal | undefined, Partial<Schedule>, ScheduleAction, boolean, boolean];
+type Row = [string, Principal | undefined, Partial<Schedule>, ScheduleAction, boolean];
 
 describe("scheduleActions", () => {
   it.each<Row>([
-    ["owner may change", OWNER, {}, "change", true, true],
-    ["owner may delete", OWNER, {}, "delete", true, true],
-    ["owner may pause an active schedule", OWNER, {}, "pause", true, true],
-    ["owner sees no take-over", OWNER, {}, "take-over", false, false],
-    ["administrator may change", ADMIN, {}, "change", true, true],
-    ["administrator who is not owner may take over", ADMIN, {}, "take-over", true, true],
+    ["owner may change", OWNER, {}, "change", true],
+    ["owner may delete", OWNER, {}, "delete", true],
+    ["owner may pause an active schedule", OWNER, {}, "pause", true],
+    ["owner sees no take-over", OWNER, {}, "take-over", false],
+    [
+      "another account that manages write schedules may change one",
+      WRITE_MANAGER,
+      {},
+      "change",
+      true,
+    ],
+    [
+      "another account that manages write schedules may take one over",
+      WRITE_MANAGER,
+      {},
+      "take-over",
+      true,
+    ],
+    ["administrator who is not owner may take over", ADMIN, {}, "take-over", true],
     [
       "administrator who is owner sees no take-over",
-      me("alice", true),
+      me("alice", ADMIN.permissions, true),
       {},
       "take-over",
       false,
-      false,
     ],
-    ["other account sees change, unavailable", OTHER, {}, "change", true, false],
-    ["other account sees pause, unavailable", OTHER, {}, "pause", true, false],
-    ["other account sees no take-over", OTHER, {}, "take-over", false, false],
-    ["me undefined: change available", undefined, {}, "change", true, true],
-    ["me undefined: no take-over", undefined, {}, "take-over", false, false],
-    ["me undefined: pause available when active", undefined, {}, "pause", true, true],
-    ["me undefined: resume hidden when active", undefined, {}, "resume", false, false],
-    ["deleted: no change", ADMIN, { state: "deleted" }, "change", false, false],
-    ["deleted: no delete", OWNER, { state: "deleted" }, "delete", false, false],
-    ["deleted: no take-over", ADMIN, { state: "deleted" }, "take-over", false, false],
-    ["deleted: no resume", undefined, { state: "deleted" }, "resume", false, false],
+    ["reader sees no change", READER, {}, "change", false],
+    ["reader sees no pause", READER, {}, "pause", false],
+    ["reader sees no delete", READER, {}, "delete", false],
+    ["reader sees no take-over", READER, {}, "take-over", false],
+    ["reader sees no resume", READER, { state: "paused" }, "resume", false],
+    ["plan schedule manager sees a write schedule read-only", PLAN_MANAGER, {}, "change", false],
+    ["plan schedule manager may change a plan schedule", PLAN_MANAGER, PLAN, "change", true],
+    ["plan schedule manager may take over a plan schedule", PLAN_MANAGER, PLAN, "take-over", true],
+    ["write schedule manager sees a plan schedule read-only", WRITE_MANAGER, PLAN, "pause", false],
+    ["me undefined: change shown", undefined, {}, "change", true],
+    ["me undefined: no take-over", undefined, {}, "take-over", false],
+    ["me undefined: pause shown when active", undefined, {}, "pause", true],
+    ["me undefined: resume hidden when active", undefined, {}, "resume", false],
+    ["deleted: no change", ADMIN, { state: "deleted" }, "change", false],
+    ["deleted: no delete", OWNER, { state: "deleted" }, "delete", false],
+    ["deleted: no take-over", ADMIN, { state: "deleted" }, "take-over", false],
+    ["deleted: no resume", undefined, { state: "deleted" }, "resume", false],
     [
-      "deleted owner: other account cannot change",
-      OTHER,
-      { owner: "Deleted account 3f2a9c" },
-      "change",
-      true,
-      false,
-    ],
-    [
-      "deleted owner: administrator may take over",
-      ADMIN,
+      "deleted owner: another account may take over",
+      WRITE_MANAGER,
       { owner: "Deleted account 3f2a9c" },
       "take-over",
       true,
-      true,
     ],
-    ["pause hidden when paused", OWNER, { state: "paused" }, "pause", false, false],
-    ["pause hidden when stopped", OWNER, { state: "stopped" }, "pause", false, false],
-    ["resume when paused", OWNER, { state: "paused" }, "resume", true, true],
-    ["resume when stopped", OWNER, { state: "stopped" }, "resume", true, true],
-    ["resume hidden when active", OWNER, {}, "resume", false, false],
-  ])("%s", (_name, account, over, action, shown, available) => {
+    ["pause hidden when paused", OWNER, { state: "paused" }, "pause", false],
+    ["pause hidden when stopped", OWNER, { state: "stopped" }, "pause", false],
+    ["resume when paused", OWNER, { state: "paused" }, "resume", true],
+    ["resume when stopped", OWNER, { state: "stopped" }, "resume", true],
+    ["resume hidden when active", OWNER, {}, "resume", false],
+  ])("%s", (_name, account, over, action, shown) => {
     const access = scheduleActions(account, schedule(over))[action];
     expect(access.shown).toBe(shown);
-    expect(access.available).toBe(available);
-    expect(access.unavailableReason).toBe(shown && !available ? OWNER_ONLY_TEXT : undefined);
+    expect(access.available).toBe(shown);
+    expect(access.unavailableReason).toBeUndefined();
   });
 });
 
@@ -128,9 +149,9 @@ describe("stateView", () => {
       {
         label: "Stopped",
         panel: {
-          text: "The account that owns this schedule is disabled or deleted.",
+          text: "The account that owns this schedule, alice, is disabled or deleted.",
           action:
-            "An administrator takes the schedule over, or enables the owner's account and resumes the schedule. A deleted account cannot be enabled again.",
+            "Another account takes the schedule over, or an administrator enables the owner's account and the schedule is resumed. A deleted account cannot be enabled again.",
           offers: ["take-over"],
         },
       },
@@ -230,6 +251,37 @@ describe("changeRequest", () => {
   });
 });
 
+describe("changeRequest between plan only and plan and write", () => {
+  const sync = formValuesOf(
+    schedule({ write_target: "default-branch", write_when_left_out: true })
+  );
+  const plan = formValuesOf(schedule({ operation: "plan", write_target: null }));
+
+  it("sends only the operation for a change to plan only", () => {
+    const form = {
+      ...sync,
+      operation: "plan" as const,
+      write_target: null,
+      write_when_left_out: false,
+    };
+    expect(changedFields(sync, form)).toEqual(["operation"]);
+    expect(changeRequest(sync, form, "")).toEqual({ operation: "plan" });
+  });
+
+  it("sends the operation and the chosen write target for a change to plan and write", () => {
+    const form = { ...plan, operation: "sync" as const, write_target: "branch-review" };
+    expect(changeRequest(plan, form, "")).toEqual({
+      operation: "sync",
+      write_target: "branch-review",
+    });
+  });
+
+  it("sends no write target while none is chosen", () => {
+    const form = { ...plan, operation: "sync" as const, write_target: null };
+    expect(changeRequest(plan, form, "")).toEqual({ operation: "sync" });
+  });
+});
+
 describe("changedFields", () => {
   const opening = formValuesOf(schedule());
 
@@ -299,12 +351,21 @@ describe("createRequest", () => {
       registry_version: 3,
       cron: "0 2 * * *",
       timezone: "Europe/Paris",
+      operation: "sync",
       write_target: "branch-review",
       write_when_left_out: false,
       overlap_policy: "reject",
       start_late_by_at_most_seconds: 3600,
     });
     expect(createRequest(form, "nightly", "c-1", "first").reason).toBe("first");
+  });
+
+  it("sends no write setting for a plan schedule", () => {
+    const form = { ...formValuesOf(schedule()), operation: "plan" as const, write_target: null };
+    const request = createRequest(form, "nightly", "c-1", "");
+    expect(request.operation).toBe("plan");
+    expect(Object.keys(request)).not.toContain("write_target");
+    expect(Object.keys(request)).not.toContain("write_when_left_out");
   });
 });
 

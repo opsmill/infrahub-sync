@@ -29,6 +29,7 @@ pytest.importorskip("prefect")
 
 from fastapi.testclient import TestClient
 
+from infrahub_sync.account_roles import Role
 from infrahub_sync.adapter_files.archive import ArchiveLimits
 from infrahub_sync.adapter_files.libraries import packaged_provided_libraries
 from infrahub_sync.adapter_files.names import ImageAdapterFile
@@ -158,7 +159,8 @@ def deployment(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Callable[...,
 
     def build(**changes: Any) -> Deployment:  # noqa: ANN401
         settings = _settings(**changes)
-        api = build_account_api(tmp_path, monkeypatch, adapter_settings=settings)
+        api = build_account_api(tmp_path, monkeypatch, adapter_settings=settings, alice_roles=(Role.ADAPTER_MANAGER,))
+        api.add("observer")
         return Deployment(api, tmp_path.resolve(), settings)
 
     return build
@@ -288,6 +290,31 @@ def test_an_install_lists_the_configurations_that_are_not_valid_and_makes_the_ve
     active = site.api.store.read_active_version("sample")
     assert active is not None
     assert active.adapter_version == "2.0.0"
+
+
+def test_an_adapter_manager_who_is_not_an_administrator_installs_and_activates_a_version_that_configurations_use(
+    deployment: Callable[..., Deployment],
+) -> None:
+    """No administrator check applies to an install or an activation that changes what registered runs use."""
+    site = deployment()
+    assert site.install(_file(), account="alice").status_code == 201
+    package = sample_package_data("sample-prod")
+    site.api.store.create_configuration(ConfigurationPackage.model_validate(package))
+
+    installed = site.install(_file(version="1.1.0"), account="alice")
+
+    assert installed.status_code == 201, installed.text
+    assert installed.json()["summary"] == {"validated": 1, "not_valid": 0}
+    _later(site)
+    headers = {**site.api.token_headers("alice"), "Idempotency-Key": _key()}
+    activated = site.send(
+        "POST", "/adapters/sample/activate", headers=headers, json={"version": "1.0.0", "reason": REASON}
+    )
+    assert activated.status_code == 200, activated.text
+    assert activated.json()["summary"] == {"validated": 1, "not_valid": 0}
+    active = site.api.store.read_active_version("sample")
+    assert active is not None
+    assert active.adapter_version == "1.0.0"
 
 
 def test_a_stored_version_that_sets_source_adapter_is_listed_as_not_valid(
@@ -890,6 +917,25 @@ def test_a_name_of_the_image_with_the_option_is_installed_and_the_override_is_re
     assert listed["active"]["reserved_name_override"] is True
 
 
+def test_an_adapter_manager_who_is_not_an_administrator_uses_the_option_and_the_override_is_recorded(
+    deployment: Callable[..., Deployment],
+) -> None:
+    """The option needs no administrator: it is the trust of installing and activating any prebuilt file."""
+    site = deployment(image_adapter_names=IMAGE_NAMES)
+    alice = site.api.identifier("alice")
+
+    response = site.install(_file(name="netbox", version="1.5.1"), account="alice", allow_reserved_name=True)
+
+    assert response.status_code == 201, response.text
+    assert response.json()["reserved_name_override"] is True
+    (entry,) = site.api.store.read_adapter_history("netbox").items
+    assert (entry.action, entry.actor, entry.reserved_name_override) == ("install", alice, True)
+    (event,) = site.events(INSTALLED)
+    assert event.actor == alice
+    assert event.details is not None
+    assert event.details.reserved_name_override is True
+
+
 @pytest.mark.parametrize("name", ["infrahub", "genericrestapi"])
 def test_the_option_does_not_install_a_name_that_is_part_of_sync(
     deployment: Callable[..., Deployment], name: str
@@ -1153,19 +1199,19 @@ def test_a_failure_of_the_object_store_answers_503_and_records_nothing(
 # --- Who may act (FR-016, FR-017) ---------------------------------------------------------------
 
 
-def test_an_account_that_is_not_an_administrator_is_refused_and_the_refusal_is_recorded(
+def test_an_account_without_manage_adapters_is_refused_and_the_refusal_is_recorded(
     deployment: Callable[..., Deployment],
 ) -> None:
     site = deployment()
 
-    response = site.install(_file(), account="alice")
+    response = site.install(_file(), account="observer")
 
     assert (response.status_code, _error(response)["code"]) == (403, "forbidden")
     assert site.rows() == []
     assert site.objects() == []
     (event,) = site.events()
     assert (event.event_type, event.operation, event.outcome) == (REFUSED, "adapter-install", "refused-authorization")
-    assert event.actor == site.api.identifier("alice")
+    assert event.actor == site.api.identifier("observer")
     assert event.details is not None
     assert event.details.cause == "manage-adapters"
     assert event.details.sha256 is None
@@ -1174,7 +1220,7 @@ def test_an_account_that_is_not_an_administrator_is_refused_and_the_refusal_is_r
 def test_a_refused_account_is_answered_before_the_file_limit_is_applied(deployment: Callable[..., Deployment]) -> None:
     site = deployment()
 
-    response = site.install(b"\0" * (LIMITS.max_file_bytes + 1), account="alice")
+    response = site.install(b"\0" * (LIMITS.max_file_bytes + 1), account="observer")
 
     assert (response.status_code, _error(response)["code"]) == (403, "forbidden")
     assert [event.outcome for event in site.events()] == ["refused-authorization"]
@@ -1197,7 +1243,7 @@ class _CountingBody:
 
 UNREAD_REFUSALS: dict[str, tuple[str | None, bool, int, str]] = {
     # The account, whether the request has a key, and the answer.
-    "an-account-that-is-not-an-administrator": ("alice", True, 403, "forbidden"),
+    "an-account-without-manage-adapters": ("observer", True, 403, "forbidden"),
     "no-token": (None, True, 401, "unauthenticated"),
     "no-idempotency-key": ("root", False, 422, "idempotency-key-required"),
     "a-stated-length-above-the-limit": ("root", True, 413, "adapter-file-too-large"),
@@ -1238,7 +1284,7 @@ def test_an_accepted_install_reads_the_body(deployment: Callable[..., Deployment
     assert counting.parts_read > 0
 
 
-def test_any_account_lists_the_adapters_and_views_an_adapter_and_a_version(
+def test_an_adapter_manager_lists_the_adapters_and_views_an_adapter_and_a_version(
     deployment: Callable[..., Deployment],
 ) -> None:
     site = deployment()
@@ -1258,7 +1304,7 @@ def test_any_account_lists_the_adapters_and_views_an_adapter_and_a_version(
         "version": "1.0.0",
         "sha256": hashlib.sha256(data).hexdigest(),
         "origin": "api",
-        "origin_text": "installed by an administrator",
+        "origin_text": "installed through the Sync API",
         "source": {
             "kind": "file",
             "sha256": None,

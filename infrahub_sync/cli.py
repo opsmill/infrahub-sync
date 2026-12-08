@@ -29,6 +29,7 @@ import yaml
 from pydantic import ValidationError
 
 from infrahub_sync import cli_accounts, cli_adapters, cli_credentials, cli_session
+from infrahub_sync.account_roles import permission_requirement
 from infrahub_sync.adapter_files.archive import AdapterFileError
 from infrahub_sync.adapter_files.declaration import AdapterDeclarationError
 from infrahub_sync.client import (
@@ -159,6 +160,7 @@ _WRITE_WHEN_LEFT_OUT_HELP = (
     "instead of stopping after the plan. Applies only to a schedule that writes to the default branch; the Sync "
     "API refuses it for branch review."
 )
+_PLAN_ONLY_HELP = "Each run saves a plan for review and writes nothing: no branch, no proposed change."
 _WRITE_TO_DEFAULT_BRANCH_HELP = (
     "Write each run to the branch that a sync run of the configuration writes to, with no proposed change. "
     "Without this option each run writes to a new branch and opens a proposed change for review. A Sync API "
@@ -482,9 +484,15 @@ def _account_message(error: SyncClientError) -> tuple[tuple[str, object], ...]:
     """Return the fixed message of a refusal of an account or credential route, as one more error field."""
     if not isinstance(error, APIError) or isinstance(error, ConfigsAPIError):
         return ()
-    message = cli_accounts.ACCOUNT_ERROR_MESSAGES.get(error.code) or cli_credentials.error_message(
-        error.status, error.code
-    )
+    if error.required_permissions:
+        return (("message", permission_requirement(error.required_permissions)),)
+    if error.status == 403 and error.code == "forbidden" and error.details:
+        permission = error.details.get("permission")
+        if permission == "manage-credentials":
+            return (("message", "this action requires the Credential Manager role or an administrator"),)
+        if permission == "manage-adapters":
+            return (("message", "this action requires the Adapter Manager role or an administrator"),)
+    message = cli_accounts.error_message(error) or cli_credentials.error_message(error.status, error.code)
     return () if message is None else (("message", message),)
 
 
@@ -1229,7 +1237,7 @@ def configs_convert(  # pylint: disable=too-many-arguments
     every other command. The Infrahub adapter is part of Sync: a configuration
     whose source is Infrahub needs neither, and the command refuses
     --adapter-file for it. A source adapter that has no active version in the
-    Sync API is refused. An administrator can install it with
+    Sync API is refused. An Adapter Manager can install it with
     `infrahub-sync adapters install`, or you can pass --adapter-file with its adapter file.
 
     \b
@@ -1245,7 +1253,7 @@ def configs_convert(  # pylint: disable=too-many-arguments
     authentication, with `credential: <name>`, and holds no credential setting.
     The report lists each stored credential to create, with the fields it needs
     (a token, or a username and a password) and its command, for example
-    `infrahub-sync credentials create netbox-token`. An administrator runs each
+    `infrahub-sync credentials create netbox-token`. A Credential Manager runs each
     command before the package is registered; the command asks for the value.
     The report also lists each address with its origin (a flag, a v2 variable,
     or config.yml), each dropped key with its reason, and notes. It warns when
@@ -2417,6 +2425,9 @@ def whoami_cmd(ctx: typer.Context) -> None:
             (
                 ("actor", principal.actor),
                 ("administrator", principal.administrator),
+                ("roles", ", ".join(role.value for role in principal.roles) or "none"),
+                ("permissions", ", ".join(permission.value for permission in principal.permissions) or "none"),
+                *cli_accounts.handoff_fields(principal.handoff_required_for),
                 ("approval_required", principal.approval_required),
                 ("source_builds", principal.source_builds),
             )
@@ -2997,8 +3008,8 @@ def events_cmd(
 # The action each reason of a stopped schedule needs (data-model.md, state transitions).
 _STOPPED_ACTIONS = {
     "owner-not-found": (
-        "an administrator takes the schedule over with `schedules take-over`, or enables the owner's account "
-        "and the schedule is resumed"
+        "another account takes the schedule over with `schedules take-over`; or an administrator or an Account "
+        "Manager enables the owner's account and the schedule is resumed"
     ),
     "approval-required": (
         "change the write target to branch review with `schedules change SCHEDULE --write-to-branch-review`; "
@@ -3185,7 +3196,7 @@ def _adapter_action_warnings(wait: ScheduleAdapterRefusalResource) -> list[str]:
     )
     return [
         f"warning: this schedule waits for an install or an activation of its adapter: {_refusal_text(wait)}",
-        f"hint: `infrahub-sync runs show {wait.run_id}` gives the cause and the next action; an administrator "
+        f"hint: `infrahub-sync runs show {wait.run_id}` gives the cause and the next action; an Adapter Manager "
         f"installs another version with `infrahub-sync adapters install`, or makes a kept version active with "
         f"{activate}",
     ]
@@ -3244,6 +3255,11 @@ def schedules_create(  # pylint: disable=too-many-arguments
     version: int = typer.Option(..., "--version", min=1, help="The configuration version each run synchronizes."),
     cron: str = typer.Option(..., "--cron", help='Cron expression with five fields, such as "0 2 * * *".'),
     timezone: str = typer.Option("UTC", "--timezone", help="Time zone of the cron expression, such as Europe/Paris."),
+    plan_only: bool = typer.Option(
+        False,  # noqa: FBT003
+        "--plan-only",
+        help=_PLAN_ONLY_HELP,
+    ),
     write_to_default_branch: bool = typer.Option(
         False,  # noqa: FBT003
         "--write-to-default-branch",
@@ -3263,9 +3279,17 @@ def schedules_create(  # pylint: disable=too-many-arguments
 
     By default each run writes to a new branch and opens a proposed change for review in Infrahub.
     With `--write-to-default-branch`, each run writes to the branch that a `sync` run of the
-    configuration writes to; a Sync API that requires an approved plan refuses it. The Sync API
+    configuration writes to; a Sync API that requires an approved plan refuses it. With `--plan-only`,
+    each run saves a plan and writes nothing, and the command takes no write option. The Sync API
     validates the cron expression and the time zone. The output shows the schedule with `next_start_at`.
     """
+    if plan_only and (write_to_default_branch or write_when_left_out is not None):
+        typer.echo(
+            "error: --plan-only takes no --write-to-default-branch, --write-when-left-out or "
+            "--no-write-when-left-out, because a plan schedule writes nothing",
+            err=True,
+        )
+        raise typer.Exit(2)
     with _client_errors():
         client = _client(ctx)
         config_id = _config_id(ctx, config)
@@ -3273,6 +3297,7 @@ def schedules_create(  # pylint: disable=too-many-arguments
         given: dict[str, object] = {
             name: value
             for name, value in (
+                ("operation", "plan" if plan_only else None),
                 ("write_target", "default-branch" if write_to_default_branch else None),
                 ("write_when_left_out", write_when_left_out),
                 ("overlap_policy", None if overlap_policy is None else overlap_policy.value),
@@ -3300,11 +3325,17 @@ def schedules_create(  # pylint: disable=too-many-arguments
 
 
 @schedules_app.command("list")
-def schedules_list(
+def schedules_list(  # pylint: disable=too-many-arguments
     ctx: typer.Context,
+    *,
     config: str | None = typer.Option(None, "--config", help=f"Only schedules of this configuration. {_CONFIG_HELP}"),
     state: str | None = typer.Option(
         None, "--state", help="Only schedules in this state: active, paused, stopped or deleted."
+    ),
+    plan_only: bool | None = typer.Option(
+        None,
+        "--plan-only/--plan-and-write",
+        help="Only plan schedules, or only write schedules. Without either, every schedule the account may view.",
     ),
     limit: int | None = typer.Option(None, "--limit", min=1, max=MAX_LIMIT, help=_LIMIT_HELP),
     all_pages: bool = typer.Option(False, "--all", help=_ALL_HELP),  # noqa: FBT003
@@ -3314,14 +3345,19 @@ def schedules_list(
     Deleted schedules are left out unless `--state deleted` is given. A schedule that is stopped, whose runs are
     refused for their adapter, or that is not yet handed to the task manager adds warning lines on standard error.
     """
+    operation = None if plan_only is None else ("plan" if plan_only else "sync")
     with _client_errors():
         client = _client(ctx)
         config_id = _config_id(ctx, config) if config is not None else None
         _echo_list(
             "schedules",
             all_pages=all_pages,
-            every_item=lambda: client.iter_schedules(config_id=config_id, state=state, limit=limit),
-            first_page=lambda: client.list_schedules(config_id=config_id, state=state, limit=limit),
+            every_item=lambda: client.iter_schedules(
+                config_id=config_id, state=state, operation=operation, limit=limit
+            ),
+            first_page=lambda: client.list_schedules(
+                config_id=config_id, state=state, operation=operation, limit=limit
+            ),
             write=_echo_schedule_rows,
         )
 
@@ -3350,6 +3386,14 @@ def schedules_change(  # pylint: disable=too-many-arguments
     version: int | None = typer.Option(None, "--version", min=1, help="The configuration version each run uses."),
     cron: str | None = typer.Option(None, "--cron", help="New cron expression with five fields."),
     timezone: str | None = typer.Option(None, "--timezone", help="New time zone of the cron expression."),
+    plan_only: bool | None = typer.Option(
+        None,
+        "--plan-only/--plan-and-write",
+        help=(
+            "Make each run save a plan only, or plan and write (needs a write target: "
+            "--write-to-branch-review or --write-to-default-branch)."
+        ),
+    ),
     write_to_default_branch: bool | None = typer.Option(
         None, "--write-to-default-branch/--write-to-branch-review", help=_WRITE_TARGET_CHANGE_HELP
     ),
@@ -3363,8 +3407,12 @@ def schedules_change(  # pylint: disable=too-many-arguments
     reason: str | None = typer.Option(None, "--reason", help=_REASON_HELP),
     idempotency_key: str | None = typer.Option(None, "--idempotency-key", help=_IDEMPOTENCY_KEY_HELP),
 ) -> None:
-    """Change one or more settings of a schedule. The output shows the schedule with its new `next_start_at`."""
+    """Change one or more settings of a schedule. The output shows the schedule with its new `next_start_at`.
+
+    A change makes you the owner: the next runs record you as their actor.
+    """
     changes = {
+        "operation": None if plan_only is None else ("plan" if plan_only else "sync"),
         "registry_version": version,
         "cron": cron,
         "timezone": timezone,
@@ -3378,7 +3426,8 @@ def schedules_change(  # pylint: disable=too-many-arguments
     }
     if all(value is None for value in changes.values()):
         typer.echo(
-            "error: schedules change needs at least one of --version, --cron, --timezone, "
+            "error: schedules change needs at least one of --plan-only or --plan-and-write, --version, --cron, "
+            "--timezone, "
             "--write-to-default-branch or --write-to-branch-review, "
             "--write-when-left-out or --no-write-when-left-out, --overlap-policy and --start-late-by-at-most",
             err=True,
@@ -3483,8 +3532,9 @@ def schedules_take_over(
     reason: str | None = typer.Option(None, "--reason", help=_REASON_HELP),
     idempotency_key: str | None = typer.Option(None, "--idempotency-key", help=_IDEMPOTENCY_KEY_HELP),
 ) -> None:
-    """Become the owner of a schedule; only an administrator may. Its runs then record you as their actor.
+    """Become the owner of a schedule.
 
+    Its runs then record you as their actor, and the Sync API checks at each start that your account is active.
     A schedule that stopped because its owner's account is disabled or deleted becomes active again.
     """
     with _client_errors():
@@ -3549,7 +3599,7 @@ def demo_prepare_netbox_cmd(
 ) -> None:
     """Prepare the NetBox demo import: load its schema, create the import branch, register `from-netbox`.
 
-    Before you run it, an administrator stores the credentials that the configuration names:
+    Before you run it, a Credential Manager stores the credentials that the configuration names:
 
     infrahub-sync credentials create netbox-token
 

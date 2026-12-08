@@ -255,6 +255,23 @@ describe("eventText of a change", () => {
     });
   });
 
+  it("writes a change between plan only and plan and write, with no write target for a plan", () => {
+    expect(
+      changed({
+        changes: [
+          { field: "operation", before: "sync", after: "plan" },
+          { field: "write_target", before: "branch-review", after: null },
+        ],
+      })
+    ).toEqual({
+      text: "Settings changed",
+      changes: [
+        "Each run: plan and write → plan only",
+        "Write target: branch review → none, plan only",
+      ],
+    });
+  });
+
   it("writes one line per changed setting, in the order recorded", () => {
     expect(
       changed({

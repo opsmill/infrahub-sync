@@ -572,6 +572,7 @@ def test_a_create_schedule_request_applies_the_defaults_of_the_contract() -> Non
         "registry_version": 3,
         "cron": "0 2 * * *",
         "timezone": "UTC",
+        "operation": "sync",
         "write_target": "branch-review",
         "write_when_left_out": False,
         "overlap_policy": "reject",
@@ -793,6 +794,7 @@ def test_a_schedule_resource_reads_every_field_of_the_contract() -> None:
 
 def test_a_schedule_resource_declares_the_fields_of_the_contract() -> None:
     assert set(ScheduleResource.model_fields) == {
+        "operation",
         "schedule_id",
         "name",
         "config_id",

@@ -22,6 +22,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from infrahub_sync.configuration.capabilities import PACKAGED_DECLARATIONS
+from tests.helpers.write_account import write_account
 
 pytest.importorskip("prefect")
 pytest.importorskip("opsmill_prefect_extras")
@@ -62,6 +63,8 @@ from tests.service.execution_fixtures import (  # noqa: E402
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
+
+    from infrahub_sync.product_store import ProductProjection
 
 # NetBox is only the example source here; the loading step is not under test (tests/conftest.py).
 pytestmark = pytest.mark.usefixtures("netbox_runs_without_adapter_row")
@@ -127,11 +130,11 @@ def _lock_timeout() -> BaseException:
     return psycopg.errors.LockNotAvailable("canceling statement due to lock timeout")
 
 
-def _receipt(receipt_id: str, *, run_id: str, operation: str) -> MutationReceipt:
+def _receipt(projection: ProductProjection, receipt_id: str, *, run_id: str, operation: str) -> MutationReceipt:
     now = datetime.now(timezone.utc)
     return MutationReceipt(
         receipt_id=receipt_id,
-        actor="owner",
+        actor=write_account(projection),
         key_digest=sha256(receipt_id.encode()).hexdigest(),
         operation=operation,
         target_run_id=run_id,
@@ -191,7 +194,7 @@ def _prepare(  # noqa: PLR0913, PLR0915 - one harness knob per collaborator a ca
         )
     )
     admitted, _created = projection.reserve_mutation(
-        _receipt("m-write", run_id=run_id, operation=stage), admit_write=True
+        _receipt(projection, "m-write", run_id=run_id, operation=stage), admit_write=True
     )
     projection.add_prefect_execution(
         run_id,
@@ -393,7 +396,7 @@ def _open_write_of_another_run(
         )
     )
     admitted, _created = projection.reserve_mutation(
-        _receipt(f"m-{run_id}", run_id=run_id, operation="sync"), admit_write=True
+        _receipt(projection, f"m-{run_id}", run_id=run_id, operation="sync"), admit_write=True
     )
     projection.add_prefect_execution(
         run_id,

@@ -19,18 +19,19 @@ import sys
 from dataclasses import dataclass
 from datetime import date, datetime, time, timezone
 from enum import Enum
-from typing import TYPE_CHECKING, NoReturn
+from typing import TYPE_CHECKING, Literal, NoReturn
 
 import typer
 
+from infrahub_sync.account_roles import Role  # noqa: TC001 - resolved at runtime by the public schema.
 from infrahub_sync.cli_session import SavedSession, default_directory, read_session, remove_session, write_session
-from infrahub_sync.client import APIError
+from infrahub_sync.client import APIError, RoleChangeRequest, RoleDecisionRequest
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable
     from contextlib import AbstractContextManager
 
-    from infrahub_sync.client import AccountResource, SyncClient, TokenResource
+    from infrahub_sync.client import AccountResource, RoleRequestResource, SyncClient, TokenResource
 
 API_TOKEN_VARIABLE = "INFRAHUB_SYNC_API_TOKEN"
 PRECEDENCE_NOTICE = (
@@ -40,6 +41,12 @@ LOGIN_HINT = "run infrahub-sync login"
 # Fixed text for each refusal code of the account routes. The client keeps no message text of
 # an answer (see the secret-redaction guideline), so the CLI prints its own text for each code.
 ACCOUNT_ERROR_MESSAGES = {
+    "account-handoff-required": "an administrator must complete independent credential handoff first",
+    "idempotency-conflict": "the idempotency key already identifies a different operation",
+    "role-request-conflict": "the requested change no longer applies or already has a different decision; review the request",
+    "role-request-not-found": "no role request has this identifier",
+    "handoff-password-unchanged": "choose a new password and give it only to the recipient",
+    "handoff-password-changed": "the password changed concurrently; retry the handoff",
     "sign-in-refused": "the account name or the password was not accepted",
     "sign-in-busy": "too many sign-ins are in progress; try again in a few seconds",
     "not-a-session": "this request presents an API token; only a session can be signed out",
@@ -72,7 +79,9 @@ _DATE_ONLY = re.compile(r"\d{4}-\d{2}-\d{2}")
 _END_OF_DAY = time(23, 59, 59)
 
 tokens_app = typer.Typer(help="List, create and delete the API tokens of your account.")
-accounts_app = typer.Typer(help="Manage local accounts. Every command needs an administrator.")
+accounts_app = typer.Typer(
+    help="Manage local accounts. Account Managers administer ordinary accounts. Administrators review role requests."
+)
 
 
 @dataclass(frozen=True)
@@ -101,6 +110,16 @@ def _support() -> CommandSupport:
         message = "the account commands are not registered"
         raise RuntimeError(message)
     return support
+
+
+def error_message(error: APIError) -> str | None:
+    """Describe account refusals using the operation and fixed public codes."""
+    if error.code == "forbidden":
+        if error.operation in {"list_role_requests", "get_account", "list_accounts"}:
+            return "this action requires the Account Manager role or an administrator"
+        if error.operation in {"change_account_role", "decide_role_request", "handoff_account"}:
+            return "this account cannot perform the requested change; ask an independent administrator"
+    return ACCOUNT_ERROR_MESSAGES.get(error.code)
 
 
 class AccountState(str, Enum):
@@ -159,10 +178,17 @@ def _time_text(value: datetime | None) -> str:
     return "-" if value is None else value.isoformat()
 
 
+def handoff_fields(roles: tuple[str, ...]) -> tuple[tuple[str, str], ...]:
+    """Describe which elevations need handoff, when the account is under credential custody."""
+    return (("handoff_required_for", ", ".join(roles)),) if roles else ()
+
+
 def _account_fields(account: AccountResource) -> tuple[tuple[str, object], ...]:
     return (
         ("account", account.name),
         ("administrator", account.administrator),
+        ("roles", ", ".join(role.value for role in account.roles) or "none"),
+        *handoff_fields(account.handoff_required_for),
         ("disabled", account.disabled),
         ("environment_managed", account.environment_managed),
         ("created_at", account.created_at.isoformat()),
@@ -490,6 +516,110 @@ def accounts_enable(
 ) -> None:
     """Enable a disabled account. Its earlier API tokens and sessions are not restored."""
     _set_disabled(ctx, name, disabled=False, reason=reason, as_json=as_json)
+
+
+@accounts_app.command("roles")
+def accounts_roles(ctx: typer.Context, name: str) -> None:
+    """List the built-in roles assigned to one named account."""
+    support = _support()
+    with support.client_errors():
+        account = support.client(ctx).get_account(name)
+        support.echo_fields(
+            (
+                ("account", account.name),
+                ("roles", ", ".join(role.value for role in account.roles) or "none"),
+                *handoff_fields(account.handoff_required_for),
+            )
+        )
+
+
+def _change_role(ctx: typer.Context, name: str, request: RoleChangeRequest, key: str | None) -> None:
+    support = _support()
+    with support.client_errors():
+        result = support.client(ctx).change_account_role(name, request, idempotency_key=key)
+        support.echo_fields(
+            (
+                ("account", result.name),
+                ("role", result.role.value),
+                ("action", result.action),
+                ("state", result.state),
+            )
+        )
+        if result.request_id:
+            support.echo_fields((("request_id", result.request_id),))
+
+
+@accounts_app.command("grant-role")
+def accounts_grant_role(ctx: typer.Context, name: str, role: Role, idempotency_key: str | None = None) -> None:
+    """Grant a role, or submit a request if administrator review is required."""
+    _change_role(ctx, name, RoleChangeRequest(role=role, action="grant"), idempotency_key)
+
+
+@accounts_app.command("revoke-role")
+def accounts_revoke_role(ctx: typer.Context, name: str, role: Role, idempotency_key: str | None = None) -> None:
+    """Revoke a role, or submit a request if administrator review is required."""
+    _change_role(ctx, name, RoleChangeRequest(role=role, action="revoke"), idempotency_key)
+
+
+@accounts_app.command("role-requests")
+def accounts_role_requests(
+    ctx: typer.Context,
+    cursor: str | None = None,
+    limit: int | None = None,
+    as_json: bool = typer.Option(False, "--json", help=_JSON_HELP),  # noqa: FBT003
+) -> None:
+    """List a page of your requests, or all requests as an administrator. Continue with --cursor."""
+    support = _support()
+    with support.client_errors():
+        page = support.client(ctx).list_role_requests(cursor=cursor, limit=limit)
+        if as_json:
+            _echo_json(page.model_dump(mode="json"))
+            return
+        for item in page.items:
+            support.echo_fields(_role_request_fields(item))
+        if page.next_cursor:
+            support.echo_fields((("next_cursor", page.next_cursor),))
+
+
+def _role_request_fields(item: RoleRequestResource) -> tuple[tuple[str, str], ...]:
+    return (
+        ("request_id", item.request_id),
+        ("requester", item.requester),
+        ("account", item.name),
+        ("role", item.role.value),
+        ("action", item.action),
+        ("state", item.state),
+        ("decider", item.decider or "-"),
+    )
+
+
+@accounts_app.command("decide-role-request")
+def accounts_decide_role_request(
+    ctx: typer.Context, request_id: str, decision: Literal["approve", "decline"], idempotency_key: str | None = None
+) -> None:
+    """Approve or decline another account's request as an independent administrator."""
+    support = _support()
+    with support.client_errors():
+        result = support.client(ctx).decide_role_request(
+            request_id, RoleDecisionRequest(decision=decision), idempotency_key=idempotency_key
+        )
+        support.echo_fields(_role_request_fields(result))
+
+
+@accounts_app.command("handoff")
+def accounts_handoff(
+    ctx: typer.Context,
+    name: str,
+    password_stdin: bool = typer.Option(False, "--password-stdin", help=_PASSWORD_STDIN_HELP),  # noqa: FBT003
+    reason: str | None = None,
+) -> None:
+    """Set a recipient-only password as an independent administrator. All earlier sessions and API tokens end."""
+    support = _support()
+    with support.client_errors():
+        client = support.client(ctx)
+        password = _read_password("New recipient password", from_stdin=password_stdin, twice=True)
+        client.handoff_account(name, password, reason=reason)
+        typer.echo(support.display(f"credential handoff complete for {name}"))
 
 
 @accounts_app.command("set-level")

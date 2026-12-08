@@ -21,6 +21,7 @@ from pydantic import (
     model_validator,
 )
 
+from infrahub_sync.account_roles import Permission, Role  # noqa: TC001 - Pydantic resolves these wire enums at runtime.
 from infrahub_sync.adapter_files.git_references import directory_refusal, reference_refusal
 
 if TYPE_CHECKING:
@@ -46,6 +47,7 @@ SCHEMA_CHANGED_NEXT_ACTION = "create and review a new plan before applying again
 TriggerType = Literal["manual", "scheduled"]
 
 # Where the runs of a schedule write: a branch with a proposed change for review, or the default branch.
+ScheduleOperation = Literal["plan", "sync"]
 ScheduleWriteTarget = Literal["branch-review", "default-branch"]
 
 # What a schedule does with a start while a run of its configuration is in progress.
@@ -272,7 +274,7 @@ class ConfigMutationRequest(_RequestModel):
     JSON, which the Sync API parses as `POST /configs/validate` does. The web interface sends
     ``document``, because a browser that parses and serializes the file again can change its
     numbers; the CLI sends ``package``. Exactly one is set. The Sync API checks that rule
-    itself, after the administrator check, so this model shared with it does not; the field
+    itself, after checking publishing rights, so this model shared with it does not; the field
     that is not set is omitted.
 
     ``registered_without_validation`` marks the created version as registered without
@@ -359,6 +361,7 @@ class CreateScheduleRequest(_RequestModel):
     registry_version: int
     cron: str
     timezone: str = "UTC"
+    operation: ScheduleOperation = "sync"
     write_target: ScheduleWriteTarget = "branch-review"
     write_when_left_out: StrictBool = False
     overlap_policy: ScheduleOverlapPolicy = "reject"
@@ -385,6 +388,7 @@ class ChangeScheduleRequest(_RequestModel):
     registry_version: int | None = None
     cron: str | None = None
     timezone: str | None = None
+    operation: ScheduleOperation | None = None
     write_target: ScheduleWriteTarget | None = None
     write_when_left_out: StrictBool | None = None
     overlap_policy: ScheduleOverlapPolicy | None = None
@@ -871,6 +875,9 @@ class PrincipalResource(_ResourceModel):
 
     actor: str
     administrator: bool
+    handoff_required_for: tuple[str, ...] = ()
+    roles: tuple[Role, ...] = ()
+    permissions: tuple[Permission, ...] = ()
     approval_required: bool = False
     source_builds: bool = True
     prebuilt_installs: bool = True
@@ -1058,8 +1065,9 @@ class ScheduleSettingChangeResource(_ResourceModel):
     """
 
     field: str
-    before: StrictBool | StrictInt | str
-    after: StrictBool | StrictInt | str
+    # ``None`` when the setting had no value, such as the write target of a plan schedule.
+    before: StrictBool | StrictInt | str | None = None
+    after: StrictBool | StrictInt | str | None = None
 
 
 class EventDetailsResource(_ResourceModel):
@@ -1194,7 +1202,8 @@ class ScheduleResource(_ResourceModel):
     newer_version: int | None = Field(default=None, ge=1, le=2**63 - 1)
     cron: str
     timezone: str
-    write_target: str = Field(min_length=1)
+    operation: ScheduleOperation = "sync"
+    write_target: str | None = Field(min_length=1)
     write_when_left_out: bool
     # The actor who last turned ``write_when_left_out`` on, and when.
     left_out_set_by: str | None = None
@@ -1770,9 +1779,55 @@ class ValidationReportResource(_ResourceModel):
     next_offset: int | None
 
 
+class RoleChangeRequest(_RequestModel):
+    """Grant or revoke one named ordinary role."""
+
+    role: Role
+    action: Literal["grant", "revoke"]
+
+
+class RoleChangeResource(_ResourceModel):
+    """An applied role decision, bound to the named account."""
+
+    name: str
+    role: Role
+    action: Literal["grant", "revoke"]
+    state: Literal["applied", "pending"] = "applied"
+    request_id: str | None = None
+
+
+class RoleDecisionRequest(_RequestModel):
+    """The administrator's decision about one pending role change."""
+
+    decision: Literal["approve", "decline"]
+
+
+class RoleRequestResource(_ResourceModel):
+    """A role request with its participants' public display names."""
+
+    request_id: str
+    requester: str
+    name: str
+    role: Role
+    action: Literal["grant", "revoke"]
+    state: Literal["pending", "approved", "declined"]
+    created_at: datetime
+    decider: str | None = None
+    decided_at: datetime | None = None
+
+
+class RoleRequestPage(_ResourceModel):
+    """One cursor page of the caller's visible role requests."""
+
+    items: tuple[RoleRequestResource, ...]
+    next_cursor: str | None = None
+
+
 class AccountResource(_ResourceModel):
     """What the Sync API shows of a local account: its name, its level and its state."""
 
+    handoff_required_for: tuple[str, ...] = ()
+    roles: tuple[Role, ...] = ()
     name: str
     administrator: bool
     disabled: bool

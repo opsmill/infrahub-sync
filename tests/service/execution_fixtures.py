@@ -28,6 +28,7 @@ from infrahub_sync.product_store.bundle import BUNDLE_MEDIA_TYPE, PLAN_CHECKPOIN
 from infrahub_sync.service import credential_client
 from infrahub_sync.service.checkpoints import publish_plan_checkpoint
 from infrahub_sync.service.settings import WorkerSettings
+from tests.helpers.write_account import write_account
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -56,7 +57,7 @@ def append_execution(
     reserved, _created = projection.reserve_mutation(
         MutationReceipt(
             receipt_id=receipt_id,
-            actor="owner",
+            actor=write_account(projection) if link.purpose in _WRITE_PURPOSES else "owner",
             key_digest=sha256(f"fixture-key-{ordinal}".encode()).hexdigest(),
             operation=link.purpose,
             target_run_id=run_id,

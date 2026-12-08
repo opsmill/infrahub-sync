@@ -8,10 +8,8 @@ Installing an adapter version selects code that later runs on a worker with the 
 source and of the destination, so the install is the gate of that code. This module reads the
 bytes and the metadata of a file. It never imports, runs or unpacks anything from it (FR-008).
 
-Rights: every mutation names one permission, ``manage-adapters``, which administrators hold
-(FR-017). The check runs in a route dependency, so a caller without it is refused before a byte of
-the body is read. Every signed-in account lists the adapters and views an adapter, a version and
-the history (FR-016, FR-059).
+Installs and activations require manage-adapters. Removing a kept version requires
+delete-adapter-versions. The route checks access before reading a streamed file.
 
 The order of the checks of an install of a prebuilt file (``POST /adapters/install/file``), each
 of which refuses and stores nothing:
@@ -85,6 +83,7 @@ import structlog
 from pydantic import ValidationError
 from starlette.concurrency import run_in_threadpool
 
+from infrahub_sync.account_roles import Permission
 from infrahub_sync.adapter_files.archive import ArchiveLimits
 from infrahub_sync.adapter_files.declaration import INFRAHUB_ADAPTER_NAME
 from infrahub_sync.adapter_files.libraries import check_stored_libraries, packaged_provided_libraries, target_of
@@ -188,12 +187,11 @@ if TYPE_CHECKING:
 
 logger = structlog.get_logger(__name__)
 
-# The one permission of the adapter checks (FR-017). Administrators hold it.
-MANAGE_ADAPTERS: Final = "manage-adapters"
+MANAGE_ADAPTERS: Final = Permission.MANAGE_ADAPTERS.value
 INSTALL_OPERATION: Final = "adapter-install"
 ACTIVATE_OPERATION: Final = "adapter-activate"
 
-FORBIDDEN_MESSAGE = f"this action needs the {MANAGE_ADAPTERS} permission, which administrators hold"
+FORBIDDEN_MESSAGE = "this action requires the Adapter Manager role or an administrator"
 _INSTALL_RESOURCE_KIND: Final = "adapter_install"
 _ACTIVATION_RESOURCE_KIND: Final = "adapter_activation"
 # The event of a caller without the permission, by the operation that it asked for.
@@ -204,7 +202,7 @@ _REFUSAL_EVENT_TYPES: Final = {
 }
 _CHANGED_STATUS: Final = 201
 _UNCHANGED_STATUS: Final = 200
-_ORIGIN_TEXTS: Final = {"image": "from the Sync image", "api": "installed by an administrator"}
+_ORIGIN_TEXTS: Final = {"image": "from the Sync image", "api": "installed through the Sync API"}
 _IDEMPOTENCY_CONFLICT_MESSAGE = "Idempotency-Key was already used by this actor for different content"
 _IN_PROGRESS_MESSAGE = "the matching request is still being processed"
 _NOT_FOUND_MESSAGE = "no adapter version has this name and this version"
@@ -372,15 +370,21 @@ class AdapterActions:
     # ------------------------------------------------------------------
 
     def require_permission(self, principal: Principal, operation: str) -> None:
-        """Refuse a caller that does not hold ``manage-adapters``, and record the refusal.
+        """Check installation and activation rights, or the separate right to delete a version.
 
         Raises:
             ServiceAPIError: ``403 forbidden``.
         """
-        if principal.administrator:
+        permission = Permission.DELETE_ADAPTER_VERSIONS if operation == REMOVE_OPERATION else Permission.MANAGE_ADAPTERS
+        if permission in principal.permissions:
             return
-        self._record_refusal(principal, operation, _Subject(), outcome="refused-authorization", cause=MANAGE_ADAPTERS)
-        raise ServiceAPIError(403, "forbidden", FORBIDDEN_MESSAGE)
+        self._record_refusal(principal, operation, _Subject(), outcome="refused-authorization", cause=permission.value)
+        message = (
+            "removing an adapter version requires an administrator"
+            if permission == Permission.DELETE_ADAPTER_VERSIONS
+            else FORBIDDEN_MESSAGE
+        )
+        raise ServiceAPIError(403, "forbidden", message, details={"permission": permission.value})
 
     # ------------------------------------------------------------------
     # Reads

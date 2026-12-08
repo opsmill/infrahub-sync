@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 
-import { configQuery, runsQuery, versionsQuery } from "#/api/queries";
+import { ConfigurationAccess } from "#/features/configurations/ConfigurationAccess";
 import { ConfigurationPage } from "#/features/configurations/ConfigurationPage";
 
 const positive = (value: unknown) => {
@@ -27,11 +27,6 @@ export const Route = createFileRoute("/configs/$configId")({
       ...(typeof search.kind === "string" && search.kind ? { kind: search.kind } : {}),
     };
   },
-  loader: ({ context: { queryClient }, params: { configId } }) => {
-    void queryClient.prefetchQuery(configQuery(configId));
-    void queryClient.prefetchQuery(versionsQuery(configId));
-    void queryClient.prefetchQuery(runsQuery({ config_id: configId }));
-  },
   component: ConfigurationRoute,
 });
 
@@ -39,12 +34,14 @@ function ConfigurationRoute() {
   const { configId } = Route.useParams();
   const { version, compare, kind } = Route.useSearch();
   return (
-    <ConfigurationPage
-      key={configId}
-      configId={configId}
-      version={version}
-      compare={compare}
-      kind={kind}
-    />
+    <ConfigurationAccess>
+      <ConfigurationPage
+        key={configId}
+        configId={configId}
+        version={version}
+        compare={compare}
+        kind={kind}
+      />
+    </ConfigurationAccess>
   );
 }

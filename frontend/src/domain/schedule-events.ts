@@ -5,6 +5,7 @@ import { cadenceWords, formFromCron } from "./cadence";
 import {
   lateStartLabel,
   MAX_CONSECUTIVE_FAILURES,
+  operationLabel,
   overlapPolicyLabel,
   stopReasonText,
   writeTargetLabel,
@@ -117,9 +118,15 @@ function cadenceText(cron: string): string {
 const SETTING_TEXTS: Record<string, { label: string; value: (value: never) => string }> = {
   cron: { label: "Cadence", value: cadenceText },
   timezone: { label: "Time zone", value: (zone: string) => zone },
+  operation: {
+    label: "Each run",
+    value: (operation: string) => lowerFirst(operationLabel(operation)),
+  },
   write_target: {
     label: "Write target",
-    value: (target: string) => lowerFirst(writeTargetLabel(target)),
+    // A plan schedule has no write target.
+    value: (target: string | null) =>
+      target === null ? "none, plan only" : lowerFirst(writeTargetLabel(target)),
   },
   write_when_left_out: {
     label: "Records left out",
@@ -139,20 +146,25 @@ const SETTING_VALUE_TYPES: Record<string, "string" | "number" | "boolean"> = {
   registry_version: "number",
   cron: "string",
   timezone: "string",
+  operation: "string",
   write_target: "string",
   write_when_left_out: "boolean",
   overlap_policy: "string",
   start_late_by_at_most_seconds: "number",
 };
 
+/** The settings whose stored value can be `null`: a plan schedule has no write target. */
+const NULLABLE_SETTINGS = new Set(["write_target"]);
+
 /**
  * A changed setting in words, such as "Version 2 → 3" or "Start late by at most: 30 minutes →
  * 45 minutes". A setting or a value this page does not know is shown as returned.
  */
 export function settingChangeText(change: SettingChange): string {
-  const known =
-    typeof change.before === SETTING_VALUE_TYPES[change.field] &&
-    typeof change.after === SETTING_VALUE_TYPES[change.field];
+  const typed = (value: SettingChange["before"]) =>
+    typeof value === SETTING_VALUE_TYPES[change.field] ||
+    (value === null && NULLABLE_SETTINGS.has(change.field));
+  const known = typed(change.before) && typed(change.after);
   if (known && change.field === "registry_version") {
     return `Version ${change.before} → ${change.after}`;
   }

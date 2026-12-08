@@ -20,6 +20,7 @@ from uuid import uuid4
 import structlog
 from pydantic import ValidationError
 
+from infrahub_sync.account_roles import Permission, permission_requirement, run_operation_permission
 from infrahub_sync.cache.paths import generate_run_id
 from infrahub_sync.client.models import DEFAULT_LOG_LIMIT, PlanReportPageResource, PlanStepPart, PlanStepTimings
 from infrahub_sync.configuration import (
@@ -70,7 +71,7 @@ from infrahub_sync.product_store.models import (
 
 from .auth import Principal
 from .credentials import contains_token_prefix
-from .events import RUN_CANCELLED, account_event, automatic_resume_event, run_decision_type, run_event
+from .events import ACCOUNT_REFUSED, RUN_CANCELLED, account_event, automatic_resume_event, run_decision_type, run_event
 from .liveness import (
     AUTOMATIC_RESUME_ACTOR,
     CancellationSelectionUnavailableError,
@@ -261,6 +262,9 @@ def page_size_or_refuse(limit: int | None, *, secrets: Sequence[str] = ()) -> in
 
 
 _SCHEMA_MISMATCH_MESSAGE = "the request does not match the API schema"
+# The form of a run identifier that an event can record (`AuditEvent.run_id`). A path value of
+# another form is refused without naming it, because the route has not validated it yet.
+_RECORDABLE_RUN_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}")
 # The largest event-list ``offset`` accepted: a signed 64-bit integer, which every store's OFFSET takes.
 MAX_EVENT_OFFSET = 2**63 - 1
 # The messages of a log the API cannot serve (contracts/logs-route.md). Neither names the orchestrator.
@@ -368,6 +372,24 @@ class AccountAccess:
         return None if account is None else account.account_id
 
 
+def require_permission(
+    service: RunService, principal: Principal, permission: Permission, *alternatives: Permission
+) -> None:
+    """Refuse an unavailable human operation before validation, replay or submission."""
+    required = (permission, *alternatives)
+    if principal.permissions.isdisjoint(required):
+        service.record_account_event(
+            ACCOUNT_REFUSED,
+            actor=principal.actor,
+            account_id=principal.actor,
+            operation=permission.value,
+            outcome="refused-authorization",
+        )
+        raise ServiceAPIError(
+            403, "forbidden", permission_requirement(required), details={"permissions": [p.value for p in required]}
+        )
+
+
 class RunService:  # pylint: disable=too-many-public-methods  # the routes and the automatic resume submitter
     """Direct application service; Prefect owns all execution mechanics."""
 
@@ -390,6 +412,30 @@ class RunService:  # pylint: disable=too-many-public-methods  # the routes and t
         self._cancellation_recovery_seconds = cancellation_recovery_seconds
         self._clock = clock
         self._plan_layouts = _PlanLayoutCache(PLAN_LAYOUT_CACHE_OPERATIONS)
+
+    def refuse_run_permission(self, run_id: str, principal: Principal, operation: str) -> NoReturn:
+        """Record a permission denial against the run before reading unverified request content.
+
+        ``run_id`` is the path value as sent: the route has not validated it, and the run may
+        not exist. A value that no run identifier can have is left out of the event and the
+        answer, so the refusal stays a ``403`` instead of failing the event's validation.
+        """
+        required = (
+            (Permission.CANCEL_PLAN, Permission.CANCEL_VERIFY, Permission.CANCEL_WRITE)
+            if operation == "cancel"
+            else (run_operation_permission(operation),)
+        )
+        raise self._refusal(
+            403,
+            "forbidden",
+            permission_requirement(required),
+            details={"permissions": [p.value for p in required]},
+            run_id=run_id if _RECORDABLE_RUN_ID.fullmatch(run_id) else None,
+            actor=principal.actor,
+            operation=operation,
+            reason=None,
+            outcome="refused-authorization",
+        )
 
     def read_accounts(self, account_ids: Sequence[str]) -> dict[str, Account]:
         """Return the accounts among these identifiers, deleted or not, in one store call."""
@@ -440,6 +486,7 @@ class RunService:  # pylint: disable=too-many-public-methods  # the routes and t
         self, request: CreateRunRequest, principal: Principal, idempotency_key: str
     ) -> tuple[int, dict[str, Any]]:
         """Reserve one product identity and accept its first service execution."""
+        require_permission(self, principal, Permission(request.operation))
         self._require_safe_reason(principal.actor, request.operation, request.reason)
         self._require_non_secret_parameters(
             principal.actor,
@@ -619,7 +666,7 @@ class RunService:  # pylint: disable=too-many-public-methods  # the routes and t
     ) -> tuple[int, dict[str, Any]]:
         """Accept an independently auditable, read-only verification."""
         self._require_safe_reason(principal.actor, "verify", request.reason, run_id=run_id)
-        run = self._owned_run(run_id, principal, "verify", request.reason)
+        run = self._authorized_run(run_id, principal, "verify", request.reason)
         self._refuse_scheduled_branch_review(run, principal, "verify", request.reason)
         body = request.model_dump(mode="json")
         # The branch the run was created for, so the destination-binding check compares the
@@ -661,7 +708,7 @@ class RunService:  # pylint: disable=too-many-public-methods  # the routes and t
     ) -> tuple[int, dict[str, Any]]:
         """Accept apply only for the exact reviewed retained plan."""
         self._require_safe_reason(principal.actor, "apply", request.reason, run_id=run_id)
-        run = self._owned_run(run_id, principal, "apply", request.reason)
+        run = self._authorized_run(run_id, principal, "apply", request.reason)
         self._refuse_scheduled_branch_review(run, principal, "apply", request.reason)
         body = request.model_dump(mode="json")
         parameters = self._stage_parameters(
@@ -732,7 +779,7 @@ class RunService:  # pylint: disable=too-many-public-methods  # the routes and t
     ) -> tuple[int, dict[str, Any]]:
         """Accept a resume of an interrupted write from the run's saved position (spec 016).
 
-        The checks are `apply`'s, in the same order: ownership, non-secret parameters,
+        The checks are `apply`'s, in the same order: authorization, non-secret parameters,
         `confirm_writes`, a cancelled run, approval, the supported configuration, the checksum
         and the left-out confirmation (FR-011, FR-018). The store then decides, on the run's
         locked row, whether the run is resumable, whether a `verify` passed after its latest
@@ -745,7 +792,7 @@ class RunService:  # pylint: disable=too-many-public-methods  # the routes and t
         """
         operation = "resume"
         self._require_safe_reason(principal.actor, operation, request.reason, run_id=run_id)
-        run = self._owned_run(run_id, principal, operation, request.reason)
+        run = self._authorized_run(run_id, principal, operation, request.reason)
         self._refuse_scheduled_branch_review(run, principal, operation, request.reason)
         body = request.model_dump(mode="json")
         # The branch the run was planned against, as `verify` uses: the saved plan's destination.
@@ -850,7 +897,7 @@ class RunService:  # pylint: disable=too-many-public-methods  # the routes and t
         """
         principal = Principal(actor=AUTOMATIC_RESUME_ACTOR)
         try:
-            run = self._required_run(run_id)
+            run = self._authorized_run(run_id, principal, "resume", None)
             plan = self._plan(run_id)
             request = ResumeRunRequest(
                 expected_checksum=plan.checksum,
@@ -1131,7 +1178,7 @@ class RunService:  # pylint: disable=too-many-public-methods  # the routes and t
         that completes the request's receipt, so a retry with the same key replays the body.
         """
         self._require_safe_reason(principal.actor, "approve", request.reason, run_id=run_id)
-        run = self._owned_run(run_id, principal, "approve", request.reason)
+        run = self._authorized_run(run_id, principal, "approve", request.reason)
         body = request.model_dump(mode="json")
         existing = self._lookup_existing_receipt(
             run,
@@ -1332,16 +1379,9 @@ class RunService:  # pylint: disable=too-many-public-methods  # the routes and t
         already cancelled, or in any other phase with nothing running, is refused (``409``).
         """
         self._require_safe_reason(principal.actor, "cancel", request.reason, run_id=run_id)
-        run = self._owned_run(run_id, principal, "cancel", request.reason)
+        run = self._required_run(run_id)
         body = request.model_dump(mode="json")
-        receipt = self._lookup_existing_receipt(
-            run,
-            principal,
-            idempotency_key,
-            operation="cancel",
-            reason=request.reason,
-            body=body,
-        )
+        receipt = self._authorized_cancel_receipt(run, principal, idempotency_key, request.reason, body)
         if receipt is not None and receipt.state == "accepted":
             self._audit(run_id, actor=principal.actor, operation="cancel", reason=request.reason, outcome="replayed")
             return self._stored_response(receipt)
@@ -1396,6 +1436,9 @@ class RunService:  # pylint: disable=too-many-public-methods  # the routes and t
                 reason=request.reason,
                 outcome="refused-terminal",
             )
+        # The store commits intent only for this exact immutable link and checks that no
+        # later submission changed the selection before Prefect can receive a cancellation.
+        self._require_cancel_permission(run, principal, link, request.reason)
         if receipt is None:
             receipt = self._reserve_existing(
                 run,
@@ -1592,6 +1635,7 @@ class RunService:  # pylint: disable=too-many-public-methods  # the routes and t
         and completes the ``cancel`` receipt in the same transaction, so a retry with the same
         key replays the stored response and a concurrent apply or approval cannot also succeed.
         """
+        self._require_cancel_permission(run, principal, None, request.reason)
         if receipt is None:
             receipt = self._reserve_existing(
                 run,
@@ -2173,7 +2217,7 @@ class RunService:  # pylint: disable=too-many-public-methods  # the routes and t
                 outcome="refused-idempotency",
             )
 
-    def _owned_run(self, run_id: str, principal: Principal, operation: str, reason: str | None) -> ProductRun:
+    def _authorized_run(self, run_id: str, principal: Principal, operation: str, reason: str | None) -> ProductRun:
         run = self._required_run(run_id)
         if principal.actor == AUTOMATIC_RESUME_ACTOR:
             # The reserved actor of the automatic check and resume acts only on a run whose
@@ -2184,19 +2228,85 @@ class RunService:  # pylint: disable=too-many-public-methods  # the routes and t
             if waiting is not None and any(
                 row.state == waiting for row in self._projection.automatic_resumes_of(run_id)
             ):
-                return run
-        elif principal.administrator or run.actor == principal.actor:
+                if self._projection.writer_can_resume(run_id):
+                    return run
+                raise self._refusal(
+                    403,
+                    "writer-not-found",
+                    "automatic recovery requires that the account that sent the interrupted write is active",
+                    run_id=run_id,
+                    actor=principal.actor,
+                    operation=operation,
+                    reason=reason,
+                    outcome="refused-authorization",
+                )
+        elif run_operation_permission(operation) in principal.permissions:
             return run
+        required = run_operation_permission(operation)
         raise self._refusal(
             403,
             "forbidden",
-            "only the initiating actor or an administrator may mutate this run",
+            permission_requirement((required,)),
+            details={"permissions": [required.value]},
             run_id=run_id,
             actor=principal.actor,
             operation=operation,
             reason=reason,
             outcome="refused-authorization",
         )
+
+    def _authorized_cancel_receipt(
+        self, run: ProductRun, principal: Principal, key: str, reason: str | None, body: dict[str, Any]
+    ) -> MutationReceipt | None:
+        requested = self._run_receipt(run.run_id, principal, key, operation="cancel", reason=reason, body=body)
+        existing = self._projection.lookup_mutation(requested.actor, requested.key_digest).value
+        replay = (
+            existing is not None
+            and existing.run_id == run.run_id
+            and existing.operation == "cancel"
+            and existing.state == "accepted"
+        )
+        pending = next((link for link in reversed(run.prefect_executions) if link.terminal_at is None), None)
+        if pending is not None or not replay:
+            self._require_cancel_permission(run, principal, pending, reason)
+        if existing is not None:
+            if replay:
+                # After the execution ends, its original cancellation still belongs to
+                # that stage. A withdrawal has no linked execution and belongs to the plan stage.
+                target = next(
+                    (link for link in run.prefect_executions if link.flow_run_id == existing.flow_run_id), None
+                )
+                self._require_cancel_permission(run, principal, target, reason)
+            self._require_matching_receipt(existing, requested)
+        return existing
+
+    def _require_cancel_permission(
+        self, run: ProductRun, principal: Principal, link: PrefectExecutionLink | None, reason: str | None
+    ) -> None:
+        # A withdrawn plan has no target link. For a terminal write, use its final stage
+        # so the operator who may cancel it can still inspect the terminal conflict.
+        purpose = link.purpose if link is not None else "plan"
+        if link is None and run.phase not in {"planned", "cancelled"}:
+            purpose = run.prefect_executions[-1].purpose if run.prefect_executions else run.operation
+        permission = {
+            "plan": Permission.CANCEL_PLAN,
+            "verify": Permission.CANCEL_VERIFY,
+            "sync": Permission.CANCEL_WRITE,
+            "apply": Permission.CANCEL_WRITE,
+            "resume": Permission.CANCEL_WRITE,
+        }.get(purpose)
+        if permission is None or permission not in principal.permissions:
+            raise self._refusal(
+                403,
+                "forbidden",
+                permission_requirement((permission,)) if permission else "this stage cannot be cancelled",
+                details={"permissions": [permission.value]} if permission else None,
+                run_id=run.run_id,
+                actor=principal.actor,
+                operation="cancel",
+                reason=reason,
+                outcome="refused-authorization",
+            )
 
     def _required_run(self, run_id: str) -> ProductRun:
         result = self._projection.lookup_run(run_id)
@@ -2564,6 +2674,7 @@ class RunService:  # pylint: disable=too-many-public-methods  # the routes and t
         config_id: str | None = None,
         registry_version: int | None = None,
         branch: str | None = None,
+        details: dict[str, Any] | None = None,
     ) -> ServiceAPIError:
         """Record the event of a refusal, then return the error for the caller to raise."""
         self._audit(
@@ -2576,7 +2687,7 @@ class RunService:  # pylint: disable=too-many-public-methods  # the routes and t
             registry_version=registry_version,
             branch=branch,
         )
-        return self._error(status, code, message, run_id=run_id, mutation_id=mutation_id)
+        return self._error(status, code, message, run_id=run_id, mutation_id=mutation_id, details=details)
 
     def _error(
         self,

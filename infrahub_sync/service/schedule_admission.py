@@ -15,6 +15,7 @@ from datetime import datetime, timedelta, timezone
 from hashlib import sha256
 from typing import TYPE_CHECKING, Any, Protocol
 
+from infrahub_sync.account_roles import schedule_permission
 from infrahub_sync.cache.paths import generate_run_id
 from infrahub_sync.configuration import (
     ConfigurationPackageParseError,
@@ -139,6 +140,7 @@ class StartAdmission:
 
 
 def _not_admitted(
+    projection: ProductProjection,
     schedule: ScheduleRecord | None,
     scheduled_start_at: datetime,
     destination_not_ready: Callable[[ScheduleRecord], str | None] | None,
@@ -150,6 +152,9 @@ def _not_admitted(
         return StartAdmission(run=None, cause="schedule-not-active")
     if not _in_cadence(schedule, scheduled_start_at):
         return StartAdmission(run=None, cause="start-not-in-cadence")
+    owner = projection.lookup_account(schedule.owner)
+    if owner is None or not owner.allows(schedule_permission(schedule.operation)):
+        return None  # The admission records the refused start without contacting its destination.
     not_ready = None if destination_not_ready is None else destination_not_ready(schedule)
     if not_ready is not None:
         return StartAdmission(run=None, cause="destination-not-ready", not_ready=not_ready)
@@ -200,7 +205,7 @@ def admit_scheduled_start(  # pylint: disable=too-many-arguments
     """
     for _ in range(ADMISSION_ATTEMPTS):
         schedule = projection.lookup_schedule(schedule_id).value
-        not_admitted = _not_admitted(schedule, scheduled_start_at, destination_not_ready)
+        not_admitted = _not_admitted(projection, schedule, scheduled_start_at, destination_not_ready)
         if not_admitted is not None:
             return not_admitted
         assert schedule is not None
@@ -353,7 +358,7 @@ def decide_start(  # noqa: PLR0911  # pylint: disable=too-many-arguments,too-man
         return not_run("skipped-approved-change-open", event)
     run = ProductRun(
         run_id=generate_run_id(),
-        operation="sync",
+        operation=schedule.operation,
         configuration_reference=f"{schedule.config_id}@{schedule.registry_version}",
         config_id=schedule.config_id,
         registry_version=schedule.registry_version,
@@ -376,7 +381,7 @@ def decide_start(  # noqa: PLR0911  # pylint: disable=too-many-arguments,too-man
         run,
         event_type=run_decision_type("accepted"),
         actor=schedule.owner,
-        operation="sync",
+        operation=schedule.operation,
         reason=None,
         outcome="accepted",
         created_at=now,

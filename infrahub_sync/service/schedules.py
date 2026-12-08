@@ -21,6 +21,7 @@ from uuid import uuid4
 import structlog
 from pydantic import ValidationError
 
+from infrahub_sync.account_roles import permission_requirement, schedule_permission
 from infrahub_sync.configuration import (
     ConfigurationPackageParseError,
     RemovedCredentialFormatError,
@@ -124,8 +125,7 @@ _MatchFailure = Literal["orchestration", "product-store"]
 # What a stopped schedule needs before a resume is accepted, by the reason it stopped for.
 _RESUME_ACTIONS: Final = {
     "owner-not-found": (
-        "the owner's account is disabled or deleted; enable the account, or have an administrator take the "
-        "schedule over"
+        "the owner's account is disabled or deleted; enable the account, or have another account take the schedule over"
     ),
     "approval-required": (
         f"this Sync API requires approval ({REQUIRE_APPROVAL_ENV}) and the schedule writes to the default "
@@ -352,7 +352,6 @@ class _Request:
     schedule_id: str | None = None
     config_id: str | None = None
     registry_version: int | None = None
-    administrator: bool = False
 
     def of(self, schedule: ScheduleRecord) -> _Request:
         """Return the request with the schedule, its configuration and its version named."""
@@ -464,6 +463,7 @@ class ScheduleService:  # pylint: disable=too-many-instance-attributes
     def list_schedules(
         self,
         *,
+        operation: str | None = None,
         config_id: str | None = None,
         state: str | None = None,
         cursor: str | None = None,
@@ -480,10 +480,17 @@ class ScheduleService:  # pylint: disable=too-many-instance-attributes
             raise self._error(422, "request-invalid", "the request does not match the API schema")
         page_size = page_size_or_refuse(limit, secrets=self._secrets)
         try:
-            store_filters = ScheduleFilters.model_validate({"config_id": config_id, "state": state})
+            store_filters = ScheduleFilters.model_validate(
+                {"config_id": config_id, "state": state, "operation": operation}
+            )
         except ValidationError:
             raise self._error(422, "request-invalid", "the request does not match the API schema") from None
-        filters: dict[str, FilterValue] = {"list": "schedules", "config_id": config_id, "state": state}
+        filters: dict[str, FilterValue] = {
+            "list": "schedules",
+            "config_id": config_id,
+            "state": state,
+            "operation": operation,
+        }
         after = None if cursor is None else timestamp_key(decode_cursor(cursor, filters))
         page = self._projection.list_schedules(store_filters, after=after, limit=page_size)
         last = page.items[-1] if page.has_more else None
@@ -547,6 +554,14 @@ class ScheduleService:  # pylint: disable=too-many-instance-attributes
             timezone=request.timezone,
         )
         context = _Request(principal.actor, CREATE, request.reason, None, request.config_id, request.registry_version)
+        self._require_management(context, request.operation)
+        if request.operation == "plan" and request.model_fields_set.intersection(
+            {"write_target", "write_when_left_out"}
+        ):
+            raise self._refusal(
+                context, 422, "schedule-plan-write-settings", "a plan schedule accepts no write settings"
+            )
+        write_target = request.write_target if request.operation == "sync" else None
         receipt = self._receipt(
             context, idempotency_key, None, f"s-{uuid4().hex}", request.model_dump(mode="json"), now
         )
@@ -555,13 +570,13 @@ class ScheduleService:  # pylint: disable=too-many-instance-attributes
             return replayed
         # Checked before the configuration is read, so a caller can ask whether a write target is
         # delivered without registering a configuration first. The approval refusal comes first.
-        self._require_approval_allows(context, write_target=request.write_target)
-        self._require_delivered(context, write_target=request.write_target)
+        self._require_approval_allows(context, write_target=write_target)
+        self._require_delivered(context, write_target=write_target)
         declared_branch = self._declared_branch(context, request.config_id, request.registry_version)
         self._require_cadence(context, request.cron, request.timezone)
         self._require_write_settings(
             context,
-            write_target=request.write_target,
+            write_target=write_target,
             write_when_left_out=request.write_when_left_out,
             declared_branch=declared_branch,
         )
@@ -572,9 +587,10 @@ class ScheduleService:  # pylint: disable=too-many-instance-attributes
             name=request.name,
             config_id=request.config_id,
             registry_version=request.registry_version,
+            operation=request.operation,
             cron=request.cron,
             timezone=request.timezone,
-            write_target=request.write_target,
+            write_target=write_target,
             write_when_left_out=request.write_when_left_out,
             left_out_set_by=principal.actor if request.write_when_left_out else None,
             left_out_set_at=now if request.write_when_left_out else None,
@@ -590,7 +606,9 @@ class ScheduleService:  # pylint: disable=too-many-instance-attributes
             updated_at=now,
         )
         try:
-            self._projection.create_schedule(schedule, secrets=self._secrets)
+            self._projection.create_schedule(schedule, authorized_by=principal.actor, secrets=self._secrets)
+        except PermissionError:
+            raise self._released(reserved, self._forbidden(context, request.operation)) from None
         except ScheduleNameInUseError:
             self._projection.release_mutation(reserved.receipt_id, secrets=self._secrets)
             raise self._refusal(
@@ -631,7 +649,7 @@ class ScheduleService:  # pylint: disable=too-many-instance-attributes
         Raises:
             ServiceAPIError: one of the refusals of ``POST /schedules/{schedule_id}/change``.
         """
-        context = _Request(principal.actor, CHANGE, request.reason, administrator=principal.administrator)
+        context = _Request(principal.actor, CHANGE, request.reason)
 
         def changed(schedule: ScheduleRecord, now: datetime) -> ScheduleRecord:
             target = context.of(schedule)
@@ -639,6 +657,19 @@ class ScheduleService:  # pylint: disable=too-many-instance-attributes
                 name: value for name, value in request.model_dump(exclude={"reason"}).items() if value is not None
             }
             merged = {**schedule.model_dump(), **values}
+            if merged["operation"] == "plan":
+                if request.model_fields_set.intersection({"write_target", "write_when_left_out"}):
+                    raise self._refusal(
+                        target, 422, "schedule-plan-write-settings", "a plan schedule accepts no write settings"
+                    )
+                merged.update(write_target=None, write_when_left_out=False)
+            elif schedule.operation == "plan" and request.write_target is None:
+                raise self._refusal(
+                    target,
+                    422,
+                    "schedule-write-target-required",
+                    "changing a plan schedule to sync requires a write target",
+                )
             if merged["write_target"] == "branch-review" and request.write_when_left_out is None:
                 # The setting applies only to the default branch, so a change to branch review
                 # turns it off (FR-004); a request that turns it on as well is refused below.
@@ -659,8 +690,12 @@ class ScheduleService:  # pylint: disable=too-many-instance-attributes
                 merged.update(left_out_set_by=principal.actor, left_out_set_at=now)
             elif not merged["write_when_left_out"]:
                 merged.update(left_out_set_by=None, left_out_set_at=None)
-            if schedule.state_reason == "approval-required" and merged["write_target"] == "branch-review":
+            if schedule.state_reason == "approval-required" and merged["write_target"] != "default-branch":
                 merged.update(state="active", state_reason=None)
+            if merged["state"] == "active" and any(
+                getattr(schedule, name) != merged[name] for name in _CHANGEABLE_SETTINGS
+            ):
+                merged["owner"] = principal.actor
             return ScheduleRecord.model_validate(merged)
 
         return await self._act(
@@ -680,7 +715,7 @@ class ScheduleService:  # pylint: disable=too-many-instance-attributes
         Raises:
             ServiceAPIError: ``403 forbidden``, ``404 schedule-not-found`` or ``409 schedule-deleted``.
         """
-        context = _Request(principal.actor, PAUSE, request.reason, administrator=principal.administrator)
+        context = _Request(principal.actor, PAUSE, request.reason)
 
         def paused(schedule: ScheduleRecord, now: datetime) -> ScheduleRecord:
             del now
@@ -707,14 +742,14 @@ class ScheduleService:  # pylint: disable=too-many-instance-attributes
             ServiceAPIError: ``403 forbidden``, ``404 schedule-not-found``, ``409 schedule-deleted``,
                 or ``409 schedule-stopped`` when a reason to stop the schedule holds.
         """
-        context = _Request(principal.actor, RESUME, request.reason, administrator=principal.administrator)
+        context = _Request(principal.actor, RESUME, request.reason)
 
         def resumed(schedule: ScheduleRecord, now: datetime) -> ScheduleRecord:
             del now
             if schedule.state == "active":
                 return schedule
             reason = schedule.state_reason
-            if reason is not None and reason != "repeated-failures" and self._reason_holds(schedule, reason):
+            if reason in ("owner-not-found", "approval-required") and self._reason_holds(schedule, reason):
                 raise self._stopped_refusal(context.of(schedule), reason)
             # A paused schedule, or a stopped one whose stored reason no longer holds (also
             # `repeated-failures`), that cannot run is stopped with the reason that holds now
@@ -722,7 +757,7 @@ class ScheduleService:  # pylint: disable=too-many-instance-attributes
             stop_reason = self._stop_reason(schedule)
             if stop_reason is not None:
                 raise _StopRequiredError(stop_reason)
-            return schedule.model_copy(update={"state": "active", "state_reason": None})
+            return schedule.model_copy(update={"state": "active", "state_reason": None, "owner": principal.actor})
 
         return await self._act(schedule_id, context, request.model_dump(mode="json"), idempotency_key, resumed)
 
@@ -737,7 +772,7 @@ class ScheduleService:  # pylint: disable=too-many-instance-attributes
         Raises:
             ServiceAPIError: ``403 forbidden`` or ``404 schedule-not-found``.
         """
-        context = _Request(principal.actor, DELETE, request.reason, administrator=principal.administrator)
+        context = _Request(principal.actor, DELETE, request.reason)
 
         def deleted(schedule: ScheduleRecord, now: datetime) -> ScheduleRecord:
             del now
@@ -748,32 +783,19 @@ class ScheduleService:  # pylint: disable=too-many-instance-attributes
     async def take_over(
         self, schedule_id: str, request: ScheduleActionRequest, principal: Principal, idempotency_key: str
     ) -> tuple[int, dict[str, Any]]:
-        """Make the calling administrator the owner of a schedule (FR-026).
+        """Make the caller the account responsible for future starts of the schedule.
 
         A schedule stopped because its owner's account is disabled or deleted becomes active, unless it
         writes to the default branch while the Sync API requires approval: it then stays stopped
         with the reason ``approval-required``, as the start of the API process would stop it, and
         the ``schedule.stopped`` event records the new reason. A schedule stopped for another
-        reason keeps its state, and a paused schedule stays paused. A take-over by the owner
-        changes nothing.
+        reason keeps its state. A manually paused schedule stays paused.
 
         Raises:
-            ServiceAPIError: ``403 forbidden`` for a caller who is not an administrator,
+            ServiceAPIError: ``403 forbidden`` for a caller without the right to manage the schedule,
                 ``404 schedule-not-found`` or ``409 schedule-deleted``.
         """
-        context = _Request(principal.actor, TAKE_OVER, request.reason, administrator=principal.administrator)
-        if not principal.administrator:
-            schedule = self._projection.lookup_schedule(schedule_id).value
-            if schedule is None:
-                raise self._refusal(context, 404, "schedule-not-found", "the requested schedule does not exist")
-            raise self._refusal(
-                context.of(schedule),
-                403,
-                "forbidden",
-                "only an administrator may take over a schedule",
-                outcome="refused-authorization",
-            )
-
+        context = _Request(principal.actor, TAKE_OVER, request.reason)
         # Set by the last decision: whether the schedule stays stopped for another reason.
         stopped_again: list[ScheduleRecord] = []
 
@@ -785,7 +807,7 @@ class ScheduleService:  # pylint: disable=too-many-instance-attributes
                 changes["owner"] = principal.actor
             if schedule.state_reason == "owner-not-found":
                 if self._reason_holds(schedule, "approval-required"):
-                    changes["state_reason"] = "approval-required"
+                    changes.update(state="stopped", state_reason="approval-required")
                     stopped_again.append(schedule)
                 else:
                     changes.update(state="active", state_reason=None)
@@ -828,6 +850,12 @@ class ScheduleService:  # pylint: disable=too-many-instance-attributes
     # ------------------------------------------------------------------
     # The match with Prefect, and the start of the API process
     # ------------------------------------------------------------------
+
+    async def match_paused_schedules(self) -> None:
+        """Reconcile worker-initiated pauses after the transaction recording the skipped start."""
+        pending = self._projection.list_schedules(ScheduleFilters(state="paused", prefect_synced=False), limit=1)
+        if pending.items:
+            await self._matched(step="worker-pause")
 
     async def start(self) -> None:
         """Run the step of the start of the API process; it never stops the process from starting.
@@ -966,7 +994,7 @@ class ScheduleService:  # pylint: disable=too-many-instance-attributes
         ``details_of`` returns the details of the accepted event from the schedule as it was read
         and the schedule that the write stores; the event is saved with the answer (ADR 0033).
         """
-        schedule = self._owned(schedule_id, context)
+        schedule = self._managed_schedule(schedule_id, context, body.get("operation"))
         context = context.of(schedule)
         now = self._clock()
         receipt = self._receipt(context, idempotency_key, schedule_id, schedule_id, body, now)
@@ -975,10 +1003,6 @@ class ScheduleService:  # pylint: disable=too-many-instance-attributes
             return replayed
         reserved: MutationReceipt | None = None
         for _attempt in range(_SAVE_ATTEMPTS):
-            if not context.administrator and schedule.owner != context.actor:
-                # An administrator took the schedule over after it was first read: the caller
-                # no longer owns the schedule that a retry would change.
-                raise self._released(reserved, self._forbidden(context))
             if schedule.state == "deleted" and context.operation != DELETE:
                 raise self._released(
                     reserved,
@@ -992,9 +1016,8 @@ class ScheduleService:  # pylint: disable=too-many-instance-attributes
                 try:
                     self._save_stop(schedule, required.reason, context, now)
                 except (ScheduleChangedError, ScheduleDeletedError):
-                    reread = self._projection.lookup_schedule(schedule_id).value
-                    assert reread is not None
-                    schedule, now = reread, self._clock()
+                    schedule = self._managed_schedule(schedule_id, context, body.get("operation"), reserved)
+                    now = self._clock()
                     continue
                 raise self._released(reserved, self._stopped_refusal(context, required.reason)) from None
             if reserved is None:
@@ -1004,9 +1027,15 @@ class ScheduleService:  # pylint: disable=too-many-instance-attributes
             details = None if details_of is None else details_of(schedule, wanted)
             if wanted is schedule:
                 return await self._answer(reserved, 200, context, now, details=details)
+            # A fixed or adjusted service clock must still produce a new revision.
+            now = max(now, schedule.updated_at + timedelta(microseconds=1))
             wanted = wanted.model_copy(update={"prefect_synced": False, "updated_at": now})
             try:
-                self._projection.update_schedule(wanted, expected_updated_at=schedule.updated_at, secrets=self._secrets)
+                self._projection.update_schedule(
+                    wanted, expected_updated_at=schedule.updated_at, authorized_by=context.actor, secrets=self._secrets
+                )
+            except PermissionError:
+                raise self._released(reserved, self._forbidden(context, wanted.operation)) from None
             except ScheduleVersionNotValidForAdapterError as error:
                 refusal = self._not_valid_for_adapter(context, wanted.registry_version, error.validation)
                 raise self._released(reserved, refusal) from None
@@ -1014,9 +1043,8 @@ class ScheduleService:  # pylint: disable=too-many-instance-attributes
                 raise self._released(reserved, self._credentials_missing(context, error)) from None
             except (ScheduleChangedError, ScheduleDeletedError):
                 # Another writer, such as the worker that stops a schedule, saved a change in between.
-                reread = self._projection.lookup_schedule(schedule_id).value
-                assert reread is not None
-                schedule, now = reread, self._clock()
+                schedule = self._managed_schedule(schedule_id, context, body.get("operation"), reserved)
+                now = self._clock()
                 continue
             return await self._answer(reserved, 200, context.of(wanted), now, details=details)
         raise self._released(
@@ -1076,7 +1104,7 @@ class ScheduleService:  # pylint: disable=too-many-instance-attributes
         administrator runs to create each one (contracts/http-api.md); a name is not secret.
         """
         commands = ", ".join(f"`infrahub-sync credentials create {name}`" for name in error.names)
-        message = f"{error}; an administrator creates each one with {commands}"
+        message = f"{error}; a Credential Manager creates each one with {commands}"
         return self._refusal(context, 422, "credential-not-found", message)
 
     def _released(self, receipt: MutationReceipt | None, error: ServiceAPIError) -> ServiceAPIError:
@@ -1085,26 +1113,32 @@ class ScheduleService:  # pylint: disable=too-many-instance-attributes
             self._projection.release_mutation(receipt.receipt_id, secrets=self._secrets)
         return error
 
-    def _owned(self, schedule_id: str, context: _Request) -> ScheduleRecord:
-        """Return the schedule when the caller is its owner or an administrator.
-
-        Raises:
-            ServiceAPIError: ``404 schedule-not-found`` or ``403 forbidden``.
-        """
-        schedule = self._projection.lookup_schedule(schedule_id).value
-        if schedule is None:
-            raise self._refusal(context, 404, "schedule-not-found", "the requested schedule does not exist")
-        if not context.administrator and schedule.owner != context.actor:
-            raise self._forbidden(context.of(schedule))
+    def _managed_schedule(
+        self, schedule_id: str, context: _Request, requested: str | None, receipt: MutationReceipt | None = None
+    ) -> ScheduleRecord:
+        """Check rights for both sides of a transition at the revision used to decide the request."""
+        try:
+            schedule = self._projection.lookup_schedule(schedule_id).value
+            if schedule is None:
+                raise self._refusal(context, 404, "schedule-not-found", "the requested schedule does not exist")
+            self._require_management(context.of(schedule), schedule.operation)
+            if requested is not None:
+                self._require_management(context.of(schedule), requested)
+        except ServiceAPIError as error:
+            raise self._released(receipt, error) from None
         return schedule
 
-    def _forbidden(self, context: _Request) -> ServiceAPIError:
-        """Return the refusal of a caller who is neither the owner of the schedule nor an administrator."""
+    def _require_management(self, context: _Request, operation: str) -> None:
+        principal = self._resolver.principal_of(context.actor)
+        if principal is None or schedule_permission(operation) not in principal.permissions:
+            raise self._forbidden(context, operation)
+
+    def _forbidden(self, context: _Request, operation: str) -> ServiceAPIError:
         return self._refusal(
             context,
             403,
             "forbidden",
-            "only the owner of the schedule or an administrator may change, pause, resume or delete it",
+            permission_requirement((schedule_permission(operation),)),
             outcome="refused-authorization",
         )
 
@@ -1168,6 +1202,9 @@ class ScheduleService:  # pylint: disable=too-many-instance-attributes
         assert existing.response_status is not None
         assert existing.response_body is not None
         schedule = self._projection.lookup_schedule(existing.resource_id).value
+        if schedule is not None:
+            self._require_management(context.of(schedule), schedule.operation)
+        self._require_management(context, existing.response_body.get("operation", "sync"))
         self._audit(context if schedule is None else context.of(schedule), "replayed")
         failure = await self._match()
         if failure is not None:
@@ -1333,7 +1370,7 @@ class ScheduleService:  # pylint: disable=too-many-instance-attributes
         except schedule_cadence.InvalidCadenceError as error:
             raise self._refusal(context, 422, _cadence_code(error), error.reason) from None
 
-    def _require_approval_allows(self, context: _Request, *, write_target: str) -> None:
+    def _require_approval_allows(self, context: _Request, *, write_target: str | None) -> None:
         """Refuse the write target `default-branch` while the Sync API requires an approved plan."""
         if write_target == "default-branch" and approval_required():
             raise self._refusal(
@@ -1345,7 +1382,7 @@ class ScheduleService:  # pylint: disable=too-many-instance-attributes
             )
 
     def _require_write_settings(
-        self, context: _Request, *, write_target: str, write_when_left_out: bool, declared_branch: str | None
+        self, context: _Request, *, write_target: str | None, write_when_left_out: bool, declared_branch: str | None
     ) -> None:
         """Refuse a write target that the approval setting or the configuration version does not allow."""
         self._require_approval_allows(context, write_target=write_target)
@@ -1406,6 +1443,7 @@ class ScheduleService:  # pylint: disable=too-many-instance-attributes
                         "registry_version",
                         "cron",
                         "timezone",
+                        "operation",
                         "write_target",
                         "write_when_left_out",
                         "left_out_set_by",

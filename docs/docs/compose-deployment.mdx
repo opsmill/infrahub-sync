@@ -262,6 +262,15 @@ A variable exported in your shell overrides the same name in `.env`. An exported
 start, or unset it.
 :::
 
+### Upgrade from a release without account roles
+
+An upgrade to a release with roles removes no access from any account. Every account starts
+with no role, and keeps viewing, planning, applying and managing schedules; its schedules keep
+running. After the upgrade, grant Configuration Manager, Adapter Manager, Credential Manager or
+Account Manager to the accounts that manage these resources, as
+[Accounts after an upgrade to roles](./guides/accounts.mdx#accounts-after-an-upgrade-to-roles)
+describes.
+
 ### Upgrade from a release that read `INFRAHUB_SYNC_SERVICE_BEARER_TOKENS`
 
 Earlier releases defined the Sync API callers in
@@ -282,8 +291,8 @@ to start with `INFRAHUB_SYNC_ADMIN_ACCOUNT_PASSWORD is required`. To upgrade:
    old variable stay refused.
 
 Records of earlier runs keep the caller names that the old variable defined. No account matches
-those names, so only an administrator can approve, verify, apply, resume or cancel a run started
-before the upgrade.
+those names. Every account can approve, verify, apply, resume or cancel a run started before
+the upgrade, as for any other run; see [Built-in roles](./guides/accounts.mdx#built-in-roles).
 
 ### Recover or rotate the `admin` account
 
@@ -862,11 +871,13 @@ account that registered a configuration version. A deleted account is shown as
 `Deleted account` followed by a short identifier.
 See [Manage accounts](./guides/accounts.mdx).
 
-Any account can create and inspect a run. Only the account that created a run, or
-an administrator, can verify, approve, apply or cancel it. See
+Every signed-in account can view, plan, approve and apply the runs of every account, with or
+without a role. The roles of an account add the management of configurations, adapters, stored
+credentials and accounts. See
+[Built-in roles](./guides/accounts.mdx#built-in-roles) and
 [Accounts and API tokens](./reference/sync-http-api.mdx#accounts-and-api-tokens).
 
-With an administrator token, you can register a configuration or add a version by
+With the Configuration Manager role, or as an administrator, you can register a configuration or add a version by
 dropping a package file on the Configurations page or on a configuration's page. The
 web interface validates the package and shows the result before it registers it. See
 [Register a package from the web interface](./configuration-package.mdx#register-a-package-from-the-web-interface).
