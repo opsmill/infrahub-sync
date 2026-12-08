@@ -26,6 +26,8 @@ type EventPage = components["schemas"]["EventPage"];
 export const LIST_REFRESH_MS = 10_000;
 /** A run in progress is re-read on this interval. */
 const RUN_REFRESH_MS = 2_000;
+/** How often the review step reads a destination check job that has not ended (spec 036). */
+export const CHECK_REFRESH_MS = 1_000;
 /** The health report is re-read on this interval; the Health page names it. */
 export const HEALTH_REFRESH_MS = 15_000;
 
@@ -81,6 +83,23 @@ export const configsQuery = () =>
     "/configs",
     { params: { query: { limit: String(PAGE_LIMIT) } } },
     { refetchInterval: poll(LIST_REFRESH_MS) }
+  );
+
+/**
+ * `GET /configs/checks/{check_id}`: a destination check job, read again while a sync worker has not
+ * ended it (spec 036, FR-022).
+ */
+export const destinationCheckQuery = (checkId: string) =>
+  $api.queryOptions(
+    "get",
+    "/configs/checks/{check_id}",
+    { params: { path: { check_id: checkId } } },
+    {
+      refetchInterval: (query) => {
+        const state = query.state.data?.state;
+        return state === "queued" || state === "running" ? CHECK_REFRESH_MS : false;
+      },
+    }
   );
 
 /** `GET /configs?name=`: the configurations with this name, newest first. Names are not unique. */

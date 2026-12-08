@@ -15,6 +15,7 @@ import {
   configsNamedQuery,
   configVersionQuery,
   credentialFindings,
+  destinationCheckQuery,
   hasPermission,
   meQuery,
   newestVersionQuery,
@@ -52,11 +53,13 @@ import {
   isAbort,
   isNoAnswer,
   isPublishingRefusal,
+  isQueuedCheck,
   MESSAGES,
   moreFindingsText,
   type NameInUse,
   NEW_CONFIGURATION_TITLE,
   nameInUseOf,
+  pendingCheckText,
   REASON_MAX_LENGTH,
   REVIEW_FINDINGS_LIMIT,
   readFailureHint,
@@ -133,6 +136,17 @@ export function PackageReview({
   // One key for the whole review: every attempt sends the same request with it (FR-017).
   const [key] = useIdempotencyKey();
   const check = useCheckPackage();
+  // With a branch, the check answers with a destination check job that a sync worker runs; the
+  // review reads the job until it ends (spec 036, FR-022).
+  const queued = check.data && isQueuedCheck(check.data) ? check.data : undefined;
+  const job = useQuery({
+    ...destinationCheckQuery(queued?.check_id ?? ""),
+    enabled: queued !== undefined,
+  });
+  const jobData = queued ? job.data : undefined;
+  const result: PackageCheck | undefined = queued
+    ? (jobData?.package_check ?? undefined)
+    : (check.data as PackageCheck | undefined);
   const createVersion = useCreateConfigVersion();
   const registerConfig = useRegisterConfig();
   const create = isNew ? registerConfig : createVersion;
@@ -169,6 +183,7 @@ export function PackageReview({
       },
       {
         onSuccess: (data) => {
+          if (isQueuedCheck(data)) return;
           setLastCheck(data);
           // The first check gives the package's own branch; the second validates against it.
           if (b === null) {
@@ -195,6 +210,11 @@ export function PackageReview({
   useEffect(() => {
     if (compared === undefined && config.data) setCompared(config.data.latest_version ?? null);
   }, [compared, config.data]);
+
+  const finished = jobData?.state === "done" ? jobData.package_check : undefined;
+  useEffect(() => {
+    if (finished) setLastCheck(finished);
+  }, [finished]);
 
   const effectiveBranch = branch.trim() || "main";
   useEffect(() => {
@@ -239,16 +259,19 @@ export function PackageReview({
 
   const checkError = check.isError && !isAbort(check.error) ? check.error : undefined;
   const refusal = checkError ? refusalMessage(checkError) : undefined;
-  const checkFailed = checkError !== undefined && refusal === undefined;
-  const kind = check.data ? resultKind(check.data) : undefined;
+  const jobFailed = queued !== undefined && (jobData?.state === "failed" || job.isError);
+  const checkFailed = (checkError !== undefined && refusal === undefined) || jobFailed;
+  const kind = result ? resultKind(result) : undefined;
   const validating =
     !checkError &&
+    !jobFailed &&
     (check.isPending ||
       check.isIdle ||
+      (queued !== undefined && result === undefined) ||
       kind === "unchecked" ||
       (checkedBranch !== null && effectiveBranch !== checkedBranch));
   useRecheckOnCredentialChange({
-    findings: check.data?.findings,
+    findings: result?.findings,
     content,
     paused: validating || sent !== undefined,
     onRecheck: () => runCheckRef.current(checkedBranch ?? effectiveBranch),
@@ -387,7 +410,7 @@ export function PackageReview({
   const unreachableWarning =
     kind === "unreachable" && !validating ? (
       <Notice tone="warning" role="note" title={MESSAGES.unreachable}>
-        {check.data?.findings
+        {result?.findings
           .filter((f) => f.severity === "error")
           .map((f) => (
             <p key={`${f.location}:${f.message}`}>{f.message}</p>
@@ -505,7 +528,7 @@ export function PackageReview({
                     ? "Register is available once the newest version is read."
                     : refusal
                       ? "Change the validation branch to validate again."
-                      : ((check.data && readFailureHint(check.data.destination_read)) ??
+                      : ((result && readFailureHint(result.destination_read)) ??
                         "Fix the findings, then drop the package again.")
       }
       dismissLabel={unchanged ? "Close" : "Cancel"}
@@ -599,11 +622,13 @@ export function PackageReview({
           </Field>
 
           <ValidationResult
-            check={check.data}
+            check={result}
             content={content}
             kind={kind}
             branch={effectiveBranch}
             validating={validating}
+            pendingText={queued && result === undefined ? pendingCheckText(jobData) : undefined}
+            failedText={jobData?.state === "failed" ? (jobData.message ?? undefined) : undefined}
             failed={checkFailed}
             refusal={refusal}
             locked={sent !== undefined}
@@ -684,7 +709,16 @@ export function PackageRegistration({
   );
 }
 
-function CheckFailed({ onRetry, locked = false }: { onRetry: () => void; locked?: boolean }) {
+function CheckFailed({
+  onRetry,
+  locked = false,
+  detail,
+}: {
+  onRetry: () => void;
+  locked?: boolean;
+  /** Why a destination check job failed, as the Sync API says it. */
+  detail?: string;
+}) {
   return (
     <Notice
       tone="danger"
@@ -697,7 +731,9 @@ function CheckFailed({ onRetry, locked = false }: { onRetry: () => void; locked?
           </Button>
         )
       }
-    />
+    >
+      {detail && <p>{detail}</p>}
+    </Notice>
   );
 }
 
@@ -708,7 +744,9 @@ export function ValidationResult({
   kind,
   branch,
   validating,
+  pendingText,
   failed,
+  failedText,
   refusal,
   locked,
   onRetry,
@@ -719,12 +757,16 @@ export function ValidationResult({
   kind?: ReturnType<typeof resultKind>;
   branch: string;
   validating: boolean;
+  /** What a destination check job that has not ended shows instead of the validating text (spec 036). */
+  pendingText?: string;
   failed: boolean;
+  /** The message of a destination check job that failed, which holds no text of the destination. */
+  failedText?: string;
   refusal?: string;
   locked: boolean;
   onRetry: () => void;
 }) {
-  if (failed) return <CheckFailed onRetry={onRetry} locked={locked} />;
+  if (failed) return <CheckFailed onRetry={onRetry} locked={locked} detail={failedText} />;
   if (refusal) {
     return (
       <Notice tone="danger" role="alert">
@@ -736,7 +778,9 @@ export function ValidationResult({
   }
   if (validating || !check) {
     return (
-      <output className="block text-foreground-muted text-sm">{validatingText(branch)}</output>
+      <output className="block text-foreground-muted text-sm">
+        {pendingText ?? validatingText(branch)}
+      </output>
     );
   }
   const warnings = warningFindings(check);

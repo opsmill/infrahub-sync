@@ -19,7 +19,18 @@ import {
 import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+// Node's Request needs an origin for the browser client's relative API URLs.
+vi.hoisted(() => {
+  const NodeRequest = globalThis.Request;
+  globalThis.Request = class extends NodeRequest {
+    constructor(input: RequestInfo | URL, init?: RequestInit) {
+      super(typeof input === "string" ? new URL(input, "http://sync.test") : input, init);
+    }
+  };
+});
+
 import { credentialsQuery, meQuery } from "#/api/queries";
+import { clearToken, getToken, setToken } from "#/api/token";
 import type { DeclaredContent, PackageCheck } from "#/api/types";
 
 import { CredentialRefusal, useRecheckOnCredentialChange } from "./CredentialRefusal";
@@ -300,4 +311,149 @@ describe("PackageRegistration when the account loses the Configuration Manager r
     act(() => client.setQueryData(meQuery().queryKey, publisher));
     expect(screen.queryByRole("dialog")).toBeNull();
   });
+});
+
+describe("ValidationResult while a destination check job has not ended", () => {
+  it("shows what the job is waiting for instead of the validating text", () => {
+    render(
+      <ValidationResult
+        branch="main"
+        validating
+        pendingText="Reading the destination schema…"
+        failed={false}
+        locked={false}
+        onRetry={vi.fn()}
+      />
+    );
+
+    expect(screen.getByText("Reading the destination schema…")).toBeTruthy();
+    expect(screen.queryByText(/Validating against branch/)).toBeNull();
+  });
+
+  it("shows why a failed job failed, with Validate again", async () => {
+    await show(
+      <ValidationResult
+        branch="main"
+        validating={false}
+        failed
+        failedText="the sync worker could not load the destination adapter of the configuration"
+        locked={false}
+        onRetry={vi.fn()}
+      />,
+      { canManageCredentials: false }
+    );
+
+    expect(screen.getByRole("alert").textContent).toContain(
+      "could not load the destination adapter"
+    );
+    expect(screen.getByRole("button", { name: "Validate again" })).toBeTruthy();
+  });
+});
+
+describe("PackageRegistration with a destination check job", () => {
+  afterEach(() => {
+    clearToken(getToken());
+    vi.unstubAllGlobals();
+  });
+
+  it("shows the queued and running job, then the result that the worker recorded", async () => {
+    vi.stubGlobal("matchMedia", () => ({
+      matches: true,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    }));
+    const declared = {
+      format_version: 1,
+      configuration: {
+        name: "inventory",
+        source: { name: "netbox", settings: {} },
+        destination: { name: "infrahub", settings: { branch: "main" } },
+        schema_mapping: [],
+      },
+    };
+    const page = {
+      package_checksum: "a".repeat(64),
+      name: "inventory",
+      declared_content: declared,
+      destination_schema_fingerprint: null,
+      findings: [],
+      offset: 0,
+      limit: 256,
+      total_findings: 0,
+      next_offset: null,
+    };
+    const checkId = `chk-${"e".repeat(32)}`;
+    const states = [
+      {
+        check_id: checkId,
+        state: "queued",
+        created_at: "2026-12-08T10:00:00Z",
+        worker_seen: false,
+      },
+      {
+        check_id: checkId,
+        state: "running",
+        created_at: "2026-12-08T10:00:00Z",
+        claimed_at: "2026-12-08T10:00:01Z",
+      },
+      {
+        check_id: checkId,
+        state: "done",
+        created_at: "2026-12-08T10:00:00Z",
+        package_check: {
+          ...page,
+          destination_read: "read",
+          destination_schema_fingerprint: "f".repeat(64),
+        },
+      },
+    ];
+    const answer = (status: number, body: unknown) =>
+      Promise.resolve(
+        new Response(JSON.stringify(body), {
+          status,
+          headers: { "Content-Type": "application/json" },
+        })
+      );
+    vi.stubGlobal("fetch", (request: Request) => {
+      const url = new URL(request.url, "http://sync.test");
+      if (request.method === "POST" && url.pathname === "/api/configs/validate") {
+        return url.searchParams.has("branch")
+          ? answer(202, { ...page, check_id: checkId, state: "queued" })
+          : answer(200, { ...page, destination_read: "not_requested" });
+      }
+      if (url.pathname === `/api/configs/checks/${checkId}`) {
+        return answer(200, states.length > 1 ? states.shift() : states[0]);
+      }
+      if (url.pathname === "/api/configs") return answer(200, { items: [], next_cursor: null });
+      return new Promise(() => {});
+    });
+    setToken("browser-test-session");
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false, staleTime: Number.POSITIVE_INFINITY } },
+    });
+    client.setQueryData(meQuery().queryKey, {
+      administrator: false,
+      permissions: ["manage-configurations"],
+    } as never);
+    render(
+      <QueryClientProvider client={client}>
+        <PackageRegistration action="Register a configuration" target={{ kind: "configuration" }} />
+      </QueryClientProvider>
+    );
+    const input = document.querySelector<HTMLInputElement>('input[type="file"]');
+    if (!input) throw new Error("no file input");
+    fireEvent.change(input, {
+      target: { files: [new File([JSON.stringify(declared)], "inventory.json")] },
+    });
+
+    expect(
+      await screen.findByText("Waiting for a sync worker. No sync worker has taken the check yet.")
+    ).toBeTruthy();
+    expect(
+      await screen.findByText("Reading the destination schema…", {}, { timeout: 3000 })
+    ).toBeTruthy();
+    expect(
+      await screen.findByText("Valid against branch main", {}, { timeout: 3000 })
+    ).toBeTruthy();
+  }, 10_000);
 });

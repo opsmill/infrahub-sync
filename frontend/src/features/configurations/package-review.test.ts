@@ -7,8 +7,10 @@ import {
   checkedCredentialState,
   credentialRefusalNextStep,
   credentialRefusalTitle,
+  isQueuedCheck,
   nameInUseOf,
   otherNamesake,
+  pendingCheckText,
   refusedBlockLabel,
   refusedCredentialHasRemedy,
   refusedCredentialResolved,
@@ -374,5 +376,26 @@ describe("checkedCredentialState", () => {
 
   it("is undefined when no finding is about a stored credential", () => {
     expect(checkedCredentialState(findings.slice(2), content, [])).toBeUndefined();
+  });
+});
+
+describe("destination check jobs", () => {
+  const job = (fields: Record<string, unknown>) =>
+    ({ check_id: `chk-${"a".repeat(32)}`, created_at: "2026-12-08T10:00:00Z", ...fields }) as never;
+
+  it("tells a queued job from the findings of a check", () => {
+    expect(isQueuedCheck(job({ state: "queued", findings: [] }))).toBe(true);
+    expect(isQueuedCheck({ destination_read: "read", findings: [] } as never)).toBe(false);
+  });
+
+  it("says what the job waits for", () => {
+    expect(pendingCheckText(undefined)).toBe("Waiting for a sync worker…");
+    expect(pendingCheckText(job({ state: "queued", worker_seen: true }))).toBe(
+      "Waiting for a sync worker…"
+    );
+    expect(pendingCheckText(job({ state: "queued", worker_seen: false }))).toBe(
+      "Waiting for a sync worker. No sync worker has taken the check yet."
+    );
+    expect(pendingCheckText(job({ state: "running" }))).toBe("Reading the destination schema…");
   });
 });
