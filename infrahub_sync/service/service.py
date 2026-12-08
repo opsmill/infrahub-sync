@@ -344,6 +344,10 @@ ADAPTER_VERSION_REMOVED_MESSAGE = (
     "the adapter version {name} {version} that this plan was made with was removed, so the plan cannot be "
     "verified, applied or resumed; create and review a new plan with `infrahub-sync plan`"
 )
+# The same refusal for the destination adapter version that the plan recorded (spec 031, T278).
+ADAPTER_VERSION_REMOVED_DESTINATION_MESSAGE = ADAPTER_VERSION_REMOVED_MESSAGE.replace(
+    "the adapter version", "the destination adapter version", 1
+)
 
 
 def is_free_text(value: str, secrets: Sequence[str]) -> bool:
@@ -1054,7 +1058,11 @@ class RunService:  # pylint: disable=too-many-public-methods  # the routes and t
             raise self._refusal(
                 409,
                 ADAPTER_VERSION_REMOVED_REASON,
-                ADAPTER_VERSION_REMOVED_MESSAGE.format(name=used.adapter_name, version=used.adapter_version),
+                (
+                    ADAPTER_VERSION_REMOVED_MESSAGE
+                    if role == SOURCE_ROLE
+                    else ADAPTER_VERSION_REMOVED_DESTINATION_MESSAGE
+                ).format(name=used.adapter_name, version=used.adapter_version),
                 run_id=run.run_id,
                 actor=principal.actor,
                 operation=operation,

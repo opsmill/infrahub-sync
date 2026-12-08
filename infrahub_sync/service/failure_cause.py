@@ -746,7 +746,9 @@ def _adapter_unavailable_template(link: BaseException | None) -> _Template:
         return None, None
     name = _name(link.adapter_name) or "of the source"
     version = _name(link.adapter_version)
-    adapter = f"The adapter {name} {version}" if version else f"The adapter {name}"
+    # A refusal of the destination adapter names it as the destination (spec 031, T278).
+    kind = "The destination adapter" if link.role == "destination" else "The adapter"
+    adapter = f"{kind} {name} {version}" if version else f"{kind} {name}"
     install = "`infrahub-sync adapters install`"
     action = (
         f"{_ASK_ADAPTER_MANAGER} install another version of the adapter, or an earlier version again, "

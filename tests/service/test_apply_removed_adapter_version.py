@@ -206,6 +206,7 @@ def test_an_apply_of_a_plan_whose_destination_adapter_version_was_removed_is_ref
 
     assert refused.status_code == 409, refused.text
     _assert_removed_refusal(refused.json())
+    assert f"destination adapter version {SAMPLE} 1.0.0" in refused.json()["error"]["message"]
     assert _stages(orchestration) == ["plan"]
     assert _outcomes(projection, run_id, "apply") == ["refused-adapter-version-removed"]
 
