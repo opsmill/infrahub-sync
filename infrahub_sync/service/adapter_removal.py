@@ -175,6 +175,8 @@ class AdapterRemovals:
                 secrets=self._secrets,
             )
         except ReceiptClaimLostError:
+            # A newer attempt holds the receipt: the release leaves its claim in place.
+            projection.release_mutation(stored.receipt_id, claimed_at=claimed_at, secrets=self._secrets)
             logger.warning("adapter removal claim lost", adapter=name, version=version, mutation_id=stored.receipt_id)
             raise ServiceAPIError(
                 409, "idempotency-in-progress", _IN_PROGRESS_MESSAGE, mutation_id=stored.receipt_id
