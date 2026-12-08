@@ -1147,6 +1147,43 @@ def _loaded_destination(
     )
 
 
+def _run_adapters(  # pylint: disable=too-many-arguments
+    projection: ProductProjection,
+    run_id: str,
+    version: tuple[str, int],
+    package: ConfigurationPackage,
+    *,
+    stage: str,
+    scratch: Path,
+    credentials: _RunCredentials | None,
+) -> tuple[LoadedAdapter | None, LoadedAdapter | None]:
+    """Load the source adapter version of a stage that reads the source, then its destination adapter version.
+
+    ``version`` is the configuration ID and registry version of the run. See
+    `_worker_execution_context` for when each one is loaded.
+
+    Raises:
+        AdapterLoadError: the stage cannot load an adapter version of its run.
+    """
+    loaded = None
+    if STAGE_RUNTIME_MODEL_SCOPE.get(stage) == "both":
+        config_id, registry_version = version
+        loaded = load_registered_adapter(
+            projection,
+            run_id=run_id,
+            config_id=config_id,
+            registry_version=registry_version,
+            package=package,
+            scratch=scratch,
+            settings=_settings_for_run(run_id, credentials),
+            declarations=_DECLARATIONS,
+        )
+    destination = _loaded_destination(
+        projection, run_id, package, stage=stage, scratch=scratch, credentials=credentials
+    )
+    return loaded, destination
+
+
 def _worker_execution_context(
     run_id: str,
     binding: tuple[str, int, str],
@@ -1231,21 +1268,14 @@ def _worker_execution_context(
         raise UnsupportedSyncStoreError
     # Before the request for the stored credentials: a run whose adapter cannot be verified
     # receives no credential value (spec 031, FR-027).
-    loaded = None
-    stage_scratch = scratch if scratch is not None else Path(gettempdir())
-    if STAGE_RUNTIME_MODEL_SCOPE.get(stage) == "both":
-        loaded = load_registered_adapter(
-            projection,
-            run_id=run_id,
-            config_id=config_id,
-            registry_version=registry_version,
-            package=package,
-            scratch=stage_scratch,
-            settings=_settings_for_run(run_id, credentials),
-            declarations=_DECLARATIONS,
-        )
-    destination = _loaded_destination(
-        projection, run_id, package, stage=stage, scratch=stage_scratch, credentials=credentials
+    loaded, destination = _run_adapters(
+        projection,
+        run_id,
+        (config_id, registry_version),
+        package,
+        stage=stage,
+        scratch=scratch if scratch is not None else Path(gettempdir()),
+        credentials=credentials,
     )
     # The declaration of the adapter version that the run recorded (spec 031, research R12).
     # Before a run records one: the declaration of the active version of the adapter. The

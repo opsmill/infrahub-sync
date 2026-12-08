@@ -658,7 +658,7 @@ def _loaded(  # pylint: disable=too-many-arguments
             sha256_hex=version.sha256,
             git_commit=version.git_commit,
             lock_sha256=version.lock_sha256,
-            **({} if role == SOURCE_ROLE else {"role": role}),
+            role=role,
         )
         if (recorded.adapter_name, recorded.adapter_version, recorded.sha256) != (name, number, version.sha256):
             # The row of a run is never changed. An earlier execution of this run loaded another
