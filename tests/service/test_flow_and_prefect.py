@@ -63,6 +63,9 @@ from infrahub_sync.service.orchestration import (
     PrefectOrchestration,
 )
 from tests.configuration.validation_packages import package
+from tests.helpers.external_destination import write_error
+from tests.helpers.installed_destination import PEERINGMANAGER, install_peeringmanager
+from tests.helpers.registered_destination import peeringmanager_package
 from tests.logging_registry_fixtures import logging_registry_snapshot  # noqa: F401 - fixture, used by name
 from tests.service.execution_fixtures import append_execution, bind_granting_guard
 
@@ -200,9 +203,17 @@ def _create_product_run(
     run_id: str,
     *,
     operation: Literal["plan", "sync", "verify", "apply"] = "plan",
+    configuration: ConfigurationPackage | None = None,
 ):
+    """A product store with one run of `configuration`, by default the package of `package()`.
+
+    A configuration whose destination is the test adapter `peeringmanager` registers with that
+    adapter installed (spec 036).
+    """
     projection = local_product_projection(cache)
-    version = projection.create_configuration(package())
+    if configuration is not None and configuration.configuration.destination.name == PEERINGMANAGER:
+        install_peeringmanager(projection)
+    version = projection.create_configuration(package() if configuration is None else configuration)
     projection.create_run(
         ProductRun(
             run_id=run_id,
@@ -1311,16 +1322,17 @@ def test_the_recorded_cause_holds_infrahubs_message_and_no_other_error_text(
 # ---------------------------------------------------------------------------------------
 
 
-def _apply_failure_outcome(
+def _apply_failure_outcome(  # noqa: PLR0913 - the stage inputs, the failure and the configuration of the run
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
     *,
     run_id: str,
     record: ApplyRecord,
     cause: Exception,
+    configuration: ConfigurationPackage | None = None,
 ) -> tuple[dict[str, Any], Any]:
     """Drive one wrapped apply failure through the service and return its evidence and run."""
-    projection = _create_product_run(tmp_path.resolve(), run_id)
+    projection = _create_product_run(tmp_path.resolve(), run_id, configuration=configuration)
     monkeypatch.setattr(service_flow, "_runtime", lambda: projection)
     bind_granting_guard(monkeypatch, service_flow)
     monkeypatch.setattr(service_flow, "_run_logger", lambda: (logging.getLogger("test-service"), False))
@@ -1414,6 +1426,49 @@ def test_a_completed_record_is_left_to_the_dispatch_rule(
     assert evidence["failed_operation"] is None, "A completed record names no failing operation."
     assert evidence["may_have_partially_written"] is False
     assert stored.phase == "apply-failed"
+
+
+# ---------------------------------------------------------------------------------------
+# Spec 036 T022 (FR-020): the record names the destination adapter of the configuration
+# ---------------------------------------------------------------------------------------
+
+
+@pytest.mark.usefixtures("_claimed_worker_execution")
+def test_a_failed_apply_to_another_destination_names_that_destination_and_not_infrahub(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    evidence, _stored = _apply_failure_outcome(
+        monkeypatch,
+        tmp_path,
+        run_id="run-peeringmanager-rejected-write",
+        record=ApplyRecord(failed_operation="op-failed"),
+        cause=write_error(422),
+        configuration=peeringmanager_package(),
+    )
+
+    assert evidence["failure_type"] == "destination_rejected_write"
+    assert evidence["system"] == {"role": "destination", "adapter": "peeringmanager"}
+    assert evidence["cause"] == "The destination (peeringmanager) rejected a write (HTTP 422)"
+    assert "Infrahub" not in evidence["cause"]
+
+
+@pytest.mark.usefixtures("_claimed_worker_execution")
+def test_a_rejected_write_to_infrahub_keeps_naming_infrahub(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    evidence, _stored = _apply_failure_outcome(
+        monkeypatch,
+        tmp_path,
+        run_id="run-infrahub-rejected-write",
+        record=ApplyRecord(failed_operation="op-failed"),
+        cause=SDKGraphQLError(errors=[{"message": "the destination refused the mutation"}]),
+    )
+
+    assert evidence["failure_type"] == "destination_rejected_write"
+    assert evidence["system"] == {"role": "destination", "adapter": "infrahub"}
+    assert evidence["cause"] == "Infrahub rejected a write"
 
 
 # ---------------------------------------------------------------------------------------

@@ -78,7 +78,8 @@ if TYPE_CHECKING:
     from infrahub_sync.configuration.capabilities import ListedDeclarationSource
     from infrahub_sync.plan.models import ApplyRecord
 
-# The adapter an apply writes through. A V3 apply writes only to Infrahub (ADR 0014).
+# The destination adapter a failure record names when its caller has no configuration. The
+# service flow passes the destination adapter of the run's configuration (spec 036, FR-020).
 APPLY_DESTINATION_ADAPTER = "infrahub"
 
 # The keys `failure_record` adds to `<stage>_failure` (spec 007 data-model.md). Each one is set
@@ -508,8 +509,9 @@ def _http_status_text(fields: dict[str, Any]) -> str:
     return f" (HTTP {status})" if status is not None else ""
 
 
-def _rejected_write_template(fields: dict[str, Any], _where: str, _adapter: str) -> _Template:
-    cause = "Infrahub rejected a write"
+def _rejected_write_template(fields: dict[str, Any], where: str, adapter: str) -> _Template:
+    """A write that the destination rejected: Infrahub by name, any other destination by its adapter (FR-020)."""
+    cause = "Infrahub rejected a write" if adapter == APPLY_DESTINATION_ADAPTER else f"{where} rejected a write"
     if fields["node_kind"]:
         cause += f" to {fields['node_kind']}"
     if fields["attribute"]:

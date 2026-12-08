@@ -209,10 +209,10 @@ Independent test: the acceptance scenarios of User Story 4 with the T002 destina
   `destination_unavailable` to `_DESTINATION_TYPES` and `_RESUMABLE_TYPES` (line 507); add it to `FailureType` in
   `infrahub_sync/client/models.py:1478` and its docstring; regenerate `frontend/src/api/types.generated.ts`; add it to
   `docs/docs/reference/sync-http-api.mdx` and `docs/docs/running-a-sync.mdx`.
-- [ ] T022 [P] [US4] Test that the record names the destination (FR-020) in `tests/service/test_flow_and_prefect.py`:
+- [X] T022 [P] [US4] Test that the record names the destination (FR-020) in `tests/service/test_flow_and_prefect.py`:
   a failed apply to `peeringmanager` gives a record whose destination is `peeringmanager` and whose rejected-write
   text names it, not Infrahub.
-- [ ] T023 [US4] Implement T022: pass the configuration's destination name to `failure_record` from
+- [X] T023 [US4] Implement T022: pass the configuration's destination name to `failure_record` from
   `infrahub_sync/service/flow.py` (lines 2003-2011), and make `_rejected_write_template`
   (`infrahub_sync/service/failure_cause.py:439`) name that destination. `APPLY_DESTINATION_ADAPTER` (line 82) stays
   the default for callers that have no configuration.

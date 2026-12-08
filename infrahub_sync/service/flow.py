@@ -171,6 +171,7 @@ from .events import (
     stage_result_type,
 )
 from .failure_cause import (
+    APPLY_DESTINATION_ADAPTER,
     FAILURE_RECORD_KEYS,
     adapter_load_details,
     apply_progress,
@@ -1979,6 +1980,26 @@ def _failure_declarations(projection: ProductProjection, run_id: str) -> ListedD
         return _DECLARATIONS
 
 
+def _failure_destination(projection: ProductProjection, run: ProductRun) -> str | None:
+    """Return the destination adapter name of the configuration version of a failed run, else `None`.
+
+    The failure record names this destination (spec 036, FR-020). A run without a configuration
+    version, a version that is not found or not a package, and a read of the product store that
+    fails give `None`, and the record keeps its default: the read is best effort, like
+    `_failure_declarations`, and must not cost the run its record.
+    """
+    if run.config_id is None or run.registry_version is None:
+        return None
+    try:
+        stored = projection.lookup_configuration_version(run.config_id, run.registry_version).value
+        if stored is None:
+            return None
+        return parse_stored_configuration_package(stored.declared_content).package.configuration.destination.name
+    except Exception as unexpected:  # noqa: BLE001  # pylint: disable=broad-exception-caught
+        logger.warning("the destination of the failed run could not be read (%s)", type(unexpected).__name__)
+        return None
+
+
 def _failure_evidence(  # pylint: disable=too-many-arguments
     stage: ServiceStage,
     exc: Exception,
@@ -1990,6 +2011,7 @@ def _failure_evidence(  # pylint: disable=too-many-arguments
     active_run_id: str | None = None,
     active_run_ended: bool = False,
     declarations: ListedDeclarationSource | None = None,
+    destination_adapter: str | None = None,
 ) -> dict[str, Any]:
     """Describe one failure, with whatever is known about what it wrote.
 
@@ -2011,6 +2033,9 @@ def _failure_evidence(  # pylint: disable=too-many-arguments
     that held the lock and is confirmed in the run records. `failure_record` records it for
     that failure only. `active_run_ended` is true when that run's write had ended before this
     write started waiting; it selects the cause and next action and is not recorded.
+
+    `destination_adapter` is the destination adapter name of the run's configuration
+    (`_failure_destination`); `None` keeps the default of `failure_record`.
     """
     evidence: dict[str, Any] = {
         "stage": stage,
@@ -2050,6 +2075,7 @@ def _failure_evidence(  # pylint: disable=too-many-arguments
             active_run_id=active_run_id,
             active_run_ended=active_run_ended,
             declarations=declarations,
+            destination_adapter=destination_adapter,
         )
     )
     if stage in ("verify", *_SAVED_PLAN_WRITE_STAGES):
@@ -2083,12 +2109,14 @@ def _structured_cause(  # pylint: disable=too-many-arguments
     active_run_id: str | None = None,
     active_run_ended: bool = False,
     declarations: ListedDeclarationSource | None = None,
+    destination_adapter: str | None = None,
 ) -> dict[str, Any]:
     """The `failure_record` fields, keeping the cause and next action `operator_cause` recorded.
 
     `failure_record` reads typed values only, but an unexpected shape must not cost the run its
     whole failure record (`_record_failure` stores nothing when building it raises), so any
-    error here records `internal_error`.
+    error here records `internal_error`. `destination_adapter`, when given, is the destination
+    that the record names (spec 036, FR-020).
     """
     try:
         fields = failure_record(
@@ -2099,6 +2127,7 @@ def _structured_cause(  # pylint: disable=too-many-arguments
             resumable=resumable,
             active_run_id=active_run_id,
             active_run_ended=active_run_ended,
+            destination_adapter=APPLY_DESTINATION_ADAPTER if destination_adapter is None else destination_adapter,
         )
     except Exception as unexpected:  # noqa: BLE001  # pylint: disable=broad-exception-caught
         logger.warning("failure record fields could not be built (%s)", type(unexpected).__name__)
@@ -2266,6 +2295,7 @@ def _record_failure(  # pylint: disable=too-many-arguments,too-many-positional-a
             active_run_id=active_run_id,
             active_run_ended=active_run_ended,
             declarations=_failure_declarations(projection, run_id),
+            destination_adapter=_failure_destination(projection, stored),
         )
         # The execution that wrote the record: results are merged, so a later execution of the
         # same purpose that never records a failure leaves this record in place (spec 016,
