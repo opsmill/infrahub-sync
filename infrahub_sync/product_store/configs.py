@@ -24,7 +24,7 @@ from __future__ import annotations
 import json
 import re
 import sqlite3
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import wraps
 from typing import TYPE_CHECKING, Any, ClassVar, ParamSpec, TypeVar
 
@@ -830,7 +830,10 @@ def register(
     adapter. Without it, the declarations stored in the Sync package are used.
 
     ``event_for`` and ``answer`` reach the store write: the accepted event and the answer of
-    the request are stored in the transaction of the registration (spec 037).
+    the request are stored in the transaction of the registration (spec 037). With ``answer``,
+    the configuration returned is the one that the transaction read to build the answer, and
+    nothing is read after the commit: a failed read would refuse a registration whose answer is
+    already stored.
 
     Raises:
         ConfigsClaimLostError: ``answer`` is set and a newer attempt claimed its receipt.
@@ -839,6 +842,15 @@ def register(
     # Built once: the validation, the findings of a refusal and the transaction of the store
     # all read the same adapter version.
     source = projection.new_configuration_declarations(parsed.configuration.source.name, fallback=declarations)
+    answered: list[ConfigurationSummary] = []
+    if answer is not None:
+        body_for = answer.body_for
+
+        def recorded_body(written: tuple[ConfigurationVersion, ConfigurationSummary]) -> Mapping[str, Any]:
+            answered[:] = [written[1]]
+            return body_for(written)
+
+        answer = replace(answer, body_for=recorded_body)
     try:
         version = projection.create_configuration(
             parsed,
@@ -860,7 +872,8 @@ def register(
         raise ConfigsNameInUseError(str(exc), config_id=exc.config_id, name=exc.name) from None
     except DuplicateConfigurationError as exc:
         raise ConfigsStorageError(str(exc)) from None
-    summary = projection.lookup_configuration(version.config_id).value
+    # The transaction committed, so the configuration that built the stored answer is current.
+    summary = answered[0] if answered else projection.lookup_configuration(version.config_id).value
     if summary is None:
         msg = f"configuration {version.config_id!r} was registered but cannot be read back"
         raise ConfigsStorageError(msg)

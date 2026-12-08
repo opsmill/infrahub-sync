@@ -152,6 +152,7 @@ def test_configuration_routes_use_the_injected_projection_for_services_receipts_
     replayed = client.post("/configs", headers=headers, json=body)
     config_id = registered.json()["configuration"]["config_id"]
     listed = client.get("/configs", headers={"Authorization": f"Bearer {bearer}"})
+    shown = client.get(f"/configs/{config_id}", headers={"Authorization": f"Bearer {bearer}"})
     validated = client.post(
         f"/configs/{config_id}/versions/1/validate",
         headers={"Authorization": f"Bearer {bearer}"},
@@ -159,7 +160,7 @@ def test_configuration_routes_use_the_injected_projection_for_services_receipts_
 
     assert registered.status_code == replayed.status_code == 201
     assert replayed.json() == registered.json()
-    assert listed.status_code == validated.status_code == 200
+    assert listed.status_code == shown.status_code == validated.status_code == 200
     assert {
         "reserve_mutation",
         "claim_mutation",
@@ -542,7 +543,7 @@ def test_configuration_mutation_releases_its_receipt_on_every_error_family(
 
 
 def test_post_commit_readback_failure_replays_the_stored_answer_without_a_second_configuration(tmp_path: Path) -> None:
-    """A read after the commit fails: the transaction stored the answer, so the retry replays it (spec 037)."""
+    """A read of the configuration after the commit fails: the first attempt answers what is stored (spec 037)."""
     projection = local_product_projection(tmp_path)
     writes = 0
 
@@ -572,20 +573,20 @@ def test_post_commit_readback_failure_replays_the_stored_answer_without_a_second
         "reason": "prove conservative containment",
     }
 
-    with pytest.raises(ConfigurationAPIError) as first:
-        routes.mutate(**request)
+    first = routes.mutate(**request)
+    first_outcomes = sorted(event.outcome for event in projection.audit_events())
     status, body = routes.mutate(**request)
 
     receipt = projection.lookup_mutation("admin", sha256(b"post-commit-readback-failure").hexdigest()).value
-    assert first.value.status == 503
-    assert first.value.family == "storage"
     assert receipt is not None
     assert receipt.state == "accepted"
-    assert (status, body) == (receipt.response_status, receipt.response_body)
+    assert first == (receipt.response_status, receipt.response_body)
+    assert (status, body) == first
     assert status == 201
     assert writes == 1
     assert len(projection.list_configurations()) == 1
-    assert sorted(event.outcome for event in projection.audit_events()) == ["accepted", "replayed", "unavailable"]
+    assert first_outcomes == ["accepted"]
+    assert sorted(event.outcome for event in projection.audit_events()) == ["accepted", "replayed"]
 
 
 def test_concurrent_configuration_mutation_does_not_invoke_service_twice(tmp_path: Path) -> None:
