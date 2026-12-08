@@ -18,9 +18,6 @@ from pydantic import BaseModel, ConfigDict
 
 from infrahub_sync.client.models import (
     ApplyRunRequest,
-    ApprovedPlanSummaryResource,
-    ApprovedRunResource,
-    ApproveRunRequest,
     ArtifactListResource,
     AutomaticResumeResource,
     CancelRunRequest,
@@ -75,9 +72,6 @@ if TYPE_CHECKING:
 
 __all__ = [
     "ApplyRunRequest",
-    "ApproveRunRequest",
-    "ApprovedPlanSummaryResource",
-    "ApprovedRunResource",
     "ArtifactListResource",
     "AutomaticResumeResource",
     "CancelRunRequest",

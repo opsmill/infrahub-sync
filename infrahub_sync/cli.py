@@ -35,7 +35,6 @@ from infrahub_sync.adapter_files.declaration import AdapterDeclarationError
 from infrahub_sync.client import (
     APIError,
     ApplyRunRequest,
-    ApproveRunRequest,
     AutomaticResumeResource,
     CancelRunRequest,
     ChangeScheduleRequest,
@@ -2010,12 +2009,8 @@ _LEFT_OUT_CONFIRMATION_REQUIRED = "left-out-confirmation-required"
 _RUN_EXECUTION_CONFLICT = "run-execution-conflict"
 _VERIFY_REQUIRED = "verify-required"
 _CHECKSUM_CONFLICT = "checksum-conflict"
-_APPROVAL_REQUIRED = "approval-required"
 _RESUME_REFUSAL_HINTS = {
     _VERIFY_REQUIRED: "run infrahub-sync verify {run_id} first",
-    # An interrupted run that was never approved, a `sync` run for example, is approved like a
-    # planned one (spec 016 FR-019).
-    _APPROVAL_REQUIRED: "run infrahub-sync approve {run_id} --expected-checksum {expected_checksum} first",
 }
 # The CLI does not know here whether the run can be resumed, so the hint names the line of
 # `runs show` that tells (spec 016): a resumable run continues with `verify` and `runs resume`.
@@ -2306,39 +2301,6 @@ def apply_cmd(
         if wait:
             _echo_run(completed)
             _echo_completed_destination_branch(client, completed.run.run_id)
-
-
-@app.command("approve")
-def approve_cmd(
-    ctx: typer.Context,
-    *,
-    run_id: str = typer.Argument(..., help="Service-issued run ID whose saved plan was reviewed."),
-    expected_checksum: str = typer.Option(..., "--expected-checksum", help="Checksum printed by `runs plan`."),
-    reason: str | None = typer.Option(None, "--reason", help="Optional audit reason for the approval."),
-    idempotency_key: str | None = typer.Option(None, "--idempotency-key", help="Retry key."),
-) -> None:
-    """Record approval of the named run's saved plan without applying it.
-
-    The run is in phase `planned`, or its write stopped part-way and it can be resumed: a site that
-    requires approval then approves it before `runs resume`, for example a `sync` run.
-    """
-    with _client_errors():
-        client = _client(ctx)
-        request = cast(
-            "ApproveRunRequest", _request(ApproveRunRequest, expected_checksum=expected_checksum, reason=reason)
-        )
-        key = _idempotency_key(idempotency_key)
-        _echo_idempotency_key(key)
-        # Approval completes in the request, so there is no execution to wait for.
-        approved = client.approve(run_id, request, key)
-        _echo_run(approved)
-        _echo_fields(
-            (
-                ("approved_creates", approved.plan_summary.creates),
-                ("approved_updates", approved.plan_summary.updates),
-                ("approved_deletes_recorded", approved.plan_summary.deletes_recorded),
-            )
-        )
 
 
 @app.command("verify")

@@ -217,13 +217,6 @@ class ApplyRunRequest(_RequestModel):
         return data
 
 
-class ApproveRunRequest(_RequestModel):
-    """Request approval of a run's saved plan, bound to the reviewed checksum, without applying it."""
-
-    expected_checksum: str = Field(pattern=r"^[0-9a-f]{64}$")
-    reason: str | None = Field(default=None, min_length=1, max_length=REASON_MAX_LENGTH)
-
-
 class CancelRunRequest(_RequestModel):
     """Request cancellation of an accepted run."""
 
@@ -1010,21 +1003,6 @@ class RunResource(_ResourceModel):
     automatic_resumes: tuple[AutomaticResumeResource, ...] = ()
     automatic_resume_count: int = Field(default=0, ge=0)
     adapter: RunAdapterResource | None = None
-
-
-class ApprovedPlanSummaryResource(_ResourceModel):
-    """The counts of the plan an approval covers: creates, updates and recorded deletes."""
-
-    creates: int = Field(ge=0)
-    updates: int = Field(ge=0)
-    # Deletes the plan records; apply executes none of them.
-    deletes_recorded: int = Field(ge=0)
-
-
-class ApprovedRunResource(RunResource):
-    """The approve response: the run with its approval, and the counts of the plan approved."""
-
-    plan_summary: ApprovedPlanSummaryResource
 
 
 class RunPage(_ResourceModel):

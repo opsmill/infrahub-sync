@@ -12,7 +12,6 @@ from pydantic import ValidationError
 
 from infrahub_sync.client.models import (
     ApplyRunRequest,
-    ApproveRunRequest,
     AutomaticResumeResource,
     CancelRunRequest,
     ChangeScheduleRequest,
@@ -163,7 +162,6 @@ _REQUEST_FIELDS: dict[type, dict[str, object]] = {
     CreateRunRequest: {"config_id": "cfg", "registry_version": 1},
     VerifyRunRequest: {},
     ApplyRunRequest: {"expected_checksum": "a" * 64, "confirm_writes": True},
-    ApproveRunRequest: {"expected_checksum": "a" * 64},
     CancelRunRequest: {},
     ConfigMutationRequest: {"package": {"format_version": 1}},
     CreateScheduleRequest: {"name": "nightly", "config_id": "cfg", "registry_version": 1, "cron": "0 2 * * *"},
@@ -345,17 +343,6 @@ def test_the_server_projects_a_stored_approval_into_the_run_resource() -> None:
         "plan_checksum": "a" * 64,
         "reason": None,
     }
-
-
-def test_approve_request_refuses_unknown_fields_and_a_malformed_checksum() -> None:
-    assert ApproveRunRequest(expected_checksum="a" * 64).model_dump(mode="json") == {
-        "expected_checksum": "a" * 64,
-        "reason": None,
-    }
-    with pytest.raises(ValidationError):
-        ApproveRunRequest.model_validate({"expected_checksum": "a" * 64, "confirm_writes": True})
-    with pytest.raises(ValidationError):
-        ApproveRunRequest(expected_checksum="not-a-checksum")
 
 
 def test_an_event_page_reads_a_newer_server_and_keeps_its_paging_fields() -> None:
