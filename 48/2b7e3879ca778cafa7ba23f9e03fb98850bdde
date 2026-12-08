@@ -1,0 +1,40 @@
+dev/adr/0056-a-lost-worker-resumes-automatically-when-the-site-allows-it.md
+  s_f029e0e96f516c::t_3a86f352b9b60a 3
+dev/adr/0052-a-scheduled-write-to-a-branch-that-sync-creates-needs-no-approval.md
+  s_f029e0e96f516c::t_3a86f352b9b60a 3
+dev/adr/0037-an-approval-is-a-record-on-the-run.md
+  s_f029e0e96f516c::t_3a86f352b9b60a 3
+dev/adr/README.md
+  s_f029e0e96f516c::t_8b60a7a1916ae2 113-115,157,178,224-227
+dev/adr/0071-plan-approval-is-removed.md
+  s_f029e0e96f516c::t_9f5b56bc171147 91,97-98
+  s_f029e0e96f516c::t_d56f7874b39d9e 1-90,92-96,99-103
+dev/specs/035-remove-plan-approval/tasks.md
+  s_f029e0e96f516c::t_2590b5f13c829a 31-35
+docs/docs/development/adr-index.mdx
+  s_f029e0e96f516c::t_8b60a7a1916ae2 61
+docs/docs/development/constitution.md
+  s_f029e0e96f516c::t_7d7eca350041d5 48-49
+  s_f029e0e96f516c::t_a59f112b1461f3 200-201
+  s_f029e0e96f516c::t_e90fe014e2381f 259
+  s_f029e0e96f516c::t_e9413b9ce69664 273
+  s_f029e0e96f516c::t_bed5e72f4e54b0 24-27
+  s_f029e0e96f516c::t_4ebee25c3414b9 36
+  s_f029e0e96f516c::t_1401fa7c38f1cf 55-58
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "482b7e3879ca778cafa7ba23f9e03fb98850bdde",
+  "prompts": {},
+  "sessions": {
+    "s_f029e0e96f516c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f5607306-e3e7-4a52-bd7f-4f555dc38226",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
