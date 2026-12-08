@@ -2060,7 +2060,7 @@ def _failure_evidence(  # pylint: disable=too-many-arguments
     # A run that could not load its registered adapter (spec 031): the cause code, the adapter
     # name and version, and the code and location of each finding. Never a message of a finding.
     evidence.update(adapter_load_details(exc))
-    evidence.update(operator_cause(exc, secrets))
+    evidence.update(operator_cause(exc, secrets, destination_adapter=destination_adapter or APPLY_DESTINATION_ADAPTER))
     if resumable:
         evidence.update(
             resumable_next_action(exc, secrets, declarations=_DECLARATIONS if declarations is None else declarations)
@@ -2285,6 +2285,7 @@ def _record_failure(  # pylint: disable=too-many-arguments,too-many-positional-a
         # write: the next step is `verify`, then `runs resume` (spec 016), not a new plan.
         resumable = stored.phase != "cancelled" and (ambiguous or stored.reconciliation_required)
         active_run_id, active_run_ended = _active_write_run(projection, stored, exc)
+        destination = _failure_destination(projection, stored)
         evidence = _failure_evidence(
             stage,
             exc,
@@ -2295,7 +2296,7 @@ def _record_failure(  # pylint: disable=too-many-arguments,too-many-positional-a
             active_run_id=active_run_id,
             active_run_ended=active_run_ended,
             declarations=_failure_declarations(projection, run_id),
-            destination_adapter=_failure_destination(projection, stored),
+            destination_adapter=destination,
         )
         # The execution that wrote the record: results are merged, so a later execution of the
         # same purpose that never records a failure leaves this record in place (spec 016,
@@ -2358,7 +2359,7 @@ def _record_failure(  # pylint: disable=too-many-arguments,too-many-positional-a
     # The worker's ERROR line and its returned `Failed` state repeat only a cause that
     # `operator_cause` recorded (spec 012); a cause from a `failure_record` template stays in
     # the record, and the failure keeps the sanitized raise.
-    cause = operator_cause(exc, secrets).get("cause")
+    cause = operator_cause(exc, secrets, destination_adapter=destination or APPLY_DESTINATION_ADAPTER).get("cause")
     return RecordedFailure(
         outcome=terminal_outcome,
         next_action=next_action if isinstance(next_action, str) and next_action else None,

@@ -681,7 +681,7 @@ failure type says what to do next:
   exist at the destination. Plan again.
 - 429 and 500 to 599: `destination_unavailable`. The destination did not process the write. Check
   that it is running and accepts requests. When the run keeps its saved plan, the `hint:` line
-  ends with `infrahub-sync verify` and `infrahub-sync runs resume`, so the rest of the plan is
+  names `infrahub-sync verify` and `infrahub-sync runs resume`, so the rest of the plan is
   written without a new plan.
 
 The `cause:` line names the destination adapter and the status code, for example:

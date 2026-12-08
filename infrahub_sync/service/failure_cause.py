@@ -111,7 +111,9 @@ def _name(value: object) -> str | None:
     return quotable_text(value, limit=MAX_FAILURE_NAME_TEXT) or None
 
 
-def operator_cause(exc: BaseException, secrets: Sequence[str]) -> dict[str, Any]:
+def operator_cause(
+    exc: BaseException, secrets: Sequence[str], *, destination_adapter: str = APPLY_DESTINATION_ADAPTER
+) -> dict[str, Any]:
     """The cause and next action an operator acts on, from the cause chain.
 
     A plan wraps each side's load failure in a `SideLoadError` raised `from` the original, and
@@ -140,6 +142,10 @@ def operator_cause(exc: BaseException, secrets: Sequence[str]) -> dict[str, Any]
     Every text is redacted, stripped of control characters and capped, like every value a
     run records. Any other message records nothing here: its text can be a destination's
     response.
+
+    A failed write to a destination other than Infrahub (`destination_adapter`) records no
+    Infrahub classification: an `httpx` 401 or 403 of that destination is not Infrahub's, and
+    the template of `failure_record` names the destination instead (spec 036, FR-020).
     """
     # The explicit `raise ... from` links only: an unrelated error that was being handled when
     # `exc` was raised (its `__context__`) must not lend `exc` its next action.
@@ -156,7 +162,10 @@ def operator_cause(exc: BaseException, secrets: Sequence[str]) -> dict[str, Any]
     )
     if next_action:
         recorded["next_action"] = _recordable(next_action, secrets)
-    classification = classify_infrahub_error_chain(exc)
+    written_elsewhere = destination_adapter != APPLY_DESTINATION_ADAPTER and any(
+        isinstance(link, OperationApplyFailedError) for link in links
+    )
+    classification = None if written_elsewhere else classify_infrahub_error_chain(exc)
     if classification is not None:
         recorded["infrahub_error"] = {
             "problem": classification.problem,

@@ -13,7 +13,8 @@ import httpx
 import requests
 import structlog
 
-# The one costly module-level import: apply's exception boundary must name the SDK's errors.
+# The costly module-level imports: apply's exception boundary must name the SDK's errors, and the
+# errors of `requests` and `httpx` above (`OPERATIONAL_APPLY_FAILURES`).
 from infrahub_sdk.exceptions import Error as InfrahubSDKError
 from infrahub_sdk.exceptions import GraphQLError, ServerNotResponsiveError
 
@@ -345,6 +346,10 @@ def _report_progress(progress: ApplyProgressObserver | None, report: Callable[[A
         return False
 
 
+# The destination adapter name of Infrahub, whose refusals `classify_infrahub_error` describes.
+_INFRAHUB_DESTINATION = "infrahub"
+
+
 def _http_status_in_chain(exc: BaseException) -> int | None:
     """The first HTTP status code that a `requests` or `httpx` error of the cause chain carries, else `None`.
 
@@ -378,9 +383,13 @@ def _operational_failure_summary(
     A failed write whose cause chain holds an HTTP status code renders the destination adapter
     `destination`, the status code, the type name of `exc` and the operation `operation_id`
     (spec 036, FR-020). Any other exception whose class is not defined in Sync renders its type
-    name only: its text can hold the response body, a request header or a token.
+    name only: its text can hold the response body, a request header or a token. The Infrahub
+    classification applies to an Infrahub SDK error, and to a plain `httpx` error only when
+    `destination` is Infrahub or not given: an `httpx` 401 of another destination is not
+    Infrahub's refusal.
     """
-    if (classification := classify_infrahub_error(exc)) is not None:
+    infrahub = destination is None or destination == _INFRAHUB_DESTINATION or isinstance(exc, InfrahubSDKError)
+    if infrahub and (classification := classify_infrahub_error(exc)) is not None:
         return classification.describe()  # Every `AuthenticationError` is classified here.
     if isinstance(exc, ServerNotResponsiveError):
         return "a destination timeout (ServerNotResponsiveError)"

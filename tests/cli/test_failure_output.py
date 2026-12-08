@@ -307,10 +307,15 @@ def test_a_failed_http_write_names_the_destination_the_status_the_type_and_the_o
     assert "already exists" not in message
 
 
-def test_a_failed_httpx_write_does_not_render_the_address_of_the_request(tmp_path: Path) -> None:
-    message, operation = _failed_apply(tmp_path, lambda: write_error(503, client="httpx"))
+@pytest.mark.parametrize("status", [401, 403, 503])
+def test_a_failed_httpx_write_names_the_destination_and_not_the_address_of_the_request(
+    tmp_path: Path, status: int
+) -> None:
+    """A 401 or 403 of `peeringmanager` is not described as Infrahub's refusal."""
+    message, operation = _failed_apply(tmp_path, lambda: write_error(status, client="httpx"))
 
-    assert f"peeringmanager answered HTTP 503 (HTTPStatusError) for operation {operation}" in message
+    assert f"peeringmanager answered HTTP {status} (HTTPStatusError) for operation {operation}" in message
+    assert "Infrahub" not in message
     assert "peering-manager.invalid" not in message
 
 

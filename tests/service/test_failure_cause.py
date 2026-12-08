@@ -914,3 +914,35 @@ def test_a_read_failure_with_an_http_status_keeps_its_failure_type(
 
 def test_destination_unavailable_is_a_failure_type_of_the_http_api() -> None:
     assert "destination_unavailable" in FAILURE_TYPES
+
+
+@pytest.mark.parametrize("client", ["requests", "httpx"])
+@pytest.mark.parametrize(
+    ("status", "failure_type", "cause"),
+    [
+        pytest.param(401, "token_rejected", "The destination (peeringmanager) rejected the token", id="401"),
+        pytest.param(
+            403,
+            "permission_missing",
+            "The destination (peeringmanager) refused the request: the account lacks a permission",
+            id="403",
+        ),
+    ],
+)
+def test_a_refused_token_of_another_destination_names_that_destination_and_not_infrahub(
+    failure_evidence: Callable[..., dict[str, Any]],
+    client: Literal["requests", "httpx"],
+    status: int,
+    failure_type: str,
+    cause: str,
+) -> None:
+    """FR-020: an `httpx` 401 or 403 of `peeringmanager` is not described as Infrahub's refusal."""
+    exc = failed_http_write(status, client=client)
+
+    evidence = failure_evidence(
+        "apply", exc, outcome="ambiguous", record=None, secrets=(), destination_adapter="peeringmanager"
+    )
+
+    assert evidence["failure_type"] == failure_type
+    assert evidence.get("infrahub_error") is None
+    assert evidence["cause"] == cause

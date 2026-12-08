@@ -1944,12 +1944,14 @@ is `null` or absent:
     - reading a source record: `record_load_failed`, `transform_failed`;
     - the destination's answer: `destination_rejected_write`, `destination_unavailable`,
       `destination_peer_missing`, `destination_peer_ambiguous`, `lineage_refused`,
-      `destination_schema_unavailable`. A write that the destination answered with an HTTP status
-      maps as follows: 401 to `token_rejected`, 403 to `permission_missing`, 404 to
-      `destination_peer_missing`, 429 and 500 to 599 to `destination_unavailable` (the destination
-      did not process the write; the next action of a run that keeps its saved plan is a resume),
-      and every other status from 400 to 499 to `destination_rejected_write`. The cause names the
-      status code;
+      `destination_schema_unavailable`. The cause of a write that the destination answered with
+      an HTTP status names the status code, and the status gives the failure type:
+        - 401: `token_rejected`;
+        - 403: `permission_missing`;
+        - 404: `destination_peer_missing`;
+        - 429 and 500 to 599: `destination_unavailable`. The destination did not process the
+          write. On a run that keeps its saved plan, the next action is a resume;
+        - every other status from 400 to 499: `destination_rejected_write`;
     - the checks of a saved plan: `verification_failed`, `apply_refused`;
     - a `sync` that stopped after its plan for a review of the left-out records:
       `left_out_review_required`;
