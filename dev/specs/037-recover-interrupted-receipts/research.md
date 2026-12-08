@@ -25,6 +25,14 @@ a separate transaction. A retry that finds `processing` fails the claim. Nothing
 **Decision.** Every request except run start and run actions has the gap. Run start and run
 actions get the test of FR-011 only, to pin the behaviour they already have.
 
+**Correction found during implementation (T017).** The last row was wrong. A retry of a run
+request after a stop between `add_prefect_execution` and `complete_mutation` answered
+`503 service-unavailable` on every attempt: `_require_append_owner` refused the receipt's second
+append ("this mutation receipt has already appended its one execution") before the duplicate
+check that raises `DuplicatePrefectExecutionError`. The store now treats the same flow run for
+the same receipt as a duplicate, so the retry observes the execution and answers `202` once. A
+different flow run for that receipt is still refused.
+
 ## R2. How to close the gap: store the answer with the change
 
 **Decision.** Store the answer in the same transaction as the change, for every request whose
@@ -167,6 +175,15 @@ Cancel completes its receipt without the check of R2 (`_complete_receipt_row`,
 `complete_mutation`), so after a reclaim two cancel attempts can both run. This is accepted:
 `request_execution_cancellation` reuses the first request time and a Prefect cancel of a flow run
 that is already cancelling changes nothing. A test runs two attempts (critique E4).
+
+**Correction found during implementation (T016).** Run cancel does not use the reclaim age.
+`cancel_run` claims a receipt only while it is `reserved`; a retry that finds it `processing`
+goes straight to the intent write, at once, as it did before this spec. So for cancel, the
+15-minute wait of FR-002 and FR-006 does not apply: a retry runs the cancel again immediately.
+This is kept, because a cancel can run twice without harm (one cancellation request, one stored
+answer, one accepted event; Prefect is asked twice), and the retry after a Prefect `503` relies
+on it. A test pins it. The same attempt also recorded an `unavailable` event next to the other
+attempt's stored `202`; it now records `replayed`.
 
 ## R7. Other requests on a run (FR-008)
 
