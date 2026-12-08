@@ -1,0 +1,31 @@
+changelog/+optional-adapter-reason.changed.md
+  s_a92f64a5701aea::t_d4e0a06032ed0f 1
+frontend/src/api/actions.ts
+  s_a92f64a5701aea::t_4e1cc08263d2ae 341
+frontend/src/api/types.generated.ts
+  s_a92f64a5701aea::t_3f5a0fc129f72d 1392,1483-1484,1494,8644-8645
+frontend/src/features/adapters/AdaptersPage.test.tsx
+  s_a92f64a5701aea::t_1b7a1ec5470dd9 266,291,298,301-330
+frontend/src/features/adapters/AnswerPanel.tsx
+  s_a92f64a5701aea::t_8880c89b59bd7d 4
+frontend/src/features/adapters/SourceForms.tsx
+  s_a92f64a5701aea::t_91de8bcb9dd568 330,379
+frontend/src/features/adapters/parts.tsx
+  s_a92f64a5701aea::t_269060bc3b4c8a 92
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "97847ae350f0a17596c01ae47156e97dde3170bb",
+  "prompts": {},
+  "sessions": {
+    "s_a92f64a5701aea": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b6646cdc-761f-49ae-8ecb-fd1a240d5946",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
