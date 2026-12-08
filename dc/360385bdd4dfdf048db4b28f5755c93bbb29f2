@@ -1,0 +1,52 @@
+tests/product_store/test_credential_admission.py
+  s_f029e0e96f516c::t_76cee87e240216 445,460
+infrahub_sync/configuration/credential_admission.py
+  s_f029e0e96f516c::t_e71f2d0eaf2a4e 44
+tests/service/test_run_roles.py
+  s_f029e0e96f516c::t_d33aa71b0eb9df 96-97
+tests/service/test_free_text.py
+  s_f029e0e96f516c::t_628c69ddc4ef12 62,234
+tests/product_store/test_account_deletion.py
+  s_f029e0e96f516c::t_4daf7295f75814 379-380
+  s_f029e0e96f516c::t_a806ce42e65cfc 234,322-325,327,377
+tests/service/test_automatic_resume.py
+  s_f029e0e96f516c::t_e187a3120bca5a 833-835
+  s_f029e0e96f516c::t_a88bc070bdb253 827-832,836-840,844,847,853,1409
+tests/service/test_account_routes.py
+  s_f029e0e96f516c::t_32a112a00257dd 663,691,695
+infrahub_sync/account_roles.py
+  s_f029e0e96f516c::t_e71f2d0eaf2a4e 71-72,102-103
+infrahub_sync/product_store/models.py
+  s_f029e0e96f516c::t_e71f2d0eaf2a4e 598,602
+tests/service/test_cancel_planned_run.py
+  s_f029e0e96f516c::t_934d9cc6af05f6 1,3,117,273,419,422,501,504
+  s_f029e0e96f516c::t_65e4a7058de51f 249
+infrahub_sync/service/app.py
+  s_f029e0e96f516c::t_bfd29faecc1763 327
+infrahub_sync/service/service.py
+  s_f029e0e96f516c::t_2e0f030560d89d 624,999,1115,1361,1429-1430
+  s_f029e0e96f516c::t_9eae2e248fc950 223
+tests/service/test_http_api.py
+  s_f029e0e96f516c::t_c41c6346f3c5f2 1817-1846
+tests/service/test_account_presentation.py
+  s_f029e0e96f516c::t_0cdf1eccc0fda5 36,280
+  s_f029e0e96f516c::t_df284adc667383 64,281-285,300-302,333-339,341,343,386,395-396,636,647,671,673,675,677,679,741-742,747,760-761,763-765
+dev/specs/035-remove-plan-approval/tasks.md
+  s_f029e0e96f516c::t_0bf7c578a7f48b 45-47
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "dc360385bdd4dfdf048db4b28f5755c93bbb29f2",
+  "prompts": {},
+  "sessions": {
+    "s_f029e0e96f516c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f5607306-e3e7-4a52-bd7f-4f555dc38226",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
