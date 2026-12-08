@@ -646,7 +646,7 @@ def save_device_update_plan(
 
 
 def apply_saved_plan(plan: SavedPlan, destination: InfrahubAdapter) -> None:
-    """Apply the saved plan through the engine, as `infrahub-sync apply` does once the plan is approved."""
+    """Apply the saved plan through the engine, as `infrahub-sync apply` does with the checksum of the reviewed plan."""
     engine = Potenda(
         source=SimpleNamespace(top_level=[]),  # ty: ignore[invalid-argument-type] — apply reads no source
         destination=destination,

@@ -6,7 +6,7 @@ title: "Sync architecture"
 
 Infrahub Sync compares data from a source system with data from a destination and records the
 proposed changes in a saved plan. For example, you can review a plan from NetBox to
-Infrahub before approving destination writes.
+Infrahub before you apply it to the destination.
 
 In the registered service workflow, the CLI submits work to the Sync API and a worker
 executes it through Prefect.
@@ -62,8 +62,8 @@ Prefect execution IDs for the same product run.
    operations. The worker publishes an internal plan checkpoint and then the review
    artifact available through the API, so a reviewable plan also has the retained data needed for a later apply.
 4. **Review and apply.** You review the plan through the Sync API and give its checksum to
-   `apply`. You can first record an approval of that checksum with `approve`; a site can
-   require it.
+   `apply`. The checksum names the plan you reviewed; Sync records no separate approval
+   ([ADR 0071](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/dev/adr/0071-plan-approval-is-removed.md)).
    The apply stage retrieves the checkpoint, verifies its binding and checksum, and checks
    the destination schema before writing. It uses the saved operations rather than
    extracting the source again.
@@ -118,32 +118,19 @@ continues. The stored documents are described in
 and the returned states in
 [Read state of each side](../../reference/sync-http-api.mdx#read-state-of-each-side).
 
-### Requests the Sync API answers without a flow run
+### The request the Sync API answers without a flow run
 
-Two requests change a run and submit nothing to Prefect. The Sync API checks the request, then
+A withdrawal changes a run and submits nothing to Prefect. The Sync API checks the request, then
 makes the change and completes the request's mutation receipt in one store transaction. That
 transaction first locks the run's row with the lock that write admission takes. A withdrawal
-therefore never succeeds together with an `apply` or an `approve` of the same run, and no approval
-is stored while an execution of the run is unfinished.
+therefore never succeeds together with an `apply` of the same run.
 
-- **Approve.** `RunService.approve_run` records that the reviewed plan is accepted, bound to its
-  checksum. `record_approval` stores `approved_by`, `approved_at`, `approved_checksum` and
-  `approval_reason` on the run, only when the run has no approval and no unfinished execution and
-  is in phase `planned` or resumable. Approval is not a phase and runs no destination check.
-  [ADR 0037](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/dev/adr/0037-an-approval-is-a-record-on-the-run.md)
-  records why.
 - **Withdraw.** `RunService.cancel_run` withdraws a plan when the run is in phase `planned` and
   has no active execution. `cancel_planned_run` sets the phase and the outcome to `cancelled`.
-  After that, `apply`, `approve` and `resume` refuse the run; a `verify` is still admitted. A run
+  After that, `apply` and `resume` refuse the run; a `verify` is still admitted. A run
   with an active execution is cancelled through Prefect instead, as before.
   [ADR 0038](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/dev/adr/0038-cancelling-a-finished-plan-withdraws-it.md)
   records why.
-
-`infrahub_sync/service/settings.py` reads `INFRAHUB_SYNC_REQUIRE_APPROVAL` for each request. When
-it is on, the Sync API refuses an `apply` or a `resume` of a run without an approval of the same
-checksum, and refuses a `sync` before the run record is created. The worker does not check the
-approval. A value that is not accepted stops the service at start-up. The request order and the
-error codes are in the [Sync HTTP API reference](../../reference/sync-http-api.mdx#approve-the-reviewed-plan).
 
 ### A scheduled run
 
@@ -155,7 +142,9 @@ other flow run of that deployment.
 [ADR 0051](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/dev/adr/0051-a-schedule-is-a-prefect-schedule-and-the-worker-admits-each-start.md)
 records why, and
 [ADR 0052](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/dev/adr/0052-a-scheduled-write-to-a-branch-that-sync-creates-needs-no-approval.md)
-records why a run with branch review needs no Sync approval.
+records why a run with branch review needs no other review in Sync;
+[ADR 0071](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/dev/adr/0071-plan-approval-is-removed.md)
+removes the setting that ADR 0052 also describes.
 
 - **The Sync API stores, then matches Prefect.** `ScheduleService` (`service/schedules.py`)
   validates a request, writes the schedule to the product store, then calls
@@ -165,16 +154,12 @@ records why a run with branch review needs no Sync approval.
   false, and the request answers `503 orchestration-unavailable`. The step runs again on each
   schedule request, at the start of the API process (`ScheduleService.start`) and in the
   bootstrap job.
-- **The API process and the worker both check the owner and the approval setting.** At
+- **The API process and the worker both check the owner.** At
   start-up, `ScheduleService.start` stops each active schedule whose owner's account is disabled
-  or deleted (`StoreAccountResolver.principal_of`), or that writes to the default branch while
-  `INFRAHUB_SYNC_REQUIRE_APPROVAL` is on, and writes the `schedule.stopped` event. An
+  or deleted (`StoreAccountResolver.principal_of`), and writes the `schedule.stopped` event. An
   administrator can disable or delete an account while the Sync API runs, so `decide_start` reads
   the owner's account in the product store before each start too: a disabled or deleted owner
-  creates no run, and the admission stops the schedule with the reason `owner-not-found`. The
-  worker reads `INFRAHUB_SYNC_REQUIRE_APPROVAL` from its own environment: `decide_start` refuses
-  a start of a schedule that writes to the default branch while it is on, and the admission stops
-  the schedule with the reason `approval-required` (research R6 of spec 021). When the stop step of
+  creates no run, and the admission stops the schedule with the reason `owner-not-found`. When the stop step of
   `ScheduleService.start` fails on a store error, it is tried three times, then logged.
 - **The worker admits the start.** A flow run that carries `schedule_id` and no `run_id` takes
   the second way into `service_sync_run` (`service/flow.py`). The flow refuses it unless Prefect's

@@ -217,7 +217,7 @@ function AccountsPage({ state }: { state: AccountState }) {
             }
           >
             <p>
-              Runs, approvals, configuration versions and audit events that named it now show{" "}
+              Runs, configuration versions and audit events that named it now show{" "}
               <span className="font-medium text-foreground">{deleted.placeholder}</span>.
             </p>
           </Notice>
@@ -869,8 +869,8 @@ function DeleteDialog({
         <>
           <p>
             Deleting cannot be reversed. The account, its password, its sessions and its API tokens
-            are removed, and past runs, approvals and audit events show a placeholder instead of the
-            name. The name can be used for a new account.
+            are removed, and past runs and audit events show a placeholder instead of the name. The
+            name can be used for a new account.
           </p>
           <p className="mt-1">
             To stop sign-ins and keep the account, disable it instead: disabling can be reversed.

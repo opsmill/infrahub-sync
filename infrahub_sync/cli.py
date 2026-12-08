@@ -34,7 +34,6 @@ from infrahub_sync.adapter_files.declaration import AdapterDeclarationError
 from infrahub_sync.client import (
     APIError,
     ApplyRunRequest,
-    ApproveRunRequest,
     AutomaticResumeResource,
     CancelRunRequest,
     ChangeScheduleRequest,
@@ -99,6 +98,7 @@ from infrahub_sync.configuration.removed_credential_format import (
     CREDENTIAL_FORMAT_REMOVED_REASON,
     STORED_VERSION_FORMAT_REMOVED_MESSAGE,
 )
+from infrahub_sync.configuration.runtime import effective_destination_branch
 from infrahub_sync.configuration.storage import UNSUPPORTED_STORE_MESSAGE, UNSUPPORTED_STORE_REASON
 from infrahub_sync.demo import prepare as demo_prepare
 from infrahub_sync.demo.errors import DemoError
@@ -160,13 +160,11 @@ _WRITE_WHEN_LEFT_OUT_HELP = (
 _PLAN_ONLY_HELP = "Each run saves a plan for review and writes nothing: no branch, no proposed change."
 _WRITE_TO_DEFAULT_BRANCH_HELP = (
     "Write each run to the branch that a sync run of the configuration writes to, with no proposed change. "
-    "Without this option each run writes to a new branch and opens a proposed change for review. A Sync API "
-    "that requires an approved plan refuses it."
+    "Without this option each run writes to a new branch and opens a proposed change for review."
 )
 _WRITE_TARGET_CHANGE_HELP = (
     "Change where each run writes: to the branch that a sync run of the configuration writes to, or to a new "
-    "branch with a proposed change for review. A Sync API that requires an approved plan refuses the default "
-    "branch."
+    "branch with a proposed change for review."
 )
 # Characters a terminal acts on or a reader cannot see: every code point in the Unicode
 # categories Cc (C0 and C1 controls, DEL), Cf (bidirectional overrides and isolates,
@@ -1339,15 +1337,6 @@ def _echo_run(resource: RunResource) -> None:
         if adapter.lock_sha256 is not None:
             line += f" lock_sha256={adapter.lock_sha256}"
         _echo_fields((("adapter", line),))
-    # Printed only for an approved run: an unapproved run has no approval lines at all.
-    if run.approval is not None:
-        _echo_fields(
-            (
-                ("approved_by", run.approval.approved_by),
-                ("approved_at", run.approval.approved_at.isoformat()),
-                ("approved_checksum", run.approval.plan_checksum),
-            )
-        )
 
 
 def _echo_reads(resource: RunResource) -> None:
@@ -1681,7 +1670,7 @@ def _operation_detail(operation: PlanOperationResource, last_changes: Sequence[P
     identity = _operation_identity_text(operation.identity)
     typer.echo(_display(f"{operation.operation_id} {operation.action} {operation.kind} {identity}{marker}"))
     # Only an update carries one, and it is what the apply will key that write by, so a
-    # reviewer sees which destination object the operation names before approving it.
+    # reviewer sees which destination object the operation names before applying the plan.
     if operation.destination_id is not None:
         typer.echo(f"  destination id: {_display(operation.destination_id)}")
     payload = operation.payload
@@ -1976,7 +1965,6 @@ _LEFT_OUT_CONFIRMATION_REQUIRED = "left-out-confirmation-required"
 _RUN_EXECUTION_CONFLICT = "run-execution-conflict"
 _VERIFY_REQUIRED = "verify-required"
 _CHECKSUM_CONFLICT = "checksum-conflict"
-_APPROVAL_REQUIRED = "approval-required"
 # The refusal of a verify, an apply or a resume of a plan whose adapter version an administrator
 # removed (spec 031, decision of the product owner of 2026-12-08).
 _ADAPTER_VERSION_REMOVED = "adapter-version-removed"
@@ -1987,9 +1975,6 @@ _ADAPTER_VERSION_REMOVED_HINT = (
 _RESUME_REFUSAL_HINTS = {
     _VERIFY_REQUIRED: "run infrahub-sync verify {run_id} first",
     _ADAPTER_VERSION_REMOVED: _ADAPTER_VERSION_REMOVED_HINT,
-    # An interrupted run that was never approved, a `sync` run for example, is approved like a
-    # planned one (spec 016 FR-019).
-    _APPROVAL_REQUIRED: "run infrahub-sync approve {run_id} --expected-checksum {expected_checksum} first",
 }
 # The CLI does not know here whether the run can be resumed, so the hint names the line of
 # `runs show` that tells (spec 016): a resumable run continues with `verify` and `runs resume`.
@@ -2106,9 +2091,12 @@ def _admit_run(
     wait: bool,
     wait_timeout: float,
     poll_interval: float,
+    confirm: Callable[[SyncClient, str], None] | None = None,
 ) -> tuple[SyncClient, RunResource]:
     client = _waiting_client(ctx, wait_timeout=wait_timeout, poll_interval=poll_interval)
     config_id = _config_id(ctx, config)
+    if confirm is not None:
+        confirm(client, config_id)
 
     def submit(key: str) -> RunResource:
         request = _operation_request(
@@ -2133,6 +2121,28 @@ def _admit_run(
         _echo_stage_failure(client, error.run_id, stage=operation)
         raise
     return client, completed
+
+
+def _sync_confirmation(client: SyncClient, config_id: str, version: int, branch: str | None) -> str:
+    """Name the destination and the branch that a sync of this version writes to, as the web interface does.
+
+    The branch resolves as the worker resolves it: the branch the version declares, then --branch,
+    then ``main``.
+    """
+    declared = client.get_config_version(config_id, version).declared_content
+    configuration = declared.get("configuration")
+    destination = configuration.get("destination") if isinstance(configuration, dict) else None
+    destination = destination if isinstance(destination, dict) else {}
+    settings = destination.get("settings")
+    settings = settings if isinstance(settings, dict) else {}
+    target = effective_destination_branch(settings, branch)
+    name = destination.get("name") or "the destination"
+    address = settings.get("url") or settings.get("base_url")
+    where = f"{name} at {address}" if isinstance(address, str) and address else str(name)
+    return (
+        f"Write to branch {_display(target)} of {_display(where)}? "
+        "The sync plans and writes in one run, with no review of the plan."
+    )
 
 
 @app.command("plan")
@@ -2192,8 +2202,24 @@ def sync_cmd(
     wait: bool = typer.Option(True, "--wait/--no-wait", help="Wait for this run's execution."),  # noqa: FBT003
     wait_timeout: float = typer.Option(DEFAULT_WAIT_TIMEOUT, "--wait-timeout", help="Bounded wait in seconds."),
     poll_interval: float = typer.Option(DEFAULT_POLL_INTERVAL, "--poll-interval", help="Poll interval in seconds."),
+    yes: bool = typer.Option(False, "--yes", help="Write without asking for confirmation."),  # noqa: FBT003
 ) -> None:
-    """Create a confirmed synchronization run."""
+    """Plan and write to the destination in one run, after a confirmation that names the destination branch."""
+
+    def confirm(client: SyncClient, config_id: str) -> None:
+        if yes:
+            return
+        if not _stdin_is_interactive():
+            typer.echo(
+                "error: sync needs --yes when standard input is not interactive, "
+                "because it writes to the destination without a reviewed plan",
+                err=True,
+            )
+            raise typer.Exit(2)
+        if not typer.confirm(_sync_confirmation(client, config_id, version, branch), default=False):
+            typer.echo("nothing written", err=True)
+            raise typer.Exit(1)
+
     with _client_errors():
         client, completed = _admit_run(
             ctx,
@@ -2206,6 +2232,7 @@ def sync_cmd(
             wait=wait,
             wait_timeout=wait_timeout,
             poll_interval=poll_interval,
+            confirm=confirm,
         )
         if wait:
             _echo_run(completed)
@@ -2289,39 +2316,6 @@ def apply_cmd(
             _echo_completed_destination_branch(client, completed.run.run_id)
 
 
-@app.command("approve")
-def approve_cmd(
-    ctx: typer.Context,
-    *,
-    run_id: str = typer.Argument(..., help="Service-issued run ID whose saved plan was reviewed."),
-    expected_checksum: str = typer.Option(..., "--expected-checksum", help="Checksum printed by `runs plan`."),
-    reason: str | None = typer.Option(None, "--reason", help="Optional audit reason for the approval."),
-    idempotency_key: str | None = typer.Option(None, "--idempotency-key", help="Retry key."),
-) -> None:
-    """Record approval of the named run's saved plan without applying it.
-
-    The run is in phase `planned`, or its write stopped part-way and it can be resumed: a site that
-    requires approval then approves it before `runs resume`, for example a `sync` run.
-    """
-    with _client_errors():
-        client = _client(ctx)
-        request = cast(
-            "ApproveRunRequest", _request(ApproveRunRequest, expected_checksum=expected_checksum, reason=reason)
-        )
-        key = _idempotency_key(idempotency_key)
-        _echo_idempotency_key(key)
-        # Approval completes in the request, so there is no execution to wait for.
-        approved = client.approve(run_id, request, key)
-        _echo_run(approved)
-        _echo_fields(
-            (
-                ("approved_creates", approved.plan_summary.creates),
-                ("approved_updates", approved.plan_summary.updates),
-                ("approved_deletes_recorded", approved.plan_summary.deletes_recorded),
-            )
-        )
-
-
 @app.command("verify")
 def verify_cmd(
     ctx: typer.Context,
@@ -2397,7 +2391,7 @@ def _echo_verification_operations(verification: dict[str, Any]) -> None:
 def whoami_cmd(ctx: typer.Context) -> None:
     """Show the account of the API token or the saved session, and the settings of the Sync API that it reads.
 
-    The command prints the account, whether it is an administrator, and whether approval is required.
+    The command prints the account and whether it is an administrator.
     """
     with _client_errors():
         principal = _client(ctx).me()
@@ -2408,7 +2402,6 @@ def whoami_cmd(ctx: typer.Context) -> None:
                 ("roles", ", ".join(role.value for role in principal.roles) or "none"),
                 ("permissions", ", ".join(permission.value for permission in principal.permissions) or "none"),
                 *cli_accounts.handoff_fields(principal.handoff_required_for),
-                ("approval_required", principal.approval_required),
             )
         )
 
@@ -2535,7 +2528,7 @@ def runs_cancel(
     idempotency_key: str | None = typer.Option(None, "--idempotency-key", help="Retry key."),
     yes: bool = typer.Option(False, "--yes", help="Cancel without asking for confirmation."),  # noqa: FBT003
 ) -> None:
-    """Cancel a run. Cancelling a finished plan withdraws it so it cannot be approved or applied;
+    """Cancel a run. Cancelling a finished plan withdraws it so it cannot be applied;
     cancelling a write can leave its outcome ambiguous.
     """
     with _client_errors():
@@ -2990,10 +2983,6 @@ _STOPPED_ACTIONS = {
         "another account takes the schedule over with `schedules take-over`; or an administrator or an Account "
         "Manager enables the owner's account and the schedule is resumed"
     ),
-    "approval-required": (
-        "change the write target to branch review with `schedules change SCHEDULE --write-to-branch-review`; "
-        "the schedule is then active again"
-    ),
     "repeated-failures": "check the last runs of the schedule, then resume it",
 }
 _REASON_HELP = "Optional audit reason."
@@ -3252,7 +3241,7 @@ def schedules_create(  # pylint: disable=too-many-arguments
 
     By default each run writes to a new branch and opens a proposed change for review in Infrahub.
     With `--write-to-default-branch`, each run writes to the branch that a `sync` run of the
-    configuration writes to; a Sync API that requires an approved plan refuses it. With `--plan-only`,
+    configuration writes to. With `--plan-only`,
     each run saves a plan and writes nothing, and the command takes no write option. The Sync API
     validates the cron expression and the time zone. The output shows the schedule with `next_start_at`.
     """
@@ -3598,7 +3587,7 @@ def demo_prepare_netbox_cmd(
 
     Add `host.docker.internal:host-gateway` to the worker's `extra_hosts`, or give an address the worker resolves.
 
-    A second run with the same addresses changes nothing. It never plans, applies or approves.
+    A second run with the same addresses changes nothing. It never plans or applies.
     """
     token = os.environ.get(INFRAHUB_TOKEN_VARIABLE, "")
     if not token:

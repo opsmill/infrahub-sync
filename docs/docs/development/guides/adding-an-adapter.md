@@ -424,7 +424,7 @@ package names, register the package with `infrahub-sync configs register`, and c
   is refused with `adapter-version-exists`.
 
 `configs register`, `plan` and `runs plan` write nothing to the destination. Run `sync` or `apply`
-only with explicit approval against a known-safe target. [Run a sync](../../running-a-sync.mdx)
+only after a person reviewed the plan, and only against a known-safe target. [Run a sync](../../running-a-sync.mdx)
 covers wait, idempotency, delete and failure behavior.
 
 ### How an adapter reaches a deployment

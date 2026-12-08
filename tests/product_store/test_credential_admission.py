@@ -326,8 +326,6 @@ class Admission:
         body: dict[str, Any] = {}
         if operation in {"apply", "resume"}:
             body = {"expected_checksum": CHECKSUM, "confirm_writes": True}
-        if operation == "approve":
-            body = {"expected_checksum": CHECKSUM}
         return self.api.client.post(f"/runs/{run_id}/{operation}", headers=self.headers(), json=body)
 
     def delete(self, name: str) -> None:
@@ -444,7 +442,7 @@ def test_a_run_is_refused_before_it_starts_when_a_credential_lost_a_field(admiss
     assert admission.runs() == 0
 
 
-@pytest.mark.parametrize("operation", ["verify", "apply", "approve"])
+@pytest.mark.parametrize("operation", ["verify", "apply"])
 def test_a_stage_of_a_run_is_refused_when_the_destination_credential_was_deleted(
     admission: Admission, operation: str
 ) -> None:
@@ -459,7 +457,7 @@ def test_a_stage_of_a_run_is_refused_when_the_destination_credential_was_deleted
     assert len(stored.prefect_executions) == 1
 
 
-@pytest.mark.parametrize("operation", ["verify", "apply", "approve"])
+@pytest.mark.parametrize("operation", ["verify", "apply"])
 def test_a_stage_that_connects_to_the_destination_only_is_not_refused_for_the_source_credential(
     admission: Admission, operation: str
 ) -> None:

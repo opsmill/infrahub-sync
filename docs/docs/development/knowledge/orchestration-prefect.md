@@ -114,7 +114,7 @@ it runs a v2 file outside a registered package, and its adapters still read vari
 `NETBOX_TOKEN` from the environment of the serving process. Each stage uses private
 temporary files and exchanges plans through object storage; it reads no shared cache
 location. See the [registered-run lifecycle](sync-architecture.md#one-registered-run) for
-planning, verification, approved writes and result persistence.
+planning, verification, writes and result persistence.
 
 #### What a stage leaves in Prefect
 

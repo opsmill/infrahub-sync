@@ -63,7 +63,8 @@ page links the documentation as of that candidate.
    exactly the reviewed plan.
 
 `infrahub-sync sync --config-id <id> --version <version> --reason <reason>` calculates a
-plan and writes it in one run, with no stop for review.
+plan and writes it in one run, with no stop for review. It first asks you to confirm the
+destination branch; a script passes `--yes`.
 
 When `order` is omitted, the write order comes from the mapping's references. A plan
 records destination objects that have no match in the source as deletes, and apply never
@@ -136,8 +137,7 @@ system keeps running.
 Yes. `infrahub-sync schedules create` starts a `sync` run of one configuration version on a cron
 cadence. By default each run writes to a new branch and opens a proposed change for review in
 Infrahub; `--write-to-default-branch` writes instead to the branch that a `sync` of the
-configuration writes to (the destination branch it declares, else the default branch), when the
-Sync API and its workers do not require approval. See [Schedule sync runs](./orchestration.mdx). Runs can also be
+configuration writes to (the destination branch it declares, else the default branch). See [Schedule sync runs](./orchestration.mdx). Runs can also be
 started from cron, a CI job, or another scheduler you already use.
 
 **What happens if a sync run fails partway through?**

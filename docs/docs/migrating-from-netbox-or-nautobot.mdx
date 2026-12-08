@@ -200,7 +200,8 @@ sequence does — and, as [above](#adopt-namespaces-in-an-infrahub-that-already-
 check the package's declared destination branch first, since it overrides `--branch` on both
 commands. `apply` writes exactly what you reviewed. `infrahub-sync sync --config-id
 <config-id> --version <version> --reason "..."` is the one-step alternative: it calculates
-and applies a new plan in the same run, without a stop for review.
+and applies a new plan in the same run, without a stop for review, after it asks you to confirm
+the destination branch.
 
 Sync writes in the configured `order` when one is present; otherwise it derives the write
 order from the mapping's `reference` fields, so independent kinds are written before the

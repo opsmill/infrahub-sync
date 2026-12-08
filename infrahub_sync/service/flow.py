@@ -187,7 +187,6 @@ from .scratch import StageScratch, stage_scratch
 from .service import PLAN_ARTIFACT_ID, PLAN_REPORT_KEY
 from .settings import (
     CredentialSettingsError,
-    approval_required,
 )
 from .storage import service_guard_secrets, service_guard_session, service_product_projection
 from .worker_install import adapter_load_settings, with_stored_source_install
@@ -215,7 +214,7 @@ DESTINATION_RECHECK_SECONDS = 60
 # The schema read reasons of a destination that does not answer yet: no connection, a server
 # error or no answer in time. A refused token or a missing branch does not wait.
 _NOT_READY_REASONS = frozenset({"timeout", "unreachable"})
-_REGISTERED_PLAN_CHECKSUM_MISMATCH = "registered saved plan checksum does not match the approved expected_checksum"
+_REGISTERED_PLAN_CHECKSUM_MISMATCH = "registered saved plan checksum does not match the reviewed expected_checksum"
 _WORKER_BINDING_PARAMETERS_INVALID = "service worker configuration binding parameters must all be present"
 # The one refusal of a run that names no registered configuration, whichever stage it asks for
 # and whether the worker parameters or the stored run lack the binding.
@@ -449,9 +448,9 @@ def _verify_registered_apply(
 ) -> PlanManifest:
     """Verify a retained artifact before the apply path can construct a destination.
 
-    Returns the verified manifest. Its `plan_checksum` must already be the operator's
-    approved value, which is the same value the later `PlanApplier` read is given: one
-    approval gates both reads, so bytes swapped between them cannot reach the write loop.
+    Returns the verified manifest. Its `plan_checksum` must already be the checksum the
+    operator reviewed, which is the same value the later `PlanApplier` read is given: one
+    checksum gates both reads, so bytes swapped between them cannot reach the write loop.
     """
     artifact = read_plan_artifact_bytes(resolve_run_directory(instance.name, run_id, base_directory=base_directory))
     failures = verify_plan(artifact=artifact, run_id=run_id, config_version=resolve_config_version(instance))
@@ -909,11 +908,9 @@ def _destination_not_ready(
     cannot be reached, answers with a server error or does not answer in time makes the start
     wait. The start waits only while it can still run one recheck later, within its late-start
     duration; after that the start runs, and its run records the destination failure. A schedule
-    that is not active, a schedule that the admission stops because it writes to the default
-    branch while approval is required (or the approval setting cannot be read), and any other
-    failure, wait for nothing: the admission decides.
+    that is not active, and any other failure, wait for nothing: the admission decides.
     """
-    if schedule.state != "active" or _stopped_by_approval(schedule):
+    if schedule.state != "active":
         return None
     last_wait = start + timedelta(seconds=schedule.start_late_by_at_most_seconds - DESTINATION_RECHECK_SECONDS)
     if now > last_wait:
@@ -937,20 +934,6 @@ def _destination_not_ready(
     except (ConfigurationPackageParseError, RuntimeSchemaError):
         return None
     return None
-
-
-def _stopped_by_approval(schedule: ScheduleRecord) -> bool:
-    """Whether the admission stops this schedule, or creates no run, because of the approval setting.
-
-    A schedule that writes to the default branch while approval is required is stopped, and a
-    value of the setting that is not accepted creates no run: neither waits for its destination.
-    """
-    if schedule.write_target != "default-branch":
-        return False
-    try:
-        return approval_required()
-    except ValueError:
-        return True
 
 
 def _schedule_package(projection: ProductProjection, schedule: ScheduleRecord) -> ConfigurationPackage:
@@ -1544,12 +1527,12 @@ def _execute_stage(  # pylint: disable=too-many-arguments,too-many-positional-ar
         # same checks in the same order, and never the plan stage or the source (spec 016
         # FR-010, FR-011, FR-017).
         run_directory = scratch.run_directory(instance.name, run_id)
-        # The plan this apply was approved for, resolved and validated whole before any
+        # The plan whose checksum this apply names, resolved and validated whole before any
         # adapter factory exists. A checkpoint that is absent, oversized, corrupt,
         # digest-mismatched, or another run's refuses here, having contacted nothing.
         rehydrate_plan_checkpoint(projection, run_id, destination=run_directory)
         # Deterministic next, and still outside the guard: a run whose rehydrated artifact
-        # does not match its binding or the operator's approved checksum is refused without
+        # does not match its binding or the checksum the operator reviewed is refused without
         # making another writer wait.
         manifest = _verify_registered_apply(
             instance=instance,
@@ -1615,7 +1598,7 @@ def _execute_stage(  # pylint: disable=too-many-arguments,too-many-positional-ar
             baseline=_baseline_writeback(manifest),
         )
     else:
-        # One guard across planning, verification, and the write it approves: a plan
+        # One guard across planning, verification, and the write that follows: a plan
         # generated outside it could go stale behind another writer before being applied.
         with _configuration_write_guard(parameter_binding[0], run_id) as guard:
             ownership = ProvenWriteOwnership(prove=guard.require_ownership, tracker=tracker)

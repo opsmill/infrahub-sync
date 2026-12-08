@@ -58,12 +58,6 @@ describe("eventText", () => {
     ],
     [
       "start_skipped",
-      "skipped-approval-required",
-      "schedule-start",
-      "Start skipped: this Sync API requires an approved plan before a write to the default branch",
-    ],
-    [
-      "start_skipped",
       "skipped-owner-not-found",
       "schedule-start",
       "Start skipped: the owner's account is disabled or deleted",
@@ -86,12 +80,6 @@ describe("eventText", () => {
       "owner-not-found",
       "schedule-start",
       "Stopped: The account that owns this schedule is disabled or deleted.",
-    ],
-    [
-      "stopped",
-      "approval-required",
-      "schedule-start",
-      "Stopped: This schedule writes to the default branch, and this Sync API requires an approved plan before every write to the default branch.",
     ],
     [
       "stopped",

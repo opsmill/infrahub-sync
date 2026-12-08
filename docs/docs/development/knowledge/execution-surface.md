@@ -174,7 +174,7 @@ destination adapter; it does not call the planning factory or reload the source.
 `plan.parquet` file for comparisons. It excludes timestamps, run identifiers and
 paths; [ADR 7][adr-fingerprint] records that comparison algorithm.
 
-The registered apply approval instead uses the saved artifact's `plan_checksum`.
+A registered `apply` instead names the saved artifact's `plan_checksum`.
 Do not substitute the legacy fingerprint for the checksum returned by `runs plan`.
 See [the saved plan artifact](plan-artifact.md) for the manifest and checksum rules.
 

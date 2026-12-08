@@ -625,7 +625,7 @@ def test_reserved_apply_retry_replays_after_the_plan_artifact_expires(
     headers = {**AUTH, "Idempotency-Key": "apply-expired-plan-retry"}
     body = {
         "expected_checksum": plan.checksum,
-        "reason": "approved before retention elapsed",
+        "reason": "reviewed before retention elapsed",
         "confirm_writes": True,
     }
     orchestration.fail_after_accept_once = True
@@ -1321,7 +1321,7 @@ def test_cancel_treats_expired_and_terminal_links_as_non_cancellable(
     applied = client.post(
         f"/runs/{run_id}/apply",
         headers={**AUTH, "Idempotency-Key": "apply-before-expiry"},
-        json={"expected_checksum": plan.checksum, "reason": "approved", "confirm_writes": True},
+        json={"expected_checksum": plan.checksum, "reason": "reviewed", "confirm_writes": True},
     )
     plan_flow_run_id = created.json()["orchestration"][-1]["flow_run_id"]
     apply_flow_run_id = applied.json()["orchestration"][-1]["flow_run_id"]
@@ -1355,22 +1355,22 @@ def test_run_authorization_apply_verify_and_cancel(  # noqa: PLR0914 - one end-t
     unconfirmed = client.post(
         f"/runs/{run_id}/apply",
         headers={**AUTH, "Idempotency-Key": "apply-unconfirmed"},
-        json={"expected_checksum": plan.checksum, "reason": "approved", "confirm_writes": False},
+        json={"expected_checksum": plan.checksum, "reason": "reviewed", "confirm_writes": False},
     )
     stale = client.post(
         f"/runs/{run_id}/apply",
         headers={**AUTH, "Idempotency-Key": "apply-stale"},
-        json={"expected_checksum": "b" * 64, "reason": "approved", "confirm_writes": True},
+        json={"expected_checksum": "b" * 64, "reason": "reviewed", "confirm_writes": True},
     )
     applied = client.post(
         f"/runs/{run_id}/apply",
         headers={**AUTH, "Idempotency-Key": "apply-ok"},
-        json={"expected_checksum": plan.checksum, "reason": "approved", "confirm_writes": True},
+        json={"expected_checksum": plan.checksum, "reason": "reviewed", "confirm_writes": True},
     )
     applied_replay = client.post(
         f"/runs/{run_id}/apply",
         headers={**AUTH, "Idempotency-Key": "apply-ok"},
-        json={"expected_checksum": plan.checksum, "reason": "approved", "confirm_writes": True},
+        json={"expected_checksum": plan.checksum, "reason": "reviewed", "confirm_writes": True},
     )
     cancelled = client.post(
         f"/runs/{run_id}/cancel",
@@ -1437,7 +1437,7 @@ def test_concurrent_and_post_completion_distinct_apply_keys_are_refused(
             json={
                 "expected_checksum": plan.checksum,
                 "confirm_writes": True,
-                "reason": f"concurrent approval {position}",
+                "reason": f"concurrent apply {position}",
             },
         )
 
@@ -1463,7 +1463,7 @@ def test_concurrent_and_post_completion_distinct_apply_keys_are_refused(
         json={
             "expected_checksum": plan.checksum,
             "confirm_writes": True,
-            "reason": f"concurrent approval {accepted_position}",
+            "reason": f"concurrent apply {accepted_position}",
         },
     )
     post_completion = client.post(
@@ -1491,7 +1491,7 @@ def test_confirmed_sync_reserves_its_write_admission_and_replays(
         "config_id": version.config_id,
         "registry_version": version.registry_version,
         "confirm_writes": True,
-        "reason": "approved composed sync",
+        "reason": "reviewed composed sync",
     }
     headers = {"Authorization": f"Bearer {OWNER_TOKEN}", "Idempotency-Key": "confirmed-sync"}
 
@@ -1510,6 +1510,50 @@ def test_confirmed_sync_reserves_its_write_admission_and_replays(
     assert replay.json() == accepted.json()
     assert later_apply.status_code == 409
     assert later_apply.json()["error"]["code"] == "run-execution-conflict"
+    assert [parameters["stage"] for parameters, _ in orchestration.submissions] == ["sync"]
+
+
+def test_apply_without_approval_when_old_setting_is_set(
+    service_api: tuple[TestClient, ProductProjection, _FakeOrchestration], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec 035: the checksum of the reviewed plan is enough; the removed approval setting is not read."""
+    monkeypatch.setenv("INFRAHUB_SYNC_REQUIRE_APPROVAL", "true")
+    client, projection, orchestration = service_api
+    run_id = _create(client).json()["run"]["run_id"]
+    plan = _publish_plan(projection, run_id)
+    _settle_open_executions(projection, run_id)
+
+    applied = client.post(
+        f"/runs/{run_id}/apply",
+        headers={**AUTH, "Idempotency-Key": "apply-without-approval"},
+        json={"expected_checksum": plan.checksum, "reason": "reviewed plan", "confirm_writes": True},
+    )
+
+    assert applied.status_code == 202
+    assert [parameters["stage"] for parameters, _ in orchestration.submissions] == ["plan", "apply"]
+
+
+def test_sync_when_old_setting_is_set(
+    service_api: tuple[TestClient, ProductProjection, _FakeOrchestration], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Spec 035: a confirmed sync is accepted whatever the removed approval setting holds."""
+    monkeypatch.setenv("INFRAHUB_SYNC_REQUIRE_APPROVAL", "true")
+    client, _, orchestration = service_api
+    version = client.app.state.run_binding
+
+    accepted = client.post(
+        "/runs",
+        headers={"Authorization": f"Bearer {OWNER_TOKEN}", "Idempotency-Key": "sync-without-approval"},
+        json={
+            "operation": "sync",
+            "config_id": version.config_id,
+            "registry_version": version.registry_version,
+            "confirm_writes": True,
+            "reason": "reviewed sync",
+        },
+    )
+
+    assert accepted.status_code == 202
     assert [parameters["stage"] for parameters, _ in orchestration.submissions] == ["sync"]
 
 
@@ -1740,7 +1784,6 @@ def test_confirmation_schema_errors_and_openapi_contract(
         "/runs/{run_id}/verify",
         "/runs/{run_id}/apply",
         "/runs/{run_id}/resume",
-        "/runs/{run_id}/approve",
         "/runs/{run_id}/cancel",
         "/health",
         "/version",
@@ -1761,6 +1804,36 @@ def test_confirmation_schema_errors_and_openapi_contract(
     # No route takes the bytes of an adapter file or of a source archive (spec 031, T217).
     assert not any("application/zip" in str(route) for route in paths.values())
     assert "post" not in paths["/adapters"]
+
+
+def test_approve_route_is_gone(
+    service_api: tuple[TestClient, ProductProjection, _FakeOrchestration],
+) -> None:
+    """Spec 035: the plan approval route is removed, so the Sync API answers it as an unknown route."""
+    client, projection, orchestration = service_api
+    run_id = _create(client).json()["run"]["run_id"]
+    plan = _publish_plan(projection, run_id)
+    _settle_open_executions(projection, run_id)
+
+    response = client.post(
+        f"/runs/{run_id}/approve",
+        headers={**AUTH, "Idempotency-Key": "approve-removed"},
+        json={"expected_checksum": plan.checksum},
+    )
+
+    assert response.status_code == 404
+    assert [parameters["stage"] for parameters, _ in orchestration.submissions] == ["plan"]
+
+
+def test_the_openapi_document_has_no_approve_route_under_runs(
+    service_api: tuple[TestClient, ProductProjection, _FakeOrchestration],
+) -> None:
+    """Spec 035: no route under ``/runs`` ends with ``/approve``."""
+    client, _, _ = service_api
+
+    paths = client.get("/openapi.json").json()["paths"]
+
+    assert [path for path in paths if path.startswith("/runs") and path.endswith("/approve")] == []
 
 
 def test_version_is_unauthenticated_and_declares_the_unstable_api_and_sdk(
@@ -1804,7 +1877,7 @@ def test_cancelling_a_claimed_write_answers_with_durable_ambiguity(
     applied = client.post(
         f"/runs/{run_id}/apply",
         headers={**AUTH, "Idempotency-Key": "cancel-claimed-apply"},
-        json={"expected_checksum": plan.checksum, "reason": "approved", "confirm_writes": True},
+        json={"expected_checksum": plan.checksum, "reason": "reviewed", "confirm_writes": True},
     )
     apply_flow_run_id = applied.json()["orchestration"][-1]["flow_run_id"]
     assert projection.claim_execution(run_id, apply_flow_run_id, worker_id=_PLAN_WORKER_ID)
@@ -2379,7 +2452,6 @@ def test_a_run_stored_without_a_branch_shows_null(
                 "administrator": False,
                 "permissions": sorted(effective_permissions(())),
                 "roles": [],
-                "approval_required": False,
                 "handoff_required_for": [],
             },
         ),
@@ -2390,7 +2462,6 @@ def test_a_run_stored_without_a_branch_shows_null(
                 "administrator": True,
                 "permissions": sorted(Permission),
                 "roles": [],
-                "approval_required": False,
                 "handoff_required_for": [],
             },
         ),
@@ -2414,22 +2485,31 @@ def test_the_token_check_returns_identity_permissions_and_deployment_settings(
     assert orchestration.submissions == []
 
 
-@pytest.mark.parametrize(("value", "expected"), [("true", True), ("off", False)], ids=["on", "off"])
-def test_the_token_check_reports_whether_the_site_requires_approval(
-    service_api: tuple[TestClient, ProductProjection, _FakeOrchestration],
-    monkeypatch: pytest.MonkeyPatch,
-    value: str,
-    *,
-    expected: bool,
+def test_me_has_no_approval_required_field(
+    service_api: tuple[TestClient, ProductProjection, _FakeOrchestration], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Spec 014 FR-017: `GET /me` reports `INFRAHUB_SYNC_REQUIRE_APPROVAL`, read per request."""
+    """Spec 035: `GET /me` has no `approval_required`, even when the removed setting is set."""
     client, _projection, _orchestration = service_api
-    monkeypatch.setenv("INFRAHUB_SYNC_REQUIRE_APPROVAL", value)
+    monkeypatch.setenv("INFRAHUB_SYNC_REQUIRE_APPROVAL", "true")
 
     response = client.get("/me", headers={"Authorization": f"Bearer {OWNER_TOKEN}"})
 
     assert response.status_code == 200
-    assert response.json()["approval_required"] is expected
+    assert "approval_required" not in response.json()
+
+
+def test_run_resource_has_no_approval_field(
+    service_api: tuple[TestClient, ProductProjection, _FakeOrchestration],
+) -> None:
+    """Spec 035: a run in a list and in its detail has no `approval` field."""
+    client, _projection, _orchestration = service_api
+    run_id = _create(client).json()["run"]["run_id"]
+
+    (listed,) = _list(client).json()["items"]
+    detail = client.get(f"/runs/{run_id}", headers=READ).json()["run"]
+
+    assert "approval" not in listed
+    assert "approval" not in detail
 
 
 @pytest.mark.parametrize(

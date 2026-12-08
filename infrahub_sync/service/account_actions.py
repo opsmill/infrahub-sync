@@ -946,8 +946,8 @@ def delete_account(service: RunService, principal: Principal, name: str, reason:
     """Delete an account, and return the placeholder that its records display from now on.
 
     The store empties the name, the key and the password hash, deletes the tokens, the sessions
-    and the failed sign-ins of the name, and writes the event, in one transaction. No run,
-    approval, audit event or configuration version changes, and a run in progress continues. An
+    and the failed sign-ins of the name, and writes the event, in one transaction. No run, audit
+    event or configuration version changes, and a run in progress continues. An
     administrator may delete its own account: its next request is refused.
 
     Raises:

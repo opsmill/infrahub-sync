@@ -25,7 +25,6 @@ const base: Principal = {
   permissions: ["manage-accounts", "request-roles"],
   roles: ["account-manager"],
   handoff_required_for: [],
-  approval_required: false,
 };
 afterEach(() => {
   cleanup();

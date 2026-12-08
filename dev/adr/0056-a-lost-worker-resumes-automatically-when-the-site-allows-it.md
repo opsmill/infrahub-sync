@@ -1,7 +1,7 @@
 # 56. A write whose worker disappeared resumes automatically when the site allows it
 
-**Status**: Accepted
-**Date**: 2026-11-24
+**Status**: Accepted; amended by [ADR 0071](0071-plan-approval-is-removed.md)
+**Date**: 2026-11-24, amended 2026-12-08 (see [Amendment, 2026-12-08](#amendment-2026-12-08-plan-approval-is-removed))
 **Source**: `dev/specs/030-automatic-resume/spec.md` (FR-002, FR-004, FR-008 to FR-020),
 `dev/specs/030-automatic-resume/research.md` (R1 to R5, R8 to R12, R15)
 
@@ -183,3 +183,7 @@ idempotency key, makes a repeated submission replay the stored receipt.
 **Act as the run's own actor, or as an administrator.** As the run's actor, the events would say
 that the person resumed the run, which is false. An administrator principal would bypass
 ownership for every run and would name an account that did not act.
+
+## Amendment, 2026-12-08: plan approval is removed
+
+[ADR 0071](0071-plan-approval-is-removed.md) removes plan approval from Infrahub Sync. The reason `approval-missing` and the approval condition of the resume no longer hold. The body above is unchanged; where it describes plan approval, this amendment takes precedence.

@@ -112,6 +112,7 @@ def test_the_cli_synchronizes_in_one_run(smoke_env: dict[str, Any], tmp_path: Pa
     completed = run_cli(
         smoke_env,
         "sync",
+        "--yes",
         "--config-id",
         registered["config_id"],
         "--version",

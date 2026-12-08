@@ -49,7 +49,6 @@ from .events import (
     run_event,
     schedule_event,
 )
-from .settings import approval_required
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Mapping
@@ -260,9 +259,7 @@ def decide_start(  # noqa: PLR0911  # pylint: disable=too-many-arguments,too-man
 
     In order: the starts of the cadence that passed with no flow run are recorded as missed; a
     schedule whose owner's account is disabled or deleted creates no run and is stopped with the
-    reason ``owner-not-found``; a schedule that writes to the default branch while the Sync API requires approval
-    (``INFRAHUB_SYNC_REQUIRE_APPROVAL`` in the worker's environment) creates no run and is
-    stopped with the reason ``approval-required`` (research R6); a
+    reason ``owner-not-found``; a
     start that is not the most recent start of the cadence, or that is later than the
     schedule's ``start_late_by_at_most_seconds``, is missed (research R10); a configuration
     version that cannot be run fails the start; a further start while another start waits is
@@ -300,12 +297,6 @@ def decide_start(  # noqa: PLR0911  # pylint: disable=too-many-arguments,too-man
         # The start then runs as no one: it creates no run and the admission stops the schedule.
         events.append(_start_event(schedule, SCHEDULE_START_SKIPPED, "skipped-owner-not-found", start, now))
         return not_run("owner-not-found", _stopped_event(schedule, "owner-not-found", now))
-    if schedule.write_target == "default-branch" and approval_required():
-        # The worker's own check of research R6, so that no gap in the checks of the Sync API
-        # lets a schedule write to the default branch with no approved plan (FR-002). The
-        # admission stops the schedule in the transaction that records the start.
-        events.append(_start_event(schedule, SCHEDULE_START_SKIPPED, "skipped-approval-required", start, now))
-        return not_run("approval-required", _stopped_event(schedule, "approval-required", now))
     late = now - start
     if not waiting and (
         _later_start_passed(schedule, start, now) or late > timedelta(seconds=schedule.start_late_by_at_most_seconds)

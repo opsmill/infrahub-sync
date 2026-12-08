@@ -20,9 +20,6 @@ from infrahub_sync.cli import _display, app  # noqa: PLC2701 - the renderer unde
 from infrahub_sync.client import (
     APIError,
     ApplyRunRequest,
-    ApprovedPlanSummaryResource,
-    ApprovedRunResource,
-    ApproveRunRequest,
     ArtifactListResource,
     ArtifactReferenceResource,
     CancelRunRequest,
@@ -58,7 +55,6 @@ from infrahub_sync.client import (
     RegisteredVersionResource,
     ResultsResource,
     RunAdapterResource,
-    RunApprovalResource,
     RunLogLine,
     RunLogPage,
     RunPage,
@@ -691,6 +687,7 @@ def test_sync_no_wait_returns_service_identity_without_polling(client: MagicMock
     result = _invoke(
         client,
         "sync",
+        "--yes",
         "--config-id",
         "edge-sync",
         "--version",
@@ -721,7 +718,7 @@ def test_sync_no_wait_returns_service_identity_without_polling(client: MagicMock
 @pytest.mark.parametrize(
     "command",
     [
-        ("sync", "--config-id", "edge-sync", "--version", "1", "--reason", "sync inventory"),
+        ("sync", "--yes", "--config-id", "edge-sync", "--version", "1", "--reason", "sync inventory"),
         ("apply", "service-run-1", "--expected-checksum", CHECKSUM, "--reason", "apply plan"),
     ],
 )
@@ -745,7 +742,7 @@ def test_completed_writes_stay_successful_when_the_plan_cannot_be_read(
     client.wait_for_run.side_effect = None
     client.get_plan.side_effect = error
     arguments = (
-        ("--config-id", "edge-sync", "--version", "1")
+        ("--yes", "--config-id", "edge-sync", "--version", "1")
         if operation == "sync"
         else ("service-run-1", "--expected-checksum", CHECKSUM)
     )
@@ -936,7 +933,7 @@ def _terminal(phase: str) -> RunTerminalError:
     ("arguments", "stage"),
     [
         (("diff", "--config-id", "edge-sync", "--version", "1", "--reason", "review"), "plan"),
-        (("sync", "--config-id", "edge-sync", "--version", "1", "--reason", "sync now"), "sync"),
+        (("sync", "--yes", "--config-id", "edge-sync", "--version", "1", "--reason", "sync now"), "sync"),
         (("apply", "service-run-1", "--expected-checksum", CHECKSUM, "--reason", "apply reviewed plan"), "apply"),
         (("verify", "service-run-1"), "verify"),
     ],
@@ -1099,7 +1096,7 @@ def test_only_runs_show_prints_the_side_reads(client: MagicMock, command: Litera
     getattr(client, command).return_value = _with_reads(_run(operation=command), reads)
     arguments = {
         "plan": ("--config-id", "edge-sync", "--version", "1", "--reason", "review", "--no-wait"),
-        "sync": ("--config-id", "edge-sync", "--version", "1", "--reason", "sync", "--no-wait"),
+        "sync": ("--yes", "--config-id", "edge-sync", "--version", "1", "--reason", "sync", "--no-wait"),
         "apply": ("service-run-1", "--expected-checksum", CHECKSUM, "--reason", "apply", "--no-wait"),
     }[command]
 
@@ -1533,7 +1530,7 @@ def _assert_no_terminal_controls(rendered: str) -> None:
 
 
 def test_runs_plan_detail_escapes_terminal_controls_in_source_values(client: MagicMock) -> None:
-    """A source-derived value must not be able to rewrite the lines a reviewer approves."""
+    """A source-derived value must not be able to rewrite the lines a reviewer reads."""
     forged = f"edge\x1b[1A\x1b[2K\rop-forged create Device name=fake\t\n\x9b2K\x7f{_RLO}evil{_LRI}x{_INVISIBLES}"
     plan = _plan()
     operation = plan.operations[0].model_copy(
@@ -1777,6 +1774,7 @@ def test_wait_timeout_preserves_run_and_last_product_state(client: MagicMock) ->
     result = _invoke(
         client,
         "sync",
+        "--yes",
         "--config-id",
         "edge-sync",
         "--version",
@@ -1798,6 +1796,7 @@ def test_invalid_wait_input_maps_to_exit_two(client: MagicMock, argument: str) -
     result = _invoke(
         client,
         "sync",
+        "--yes",
         "--config-id",
         "edge-sync",
         "--version",
@@ -1824,6 +1823,7 @@ def test_keyboard_interrupt_stops_only_the_local_wait(client: MagicMock) -> None
     result = _invoke(
         client,
         "sync",
+        "--yes",
         "--config-id",
         "edge-sync",
         "--version",
@@ -1851,6 +1851,7 @@ def test_wait_transport_error_prints_last_observed_product_state(client: MagicMo
     result = _invoke(
         client,
         "sync",
+        "--yes",
         "--config-id",
         "edge-sync",
         "--version",
@@ -1871,6 +1872,7 @@ def test_mutation_transport_failure_still_discloses_the_retry_key(client: MagicM
     result = _invoke(
         client,
         "sync",
+        "--yes",
         "--config-id",
         "edge-sync",
         "--version",
@@ -2029,7 +2031,7 @@ def test_removed_credential_format_refusal_names_what_replaces_it(
         pytest.param(("plan", "--config", "edge-sync", "--version", "1"), "plan", id="plan"),
         pytest.param(("verify", "service-run-1"), "verify", id="verify"),
         pytest.param(("runs", "cancel", "service-run-1", "--yes"), "cancel_run", id="runs-cancel"),
-        pytest.param(("sync", "--config-id", "edge-sync", "--version", "1"), "sync", id="sync"),
+        pytest.param(("sync", "--yes", "--config-id", "edge-sync", "--version", "1"), "sync", id="sync"),
         pytest.param(("apply", "service-run-1", "--expected-checksum", CHECKSUM), "apply", id="apply"),
     ],
 )
@@ -2068,7 +2070,6 @@ def test_a_given_reason_is_still_validated(client: MagicMock, tmp_path: Path, re
         ("plan",),
         ("sync",),
         ("apply",),
-        ("approve",),
         ("verify",),
         ("runs", "cancel"),
     ],
@@ -2527,7 +2528,7 @@ def test_runs_cancel_prompts_when_interactive(
 def test_runs_cancel_help_says_a_finished_plan_is_withdrawn() -> None:
     text = " ".join(_help_text("runs", "cancel").split())
     assert (
-        "Cancel a run. Cancelling a finished plan withdraws it so it cannot be approved or applied; "
+        "Cancel a run. Cancelling a finished plan withdraws it so it cannot be applied; "
         "cancelling a write can leave its outcome ambiguous." in text
     )
 
@@ -2555,13 +2556,10 @@ def test_runs_cancel_prints_phase_cancelled_after_a_withdrawal(client: MagicMock
     assert "phase: cancelled" in result.output
 
 
-@pytest.mark.parametrize(("approval_required", "rendered"), [(True, "true"), (False, "false")])
-def test_whoami_prints_actor_administrator_and_approval_required_and_no_source_builds(
-    client: MagicMock, *, approval_required: bool, rendered: str
-) -> None:
-    """T218: the `source_builds` line is removed (FR-068b removed), also when the Sync API still sends it."""
+def test_whoami_prints_actor_administrator_and_no_approval_or_source_builds_line(client: MagicMock) -> None:
+    """T218 and spec 035: no `source_builds` and no approval line, also when the Sync API still sends them."""
     client.me.return_value = PrincipalResource.model_validate(
-        {"actor": "operator", "administrator": False, "approval_required": approval_required, "source_builds": False}
+        {"actor": "operator", "administrator": False, "approval_required": True, "source_builds": False}
     )
 
     result = _invoke(client, "whoami")
@@ -2573,8 +2571,8 @@ def test_whoami_prints_actor_administrator_and_approval_required_and_no_source_b
         "administrator: false",
         "roles: none",
         "permissions: none",
-        f"approval_required: {rendered}",
     ]
+    assert "approval" not in result.output
 
 
 def test_configs_list_filters_by_name_and_prints_the_name(client: MagicMock) -> None:
@@ -2665,7 +2663,7 @@ _RESOLVING_COMMANDS = [
         id="plan",
     ),
     pytest.param(
-        ("sync", "--config-id", "{config}", "--version", "1", "--no-wait"),
+        ("sync", "--yes", "--config-id", "{config}", "--version", "1", "--no-wait"),
         lambda client: client.sync.call_args.args[0].config_id,
         lambda client: client.sync,
         id="sync",
@@ -2835,91 +2833,15 @@ def test_configuration_lookup_errors_other_than_not_found_are_reported(client: M
     client.iter_configs.assert_not_called()
 
 
-_APPROVAL = RunApprovalResource(
-    approved_by="alice",
-    approved_at=datetime(2026, 11, 10, 14, 3, 11, tzinfo=timezone.utc),
-    plan_checksum=CHECKSUM,
-    reason="reviewed by the network team",
-)
+def test_approve_command_is_gone() -> None:
+    """Spec 035: the apply checksum is the review, so there is no command to approve a plan."""
+    result = RUNNER.invoke(app, ["approve", "run-1"], env={"NO_COLOR": "1", "COLUMNS": "200", "TERM": "dumb"})
+
+    assert result.exit_code == 2
+    assert "No such command" in result.output
 
 
-def _approved(resource: RunResource) -> RunResource:
-    return resource.model_copy(update={"run": resource.run.model_copy(update={"approval": _APPROVAL})})
-
-
-def test_approve_sends_the_checksum_and_prints_the_run_its_approval_and_the_approved_counts(
-    client: MagicMock,
-) -> None:
-    approved = _approved(_run(phase="planned"))
-    client.approve.return_value = ApprovedRunResource(
-        run=approved.run,
-        orchestration=approved.orchestration,
-        plan_summary=ApprovedPlanSummaryResource(creates=1, updates=2, deletes_recorded=3),
-    )
-
-    result = _invoke(
-        client,
-        "approve",
-        "service-run-1",
-        "--expected-checksum",
-        CHECKSUM,
-        "--reason",
-        "reviewed by the network team",
-        "--idempotency-key",
-        "retry-approve",
-    )
-
-    assert result.exit_code == 0, result.output
-    client.approve.assert_called_once_with(
-        "service-run-1",
-        ApproveRunRequest(expected_checksum=CHECKSUM, reason="reviewed by the network team"),
-        "retry-approve",
-    )
-    client.wait_for_run.assert_not_called()
-    for line in (
-        "idempotency_key: retry-approve",
-        "run_id: service-run-1",
-        "phase: planned",
-        "approved_by: alice",
-        "approved_at: 2026-11-10T14:03:11+00:00",
-        f"approved_checksum: {CHECKSUM}",
-        "approved_creates: 1",
-        "approved_updates: 2",
-        "approved_deletes_recorded: 3",
-    ):
-        assert line in result.output.splitlines(), line
-
-
-def test_approve_does_not_ask_for_confirmation_and_documents_itself() -> None:
-    help_text = _help_text("approve")
-
-    assert "Record approval of the named run's saved plan without applying it." in help_text
-    assert "--yes" not in help_text
-    assert "--expected-checksum" in help_text
-
-
-def test_approve_refusal_is_printed_through_the_client_error_path(client: MagicMock) -> None:
-    client.approve.side_effect = APIError(409, "already-approved", run_id="service-run-1")
-
-    result = _invoke(client, "approve", "service-run-1", "--expected-checksum", CHECKSUM)
-
-    assert result.exit_code != 0
-    assert "already-approved" in result.output
-
-
-def test_runs_show_prints_the_approval_lines_when_the_run_is_approved(client: MagicMock) -> None:
-    client.get_run.return_value = _approved(_run(phase="planned"))
-
-    result = _invoke(client, "runs", "show", "service-run-1")
-
-    assert result.exit_code == 0, result.output
-    lines = result.output.splitlines()
-    assert "approved_by: alice" in lines
-    assert "approved_at: 2026-11-10T14:03:11+00:00" in lines
-    assert f"approved_checksum: {CHECKSUM}" in lines
-
-
-def test_runs_show_prints_no_approval_lines_for_an_unapproved_run(client: MagicMock) -> None:
+def test_runs_show_prints_no_approval_lines(client: MagicMock) -> None:
     client.get_run.return_value = _run(phase="planned")
 
     result = _invoke(client, "runs", "show", "service-run-1")
@@ -2985,6 +2907,7 @@ def test_a_client_input_error_for_another_argument_prints_no_hint(client: MagicM
     result = _invoke(
         client,
         "sync",
+        "--yes",
         "--config-id",
         "edge-sync",
         "--version",
@@ -3628,3 +3551,69 @@ def test_configs_versions_prints_the_adapter_versions_that_each_version_was_vali
         "validated_with: netbox 1.4.0, netbox 1.5.0",
         "validated_with: <none>",
     ]
+
+
+def _sync_version(settings: dict[str, Any]) -> ConfigurationVersionResource:
+    return _version().model_copy(
+        update={
+            "declared_content": {
+                "name": "edge-sync",
+                "configuration": {"destination": {"name": "infrahub", "settings": settings}},
+            }
+        }
+    )
+
+
+def test_sync_without_yes_refuses_when_not_interactive(client: MagicMock) -> None:
+    result = _invoke(client, "sync", "--config-id", "edge-sync", "--version", "1")
+
+    assert result.exit_code == 2
+    assert "--yes" in result.stderr
+    client.sync.assert_not_called()
+
+
+@pytest.mark.parametrize(("answer", "written"), [("y\n", True), ("n\n", False)])
+def test_sync_prompts_with_the_destination_branch_when_interactive(
+    client: MagicMock, monkeypatch: pytest.MonkeyPatch, answer: str, *, written: bool
+) -> None:
+    monkeypatch.setattr("infrahub_sync.cli._stdin_is_interactive", lambda: True)
+    client.get_config_version.return_value = _sync_version({"url": "http://infrahub:8000"})
+    client.wait_for_run.return_value = _run(operation="sync", terminal=("completed", "succeeded"))
+    client.wait_for_run.side_effect = None
+
+    result = RUNNER.invoke(
+        app,
+        ["sync", "--config-id", "edge-sync", "--version", "1", "--branch", "import"],
+        obj={"client": client},
+        input=answer,
+    )
+
+    assert "Write to branch import of infrahub at http://infrahub:8000?" in result.output
+    assert client.sync.called is written
+    assert result.exit_code == (0 if written else 1), result.output
+
+
+def test_sync_prompt_names_the_branch_the_version_declares(client: MagicMock, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("infrahub_sync.cli._stdin_is_interactive", lambda: True)
+    client.get_config_version.return_value = _sync_version({"url": "http://infrahub:8000", "branch": "declared"})
+
+    result = RUNNER.invoke(
+        app,
+        ["sync", "--config-id", "edge-sync", "--version", "1", "--branch", "typed"],
+        obj={"client": client},
+        input="n\n",
+    )
+
+    assert "Write to branch declared of infrahub" in result.output
+    client.sync.assert_not_called()
+
+
+def test_sync_with_yes_asks_nothing_and_reads_no_version(client: MagicMock) -> None:
+    client.wait_for_run.return_value = _run(operation="sync", terminal=("completed", "succeeded"))
+    client.wait_for_run.side_effect = None
+
+    result = _invoke(client, "sync", "--yes", "--config-id", "edge-sync", "--version", "1")
+
+    assert result.exit_code == 0, result.output
+    client.sync.assert_called_once()
+    client.get_config_version.assert_not_called()

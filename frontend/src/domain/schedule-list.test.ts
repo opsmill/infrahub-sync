@@ -48,7 +48,6 @@ const localIso = (day: number, hour: number, minute = 0) =>
 describe("needsAction", () => {
   it.each<[string, string, string]>([
     ["owner-not-found", "Take over", "schedule"],
-    ["approval-required", "Change the write target", "schedule"],
     ["repeated-failures", "Resume", "schedule"],
     ["some-new-reason", "Open", "schedule"],
   ])("a schedule stopped for %s offers %s", (reason, step, target) => {

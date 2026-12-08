@@ -208,8 +208,8 @@ class PlanGenerationExistsError(PlanArtifactError):
     """The run already holds a committed plan generation, which is never overwritten.
 
     A run id whose `plan/manifest.json` exists names a plan a human may already have
-    reviewed and approved, and the checksum of a rewritten generation proves the integrity
-    of the *new* files rather than identity with the ones that were approved. So re-planning
+    reviewed, and the checksum of a rewritten generation proves the integrity of the *new*
+    files rather than identity with the ones that were reviewed. So re-planning
     into an occupied run id is refused and re-planning means a fresh run id.
 
     The condition is `manifest.json`'s presence and nothing else, because the manifest is
@@ -452,7 +452,7 @@ class PlanVerificationError(PlanArtifactError):
 
     `checks` names the pre-write checks the refusal failed on, in the order they were
     evaluated, so `verify` and `apply` can report the same check by name. It is empty for a
-    refusal that names no check, such as an approved checksum the artifact does not hash to.
+    refusal that names no check, such as a reviewed checksum the artifact does not hash to.
     """
 
     next_action = "Address each failed check named above; every failure carries its own next action."

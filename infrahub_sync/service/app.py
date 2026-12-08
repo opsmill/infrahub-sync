@@ -63,8 +63,6 @@ from .liveness import RunLivenessReconciler
 from .maintained_adapters import MaintainedAdapter
 from .models import (
     ApplyRunRequest,
-    ApprovedRunResource,
-    ApproveRunRequest,
     ArtifactListResource,
     CancelRunRequest,
     ConfigErrorDetail,
@@ -89,7 +87,7 @@ from .presentation import RESERVED_ACTORS, AccountNameMiddleware, AccountReader
 from .schedule_routes import schedule_router
 from .schedules import ScheduleService
 from .service import MAX_EVENT_OFFSET, RunService, ServiceAPIError, parse_event_time, require_permission
-from .settings import approval_required, validate_settings
+from .settings import validate_settings
 
 logger = structlog.get_logger(__name__)
 
@@ -262,28 +260,6 @@ def plan_router(service: RunService, authenticate: Callable[..., Principal]) -> 
     return router
 
 
-def approve_router(
-    service: RunService, authenticate: Callable[..., Principal], idempotency_key: Callable[..., str]
-) -> APIRouter:
-    """Return the authenticated ``POST /runs/{run_id}/approve`` route (spec 014, contracts/http-api.md)."""
-    router = APIRouter()
-
-    @router.post(
-        "/runs/{run_id}/approve", status_code=200, response_model=ApprovedRunResource, responses=ERROR_RESPONSES
-    )
-    async def approve_run(
-        run_id: str,
-        body: ApproveRunRequest,
-        principal: Annotated[Principal, Depends(authenticate)],
-        key: Annotated[str, Depends(idempotency_key)],
-    ) -> JSONResponse:
-        """Record approval of the run's saved plan without applying it; submits no execution."""
-        status, content = await service.approve_run(run_id, body, principal, key)
-        return JSONResponse(status_code=status, content=content)
-
-    return router
-
-
 def run_logs_router(service: RunService, authenticate: Callable[..., Principal]) -> APIRouter:
     """Return the authenticated ``GET /runs/{run_id}/logs`` route (spec 012, contracts/logs-route.md)."""
     router = APIRouter()
@@ -351,7 +327,7 @@ def _include_routers(
 ) -> None:
     """Add the routes built outside ``create_app``.
 
-    They are the configurations, the schedules, the approval, the events, the run logs, the saved
+    They are the configurations, the schedules, the events, the run logs, the saved
     plan, the accounts, the stored credentials, the registered adapters, and the adapter
     sources of their builds.
     """
@@ -363,7 +339,6 @@ def _include_routers(
         application.include_router(configuration_router(configuration_routes, authenticate, idempotency_key))
     if schedules is not None:
         application.include_router(schedule_router(schedules, authenticate, idempotency_key))
-    application.include_router(approve_router(service, authenticate, idempotency_key))
     application.include_router(events_router(service, authenticate))
     application.include_router(run_logs_router(service, authenticate))
     application.include_router(plan_router(service, authenticate))
@@ -682,7 +657,7 @@ def create_app(
     FR-097). A test that passes none starts no such pass.
 
     Raises:
-        ValueError: A service setting such as ``INFRAHUB_SYNC_REQUIRE_APPROVAL`` holds a value that
+        ValueError: A service setting such as ``INFRAHUB_SYNC_AUTOMATIC_RESUME`` holds a value that
             is not accepted, so the service does not start.
     """
     validate_settings()
@@ -827,7 +802,7 @@ def create_app(
 
     @application.get("/me", responses=ERROR_RESPONSES)
     def get_me(principal: Annotated[Principal, Depends(authenticate)]) -> PrincipalResource:
-        """Return the caller's actor name, administrator flag and the approval setting; performs no other action."""
+        """Return the caller's actor name and administrator flag; performs no other action."""
         return PrincipalResource(
             # A principal of the product store carries its account name; the identifier in
             # `actor` is never shown.
@@ -838,7 +813,6 @@ def create_app(
             if principal.delegated_credentials
             else (),
             permissions=tuple(sorted(principal.permissions)),
-            approval_required=approval_required(),
         )
 
     @application.post("/runs", status_code=202, response_model=RunResource, responses=ERROR_RESPONSES)

@@ -84,7 +84,7 @@ An earlier build declared a top-level `credentials` block with the `env` provide
 - Registration refuses a package that holds a `credentials` key, empty or not, or a
   `$credential` reference. The message names `credential: <name>`.
 - A version that was registered with a `$credential` reference is refused with HTTP 422 and the
-  code `credential-format-removed` when a plan, a sync, a verify, an apply, an approval or a
+  code `credential-format-removed` when a plan, a sync, a verify, an apply or a
   resume of it starts, and when a schedule that names it is created or changed. Its read
   commands, such as `configs show` and `runs show`, still work.
 - A version that was registered with no secret holds an empty `credentials` block. It is read as

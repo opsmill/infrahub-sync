@@ -218,28 +218,6 @@ def test_change_sends_the_write_target(
     client.change_schedule.assert_called_once_with(SCHEDULE_ID, ChangeScheduleRequest(write_target=value), "key-4")
 
 
-def test_a_default_branch_refused_while_approval_is_required_exits_1_with_the_code(client: MagicMock) -> None:
-    client.create_schedule.side_effect = APIError(409, "approval-required-for-schedule")
-
-    result = _invoke(
-        client,
-        "schedules",
-        "create",
-        "--name",
-        NAME,
-        "--config",
-        "from-netbox",
-        "--version",
-        "3",
-        "--cron",
-        "* * * * *",
-        "--write-to-default-branch",
-    )
-
-    assert result.exit_code == 1
-    assert "code: approval-required-for-schedule" in result.stderr
-
-
 def test_create_refusal_exits_1_with_the_code(client: MagicMock) -> None:
     client.create_schedule.side_effect = APIError(409, "schedule-name-in-use")
 
@@ -291,7 +269,6 @@ def test_list_says_when_more_schedules_follow(client: MagicMock) -> None:
     ("reason", "action"),
     [
         ("owner-not-found", "takes the schedule over with `schedules take-over`"),
-        ("approval-required", "schedules change SCHEDULE --write-to-branch-review"),
         ("repeated-failures", "check the last runs"),
     ],
 )

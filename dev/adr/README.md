@@ -75,14 +75,14 @@ sequence and a lowercase kebab-case title, no `adr-` prefix, for example `0001-u
   — **partly superseded by 0057** — why the bundled store is scaled to zero to leave it out, why the worker receives a fixed
   list of credential variables, and why the CA directory is the one read-only shared mount.
 - [0027 — An interrupted apply resumes from its saved position](0027-an-interrupted-apply-resumes-from-its-saved-position.md)
-  — **amended by 0056** — why an apply saves a progress marker, why `verify` is admitted on an
+  — **amended by 0056 and 0071** — why an apply saves a progress marker, why `verify` is admitted on an
   interrupted run and reports each uncertain operation, and why a resume on the same run clears
   `reconciliation_required`. Partly supersedes 0010.
 - [0028 — The bundled object store runs from the Silo image](0028-the-bundled-object-store-runs-from-the-silo-image.md)
   — why every Sync Compose stack runs the object store from a pinned `pgsty/silo` release, the
   standard variant, and why the volume repair step stays.
 - [0029 — The development stack is one Compose file with profiles, run by one `dev` namespace](0029-the-development-stack-is-one-compose-file-with-profiles.md)
-  — why the preview stack was merged into one file with `sync` and `infrahub` profiles, why the
+  — **amended by 0071** — why the preview stack was merged into one file with `sync` and `infrahub` profiles, why the
   tasks read settings from the resolved Compose file, and when the image rebuilds.
 - [0030 — The end-to-end test class inherits Infrahub's, and the Prefect pins move together](0030-the-end-to-end-test-class-inherits-infrahubs.md)
   — why `TestInfrahubSyncDocker` inherits `TestInfrahubDocker`, and why the `prefect` and
@@ -96,7 +96,7 @@ sequence and a lowercase kebab-case title, no `adr-` prefix, for example `0001-u
   valid only for its list and filters, and why every value a list shows or filters on is stored
   in a column.
 - [0033 — An event is saved in the same transaction as the decision it records](0033-an-event-is-saved-in-the-transaction-of-its-decision.md)
-  — why the event of an accepted request or a stage result is saved by the store call that saves
+  — **amended by 0071** — why the event of an accepted request or a stage result is saved by the store call that saves
   the answer or the result, which events are saved by a call of their own, and how events are
   typed, related to resources and paged.
 - [0034 — A run's log is read from Prefect through the Sync API and holds only the lines that Sync wrote](0034-a-run-log-is-read-from-prefect-through-the-sync-api.md)
@@ -107,13 +107,14 @@ sequence and a lowercase kebab-case title, no `adr-` prefix, for example `0001-u
   side has its own column on the execution's row, and why the returned state is derived when the
   run is read.
 - [0036 — `verify` runs every pre-write check of `apply` through one shared gate](0036-verify-runs-every-pre-write-check-of-apply-through-one-shared-gate.md)
-  — why `verify` contacts the destination, why `apply` and `verify` call `Potenda.check_plan`,
+  — **amended by 0071** — why `verify` contacts the destination, why `apply` and `verify` call `Potenda.check_plan`,
   and which named checks a `verify` reports.
 - [0037 — An approval is a record on the run that the Sync API stores, and one service setting makes it required](0037-an-approval-is-a-record-on-the-run.md)
-  — **amended by 0052** — why an approval is four columns of the run and not a phase, why the
-  Sync API answers `approve` without a flow run, and what `INFRAHUB_SYNC_REQUIRE_APPROVAL` refuses.
+  — **superseded by 0071** — why an approval was four columns of the run and not a phase, why the
+  Sync API answered `approve` without a flow run, and what `INFRAHUB_SYNC_REQUIRE_APPROVAL` refused.
+  Amended by 0052.
 - [0038 — Cancelling a finished plan withdraws it, and a cancelled run is never applied](0038-cancelling-a-finished-plan-withdraws-it.md)
-  — why `runs cancel` withdraws a plan that has nothing running, and why `apply`, `approve` and
+  — **amended by 0071** — why `runs cancel` withdraws a plan that has nothing running, and why `apply`, `approve` and
   `resume` refuse a run in phase `cancelled`.
 - [0039 — Workers publish the names of their credential variables so validation can check them](0039-workers-publish-the-names-of-their-credential-variables.md)
   — **superseded by 0057** — why each worker writes the names of its credential variables to the product store, which
@@ -139,7 +140,7 @@ sequence and a lowercase kebab-case title, no `adr-` prefix, for example `0001-u
   Sync API and the worker check a bootstrap record when they start instead of waiting in an init
   container, and why an upgrade can start them before the new Job completes.
 - [0046 — Saved plan format 5 records an emptied one-peer relationship](0046-saved-plan-format-5-records-an-emptied-one-peer-relationship.md)
-  — why an update records an emptied one-peer relationship as a reference with no peer, why every
+  — **amended by 0071** — why an update records an emptied one-peer relationship as a reference with no peer, why every
   plan is saved in format 5, and why apply writes it as `null` in the one Upsert.
 - [0047 — A plan leaves out the deletes of nodes that Infrahub creates itself](0047-a-plan-leaves-out-the-deletes-of-nodes-that-infrahub-creates-itself.md)
   — why a plan reads the creator `__system__` from node metadata, for the kinds listed in
@@ -153,7 +154,7 @@ sequence and a lowercase kebab-case title, no `adr-` prefix, for example `0001-u
   — why each Sync schedule is a Prefect schedule matched by slug, why the worker writes the run of
   a scheduled start, how one run for each start is guaranteed, and which starts get no flow run.
 - [0052 — A scheduled write to a branch that Infrahub Sync creates for the run needs no Sync approval](0052-a-scheduled-write-to-a-branch-that-sync-creates-needs-no-approval.md)
-  — why branch review replaces the Sync approval with the merge of a proposed change, why a
+  — **amended by 0071** — why branch review replaces the Sync approval with the merge of a proposed change, why a
   schedule that writes to the default branch is refused while approval is required, and why the
   worker checks the setting too. Amends 0037.
 - [0053 — A scheduled start that waits stores its Prefect state and ends its flow run with the `Pause` signal](0053-a-waiting-scheduled-start-ends-its-flow-run-with-the-pause-signal.md)
@@ -163,7 +164,7 @@ sequence and a lowercase kebab-case title, no `adr-` prefix, for example `0001-u
   — **amended by 0066** — why accounts with passwords, API tokens and sessions replace the tokens of the environment,
   why `admin` follows its variables at each start, and why the old variable is removed at once.
 - [0050 — A record holds an account identifier, and a deletion empties the account row](0050-a-record-holds-an-account-identifier-and-a-deletion-empties-the-account-row.md)
-  — why records hold `acct_` identifiers that one middleware shows as names, and why a deletion
+  — **amended by 0071** — why records hold `acct_` identifiers that one middleware shows as names, and why a deletion
   changes no past record.
 - [0054 — A package can be validated before it is registered](0054-a-package-can-be-validated-before-it-is-registered.md)
   — **amended by 0066** — why `POST /configs/validate` and `configs check` run the checks of a registered version on a
@@ -174,12 +175,12 @@ sequence and a lowercase kebab-case title, no `adr-` prefix, for example `0001-u
   stale record never fails it, why the database check reads only, and why the worker container
   healthcheck reads a file that the worker's own timer writes.
 - [0056 — A write whose worker disappeared resumes automatically when the site allows it](0056-a-lost-worker-resumes-automatically-when-the-site-allows-it.md)
-  — why the liveness reconciler resumes a write after rule 6 (`crashed`) or rule 8 only when
+  — **amended by 0071** — why the liveness reconciler resumes a write after rule 6 (`crashed`) or rule 8 only when
   `INFRAHUB_SYNC_AUTOMATIC_RESUME` is on, why a `verify` runs first, why a run is not resumed
   after 3 automatic resumes or after one that saved no progress, and how fixed idempotency keys
   submit each step once. Amends 0027.
 - [0057 — The Sync API stores credentials and releases them to the worker account](0057-the-sync-api-stores-credentials-and-releases-them-to-the-worker-account.md)
-  — why a package names a stored credential in each block, how values are encrypted with a key
+  — **amended by 0071** — why a package names a stored credential in each block, how values are encrypted with a key
   that only the Sync API holds, what the two routes of the `worker` account return, which stored
   versions are refused, and the limits of the execution check and of the receipt check.
   Supersedes 0039; partly supersedes 0026 and 0040.
@@ -216,7 +217,7 @@ sequence and a lowercase kebab-case title, no `adr-` prefix, for example `0001-u
   — **superseded by 0067** — why the deployment configures the build worker’s package indexes, credentials, proxy and trust settings,
   while the Sync API still releases the adapter source token to the worker that claimed the build.
 - [0066 — Built-in roles grant the operations of an account](0066-built-in-roles-grant-the-operations-of-an-account.md)
-  — why every account views everything that is not a secret value and runs syncs, why four management roles
+  — **amended by 0071** — why every account views everything that is not a secret value and runs syncs, why four management roles
   are the whole catalog, the operations that stay with administrators, delegation by Account Managers, why the
   upgrade needs no migration, and why a queued write, a resume and a schedule start check that the account is
   still active. Amends 0049, 0054, 0062 and 0063.
@@ -236,6 +237,11 @@ sequence and a lowercase kebab-case title, no `adr-` prefix, for example `0001-u
 - [0070 — Sync workers pre-heat on a PostgreSQL notification, and check their installed directories against a local manifest](0070-sync-workers-pre-heat-on-a-notification-and-check-a-local-manifest.md)
   — why workers install every active version before a run needs it, why a notification replaces a poll, where
   installed directories live, and what the manifest check finds and does not find. Partly supersedes 0061.
+- [0071 — Plan approval is removed, and the checksum of the reviewed plan is the approval of a write](0071-plan-approval-is-removed.md)
+  — the amendment of constitution principle I to version 4.0.0: why Infrahub Sync keeps no approval record, what
+  human approval means for `apply`, `runs resume`, `sync`, schedules and automatic resume, and why a database
+  that an earlier build created is created again. Supersedes 0037; amends 0052 and 0056, and the
+  approval parts of 0027, 0029, 0033, 0036, 0038, 0046, 0050, 0057 and 0066.
 
 ## Related
 

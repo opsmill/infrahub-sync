@@ -51,7 +51,6 @@ const ADMIN: Principal = {
     "manage-plan-schedules",
     "manage-write-schedules",
   ],
-  approval_required: false,
 };
 const OWNER: Principal = {
   actor: "alice",
@@ -59,7 +58,6 @@ const OWNER: Principal = {
   handoff_required_for: [],
   roles: [],
   permissions: ["read-write-schedules", "manage-write-schedules"],
-  approval_required: false,
 };
 const OTHER: Principal = {
   actor: "bob",
@@ -67,7 +65,6 @@ const OTHER: Principal = {
   handoff_required_for: [],
   roles: [],
   permissions: [],
-  approval_required: false,
 };
 
 /** Reads every schedule and manages none, as an older Sync API can answer. */
@@ -148,7 +145,6 @@ describe("scheduleStatus", () => {
     ["owner-not-found", MANAGER, "Take over"],
     ["owner-not-found", OWNER, undefined],
     ["owner-not-found", READER, undefined],
-    ["approval-required", OWNER, "Change the write target"],
     ["repeated-failures", OWNER, "Resume"],
     ["something-new", OWNER, undefined],
   ])("states the stop reason %s in red, with the step for %o", (reason, me, step) => {

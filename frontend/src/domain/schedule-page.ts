@@ -110,14 +110,6 @@ export function scheduleStatus(
           details,
           step: allowed(access, "take-over", { label: "Take over", dialog: "take-over" }),
         };
-      case "approval-required":
-        return {
-          tone: "danger",
-          icon: "stopped",
-          text: panel?.text ?? "This schedule is stopped.",
-          details,
-          step: allowed(access, "change", { label: "Change the write target", dialog: "change" }),
-        };
       case "repeated-failures":
         return {
           tone: "danger",

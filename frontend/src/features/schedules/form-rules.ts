@@ -11,10 +11,10 @@ export interface FieldRefusal {
 }
 
 /**
- * The refusals of a write target show the Sync API message in place of the fixed detail, because
- * it says why this version or this Sync API refuses the target (spec Edge Cases).
+ * The refusal of a write target shows the Sync API message in place of the fixed detail, because
+ * it says why this version refuses the target (spec Edge Cases).
  */
-const MESSAGE_UNDER_FIELD = new Set(["approval-required-for-schedule", "schedule-branch-declared"]);
+const MESSAGE_UNDER_FIELD = new Set(["schedule-branch-declared"]);
 
 const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 

@@ -1,7 +1,7 @@
 # 66. Built-in roles grant the operations of an account
 
-**Status**: Accepted
-**Date**: 2026-12-07
+**Status**: Accepted; amended by [ADR 0071](0071-plan-approval-is-removed.md)
+**Date**: 2026-12-07, amended 2026-12-08 (see [Amendment, 2026-12-08](#amendment-2026-12-08-plan-approval-is-removed))
 **Source**: `dev/specs/034-delegate-account-roles/spec.md` (FR-01 to FR-10, SC-01 to SC-05),
 `dev/specs/034-delegate-account-roles/contracts/authorization.md`,
 `dev/specs/034-delegate-account-roles/data-model.md`, `dev/specs/034-delegate-account-roles/acceptance.md`
@@ -90,3 +90,7 @@ the number of accounts of one Sync instance.
 
 **Roles limited to one configuration.** Rejected for this release; every role applies to the whole
 instance.
+
+## Amendment, 2026-12-08: plan approval is removed
+
+[ADR 0071](0071-plan-approval-is-removed.md) removes plan approval from Infrahub Sync. No role or account approves a plan; the separation of planning, approving and applying no longer applies. The body above is unchanged; where it describes plan approval, this amendment takes precedence.

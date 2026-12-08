@@ -224,20 +224,12 @@ export function DeleteScheduleDialog({ schedule, onClose }: DialogProps) {
 
 /**
  * Take over a schedule (FR-014, FR-016). The answer is the schedule after the take-over, which
- * the page shows. A schedule stopped with `owner-not-found` becomes active, unless it writes to the
- * default branch while the Sync API requires approval: it then stays stopped with
- * `approval-required` (`take_over` in infrahub_sync/service/schedules.py), and the dialog says so
- * before the take-over. The page offers the dialog only to an account that may manage schedules of
- * this operation.
+ * the page shows. A schedule stopped with `owner-not-found` becomes active (`take_over` in
+ * infrahub_sync/service/schedules.py). The page offers the dialog only to an account that may manage
+ * schedules of this operation.
  */
 export function TakeOverScheduleDialog({ schedule, onClose }: DialogProps) {
   const takeOver = useTakeOverSchedule();
-  const me = useQuery(meQuery()).data;
-  const staysStoppedForApproval =
-    schedule.state === "stopped" &&
-    schedule.state_reason === "owner-not-found" &&
-    schedule.write_target === "default-branch" &&
-    me?.approval_required === true;
   return (
     <ScheduleActionDialog
       id="take-over-schedule-reason"
@@ -257,13 +249,6 @@ export function TakeOverScheduleDialog({ schedule, onClose }: DialogProps) {
           )}
           {schedule.state === "stopped" && schedule.state_reason !== "owner-not-found" && (
             <p>The schedule stays stopped. Resume it when the reason it stopped no longer holds.</p>
-          )}
-          {staysStoppedForApproval && (
-            <p>
-              The schedule stays stopped: it writes to the default branch, and this Sync API
-              requires an approved plan before every write to the default branch. Change the write
-              target to branch review to start runs again.
-            </p>
           )}
           <NextStartsUnder />
         </>

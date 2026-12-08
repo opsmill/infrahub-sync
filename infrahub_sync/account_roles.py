@@ -68,8 +68,8 @@ _ROLE_PERMISSIONS = {
 
 # Every signed-in human account, with or without a role, views everything that is not a secret value
 # (configurations, runs, plans, results, logs, artifacts, schedules, adapters, stored credential
-# names and fields, events) and runs syncs: plan, verify, approve, sync, apply, resume, cancel and
-# manage schedules. Approving a plan needs the apply permission. The roles above add the management
+# names and fields, events) and runs syncs: plan, verify, sync, apply, resume, cancel and
+# manage schedules. The roles above add the management
 # of configurations, adapters, credentials and accounts. The ``worker`` account is not a human account and holds none of these.
 EVERY_ACCOUNT_PERMISSIONS: frozenset[Permission] = frozenset(
     {
@@ -99,11 +99,8 @@ EVERY_ACCOUNT_PERMISSIONS: frozenset[Permission] = frozenset(
 
 
 def run_operation_permission(operation: str) -> Permission:
-    """Return the permission that a run operation needs.
-
-    Approving a plan needs the apply permission, for as long as Sync keeps plan approval.
-    """
-    return Permission.APPLY if operation == "approve" else Permission(operation)
+    """Return the permission that a run operation needs."""
+    return Permission(operation)
 
 
 def schedule_permission(operation: str) -> Permission:

@@ -1,7 +1,7 @@
 # 57. The Sync API stores credentials and releases them to the worker account
 
-**Status**: Accepted
-**Date**: 2026-11-21
+**Status**: Accepted; amended by [ADR 0071](0071-plan-approval-is-removed.md)
+**Date**: 2026-11-21, amended 2026-12-08 (see [Amendment, 2026-12-08](#amendment-2026-12-08-plan-approval-is-removed))
 **Source**: `dev/specs/027-stored-credentials/research.md` (R1 to R7, R11, R12),
 `dev/specs/027-stored-credentials/spec.md` (FR-004, FR-005, FR-007, FR-017, FR-021),
 `dev/specs/027-stored-credentials/data-model.md`,
@@ -241,3 +241,7 @@ This is an exception to the rule that start-up changes no existing table.
 - **An external secret store, such as Vault.** Not in this version. Because the Sync API
   resolves a value and the worker only receives it, a provider can be added in the Sync API
   later with no change on the worker.
+
+## Amendment, 2026-12-08: plan approval is removed
+
+[ADR 0071](0071-plan-approval-is-removed.md) removes plan approval from Infrahub Sync. `approve` no longer exists, and a configuration version keeps no approvals. The body above is unchanged; where it describes plan approval, this amendment takes precedence.

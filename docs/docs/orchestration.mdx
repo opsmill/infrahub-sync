@@ -81,8 +81,8 @@ uses `branch-review`. To change the write target of an existing schedule, run
 
 With the write target `branch-review`, each run writes to a new Infrahub branch and opens a
 proposed change from that branch to the default branch. The team reviews and merges the proposed
-change in Infrahub. Branch review works whether or not the Sync API requires approval, and its
-runs need no approval of a plan in Infrahub Sync.
+change in Infrahub. The merge of the proposed change is the review: nobody reviews the plan of
+such a run in Infrahub Sync.
 
 A run with branch review:
 
@@ -141,18 +141,6 @@ What the destination needs for branch review:
 With the write target `default-branch`, each run writes to the branch that a `sync` started by a
 person writes to for that version: the destination branch that the configuration declares, else
 `main`. Nobody reviews the run before it writes.
-
-The Sync API refuses this write target while it requires approval
-(`approval-required-for-schedule`); the message names `INFRAHUB_SYNC_REQUIRE_APPROVAL`. When the
-Sync API is restarted with approval required, it stops each schedule that writes to the default
-branch with the reason `approval-required`.
-
-The worker checks the same setting, from its own environment, before each scheduled run. When
-approval is required, a start of a schedule that writes to the default branch creates no run: it
-is recorded as `infrahub_sync.schedule.start_skipped` with the outcome
-`skipped-approval-required`, and the schedule stops with the reason `approval-required`. Set
-`INFRAHUB_SYNC_REQUIRE_APPROVAL` to the same value on the Sync API and on every worker; the
-Compose deployment does this.
 
 ### The left-out setting
 
@@ -266,13 +254,12 @@ A run that was already writing when the owner's account was disabled is not stop
 
 ## A stopped schedule
 
-A schedule stops, and starts no run, for one of three reasons. `schedules show` prints the reason
+A schedule stops, and starts no run, for one of two reasons. `schedules show` prints the reason
 and the action it needs:
 
 | Reason | When | What to do |
 | --- | --- | --- |
 | `owner-not-found` | The owner's account is disabled or deleted, when the worker handles a start, when the Sync API starts, or when a resume finds it. | Another account takes the schedule over with `infrahub-sync schedules take-over`, or an administrator or an Account Manager enables the owner's account and the schedule is resumed. A deleted account cannot be enabled again. |
-| `approval-required` | The schedule writes to the default branch and the Sync API requires approval, when the Sync API starts, when a resume finds it, or when the worker handles a start. | Change the write target to `branch-review` with `infrahub-sync schedules change <schedule> --write-to-branch-review`. The schedule is then active again. |
 | `repeated-failures` | Five runs in a row failed, were interrupted or ended ambiguous. | Check the last runs of the schedule, then resume it. |
 
 A run that succeeds or ends with no change sets the count of failed runs back to zero. A skipped
@@ -283,10 +270,9 @@ warn that the runs are refused, and name the configuration and the cause code. W
 repairs the cause, the warning says that the schedule waits for one, and an Adapter Manager or an
 administrator installs another version with `infrahub-sync adapters install`. For any other cause,
 `runs show` gives the action that repairs it. An install does not start a stopped schedule again. A resume of a schedule stopped for another reason is refused with
-`schedule-stopped` while the reason still holds. A resume also checks the other reasons: when the
-owner's account is disabled or deleted, or the schedule writes to the default branch while approval is
-required, the resume of a paused schedule or of a schedule stopped for `repeated-failures` is
-refused with `schedule-stopped`, and the schedule stops with that reason. Otherwise a resume of a
+`schedule-stopped` while the reason still holds. A resume also checks the owner: when the
+owner's account is disabled or deleted, the resume of a paused schedule or of a schedule stopped for `repeated-failures` is
+refused with `schedule-stopped`, and the schedule stops with the reason `owner-not-found`. Otherwise a resume of a
 schedule stopped for `repeated-failures` succeeds and sets the count to zero.
 
 ## Change, pause, resume, delete and take over a schedule
@@ -297,7 +283,7 @@ schedule stopped for `repeated-failures` succeeds and sets the count to zero.
 | `infrahub-sync schedules pause <schedule>` | Starts no run until the schedule is resumed. The schedule keeps its cadence and its settings. |
 | `infrahub-sync schedules resume <schedule>` | Makes a paused schedule active, or a stopped schedule whose reason no longer holds. |
 | `infrahub-sync schedules delete <schedule>` | Keeps the schedule's record and its runs, in the state `deleted`. A run in progress is not cancelled. Asks for confirmation unless `--yes` is given. |
-| `infrahub-sync schedules take-over <schedule>` | Makes the account that sends it the owner. A schedule stopped for `owner-not-found` becomes active, unless it writes to the default branch while the Sync API requires approval: it then stays stopped with the reason `approval-required`. |
+| `infrahub-sync schedules take-over <schedule>` | Makes the account that sends it the owner. A schedule stopped for `owner-not-found` becomes active. |
 
 `<schedule>` is a schedule identifier or name; the identifier is tried first. Every signed-in
 account can use every command in this table, and `schedules create`, with or without a role.
@@ -392,8 +378,7 @@ with that configuration and its latest version chosen. The form offers every set
 - The form fills in the configuration's latest version, the browser's time zone, branch review,
   the overlap policy `reject`, a late start of at most one hour, and "write when records are left
   out" off. When the browser's time zone is not UTC, the form states that the CLI fills in UTC.
-- The default branch as write target is unavailable, with the reason, while the Sync API requires
-  approval. "Write when records are left out" is unavailable, with the reason, for branch review.
+- "Write when records are left out" is unavailable, with the reason, for branch review.
 
 Every signed-in account is offered the actions that change a schedule:
 
@@ -495,8 +480,9 @@ run a CLI command on a schedule and capture its output can start that command. S
 
 ### Cron
 
-A cron entry submits `infrahub-sync sync --config-id <id> --version <version> --reason
-"scheduled sync"` at the times of the entry. Output and exit codes are captured by your normal
+A cron entry submits `infrahub-sync sync --yes --config-id <id> --version <version> --reason
+"scheduled sync"` at the times of the entry. A cron entry has no terminal, so `--yes` replaces the
+confirmation that `sync` asks for. Output and exit codes are captured by your normal
 cron logging.
 
 **When this works well:**

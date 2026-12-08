@@ -174,8 +174,7 @@ in `INFRAHUB_SYNC_DATABASE_URL` or `INFRAHUB_SYNC_PREFECT_DATABASE_URL` instead.
 | `INFRAHUB_SYNC_RUNTIME_EXTRA_INDEX_URLS` | empty | Space-separated additional HTTPS indexes for `sync-worker` and `sync-api`, in their order. |
 | `INFRAHUB_SYNC_RUNTIME_NETRC_SECRET_FILE` | `/dev/null` | Host path to a `netrc` file with the user name and the password of each index, mounted as a Compose secret at `/run/secrets/runtime-netrc` in `sync-worker` and `sync-api` only. Any installed adapter can read this file. |
 | `INFRAHUB_SYNC_RUN_ADMISSION_TTL_SECONDS` | `300` | How long a run admission stays valid. |
-| `INFRAHUB_SYNC_REQUIRE_APPROVAL` | `false` | Set on `sync-api` and `sync-worker`, from the same value. When `true`, `apply` refuses a plan that has no approval matching the checksum it names, and `sync` is refused; operators run `plan`, `approve` and `apply` instead. Before each scheduled run, the worker refuses a run of a schedule that writes to the default branch, and stops that schedule. Accepted values are `true`, `1`, `yes`, `on`, `false`, `0`, `no` and `off`, in any case. Any other value, including an empty one, stops `sync-api` at startup, and makes `sync-worker` create no run for a scheduled start. The service reads it for each `apply` or `sync` request, and the worker for each scheduled start, so after you change it in `.env`, run `docker compose up -d --wait`, which recreates `sync-api` and `sync-worker` with the new value (`docker compose restart` keeps the old one); stored runs and approvals are not changed. `infrahub-sync whoami` prints the value as `approval_required`. See [Require an approved plan](./running-a-sync.mdx#require-an-approved-plan). |
-| `INFRAHUB_SYNC_AUTOMATIC_RESUME` | `false` | Set on `sync-api` only. When `true`, and the Sync API ends a write as interrupted because Prefect reported its flow run as crashed or because its worker stopped sending heartbeats, the Sync API runs `verify` on the run and then resumes it, without a person. It does not resume a run when the check reports a node as `differs`, after 3 automatic resumes of the run, and in the other cases listed in [Automatic resume of an interrupted write](./operations/day-2-operations.mdx#automatic-resume-of-an-interrupted-write). Accepted values are those of `INFRAHUB_SYNC_REQUIRE_APPROVAL`; any other value, including an empty one, stops `sync-api` at startup. The Sync API reads it each time it ends a write as interrupted, so after you change it in `.env`, run `docker compose up -d --wait`. While it is off, nothing is recorded about automatic resume. |
+| `INFRAHUB_SYNC_AUTOMATIC_RESUME` | `false` | Set on `sync-api` only. When `true`, and the Sync API ends a write as interrupted because Prefect reported its flow run as crashed or because its worker stopped sending heartbeats, the Sync API runs `verify` on the run and then resumes it, without a person. It does not resume a run when the check reports a node as `differs`, after 3 automatic resumes of the run, and in the other cases listed in [Automatic resume of an interrupted write](./operations/day-2-operations.mdx#automatic-resume-of-an-interrupted-write). Accepted values are `true`, `1`, `yes`, `on`, `false`, `0`, `no` and `off`, in any case; any other value, including an empty one, stops `sync-api` at startup. The Sync API reads it each time it ends a write as interrupted, so after you change it in `.env`, run `docker compose up -d --wait`. While it is off, nothing is recorded about automatic resume. |
 | `PREFECT_WORKER_QUERY_SECONDS`, `PREFECT_WORKER_HEARTBEAT_SECONDS` | `10` | The worker's polling and heartbeat intervals. |
 | `INFRAHUB_SYNC_HEALTH_CHECK_TIMEOUT` | `3` | Set on `sync-api`. The number of seconds that `GET /api/health` waits for each component and for the read of the work pool. A component that does not answer in time is reported `down` with the error `timeout`. A whole number from 1 to 60. |
 | `INFRAHUB_SYNC_HEALTH_MIN_WORKERS` | `1` | Set on `sync-api`. `GET /api/health` answers `503` when fewer workers than this number are live. A whole number from 1 to 999999999. |
@@ -258,15 +257,6 @@ A variable exported in your shell overrides the same name in `.env`. An exported
 start, or unset it.
 :::
 
-### Upgrade from a release without account roles
-
-An upgrade to a release with roles removes no access from any account. Every account starts
-with no role, and keeps viewing, planning, applying and managing schedules; its schedules keep
-running. After the upgrade, grant Configuration Manager, Adapter Manager, Credential Manager or
-Account Manager to the accounts that manage these resources, as
-[Accounts after an upgrade to roles](./guides/accounts.mdx#accounts-after-an-upgrade-to-roles)
-describes.
-
 ### Upgrade from a release that read `INFRAHUB_SYNC_SERVICE_BEARER_TOKENS`
 
 Earlier releases defined the Sync API callers in
@@ -287,7 +277,7 @@ to start with `INFRAHUB_SYNC_ADMIN_ACCOUNT_PASSWORD is required`. To upgrade:
    old variable stay refused.
 
 Records of earlier runs keep the caller names that the old variable defined. No account matches
-those names. Every account can approve, verify, apply, resume or cancel a run started before
+those names. Every account can verify, apply, resume or cancel a run started before
 the upgrade, as for any other run; see [Built-in roles](./guides/accounts.mdx#built-in-roles).
 
 ### Recover or rotate the `admin` account
@@ -425,8 +415,8 @@ which a package named in a `credentials` block. This build removes that format. 
    `.env`.
 
 A version that was registered with a `$credential` reference is refused with
-`credential-format-removed` when a run, an approval or a schedule change names it. Its saved
-plans cannot be approved or applied. You can still view the version and its runs. A version that
+`credential-format-removed` when a run or a schedule change names it. Its saved
+plans cannot be applied. You can still view the version and its runs. A version that
 was registered with no secret keeps its checksum and runs as before. See
 [Versions registered with the earlier format](./guides/credentials.mdx#versions-registered-with-the-earlier-format).
 
@@ -869,12 +859,12 @@ interface while your session is valid. The web interface never keeps the passwor
 To give a person access, an administrator creates an account for the person with
 `infrahub-sync accounts create`. This step does not change `.env` or restart a service.
 
-The pages name the account that started a run, the account that approved a plan and the
-account that registered a configuration version. A deleted account is shown as
+The pages name the account that started a run and the account that registered a configuration
+version. A deleted account is shown as
 `Deleted account` followed by a short identifier.
 See [Manage accounts](./guides/accounts.mdx).
 
-Every signed-in account can view, plan, approve and apply the runs of every account, with or
+Every signed-in account can view, plan and apply the runs of every account, with or
 without a role. The roles of an account add the management of configurations, adapters, stored
 credentials and accounts. See
 [Built-in roles](./guides/accounts.mdx#built-in-roles) and
@@ -1648,13 +1638,30 @@ short-lived `object-store-init` service changes the owner of the volume to UID
 65532 on the next start. The data stays in place. This start can take longer for
 a large volume.
 
-### Configurations registered with an earlier alpha
+### A deployment of an alpha with plan approval
 
-A configuration registered with an earlier alpha release holds no adapter version of its own. When
-you keep the volumes, each run of such a configuration loads the active version of the adapter that
-its source names, as
-[Upgrade an alpha deployment](./adapters/managing-adapters.mdx#upgrade-an-alpha-deployment)
-describes. Refused scheduled runs do not stop their schedule.
+Plan approval is removed
+([ADR 0071](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/dev/adr/0071-plan-approval-is-removed.md)).
+The `approve` command, the route `POST /runs/{run_id}/approve`, the setting
+`INFRAHUB_SYNC_REQUIRE_APPROVAL` and the field `approval_required` of `whoami` are gone. To write a
+plan, review it, then apply it with its checksum:
+
+```bash
+infrahub-sync runs plan <run-id>
+infrahub-sync apply <run-id> --expected-checksum <checksum>
+```
+
+When a second person must review a write, create a schedule with branch review: each run writes to
+a new branch and opens a proposed change in Infrahub, and the write reaches the default branch only
+when a person merges it there. See [Branch review](./orchestration.mdx#branch-review).
+
+The Sync API refuses to start on a product database that an earlier alpha with plan approval
+created, and names the approval columns of the table `product_runs`. Replace the deployment with a
+fresh one, as [Reset the deployment](#reset-the-deployment) describes, and register your packages
+again. For the development stack, run `uv run invoke dev.destroy`, then start it again.
+
+Upgrade the CLI and the Sync API together. A CLI of an earlier alpha still offers `approve`, and
+the Sync API answers `404` to it.
 
 ## When the outcome of a write is uncertain
 

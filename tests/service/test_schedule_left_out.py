@@ -19,7 +19,6 @@ pytest.importorskip("fastapi")
 
 from infrahub_sync.product_store import AuditEvent, ProductRun, RunFilters, ScheduleRecord
 from infrahub_sync.service.flow import service_sync_run
-from infrahub_sync.service.settings import REQUIRE_APPROVAL_ENV
 from tests.service.schedule_fixtures import ADMIN_TOKEN, BOTH_WRITE_TARGETS, ScheduleApi, headers, schedule_api
 from tests.service.test_schedule_branch_review import (
     SCHEDULE_ID,
@@ -42,7 +41,6 @@ _STOP_OUTCOME = "left-out-review-required"
 
 @pytest.fixture
 def api(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> ScheduleApi:
-    monkeypatch.delenv(REQUIRE_APPROVAL_ENV, raising=False)
     return schedule_api(monkeypatch, tmp_path, delivered=BOTH_WRITE_TARGETS)
 
 

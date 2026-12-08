@@ -137,9 +137,9 @@ def test_the_operator_sync_api_takes_its_prefect_ui_url_from_the_operator() -> N
 
 
 @pytest.mark.parametrize("path", [REPO_ROOT / "docker-compose.yml", COMPOSE_FILE], ids=["operator", "development"])
-def test_the_worker_reads_the_approval_setting_of_the_sync_api(path: Path) -> None:
-    """Research R6: the worker checks the approval setting before a scheduled run, so it needs the same value."""
+def test_no_service_sets_the_removed_approval_setting(path: Path) -> None:
+    """ADR 0071: plan approval is removed, so no service of the stack sets its setting any more."""
     services = yaml.safe_load(path.read_text(encoding="utf-8"))["services"]
-    api_value = services["sync-api"]["environment"]["INFRAHUB_SYNC_REQUIRE_APPROVAL"]
 
-    assert services["sync-worker"]["environment"].get("INFRAHUB_SYNC_REQUIRE_APPROVAL") == api_value
+    for name, service in services.items():
+        assert "INFRAHUB_SYNC_REQUIRE_APPROVAL" not in (service.get("environment") or {}), name

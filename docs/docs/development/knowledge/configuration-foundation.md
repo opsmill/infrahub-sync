@@ -70,8 +70,8 @@ An earlier build declared a top-level `credentials` block with an `env` provider
 - Content read from the product store goes through `parse_stored_configuration_package` in
   `stored_package.py`. The earlier build wrote an empty `credentials` block into every version,
   and the stored checksum covers it. The function ignores an empty block and returns the checksum
-  of the content with the block, so such a version keeps the checksum that its runs, its saved
-  plans and its approvals hold. Compare that checksum, not `package.checksum()`, with the stored
+  of the content with the block, so such a version keeps the checksum that its runs and its saved
+  plans hold. Compare that checksum, not `package.checksum()`, with the stored
   one.
 - Stored content with a `credentials` block that holds an entry, or with a `$credential`
   reference, raises `RemovedCredentialFormatError`. The routes that start a stage answer

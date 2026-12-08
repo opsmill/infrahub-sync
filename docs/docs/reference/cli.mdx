@@ -41,9 +41,8 @@ $ infrahub-sync [OPTIONS] COMMAND [ARGS]...
 * `logout`: Sign out: end the session saved for this...
 * `password`: Change the password of your account.
 * `plan`: Create a plan run and review its saved...
-* `sync`: Create a confirmed synchronization run.
+* `sync`: Plan and write to the destination in one...
 * `apply`: Apply a service-owned plan after binding...
-* `approve`: Record approval of the named run&#x27;s saved...
 * `verify`: Check that the named run&#x27;s saved plan...
 * `whoami`: Show the account of the API token or the...
 * `events`: List typed events, oldest first: time,...
@@ -136,7 +135,7 @@ $ infrahub-sync plan [OPTIONS]
 
 ## `infrahub-sync sync`
 
-Create a confirmed synchronization run.
+Plan and write to the destination in one run, after a confirmation that names the destination branch.
 
 **Usage**:
 
@@ -154,6 +153,7 @@ $ infrahub-sync sync [OPTIONS]
 * `--wait / --no-wait`: Wait for this run&#x27;s execution.  [default: wait]
 * `--wait-timeout <float>`: Bounded wait in seconds.  [default: 1800.0]
 * `--poll-interval <float>`: Poll interval in seconds.  [default: 2.0]
+* `--yes`: Write without asking for confirmation.
 * `--help`: Show this message and exit.
 
 ## `infrahub-sync apply`
@@ -180,30 +180,6 @@ $ infrahub-sync apply [OPTIONS] {run_id}
 * `--wait / --no-wait`: Wait for this run&#x27;s apply execution.  [default: wait]
 * `--wait-timeout <float>`: Bounded wait in seconds.  [default: 1800.0]
 * `--poll-interval <float>`: Poll interval in seconds.  [default: 2.0]
-* `--help`: Show this message and exit.
-
-## `infrahub-sync approve`
-
-Record approval of the named run&#x27;s saved plan without applying it.
-
-The run is in phase `planned`, or its write stopped part-way and it can be resumed: a site that
-requires approval then approves it before `runs resume`, for example a `sync` run.
-
-**Usage**:
-
-```console
-$ infrahub-sync approve [OPTIONS] {run_id}
-```
-
-**Arguments**:
-
-* `run_id`: Service-issued run ID whose saved plan was reviewed.  [required]
-
-**Options**:
-
-* `--expected-checksum <str>`: Checksum printed by `runs plan`.  [required]
-* `--reason <str>`: Optional audit reason for the approval.
-* `--idempotency-key <str>`: Retry key.
 * `--help`: Show this message and exit.
 
 ## `infrahub-sync verify`
@@ -233,7 +209,7 @@ $ infrahub-sync verify [OPTIONS] {run_id}
 
 Show the account of the API token or the saved session, and the settings of the Sync API that it reads.
 
-The command prints the account, whether it is an administrator, and whether approval is required.
+The command prints the account and whether it is an administrator.
 
 **Usage**:
 
@@ -588,7 +564,7 @@ $ infrahub-sync runs artifacts [OPTIONS] {run_id}
 
 ### `infrahub-sync runs cancel`
 
-Cancel a run. Cancelling a finished plan withdraws it so it cannot be approved or applied;
+Cancel a run. Cancelling a finished plan withdraws it so it cannot be applied;
 cancelling a write can leave its outcome ambiguous.
 
 **Usage**:
@@ -786,7 +762,7 @@ Create a schedule that starts a `sync` run of one configuration version on a cro
 
 By default each run writes to a new branch and opens a proposed change for review in Infrahub.
 With `--write-to-default-branch`, each run writes to the branch that a `sync` run of the
-configuration writes to; a Sync API that requires an approved plan refuses it. With `--plan-only`,
+configuration writes to. With `--plan-only`,
 each run saves a plan and writes nothing, and the command takes no write option. The Sync API
 validates the cron expression and the time zone. The output shows the schedule with `next_start_at`.
 
@@ -804,7 +780,7 @@ $ infrahub-sync schedules create [OPTIONS]
 * `--cron <str>`: Cron expression with five fields, such as &quot;0 2 * * *&quot;.  [required]
 * `--timezone <str>`: Time zone of the cron expression, such as Europe/Paris.  [default: UTC]
 * `--plan-only`: Each run saves a plan for review and writes nothing: no branch, no proposed change.
-* `--write-to-default-branch`: Write each run to the branch that a sync run of the configuration writes to, with no proposed change. Without this option each run writes to a new branch and opens a proposed change for review. A Sync API that requires an approved plan refuses it.
+* `--write-to-default-branch`: Write each run to the branch that a sync run of the configuration writes to, with no proposed change. Without this option each run writes to a new branch and opens a proposed change for review.
 * `--write-when-left-out / --no-write-when-left-out`: Turn on or off the left-out setting: when on, a run whose plan leaves out records writes the other records instead of stopping after the plan. Applies only to a schedule that writes to the default branch; the Sync API refuses it for branch review.
 * `--overlap-policy <reject|queue>`: What a start does while a run of the configuration is in progress: reject skips the start, queue makes one start wait and run when the run in progress ends.
 * `--start-late-by-at-most <str>`: How late the most recent start may begin after a time when the Sync service was not running, such as 30m or 2h (from 1m to 7d). The Sync API uses 1h when the option is not given.
@@ -877,7 +853,7 @@ $ infrahub-sync schedules change [OPTIONS] {SCHEDULE}
 * `--cron <str>`: New cron expression with five fields.
 * `--timezone <str>`: New time zone of the cron expression.
 * `--plan-only / --plan-and-write`: Make each run save a plan only, or plan and write (needs a write target: --write-to-branch-review or --write-to-default-branch).
-* `--write-to-default-branch / --write-to-branch-review`: Change where each run writes: to the branch that a sync run of the configuration writes to, or to a new branch with a proposed change for review. A Sync API that requires an approved plan refuses the default branch.
+* `--write-to-default-branch / --write-to-branch-review`: Change where each run writes: to the branch that a sync run of the configuration writes to, or to a new branch with a proposed change for review.
 * `--write-when-left-out / --no-write-when-left-out`: Turn on or off the left-out setting: when on, a run whose plan leaves out records writes the other records instead of stopping after the plan. Applies only to a schedule that writes to the default branch; the Sync API refuses it for branch review.
 * `--overlap-policy <reject|queue>`: What a start does while a run of the configuration is in progress: reject skips the start, queue makes one start wait and run when the run in progress ends.
 * `--start-late-by-at-most <str>`: How late the most recent start may begin after a time when the Sync service was not running, such as 30m or 2h (from 1m to 7d). When the option is not given, the duration does not change.
@@ -1037,7 +1013,7 @@ On Linux, the worker of the root Compose file does not resolve it.
 
 Add `host.docker.internal:host-gateway` to the worker&#x27;s `extra_hosts`, or give an address the worker resolves.
 
-A second run with the same addresses changes nothing. It never plans, applies or approves.
+A second run with the same addresses changes nothing. It never plans or applies.
 
 **Usage**:
 
@@ -1424,8 +1400,8 @@ $ infrahub-sync accounts set-level [OPTIONS] {name}
 
 Delete an account. This cannot be reversed; `accounts disable` can.
 
-The name, the password, the API tokens and the sessions of the account are removed. Its runs,
-approvals and audit events stay, and display `Deleted account` and a short identifier, which
+The name, the password, the API tokens and the sessions of the account are removed. Its runs
+and audit events stay, and display `Deleted account` and a short identifier, which
 this command prints. The name can be given to a new account, which has no right over the old
 runs.
 

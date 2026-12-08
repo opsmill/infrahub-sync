@@ -274,8 +274,7 @@ read -rs INFRAHUB_SYNC_API_TOKEN && export INFRAHUB_SYNC_API_TOKEN
 infrahub-sync whoami
 ```
 
-`whoami` prints the account, whether it is an administrator, its roles and permissions, and
-`approval_required`. A
+`whoami` prints the account, whether it is an administrator, its roles and permissions. A
 port forward ends when the Sync API pod is replaced, for example by an upgrade; start it again.
 
 Through the port forward, a person can sign in with an account name and password instead of a
@@ -354,7 +353,6 @@ deployment page describe each variable.
 
 | Value | Default | Variable |
 | --- | --- | --- |
-| `settings.requireApproval` | `false` | `INFRAHUB_SYNC_REQUIRE_APPROVAL` |
 | `settings.runAdmissionTtlSeconds` | `300` | `INFRAHUB_SYNC_RUN_ADMISSION_TTL_SECONDS` |
 | `settings.workPool` | `infrahub-sync` | `INFRAHUB_SYNC_SERVICE_WORK_POOL` and the worker's `--pool` |
 | `settings.workerQuerySeconds` | `10` | `PREFECT_WORKER_QUERY_SECONDS` |
@@ -366,15 +364,6 @@ deployment page describe each variable.
 A change to a setting replaces the pods that read it when you run `helm upgrade`. The chart
 refuses to render a `settings.sessionIdleSeconds` that is not a whole number of at least 60. The
 Sync API also refuses, at start, a value above 999999999999.
-
-The chart sets `INFRAHUB_SYNC_REQUIRE_APPROVAL` on the Sync API only. While approval is required,
-the Sync API refuses a schedule that writes to the default branch and stops an existing one when it
-starts ([Schedule sync runs](./orchestration.mdx)). With Compose, the worker reads the same setting
-and also refuses to start a run of such a schedule, in case the Sync API could not stop it. The
-chart does not pass the setting to the worker yet, so on Kubernetes that second check does not run.
-After you set `settings.requireApproval` to `true`, list the active schedules with
-`infrahub-sync schedules list --state active --all`, then check with `infrahub-sync schedules show`
-that none of them has `write_target: default-branch`.
 
 The chart has no `settings` value for `INFRAHUB_SYNC_AUTOMATIC_RESUME` yet, and the Sync API
 runs with automatic resume off by default. To turn it on, set the variable on the Sync API
@@ -667,10 +656,6 @@ Check each run that has not finished with `infrahub-sync runs show RUN_ID`, and 
 ends without a record of what reached the destination, follow
 [When the outcome of a write is uncertain](./compose-deployment.mdx#when-the-outcome-of-a-write-is-uncertain).
 
-An upgrade from a release without account roles removes no access from any account: every
-account starts with no role, and its scripts and schedules keep planning and writing; see
-[Accounts after an upgrade to roles](./guides/accounts.mdx#accounts-after-an-upgrade-to-roles).
-
 ### Run the upgrade
 
 ```bash
@@ -729,13 +714,6 @@ it defined are refused. To upgrade:
 
 Records of earlier runs keep the caller names that the old key defined.
 
-### Configurations registered with an earlier alpha
-
-A configuration registered with an earlier alpha release holds no adapter version of its own: each
-run loads the active version of the adapter that its source names. Read
-[Upgrade an alpha deployment](./adapters/managing-adapters.mdx#upgrade-an-alpha-deployment) before
-the schedules run.
-
 ### Stored records across Sync releases
 
 An upgrade keeps the volume claims of PostgreSQL and the object store. On a test cluster, a
@@ -743,7 +721,9 @@ registered package was still listed after upgrades that kept the same Sync relea
 
 The chart does not convert stored records. Whether a new Sync release reads the records of an
 earlier one depends on that release. During the alpha, Infrahub Sync promises no in-place state
-migration, and each release's notes say whether it needs a fresh deployment. For a fresh
+migration, and each release's notes say whether it needs a fresh deployment. This release needs
+one: the Sync API refuses to start on a product database that an earlier alpha created, and names
+the plan approval columns of the table `product_runs`. For a fresh
 deployment, uninstall the release, delete its volume claims as described in
 [Uninstall](#uninstall), and install again. As on the Compose deployment, nothing in the old
 volumes survives that; read

@@ -415,7 +415,6 @@ def _build(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, **environment: str) 
     """Build the application as the service does, and capture what its parts receive."""
     for name, value in environment.items():
         monkeypatch.setenv(name, value)
-    monkeypatch.delenv("INFRAHUB_SYNC_REQUIRE_APPROVAL", raising=False)
     captured: dict[str, Any] = {}
     real_routes = serve.ConfigurationRoutes
     real_service = serve.RunService
@@ -504,16 +503,13 @@ def test_the_removed_variable_is_no_longer_read(monkeypatch: pytest.MonkeyPatch,
         assert client.get("/me", headers={"Authorization": f"Bearer {old_token}"}).status_code == 401
 
 
-def test_a_resolver_given_to_the_factory_leaves_the_store_without_an_admin_account(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
+def test_a_resolver_given_to_the_factory_leaves_the_store_without_an_admin_account(tmp_path: Path) -> None:
     """The seam the tests use until they build accounts in the store: no variable is needed."""
     projection = local_product_projection(tmp_path)
 
     class _Resolver:
         secret_values: tuple[str, ...] = ()
 
-    monkeypatch.delenv("INFRAHUB_SYNC_REQUIRE_APPROVAL", raising=False)
     serve.build_app(projection_factory=lambda: projection, resolver_factory=_Resolver, start_check=lambda _pool: None)
 
     assert projection.lookup_account_by_name("admin") is None

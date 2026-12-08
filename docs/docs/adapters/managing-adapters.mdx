@@ -500,13 +500,17 @@ describes the other reasons a schedule stops.
 
 ## Upgrade an alpha deployment {#upgrade-an-alpha-deployment}
 
+The Sync service refuses to start on a product database that an alpha release of Sync 3.0 created,
+because every alpha release stored plan approval columns that this build removed
+([Durable product records](../reference/durable-product-records.mdx#record-and-identity-contract)). Start the upgraded service on a
+new, empty product database, then register each configuration again.
+
 The image carries no adapter other than Infrahub. After an upgrade, install each other adapter from Git
 before running a configuration that uses it. Run `infrahub-sync adapters list` to see which versions are
 active.
 
-A configuration registered with an alpha release of Sync 3.0 holds no adapter version of its own, and
-none is needed. After the upgrade, each run loads the active version of the adapter that its source
-names:
+A configuration holds no adapter version of its own, and none is needed. Each run loads the active
+version of the adapter that its source names:
 
 - When the adapter has no active version, the run is refused with `adapter-not-installed`.
 - When the configuration version has no recorded validation with the active version, the run validates

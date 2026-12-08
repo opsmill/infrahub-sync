@@ -561,8 +561,8 @@ The column stays set for such a run: ending the execution does not stop the work
 still publish its plan and write afterwards, so the absence of a plan does not prove that
 nothing will be written. The rule is checked when a request arrives, so the run becomes resumable
 once its plan is published. Until then `runs resume` answers `409 run-not-resumable`, `verify`
-answers `409 run-execution-conflict` and `approve` answers `409 run-not-approvable`, each
-before reading the plan. The three refusals are recorded in the audit history.
+answers `409 run-execution-conflict`, each before reading the plan. Both refusals are recorded in
+the audit history.
 
 On a resumable run:
 
@@ -603,10 +603,6 @@ On a resumable run:
   the nodes are read is a defect in Sync or in the shape of the data, not an unreachable
   destination: it is not mapped, the `verify` fails, and its failure record names the error class
   only, never the message.
-- `approve` accepts the run as it accepts a run in phase `planned`, so a site that requires approval
-  can resume a run that was never approved, such as a `sync` run. The service checks the run before
-  it reads the plan, and the store checks it again in the conditional update that stores the
-  approval, under the run's row lock. An approval recorded before the interruption stays valid.
 - `reserve_resume` admits a resume in one transaction on the run's locked row, when the latest
   `verify` execution comes after the latest write execution and succeeded and no earlier resume is
   unfinished. It writes a `resume_admissions` row (`run_id`, `resume_number`, `receipt_id`); the

@@ -49,7 +49,6 @@ const me = (
   handoff_required_for: [],
   roles: [],
   permissions,
-  approval_required: false,
 });
 
 const READ: Principal["permissions"] = ["read-plan-schedules", "read-write-schedules"];
@@ -151,19 +150,6 @@ describe("stateView", () => {
           action:
             "Another account takes the schedule over, or an administrator enables the owner's account and the schedule is resumed. A deleted account cannot be enabled again.",
           offers: ["take-over"],
-        },
-      },
-    ],
-    [
-      "stopped",
-      "approval-required",
-      0,
-      {
-        label: "Stopped",
-        panel: {
-          text: "This schedule writes to the default branch, and this Sync API requires an approved plan before every write to the default branch.",
-          action: "Change the write target to branch review. The schedule is then active again.",
-          offers: ["change"],
         },
       },
     ],
@@ -373,7 +359,6 @@ describe("scheduleErrorField", () => {
     ["schedule-timezone-invalid", "timezone"],
     ["schedule-name-in-use", "name"],
     ["schedule-exists-for-configuration", "config_id"],
-    ["approval-required-for-schedule", "write_target"],
     ["schedule-branch-declared", "write_target"],
     ["schedule-left-out-not-applicable", "write_when_left_out"],
     ["configuration-version-not-found", "registry_version"],

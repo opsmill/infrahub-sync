@@ -52,7 +52,7 @@ def _session_answer(name: str = "alice", *, administrator: bool = False) -> http
     return httpx.Response(200, json={"token": SESSION_TOKEN, "account": account, "idle_seconds": 28800})
 
 
-ME = httpx.Response(200, json={"actor": "alice", "administrator": False, "approval_required": False})
+ME = httpx.Response(200, json={"actor": "alice", "administrator": False})
 
 
 @pytest.fixture(autouse=True)
@@ -264,10 +264,7 @@ def test_the_variable_is_presented_and_the_session_file_is_not_read(
 
     assert result.exit_code == 0, result.output
     assert sync_api.bearers == [f"Bearer {VARIABLE_TOKEN}"]
-    assert (
-        result.stdout
-        == "actor: alice\nadministrator: false\nroles: none\npermissions: none\napproval_required: false\n"
-    )
+    assert result.stdout == "actor: alice\nadministrator: false\nroles: none\npermissions: none\n"
     _assert_no_secret(result)
 
 

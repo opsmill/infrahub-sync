@@ -67,18 +67,15 @@ infrahub-sync runs plan RUN_ID --samples 3
 infrahub-sync runs plan RUN_ID --detail --action create
 ```
 
-To continue, **Check the plan** runs the pre-write checks without writing, **Approve the
-plan** records approval of its checksum, and **Apply** writes the reviewed plan. The CLI
-commands are:
+To continue, **Check the plan** runs the pre-write checks without writing, and **Apply**
+writes the reviewed plan with its checksum. The CLI commands are:
 
 ```bash
 infrahub-sync verify RUN_ID
-infrahub-sync approve RUN_ID --expected-checksum CHECKSUM
 infrahub-sync apply RUN_ID --expected-checksum CHECKSUM --branch BRANCH
 ```
 
-The Sync API can require approval before Apply. Review
-[Run a sync](../running-a-sync.mdx#review-the-plan) for the checksum, branch and left-out-record
+Review [Run a sync](../running-a-sync.mdx#review-the-plan) for the checksum, branch and left-out-record
 rules before applying.
 
 ## Manage credentials

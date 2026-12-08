@@ -60,7 +60,7 @@ from tests.helpers.stored_credentials import TEST_ENCRYPTION_KEY
 from tests.product_store.sample_adapters import install_adapter_file
 from tests.service.health_fixtures import fake_health_checker
 from tests.service.schedule_fixtures import FakeOrchestration
-from tests.service.test_approval import _RecordingOrchestration
+from tests.service.test_cancel_planned_run import _RecordingOrchestration
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -114,12 +114,12 @@ class _Reader:
     ("body", "expected"),
     [
         pytest.param({"actor": _ID_A}, {"actor": "Alice"}, id="actor"),
-        pytest.param({"approved_by": _ID_A}, {"approved_by": "Alice"}, id="approved-by"),
+        pytest.param({"requested_by": _ID_A}, {"requested_by": "Alice"}, id="requested-by"),
         pytest.param({"registered_by": _ID_A}, {"registered_by": "Alice"}, id="registered-by"),
         pytest.param({"actor": _ID_B}, {"actor": "Deleted account 1234abcd"}, id="deleted-account"),
         pytest.param(
-            {"run": {"approval": {"approved_by": _ID_A, "reason": "ok"}, "actor": _ID_B}},
-            {"run": {"approval": {"approved_by": "Alice", "reason": "ok"}, "actor": "Deleted account 1234abcd"}},
+            {"run": {"schedule": {"owner": _ID_A, "reason": "ok"}, "actor": _ID_B}},
+            {"run": {"schedule": {"owner": "Alice", "reason": "ok"}, "actor": "Deleted account 1234abcd"}},
             id="nested",
         ),
         pytest.param(
@@ -175,7 +175,7 @@ def test_present_accounts_replaces_identifiers_and_nothing_else(body: object, ex
 @pytest.mark.parametrize(
     "body",
     [
-        pytest.param({"actor": "alice", "approved_by": "unknown", "registered_by": None}, id="plain-names"),
+        pytest.param({"actor": "alice", "owner": "unknown", "registered_by": None}, id="plain-names"),
         pytest.param({"actor": "unauthenticated", "related": [{"kind": "account", "id": "alice"}]}, id="sentinel"),
         pytest.param({"reason": _ID_A, "items": [], "count": 3}, id="identifier-under-another-key"),
         pytest.param("text", id="not-a-collection"),
@@ -192,7 +192,7 @@ def test_present_accounts_makes_no_read_for_a_body_without_an_identifier(body: o
 def test_present_accounts_reads_every_identifier_of_a_body_with_one_call() -> None:
     reader = _Reader()
     body = {
-        "items": [{"actor": _ID_A, "approval": {"approved_by": _ID_B}}, {"actor": _ID_A}],
+        "items": [{"actor": _ID_A, "schedule": {"owner": _ID_B}}, {"actor": _ID_A}],
         "related": [{"kind": "account", "id": _ID_UNKNOWN}],
     }
 
@@ -322,11 +322,17 @@ def _planned_run(api: _Api, *, actor: str | None = None, run_id: str = _RUN_ID) 
     return config_id
 
 
-def _approve(api: _Api, *, key: str = "approve-1", headers: dict[str, str] | None = None) -> Response:
+def _verify(
+    api: _Api,
+    *,
+    key: str = "verify-1",
+    headers: dict[str, str] | None = None,
+    reason: str = "reviewed by the network team",
+) -> Response:
     return api.client.post(
-        f"/runs/{_RUN_ID}/approve",
+        f"/runs/{_RUN_ID}/verify",
         headers={**(api.administrator_headers if headers is None else headers), "Idempotency-Key": key},
-        json={"expected_checksum": _CHECKSUM, "reason": "reviewed by the network team"},
+        json={"reason": reason},
     )
 
 
@@ -368,21 +374,10 @@ def _run_answers(api: _Api) -> list[Response]:
     ]
 
 
-def _approval_answers(api: _Api) -> list[Response]:
-    _planned_run(api)
-    approved = _approve(api)
-    return [
-        approved,
-        api.client.get(f"/runs/{_RUN_ID}", headers=api.owner_headers),
-        api.client.get("/runs", headers=api.owner_headers),
-        _approve(api, key="approve-2", headers=api.owner_headers),
-    ]
-
-
 def _event_answers(api: _Api) -> list[Response]:
     _planned_run(api)
-    _approve(api)
-    _approve(api, key="approve-2", headers=api.owner_headers)
+    _verify(api)
+    _verify(api, key="verify-2", headers=api.owner_headers)
     return [
         api.client.get("/events", headers=api.administrator_headers),
         api.client.get("/events", headers=api.administrator_headers, params={"run_id": _RUN_ID}),
@@ -512,7 +507,6 @@ _ANSWERS: dict[str, Callable[[_Api], list[Response]]] = {
     # The copies of `PublicRunResource` that the service emits for a run and for a run list.
     "EmittedRunResource.actor": _run_answers,
     "_EmittedRunPageItem.actor": _run_answers,
-    "RunApprovalResource.approved_by": _approval_answers,
     "PrincipalResource.actor": _me_answers,
     "ResumeResource.actor": _resume_answers,
     "EventResource.actor": _event_answers,
@@ -590,44 +584,33 @@ def test_a_run_and_the_run_list_show_the_name_of_the_initiating_account(api: _Ap
 
 
 def test_an_answer_reads_its_accounts_with_one_store_call(api: _Api) -> None:
-    _planned_run(api)
-    _approve(api)
+    config_id = _planned_run(api)
+    version = api.store.lookup_configuration_version(config_id, 1).value
+    assert version is not None
+    api.store.create_run(
+        ProductRun(
+            run_id="run-presentation-002",
+            operation="plan",
+            configuration_reference=f"{config_id}@1",
+            config_id=config_id,
+            registry_version=1,
+            package_checksum=version.package_checksum,
+            actor=api.administrator.account_id,
+            started_at=_T0,
+            phase="planned",
+        )
+    )
     api.reads.clear()
 
-    answer = api.client.get(f"/runs/{_RUN_ID}", headers=api.owner_headers)
+    answer = api.client.get("/runs", headers=api.owner_headers)
 
-    assert answer.json()["run"]["approval"]["approved_by"] == _ADMINISTRATOR
+    assert sorted(item["actor"] for item in answer.json()["items"]) == sorted([_OWNER, _ADMINISTRATOR])
     assert api.reads == [sorted([api.owner.account_id, api.administrator.account_id])]
-
-
-def test_an_approval_shows_the_name_of_the_approving_account(api: _Api) -> None:
-    _planned_run(api)
-
-    approved = _approve(api)
-
-    assert approved.status_code == 200
-    assert approved.json()["run"]["approval"]["approved_by"] == _ADMINISTRATOR
-    assert approved.json()["run"]["actor"] == _OWNER
-    assert _MARK not in approved.text
-
-
-def test_the_already_approved_refusal_names_the_account_in_its_details_only(api: _Api) -> None:
-    _planned_run(api)
-    _approve(api)
-
-    refused = _approve(api, key="approve-2", headers=api.owner_headers)
-
-    assert refused.status_code == 409
-    error = refused.json()["error"]
-    assert error["code"] == "already-approved"
-    assert error["message"] == "the run's plan was already approved"
-    assert error["details"]["approval"]["approved_by"] == _ADMINISTRATOR
-    assert _MARK not in refused.text
 
 
 def test_an_event_list_shows_names_for_the_actor_and_the_related_account(api: _Api) -> None:
     _planned_run(api)
-    _approve(api)
+    _verify(api)
 
     events = api.client.get("/events", headers=api.administrator_headers, params={"run_id": _RUN_ID})
 
@@ -651,18 +634,17 @@ def test_a_configuration_version_shows_the_name_of_the_registering_account(api: 
 
 def test_a_replayed_answer_of_a_run_route_shows_a_name_and_the_receipt_keeps_the_identifier(api: _Api) -> None:
     _planned_run(api)
-    first = _approve(api)
+    first = _verify(api)
 
-    replayed = _approve(api)
+    replayed = _verify(api)
 
-    assert replayed.status_code == 200
+    assert replayed.status_code == 202
     assert replayed.json() == first.json()
-    assert replayed.json()["run"]["approval"]["approved_by"] == _ADMINISTRATOR
+    assert replayed.json()["run"]["actor"] == _OWNER
     assert _MARK not in replayed.text
-    receipt = api.store.lookup_mutation(api.administrator.account_id, sha256(b"approve-1").hexdigest()).value
+    receipt = api.store.lookup_mutation(api.administrator.account_id, sha256(b"verify-1").hexdigest()).value
     assert receipt is not None
     assert receipt.response_body is not None
-    assert receipt.response_body["run"]["approval"]["approved_by"] == api.administrator.account_id
     assert receipt.response_body["run"]["actor"] == api.owner.account_id
 
 
@@ -723,15 +705,14 @@ def test_an_identifier_with_no_account_is_shown_as_stored(api: _Api) -> None:
 
 def test_a_deleted_account_is_shown_as_its_placeholder_also_in_a_replayed_answer(api: _Api) -> None:
     _planned_run(api)
-    _approve(api)
+    _verify(api)
     _mark_deleted(api, api.owner)
     placeholder = f"Deleted account {api.owner.short_id}"
 
     run = api.client.get(f"/runs/{_RUN_ID}", headers=api.administrator_headers)
-    replayed = _approve(api)
+    replayed = _verify(api)
 
     assert run.json()["run"]["actor"] == placeholder
-    assert run.json()["run"]["approval"]["approved_by"] == _ADMINISTRATOR
     assert replayed.json()["run"]["actor"] == placeholder
     assert _OWNER not in run.text
     assert _MARK not in run.text + replayed.text
@@ -741,14 +722,12 @@ def test_a_reason_that_contains_an_identifier_stays_as_typed(api: _Api) -> None:
     _planned_run(api)
     reason = f"asked by {api.owner.account_id}"
 
-    approved = api.client.post(
-        f"/runs/{_RUN_ID}/approve",
-        headers={**api.administrator_headers, "Idempotency-Key": "approve-reason"},
-        json={"expected_checksum": _CHECKSUM, "reason": reason},
-    )
+    verified = _verify(api, key="verify-reason", reason=reason)
+    events = api.client.get("/events", headers=api.administrator_headers, params={"run_id": _RUN_ID})
 
-    assert approved.json()["run"]["approval"]["reason"] == reason
-    assert approved.json()["run"]["approval"]["approved_by"] == _ADMINISTRATOR
+    assert verified.status_code == 202, verified.text
+    assert [item["reason"] for item in events.json()["items"]] == [reason]
+    assert [item["actor"] for item in events.json()["items"]] == [_ADMINISTRATOR]
 
 
 @pytest.mark.parametrize("path", ["/version", "/health", "/configs", "/no-such-route"])
@@ -781,7 +760,7 @@ def test_an_unreachable_store_during_the_account_read_answers_503(api: _Api, mon
 
 def test_an_artifact_is_downloaded_byte_for_byte_with_no_account_read(api: _Api) -> None:
     _planned_run(api)
-    data = json.dumps({"actor": api.owner.account_id, "approved_by": api.owner.account_id}).encode()
+    data = json.dumps({"actor": api.owner.account_id, "owner": api.owner.account_id}).encode()
     api.store.publish_artifact(
         _RUN_ID, artifact_id="account-shaped", kind="run-report", media_type="application/json", data=data
     )

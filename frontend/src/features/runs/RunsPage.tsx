@@ -120,8 +120,7 @@ export function RunsPage({ q, show = "all", config, schedule }: RunsSearch) {
   const canListSchedules = hasPermission(me, "read-write-schedules");
   // The Sync API reads one schedule for an account that holds either schedule read permission.
   const canReadAnySchedule = canReadSchedules(me);
-  const canStart =
-    hasPermission(me, "plan") || (hasPermission(me, "sync") && !me?.approval_required);
+  const canStart = hasPermission(me, "plan") || hasPermission(me, "sync");
   const configs = useQuery({ ...configsQuery(), enabled: canReadConfigs });
   const configData = canReadConfigs ? configs.data : undefined;
   const scheduleRead = useQuery({

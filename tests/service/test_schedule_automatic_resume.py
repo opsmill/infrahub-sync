@@ -32,7 +32,7 @@ from infrahub_sync.product_store.models import ExecutionFinishWriteback
 from infrahub_sync.service.app import create_app
 from infrahub_sync.service.liveness import automatic_resume_key
 from infrahub_sync.service.service import RunService
-from infrahub_sync.service.settings import AUTOMATIC_RESUME_ENV, REQUIRE_APPROVAL_ENV
+from infrahub_sync.service.settings import AUTOMATIC_RESUME_ENV
 from tests.configuration.validation_packages import DESTINATION_CREDENTIAL, SOURCE_CREDENTIAL
 from tests.helpers.stored_credentials import create_stored_credential_names
 from tests.service.accounts import seed_accounts
@@ -65,7 +65,6 @@ _FAILED_RUNS_BEFORE = 2
 @pytest.fixture(autouse=True)
 def _automatic_resume_on(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv(AUTOMATIC_RESUME_ENV, "true")
-    monkeypatch.delenv(REQUIRE_APPROVAL_ENV, raising=False)
 
 
 @pytest.fixture
@@ -330,26 +329,6 @@ def test_an_automatic_resume_that_ends_before_the_move_counts_once(
     assert before_the_move == _FAILED_RUNS_BEFORE
     assert _rows(api, run_id) == [("ended", "resume", None)]
     assert _failures(projection, schedule_id) == failures
-
-
-def test_an_automatic_resume_interrupted_before_the_move_counts_once_when_the_next_record_ends(
-    api: _StepAPI, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The resume is interrupted before the move and the next record ends at once: the move counts one failed run."""
-    projection = api[1]
-    schedule_id, run_id = _scheduled_sync(api)
-    _rule_8(api)
-    _resume_submitted_before_the_move(api, run_id)
-    monkeypatch.setenv(REQUIRE_APPROVAL_ENV, "true")
-    _rule_8(api)
-    before_the_move = _failures(projection, schedule_id)
-
-    _step(api)
-    _step(api)
-
-    assert before_the_move == _FAILED_RUNS_BEFORE
-    assert _rows(api, run_id) == [("ended", "resume", None), ("ended", "no-resume", "approval-missing")]
-    assert _failures(projection, schedule_id) == _FAILED_RUNS_BEFORE + 1
 
 
 def test_an_automatic_resume_interrupted_before_the_move_waits_for_the_next_record(api: _StepAPI) -> None:

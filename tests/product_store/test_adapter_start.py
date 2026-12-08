@@ -4,7 +4,8 @@ The Sync image carries no adapter, so a start installs nothing from it: the stor
 rule, and neither a version nor a history entry can name the image as its origin (T222).
 
 A database that 3.0.0a6 or 3.0.0a7 created has no adapter table. Decision of T268: no migration
-code; this build adds its tables, and the deployment starts as a new deployment.
+code. Spec 035 (ADR 0071) removed the approval columns that every alpha release created, so the
+store refuses such a database, and the deployment starts again with a new, empty database.
 """
 
 from __future__ import annotations
@@ -15,17 +16,16 @@ from pathlib import Path
 import pytest
 from pydantic import ValidationError
 
-from infrahub_sync.product_store import MutationReceipt, NewAdapterVersion, ProductProjection, adapter_installs
+from infrahub_sync.product_store import NewAdapterVersion, ProductProjection, adapter_installs
 from infrahub_sync.product_store import store as store_module
-from infrahub_sync.product_store.models import EventFilters
 from infrahub_sync.product_store.store import (
+    EarlierProductDatabaseError,
     FileArtifactStore,
     PostgreSQLRunStore,
     S3ArtifactStore,
     SQLiteRunStore,
 )
-from infrahub_sync.service.events import ADAPTER_INSTALLED, adapter_event
-from tests.product_store.sample_adapters import ADMIN, SAMPLE_SOURCE, T0, new_sample_version, sample_stored_source
+from tests.product_store.sample_adapters import new_sample_version
 from tests.product_store.test_contract import _connect, _FakeS3
 
 
@@ -88,71 +88,13 @@ def test_the_fixture_has_the_tables_of_the_alpha_releases_and_no_adapter_table(t
 
 
 @pytest.mark.parametrize("dialect", ["sqlite", "postgresql-emulated"])
-def test_a_database_of_an_alpha_release_starts_as_a_new_deployment(tmp_path: Path, dialect: str) -> None:
-    """Decision of T268: no migration code. This build adds its adapter tables to the database and installs into it.
+def test_a_database_of_an_alpha_release_is_refused_at_start(tmp_path: Path, dialect: str) -> None:
+    """Spec 035 (ADR 0071) replaces the decision of T268 for these databases.
 
-    The database has no adapter version, so its configurations wait for an install, as on a new
-    deployment. The PostgreSQL case runs the statements of the PostgreSQL store on the emulator; a real
-    PostgreSQL server is not used.
+    Every alpha release created the approval columns of `product_runs`, which this build removed, so
+    the store refuses the database before it writes anything, and the deployment starts again with a
+    new, empty database. The PostgreSQL case runs the statements of the PostgreSQL store on the
+    emulator; a real PostgreSQL server is not used.
     """
-    projection = _alpha_projection(dialect, tmp_path)
-
-    assert projection.read_active_versions() == ()
-    assert projection.list_adapter_sources() == ()
-    source = projection.create_adapter_source(
-        name=SAMPLE_SOURCE.details["adapter_source"],
-        address=SAMPLE_SOURCE.details["address"],
-        token=None,
-        actor=ADMIN,
-        now=T0,
-    )
-    receipt = MutationReceipt(
-        receipt_id="m-alpha",
-        actor=ADMIN,
-        key_digest="0" * 64,
-        operation="adapter-install",
-        request_fingerprint="1" * 64,
-        reason="the first install",
-        resource_kind="adapter_install",
-        resource_id=f"adapter-source:{source.name}",
-        created_at=T0,
-        updated_at=T0,
-    )
-    stored, created = projection.reserve_mutation(receipt)
-    action = projection.install_adapter_version(
-        new_sample_version("1.0.0"),
-        stored_source=sample_stored_source("1.0.0"),
-        actor=ADMIN,
-        reason="the first install",
-        source=SAMPLE_SOURCE,
-        now=T0,
-        event_for=lambda done: adapter_event(
-            ADAPTER_INSTALLED,
-            actor=ADMIN,
-            operation="adapter-install",
-            name=done.adapter_name,
-            version=done.adapter_version,
-            sha256=done.sha256,
-            created_at=T0,
-        ),
-        require_adapter_source=True,
-    )
-
-    assert created
-    assert stored.resource_kind == "adapter_install"
-    assert action.history_id is not None
-    active = projection.read_active_version("sample")
-    assert active is not None
-    assert active.adapter_version == "1.0.0"
-    assert projection.read_stored_source("sample", "1.0.0") is not None
-    events = projection.list_events(EventFilters(), limit=10).items
-    assert [event.event_type for event in events] == [ADAPTER_INSTALLED]
-    # The check of the receipts of 3.0.0a6 accepted no adapter receipt: the start replaced it by its name.
-    with sqlite3.connect(tmp_path / "alpha.sqlite3") as connection:
-        if dialect == "sqlite":
-            rows = connection.execute("SELECT name FROM sqlite_master WHERE type = 'trigger'")
-        else:
-            rows = connection.execute("SELECT constraint_name FROM _fake_postgresql_constraints")
-        names = {row[0] for row in rows}
-    assert not any(name.startswith("mutation_receipts_resource_kinds") for name in names)
-    assert any(name.startswith("mutation_receipts_kinds_account_role_no_activation") for name in names)
+    with pytest.raises(EarlierProductDatabaseError, match="product_runs"):
+        _alpha_projection(dialect, tmp_path)

@@ -35,7 +35,6 @@ from infrahub_sync.product_store import (
     ProductProjection,
     ProductRun,
 )
-from infrahub_sync.product_store.models import RunApproval
 from infrahub_sync.product_store.store import FileArtifactStore, HolderState, PostgreSQLRunStore, SQLiteRunStore
 from tests.helpers.write_account import write_account
 from tests.product_store.postgresql_isolation import postgresql_schema_fixture
@@ -195,25 +194,6 @@ def test_an_apply_loses_to_an_unresolved_verify_receipt(projection: ProductProje
     assert refused.state == "accepted"
     assert refused.response_status == 409
     assert _refusal_code(refused) == _CONFLICT_CODE
-
-
-def test_an_unresolved_approve_receipt_does_not_block_an_apply(projection: ProductProjection) -> None:
-    """An approve receipt left reserved, by a crash or a rolled-back approval, must not block every later apply.
-
-    Approving submits no execution, so it cannot race the write; the approval columns, not the
-    receipt, decide whether an apply may proceed.
-    """
-    run_id = _rid("apply-after-stranded-approve")
-    projection.create_run(_run(run_id))
-    stranded, _created = projection.reserve_mutation(
-        _receipt(projection, "m-approve", run_id=run_id, operation="approve")
-    )
-    assert stranded.state == "reserved"
-
-    admitted = _admit_write(projection, run_id, "m-apply", operation="apply")
-
-    assert admitted.state == "reserved"
-    assert admitted.response_status is None
 
 
 def test_an_apply_loses_to_a_nonterminal_execution(projection: ProductProjection) -> None:
@@ -732,14 +712,9 @@ def _stored_receipt(projection: ProductProjection, receipt: MutationReceipt) -> 
     return stored
 
 
-def test_cancelling_a_planned_run_withdraws_it_and_keeps_its_approval(projection: ProductProjection) -> None:
-    run_id = _rid("withdraw-approved")
+def test_cancelling_a_planned_run_withdraws_it(projection: ProductProjection) -> None:
+    run_id = _rid("withdraw-planned")
     _planned_run(projection, run_id)
-    approve, _created = projection.reserve_mutation(
-        _receipt(projection, "m-approve", run_id=run_id, operation="approve")
-    )
-    approval = RunApproval(approved_by="operator@example.com", approved_at=_STARTED_AT, plan_checksum="c" * 64)
-    assert projection.record_approval(run_id, approval, approve, {"run": {"run_id": run_id}})
     cancel = _cancel_receipt(projection, run_id)
 
     withdrawn = projection.cancel_planned_run(run_id, cancel, _WITHDRAWN_BODY, cancelled_at=_CANCELLED_AT)
@@ -748,7 +723,6 @@ def test_cancelling_a_planned_run_withdraws_it_and_keeps_its_approval(projection
     stored = projection.lookup_run(run_id).value
     assert stored is not None
     assert (stored.phase, stored.outcome, stored.finished_at) == ("cancelled", "cancelled", _CANCELLED_AT)
-    assert stored.approval == approval
     completed = _stored_receipt(projection, cancel)
     assert (completed.state, completed.response_status, completed.response_body) == (
         "accepted",

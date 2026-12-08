@@ -295,8 +295,6 @@ services:
       # 60. Empty or unset: 28800.
       INFRAHUB_SYNC_SESSION_IDLE_SECONDS: "${INFRAHUB_SYNC_SESSION_IDLE_SECONDS:-}"
       INFRAHUB_SYNC_RUN_ADMISSION_TTL_SECONDS: "${INFRAHUB_SYNC_RUN_ADMISSION_TTL_SECONDS:-300}"
-      # true: apply refuses a plan without a matching approval, and sync is refused.
-      INFRAHUB_SYNC_REQUIRE_APPROVAL: "${INFRAHUB_SYNC_REQUIRE_APPROVAL-false}"
       # true: after the worker of a write disappears, the Sync API runs verify and resumes the
       # run by itself. Read by sync-api only.
       INFRAHUB_SYNC_AUTOMATIC_RESUME: "${INFRAHUB_SYNC_AUTOMATIC_RESUME-false}"
@@ -364,9 +362,6 @@ services:
     environment:
       <<: *sync-storage
       INFRAHUB_SYNC_RUN_ADMISSION_TTL_SECONDS: "${INFRAHUB_SYNC_RUN_ADMISSION_TTL_SECONDS:-300}"
-      # The same value as on sync-api: before a scheduled run, the worker refuses a run that
-      # writes to the default branch while approval is required, and stops its schedule.
-      INFRAHUB_SYNC_REQUIRE_APPROVAL: "${INFRAHUB_SYNC_REQUIRE_APPROVAL-false}"
       PREFECT_WORKER_QUERY_SECONDS: "${PREFECT_WORKER_QUERY_SECONDS:-10}"
       # The API ages a worker out of the live set after three missed heartbeats
       # or thirty seconds, whichever is longer. Ten seconds puts a stopped or

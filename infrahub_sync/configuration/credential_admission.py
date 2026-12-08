@@ -41,13 +41,11 @@ STORED_CREDENTIAL_CODES: Final = frozenset({CREDENTIAL_NOT_FOUND, CREDENTIAL_FIE
 
 CREDENTIAL_BLOCKS: Final[tuple[CredentialBlock, ...]] = ("source", "destination")
 # The blocks each stage connects to (research R5). An apply, a resume and a verify build the
-# destination only. An approval starts no stage; it precedes an apply, so it checks what the
-# apply needs.
+# destination only.
 STAGE_CREDENTIAL_BLOCKS: Final[dict[str, tuple[CredentialBlock, ...]]] = {
     "plan": CREDENTIAL_BLOCKS,
     "sync": CREDENTIAL_BLOCKS,
     "verify": ("destination",),
-    "approve": ("destination",),
     "apply": ("destination",),
     "resume": ("destination",),
 }

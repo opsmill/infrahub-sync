@@ -39,7 +39,6 @@ def test_an_unknown_value_is_refused_and_names_the_variable(monkeypatch: pytest.
 
 
 def test_an_unknown_value_stops_the_service_at_startup(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.delenv("INFRAHUB_SYNC_REQUIRE_APPROVAL", raising=False)
     monkeypatch.delenv("INFRAHUB_SYNC_SESSION_IDLE_SECONDS", raising=False)
     monkeypatch.setenv(AUTOMATIC_RESUME_ENV, "enabled")
 

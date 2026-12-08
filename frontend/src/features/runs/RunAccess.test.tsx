@@ -26,7 +26,7 @@ vi.hoisted(() => {
   };
 });
 
-import { fetchClient, queryClient } from "#/api/client";
+import { queryClient } from "#/api/client";
 import { clearToken, getToken, setToken } from "#/api/token";
 import type { Principal } from "#/api/types";
 
@@ -75,7 +75,6 @@ type Options = {
   scheduled?: boolean;
   resumable?: boolean;
   planOnly?: boolean;
-  approvalRequired?: boolean;
   /** The schedule filter of the runs page. */
   schedule?: string;
 };
@@ -171,12 +170,7 @@ function openPage(permissions: Permissions, options: Options = {}) {
     : [];
   const config = { config_id: "inventory", name: "Inventory", latest_version: 1 };
   endpoints = {
-    "/me": {
-      actor: "alice",
-      administrator: false,
-      permissions,
-      approval_required: options.approvalRequired ?? false,
-    },
+    "/me": { actor: "alice", administrator: false, permissions },
     "/runs/run-1": {
       run,
       orchestration,
@@ -236,17 +230,17 @@ it.each([
   [
     "every run permission",
     [...readsAll, ...plans, ...verifies, ...writes],
-    ["Approve the plan", "Apply 1 change", "Check the plan", "Withdraw plan"],
+    ["Apply 1 change", "Check the plan", "Withdraw plan"],
   ],
   ["plan permissions only", plans, ["Withdraw plan"]],
   ["verify permissions only", verifies, ["Check the plan"]],
-  ["write permissions only", writes, ["Approve the plan", "Apply 1 change", "Check the plan"]],
+  ["write permissions only", writes, ["Apply 1 change", "Check the plan"]],
   ["read permissions only", readsAll, []],
 ] as const)("shows an account with %s the permitted actions on another account's plan", async (_, permissions, expected) => {
   const paths = openPage([...permissions]);
   await screen.findByRole("heading", { name: "Inventory" });
-  const actions = ["Withdraw plan", "Approve the plan", "Apply 1 change", "Check the plan"].filter(
-    (name) => screen.queryByRole("button", { name })
+  const actions = ["Withdraw plan", "Apply 1 change", "Check the plan"].filter((name) =>
+    screen.queryByRole("button", { name })
   );
   expect(actions.sort()).toEqual([...expected].sort());
   expect(Boolean(screen.queryByRole("heading", { name: /Files kept for this run/ }))).toBe(
@@ -292,24 +286,6 @@ it("keeps the stage an open cancel dialog was opened for after the stage ends", 
   expect(paths.filter((path) => path === "/runs/run-1/cancel")).toHaveLength(0);
 });
 
-it("allows self-approval until the next request reports revocation", async () => {
-  const permissions = [...plans, ...writes];
-  openPage(permissions, { owner: "alice" });
-  await screen.findByRole("button", { name: "Approve the plan" });
-  permissions.splice(0, permissions.length, ...plans);
-  await act(async () => {
-    const result = await fetchClient.POST("/runs/{run_id}/approve", {
-      params: { path: { run_id: "run-1" }, header: { "Idempotency-Key": "old-key" } },
-      body: { expected_checksum: "a".repeat(64) },
-    });
-    expect(result.response.status).toBe(403);
-  });
-  await waitFor(() =>
-    expect(screen.queryByRole("button", { name: "Approve the plan" })).toBeNull()
-  );
-  expect(screen.getByRole("button", { name: "Withdraw plan" })).toBeDefined();
-});
-
 it("refuses a run deep link before loading protected data", async () => {
   const paths = openPage([], { url: "/runs/run-1?changes=true" });
   await screen.findByRole("heading", { name: "Run access required" });
@@ -341,7 +317,6 @@ it.each([
   ["write permissions only", writes, {}, false, true],
   ["plan and write permissions", [...plans, ...writes], {}, true, true],
   ["plan shortcut", [...plans, ...writes], { planOnly: true }, true, false],
-  ["approval policy", [...plans, ...writes], { approvalRequired: true }, true, false],
 ] as const)("offers the allowed start modes for %s", async (_, permissions, options, plan, sync) => {
   openPage([...permissions], { url: "/start", ...options });
   await screen.findAllByRole("radio");
@@ -350,9 +325,10 @@ it.each([
 });
 
 it("falls back to a plan when Sync without review stops being allowed in an open dialog", async () => {
-  openPage([...plans, ...writes], { url: "/start" });
+  const permissions = [...plans, ...writes];
+  openPage(permissions, { url: "/start" });
   fireEvent.click(await screen.findByRole("radio", { name: /Sync without review/ }));
-  endpoints["/me"] = { ...(endpoints["/me"] as object), approval_required: true };
+  permissions.splice(0, permissions.length, ...plans);
   await act(() => queryClient.invalidateQueries());
   await waitFor(() =>
     expect(screen.queryByRole("radio", { name: /Sync without review/ })).toBeNull()

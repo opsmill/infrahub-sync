@@ -561,24 +561,6 @@ def test_a_paused_schedule_does_not_read_its_destination(monkeypatch: pytest.Mon
     assert _runs(api, schedule_id) == []
 
 
-def test_a_default_branch_start_while_approval_is_required_is_stopped_without_waiting_for_its_destination(
-    monkeypatch: pytest.MonkeyPatch, api: ScheduleApi
-) -> None:
-    """The admission stops such a schedule, so an outage of its destination must not delay the stop."""
-    schedule_id = _schedule(api)
-    read = _destination(monkeypatch, "unreachable")
-    monkeypatch.setenv("INFRAHUB_SYNC_REQUIRE_APPROVAL", "true")
-
-    state = _start(monkeypatch, api, schedule_id, T0, T0 + ON_TIME)
-
-    assert isinstance(state, State)
-    assert state.is_completed()
-    assert read == []
-    assert _runs(api, schedule_id) == []
-    stored = api.stored(schedule_id)
-    assert (stored.state, stored.state_reason) == ("stopped", "approval-required")
-
-
 def test_each_admission_attempt_checks_the_destination_of_the_schedule_it_read(
     monkeypatch: pytest.MonkeyPatch, api: ScheduleApi
 ) -> None:

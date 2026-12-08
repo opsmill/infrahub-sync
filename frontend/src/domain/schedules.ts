@@ -96,8 +96,6 @@ export function stopReasonText(reason: string, failures = MAX_CONSECUTIVE_FAILUR
   switch (reason) {
     case "owner-not-found":
       return "The account that owns this schedule is disabled or deleted.";
-    case "approval-required":
-      return "This schedule writes to the default branch, and this Sync API requires an approved plan before every write to the default branch.";
     case "repeated-failures":
       return `${failures} runs in a row failed, were interrupted or ended with an unknown outcome.`;
     default:
@@ -167,12 +165,6 @@ function stoppedPanel(schedule: Schedule): StateView["panel"] {
         action:
           "Another account takes the schedule over, or an administrator enables the owner's account and the schedule is resumed. A deleted account cannot be enabled again.",
         offers: ["take-over"],
-      };
-    case "approval-required":
-      return {
-        text,
-        action: "Change the write target to branch review. The schedule is then active again.",
-        offers: ["change"],
       };
     case "repeated-failures":
       return {
@@ -413,7 +405,6 @@ const ERROR_FIELDS: Record<string, ScheduleField> = {
   "schedule-timezone-invalid": "timezone",
   "schedule-name-in-use": "name",
   "schedule-exists-for-configuration": "config_id",
-  "approval-required-for-schedule": "write_target",
   "schedule-branch-declared": "write_target",
   "schedule-left-out-not-applicable": "write_when_left_out",
   "schedule-write-target-required": "write_target",

@@ -260,7 +260,7 @@ def test_a_name_that_no_credential_can_have_is_refused_before_the_value_is_asked
 
 
 def test_the_fixed_text_of_a_credential_route_is_not_printed_for_the_same_code_at_the_start_of_a_run() -> None:
-    # `plan`, `sync`, `apply`, `verify`, `approve` and `runs resume` answer `422 credential-not-found`
+    # `plan`, `sync`, `apply`, `verify` and `runs resume` answer `422 credential-not-found`
     # when a configuration names a credential that does not exist: no name was typed.
     _label, at_run_start = _error_fields(APIError(422, "credential-not-found"))
     _label, at_credential_route = _error_fields(APIError(404, "credential-not-found"))

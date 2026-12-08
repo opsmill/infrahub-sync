@@ -845,7 +845,7 @@ def test_a_managed_apply_without_an_ownership_boundary_is_refused_at_run_time() 
         )
 
 
-def test_a_stale_approved_checksum_is_refused_before_any_guard_session(
+def test_a_stale_reviewed_checksum_is_refused_before_any_guard_session(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A request that was never going to succeed must not make another writer wait."""

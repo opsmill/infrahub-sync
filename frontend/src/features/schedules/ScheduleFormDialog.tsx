@@ -94,8 +94,6 @@ export type ScheduleFormTarget =
 const DEFAULT_CRON = "0 2 * * *";
 
 const UTC_NOTICE = "The CLI fills in UTC. Schedules of your team can be in different time zones.";
-const APPROVAL_REASON =
-  "This Sync API requires an approved plan before every write to the default branch.";
 const LEFT_OUT_REASON =
   "A run with branch review always writes the remaining records, and its proposed change states the count left out.";
 
@@ -276,7 +274,6 @@ export function ScheduleFormDialog({
     enabled: Boolean(changing),
   }).data;
   const latest = polled ?? changing;
-  const approvalRequired = me?.approval_required === true;
   const browserZone = useMemo(browserTimeZone, []);
   const storedZone = opening?.timezone;
   const zones = useMemo(
@@ -951,17 +948,11 @@ export function ScheduleFormDialog({
                       Write target
                     </legend>
                     {WRITE_TARGETS.map((option) => {
-                      const unavailable = option.value === "default-branch" && approvalRequired;
                       const hintId = `${id}-target-${option.value}`;
                       return (
                         <label
                           key={option.value}
-                          className={cn(
-                            "flex items-start gap-3 rounded-xl border px-4 py-2.5 has-checked:border-ring",
-                            unavailable
-                              ? "cursor-not-allowed opacity-70"
-                              : "cursor-pointer hover:bg-content-muted"
-                          )}
+                          className="flex cursor-pointer items-start gap-3 rounded-xl border px-4 py-2.5 hover:bg-content-muted has-checked:border-ring"
                         >
                           <input
                             type="radio"
@@ -969,7 +960,6 @@ export function ScheduleFormDialog({
                             value={option.value}
                             className="mt-0.5 size-4 accent-cyan-700"
                             checked={form.write_target === option.value}
-                            disabled={unavailable}
                             aria-describedby={describe(
                               hintId,
                               problemOf("target") && `${fieldId("target")}-problem`,
@@ -991,7 +981,7 @@ export function ScheduleFormDialog({
                               id={hintId}
                               className="text-pretty text-[13px] text-foreground-muted"
                             >
-                              {unavailable ? APPROVAL_REASON : option.hint}
+                              {option.hint}
                             </span>
                           </span>
                         </label>

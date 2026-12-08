@@ -456,14 +456,13 @@ _ACTIVE = {"state": "active", "state_reason": None}
     [
         pytest.param([{"state": "paused"}, _ACTIVE], id="pause-then-resume"),
         pytest.param([_STOPPED, _ACTIVE], id="stop-then-resume"),
-        pytest.param([{"state": "stopped", "state_reason": "approval-required"}, _ACTIVE], id="approval-stop"),
         pytest.param([{"state": "deleted"}], id="delete-active"),
         pytest.param([{"state": "paused"}, {"state": "deleted"}], id="delete-paused"),
         pytest.param([_STOPPED, {"state": "deleted", "state_reason": None}], id="delete-stopped"),
         # A resume of a paused schedule whose reason to stop holds stops it in one write.
         pytest.param([{"state": "paused"}, _STOPPED], id="paused-to-stopped"),
         pytest.param(
-            [_STOPPED, {"state": "stopped", "state_reason": "approval-required"}], id="stopped-with-another-reason"
+            [_STOPPED, {"state": "stopped", "state_reason": "repeated-failures"}], id="stopped-with-another-reason"
         ),
     ],
 )
@@ -499,17 +498,17 @@ def test_a_state_transition_outside_the_data_model_is_refused(
 def test_a_paused_schedule_is_stopped_with_its_event_in_one_write(projection: ProductProjection) -> None:
     schedule = projection.update_schedule(_changed(_created(projection), state="paused", updated_at=_FIRST_START))
     stopped_at = _FIRST_START + timedelta(minutes=1)
-    event = _start_event(schedule, _FIRST_START, outcome="approval-required").model_copy(
+    event = _start_event(schedule, _FIRST_START, outcome="owner-not-found").model_copy(
         update={"event_type": "infrahub_sync.schedule.stopped", "details": None}
     )
 
     stored = projection.update_schedule(
-        _changed(schedule, state="stopped", state_reason="approval-required", updated_at=stopped_at),
+        _changed(schedule, state="stopped", state_reason="owner-not-found", updated_at=stopped_at),
         expected_updated_at=_FIRST_START,
         events=(event,),
     )
 
-    assert (stored.state, stored.state_reason, stored.updated_at) == ("stopped", "approval-required", stopped_at)
+    assert (stored.state, stored.state_reason, stored.updated_at) == ("stopped", "owner-not-found", stopped_at)
     assert [item.event_id for item in _schedule_events(projection, schedule)] == [event.event_id]
 
 
@@ -530,12 +529,12 @@ def test_a_copy_that_the_model_refuses_is_not_stored_without_secrets(
 def test_a_schedule_stopped_again_for_another_reason_starts_counting_failures_from_zero_when_active(
     projection: ProductProjection,
 ) -> None:
-    """A stop for repeated failures, then for approval, then a change that makes it active: the count starts again."""
+    """A stop for repeated failures, then for the owner, then a change that makes it active: the count starts again."""
     schedule = _created(projection)
     _failed_runs(projection, schedule, 5)
     stopped = _stored(projection, schedule.schedule_id)
     assert (stopped.state_reason, stopped.consecutive_failures) == ("repeated-failures", 5)
-    relabelled = projection.update_schedule(_changed(stopped, state_reason="approval-required"))
+    relabelled = projection.update_schedule(_changed(stopped, state_reason="owner-not-found"))
 
     active = projection.update_schedule(_changed(relabelled, state="active", state_reason=None))
 
@@ -809,21 +808,23 @@ def test_any_other_decision_on_the_waiting_start_ends_the_wait(projection: Produ
         _skip(projection, schedule, _FIRST_START, cause="queued")
 
 
-def test_a_start_refused_for_approval_stops_the_schedule_in_the_admission(projection: ProductProjection) -> None:
-    """The worker's check of research R6: the start creates no run, and the schedule stops with its events."""
+def test_a_start_refused_for_its_owner_stops_the_schedule_in_the_admission(projection: ProductProjection) -> None:
+    """The worker's check of the owner: the start creates no run, and the schedule stops with its events."""
     schedule = _created(projection, overlap_policy="queue", prefect_synced=True)
     _skip(projection, schedule, _FIRST_START, cause="queued")
+    # An administrator disables the owner's account while a start waits.
+    assert projection.disable_account(schedule.owner)
     start = _FIRST_START + _DAY
-    skipped = _start_event(schedule, start, outcome="skipped-approval-required")
-    stopped = _start_event(schedule, start, outcome="approval-required").model_copy(
+    skipped = _start_event(schedule, start, outcome="skipped-owner-not-found")
+    stopped = _start_event(schedule, start, outcome="owner-not-found").model_copy(
         update={"event_type": "infrahub_sync.schedule.stopped", "details": None}
     )
 
-    result = _skip(projection, schedule, start, cause="approval-required", events=(skipped, stopped))
+    result = _skip(projection, schedule, start, cause="owner-not-found", events=(skipped, stopped))
 
-    assert (result.started, result.cause) == (False, "approval-required")
+    assert (result.started, result.cause) == (False, "owner-not-found")
     stored = _stored(projection, schedule.schedule_id)
-    assert (stored.state, stored.state_reason, stored.prefect_synced) == ("stopped", "approval-required", False)
+    assert (stored.state, stored.state_reason, stored.prefect_synced) == ("stopped", "owner-not-found", False)
     assert (stored.waiting_start_at, stored.last_start_at) == (None, start)
     assert stored.updated_at == start + timedelta(seconds=1)
     assert projection.list_runs(RunFilters(schedule_id=schedule.schedule_id)).items == ()
@@ -1894,18 +1895,18 @@ def test_an_unresolved_receipt_of_a_stage_counts_only_while_it_is_younger_than_t
 
 def test_an_unresolved_receipt_that_starts_no_stage_does_not_count(projection: ProductProjection) -> None:
     schedule = _created(projection)
-    run, receipt = _manual_run(projection, schedule, "approve")
+    run, receipt = _manual_run(projection, schedule, "cancel")
     flow_run_id = _submitted(projection, run, receipt)
     assert projection.claim_execution(run.run_id, flow_run_id, worker_id=_WORKER_ID, claimed_at=_FIRST_START)
     _end_plan(projection, run.run_id, flow_run_id)
-    approve = MutationReceipt.model_validate(
+    cancel = MutationReceipt.model_validate(
         {
             **_apply_receipt(projection, run.run_id).model_dump(),
-            "receipt_id": f"approve.{run.run_id}",
-            "operation": "approve",
+            "receipt_id": f"cancel.{run.run_id}",
+            "operation": "cancel",
         }
     )
-    projection.reserve_mutation(approve)
+    projection.reserve_mutation(cancel)
 
     assert _in_progress(projection, schedule) is None
 

@@ -1,10 +1,5 @@
 """Service-wide settings of the Sync API that admission reads per request.
 
-``INFRAHUB_SYNC_REQUIRE_APPROVAL`` makes ``apply`` refuse a run without a matching approval and
-makes ``sync`` refuse to start. It is read again for every request, so a restart with a new value
-takes effect without touching stored runs, and it is validated once when the application is created,
-so a malformed value stops the service instead of silently meaning "off".
-
 ``INFRAHUB_SYNC_WEB_DIRECTORY`` names the directory of the built web interface. It is read once,
 when the service application is built, and never stops the service: a value that names no usable
 directory is logged and treated as unset.
@@ -26,7 +21,7 @@ module contains a value.
 
 ``INFRAHUB_SYNC_AUTOMATIC_RESUME`` makes the Sync service resume an interrupted ``apply`` without a
 person. It is off unless set, it is read again each time an ``apply`` is found interrupted, and it
-is validated once when the application is created, like ``INFRAHUB_SYNC_REQUIRE_APPROVAL``.
+is validated once when the application is created.
 
 ``INFRAHUB_SYNC_ADAPTER_UNPACKED_MAX_BYTES`` and ``INFRAHUB_SYNC_ADAPTER_MAX_MEMBERS`` are the limits
 that the directory of an installed version applies: a size once unpacked and a number of files. The
@@ -70,7 +65,6 @@ from .credentials import TOKEN_PREFIXES, is_encodable
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
-REQUIRE_APPROVAL_ENV = "INFRAHUB_SYNC_REQUIRE_APPROVAL"
 AUTOMATIC_RESUME_ENV = "INFRAHUB_SYNC_AUTOMATIC_RESUME"
 WEB_DIRECTORY_ENV = "INFRAHUB_SYNC_WEB_DIRECTORY"
 ADMIN_ACCOUNT_PASSWORD_ENV = "INFRAHUB_SYNC_ADMIN_ACCOUNT_PASSWORD"
@@ -147,15 +141,6 @@ def _parse_flag(name: str, value: str | None) -> bool:
         return False
     msg = f"{name} must be one of true, 1, yes, on, false, 0, no or off (in any case)"
     raise ValueError(msg)
-
-
-def approval_required() -> bool:
-    """Return whether this site requires an approved plan before ``apply`` and refuses ``sync``.
-
-    Raises:
-        ValueError: ``INFRAHUB_SYNC_REQUIRE_APPROVAL`` holds a value that is not accepted.
-    """
-    return _parse_flag(REQUIRE_APPROVAL_ENV, os.environ.get(REQUIRE_APPROVAL_ENV))
 
 
 def automatic_resume_enabled() -> bool:
@@ -580,7 +565,6 @@ def validate_settings() -> None:
     Raises:
         ValueError: A setting holds a value that is not accepted; the message names the variable.
     """
-    approval_required()
     automatic_resume_enabled()
     session_idle_seconds()
     health_check_timeout_seconds()
