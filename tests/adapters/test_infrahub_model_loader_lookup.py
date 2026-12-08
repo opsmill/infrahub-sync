@@ -48,6 +48,14 @@ class InfraSiteCopyingTransform(InfraSite):
         return [copy.deepcopy(record) for record in records]
 
 
+class InfraSiteAnyLocalId(InfraSite):
+    """A site model that accepts any `local_id`, so a record whose `local_id` is a list still loads."""
+
+    _modelname = "InfraSite"
+
+    local_id: Any = None
+
+
 class FakeNode:
     """A stand-in for an `InfrahubNodeSync`, carrying the record its conversion returns."""
 
@@ -173,3 +181,30 @@ def test_records_copied_by_the_transform_step_are_matched_by_content() -> None:
     adapter.model_loader("InfraSite", InfraSiteCopyingTransform)
 
     assert _stored(adapter) == [("paris", nodes[0]), ("lyon", nodes[1])]
+
+
+@pytest.mark.parametrize(
+    ("name_expression", "expected_names", "expected_nodes"),
+    [
+        pytest.param("merged", ["merged", "merged"], ["first", "first"], id="equal-records"),
+        pytest.param("{{ name }}", ["paris", "lyon"], ["first", "second"], id="different-records"),
+    ],
+)
+def test_records_whose_local_id_cannot_be_hashed_are_matched_by_content(
+    name_expression: str, expected_names: list[str], expected_nodes: list[str]
+) -> None:
+    """A transform that turns `local_id` into a list still finds the first equal record's node."""
+    first = _site("first", "id-1", "paris")
+    second = _site("second", "id-2", "lyon")
+    transforms = [
+        SchemaMappingTransform(field="local_id", expression="{{ ['same'] }}"),
+        SchemaMappingTransform(field="name", expression=name_expression),
+    ]
+    adapter = _adapter("source", [first, second], transforms)
+    adapter.InfraSite = InfraSiteAnyLocalId
+
+    adapter.model_loader("InfraSite", InfraSiteAnyLocalId)
+
+    assert [(key, node.label) for key, node in _stored(adapter)] == list(
+        zip(expected_names, expected_nodes, strict=True)
+    )

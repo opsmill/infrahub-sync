@@ -40,7 +40,7 @@ _TIMESTAMP_FILTER_KW = "node_metadata__updated_at__after"
 _SDK_SUPPORTS_ONLY = "only" in signature(InfrahubClientSync.all).parameters
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Iterator, Mapping, MutableMapping
+    from collections.abc import Hashable, Iterable, Iterator, Mapping, MutableMapping
 
     from infrahub_sdk.node import InfrahubNodeSync, RelatedNodeSync, RelationshipManagerSync
     from infrahub_sdk.schema import MainSchemaTypesAPI
@@ -83,6 +83,39 @@ def _field_selection(schema: MainSchemaTypesAPI | None, fields: list[str]) -> di
     ):
         return {"only": fields}
     return {"include": fields}
+
+
+# Key of the records whose `local_id` cannot be hashed; they share one bucket.
+_UNHASHABLE_LOCAL_ID = object()
+
+
+def _local_id_key(record: Mapping[str, Any]) -> Hashable:
+    """Return the bucket key of `record`: its `local_id`, or one shared key when it cannot be hashed.
+
+    Two equal records have equal `local_id` values, so they always get the same key.
+    """
+    local_id = record.get("local_id")
+    try:
+        hash(local_id)
+    except TypeError:
+        return _UNHASHABLE_LOCAL_ID
+    return local_id
+
+
+def _pairs_by_local_id(
+    node_dict_pairs: Iterable[tuple[InfrahubNodeSync, dict[str, Any]]],
+) -> dict[Hashable, list[tuple[InfrahubNodeSync, dict[str, Any]]]]:
+    """Group (node, record) pairs by `_local_id_key` of the record, keeping read order in each group.
+
+    Searching a record's group for the first equal record finds the same node as searching
+    every pair, because an equal record always falls in the same group. A group usually
+    holds one pair, so finding the node of every record no longer grows with the square of
+    the node count.
+    """
+    groups: dict[Hashable, list[tuple[InfrahubNodeSync, dict[str, Any]]]] = {}
+    for node, record in node_dict_pairs:
+        groups.setdefault(_local_id_key(record), []).append((node, record))
+    return groups
 
 
 def resolve_peer_node(
@@ -504,8 +537,13 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):
                 transformed_objs = list_obj
 
             # Create model instances after filtering and transforming
+            pairs_by_local_id = _pairs_by_local_id(node_dict_pairs)
             for transformed_obj in transformed_objs:
-                original_node: InfrahubNodeSync = next(node for node, obj in node_dict_pairs if obj == transformed_obj)
+                original_node: InfrahubNodeSync = next(
+                    node
+                    for node, obj in pairs_by_local_id.get(_local_id_key(transformed_obj), ())
+                    if obj == transformed_obj
+                )
                 try:
                     item = model(**transformed_obj)
                 except ValidationError as exc:
