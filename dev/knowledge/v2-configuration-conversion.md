@@ -39,7 +39,8 @@ version stops the command with status 1, even if a kept version would be compati
 active version the conversion refuses the adapter as an unregistered adapter and lists the known
 names. Registration also requires an active version for these adapters.
 
-The conversion refuses a destination whose declaration does not state the role `destination`.
+The conversion refuses a destination whose declaration does not state the role `destination`,
+and a source whose declaration does not state the role `source`.
 It reads no destination schema for another destination: `configs convert` calls
 `with_live_schema` only for an Infrahub destination, and the first plan checks the schema of
 the other destinations.
