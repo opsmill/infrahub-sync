@@ -20,7 +20,7 @@ from uuid import uuid4
 import structlog
 from pydantic import ValidationError
 
-from infrahub_sync.account_roles import Permission, permission_requirement
+from infrahub_sync.account_roles import Permission, permission_requirement, run_operation_permission
 from infrahub_sync.cache.paths import generate_run_id
 from infrahub_sync.client.models import DEFAULT_LOG_LIMIT, PlanReportPageResource, PlanStepPart, PlanStepTimings
 from infrahub_sync.configuration import (
@@ -423,7 +423,7 @@ class RunService:  # pylint: disable=too-many-public-methods  # the routes and t
         required = (
             (Permission.CANCEL_PLAN, Permission.CANCEL_VERIFY, Permission.CANCEL_WRITE)
             if operation == "cancel"
-            else (Permission(operation),)
+            else (run_operation_permission(operation),)
         )
         raise self._refusal(
             403,
@@ -2240,13 +2240,14 @@ class RunService:  # pylint: disable=too-many-public-methods  # the routes and t
                     reason=reason,
                     outcome="refused-authorization",
                 )
-        elif Permission(operation) in principal.permissions:
+        elif run_operation_permission(operation) in principal.permissions:
             return run
+        required = run_operation_permission(operation)
         raise self._refusal(
             403,
             "forbidden",
-            permission_requirement((Permission(operation),)),
-            details={"permissions": [operation]},
+            permission_requirement((required,)),
+            details={"permissions": [required.value]},
             run_id=run_id,
             actor=principal.actor,
             operation=operation,

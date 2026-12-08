@@ -28,7 +28,8 @@ had to make each of them an administrator, which also gave each of them every ot
   and history, the names and fields of stored credentials, and events. It plans, verifies,
   approves (its own plan included), syncs, applies, resumes and cancels the runs of every account,
   and creates and manages plan schedules and write schedules. The account that performs each
-  action is recorded.
+  action is recorded. No permission is named after approval: an account that can apply a run can
+  also approve its plan, for as long as Sync keeps plan approval.
 - **Four built-in roles add management.** The roles are Configuration Manager, Adapter Manager,
   Credential Manager and Account Manager. Each role adds a fixed set of permissions
   (`infrahub_sync/account_roles.py`): registering configurations and adding versions, installing

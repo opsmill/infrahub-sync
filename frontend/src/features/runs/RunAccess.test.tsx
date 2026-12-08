@@ -46,7 +46,7 @@ const plans: Permissions = [
   "cancel-plan",
   "read-plan-schedules",
 ];
-const approves: Permissions = [...reads, "verify", "approve", "cancel-verify"];
+const verifies: Permissions = [...reads, "verify", "cancel-verify"];
 const writes: Permissions = [
   ...reads,
   "read-configurations",
@@ -235,12 +235,12 @@ afterEach(() => {
 it.each([
   [
     "every run permission",
-    [...readsAll, ...plans, ...approves, ...writes],
+    [...readsAll, ...plans, ...verifies, ...writes],
     ["Approve the plan", "Apply 1 change", "Check the plan", "Withdraw plan"],
   ],
   ["plan permissions only", plans, ["Withdraw plan"]],
-  ["approve permissions only", approves, ["Approve the plan", "Check the plan"]],
-  ["write permissions only", writes, ["Apply 1 change", "Check the plan"]],
+  ["verify permissions only", verifies, ["Check the plan"]],
+  ["write permissions only", writes, ["Approve the plan", "Apply 1 change", "Check the plan"]],
   ["read permissions only", readsAll, []],
 ] as const)("shows an account with %s the permitted actions on another account's plan", async (_, permissions, expected) => {
   const paths = openPage([...permissions]);
@@ -256,11 +256,11 @@ it.each([
     expect(paths.some((path) => path.startsWith("/configs"))).toBe(false);
 });
 
-const sets = { plans, writes, approves };
+const sets = { plans, writes, verifies };
 it.each([
   ["plan", "plans", true],
   ["plan", "writes", false],
-  ["verify", "approves", true],
+  ["verify", "verifies", true],
   ["verify", "writes", true],
   ["verify", "plans", false],
   ["apply", "writes", true],
@@ -293,7 +293,7 @@ it("keeps the stage an open cancel dialog was opened for after the stage ends", 
 });
 
 it("allows self-approval until the next request reports revocation", async () => {
-  const permissions = [...plans, ...approves];
+  const permissions = [...plans, ...writes];
   openPage(permissions, { owner: "alice" });
   await screen.findByRole("button", { name: "Approve the plan" });
   permissions.splice(0, permissions.length, ...plans);
@@ -317,7 +317,7 @@ it("refuses a run deep link before loading protected data", async () => {
 });
 
 it("lists runs for an account without configuration or schedule reads", async () => {
-  const paths = openPage(approves, { url: "/runs" });
+  const paths = openPage(verifies, { url: "/runs" });
   await screen.findAllByRole("link", { name: /Inventory|inventory/ });
   expect(paths.some((path) => path.startsWith("/configs") || path.startsWith("/schedules"))).toBe(
     false
@@ -331,7 +331,7 @@ it("shows the schedule filter to an account that reads only plan schedules", asy
 });
 
 it("shows a scheduled run to an account that cannot read schedules", async () => {
-  const paths = openPage(approves, { scheduled: true });
+  const paths = openPage(verifies, { scheduled: true });
   await screen.findByText("Started by a schedule");
   expect(paths.some((path) => path.startsWith("/schedules"))).toBe(false);
 });
@@ -364,7 +364,7 @@ it("falls back to a plan when Sync without review stops being allowed in an open
 
 it.each([
   ["write permissions", writes, true],
-  ["approve permissions only", approves, false],
+  ["verify permissions only", verifies, false],
 ] as const)("checks resume access with %s", async (_, permissions, allowed) => {
   openPage(permissions, { resumable: true });
   await screen.findByRole("heading", { name: "Inventory" });

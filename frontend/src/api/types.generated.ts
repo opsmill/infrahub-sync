@@ -3031,7 +3031,7 @@ export interface components {
          * @description A working permission checked by the service and advertised to human clients.
          * @enum {string}
          */
-        Permission: "read-configurations" | "read-runs" | "read-plans" | "read-results" | "read-logs" | "read-artifacts" | "read-plan-schedules" | "read-write-schedules" | "read-adapters" | "read-credentials" | "manage-configurations" | "manage-adapters" | "manage-credentials" | "plan" | "cancel-plan" | "manage-plan-schedules" | "verify" | "approve" | "cancel-verify" | "sync" | "apply" | "resume" | "cancel-write" | "manage-write-schedules" | "manage-accounts" | "request-roles" | "read-events" | "decide-role-requests" | "promote-administrators" | "manage-adapter-sources" | "delete-adapter-versions" | "handoff-account";
+        Permission: "read-configurations" | "read-runs" | "read-plans" | "read-results" | "read-logs" | "read-artifacts" | "read-plan-schedules" | "read-write-schedules" | "read-adapters" | "read-credentials" | "manage-configurations" | "manage-adapters" | "manage-credentials" | "plan" | "cancel-plan" | "manage-plan-schedules" | "verify" | "cancel-verify" | "sync" | "apply" | "resume" | "cancel-write" | "manage-write-schedules" | "manage-accounts" | "request-roles" | "read-events" | "decide-role-requests" | "promote-administrators" | "manage-adapter-sources" | "delete-adapter-versions" | "handoff-account";
         /**
          * PlanLastChangeAccountResource
          * @description The account Infrahub recorded as `updated_by` for a value, by id and display label.

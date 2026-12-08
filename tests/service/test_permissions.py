@@ -40,7 +40,6 @@ def test_every_account_views_everything_and_runs_syncs_without_a_role() -> None:
         "cancel-plan",
         "manage-plan-schedules",
         "verify",
-        "approve",
         "cancel-verify",
         "sync",
         "apply",

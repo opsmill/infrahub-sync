@@ -108,9 +108,12 @@ runs and schedules of every account:
 - the views `read-configurations`, `read-runs`, `read-plans`, `read-results`, `read-logs`,
   `read-artifacts`, `read-plan-schedules`, `read-write-schedules`, `read-adapters`,
   `read-credentials` and `read-events`;
-- the run operations `plan`, `verify`, `approve`, `sync`, `apply`, `resume`, `cancel-plan`,
-  `cancel-verify` and `cancel-write`;
+- the run operations `plan`, `verify`, `sync`, `apply`, `resume`, `cancel-plan`, `cancel-verify`
+  and `cancel-write`;
 - the schedule operations `manage-plan-schedules` and `manage-write-schedules`.
+
+No permission is named after plan approval. An account that holds `apply` can also approve a plan
+with `POST /runs/{run_id}/approve`, for as long as Sync keeps plan approval.
 
 Each account other than `admin` and `worker` also holds a set of built-in roles. Each role adds a
 fixed set of permissions. The Sync API checks the roles of the account at each request, so a
@@ -1813,7 +1816,7 @@ pages with `offset` reads the first page again.
 `GET /me` returns the actor that the token authenticates as, with its roles and permissions:
 
 ```json
-{"actor": "automation@example.com", "administrator": false, "handoff_required_for": [], "roles": ["configuration-manager"], "permissions": ["apply", "approve", "cancel-plan", "cancel-verify", "cancel-write", "manage-configurations", "manage-plan-schedules", "manage-write-schedules", "plan", "read-adapters", "read-artifacts", "read-configurations", "read-credentials", "read-events", "read-logs", "read-plan-schedules", "read-plans", "read-results", "read-runs", "read-write-schedules", "resume", "sync", "verify"], "approval_required": true, "source_builds": true}
+{"actor": "automation@example.com", "administrator": false, "handoff_required_for": [], "roles": ["configuration-manager"], "permissions": ["apply", "cancel-plan", "cancel-verify", "cancel-write", "manage-configurations", "manage-plan-schedules", "manage-write-schedules", "plan", "read-adapters", "read-artifacts", "read-configurations", "read-credentials", "read-events", "read-logs", "read-plan-schedules", "read-plans", "read-results", "read-runs", "read-write-schedules", "resume", "sync", "verify"], "approval_required": true, "source_builds": true}
 ```
 
 For an account with no role, `roles` is an empty list and `permissions` holds the permissions of

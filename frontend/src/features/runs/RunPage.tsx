@@ -585,7 +585,11 @@ export function RunPage({ runId }: { runId: string }) {
   ) : undefined;
 
   const actionUnavailable =
-    dialog && (dialog === "cancel" ? !canCancel : !hasPermission(me, dialog));
+    dialog &&
+    (dialog === "cancel"
+      ? !canCancel
+      : // Approving a plan needs the apply permission, for as long as Sync keeps plan approval.
+        !hasPermission(me, dialog === "approve" ? "apply" : dialog));
   const close = () => setDialog(null);
   const focusHeading = () => requestAnimationFrame(() => headingRef.current?.focus());
 
@@ -664,7 +668,7 @@ export function RunPage({ runId }: { runId: string }) {
                 </span>
               </p>
             )}
-            {hasPermission(me, "approve") && wouldApprove && (
+            {hasPermission(me, "apply") && wouldApprove && (
               <Button
                 variant={
                   needsApproval && !(wrote || newer) && !resumeNeedsCheck ? "primary" : "outline"
@@ -738,7 +742,7 @@ export function RunPage({ runId }: { runId: string }) {
       {dialog === "verify" && hasPermission(me, "verify") && (
         <VerifyDialog run={run} onClose={close} onDone={focusHeading} />
       )}
-      {dialog === "approve" && hasPermission(me, "approve") && (
+      {dialog === "approve" && hasPermission(me, "apply") && (
         <ApproveWithPlan run={run} onClose={close} onDone={focusHeading} />
       )}
       {dialog === "resume" && hasPermission(me, "resume") && (

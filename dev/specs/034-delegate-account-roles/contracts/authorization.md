@@ -6,7 +6,7 @@ Role keys are stable lower-case wire values. Role unions are additive. Administr
 
 | Role key | Adds these operations |
 | --- | --- |
-| Every human account (no role needed) | Reads every configuration, version, run, saved plan, problem, result, redacted log, operator-visible artifact, schedule, adapter with its versions and history, stored credential name and fields, and event. Plans, verifies, approves (also its own plan), syncs, applies, resumes and cancels any account's run; creates, changes, pauses, resumes, deletes and takes over plan and write schedules. Personal functions. |
+| Every human account (no role needed) | Reads every configuration, version, run, saved plan, problem, result, redacted log, operator-visible artifact, schedule, adapter with its versions and history, stored credential name and fields, and event. Plans, verifies, approves (also its own plan), syncs, applies, resumes and cancels any account's run; creates, changes, pauses, resumes, deletes and takes over plan and write schedules. Personal functions. No permission is named after approval: an account that can apply a run can also approve its plan, for as long as Sync keeps plan approval. |
 | configuration-manager | Validate, register and create a version for any configuration |
 | adapter-manager | Install new software, update via the supported installer and activate a selected version, respecting deployment policy. May install a prebuilt file under a reserved adapter name with the option `allow_reserved_name`; the history entry and the event record each override. |
 | credential-manager | Create, rotate, describe and delete stored credentials when the existing reference checks allow |

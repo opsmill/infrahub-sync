@@ -95,7 +95,8 @@ ROUTE_PERMISSIONS = {
     "GET /runs/{run_id}/results": Permission.READ_RESULTS,
     "POST /configs/{config_id}/versions/{registry_version}/validate": Permission.MANAGE_CONFIGURATIONS,
     "POST /runs/{run_id}/apply": Permission.APPLY,
-    "POST /runs/{run_id}/approve": Permission.APPROVE,
+    # Plan approval is being removed from Sync V3; until then, an account that can apply can approve.
+    "POST /runs/{run_id}/approve": Permission.APPLY,
     "POST /runs/{run_id}/resume": Permission.RESUME,
     "POST /runs/{run_id}/verify": Permission.VERIFY,
 }

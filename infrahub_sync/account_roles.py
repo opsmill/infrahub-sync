@@ -43,7 +43,6 @@ class Permission(str, Enum):
     CANCEL_PLAN = "cancel-plan"
     MANAGE_PLAN_SCHEDULES = "manage-plan-schedules"
     VERIFY = "verify"
-    APPROVE = "approve"
     CANCEL_VERIFY = "cancel-verify"
     SYNC = "sync"
     APPLY = "apply"
@@ -70,8 +69,8 @@ _ROLE_PERMISSIONS = {
 # Every signed-in human account, with or without a role, views everything that is not a secret value
 # (configurations, runs, plans, results, logs, artifacts, schedules, adapters, stored credential
 # names and fields, events) and runs syncs: plan, verify, approve, sync, apply, resume, cancel and
-# manage schedules. The roles above add the management of configurations, adapters, credentials and
-# accounts. The ``worker`` account is not a human account and holds none of these.
+# manage schedules. Approving a plan needs the apply permission. The roles above add the management
+# of configurations, adapters, credentials and accounts. The ``worker`` account is not a human account and holds none of these.
 EVERY_ACCOUNT_PERMISSIONS: frozenset[Permission] = frozenset(
     {
         Permission.READ_CONFIGURATIONS,
@@ -89,7 +88,6 @@ EVERY_ACCOUNT_PERMISSIONS: frozenset[Permission] = frozenset(
         Permission.CANCEL_PLAN,
         Permission.MANAGE_PLAN_SCHEDULES,
         Permission.VERIFY,
-        Permission.APPROVE,
         Permission.CANCEL_VERIFY,
         Permission.SYNC,
         Permission.APPLY,
@@ -98,6 +96,14 @@ EVERY_ACCOUNT_PERMISSIONS: frozenset[Permission] = frozenset(
         Permission.MANAGE_WRITE_SCHEDULES,
     }
 )
+
+
+def run_operation_permission(operation: str) -> Permission:
+    """Return the permission that a run operation needs.
+
+    Approving a plan needs the apply permission, for as long as Sync keeps plan approval.
+    """
+    return Permission.APPLY if operation == "approve" else Permission(operation)
 
 
 def schedule_permission(operation: str) -> Permission:
