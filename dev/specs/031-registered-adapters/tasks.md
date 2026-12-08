@@ -2643,15 +2643,25 @@ This step depends on work outside this phase; see "Dependencies of Phase 14 outs
     Not done: an install of a destination version and a registration do not validate the configurations whose
     destination names the adapter, so their rows are written by the first plan; `validated_with` of a configuration
     version and the routes that read it show the source rows only.
-  Not done, and named by no other open task: the install and the pre-heat of the Infrahub adapter by the Sync API
-  (`infrahub_sync/service/app.py`, T254), and with it the `sync-api` row of `adapter_worker_readiness` that T251 records as
-  "is written from T281"; there is no installed Infrahub adapter to pre-heat while the Infrahub adapter stays in the
-  Sync package. Left open for other tasks: the Infrahub adapter moves with T282. A plan of a destination outside Sync
+  - Added on 2026-12-08: a saved-plan stage of the worker accepts a destination version that the expiry task removed,
+    as the Sync API admits a verify of a withdrawn plan whose version expired (the behaviour of the source row). The
+    worker loads the directory that it still holds; a worker without it refuses the stage with
+    `adapter-version-removed`, because the stored source went with the expiry. A removal by an administrator is
+    refused on both sides.
+  - Open: two adapters whose top-level packages have the same name, such as a source and a destination outside
+    Sync, cannot load in one process. The second fails as an ordinary failure with no cause code
+    (`AdapterEntryOutsideDirectoryError`), and never gets the class of the first. `adapter-load-failed` does not fit:
+    T222 decided that a module loaded from another place is not that cause, and
+    `test_a_module_that_was_not_loaded_from_the_directory_fails_with_no_cause_code` pins it. A cause code for the
+    clash needs a decision. A library that both directories hold is imported once, from the first directory.
+  - The stored-credential release of an installed destination (`infrahub_sync/service/credential_actions.py:650`) is
+    left to spec 036, which adds the destination declaration there.
+  Left for T282 and T283 (*recorded on 2026-12-08 at the request of the user*): the install and the pre-heat of the
+  Infrahub adapter by the Sync API (`infrahub_sync/service/app.py`, T254), and with them the `sync-api` row of
+  `adapter_worker_readiness` that T251 records as "written from T281". There is no installed Infrahub adapter to
+  pre-heat while the Infrahub adapter stays in the Sync package; it moves with T282. A plan of a destination outside Sync
   still stops at the schema read (`_require_admitted_destination`), which spec 036 step 5 replaces with the read
-  through the adapter class. `PeerResolver` of `write_surface.py` is spec 036 step 8. The credential release
-  (`infrahub_sync/service/credential_actions.py:650`) reads the destination fields from the declarations of the Sync
-  package, so an installed destination that names a stored credential is not covered (spec 036 step 3 changes
-  `RegistryDeclarationSource`).
+  through the adapter class. `PeerResolver` of `write_surface.py` is spec 036 step 8.
 - [ ] T282 Empty the Sync package of adapters: remove `infrahub_sync/adapters/` (the Infrahub module and
   `genericrestapi`), `SYNC_ADAPTER_NAMES` (`infrahub_sync/adapter_files/declaration.py:41`) and the skip of the Sync
   package adapters (`infrahub_sync/adapter_files/loading.py:435`, `infrahub_sync/configuration/capabilities.py:809`,
