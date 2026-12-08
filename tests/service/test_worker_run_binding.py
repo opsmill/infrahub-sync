@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import inspect
 import logging
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Literal
 
 import pytest
@@ -50,14 +50,14 @@ def _stored_run(cache: Path, binding: tuple[str, int, str] | None, stage: str = 
             registry_version=registry_version,
             package_checksum=package_checksum,
             actor="owner",
-            started_at=datetime.now(timezone.utc),
+            started_at=datetime.now(UTC),
             phase="accepted",
             prefect_executions=(
                 PrefectExecutionLink(
                     flow_run_id=FLOW_RUN_ID,
                     purpose=stage,
                     attempt=1,
-                    claimed_at=datetime.now(timezone.utc),
+                    claimed_at=datetime.now(UTC),
                     claiming_worker_id=WORKER_ID,
                 ),
             ),

@@ -1,7 +1,7 @@
 """HTTP-only adapter for the shared configuration application service."""
 
 from collections.abc import Callable, Mapping, Sequence
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from functools import wraps
 from hashlib import sha256
 from typing import Annotated, Any, Literal, cast
@@ -585,7 +585,7 @@ class ConfigurationRoutes:
         """
         if (package is None) == (document is None):
             raise ConfigurationAPIError(400, "request", proven_pre_effect=True)
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         fingerprinted = _mutation_fingerprint(
             resource_kind=resource_kind,
             resource_id=resource_id,

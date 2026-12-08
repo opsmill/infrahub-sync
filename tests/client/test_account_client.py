@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import traceback
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 import httpx
@@ -32,7 +32,7 @@ NEW_PASSWORD = "  another long passphrase  "  # noqa: S105 - leading and trailin
 SESSION_TOKEN = "ifs_session_canary"  # noqa: S105 - a canary that must never be printed.
 TOKEN_VALUE = "ifs_token_canary"  # noqa: S105 - a canary that must never be printed.
 TOKEN_ID = "0b5c4e0e-9a51-4f0b-8f0e-3f1f6f6f0a11"  # noqa: S105 - an identifier, not a value.
-NOW = datetime(2026, 11, 18, 12, tzinfo=timezone.utc)
+NOW = datetime(2026, 11, 18, 12, tzinfo=UTC)
 VERSION = {"server_version": "3.0.0", "api_versions": ["v3-unstable"], "stability": "unstable"}
 
 

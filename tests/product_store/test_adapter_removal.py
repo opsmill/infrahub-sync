@@ -22,7 +22,7 @@ Each case of the ``projection`` fixture runs on three profiles, as the cases of
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING
 
 import pytest
@@ -115,7 +115,7 @@ def _run_using(projection: ProductProjection, run_id: str, version: str) -> None
             operation="plan",
             configuration_reference="sha256:configuration",
             actor=ADMIN,
-            started_at=datetime(2026, 12, 7, 9, 0, tzinfo=timezone.utc),
+            started_at=datetime(2026, 12, 7, 9, 0, tzinfo=UTC),
             phase="accepted",
         )
     )

@@ -7,7 +7,7 @@ from __future__ import annotations
 import json
 from collections.abc import Mapping
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Annotated, Any, Generic, Literal, TypeAlias, TypeVar
 from uuid import UUID
 
@@ -142,7 +142,7 @@ class PrefectExecutionLink(BaseModel):
     attempt: int = Field(ge=1)
     last_observed_state: str | None = None
     last_observed_at: datetime | None = None
-    submitted_at: datetime | None = Field(default_factory=lambda: datetime.now(timezone.utc))
+    submitted_at: datetime | None = Field(default_factory=lambda: datetime.now(UTC))
     claimed_at: datetime | None = None
     claiming_worker_id: str | None = None
     stalled_at: datetime | None = None
@@ -373,7 +373,7 @@ class BootstrapRecord(BaseModel):
     @classmethod
     def _aware(cls, value: datetime) -> datetime:
         """Read a time without a zone as UTC."""
-        return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value
+        return value.replace(tzinfo=UTC) if value.tzinfo is None else value
 
 
 class ExecutionFinishWriteback(BaseModel):

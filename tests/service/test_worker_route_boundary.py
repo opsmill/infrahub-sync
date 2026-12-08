@@ -23,7 +23,7 @@ from __future__ import annotations
 
 import re
 import tempfile
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
@@ -49,7 +49,7 @@ if TYPE_CHECKING:
     from infrahub_sync.product_store import ProductProjection
 
 _WORKER_TOKEN = "worker-token-of-the-environment-1"  # noqa: S105 - a test value, not a secret.
-_T0 = datetime(2026, 11, 20, 9, 0, tzinfo=timezone.utc)
+_T0 = datetime(2026, 11, 20, 9, 0, tzinfo=UTC)
 _METHODS = frozenset({"get", "post", "put", "patch", "delete"})
 # The routes that read no bearer value; see the module docstring for why each is exempt.
 EXEMPT_ROUTES = frozenset({("GET", "/version"), ("GET", "/health"), ("POST", "/auth/sign-in")})

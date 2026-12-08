@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Final, Literal
 
 if TYPE_CHECKING:
@@ -107,7 +107,7 @@ def stored_time(value: datetime) -> str:
     if value.utcoffset() is None:
         msg = "readiness times must include a timezone"
         raise ValueError(msg)
-    return value.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f+00:00")
+    return value.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%S.%f+00:00")
 
 
 def _ready_text(versions: Sequence[ReadyVersion]) -> str:

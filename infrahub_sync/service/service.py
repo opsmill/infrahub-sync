@@ -12,7 +12,7 @@ import sys
 import threading
 from collections import OrderedDict
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from typing import TYPE_CHECKING, Any, Literal, NoReturn
 from uuid import uuid4
@@ -400,7 +400,7 @@ class RunService:  # pylint: disable=too-many-public-methods  # the routes and t
         *,
         secrets: tuple[str, ...] = (),
         cancellation_recovery_seconds: float = 30.0,
-        clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
+        clock: Callable[[], datetime] = lambda: datetime.now(UTC),
         prefect_ui_url: str | None = None,
     ) -> None:
         self._projection = projection
@@ -496,7 +496,7 @@ class RunService:  # pylint: disable=too-many-public-methods  # the routes and t
             branch=request.branch,
         )
         run_id = generate_run_id()
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         receipt = self._new_receipt(
             actor=principal.actor,
             idempotency_key=idempotency_key,
@@ -946,7 +946,7 @@ class RunService:  # pylint: disable=too-many-public-methods  # the routes and t
         for row in self._projection.automatic_resumes_of(run.run_id):
             if row.state not in {"waiting-check", "waiting-resume"}:
                 continue
-            now = datetime.now(timezone.utc)
+            now = datetime.now(UTC)
             ended = row.model_copy(
                 update={"state": "ended", "decision": "no-resume", "reason": "person-took-over", "updated_at": now}
             )
@@ -1801,7 +1801,7 @@ class RunService:  # pylint: disable=too-many-public-methods  # the routes and t
             purpose=receipt.operation,
             attempt=1,
             last_observed_state=submission.state,
-            last_observed_at=datetime.now(timezone.utc),
+            last_observed_at=datetime.now(UTC),
         )
         try:
             self._projection.add_prefect_execution(
@@ -1882,7 +1882,7 @@ class RunService:  # pylint: disable=too-many-public-methods  # the routes and t
             run_id=run_id,
             body=body,
             reason=reason,
-            now=datetime.now(timezone.utc),
+            now=datetime.now(UTC),
         )
 
     def _lookup_existing_receipt(
@@ -2193,7 +2193,7 @@ class RunService:  # pylint: disable=too-many-public-methods  # the routes and t
         key = (run.run_id, reference.digest)
         # An expired plan bypasses the cache, with the rule the artifact store applies, so every
         # process stops reporting per-kind counts once it expired; the read below then fails.
-        expired = reference.expires_at is not None and reference.expires_at <= datetime.now(timezone.utc)
+        expired = reference.expires_at is not None and reference.expires_at <= datetime.now(UTC)
         cached = None if expired else self._plan_layouts.get(key)
         if cached is not None:
             return cached

@@ -10,7 +10,7 @@ import sys
 import textwrap
 import typing
 from collections.abc import Callable, ItemsView, Iterator, Mapping
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from types import UnionType
 from typing import Any, ClassVar, Literal, cast
@@ -708,7 +708,7 @@ def test_package_rejects_nested_fields_legacy_models_would_ignore() -> None:
         ConfigurationPackage.model_validate(data)
 
 
-@pytest.mark.parametrize("value", [datetime(2026, 8, 12, tzinfo=timezone.utc), ("not", "json"), {1: "non-string-key"}])
+@pytest.mark.parametrize("value", [datetime(2026, 8, 12, tzinfo=UTC), ("not", "json"), {1: "non-string-key"}])
 def test_package_rejects_non_json_values(value: object) -> None:
     data = _credential_package().model_dump(mode="json")
     data["configuration"]["source"]["settings"]["unexpected"] = value

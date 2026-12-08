@@ -6,7 +6,7 @@ contract (``dev/specs/archive/014-plan-approval/contracts/http-api.md``).
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from hashlib import sha256
 from itertools import count
 from typing import TYPE_CHECKING, Any
@@ -134,7 +134,7 @@ def _api_fixture(tmp_path: Path) -> _Api:
 def _reserve_receipt(projection: ProductProjection, purpose: str) -> MutationReceipt:
     """Reserve one stage's receipt the way the service does, before it submits anything."""
     ordinal = next(_ORDINAL)
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     reserved, _created = projection.reserve_mutation(
         MutationReceipt(
             receipt_id=f"m-fixture-{ordinal}",
@@ -160,9 +160,7 @@ def _start_execution(projection: ProductProjection, purpose: str) -> str:
     flow_run_id = f"flow-{purpose}-{reserved.receipt_id}"
     projection.add_prefect_execution(
         RUN_ID,
-        PrefectExecutionLink(
-            flow_run_id=flow_run_id, purpose=purpose, attempt=1, submitted_at=datetime.now(timezone.utc)
-        ),
+        PrefectExecutionLink(flow_run_id=flow_run_id, purpose=purpose, attempt=1, submitted_at=datetime.now(UTC)),
         receipt_id=reserved.receipt_id,
     )
     projection.complete_mutation(
@@ -179,7 +177,7 @@ def _finish_execution(projection: ProductProjection, purpose: str) -> None:
         RUN_ID,
         flow_run_id,
         worker_id=_WORKER_ID,
-        terminal_at=datetime.now(timezone.utc),
+        terminal_at=datetime.now(UTC),
         terminal_state="completed",
         terminal_outcome="succeeded",
         writeback=ExecutionMergeWriteback(results={purpose: {"outcome": "succeeded"}}),
@@ -199,7 +197,7 @@ def _stored_run(
             registry_version=version.registry_version,
             package_checksum=version.package_checksum,
             actor=account_identifier(projection, "owner"),
-            started_at=datetime(2026, 11, 10, 12, tzinfo=timezone.utc),
+            started_at=datetime(2026, 11, 10, 12, tzinfo=UTC),
             phase=phase,
         )
     )
@@ -459,7 +457,7 @@ def test_a_verify_that_ends_without_finishing_does_not_undo_a_withdrawal(api: _A
         assert projection.abandon_execution(RUN_ID, flow_run_id)
     else:
         projection.claim_execution(RUN_ID, flow_run_id, worker_id=_WORKER_ID)
-        assert projection.interrupt_execution(RUN_ID, flow_run_id, terminal_at=datetime.now(timezone.utc))
+        assert projection.interrupt_execution(RUN_ID, flow_run_id, terminal_at=datetime.now(UTC))
     submitted = len(orchestration.submissions)
 
     response = _apply(client, key=f"apply-after-{ending}-verify")

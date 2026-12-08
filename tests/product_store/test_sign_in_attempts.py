@@ -8,7 +8,7 @@ discards the lock that serializes two recordings, so that profile proves nothing
 from __future__ import annotations
 
 import threading
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any, cast
 
 import pytest
@@ -28,7 +28,7 @@ if TYPE_CHECKING:
     from collections.abc import Iterator
     from pathlib import Path
 
-_T0 = datetime(2026, 11, 17, 9, 0, tzinfo=timezone.utc)
+_T0 = datetime(2026, 11, 17, 9, 0, tzinfo=UTC)
 _SECOND = timedelta(seconds=1)
 
 

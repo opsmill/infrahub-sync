@@ -11,7 +11,7 @@ error's class name only (docs/docs/development/guidelines/secret-redaction.md).
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, get_args
 
 import structlog
@@ -42,7 +42,7 @@ _ENDED_PREFECT_STATES = frozenset({"failed", "crashed", "cancelled"})
 
 
 def _now() -> str:
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now(UTC).isoformat()
 
 
 def _store(

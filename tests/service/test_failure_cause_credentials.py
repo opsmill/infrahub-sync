@@ -24,7 +24,7 @@ from __future__ import annotations
 import json
 import logging
 import traceback
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 from uuid import NAMESPACE_URL, uuid5
 
@@ -124,7 +124,7 @@ def _service(tmp_path: Path) -> tuple[ProductProjection, TestClient, str]:
             registry_version=version.registry_version,
             package_checksum=version.package_checksum,
             actor=account_identifier(projection, "owner"),
-            started_at=datetime(2026, 11, 11, 12, tzinfo=timezone.utc),
+            started_at=datetime(2026, 11, 11, 12, tzinfo=UTC),
             phase="accepted",
             summary={"sync_name": "inventory"},
         )
@@ -172,7 +172,7 @@ def _arrange_holder(projection: ProductProjection, case: FailureCase, monkeypatc
                 HOLDER_RUN_ID,
                 holder_flow_run_id,
                 worker_id=WORKER_ID,
-                terminal_at=datetime(2026, 11, 11, 12, 5, tzinfo=timezone.utc),
+                terminal_at=datetime(2026, 11, 11, 12, 5, tzinfo=UTC),
                 terminal_state="failed",
                 terminal_outcome="failed",
                 writeback=ExecutionMergeWriteback(results={}),

@@ -23,8 +23,7 @@ from urllib.parse import urlsplit
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
-
-    from typing_extensions import Self
+    from typing import Self
 
     from tests.adapter_files.package_index import TestAuthority
 

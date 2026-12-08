@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import base64
 import json
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import pytest
 
@@ -143,8 +143,8 @@ def test_version_key_outside_the_signed_64_bit_range_is_refused(value: SortKey) 
 def test_timestamp_key_is_normalized_to_utc() -> None:
     parsed, identifier = timestamp_key(("2026-11-04T11:30:12+02:00", "run-1"))
 
-    assert parsed == datetime(2026, 11, 4, 9, 30, 12, tzinfo=timezone.utc)
-    assert parsed.tzinfo is timezone.utc
+    assert parsed == datetime(2026, 11, 4, 9, 30, 12, tzinfo=UTC)
+    assert parsed.tzinfo is UTC
     assert identifier == "run-1"
 
 

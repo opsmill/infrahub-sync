@@ -18,7 +18,7 @@ rather than as a plan that silently derives unkeyed updates.
 from __future__ import annotations
 
 import json
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, ClassVar
 
 from diffsync import Adapter, DiffSyncModel
@@ -136,7 +136,7 @@ def write_prior_run(
             resource="InfraDevice",
             rows=side_rows,
             source_ids=source_ids if side == "B" else [str(row["name"]) for row in side_rows],
-            extract_ts=datetime(2026, 5, 17, 10, 0, tzinfo=timezone.utc),
+            extract_ts=datetime(2026, 5, 17, 10, 0, tzinfo=UTC),
         )
     (prev_run / "run.json").write_text(json.dumps({"status": "applied"}))
     (prev_run / "schema-sub-hash.txt").write_text("HASHFIXED")

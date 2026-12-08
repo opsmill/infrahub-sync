@@ -22,7 +22,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from pathlib import Path
 from types import SimpleNamespace
@@ -211,12 +211,12 @@ def _interrupted_run(
                     position=marker,
                     operation_id=_operation_id(marker),
                     total=total,
-                    saved_at=datetime(2026, 11, 12, 10, 15, tzinfo=timezone.utc),
+                    saved_at=datetime(2026, 11, 12, 10, 15, tzinfo=UTC),
                 ),
             )
             == "saved"
         )
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     record = (
         AutomaticResume(
             run_id=run_id,
@@ -244,13 +244,13 @@ def _finish_planned(projection: ProductProjection, run_id: str) -> None:
         run_id,
         flow_run_id,
         worker_id=_PLAN_WORKER_ID,
-        terminal_at=datetime.now(timezone.utc),
+        terminal_at=datetime.now(UTC),
         terminal_state="completed",
         terminal_outcome="succeeded",
         writeback=ExecutionFinishWriteback(
             phase="planned",
             outcome="planned",
-            finished_at=datetime.now(timezone.utc),
+            finished_at=datetime.now(UTC),
             summary={"sync_name": "registered-inventory"},
             results={"plan": {"outcome": "planned"}},
         ),
@@ -330,7 +330,7 @@ def test_an_accepted_resume_adds_an_execution_and_records_actor_time_and_reason(
     client, projection, orchestration = service_api
     run_id = _interrupted_run(service_api)
     _verified(service_api, run_id)
-    before = datetime.now(timezone.utc)
+    before = datetime.now(UTC)
 
     response = _resume(client, run_id, reason=reason) if reason is not None else _resume(client, run_id)
 
@@ -418,7 +418,7 @@ def test_a_resume_of_a_cancelled_run_is_refused_with_run_not_resumable(service_a
             registry_version=version.registry_version,
             package_checksum=version.package_checksum,
             actor=account_identifier(projection, "owner"),
-            started_at=datetime.now(timezone.utc),
+            started_at=datetime.now(UTC),
             phase="cancelled",
         )
     )
@@ -544,7 +544,7 @@ def _interrupted_sync_run(api: _API) -> str:
                 position=_MARKER,
                 operation_id=_operation_id(_MARKER),
                 total=_TOTAL,
-                saved_at=datetime(2026, 11, 12, 10, 15, tzinfo=timezone.utc),
+                saved_at=datetime(2026, 11, 12, 10, 15, tzinfo=UTC),
             ),
         )
         == "saved"
@@ -602,13 +602,13 @@ def test_a_sync_run_that_failed_in_its_plan_part_is_refused_with_run_not_resumab
         run_id,
         flow_run_id,
         worker_id=_WORKER_ID,
-        terminal_at=datetime.now(timezone.utc),
+        terminal_at=datetime.now(UTC),
         terminal_state="failed",
         terminal_outcome="failed",
         writeback=ExecutionFinishWriteback(
             phase="sync-failed",
             outcome="failed",
-            finished_at=datetime.now(timezone.utc),
+            finished_at=datetime.now(UTC),
             summary={"failed_stage": "sync"},
             results={"sync_failure": {"error_type": "AdapterLoadError"}},
         ),
@@ -732,13 +732,13 @@ def test_a_verify_of_a_sync_stopped_after_its_plan_still_reads_the_plan_first(
         run_id,
         flow_run_id,
         worker_id=_WORKER_ID,
-        terminal_at=datetime.now(timezone.utc),
+        terminal_at=datetime.now(UTC),
         terminal_state="completed",
         terminal_outcome="succeeded",
         writeback=ExecutionFinishWriteback(
             phase="planned",
             outcome="planned",
-            finished_at=datetime.now(timezone.utc),
+            finished_at=datetime.now(UTC),
             summary={"sync_name": "registered-inventory"},
             results={"sync": {"outcome": "planned"}},
             release_write_admission=True,
@@ -840,7 +840,7 @@ def test_the_window_after_a_successful_save_counts_500_commits_not_positions(
 
 
 def _receipt(projection: ProductProjection, run_id: str, name: str, operation: str) -> MutationReceipt:
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     return MutationReceipt(
         receipt_id=f"m-{name}",
         actor=write_account(projection),
@@ -888,7 +888,7 @@ def _store_run(tmp_path: Path, run_id: str) -> ProductProjection:
             registry_version=version.registry_version,
             package_checksum=version.package_checksum,
             actor="owner",
-            started_at=datetime.now(timezone.utc),
+            started_at=datetime.now(UTC),
             phase="accepted",
             summary={"sync_name": "inventory"},
         )
@@ -913,7 +913,7 @@ def _pass_verify(projection: ProductProjection, run_id: str) -> None:
         run_id,
         flow_run_id,
         worker_id=_WORKER_ID,
-        terminal_at=datetime.now(timezone.utc),
+        terminal_at=datetime.now(UTC),
         terminal_state="completed",
         terminal_outcome="succeeded",
         writeback=ExecutionMergeWriteback(results={"verification": {"outcome": "verified"}}),
@@ -1036,11 +1036,11 @@ def test_an_interrupted_apply_resumes_after_its_marker_and_the_run_ends_applied(
         run_id,
         resume_flow_run_id,
         worker_id=_WORKER_ID,
-        terminal_at=datetime.now(timezone.utc),
+        terminal_at=datetime.now(UTC),
         terminal_state="completed",
         terminal_outcome="succeeded",
         writeback=ExecutionFinishWriteback(
-            phase="applied", outcome="applied", finished_at=datetime.now(timezone.utc), summary={}, results={}
+            phase="applied", outcome="applied", finished_at=datetime.now(UTC), summary={}, results={}
         ),
     )
 
@@ -1241,7 +1241,7 @@ def resume_worker(
             run_id,
             apply_flow_run_id,
             ApplyProgress(
-                position=_MARKER, operation_id=_operation_id(_MARKER), total=_TOTAL, saved_at=datetime.now(timezone.utc)
+                position=_MARKER, operation_id=_operation_id(_MARKER), total=_TOTAL, saved_at=datetime.now(UTC)
             ),
         )
         == "saved"
@@ -1456,7 +1456,7 @@ def _move_row(projection: ProductProjection, run_id: str, to_state: AutomaticRes
         row.interrupted_flow_run_id,
         from_state=row.state,
         to_state=to_state,
-        updated_at=datetime.now(timezone.utc),
+        updated_at=datetime.now(UTC),
         **fields,
     )
 

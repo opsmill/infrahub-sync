@@ -9,7 +9,7 @@ destination.
 from __future__ import annotations
 
 import zipfile
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from io import BytesIO
 from pathlib import Path
 from types import SimpleNamespace
@@ -61,7 +61,7 @@ def _product_run(cache: Path, run_id: str, *, operation: str = "plan", phase: st
             registry_version=version.registry_version,
             package_checksum=version.package_checksum,
             actor="owner",
-            started_at=datetime.now(timezone.utc),
+            started_at=datetime.now(UTC),
             phase=phase,
             summary={"sync_name": SYNC_NAME},
         )
@@ -351,7 +351,7 @@ def test_rehydration_refuses_another_runs_checkpoint(tmp_path: Path) -> None:
             registry_version=version.registry_version,
             package_checksum=version.package_checksum,
             actor="owner",
-            started_at=datetime.now(timezone.utc),
+            started_at=datetime.now(UTC),
             phase="accepted",
         )
     )

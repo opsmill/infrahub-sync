@@ -21,7 +21,7 @@ import binascii
 import hashlib
 import json
 import re
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, TypeGuard
 
 from infrahub_sync.client.models import DEFAULT_LIMIT, MAX_LIMIT, MIN_LIMIT
@@ -116,7 +116,7 @@ def validate_limit(value: int | None) -> int:
 
 def timestamp_cursor(when: datetime, identifier: str, filters: Mapping[str, FilterValue]) -> str:
     """Return the cursor for the row after ``(when, identifier)``; the inverse of ``timestamp_key``."""
-    return encode_cursor((when.astimezone(timezone.utc).isoformat(), identifier), filters)
+    return encode_cursor((when.astimezone(UTC).isoformat(), identifier), filters)
 
 
 def timestamp_key(key: SortKey) -> tuple[datetime, str]:
@@ -138,7 +138,7 @@ def timestamp_key(key: SortKey) -> tuple[datetime, str]:
     try:
         # Normalizing here refuses a timestamp that parses but leaves the datetime range in
         # UTC, such as ``9999-12-31T23:59:59-23:59``, before it reaches the store.
-        normalized = parsed.astimezone(timezone.utc)
+        normalized = parsed.astimezone(UTC)
     except (ValueError, OverflowError):
         raise InvalidCursorError from None
     return normalized, str(identifier)

@@ -9,7 +9,7 @@ of delivered write targets.
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -330,4 +330,4 @@ def test_a_change_to_the_default_branch_keeps_the_setting_off_until_it_is_turned
         "owner",
     )
     assert body["left_out_set_at"] is not None
-    assert datetime.fromisoformat(body["left_out_set_at"]).tzinfo == timezone.utc
+    assert datetime.fromisoformat(body["left_out_set_at"]).tzinfo == UTC

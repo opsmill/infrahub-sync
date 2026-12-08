@@ -18,7 +18,7 @@ The adapter files are the built files of the test adapter ``sample``.
 from __future__ import annotations
 
 import sys
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -110,7 +110,7 @@ def _unfinished_run(api: AccountApi, run_id: str, version: str) -> None:
             operation="plan",
             configuration_reference="sha256:configuration",
             actor=ADMIN,
-            started_at=datetime(2026, 12, 8, 9, 0, tzinfo=timezone.utc),
+            started_at=datetime(2026, 12, 8, 9, 0, tzinfo=UTC),
             phase="accepted",
         )
     )

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
 import pytest
@@ -109,7 +109,7 @@ def published(tmp_path: Path) -> tuple[TestClient, ProductProjection, RunService
             registry_version=version.registry_version,
             package_checksum=version.package_checksum,
             actor=account_identifier(projection, "owner"),
-            started_at=datetime(2026, 9, 3, 12, tzinfo=timezone.utc),
+            started_at=datetime(2026, 9, 3, 12, tzinfo=UTC),
             phase="accepted",
         )
     )

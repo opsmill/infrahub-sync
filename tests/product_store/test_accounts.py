@@ -9,7 +9,7 @@ behavior. ``postgresql`` is a real server, marked ``integration``; it needs
 from __future__ import annotations
 
 import re
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from typing import TYPE_CHECKING, Any, cast
 from uuid import uuid4
@@ -35,7 +35,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Sequence
     from pathlib import Path
 
-_T0 = datetime(2026, 11, 17, 9, 0, tzinfo=timezone.utc)
+_T0 = datetime(2026, 11, 17, 9, 0, tzinfo=UTC)
 # A stored hash is opaque text to the store. This one has the shape of research R2 and no real key.
 _HASH = "scrypt$32768$8$3$c2FsdA$a2V5"
 _OTHER_HASH = "scrypt$32768$8$3$b3RoZXI$a2V5Mg"

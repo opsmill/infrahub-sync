@@ -19,7 +19,7 @@ fails leaves the run resumable.
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from threading import Barrier
 from typing import TYPE_CHECKING, Any
@@ -49,7 +49,7 @@ if TYPE_CHECKING:
 _SESSION = uuid4().hex[:10]
 _CONFLICT_CODE = "run-execution-conflict"
 _WORKER_ID = "3d6c1f2a-8b4e-4c7d-9e0f-1a2b3c4d5e6f"
-_STARTED_AT = datetime(2026, 11, 12, 9, tzinfo=timezone.utc)
+_STARTED_AT = datetime(2026, 11, 12, 9, tzinfo=UTC)
 
 _postgresql_schema = postgresql_schema_fixture("the resume admissions' PostgreSQL parameter")
 
@@ -95,9 +95,7 @@ def _receipt(projection: ProductProjection, name: str, *, run_id: str, operation
 
 
 def _link(flow_run_id: str, *, purpose: str) -> PrefectExecutionLink:
-    return PrefectExecutionLink(
-        flow_run_id=flow_run_id, purpose=purpose, attempt=1, submitted_at=datetime.now(timezone.utc)
-    )
+    return PrefectExecutionLink(flow_run_id=flow_run_id, purpose=purpose, attempt=1, submitted_at=datetime.now(UTC))
 
 
 def _refusal_code(receipt: MutationReceipt) -> str | None:
@@ -248,7 +246,7 @@ def test_verify_is_still_refused_on_an_applied_run(projection: ProductProjection
     flow_run_id = _submit(
         projection, run_id, _reserve(projection, run_id, "m-apply", operation="apply"), purpose="apply"
     )
-    finished_at = datetime.now(timezone.utc)
+    finished_at = datetime.now(UTC)
     assert projection.commit_claimed_execution(
         run_id,
         flow_run_id,
@@ -286,7 +284,7 @@ def _finish_claimed(
         run_id,
         flow_run_id,
         worker_id=_WORKER_ID,
-        terminal_at=datetime.now(timezone.utc),
+        terminal_at=datetime.now(UTC),
         terminal_state=terminal_state,  # ty: ignore[invalid-argument-type] - the three legal verdicts.
         terminal_outcome=terminal_outcome,  # ty: ignore[invalid-argument-type] - the three legal verdicts.
         writeback=ExecutionMergeWriteback(results={"stage": "test"}),
@@ -512,7 +510,7 @@ def test_a_cancelled_verify_keeps_the_run_resumable_and_requires_a_new_verify(pr
     flow_run_id = _submit(projection, run_id, verify, purpose="verify")
     cancel, _created = projection.reserve_mutation(_receipt(projection, "m-cancel", run_id=run_id, operation="cancel"))
     assert projection.claim_mutation(cancel.receipt_id)
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     # Executions are stored in order, so the verify's position in the run is its index.
     position = len(_run(projection, run_id).prefect_executions) - 1
 

@@ -13,7 +13,7 @@ removed (FR-044).
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
 from infrahub_sync.product_store.models import AdapterVersionRef
@@ -35,7 +35,7 @@ def _utc_iso(value: datetime) -> str:
     if value.utcoffset() is None:
         msg = "the time of a run adapter use must include a timezone"
         raise ValueError(msg)
-    return value.astimezone(timezone.utc).isoformat()
+    return value.astimezone(UTC).isoformat()
 
 
 _RUN_ADAPTER_USE_FIELDS = ("run_id", "role", "adapter_name", "adapter_version", "sha256", "recorded_at")

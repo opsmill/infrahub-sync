@@ -12,7 +12,7 @@ database's records. See ``tests/product_store/postgresql_isolation``.
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from hashlib import sha256
 from typing import TYPE_CHECKING, Any, Literal
 from uuid import uuid4
@@ -38,7 +38,7 @@ if TYPE_CHECKING:
 
 _SESSION = uuid4().hex[:10]
 _WORKER_ID = "2b7c9d41-6e0a-4f18-8c53-1d4e7a9b0c62"
-_STARTED_AT = datetime(2026, 9, 3, 9, tzinfo=timezone.utc)
+_STARTED_AT = datetime(2026, 9, 3, 9, tzinfo=UTC)
 _COUNTS = {"device": 120, "interface": 4400}
 _TerminalState = Literal["completed", "failed", "interrupted"]
 _TerminalOutcome = Literal["succeeded", "failed", "ambiguous"]
@@ -114,7 +114,7 @@ def _claimed(projection: ProductProjection, run_id: str, *, config_id: str, flow
             flow_run_id=flow_run_id,
             purpose="sync",
             attempt=1,
-            submitted_at=datetime.now(timezone.utc),
+            submitted_at=datetime.now(UTC),
         ),
         receipt_id=receipt.receipt_id,
     )
@@ -135,7 +135,7 @@ def _finish(
     return ExecutionFinishWriteback(
         phase="finished",
         outcome=outcome,
-        finished_at=datetime.now(timezone.utc),
+        finished_at=datetime.now(UTC),
         summary={"total": 2},
         results={"status": "synced"},
         baseline=baseline,
@@ -155,7 +155,7 @@ def _commit(
         run_id,
         flow_run_id,
         worker_id=_WORKER_ID,
-        terminal_at=datetime.now(timezone.utc),
+        terminal_at=datetime.now(UTC),
         terminal_state=terminal_state,
         terminal_outcome=terminal_outcome,
         writeback=writeback,
@@ -375,7 +375,7 @@ def test_an_unbound_run_records_no_baseline(projection: ProductProjection) -> No
             flow_run_id="flow-unbound",
             purpose="sync",
             attempt=1,
-            submitted_at=datetime.now(timezone.utc),
+            submitted_at=datetime.now(UTC),
         ),
         receipt_id=receipt.receipt_id,
     )

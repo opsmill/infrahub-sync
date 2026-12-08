@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import json
 import re
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -28,7 +28,7 @@ if TYPE_CHECKING:
 
 URL = "http://127.0.0.1:8001"
 SESSION_TOKEN = "ifs_session_canary"  # noqa: S105 - a canary that must never be printed.
-NOW = datetime(2026, 11, 24, 10, tzinfo=timezone.utc)
+NOW = datetime(2026, 11, 24, 10, tzinfo=UTC)
 CHECKSUM = "ab" * 32
 FILE_BYTES = b"the bytes of an adapter file"
 RUNNER = CliRunner()

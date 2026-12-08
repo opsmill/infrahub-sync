@@ -19,7 +19,7 @@ import sqlite3
 import threading
 import time
 from contextlib import contextmanager
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -59,8 +59,8 @@ if TYPE_CHECKING:
     from infrahub_sync.product_store.adapter_sources_stored import StoredSource
 
 HOST = "sync-worker-1"
-STARTED = datetime(2026, 12, 7, 9, 0, tzinfo=timezone.utc)
-_LONG_AGO = datetime(2000, 1, 1, tzinfo=timezone.utc)
+STARTED = datetime(2026, 12, 7, 9, 0, tzinfo=UTC)
+_LONG_AGO = datetime(2000, 1, 1, tzinfo=UTC)
 
 
 def _eventually(condition: Callable[[], bool], timeout: float = 10.0) -> None:

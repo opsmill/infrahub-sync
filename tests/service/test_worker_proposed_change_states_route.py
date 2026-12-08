@@ -18,7 +18,7 @@ from __future__ import annotations
 import hashlib
 import sqlite3
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from functools import partial
 from typing import TYPE_CHECKING, Any, cast
 
@@ -80,7 +80,7 @@ STORED_ADDRESS = "https://infrahub.example"
 OTHER_ADDRESS = "https://attacker.example"
 SCHEDULE_ID = "s-0123456789abcdef0123456789abcdef"
 OTHER_SCHEDULE_ID = "s-fedcba9876543210fedcba9876543210"
-T0 = datetime(2026, 3, 2, 2, tzinfo=timezone.utc)
+T0 = datetime(2026, 3, 2, 2, tzinfo=UTC)
 OTHER_KEY = bytes(range(32, 64))
 
 

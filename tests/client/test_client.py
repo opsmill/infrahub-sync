@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from hashlib import sha256
 from typing import TYPE_CHECKING, cast
 
@@ -45,7 +45,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
 TOKEN = "x"  # noqa: S105 - one-character boundary canary.
-NOW = datetime(2026, 8, 30, 12, tzinfo=timezone.utc).isoformat()
+NOW = datetime(2026, 8, 30, 12, tzinfo=UTC).isoformat()
 
 
 def _version(**extra: object) -> dict[str, object]:
@@ -1085,8 +1085,8 @@ def test_list_events_sends_the_contract_query_and_parses_the_page() -> None:
     requests: list[httpx.Request] = []
     page_body = {"items": [_event_item("e-1")], "limit": 10, "offset": 5, "has_more": True}
     client = _events_client({"5": page_body}, requests)
-    since = datetime(2026, 11, 6, 10, tzinfo=timezone.utc)
-    until = datetime(2026, 11, 6, 11, tzinfo=timezone.utc)
+    since = datetime(2026, 11, 6, 10, tzinfo=UTC)
+    until = datetime(2026, 11, 6, 11, tzinfo=UTC)
 
     page = client.list_events(
         run_id="run-1",
@@ -1106,7 +1106,7 @@ def test_list_events_sends_the_contract_query_and_parses_the_page() -> None:
     assert (event.event_id, event.event_type, event.occurred_at) == (
         "e-1",
         "infrahub_sync.run.planned",
-        datetime(2026, 8, 30, 12, tzinfo=timezone.utc),
+        datetime(2026, 8, 30, 12, tzinfo=UTC),
     )
     assert event.primary_resource is not None
     assert (event.primary_resource.kind, event.primary_resource.id) == ("run", "run-1")
@@ -1236,7 +1236,7 @@ def test_read_run_logs_sends_the_contract_query_and_parses_the_page() -> None:
     (line,) = page.items
     assert isinstance(line, RunLogLine)
     assert (line.stage, line.attempt, line.level, line.source) == ("plan", 1, "ERROR", "infrahub_sync.service.flow")
-    assert line.timestamp == datetime(2026, 8, 30, 12, tzinfo=timezone.utc)
+    assert line.timestamp == datetime(2026, 8, 30, 12, tzinfo=UTC)
     assert requests[0].url.path == "/api/runs/run-1/logs"
     assert requests[0].url.params.multi_items() == [("stage", "plan"), ("limit", "50"), ("offset", "3")]
 

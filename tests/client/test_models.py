@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import ast
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from importlib.util import resolve_name
 from pathlib import Path
 
@@ -121,7 +121,7 @@ def test_orchestration_timestamps_require_a_timezone(field: str) -> None:
 
 
 def test_server_projects_store_run_into_a_self_contained_resource() -> None:
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     stored = ProductRun(
         run_id="run-1",
         operation="plan",
@@ -277,7 +277,7 @@ def _public_run(**extra: object) -> dict[str, object]:
         "run_id": "run-1",
         "operation": "plan",
         "configuration_reference": "cfg@1",
-        "started_at": datetime(2026, 11, 10, 12, tzinfo=timezone.utc).isoformat(),
+        "started_at": datetime(2026, 11, 10, 12, tzinfo=UTC).isoformat(),
         "phase": "planned",
         **extra,
     }
@@ -289,7 +289,7 @@ def test_the_server_projects_no_approval_into_the_run_resource() -> None:
         run_id="run-1",
         operation="plan",
         configuration_reference="cfg@1",
-        started_at=datetime(2026, 11, 10, 12, tzinfo=timezone.utc),
+        started_at=datetime(2026, 11, 10, 12, tzinfo=UTC),
         phase="planned",
     )
 
@@ -331,7 +331,7 @@ def test_an_event_page_reads_a_newer_server_and_keeps_its_paging_fields() -> Non
     )
 
     (event,) = page.items
-    assert event.occurred_at == datetime(2026, 11, 6, 10, 15, 2, tzinfo=timezone.utc)
+    assert event.occurred_at == datetime(2026, 11, 6, 10, 15, 2, tzinfo=UTC)
     assert event.primary_resource == EventPrimaryResource(kind="config", id="cfg")
     assert event.related[1] == EventRelatedResource(kind="team", id="network")
     assert (page.limit, page.offset, page.has_more) == (50, 0, False)
@@ -370,7 +370,7 @@ def test_a_run_resource_carries_the_schedule_and_the_start_time_of_a_scheduled_r
 
     assert run.trigger_type == "scheduled"
     assert run.schedule_id == "s-" + "3f" * 16
-    assert run.scheduled_start_at == datetime(2026, 11, 18, 1, tzinfo=timezone.utc)
+    assert run.scheduled_start_at == datetime(2026, 11, 18, 1, tzinfo=UTC)
 
 
 @pytest.mark.parametrize(
@@ -433,10 +433,10 @@ def test_an_event_carries_its_details() -> None:
 
     details = event.details
     assert isinstance(details, EventDetailsResource)
-    assert details.start_at == datetime(2026, 11, 18, 1, tzinfo=timezone.utc)
+    assert details.start_at == datetime(2026, 11, 18, 1, tzinfo=UTC)
     assert (details.starts, details.left_out) == (600, 3)
-    assert details.first_start_at == datetime(2026, 11, 10, 1, tzinfo=timezone.utc)
-    assert details.last_start_at == datetime(2026, 11, 17, 1, tzinfo=timezone.utc)
+    assert details.first_start_at == datetime(2026, 11, 10, 1, tzinfo=UTC)
+    assert details.last_start_at == datetime(2026, 11, 17, 1, tzinfo=UTC)
     assert details.branch == "sync/nightly-20261117-a1b2c3"
     assert (details.proposed_change_id, details.replaced_run_id) == ("pc-1", "run-0")
     assert details.cause == "configuration-version-not-found"
@@ -695,8 +695,8 @@ def test_a_schedule_resource_reads_without_the_fields_of_user_story_3() -> None:
     assert schedule.newer_version is None
     assert schedule.start_late_by_at_most_seconds is None
     assert schedule.waiting_start_at is None
-    assert schedule.next_start_at == datetime(2026, 11, 18, 1, tzinfo=timezone.utc)
-    assert schedule.created_at == datetime(2026, 11, 17, 9, 12, tzinfo=timezone.utc)
+    assert schedule.next_start_at == datetime(2026, 11, 18, 1, tzinfo=UTC)
+    assert schedule.created_at == datetime(2026, 11, 17, 9, 12, tzinfo=UTC)
     assert (schedule.prefect_synced, schedule.consecutive_failures) == (True, 0)
     assert (schedule.state, schedule.state_reason, schedule.owner) == ("active", None, "operator")
 
@@ -725,10 +725,10 @@ def test_a_schedule_resource_reads_every_field_of_the_contract() -> None:
     )
 
     assert (schedule.newer_version, schedule.start_late_by_at_most_seconds) == (4, 3600)
-    assert schedule.waiting_start_at == datetime(2026, 11, 18, 1, tzinfo=timezone.utc)
+    assert schedule.waiting_start_at == datetime(2026, 11, 18, 1, tzinfo=UTC)
     assert (schedule.left_out_set_by, schedule.left_out_set_at) == (
         "alice",
-        datetime(2026, 11, 17, 10, tzinfo=timezone.utc),
+        datetime(2026, 11, 17, 10, tzinfo=UTC),
     )
     assert (schedule.state, schedule.state_reason) == ("stopped", "repeated-failures")
     assert (schedule.consecutive_failures, schedule.prefect_synced, schedule.last_run_id) == (5, False, "run-9")
@@ -854,7 +854,7 @@ def test_the_service_bounds_the_details_of_an_event_it_emits() -> None:
     details = page.items[0].details
     assert details is not None
     assert "infrahub_message" not in details.model_dump()
-    assert details.start_at == datetime(2026, 11, 18, 1, tzinfo=timezone.utc)
+    assert details.start_at == datetime(2026, 11, 18, 1, tzinfo=UTC)
 
 
 @pytest.mark.parametrize(

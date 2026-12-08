@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import json
 import shutil
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, NoReturn
 
 import pytest
@@ -48,7 +48,7 @@ MISSING_ADAPTER = "ExampleDestinationAdapter"
 # `plan_checksum` is lowercase sha256 hex with no prefix (FR-027.8).
 SHA256_HEX_LENGTH = 64
 
-_EXTRACT_TS = datetime(2026, 7, 26, 18, 4, 11, tzinfo=timezone.utc)
+_EXTRACT_TS = datetime(2026, 7, 26, 18, 4, 11, tzinfo=UTC)
 
 SNAPSHOT_ROWS: list[dict[str, Any]] = [
     {"name": "prod", "description": "production"},

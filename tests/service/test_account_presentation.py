@@ -9,7 +9,7 @@ from __future__ import annotations
 import inspect
 import json
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from hashlib import sha256
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
@@ -67,7 +67,7 @@ if TYPE_CHECKING:
 
     from httpx import Response
 
-_T0 = datetime(2026, 11, 17, 9, 0, tzinfo=timezone.utc)
+_T0 = datetime(2026, 11, 17, 9, 0, tzinfo=UTC)
 # The store reads no password, so any text stands for a hash here.
 _HASH = "scrypt$32768$8$3$c2FsdA$a2V5"
 _CHECKSUM = "a" * 64

@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import replace
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING
 from uuid import UUID
 
@@ -59,7 +59,7 @@ async def _check() -> None:
         deployment_id = await client.create_deployment(flow_id=flow_id, name=SERVICE_DEFINITION.deployment_name)
         orchestration = PrefectOrchestration(client)
 
-        before = datetime.now(timezone.utc)
+        before = datetime.now(UTC)
         schedule_id = await orchestration.create_schedule(_EVERY_MINUTE)
         assert await _flow_runs(client, deployment_id) == []
 
@@ -70,7 +70,7 @@ async def _check() -> None:
         starts = sorted(run.expected_start_time for run in runs)
         assert len(starts) == len(set(starts)), "one flow run for each start"
         first = min(runs, key=lambda run: run.expected_start_time)
-        assert first.expected_start_time in {_next_minute(before), _next_minute(datetime.now(timezone.utc))}
+        assert first.expected_start_time in {_next_minute(before), _next_minute(datetime.now(UTC))}
         assert first.auto_scheduled is True
         assert first.created_by is not None
         assert str(first.created_by.id) == schedule_id
@@ -87,7 +87,7 @@ async def _check() -> None:
 
 async def _future_flow_runs(client: PrefectClient, deployment_id: UUID) -> list[FlowRun]:
     """The flow runs whose start time is still to come; a minute can turn while the test runs."""
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     return [
         run
         for run in await _flow_runs(client, deployment_id)

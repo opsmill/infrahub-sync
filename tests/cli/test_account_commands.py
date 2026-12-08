@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import re
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta, timezone
 from typing import TYPE_CHECKING, Any
 
 import httpx
@@ -29,7 +29,7 @@ SESSION_TOKEN = "ifs_session_canary"  # noqa: S105 - a canary that must never be
 TOKEN_VALUE = "ifs_token_canary"  # noqa: S105 - the value `tokens create` prints once.
 TOKEN_ID = "0b5c4e0e-9a51-4f0b-8f0e-3f1f6f6f0a11"  # noqa: S105 - an identifier, not a value.
 PASSWORD = "correct horse battery staple"  # noqa: S105 - a canary that must never be printed.
-NOW = datetime(2026, 11, 18, 12, tzinfo=timezone.utc)
+NOW = datetime(2026, 11, 18, 12, tzinfo=UTC)
 RUNNER = CliRunner()
 NO_CONTENT = httpx.Response(204)
 _ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
@@ -177,12 +177,12 @@ def test_tokens_create_prints_the_value_in_the_json_document(sync_api: FakeSyncA
 @pytest.mark.parametrize(
     ("value", "expected"),
     [
-        ("2027-01-31", datetime(2027, 1, 31, 23, 59, 59, tzinfo=timezone.utc)),
-        (" 2027-01-31 ", datetime(2027, 1, 31, 23, 59, 59, tzinfo=timezone.utc)),
-        ("2027-01-31T12:00:00+00:00", datetime(2027, 1, 31, 12, tzinfo=timezone.utc)),
-        ("2027-01-31T12:00:00Z", datetime(2027, 1, 31, 12, tzinfo=timezone.utc)),
-        ("2027-01-31T12:00:00z", datetime(2027, 1, 31, 12, tzinfo=timezone.utc)),
-        ("2027-01-31 12:00:00+00:00", datetime(2027, 1, 31, 12, tzinfo=timezone.utc)),
+        ("2027-01-31", datetime(2027, 1, 31, 23, 59, 59, tzinfo=UTC)),
+        (" 2027-01-31 ", datetime(2027, 1, 31, 23, 59, 59, tzinfo=UTC)),
+        ("2027-01-31T12:00:00+00:00", datetime(2027, 1, 31, 12, tzinfo=UTC)),
+        ("2027-01-31T12:00:00Z", datetime(2027, 1, 31, 12, tzinfo=UTC)),
+        ("2027-01-31T12:00:00z", datetime(2027, 1, 31, 12, tzinfo=UTC)),
+        ("2027-01-31 12:00:00+00:00", datetime(2027, 1, 31, 12, tzinfo=UTC)),
         ("2027-01-31T12:00:00+02:00", datetime(2027, 1, 31, 12, tzinfo=timezone(timedelta(hours=2)))),
         (
             "2027-01-31T12:00:00.250000-05:00",

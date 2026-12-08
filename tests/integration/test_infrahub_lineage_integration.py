@@ -67,7 +67,7 @@ import secrets
 import time
 import uuid
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, ClassVar
 from unittest.mock import MagicMock
@@ -596,7 +596,7 @@ def _write_plan(
     """
     record = planning.lineage_record
     assert record is not None, "Precondition: the planning adapter must have resolved its lineage."
-    run_id = f"{datetime.now(tz=timezone.utc):%Y%m%dT%H%M}-{suffix}"
+    run_id = f"{datetime.now(tz=UTC):%Y%m%dT%H%M}-{suffix}"
     run_dir = tmp_path / "lineage-integration" / run_id
     run_dir.mkdir(parents=True)
     write_artifact(run_dir, operations, run_id=run_id, source_snapshot=[], lineage=record.model_dump(mode="json"))
@@ -1276,7 +1276,7 @@ def _run_plan(
         destination = LineagePlanDestination(
             target="destination", adapter=config.destination, config=config, branch=lineage.branch
         )
-    run_id = f"{datetime.now(tz=timezone.utc):%Y%m%dT%H%M%S}-{uuid.uuid4().hex[:8]}"
+    run_id = f"{datetime.now(tz=UTC):%Y%m%dT%H%M%S}-{uuid.uuid4().hex[:8]}"
     run_dir = cache_root_for(sync_name) / run_id
     run_dir.mkdir(parents=True)
     engine = Potenda(

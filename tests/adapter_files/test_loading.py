@@ -20,7 +20,7 @@ import sys
 import time
 import types
 from dataclasses import replace
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -95,7 +95,7 @@ class Site:
                 operation="plan",
                 configuration_reference="sha256:configuration",
                 actor=ADMIN,
-                started_at=datetime(2026, 11, 25, 9, 0, tzinfo=timezone.utc),
+                started_at=datetime(2026, 11, 25, 9, 0, tzinfo=UTC),
                 phase="submitted",
             )
         )
@@ -591,7 +591,7 @@ def test_a_run_refused_while_an_install_of_its_adapter_is_pending_carries_the_ca
             tag=f"{name}/v1.2.0",
             git_commit="c" * 40,
             cause="adapter-git-unavailable",
-            recorded_at=datetime(2026, 12, 7, 12, 0, tzinfo=timezone.utc),
+            recorded_at=datetime(2026, 12, 7, 12, 0, tzinfo=UTC),
         )
     )
     data = name_source_adapter(package_data(f"{name}-prod"), name)

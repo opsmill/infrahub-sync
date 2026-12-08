@@ -299,7 +299,7 @@ def medians(path: Path) -> list[dict[str, Any]]:
                 record.get("infrahub_image_id") or "",
                 record.get("infrahub_image_digest") or "",
             )
-            cells[(record["tier"], record["scenario"], *provenance)][identity].append(record["wall_seconds"])
+            cells[record["tier"], record["scenario"], *provenance][identity].append(record["wall_seconds"])
     rows = []
     for (tier, scenario, harness_commit, mapping_sha256, image_id, image_digest), identities in sorted(cells.items()):
         v2 = [identity for identity in identities if identity[0] == "v2"] or [None]

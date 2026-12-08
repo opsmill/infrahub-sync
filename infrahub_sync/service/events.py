@@ -7,7 +7,7 @@ missing or invalid token gets no type, because the event list never returns it.
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 from uuid import uuid4
 
@@ -202,7 +202,7 @@ def credential_event(  # pylint: disable=too-many-arguments
         operation=operation,
         reason=None,
         outcome=outcome,
-        created_at=created_at or datetime.now(timezone.utc),
+        created_at=created_at or datetime.now(UTC),
         event_type=event_type,
         related=tuple(related),
         details=details,
@@ -292,7 +292,7 @@ def adapter_access_event(  # pylint: disable=too-many-arguments
         operation=operation,
         reason=None,
         outcome=outcome,
-        created_at=created_at or datetime.now(timezone.utc),
+        created_at=created_at or datetime.now(UTC),
         event_type=event_type,
         related=tuple(related),
         details=details,
@@ -362,7 +362,7 @@ def adapter_event(  # pylint: disable=too-many-arguments
         operation=operation,
         reason=reason,
         outcome=outcome,
-        created_at=created_at or datetime.now(timezone.utc),
+        created_at=created_at or datetime.now(UTC),
         event_type=event_type,
         config_id=config_id,
         related=tuple(related),
@@ -435,7 +435,7 @@ def run_event(  # pylint: disable=too-many-arguments
         operation=operation,
         reason=reason,
         outcome=outcome,
-        created_at=created_at or datetime.now(timezone.utc),
+        created_at=created_at or datetime.now(UTC),
         event_type=event_type,
         config_id=config_id,
         registry_version=registry_version,
@@ -510,7 +510,7 @@ def config_event(
         operation=operation,
         reason=reason,
         outcome=outcome,
-        created_at=created_at or datetime.now(timezone.utc),
+        created_at=created_at or datetime.now(UTC),
         event_type=event_type,
         config_id=config_id,
         registry_version=registry_version if config_id is not None else None,
@@ -547,7 +547,7 @@ def schedule_event(  # pylint: disable=too-many-arguments
         operation=operation,
         reason=reason,
         outcome=outcome,
-        created_at=created_at or datetime.now(timezone.utc),
+        created_at=created_at or datetime.now(UTC),
         event_type=event_type,
         config_id=config_id,
         registry_version=registry_version if config_id is not None else None,
@@ -584,7 +584,7 @@ def account_event(
         operation=operation,
         reason=reason,
         outcome=outcome,
-        created_at=created_at or datetime.now(timezone.utc),
+        created_at=created_at or datetime.now(UTC),
         event_type=event_type,
         related=tuple(related),
     )

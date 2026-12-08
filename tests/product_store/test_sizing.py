@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -36,7 +36,7 @@ def test_durable_profile_sizing(name: str, artifacts: tuple[tuple[str, int], ...
             run_id=name,
             operation="plan",
             configuration_reference="synthetic-fixed-density-v1",
-            started_at=datetime(2026, 8, 8, tzinfo=timezone.utc),
+            started_at=datetime(2026, 8, 8, tzinfo=UTC),
             phase="planning",
         )
     )

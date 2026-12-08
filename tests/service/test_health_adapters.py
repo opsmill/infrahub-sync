@@ -17,7 +17,7 @@ from __future__ import annotations
 import asyncio
 import dataclasses
 import threading
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, cast
 
 import pytest
@@ -65,7 +65,7 @@ if TYPE_CHECKING:
 
     from infrahub_sync.adapter_files.libraries import ProvidedLibraries
 
-NOW = datetime(2026, 11, 26, 10, 0, tzinfo=timezone.utc)
+NOW = datetime(2026, 11, 26, 10, 0, tzinfo=UTC)
 PROVIDED = packaged_provided_libraries()
 MACHINE = "x86_64"
 HTTPX = next(library for library in PROVIDED.libraries if library.name == "httpx")
@@ -544,7 +544,7 @@ def _route(tmp_path: Path) -> tuple[TestClient, ProductProjection, str, dict[str
 
 def _record_readiness(store: ProductProjection) -> None:
     """Record two sync workers, one with 1.0.0 ready and one with a pre-heat error, and the Sync API."""
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     version = store.read_adapter_version(SAMPLE, "1.0.0")
     assert version is not None
     sha256 = version.sha256
@@ -571,7 +571,7 @@ def _record_readiness(store: ProductProjection) -> None:
         )
 
 
-READINESS_STARTED = datetime(2026, 12, 7, 9, 0, tzinfo=timezone.utc)
+READINESS_STARTED = datetime(2026, 12, 7, 9, 0, tzinfo=UTC)
 PUBLIC_CHECK = {
     "status": "degraded",
     "versions_that_cannot_run": 1,

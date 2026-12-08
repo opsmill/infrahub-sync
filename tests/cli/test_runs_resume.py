@@ -10,7 +10,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
 import pytest
@@ -42,8 +42,8 @@ if TYPE_CHECKING:
     from unittest.mock import MagicMock
 
 _RUN_ID = "service-run-1"
-_SAVED_AT = datetime(2026, 11, 12, 10, 15, tzinfo=timezone.utc)
-_REQUESTED_AT = datetime(2026, 11, 12, 11, 2, tzinfo=timezone.utc)
+_SAVED_AT = datetime(2026, 11, 12, 10, 15, tzinfo=UTC)
+_REQUESTED_AT = datetime(2026, 11, 12, 11, 2, tzinfo=UTC)
 
 
 def _interrupted(*, verify_required: bool, resumes: tuple[ResumeResource, ...] = ()) -> RunResource:
@@ -320,7 +320,7 @@ def test_runs_show_prints_no_progress_lines_for_a_run_without_a_write(client: Ma
 
 # --- the automatic resume records (spec 030 T025, contracts/cli-and-web.md) ------------------
 
-_DECIDED_AT = datetime(2026, 11, 23, 21, 4, 11, tzinfo=timezone.utc)
+_DECIDED_AT = datetime(2026, 11, 23, 21, 4, 11, tzinfo=UTC)
 _WORKER_CAUSE = "the worker infrahub-sync-service-3b2f stopped sending heartbeats"
 _CRASH_CAUSE = "Prefect reported the flow run as crashed"
 

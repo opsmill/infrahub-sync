@@ -8,7 +8,7 @@ adapter is built. The schedule is stored with fixed times, so the missed starts 
 from __future__ import annotations
 
 import logging
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
@@ -38,8 +38,8 @@ if TYPE_CHECKING:
     from collections.abc import Callable
     from pathlib import Path
 
-CREATED = datetime(2026, 3, 2, 1, 30, tzinfo=timezone.utc)
-T0 = datetime(2026, 3, 2, 2, tzinfo=timezone.utc)
+CREATED = datetime(2026, 3, 2, 1, 30, tzinfo=UTC)
+T0 = datetime(2026, 3, 2, 2, tzinfo=UTC)
 HOUR = timedelta(hours=1)
 ON_TIME = timedelta(seconds=10)
 
@@ -85,7 +85,7 @@ def _succeeded(outcome: str = "applied") -> Callable[..., tuple[dict[str, Any], 
     def execute(run_id: str, stage: str, *_args: object, **_kwargs: object) -> tuple[dict[str, Any], Any]:
         result = {"run_id": run_id, "stage": stage, "outcome": outcome}
         return result, ExecutionFinishWriteback(
-            phase="applied", outcome=outcome, finished_at=datetime.now(timezone.utc), summary={}, results=result
+            phase="applied", outcome=outcome, finished_at=datetime.now(UTC), summary={}, results=result
         )
 
     return execute
@@ -332,7 +332,7 @@ def _interrupted_with_automatic_resume(api: ScheduleApi, **decision: object) -> 
     assert run is not None
     flow_run_id = run.prefect_executions[-1].flow_run_id
     assert api.projection.claim_execution(run_id, flow_run_id, worker_id=WORKER_ID)
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     record = AutomaticResume.model_validate(
         {
             "run_id": run_id,

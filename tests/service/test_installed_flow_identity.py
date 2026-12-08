@@ -33,8 +33,9 @@ from infrahub_sync.service.orchestration import SERVICE_DEFINITION
 INSTALLED_FLOW_FILE = Path(installed_flow.__file__ or "").resolve()
 
 if TYPE_CHECKING:
+    from typing import Self
+
     from prefect.client.schemas.actions import DeploymentUpdate
-    from typing_extensions import Self
 
 INSTALLED_IDENTITY = "infrahub_sync.service.flow.service_sync_run"
 

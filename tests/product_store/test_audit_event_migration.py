@@ -8,7 +8,7 @@ refused for a missing or invalid token keeps no type, so the event list never re
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta, timezone
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -28,7 +28,7 @@ if TYPE_CHECKING:
     from collections.abc import Iterator
     from pathlib import Path
 
-_NOW = datetime(2026, 11, 6, 10, tzinfo=timezone.utc)
+_NOW = datetime(2026, 11, 6, 10, tzinfo=UTC)
 
 
 def _event(**overrides: Any) -> AuditEvent:  # noqa: ANN401 - field values of any type.

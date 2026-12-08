@@ -2,17 +2,16 @@ from __future__ import annotations
 
 import inspect
 import logging
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from hashlib import sha256
 from pathlib import Path
 from threading import Event, Thread, current_thread
 from types import SimpleNamespace
-from typing import TYPE_CHECKING, Any, Literal, NoReturn, Protocol
+from typing import TYPE_CHECKING, Any, Literal, NoReturn, Protocol, Self
 from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
 
 import httpx
 import pytest
-from typing_extensions import Self
 
 pytest.importorskip("prefect")
 pytest.importorskip("opsmill_prefect_extras")
@@ -213,7 +212,7 @@ def _create_product_run(
             registry_version=version.registry_version,
             package_checksum=version.package_checksum,
             actor="owner",
-            started_at=datetime.now(timezone.utc),
+            started_at=datetime.now(UTC),
             phase="accepted",
             summary={"sync_name": "inventory"},
         )
@@ -244,7 +243,7 @@ def test_worker_rejects_missing_registered_package_before_runtime_construction(
             registry_version=1,
             package_checksum="a" * 64,
             actor="owner",
-            started_at=datetime.now(timezone.utc),
+            started_at=datetime.now(UTC),
             phase="accepted",
         )
     )
@@ -1762,7 +1761,7 @@ def _stage_execution(
             registry_version=version.registry_version,
             package_checksum=version.package_checksum,
             actor="initiator",
-            started_at=datetime.now(timezone.utc),
+            started_at=datetime.now(UTC),
             phase="accepted",
             summary={"sync_name": "inventory"},
         )
@@ -1771,7 +1770,7 @@ def _stage_execution(
     if requester is None:
         append_execution(projection, run_id, link)
     else:
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         receipt = MutationReceipt(
             receipt_id=f"m-{uuid4().hex}",
             actor=projection.create_account(name=requester, password_hash=None, administrator=True).account_id,
@@ -1819,7 +1818,7 @@ def test_a_successful_stage_records_its_result_event_with_the_requesting_actor(
         ExecutionMergeWriteback(results={})
         if stage == "verify"
         else ExecutionFinishWriteback(
-            phase="planned", outcome="planned", finished_at=datetime.now(timezone.utc), summary={}, results={}
+            phase="planned", outcome="planned", finished_at=datetime.now(UTC), summary={}, results={}
         )
     )
 

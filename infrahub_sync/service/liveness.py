@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 from collections.abc import Callable  # noqa: TC003 - constructor default is evaluated at runtime.
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from decimal import Decimal, InvalidOperation
 from typing import Any, Protocol
 
@@ -317,7 +317,7 @@ class RunLivenessReconciler:
         policy: LivenessPolicy,
         work_pool_name: str,
         *,
-        clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
+        clock: Callable[[], datetime] = lambda: datetime.now(UTC),
         submitter: AutomaticResumeSubmitter | None = None,
     ) -> None:
         self._projection = projection

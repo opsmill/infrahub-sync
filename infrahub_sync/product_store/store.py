@@ -11,7 +11,7 @@ import sqlite3
 from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass, replace
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from math import isfinite
 from pathlib import Path, PurePosixPath
@@ -541,7 +541,7 @@ _SELECT_POSTGRESQL_TABLE_COLUMNS = (
 # (NULL) values as different, so every deleted account can have an empty key while two accounts
 # cannot share a name.
 _SQLITE_EXECUTION_TIMESTAMP_FUNCTION = "infrahub_sync_execution_timestamp_microseconds"
-_UNIX_EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
+_UNIX_EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 _CANCELLATION_DEADLINE_ERROR = "execution cancellation recovery deadline is invalid"
 _CANCELLATION_POSITION_ERROR = "execution cancellation position is invalid"
 _SELECT_LATEST_EXECUTION_RESULTS = (
@@ -4399,7 +4399,7 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
             registry_version=1,
             package_checksum=package.checksum(),
             declared_content=package.declared_content(),
-            created_at=datetime.now(timezone.utc),
+            created_at=datetime.now(UTC),
             registered_without_validation=registered_without_validation,
         )
         connection = self._connect()
@@ -4682,7 +4682,7 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
                 try:
                     self._require_active_adapter(cursor, config_id, package, validated)
                     self._require_valid_package(cursor, package, declarations, validated)
-                    now = datetime.now(timezone.utc)
+                    now = datetime.now(UTC)
                     # Read under the lock, before any insert: a known checksum must not end in a
                     # unique violation, which would undo what this transaction records for it.
                     cursor.execute(self._sql(_SELECT_CONFIGURATION_VERSION_BY_CHECKSUM), (config_id, checksum))
@@ -5686,7 +5686,7 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
             if terminal_at is None:
                 writing = True
             else:
-                ended.append(datetime.fromisoformat(str(terminal_at)).astimezone(timezone.utc))
+                ended.append(datetime.fromisoformat(str(terminal_at)).astimezone(UTC))
         return HolderState(writing=writing, write_ended_at=max(ended, default=None))
 
     def create_account(
@@ -7785,7 +7785,7 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
             redact(run_id, secrets),
             redact(flow_run_id, secrets),
             state=None if state is None else redact(state, secrets),
-            observed_at=datetime.now(timezone.utc),
+            observed_at=datetime.now(UTC),
         )
 
     def last_write_actor(self, run_id: str) -> str | None:
@@ -7812,7 +7812,7 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
         """Claim one pending execution; only a canonical Prefect worker UUID is accepted."""
         if not _is_canonical_uuid(worker_id):
             raise ValueError(_INVALID_SERVICE_WORKER_ID)
-        effective_claimed_at = claimed_at if claimed_at is not None else datetime.now(timezone.utc)
+        effective_claimed_at = claimed_at if claimed_at is not None else datetime.now(UTC)
         _require_execution_timestamp(effective_claimed_at)
         admission_deadline_at = effective_claimed_at - timedelta(seconds=admission_ttl_seconds)
         return self._records.claim_execution(
@@ -7854,13 +7854,13 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
 
     def mark_execution_stalled(self, run_id: str, flow_run_id: str, *, stalled_at: datetime | None = None) -> bool:
         """Set the first stall marker while leaving a pre-TTL execution claimable."""
-        effective_stalled_at = stalled_at if stalled_at is not None else datetime.now(timezone.utc)
+        effective_stalled_at = stalled_at if stalled_at is not None else datetime.now(UTC)
         _require_execution_timestamp(effective_stalled_at)
         return self._records.mark_execution_stalled(run_id, flow_run_id, stalled_at=effective_stalled_at)
 
     def abandon_execution(self, run_id: str, flow_run_id: str, *, terminal_at: datetime | None = None) -> bool:
         """CAS an unclaimed execution into the terminal abandoned verdict."""
-        effective_terminal_at = terminal_at if terminal_at is not None else datetime.now(timezone.utc)
+        effective_terminal_at = terminal_at if terminal_at is not None else datetime.now(UTC)
         _require_execution_timestamp(effective_terminal_at)
         return self._records.abandon_execution(run_id, flow_run_id, terminal_at=effective_terminal_at)
 
@@ -7880,7 +7880,7 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
         ``automatic_resume`` and its ``automatic_resume_event`` are inserted in the same
         transaction, only when the verdict is saved (spec 030, FR-013, FR-017).
         """
-        effective_terminal_at = terminal_at if terminal_at is not None else datetime.now(timezone.utc)
+        effective_terminal_at = terminal_at if terminal_at is not None else datetime.now(UTC)
         _require_execution_timestamp(effective_terminal_at)
         return self._records.interrupt_execution(
             run_id,
@@ -7919,7 +7919,7 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
         ``from_state``, because another process moved it first. ``event`` is written with the
         move, and only when the row moved.
         """
-        fields.setdefault("updated_at", datetime.now(timezone.utc))
+        fields.setdefault("updated_at", datetime.now(UTC))
         return self._records.move_automatic_resume(
             run_id, interrupted_flow_run_id, from_state=from_state, to_state=to_state, event=event, **fields
         )
@@ -8065,7 +8065,7 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
         return self._records.cancel_execution(
             run_id,
             flow_run_id,
-            terminal_at=terminal_at if terminal_at is not None else datetime.now(timezone.utc),
+            terminal_at=terminal_at if terminal_at is not None else datetime.now(UTC),
             event=_redacted_event(event, secrets),
         )
 
@@ -8078,7 +8078,7 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
         return self._records.expire_execution_cancellation(
             run_id,
             flow_run_id,
-            terminal_at=terminal_at if terminal_at is not None else datetime.now(timezone.utc),
+            terminal_at=terminal_at if terminal_at is not None else datetime.now(UTC),
         )
 
     def pending_executions(self) -> tuple[tuple[str, PrefectExecutionLink], ...]:
@@ -8147,7 +8147,7 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
             receipt,
             sanitized,
             cancelled_at=cancelled_at,
-            updated_at=datetime.now(timezone.utc),
+            updated_at=datetime.now(UTC),
             events=tuple(_redact_event(event, secrets) for event in events),
         )
 
@@ -8178,18 +8178,18 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
             response_status=response_status,
             response_body=sanitized,
             flow_run_id=None if flow_run_id is None else redact(flow_run_id, secrets),
-            updated_at=datetime.now(timezone.utc),
+            updated_at=datetime.now(UTC),
             event=_redacted_event(event, secrets),
             events=tuple(_redact_event(item, secrets) for item in events),
         )
 
     def claim_mutation(self, receipt_id: str, *, secrets: Sequence[str] = ()) -> bool:
         """Atomically make one retryable receipt the sole in-flight service caller."""
-        return self._records.claim_mutation(redact(receipt_id, secrets), updated_at=datetime.now(timezone.utc))
+        return self._records.claim_mutation(redact(receipt_id, secrets), updated_at=datetime.now(UTC))
 
     def release_mutation(self, receipt_id: str, *, secrets: Sequence[str] = ()) -> None:
         """Make a failed in-flight receipt available for a later retry."""
-        self._records.release_mutation(redact(receipt_id, secrets), updated_at=datetime.now(timezone.utc))
+        self._records.release_mutation(redact(receipt_id, secrets), updated_at=datetime.now(UTC))
 
     def record_audit(self, event: AuditEvent, *, secrets: Sequence[str] = ()) -> None:
         """Append one immutable, secret-safe event that saves nothing else, such as a refusal."""
@@ -9601,7 +9601,7 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
             size=len(sanitized),
             object_key=f"{base}/data",
             manifest_key=f"{base}/manifest.json",
-            created_at=datetime.now(timezone.utc),
+            created_at=datetime.now(UTC),
             visibility=visibility,
         )
         stored = self._records.lookup_artifact_reference(run_id, artifact_id)
@@ -9658,7 +9658,7 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
         record = BootstrapRecord(
             sync_version=sync_version,
             work_pool=work_pool,
-            completed_at=completed_at or datetime.now(timezone.utc),
+            completed_at=completed_at or datetime.now(UTC),
         )
         self._records.write_bootstrap_record(record)
         return record
@@ -9755,7 +9755,7 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
             run_id,
             phase=redact(phase, secrets),
             outcome=redact(outcome, secrets),
-            finished_at=datetime.now(timezone.utc),
+            finished_at=datetime.now(UTC),
             summary=sanitized_summary,
             results=sanitized_results,
         )
@@ -9949,7 +9949,7 @@ def _unavailable_configuration(config_id: str) -> str:
 
 def _now(value: datetime | None) -> datetime:
     """Return the caller's time, or the current time in UTC when the caller gives none."""
-    return datetime.now(timezone.utc) if value is None else value
+    return datetime.now(UTC) if value is None else value
 
 
 def _utc_iso(value: datetime) -> str:
@@ -9958,7 +9958,7 @@ def _utc_iso(value: datetime) -> str:
     ``started_at`` and ``finished_at`` are ranked as text (run lists, the most recently
     applied run). An injected clock that is not UTC would otherwise break that order.
     """
-    return value.astimezone(timezone.utc).isoformat()
+    return value.astimezone(UTC).isoformat()
 
 
 def _execution_timestamp_microseconds(value: str) -> int:
@@ -9967,7 +9967,7 @@ def _execution_timestamp_microseconds(value: str) -> int:
     if parsed.utcoffset() is None:
         msg = "persisted execution timestamps must include a timezone"
         raise ValueError(msg)
-    elapsed = parsed.astimezone(timezone.utc) - _UNIX_EPOCH
+    elapsed = parsed.astimezone(UTC) - _UNIX_EPOCH
     return ((elapsed.days * 86400) + elapsed.seconds) * 1_000_000 + elapsed.microseconds
 
 
@@ -10709,7 +10709,7 @@ def _keyset_parameters(after: tuple[datetime, str]) -> tuple[str, str, str]:
     The clause compares the UTC ISO timestamp twice (strictly older, or equal with a
     smaller identifier), so the timestamp is bound twice before the identifier.
     """
-    when = after[0].astimezone(timezone.utc).isoformat()
+    when = after[0].astimezone(UTC).isoformat()
     return when, when, after[1]
 
 
@@ -10980,7 +10980,7 @@ def _validate_publication(reference: ArtifactReference, manifest: bytes, data: b
 
 
 def _expired(reference: ArtifactReference) -> bool:
-    return reference.expires_at is not None and reference.expires_at <= datetime.now(timezone.utc)
+    return reference.expires_at is not None and reference.expires_at <= datetime.now(UTC)
 
 
 def _matches_reference(reference: ArtifactReference, data: bytes) -> bool:

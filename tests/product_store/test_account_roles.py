@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from hashlib import sha256
 from threading import Barrier
 from typing import TYPE_CHECKING
@@ -54,7 +54,7 @@ def test_environment_accounts_refuse_role_assignments(projection: ProductProject
 
 
 def _receipt(actor: str, resource: str, operation: str, key: str) -> MutationReceipt:
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     return MutationReceipt(
         receipt_id=f"m-{uuid4().hex}",
         actor=actor,

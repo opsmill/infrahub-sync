@@ -5,7 +5,7 @@ from __future__ import annotations
 import copy
 import sys
 import types
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, cast
@@ -671,7 +671,7 @@ class _StubProjection:
                 registry_version=self._binding[1],
                 package_checksum=self._binding[2],
                 actor="owner",
-                started_at=datetime.now(timezone.utc),
+                started_at=datetime.now(UTC),
                 phase="reserved",
             )
         )
@@ -701,7 +701,7 @@ class _StubProjection:
                 registry_version=registry_version,
                 package_checksum=self._binding[2],
                 declared_content=self._package.model_dump(mode="json"),
-                created_at=datetime.now(timezone.utc),
+                created_at=datetime.now(UTC),
             )
         )
 

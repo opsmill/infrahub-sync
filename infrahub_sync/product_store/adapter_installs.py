@@ -26,7 +26,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Final, Literal
 
 from infrahub_sync.product_store.adapter_sources_stored import remove_source
@@ -348,7 +348,7 @@ def utc_iso(value: datetime) -> str:
     if value.utcoffset() is None:
         msg = "adapter history timestamps must include a timezone"
         raise ValueError(msg)
-    return value.astimezone(timezone.utc).isoformat()
+    return value.astimezone(UTC).isoformat()
 
 
 def _active_from_row(row: Sequence[Any]) -> ActiveVersion:

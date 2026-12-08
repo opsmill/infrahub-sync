@@ -11,7 +11,7 @@ from __future__ import annotations
 import re
 from collections import deque
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from typing import TYPE_CHECKING, Any, Protocol
 
@@ -168,7 +168,7 @@ def branch_review_branch(schedule_name: str, schedule_id: str, start: datetime) 
     attempts of one start derive the same name. A schedule name may hold ``..``, which a Git
     reference, and so an Infrahub branch name, refuses: each run of dots becomes one dot.
     """
-    start_utc = start.astimezone(timezone.utc)
+    start_utc = start.astimezone(UTC)
     digest = sha256(f"{schedule_id}:{start_utc.isoformat()}".encode()).hexdigest()[:6]
     name = _DOT_RUN.sub(".", schedule_name)
     return f"sync/{name}-{start_utc:%Y%m%d}-{digest}"

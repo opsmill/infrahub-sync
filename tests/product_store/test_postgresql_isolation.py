@@ -10,14 +10,13 @@ from __future__ import annotations
 
 import re
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from hashlib import sha256
 from pathlib import Path
 from threading import Barrier
-from typing import Any
+from typing import Any, Self
 
 import pytest
-from typing_extensions import Self
 
 from tests.product_store import postgresql_isolation
 from tests.product_store.postgresql_isolation import (
@@ -416,7 +415,7 @@ def test_postgresql_two_reconcilers_moving_one_automatic_resume_record_move_it_o
     def connect() -> Any:  # noqa: ANN401 - the provider's own connection wrapper.
         return PsycopgConnectionFactory(psycopg.connect)(schema.dsn)
 
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     run_id, flow_run_id = "run-automatic-resume", "flow-interrupted"
     schema.create()
     try:
@@ -486,7 +485,7 @@ def _withdraw_race_receipt(run_id: str, operation: str) -> Any:  # noqa: ANN401 
     # pylint: disable-next=import-outside-toplevel
     from infrahub_sync.product_store import MutationReceipt
 
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     return MutationReceipt(
         receipt_id=f"m-{operation}-{run_id}",
         actor="operator",
@@ -528,7 +527,7 @@ def _race_withdrawal_against_apply() -> list[dict[str, Any]]:
     def connect() -> Any:  # noqa: ANN401 - the provider's own connection wrapper.
         return PsycopgConnectionFactory(psycopg.connect)(schema.dsn)
 
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     rounds: list[dict[str, Any]] = []
     schema.create()
     try:

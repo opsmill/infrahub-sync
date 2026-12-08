@@ -7,7 +7,7 @@ import re
 import socket
 import sqlite3
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from importlib.metadata import version as installed_version
 from pathlib import Path
@@ -322,7 +322,7 @@ def test_removed_format_receipts_replay_only_accepted_responses(
         config_id=version.config_id,
         registry_version=version.registry_version,
         package_checksum=version.package_checksum,
-        started_at=datetime.now(timezone.utc),
+        started_at=datetime.now(UTC),
         phase="planned",
     )
     if operation in {"plan", "sync"}:
@@ -355,7 +355,7 @@ def test_removed_format_receipts_replay_only_accepted_responses(
         run_id=run.run_id,
         body=body,
         reason=request.reason,
-        now=datetime.now(timezone.utc),
+        now=datetime.now(UTC),
     )
     projection.reserve_mutation(
         receipt, run=run if target is None else None, admit_write=operation in {"sync", "apply"}
@@ -456,7 +456,7 @@ def _settle_open_executions(projection: ProductProjection, run_id: str) -> None:
             run_id,
             link.flow_run_id,
             worker_id=_PLAN_WORKER_ID,
-            terminal_at=datetime.now(timezone.utc),
+            terminal_at=datetime.now(UTC),
             terminal_state="completed",
             terminal_outcome="succeeded",
             writeback=ExecutionMergeWriteback(results={"plan": {"outcome": "planned"}}),
@@ -483,7 +483,7 @@ def test_worker_published_plan_is_retrievable_through_an_independent_api_project
             registry_version=version.registry_version,
             package_checksum=version.package_checksum,
             actor=account_identifier(api_projection, "owner"),
-            started_at=datetime(2026, 8, 29, 12, tzinfo=timezone.utc),
+            started_at=datetime(2026, 8, 29, 12, tzinfo=UTC),
             phase="accepted",
         )
     )
@@ -634,7 +634,7 @@ def test_reserved_apply_retry_replays_after_the_plan_artifact_expires(
     with sqlite3.connect(tmp_path / "product-records.sqlite3") as connection:
         connection.execute(
             "UPDATE artifact_refs SET expires_at = ? WHERE run_id = ? AND artifact_id = ?",
-            ((datetime.now(timezone.utc) - timedelta(seconds=1)).isoformat(), run_id, PLAN_ARTIFACT_ID),
+            ((datetime.now(UTC) - timedelta(seconds=1)).isoformat(), run_id, PLAN_ARTIFACT_ID),
         )
     recovered = client.post(f"/runs/{run_id}/apply", headers=headers, json=body)
 
@@ -865,7 +865,7 @@ def test_cancel_refuses_run_without_execution_without_reserving_receipt(
             operation="plan",
             configuration_reference="legacy",
             actor=account_identifier(projection, "owner"),
-            started_at=datetime(2026, 8, 29, 12, tzinfo=timezone.utc),
+            started_at=datetime(2026, 8, 29, 12, tzinfo=UTC),
             phase="accepted",
         )
     )
@@ -1072,7 +1072,7 @@ def test_cancel_append_during_observation_never_targets_the_stale_execution(
                     flow_run_id=new_flow_run_id,
                     purpose="verify",
                     attempt=1,
-                    submitted_at=datetime.now(timezone.utc),
+                    submitted_at=datetime.now(UTC),
                 ),
             )
             appended = True
@@ -1118,7 +1118,7 @@ def test_run_resource_exposes_liveness_without_private_worker_or_receipt_ids(
         run_id,
         flow_run_id,
         worker_id="8c1da53d-0e6b-4d3d-a0f1-97b6a9ccebf0",
-        claimed_at=datetime(2026, 8, 29, 12, tzinfo=timezone.utc),
+        claimed_at=datetime(2026, 8, 29, 12, tzinfo=UTC),
     )
     cancelled = client.post(
         f"/runs/{run_id}/cancel",
@@ -1178,7 +1178,7 @@ def test_public_run_resource_is_a_self_contained_projection_of_the_product_run_c
         run_id="public-contract-run",
         operation="plan",
         configuration_reference="legacy",
-        started_at=datetime(2026, 8, 29, 12, tzinfo=timezone.utc),
+        started_at=datetime(2026, 8, 29, 12, tzinfo=UTC),
         phase="accepted",
     )
     public_run = public_run_resource(product_run)
@@ -1249,7 +1249,7 @@ def test_cancellation_remote_success_then_crash_resumes_same_intent(
                 flow_run_id="flow-racing-cancellation-retry",
                 purpose="verify",
                 attempt=1,
-                submitted_at=datetime.now(timezone.utc),
+                submitted_at=datetime.now(UTC),
             ),
         )
     recovered = client.post(f"/runs/{run_id}/cancel", headers=headers, json=body)
@@ -1634,7 +1634,7 @@ def test_stable_not_found_expired_unavailable_and_degraded_prefect_reads(
     unavailable_response = client.get(f"/runs/{run_id}/artifacts/unavailable", headers=headers)
     missing_artifact = client.get(f"/runs/{run_id}/artifacts/missing", headers=headers)
 
-    expired_at = datetime.now(timezone.utc) - timedelta(seconds=1)
+    expired_at = datetime.now(UTC) - timedelta(seconds=1)
     with sqlite3.connect(tmp_path / "product-records.sqlite3") as connection:
         connection.execute(
             "UPDATE artifact_refs SET expires_at = ? WHERE run_id = ? AND artifact_id = ?",
@@ -1935,7 +1935,7 @@ def test_the_server_cannot_emit_a_field_its_public_resource_does_not_declare() -
         run_id="run-bounded-boundary",
         operation="plan",
         configuration_reference="config-001@1",
-        started_at=datetime.now(timezone.utc),
+        started_at=datetime.now(UTC),
         phase="accepted",
     )
 
@@ -2023,7 +2023,7 @@ def test_the_client_still_reads_a_run_resource_from_a_newer_server() -> None:
         "run_id": "run-forward-compatible",
         "operation": "plan",
         "configuration_reference": "config-001@1",
-        "started_at": datetime.now(timezone.utc).isoformat(),
+        "started_at": datetime.now(UTC).isoformat(),
         "phase": "accepted",
         "field_from_a_newer_server": "readable",
     }
@@ -2102,7 +2102,7 @@ def test_a_run_with_an_empty_reason_is_refused(
 
 # GET /runs (US1): the run list, its filters, its paging, and the stored destination branch.
 READ = {"Authorization": f"Bearer {OWNER_TOKEN}"}
-_LIST_T0 = datetime(2026, 11, 4, 9, tzinfo=timezone.utc)
+_LIST_T0 = datetime(2026, 11, 4, 9, tzinfo=UTC)
 
 
 def _package_variant(*, name: str = "registered-inventory", branch: str | None = None) -> ConfigurationPackage:
@@ -2935,7 +2935,7 @@ def test_an_execution_recorded_before_the_plan_step_timings_returns_plan_step_nu
 
 def test_the_client_keeps_a_plan_step_part_and_field_from_a_newer_server() -> None:
     """A part or a field a later Sync API adds does not fail an older client (research R14)."""
-    started_at = datetime(2026, 11, 16, 10, 0, tzinfo=timezone.utc)
+    started_at = datetime(2026, 11, 16, 10, 0, tzinfo=UTC)
     payload = {
         "running": "publishing",
         "parts": {
@@ -2993,7 +2993,7 @@ def test_the_run_list_filters_on_the_trigger_and_the_schedule_and_returns_the_ru
     api = schedule_api(monkeypatch, tmp_path)
     read = {"Authorization": f"Bearer {SCHEDULE_OWNER_TOKEN}"}
     schedule_id = api.create(write_target="default-branch")["schedule_id"]
-    start = datetime(2027, 1, 5, 1, tzinfo=timezone.utc)
+    start = datetime(2027, 1, 5, 1, tzinfo=UTC)
     scheduled = api.scheduled_run(schedule_id, start)
     manual = api.client.post(
         "/runs",
