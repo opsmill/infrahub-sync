@@ -1,0 +1,98 @@
+tests/integration/test_adapter_preheat_postgresql.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 12,35
+examples/prefect_remote_run/README.md
+  s_a92f64a5701aea::t_213645396ddec3 36
+tests/test_task_names_in_docs.py
+  s_a92f64a5701aea::t_4d0f87be074768 28,33
+tests/service/test_config_routes.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 7,1319
+  s_a92f64a5701aea::t_2dd49e14b6449c 1531
+development/README.md
+  s_a92f64a5701aea::t_213645396ddec3 49
+docs/docs/contributing.mdx
+  s_a92f64a5701aea::t_0d6f429d5edd3f 12,59-60,111,184
+changelog/+drop-python-310.removed.md
+  s_a92f64a5701aea::t_55d67bc0f4fe8b 1
+tests/service/test_health.py
+  s_a92f64a5701aea::t_87926477b53bf8 144
+  s_a92f64a5701aea::t_9f51b49aa70f18 10,46,50
+tests/service/test_schedule_cadence.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 6
+tests/service/test_schedule_routes.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 6,188,230,359,433,856,903,960
+  s_a92f64a5701aea::t_2dd49e14b6449c 88
+tasks/__init__.py
+  s_a92f64a5701aea::t_c2ab8eabde0136 12
+docs/docs/installation.mdx
+  s_a92f64a5701aea::t_0d6f429d5edd3f 46
+.github/workflows/workflow-linter.yml
+  s_a92f64a5701aea::t_8fc282581e6979 85,94,97
+tasks/linter.py
+  s_a92f64a5701aea::t_8c3fe3e4f398d5 17-19,22-23,56,170
+tasks/tests.py
+  s_a92f64a5701aea::t_6f8d165abd44e8 1,16-23,41-42,45
+  s_a92f64a5701aea::t_9f51b49aa70f18 24
+infrahub_sync/potenda/__init__.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 8,504
+  s_a92f64a5701aea::t_122d27d03c5c21 494
+tests/service/test_schedule_next_starts.py
+  s_a92f64a5701aea::t_2dd49e14b6449c 41
+  s_a92f64a5701aea::t_9f51b49aa70f18 5,21
+tests/image/test_version_policy.py
+  s_a92f64a5701aea::t_dc53dff5a33693 122,127,131-133
+  s_a92f64a5701aea::t_89d698f56140f4 134-135
+.yamllint.yml
+  s_a92f64a5701aea::t_213645396ddec3 19-20
+docs/docs/development/knowledge/repository-tour.md
+  s_a92f64a5701aea::t_213645396ddec3 57-58,617
+tests/test_task_inventory.py
+  s_a92f64a5701aea::t_2efa54933c384e 76-77
+tests/test_unit_tier.py
+  s_a92f64a5701aea::t_145e0f5d09720f 86-87
+  s_a92f64a5701aea::t_6f8d165abd44e8 84,90
+  s_a92f64a5701aea::t_dc53dff5a33693 105
+pyproject.toml
+  s_a92f64a5701aea::t_b98d91739dc278 8,78,86,90,92-94,101-102,109-110,132-134
+  s_a92f64a5701aea::t_145e0f5d09720f 395
+  s_a92f64a5701aea::t_6f9eebf9b9609a 446
+.github/workflows/workflow-tests.yml
+  s_a92f64a5701aea::t_8fc282581e6979 66,126,140-141,143-144,146-155
+tests/test_linter_tasks.py
+  s_a92f64a5701aea::t_d80ce4645197ca 62-63,66-67
+infrahub_sync/service/worker.py
+  s_a92f64a5701aea::t_095251e2c05e8d 513
+  s_a92f64a5701aea::t_9f51b49aa70f18 18,359
+docs/docs/development/knowledge/quality-gates.md
+  s_a92f64a5701aea::t_1fc38d9fc12789 59,61,100
+tests/dev_stack/smoke/test_scheduled_run.py
+  s_a92f64a5701aea::t_2dd49e14b6449c 265
+docs/docs/development/guidelines/testing-tiers.md
+  s_a92f64a5701aea::t_e4f574b91cbc43 63-64
+  s_a92f64a5701aea::t_82a9eeef522cf3 16,35-36,74
+.gitignore
+  s_a92f64a5701aea::t_213645396ddec3 36
+AGENTS.md
+  s_a92f64a5701aea::t_fc8f4a631f445d 16,26,41-44,68,134,230,253
+tests/test_benchmark_runner.py
+  s_a92f64a5701aea::t_9f51b49aa70f18 16,19,296,678,691,701,724,740,758,783,797,813,826
+tasks/bench.py
+  s_a92f64a5701aea::t_8a31c1c2e73555 384,595
+uv.lock
+  s_a92f64a5701aea::t_2d7fc5cd9f7c0c 3,7,83,270,697,785-786,799,918,945,965-966,968,978,994-1000,1003-1004,1009-1010,1013,1018-1020,1028,1030,1045,1047-1048,1056,1230,1590,1597,1615,1629,1657,1672,1682,2063,2105,2270
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "5ebd9c1978846b7807d98bb9744d4245a4e9fac9",
+  "prompts": {},
+  "sessions": {
+    "s_a92f64a5701aea": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b6646cdc-761f-49ae-8ecb-fd1a240d5946",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
