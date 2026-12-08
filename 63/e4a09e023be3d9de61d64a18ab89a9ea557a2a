@@ -1,0 +1,46 @@
+frontend/src/features/runs/RunPage.tsx
+  s_f029e0e96f516c::t_ad31fbba1df402 588-592
+  s_f10e9ff6ff74a4::t_3cdfd812a02f23 671,745
+dev/adr/0066-built-in-roles-grant-the-operations-of-an-account.md
+  s_f029e0e96f516c::t_fd28b11e31745e 31-32
+dev/specs/034-delegate-account-roles/contracts/authorization.md
+  s_f029e0e96f516c::t_9bf7f5c78ebeaa 9
+dev/specs/034-delegate-account-roles/spec.md
+  s_f029e0e96f516c::t_04baa54c7b8a5f 52
+docs/docs/reference/sync-http-api.mdx
+  s_f029e0e96f516c::t_9a1fcdf7c64414 111-112,115-117,1819
+frontend/src/api/types.generated.ts
+  s_f029e0e96f516c::t_2ba4289266cb98 3034
+frontend/src/features/runs/RunAccess.test.tsx
+  s_f029e0e96f516c::t_b0ededbb9d47a5 49,238,242-243,259,263,296,320,334,367
+infrahub_sync/account_roles.py
+  s_f029e0e96f516c::t_abb5daced7dc25 72-73,101-108
+infrahub_sync/service/route_permissions.py
+  s_f029e0e96f516c::t_a7b3dbf17746bb 98-99
+infrahub_sync/service/service.py
+  s_f029e0e96f516c::t_8b3cf9a95c96bc 23,426,2243,2245,2249-2250
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "63e4a09e023be3d9de61d64a18ab89a9ea557a2a",
+  "prompts": {},
+  "sessions": {
+    "s_f029e0e96f516c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f5607306-e3e7-4a52-bd7f-4f555dc38226",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    },
+    "s_f10e9ff6ff74a4": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-ad57be36dc132e6f6",
+        "model": "unknown"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
