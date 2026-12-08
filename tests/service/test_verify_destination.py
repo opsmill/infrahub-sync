@@ -242,7 +242,7 @@ def _harness(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, purpose: str = 
     return harness
 
 
-def _execute(harness: _Harness, stage: Literal["verify", "apply"], *, approved: str) -> dict[str, Any]:
+def _execute(harness: _Harness, stage: Literal["verify", "apply"], *, reviewed: str) -> dict[str, Any]:
     """Drive one stage at the production boundary, before remote exception sanitization."""
     publish_plan_directory(harness.projection, RUN_ID, harness.run_dir)
     # The flow binds the redaction list of the run before its stage; the released values enter it.
@@ -252,7 +252,7 @@ def _execute(harness: _Harness, stage: Literal["verify", "apply"], *, approved: 
             stage,
             *harness.binding,
             None,
-            approved if stage == "apply" else None,
+            reviewed if stage == "apply" else None,
             confirm_writes=stage == "apply",
             secrets=[],
             projection=harness.projection,
@@ -367,18 +367,18 @@ def test_verify_and_apply_fail_on_the_same_named_check(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, case: str
 ) -> None:
     harness = _harness(tmp_path, monkeypatch)
-    # Approved before the break, as an operator approves the plan they reviewed.
-    approved = harness.recorded_checksum
+    # Recorded before the break, as an operator gives the checksum of the plan they reviewed.
+    reviewed = harness.recorded_checksum
     check, breaks = _BREAKS[case]
     breaks(harness)
     if check != "plan_checksum":
         # A re-recorded manifest is the plan the operator would now be applying.
-        approved = harness.recorded_checksum
+        reviewed = harness.recorded_checksum
 
     with pytest.raises(Exception) as verified:
-        _execute(harness, "verify", approved=approved)
+        _execute(harness, "verify", reviewed=reviewed)
     with pytest.raises(Exception) as applied:
-        _execute(harness, "apply", approved=approved)
+        _execute(harness, "apply", reviewed=reviewed)
 
     assert failed_checks(verified.value) == (check,), repr(verified.value)
     assert failed_checks(applied.value) == (check,), repr(applied.value)
@@ -389,9 +389,9 @@ def test_every_check_passes_on_an_unchanged_destination(tmp_path: Path, monkeypa
     """The control for the parity cases: the same fixture, unbroken, verifies and then applies."""
     harness = _harness(tmp_path, monkeypatch)
 
-    verified = _execute(harness, "verify", approved=harness.recorded_checksum)
+    verified = _execute(harness, "verify", reviewed=harness.recorded_checksum)
     assert harness.writes == []
-    _execute(harness, "apply", approved=harness.recorded_checksum)
+    _execute(harness, "apply", reviewed=harness.recorded_checksum)
 
     assert verified["checks"] == ALL_CHECKS
     assert verified["destination_checked"] is True
@@ -457,14 +457,14 @@ def test_a_verify_of_a_torn_plan_records_the_failed_check(tmp_path: Path, monkey
 @pytest.mark.parametrize("case", ["torn_operations", "destination_binding", "lineage"])
 def test_a_refused_apply_records_the_failed_check(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, case: str) -> None:
     harness = _harness(tmp_path, monkeypatch, purpose="apply")
-    approved = harness.recorded_checksum
+    reviewed = harness.recorded_checksum
     check, breaks = _BREAKS[case]
     breaks(harness)
     publish_plan_directory(harness.projection, RUN_ID, harness.run_dir)
 
     # A refusal with a recorded next action ends as a Failed state; any other one raises.
     with suppress(RuntimeError):
-        service_sync_run.fn(RUN_ID, "apply", *harness.binding, expected_checksum=approved, confirm_writes=True)
+        service_sync_run.fn(RUN_ID, "apply", *harness.binding, expected_checksum=reviewed, confirm_writes=True)
 
     stored = _stored(harness)
     assert stored.phase == "apply-failed"

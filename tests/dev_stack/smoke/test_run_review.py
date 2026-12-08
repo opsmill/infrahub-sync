@@ -1,4 +1,4 @@
-"""Review parity: what an operator can read about a run before approving its writes.
+"""Review parity: what an operator can read about a run before applying its writes.
 
 Everything here stops short of an apply. The saved plan is reviewed through the CLI in
 summary and in detail, the bounded wait is proved to expire without touching the remote

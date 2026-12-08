@@ -239,8 +239,8 @@ it.each([
 ] as const)("shows an account with %s the permitted actions on another account's plan", async (_, permissions, expected) => {
   const paths = openPage([...permissions]);
   await screen.findByRole("heading", { name: "Inventory" });
-  const actions = ["Withdraw plan", "Approve the plan", "Apply 1 change", "Check the plan"].filter(
-    (name) => screen.queryByRole("button", { name })
+  const actions = ["Withdraw plan", "Apply 1 change", "Check the plan"].filter((name) =>
+    screen.queryByRole("button", { name })
   );
   expect(actions.sort()).toEqual([...expected].sort());
   expect(Boolean(screen.queryByRole("heading", { name: /Files kept for this run/ }))).toBe(

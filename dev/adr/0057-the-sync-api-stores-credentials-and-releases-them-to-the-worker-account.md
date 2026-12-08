@@ -1,6 +1,6 @@
 # 57. The Sync API stores credentials and releases them to the worker account
 
-**Status**: Accepted
+**Status**: Accepted; amended by [ADR 0071](0071-plan-approval-is-removed.md) — `approve` no longer exists, and a configuration version keeps no approvals. The body below is unchanged.
 **Date**: 2026-11-21
 **Source**: `dev/specs/027-stored-credentials/research.md` (R1 to R7, R11, R12),
 `dev/specs/027-stored-credentials/spec.md` (FR-004, FR-005, FR-007, FR-017, FR-021),

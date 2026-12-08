@@ -1,6 +1,6 @@
 # 29. The development stack is one Compose file with profiles, run by one `dev` namespace
 
-**Status**: Accepted
+**Status**: Accepted; amended by [ADR 0071](0071-plan-approval-is-removed.md) — the development stack no longer sets the approval setting `${REQUIRE_APPROVAL-false}`. The body below is unchanged.
 **Date**: 2026-10-22, amended 2026-11-17 (see [Amendment, 2026-11-17](#amendment-2026-11-17-presets-decide-the-profiles))
 **Source**: `dev/specs/archive/008-prefect-from-sync-image/research.md` (R5, R6, R7),
 `dev/specs/archive/008-prefect-from-sync-image/spec.md` (D-6, D-8, D-9, D-10, D-12)

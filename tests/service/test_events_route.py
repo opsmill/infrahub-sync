@@ -460,7 +460,7 @@ def test_a_planned_and_applied_run_reads_back_its_timeline(events_api: tuple[Tes
     applied = client.post(
         f"/runs/{run_id}/apply",
         headers={**READ, "Idempotency-Key": "events-apply"},
-        json={"expected_checksum": "a" * 64, "reason": "approved", "confirm_writes": True},
+        json={"expected_checksum": "a" * 64, "reason": "reviewed", "confirm_writes": True},
     )
     assert applied.status_code == 202, applied.text
     _finish_open_execution(projection, run_id, "apply")

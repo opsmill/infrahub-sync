@@ -1,6 +1,6 @@
 # 46. Saved plan format 5 records an emptied one-peer relationship
 
-**Status**: Accepted
+**Status**: Accepted; amended by [ADR 0071](0071-plan-approval-is-removed.md) — a saved plan is no longer approved; it is read, verified, applied and resumed by its checksum. The body below is unchanged.
 **Date**: 2026-11-16
 **Source**: `dev/specs/019-second-plan-real-changes/spec.md` (FR-005 to FR-013a, User Story 2),
 `dev/specs/019-second-plan-real-changes/research.md` (R4 to R8),

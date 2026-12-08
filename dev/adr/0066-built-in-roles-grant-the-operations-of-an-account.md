@@ -1,6 +1,6 @@
 # 66. Built-in roles grant the operations of an account
 
-**Status**: Accepted
+**Status**: Accepted; amended by [ADR 0071](0071-plan-approval-is-removed.md) — no role or account approves a plan; the separation of planning, approving and applying no longer applies. The body below is unchanged.
 **Date**: 2026-12-07
 **Source**: `dev/specs/034-delegate-account-roles/spec.md` (FR-01 to FR-10, SC-01 to SC-05),
 `dev/specs/034-delegate-account-roles/contracts/authorization.md`,

@@ -1,6 +1,6 @@
 # 36. `verify` runs every pre-write check of `apply` through one shared gate
 
-**Status**: Accepted
+**Status**: Accepted; amended by [ADR 0071](0071-plan-approval-is-removed.md) — no plan approval exists, so the statement that `verify` does not approve the plan no longer applies. The body below is unchanged.
 **Date**: 2026-11-14
 **Source**: `dev/specs/archive/014-plan-approval/research.md` (R1, R2, R3, R4, R5)
 

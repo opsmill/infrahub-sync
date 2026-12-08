@@ -1,8 +1,5 @@
 """Service-wide settings of the Sync API that admission reads per request.
 
-``INFRAHUB_SYNC_REQUIRE_APPROVAL`` is no longer read: ``apply``, ``sync``, ``runs resume`` and
-schedules need no approved plan, and no value of it stops the service (spec 035).
-
 ``INFRAHUB_SYNC_WEB_DIRECTORY`` names the directory of the built web interface. It is read once,
 when the service application is built, and never stops the service: a value that names no usable
 directory is logged and treated as unset.

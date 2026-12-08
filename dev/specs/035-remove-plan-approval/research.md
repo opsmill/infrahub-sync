@@ -29,7 +29,7 @@ approval and stay:
 | Infrahub's proposed change state `approved`, `BranchReviewKeptCause` `approved`, and the start outcome `skipped-approved-change-open` | `infrahub_sync/service/branch_review.py`, `infrahub_sync/product_store/models.py`, `infrahub_sync/product_store/store.py`, `frontend/src/domain/schedule*.ts` and their tests |
 | The role request decision `approve` / `decline` and its state `approved` (spec 034) | `infrahub_sync/cli_accounts.py`, `infrahub_sync/service/account_actions.py`, `infrahub_sync/client/models.py`, `infrahub_sync/product_store/`, `frontend/src/features/accounts/RoleRequests.tsx`, `RoleDialog.tsx` and their tests |
 | A person approving an agent's work, in agent tooling | `.specify/`, `.agents/`, `.claude/` |
-| Records of earlier work | `dev/specs/` except this spec, `dev/adr/0037-*`, `0052-*`, `0056-*`, `docs/versioned_docs/` (V2), `changelog/`, `CHANGELOG.md`, `docs/docs/release-notes/` |
+| Records of earlier work. Accepted ADR bodies are records: an ADR whose approval part no longer holds carries "amended by ADR 0071" in its status line, and its body is unchanged | `dev/specs/` except this spec, `dev/adr/0037-*`, `0052-*`, `0056-*`, and the bodies of `dev/adr/0027-*`, `0029-*`, `0033-*`, `0036-*`, `0038-*`, `0046-*`, `0050-*`, `0057-*`, `0066-*` and their summaries in `dev/adr/README.md`, `docs/versioned_docs/` (V2), `changelog/`, `CHANGELOG.md`, `docs/docs/release-notes/` |
 
 - **Decision**: the final check (Task 9) runs `git grep -niE approv` with the record paths
   excluded and reviews each remaining file against this table. Anything not in the table is

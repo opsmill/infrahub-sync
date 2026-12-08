@@ -1,6 +1,6 @@
 # 50. A record holds an account identifier, and a deletion empties the account row
 
-**Status**: Accepted
+**Status**: Accepted; amended by [ADR 0071](0071-plan-approval-is-removed.md) — runs no longer hold `approved_by` or `approval_reason`, so no approval keeps an account identifier. The body below is unchanged.
 **Date**: 2026-11-18
 **Source**: `dev/specs/archive/022-local-accounts/spec.md` (decisions D-6, D-8 and D-10,
 FR-024, FR-030 to FR-033), `dev/specs/archive/022-local-accounts/research.md` (R1, R7, R8),

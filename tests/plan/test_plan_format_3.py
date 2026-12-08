@@ -297,8 +297,8 @@ def test_applying_a_format_3_plan_reaches_the_write(tmp_path: Path) -> None:
 # The review surfaces carry the recorded id
 # ---------------------------------------------------------------------------------------
 #
-# A reviewer approves an apply from what these two render. An id that reached the artifact
-# but not the review would mean approving a write whose target was never shown.
+# A reviewer decides on an apply from what these two render. An id that reached the artifact
+# but not the review would mean applying a write whose target was never shown.
 
 
 def test_the_plan_operation_resource_carries_the_recorded_id() -> None:

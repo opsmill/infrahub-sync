@@ -1,6 +1,6 @@
 # 38. Cancelling a finished plan withdraws it, and a cancelled run is never applied
 
-**Status**: Accepted
+**Status**: Accepted; amended by [ADR 0071](0071-plan-approval-is-removed.md) — `approve` no longer exists, so a withdrawn plan keeps no approval and `approve` refuses nothing. The body below is unchanged.
 **Date**: 2026-11-14
 **Source**: `dev/specs/archive/014-plan-approval/research.md` (R11)
 

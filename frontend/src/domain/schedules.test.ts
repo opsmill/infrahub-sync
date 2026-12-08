@@ -361,7 +361,6 @@ describe("scheduleErrorField", () => {
     ["schedule-timezone-invalid", "timezone"],
     ["schedule-name-in-use", "name"],
     ["schedule-exists-for-configuration", "config_id"],
-    ["approval-required-for-schedule", null],
     ["schedule-branch-declared", "write_target"],
     ["schedule-left-out-not-applicable", "write_when_left_out"],
     ["configuration-version-not-found", "registry_version"],

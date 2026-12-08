@@ -98,12 +98,12 @@
 
 ## Phase 8: Polish and cross-cutting checks
 
-- [ ] T040 Run `git grep -niE approv -- ':!dev/specs' ':!changelog' ':!CHANGELOG.md' ':!docs/docs/release-notes' ':!docs/versioned_docs' ':!dev/adr/0037-*' ':!dev/adr/0052-*' ':!dev/adr/0056-*' ':!.specify' ':!.agents' ':!.claude'` and check every file left against the table of research R2. Remove every mention of Sync plan approval that remains. Also check `git grep -niE approv -- dev/specs/035-remove-plan-approval` is only this spec's own text.
-- [ ] T041 Run the role request tests: `uv run pytest tests -q -k "role_request or role_requests or decide_role"` and `pnpm --dir frontend test RoleRequests RoleDialog`; pass.
-- [ ] T042 Run `uv run invoke format`, `uv run invoke lint`, `uv run ruff check .`; exit 0.
-- [ ] T043 Run `uv run invoke tests.tests-unit` through `ctx_execute` with `| tail -80`, and `uv run invoke tests.check-310`; pass. Record any leg that cannot run.
-- [ ] T044 Run `uv run infrahub-sync --help`, `uv run infrahub-sync configs --help`, `uv run infrahub-sync runs --help`: no `approve`.
-- [ ] T045 Commit any fix-ups: `chore: remove the last mentions of plan approval`. List in the implementation report: the PostgreSQL evidence that is missing (critique E4), the follow-up for `settings.requireApproval` in the Helm chart repository (critique E5), the constitution version collision with `feat/git-only-adapter-alpha` (research R7), and the rebase onto `feature/v3-develop` after #466 merges (research R5).
+- [X] T040 Run `git grep -niE approv -- ':!dev/specs' ':!changelog' ':!CHANGELOG.md' ':!docs/docs/release-notes' ':!docs/versioned_docs' ':!dev/adr/0037-*' ':!dev/adr/0052-*' ':!dev/adr/0056-*' ':!.specify' ':!.agents' ':!.claude'` and check every file left against the table of research R2. Remove every mention of Sync plan approval that remains. Also check `git grep -niE approv -- dev/specs/035-remove-plan-approval` is only this spec's own text.
+- [X] T041 Run the role request tests: `uv run pytest tests -q -k "role_request or role_requests or decide_role"` and `pnpm --dir frontend test RoleRequests RoleDialog`; pass.
+- [X] T042 Run `uv run invoke format`, `uv run invoke lint`, `uv run ruff check .`; exit 0.
+- [X] T043 Run `uv run invoke tests.tests-unit` through `ctx_execute` with `| tail -80`, and `uv run invoke tests.check-310`; pass. Record any leg that cannot run.
+- [X] T044 Run `uv run infrahub-sync --help`, `uv run infrahub-sync configs --help`, `uv run infrahub-sync runs --help`: no `approve`.
+- [X] T045 Commit any fix-ups: `chore: remove the last mentions of plan approval`. List in the implementation report: the PostgreSQL evidence that is missing (critique E4), the follow-up for `settings.requireApproval` in the Helm chart repository (critique E5), the constitution version collision with `feat/git-only-adapter-alpha` (research R7), and the rebase onto `feature/v3-develop` after #466 merges (research R5).
 
 ## Dependencies
 

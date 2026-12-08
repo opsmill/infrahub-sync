@@ -1,6 +1,6 @@
 # 33. An event is saved in the same transaction as the decision it records
 
-**Status**: Accepted
+**Status**: Accepted; amended by [ADR 0071](0071-plan-approval-is-removed.md) — the approval record, `record_approval` and the refusal event of `approve_run` no longer exist. The body below is unchanged.
 **Date**: 2026-11-14
 **Source**: `dev/specs/archive/012-sync-run-events-logs/research.md` (R2, R6, R10),
 `dev/specs/archive/012-sync-run-events-logs/data-model.md` ("Event")

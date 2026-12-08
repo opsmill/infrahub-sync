@@ -625,7 +625,7 @@ def test_reserved_apply_retry_replays_after_the_plan_artifact_expires(
     headers = {**AUTH, "Idempotency-Key": "apply-expired-plan-retry"}
     body = {
         "expected_checksum": plan.checksum,
-        "reason": "approved before retention elapsed",
+        "reason": "reviewed before retention elapsed",
         "confirm_writes": True,
     }
     orchestration.fail_after_accept_once = True
@@ -1321,7 +1321,7 @@ def test_cancel_treats_expired_and_terminal_links_as_non_cancellable(
     applied = client.post(
         f"/runs/{run_id}/apply",
         headers={**AUTH, "Idempotency-Key": "apply-before-expiry"},
-        json={"expected_checksum": plan.checksum, "reason": "approved", "confirm_writes": True},
+        json={"expected_checksum": plan.checksum, "reason": "reviewed", "confirm_writes": True},
     )
     plan_flow_run_id = created.json()["orchestration"][-1]["flow_run_id"]
     apply_flow_run_id = applied.json()["orchestration"][-1]["flow_run_id"]
@@ -1355,22 +1355,22 @@ def test_run_authorization_apply_verify_and_cancel(  # noqa: PLR0914 - one end-t
     unconfirmed = client.post(
         f"/runs/{run_id}/apply",
         headers={**AUTH, "Idempotency-Key": "apply-unconfirmed"},
-        json={"expected_checksum": plan.checksum, "reason": "approved", "confirm_writes": False},
+        json={"expected_checksum": plan.checksum, "reason": "reviewed", "confirm_writes": False},
     )
     stale = client.post(
         f"/runs/{run_id}/apply",
         headers={**AUTH, "Idempotency-Key": "apply-stale"},
-        json={"expected_checksum": "b" * 64, "reason": "approved", "confirm_writes": True},
+        json={"expected_checksum": "b" * 64, "reason": "reviewed", "confirm_writes": True},
     )
     applied = client.post(
         f"/runs/{run_id}/apply",
         headers={**AUTH, "Idempotency-Key": "apply-ok"},
-        json={"expected_checksum": plan.checksum, "reason": "approved", "confirm_writes": True},
+        json={"expected_checksum": plan.checksum, "reason": "reviewed", "confirm_writes": True},
     )
     applied_replay = client.post(
         f"/runs/{run_id}/apply",
         headers={**AUTH, "Idempotency-Key": "apply-ok"},
-        json={"expected_checksum": plan.checksum, "reason": "approved", "confirm_writes": True},
+        json={"expected_checksum": plan.checksum, "reason": "reviewed", "confirm_writes": True},
     )
     cancelled = client.post(
         f"/runs/{run_id}/cancel",
@@ -1437,7 +1437,7 @@ def test_concurrent_and_post_completion_distinct_apply_keys_are_refused(
             json={
                 "expected_checksum": plan.checksum,
                 "confirm_writes": True,
-                "reason": f"concurrent approval {position}",
+                "reason": f"concurrent apply {position}",
             },
         )
 
@@ -1463,7 +1463,7 @@ def test_concurrent_and_post_completion_distinct_apply_keys_are_refused(
         json={
             "expected_checksum": plan.checksum,
             "confirm_writes": True,
-            "reason": f"concurrent approval {accepted_position}",
+            "reason": f"concurrent apply {accepted_position}",
         },
     )
     post_completion = client.post(
@@ -1491,7 +1491,7 @@ def test_confirmed_sync_reserves_its_write_admission_and_replays(
         "config_id": version.config_id,
         "registry_version": version.registry_version,
         "confirm_writes": True,
-        "reason": "approved composed sync",
+        "reason": "reviewed composed sync",
     }
     headers = {"Authorization": f"Bearer {OWNER_TOKEN}", "Idempotency-Key": "confirmed-sync"}
 
@@ -1885,7 +1885,7 @@ def test_cancelling_a_claimed_write_answers_with_durable_ambiguity(
     applied = client.post(
         f"/runs/{run_id}/apply",
         headers={**AUTH, "Idempotency-Key": "cancel-claimed-apply"},
-        json={"expected_checksum": plan.checksum, "reason": "approved", "confirm_writes": True},
+        json={"expected_checksum": plan.checksum, "reason": "reviewed", "confirm_writes": True},
     )
     apply_flow_run_id = applied.json()["orchestration"][-1]["flow_run_id"]
     assert projection.claim_execution(run_id, apply_flow_run_id, worker_id=_PLAN_WORKER_ID)

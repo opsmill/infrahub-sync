@@ -402,7 +402,7 @@ def _device_update(device_name: str, site_name: str, *, destination_id: str, ser
 
     The payload restates `name` unchanged and varies `serial`. `name` is an identity component
     of this kind, and a record whose payload contradicts its own identity is refused at
-    construction — correctly: the identity a reviewer approved would not be the value written.
+    construction — correctly: the identity a reviewer checked would not be the value written.
     So the attribute that moves has to be one the identity does not carry.
     """
     identity = canonical_identity(

@@ -1871,18 +1871,18 @@ def test_an_unresolved_receipt_of_a_stage_counts_only_while_it_is_younger_than_t
 
 def test_an_unresolved_receipt_that_starts_no_stage_does_not_count(projection: ProductProjection) -> None:
     schedule = _created(projection)
-    run, receipt = _manual_run(projection, schedule, "approve")
+    run, receipt = _manual_run(projection, schedule, "cancel")
     flow_run_id = _submitted(projection, run, receipt)
     assert projection.claim_execution(run.run_id, flow_run_id, worker_id=_WORKER_ID, claimed_at=_FIRST_START)
     _end_plan(projection, run.run_id, flow_run_id)
-    approve = MutationReceipt.model_validate(
+    cancel = MutationReceipt.model_validate(
         {
             **_apply_receipt(projection, run.run_id).model_dump(),
-            "receipt_id": f"approve.{run.run_id}",
-            "operation": "approve",
+            "receipt_id": f"cancel.{run.run_id}",
+            "operation": "cancel",
         }
     )
-    projection.reserve_mutation(approve)
+    projection.reserve_mutation(cancel)
 
     assert _in_progress(projection, schedule) is None
 

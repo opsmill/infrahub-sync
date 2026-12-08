@@ -11,6 +11,18 @@ Supersedes [ADR 0037](0037-an-approval-is-a-record-on-the-run.md). Amends the ap
 [ADR 0052](0052-a-scheduled-write-to-a-branch-that-sync-creates-needs-no-approval.md) and
 [ADR 0056](0056-a-lost-worker-resumes-automatically-when-the-site-allows-it.md).
 
+Records amended: the approval parts of
+[ADR 0027](0027-an-interrupted-apply-resumes-from-its-saved-position.md),
+[ADR 0029](0029-the-development-stack-is-one-compose-file-with-profiles.md),
+[ADR 0033](0033-an-event-is-saved-in-the-transaction-of-its-decision.md),
+[ADR 0036](0036-verify-runs-every-pre-write-check-of-apply-through-one-shared-gate.md),
+[ADR 0038](0038-cancelling-a-finished-plan-withdraws-it.md),
+[ADR 0046](0046-saved-plan-format-5-records-an-emptied-one-peer-relationship.md),
+[ADR 0050](0050-a-record-holds-an-account-identifier-and-a-deletion-empties-the-account-row.md),
+[ADR 0057](0057-the-sync-api-stores-credentials-and-releases-them-to-the-worker-account.md) and
+[ADR 0066](0066-built-in-roles-grant-the-operations-of-an-account.md) no longer hold. Each carries
+"amended by ADR 0071" in its status line, and its body is unchanged.
+
 This record is the written proposal and the migration plan that the Governance section of the
 constitution requires for an amendment. It amends principle I and sets the constitution version
 to 3.0.0.
