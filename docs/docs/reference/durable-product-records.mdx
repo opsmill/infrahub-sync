@@ -405,8 +405,10 @@ or `configs check` and `--branch` or `--destination`, is one row of `destination
 - the result (the findings, the destination schema fingerprint and how the destination read
   ended), or the failure type.
 
-The package of a check of an unregistered package is cleared when the job ends. A row that ended
-more than seven days ago is removed when a new row is written. The store creates the table on an
+The package of a check of an unregistered package is cleared when the job ends. A row that ended,
+or that no worker claimed, more than seven days ago is removed with its package when a new row is
+written. A new check of the same account for the same configuration version, or the same package,
+ends the earlier queued or running check with the failure `replaced`. The store creates the table on an
 existing database; it adds no column to another table.
 
 ## Artifact publication and lookup

@@ -92,6 +92,10 @@ so only a sync worker can run the schema read of an adapter. The Sync API no lon
   and answer `202` with the job. `GET /configs/checks/{check_id}` returns the state and, when the job is done,
   the answer that the route gave before checks became jobs. Starting a check needs permission to manage
   configurations; only the account that started it, or an administrator, reads it.
+- A new check of the same account for the same configuration version, or the same unregistered package, replaces
+  the earlier check that is queued or running: that check ends as `failed` with the failure `replaced`, so a worker
+  can no longer claim it, receive its credential or record its result. A row that ended, or that no worker
+  claimed, more than seven days ago is removed with its package.
 - A sync worker claims the row with a fresh proof; the store keeps only its verifier, and the claim expires after
   ten minutes. The worker loads the destination adapter: the Infrahub module of Sync for Infrahub, until it moves,
   and for any other destination the active version of the installed adapter, through the loader of spec 031
@@ -99,14 +103,14 @@ so only a sync worker can run the schema read of an adapter. The Sync API no lon
   `POST /worker/destination-checks/{check_id}/credentials` for the destination credential, runs the checks that
   the Sync API ran before, and records the result.
 
-Constitution principle VI is amended to version 4.1.0 with the text of research R8: "or to a sync worker that
-holds an active claim of a destination check job that an administrator started; the release is bound to the
-proof of that claim and is limited to the credential that the destination of the checked package names." The
+Constitution principle VI is amended to version 4.1.0 with the text of research R8, in the wording that the product
+owner decided on 2026-12-08: "or to a sync worker that holds an active claim of a destination check job that an
+account holding manage-configurations started; the release is bound to the proof of that claim and is limited to
+the credential that the destination of the checked package names." The
 release checks, in the transaction that records its event, that the job runs for the worker and flow run that
 ask, that the proof matches the verifier, that the claim has not expired, and that the account that started the
-check is active and may manage configurations. The Sync API reads "an administrator" in the amendment as an
-account that may manage configurations (the Configuration Manager role or an administrator), the accounts that
-the check route already admitted; the product owner has not confirmed this reading. The event
+check is active and still holds `manage-configurations` (an administrator, or an account with the Configuration
+Manager role). The event
 `credential.released` names the worker, the account that started the check, the credential and its revision,
 and has no run.
 

@@ -28,9 +28,7 @@ Not decided yet:
 
 - spec 031 T276 (how Sync recognises the installed Infrahub adapter) and T278 (where a plan records the destination
   adapter version, and the cause code when that version cannot run), outside this specification;
-- whether "an administrator" in the 4.1.0 text of constitution Principle VI also covers an account with the
-  Configuration Manager role, which may start a destination check today (see "Decided by the product owner
-  (2026-12-08)").
+- nothing for the destination check job; the open questions are spec 031 T276 and T278 above.
 
 ## Background: what Sync does today, on `feat/git-only-adapter-alpha`
 
@@ -143,14 +141,19 @@ consequence of the design, not new scope.
   interim of research R8 and plan step 9a, which kept a synchronous check in the Sync API for an Infrahub
   destination with a stored credential, is removed: the Sync API never reads a destination schema itself.
 - Constitution Principle VI is amended to version 4.1.0 with the text of research R8: a stored credential may also
-  be released to a sync worker that holds an active claim of a destination check job that an administrator
-  started; the release is bound to the proof of that claim and limited to the credential that the destination of
+  be released to a sync worker that holds an active claim of a destination check job that an account holding
+  manage-configurations started; the release is bound to the proof of that claim and limited to the credential that the destination of
   the checked package names. The record of the amendment is
   [ADR 0072](../../adr/0072-destination-adapters-read-their-schema-through-a-class-method.md).
-- How the build reads "an administrator" in the amendment (not confirmed by the product owner): an account that
-  may manage configurations, that is an administrator or an account with the Configuration Manager role (spec 034,
-  PR #466). These are the accounts that the check route admitted before this change. The release checks that this
+- Who may start a check whose job receives a credential (decided by the product owner on 2026-12-08): any account
+  that holds `manage-configurations`, that is an administrator or an account with the Configuration Manager role
+  (spec 034, PR #466), not only an administrator. The constitution text says so. The release checks that this
   account is still active and still holds that permission.
+- The lifecycle of a job (decided by the product owner on 2026-12-08): a job that no worker claims is removed after
+  seven days with its stored package, like a job that ended. When a person starts a destination check for a
+  configuration version (or an unregistered package) while an earlier queued or running job of the same person for
+  the same version exists, the earlier job ends with the failure `replaced`: it does not run, or stops at its next
+  step, and its credential release is refused.
 
 ## User Scenarios & Testing *(mandatory)*
 

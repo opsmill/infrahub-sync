@@ -49,7 +49,7 @@ not accept the flow run, the job is failed with `orchestration_unavailable` and 
 | `queued` | `check_id`, `state`, `created_at`, `worker_seen: bool` (false when no sync worker reported readiness in the last 180 seconds) |
 | `running` | as `queued` without `worker_seen`, with `claimed_at` |
 | `done` | `check_id`, `state`, `created_at`, `claimed_at`, `ended_at`, and the body of the `200` answer of the route that queued it: `package_check` (`PackageCheckResource`) for `POST /configs/validate`, `version_check` (`ValidationReportResource`) for the version route |
-| `failed` | `failure` (one of `adapter_unavailable`, `credential_unavailable`, `check_expired`, `orchestration_unavailable`, `internal_error`) and a `message` with no destination text |
+| `failed` | `failure` (one of `replaced`, `adapter_unavailable`, `credential_unavailable`, `check_expired`, `orchestration_unavailable`, `internal_error`) and a `message` with no destination text |
 
 The findings of a `done` job are paged as the request that queued it asked, unless the query parameters `offset`
 or `limit` are given. A `running` job whose claim expired is failed with `check_expired` when it is read.
@@ -66,7 +66,8 @@ destination names none. The Sync API answers only when, in one transaction:
 
 - the job runs for the worker and the flow run of the request;
 - the proof matches the verifier of the claim, and the claim has not expired (ten minutes after the claim);
-- the account that started the check is active and may still manage configurations.
+- the account that started the check is active and still holds `manage-configurations` (constitution 4.1.0: "an
+  account holding manage-configurations").
 
 Otherwise `403 claim-proof-refused`. `404 check-not-found` for an unknown job. The credential refusals of the run
 route apply (`422 credential-not-found`, `422 credential-field-missing`, `500 credential-undecryptable`,
@@ -89,10 +90,16 @@ naming the worker, the account that started the check, the credential and its re
   the result. An adapter that cannot be loaded fails the job with `adapter_unavailable`; any other error with
   `internal_error`, with the class of the error in the log and never its text.
 
-## Retention
+## Replacement and retention
 
-A job that ended more than seven days ago is removed when a new job is written. The product store removes no run
-record, so the jobs have their own retention. A job holds the package of an unregistered package only until it ends.
+When a person starts a destination check while an earlier `queued` or `running` job of the same person exists for
+the same configuration version (or, for `POST /configs/validate`, the same package checksum), the earlier job ends
+as `failed` with the failure `replaced`. A worker can no longer claim it, its credential release is refused with
+`403 claim-proof-refused`, and its result is not recorded (decided by the product owner on 2026-12-08).
+
+A job that ended, or that no worker claimed, more than seven days ago is removed with its package when a new job is
+written. The product store removes no run record, so the jobs have their own retention. A job holds the package of
+an unregistered package only until it ends.
 
 ## Command line
 

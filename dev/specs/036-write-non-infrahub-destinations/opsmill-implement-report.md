@@ -109,8 +109,7 @@ Limits of this review:
 1. Tell the session on PR #465 about `infrahub_sync/plan/peer_resolver.py` and the `peers` annotation that blocks the rest of T017.
 2. T281 is done and stacked under this branch; T029 and T030 are done. Do T031 when the Peering Manager adapter
    exists, then finish T017.
-3. The product owner answered R8 (T027, T028 and T032 are done) and R11 (T033). Ask the product owner to confirm
-   that "an administrator" in the 4.1.0 text of Principle VI covers an account with the Configuration Manager role
-   (spec.md, "Decided by the product owner (2026-12-08)").
+3. The product owner answered R8 (T027, T028 and T032 are done), R11 (T033), and on 2026-12-08 the wording of
+   Principle VI ("an account holding manage-configurations") and the replacement and retention of check jobs.
 4. Run the PostgreSQL legs of the changed service and product-store tests.
 5. Open a pull request when the lead decides to.

@@ -332,9 +332,14 @@ acceptance scenarios of User Story 6.
     links to it), recorded in ADR 0072 and in an amendment section of ADR 0057. The release route is
     `POST /worker/destination-checks/{check_id}/credentials` in `credential_routes.py`, with
     `CredentialActions.release_check`; the release also checks that the account that started the check is
-    active and may manage configurations (the reading of "an administrator" recorded in spec.md, not confirmed by
-    the product owner). The Sync API no longer reads a destination schema: `destination_credential_values` and
-    the reader of `ConfigurationRoutes` are removed.
+    active and holds `manage-configurations` (the wording "an account holding manage-configurations" that the
+    product owner decided on 2026-12-08). The Sync API no longer reads a destination schema:
+    `destination_credential_values` and the reader of `ConfigurationRoutes` are removed.
+  - Follow-up of 2026-12-08 (product owner): a job that no worker claims is removed after seven days with its
+    package, and a new check of the same account for the same configuration version (or package checksum) ends
+    the earlier queued or running job with the failure `replaced`, whose worker gets no credential and records no
+    result. Tests in `tests/product_store/test_destination_check_jobs.py` and
+    `tests/service/test_destination_check_job.py`.
 
 ### Waiting for the product owner's confirmation (no code)
 

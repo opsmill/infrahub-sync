@@ -66,7 +66,8 @@ research R8 on 2026-12-08 (constitution 4.1.0).
 | `created_at`, `claimed_at`, `claim_expires_at`, `ended_at` | timestamps | The claim ends ten minutes after `claimed_at`; a running job whose claim expired is failed with `check_expired` when it is read. |
 | `claiming_worker_id`, `flow_run_id`, `verifier` | text, nullable | The worker execution that claimed the job, and the verifier of its proof (spec 032 FR-004). Never the proof. |
 | `result` | JSON text, nullable | The findings, `destination_schema_fingerprint` and, for a package, `destination_read`, `name` and `declared_content`: the body of the synchronous answer before paging. |
-| `failure` | text, nullable | `adapter_unavailable`, `credential_unavailable`, `check_expired`, `orchestration_unavailable` or `internal_error`. |
+| `failure` | text, nullable | `replaced`, `adapter_unavailable`, `credential_unavailable`, `check_expired`, `orchestration_unavailable` or `internal_error`. |
 
-The product store removes no run record, so a job that ended more than seven days ago is removed when a new job is
-written.
+The product store removes no run record, so a job that ended, or that no worker claimed, more than seven days ago is
+removed with its package when a new job is written. A new job of the same account for the same configuration
+version (or the same package checksum) ends the earlier queued or running job with the failure `replaced`.

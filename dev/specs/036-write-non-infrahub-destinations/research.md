@@ -91,8 +91,8 @@ Each entry gives the decision, why, and what else was considered. The design lea
   Every destination runs the check as a job, Infrahub included, and the Sync API reads no destination schema
   (product owner, 2026-12-08). The release of a stored credential to the job needed an amendment of constitution
   Principle VI, which the product owner approved on 2026-12-08 (version 4.1.0). Text added to the release rule of
-  Principle VI: "or to a sync worker that holds an active claim of a destination check job that an administrator
-  started; the release is bound to the proof of that claim and is limited to the credential that the destination of
+  Principle VI, in the wording the product owner decided on 2026-12-08: "or to a sync worker that holds an active
+  claim of a destination check job that an account holding manage-configurations started; the release is bound to the proof of that claim and is limited to the credential that the destination of
   the checked package names." The interim that kept a synchronous check for an Infrahub destination with a stored
   credential is removed.
 - **Why**: the Sync API cannot import adapter code (decision 8), and the Sync image carries no vendor client (spec
