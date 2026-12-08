@@ -6,7 +6,9 @@ every :data:`~infrahub_sync.product_store.pending_installs.PENDING_RETRY_SECONDS
 pending, :func:`converge_listed_adapters` installs a listed version in two cases:
 
 - ``install`` (bootstrap, FR-031): the Infrahub adapter has no active version. Bootstrap installs only
-  the Infrahub adapter (decision of T266);
+  the Infrahub adapter (decision of T266). While its name is reserved (``SYNC_ADAPTER_NAMES``), a
+  listed ``infrahub`` is skipped with a warning and records no pending install, until the cut-over
+  (T283);
 - ``migration`` (FR-032): the active version was installed from the listed repository and directory,
   and ``version_causes`` gives a cause for it under this Sync release. An active version from another
   repository or directory, a fork included, and an active version that can run are never changed.
