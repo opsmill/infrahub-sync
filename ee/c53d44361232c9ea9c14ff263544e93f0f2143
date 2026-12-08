@@ -1,0 +1,61 @@
+dev/specs/036-write-non-infrahub-destinations/contracts/destination-check-job.md
+  s_0d23ea8744f689::t_c5e068e71d285b 3-5,15,17-24,30,32-35,39-41,45-47,49-60,62-75,79-95,100-103,107-109
+changelog/+destination-check-credential-release.security.md
+  s_0d23ea8744f689::t_e9c1005c06f4d8 1
+changelog/+destination-check-worker-job.changed.md
+  s_0d23ea8744f689::t_ac8b514ac19512 1
+dev/adr/0057-the-sync-api-stores-credentials-and-releases-them-to-the-worker-account.md
+  s_0d23ea8744f689::t_c09bba864e75b5 3-4,248-251
+dev/adr/0072-destination-adapters-read-their-schema-through-a-class-method.md
+  s_0d23ea8744f689::t_d85ade60efe9db 3-5,77-114,122-125,132-135,147-148,151-152
+dev/adr/README.md
+  s_0d23ea8744f689::t_75f4da8e867c31 184,249-252
+dev/specs/036-write-non-infrahub-destinations/opsmill-implement-report.md
+  s_0d23ea8744f689::t_9621571c4460d0 35-38,110-114
+dev/specs/036-write-non-infrahub-destinations/plan.md
+  s_0d23ea8744f689::t_02a33bc141ffd8 17-20,69,72-73,122,136-137,211-229,249,252-253,260,262
+dev/specs/036-write-non-infrahub-destinations/research.md
+  s_0d23ea8744f689::t_5db4ac0622774f 91-105
+dev/specs/036-write-non-infrahub-destinations/spec.md
+  s_0d23ea8744f689::t_a331899aacb6c3 31-33,128-130,140-153,166-169,291-293,296-299,316-319,425,456-461,507-508
+dev/specs/036-write-non-infrahub-destinations/tasks.md
+  s_0d23ea8744f689::t_d51dd3b092d9d2 253,255-257,260,268,277-286,321,323,330-336,385,387,405
+docs/docs/configuration-package.mdx
+  s_0d23ea8744f689::t_b8b9ce3f49d6f9 188,193-195,197-203,207-208,222,226-229,234,249-251
+docs/docs/development/constitution.md
+  s_0d23ea8744f689::t_edd97ceacd2618 138-144,274
+docs/docs/guides/credentials.mdx
+  s_0d23ea8744f689::t_50b3dd973ac959 68-69,317-321
+docs/docs/reference/durable-product-records.mdx
+  s_0d23ea8744f689::t_e706c816f5f5b1 96-100,392-411
+docs/docs/reference/sync-http-api.mdx
+  s_0d23ea8744f689::t_950d984621c602 389,423-436,1538-1540,1581-1582,1584-1585
+docs/docs/running-a-sync.mdx
+  s_0d23ea8744f689::t_bef3d6361eeeea 139-144
+docs/docs/reference/cli.mdx
+  s_715001323f65d5::t_452d3292f7ab87 387-389,414-416
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "eec53d44361232c9ea9c14ff263544e93f0f2143",
+  "prompts": {},
+  "sessions": {
+    "s_0d23ea8744f689": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5e430f5b-a0de-4ff1-8af8-4f2a92870eaa",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    },
+    "s_715001323f65d5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fc38f036-0db8-4300-b189-9084bca2efa4",
+        "model": "unknown"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
