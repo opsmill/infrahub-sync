@@ -63,3 +63,58 @@ projection reads the real time and there is no clock to move.
 
 The cases of a stopped first request stay in `tests/service/test_interrupted_adapter_install.py`
 and are not repeated.
+
+## Removal of unused code (T020)
+
+Nothing was removed. `grep -rn "complete_mutation" infrahub_sync` finds four callers, which are the
+ones the task keeps:
+
+- the run submission answer (`infrahub_sync/service/service.py`, `202`);
+- the cancel refusal (`infrahub_sync/service/service.py`, `409 execution-terminal`);
+- `adapters install --check` (`infrahub_sync/service/adapter_actions.py`);
+- the schedule requests that make no write (`infrahub_sync/service/schedules.py`).
+
+Every parameter of `complete_mutation` has a caller in `infrahub_sync`: `event` (run submission,
+cancel refusal), `events` (schedules), `secrets` (run submission, install check, schedules) and
+`claimed_at` (install check, schedules). Every function, class and constant that this branch added
+under `infrahub_sync` has at least one caller.
+
+## Configuration answer without `mutation_id`
+
+A configuration request refused with `409 idempotency-in-progress` carried no `mutation_id`, both
+when another attempt held the receipt and when a newer attempt claimed it (`ConfigsClaimLostError`).
+The other services include it, and the contract says that the `mutation_id` of an answer is the
+receipt of the first attempt. Both answers now carry it (commit `78156102c`). The two tests
+`test_interrupted_configuration_request_in_progress_is_refused_before_the_reclaim_age` and
+`test_interrupted_configuration_request_with_a_late_commit_after_a_reclaim_is_refused_and_keeps_the_second_claim`
+in `tests/service/test_interrupted_configurations.py` check it; they failed (4 cases) before the fix.
+
+## Gates (T023)
+
+Date: 2026-12-08, Python 3.11.
+
+- `uv run invoke format`: passed, no file changed.
+- `uv run invoke lint`: passed (exit 0). ty reports 37 warnings and no error: 35
+  `unused-ignore-comment` and 2 `possibly-missing-submodule`, all in test files that this chunk did
+  not change.
+- `uv run ruff check .`: all checks passed.
+- `uv run invoke tests.tests-unit`: 14357 passed, 0 failed, 6 skipped, 6 xfailed, 168 warnings, in
+  135 seconds.
+- `uv run invoke tests.check-310`: not run. The merged base removed Python 3.10 support and the
+  task no longer exists.
+- Store tests on PostgreSQL: not run. `PRODUCT_STORE_TEST_POSTGRESQL_DSN` is not set in this
+  environment.
+- `uv run infrahub-sync --help`, `configs --help`, `runs --help`: exit 0.
+
+## Acceptance guide (T024)
+
+1. `uv run pytest tests/service -k "interrupted" -q`: 171 passed, 4338 deselected.
+2. `uv run pytest tests/service -k "in_progress" -q`: 30 passed, 4479 deselected.
+3. `uv run invoke tests.tests-unit`: 14357 passed, 0 failed. Against the T002 baseline of 14171
+   passed, 186 more tests pass and none fails (SC-004). No existing test of replay,
+   `idempotency-conflict` or `idempotency-in-progress` changed its expected result, except that the
+   two configuration tests above now also check `mutation_id`.
+4. PostgreSQL: not run, because `PRODUCT_STORE_TEST_POSTGRESQL_DSN` is not set. The row lock of the
+   fence is tested on SQLite only in this environment.
+5. Gates: `invoke format`, `invoke lint` and `ruff check .` passed, as listed above.
+   `invoke tests.check-310` no longer exists.
