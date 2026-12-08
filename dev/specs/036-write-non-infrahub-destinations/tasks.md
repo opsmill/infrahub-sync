@@ -1,0 +1,342 @@
+# Tasks: Sync writes to destinations other than Infrahub (Sync side)
+
+**Input**: Design documents from `dev/specs/036-write-non-infrahub-destinations/`
+
+**Prerequisites**: [plan.md](./plan.md), [spec.md](./spec.md), [research.md](./research.md),
+[data-model.md](./data-model.md), [contracts/](./contracts/), [quickstart.md](./quickstart.md)
+
+**Tests**: included. Constitution principle V requires tests with each change, and SC-002 to SC-006 are test
+checks.
+
+**Organization**: a setup phase that records the Infrahub fingerprints and adds a test destination adapter; a
+foundational phase for the declaration facts and the capabilities invariant; one phase for each user story in the
+order of plan.md; a phase of tasks blocked on spec 031 T281 or on the product owner; a final phase for documents.
+
+## Format: `[ID] [P?] [Story] Description`
+
+- **[P]**: can run in parallel (different files, no dependency on an unfinished task)
+- **[Story]**: US1 to US6 from [spec.md](./spec.md)
+- **[#465]**: the task changes a file that PR #465 (spec 031 T281) also changes. Change only the lines the task
+  needs, run it after the other unblocked tasks of its phase, and rebase on PR #465 before and after it.
+
+## Path Conventions
+
+Paths are relative to the repository root. No task edits a file under `infrahub_sync/adapters/` (design decision 6).
+"R" numbers refer to [research.md](./research.md); "step" numbers to [plan.md](./plan.md).
+
+Each task that touches code ends with `uv run invoke format`, `uv run invoke lint` and the targeted tests it names;
+each phase ends with `uv run invoke tests.tests-unit`. Each user-visible change carries a news fragment under
+`changelog/`.
+
+---
+
+## Phase 1: Setup
+
+- [ ] T001 Record the Infrahub fingerprints before any product change (step 0, FR-015, SC-002): create
+  `tests/runtime_schema/test_infrahub_fingerprint_unchanged.py`, which computes
+  `compute_consumed_schema_fingerprint` and the plan checksum for a named list of Infrahub fixtures and compares them
+  with values captured on the current branch head. The list includes the snapshots of
+  `tests/runtime_schema/test_projection.py`, the configuration of
+  `tests/product_store/test_validate_destination_schema.py`, the `default` IP namespace case of
+  `tests/plan/test_destination_only_peer.py` (a destination-only peer) and one plan with a relationship update.
+  Commit it alone, before T003.
+- [ ] T002 [P] Add a test destination adapter for the contract in `tests/helpers/external_destination.py`: a class
+  named for the adapter `peeringmanager` with `read_destination_schema(package, branch)` returning a fixed snapshot,
+  `new_peer_resolver()`, `apply_planned_operation(*, operation, peers)` writing to an in-memory store, the
+  `DestinationNodeReader` methods, `destination_binding = DestinationBindingRecord(url=..., branch=None)`, and a
+  switch that makes a write raise `requests.HTTPError` with a chosen status code. Add its declaration document
+  (`roles: ["source", "destination"]`, `destination_write_operations: ["create", "update"]`,
+  `destination_schema_read: true`) in `tests/fixtures/declarations/peeringmanager-destination.json`.
+
+---
+
+## Phase 2: Foundational (blocks every story)
+
+- [ ] T003 Test the destination facts of an installed declaration (FR-001, FR-002; [contracts/declaration.md](./contracts/declaration.md))
+  in `tests/adapter_files/test_destination_declaration.py`: `["source"]`, `["destination"]` and
+  `["source", "destination"]` parse; `destination_write_operations` defaults to `[]` and
+  `destination_schema_read` to `false`; refused with `adapter-declaration-invalid` and the field name: the role
+  `destination` without `destination_schema_read: true`; `destination_schema_read: true` without the role
+  `destination`; write operations without the role `destination`; duplicate write operations; an install named
+  `infrahub` (unchanged). The packaged declaration `infrahub_sync/adapters/infrahub.adapter.json` still parses with
+  `parse_packaged_declaration`. Every declaration in `tests/fixtures/` that parses today still parses to the same
+  facts.
+- [ ] T004 Implement T003 in `infrahub_sync/adapter_files/declaration.py` (step 1): move `destination_write_operations`
+  from `PackagedDeclaration` (line 404) to `AdapterDeclaration`; add `destination_schema_read: bool = False`; replace
+  `_require_source_only` of `AdapterFileDeclaration` (lines 367-373) with validators for the accepted role lists and
+  the FR-002 rules, on `AdapterFileDeclaration` only; keep `PackagedDeclaration._require_packaged_roles` and
+  `_require_destination_role`; `format_version` stays 1. Update the module docstring (lines 1-12).
+- [ ] T005 Test the capabilities invariant (FR-006, FR-007, FR-009) in
+  `tests/configuration/test_destination_capabilities.py`: a declaration with `destination_schema_read: true` and no
+  accessor gives `destination_schema_validation: true`; an accessor without the declared field (the packaged Infrahub
+  declaration with its `ADAPTER_CODE` entry) gives `true`; neither gives `false`; write operations come from an
+  installed declaration as well as a packaged one; `DestinationSchemaAccessor` accepts `None` as the branch.
+- [ ] T006 Implement T005 (step 2): in `infrahub_sync/adapter_files/declaration.py` `declared_capabilities` (lines
+  536-565), pass `declaration.destination_write_operations` for every declaration and set
+  `destination_schema_validation = declaration.destination_schema_read or destination_schema_accessor is not None`;
+  in `infrahub_sync/configuration/capabilities.py`, change the rule at line 130 to "an accessor implies validation"
+  and the type at line 42 to `Callable[[ConfigurationPackage, str | None], Mapping[str, Any]]`. `ADAPTER_CODE`
+  (line 844) stays.
+- [ ] T007 Test and implement the configuration check of a destination that declares the read but has no accessor in
+  this process (step 2, FR-022 fallback): in `infrahub_sync/configuration/schema_validation.py` (lines 438-450), such
+  a destination is not read; the result says `destination_read: "not_read"` with the reason `worker`, and no error
+  finding is added. Test in `tests/configuration/test_schema_validation.py`.
+
+**Checkpoint**: T001 still passes; an installed declaration can state the destination facts.
+
+---
+
+## Phase 3: User Story 3 - Register a configuration that writes to an installed destination adapter (Priority: P2)
+
+Placed first among the stories because every other story needs a registered configuration. Independent test: the
+acceptance scenarios of User Story 3 against stored declarations, with no adapter module imported.
+
+- [ ] T008 [P] [US3] Test the destination declaration at registration (FR-010, FR-011, SC-003) in
+  `tests/product_store/test_destination_declaration_source.py`: with an active version of `peeringmanager` that
+  declares the destination facts (T002 fixture), registration of a package whose destination is `peeringmanager`
+  has no error finding; with no active version, the finding is `missing-adapter` at `/configuration/destination`;
+  with a declaration of role `source` only, the existing role finding of `infrahub_sync/configuration/validation.py:464`;
+  a requested `delete` gives the unsupported write finding; no module of the test adapter is in `sys.modules` after
+  each case. `validated` still names the source version only (R3).
+- [ ] T009 [US3] Implement T008 in `infrahub_sync/product_store/adapter_versions.py` (`RegistryDeclarationSource`,
+  lines 530-590; step 3): read the active version of the destination adapter when the destination name is not in
+  `SYNC_ADAPTER_NAMES` and differs from the source; `for_package` takes the destination name.
+  Update the callers of `RegistryDeclarationSource.for_package` (`grep -rn for_package infrahub_sync`).
+- [ ] T010 [P] [US3] Test destinations without branches (FR-012, FR-013) in
+  `tests/configuration/test_destination_branches.py` and `tests/service/test_schedule_admission.py`:
+  `destination_has_branches("infrahub")` is true and false for `peeringmanager` and for `my-infrahub`;
+  `destination_branch` returns `None` for `peeringmanager` and the result of `effective_destination_branch` for
+  `infrahub`; a schedule with the write target `branch-review` for `peeringmanager` is refused with `422
+  destination-has-no-branches`; a run request that names a branch for `peeringmanager` is refused with
+  `destination-has-no-branches`; `destination.settings.branch` on a `peeringmanager` destination gives the finding
+  `destination-branch-unsupported` at `/configuration/destination/settings/branch`.
+- [ ] T011 [US3] Implement T010 (step 4): add `destination_has_branches(name)` (exact name `infrahub`) and
+  `destination_branch(settings, name, run_branch) -> str | None` to `infrahub_sync/configuration/runtime.py`, keeping
+  `effective_destination_branch` unchanged; use `destination_branch` in `infrahub_sync/configuration/schema_validation.py:148`,
+  `infrahub_sync/service/service.py:482` (refuse a branch for a destination without branches),
+  `infrahub_sync/service/schedule_admission.py:368`, and `infrahub_sync/utils.py:191` and `:334`; refuse the
+  `branch-review` write target in `infrahub_sync/service/schedule_admission.py` and at schedule creation
+  (`infrahub_sync/service/schedules.py`); add the finding in `infrahub_sync/configuration/validation.py`. Add the two
+  codes to the HTTP API reference `docs/docs/reference/sync-http-api.mdx`.
+
+**Checkpoint**: a configuration with a `peeringmanager` destination registers without importing adapter code; T001
+passes.
+
+---
+
+## Phase 4: User Story 1 - Write a saved plan to Peering Manager (Priority: P1)
+
+Independent test: plan, apply, `verify` and resume with the test destination of T002 passed to the run directly.
+The run through the installed adapter version is T029, blocked on T281.
+
+- [ ] T012 [P] [US1] Test the run seam (FR-003, FR-004, FR-008, FR-014) in
+  `tests/runtime_schema/test_registered_destination.py`: `build_runtime_model_plan` with
+  `registered_destination` set to the T002 classes reads the schema through `read_destination_schema` with
+  `branch=None`, records a schema fingerprint that changes when the snapshot changes, and skips
+  `_registered_destination_classes`; a class without `read_destination_schema` is refused before any read, naming
+  the adapter and the method; without `registered_destination`, an Infrahub run is unchanged (T001 passes).
+- [ ] T013 [US1] [#465] Implement T012 in `infrahub_sync/runtime_schema/worker.py` (step 5): add
+  `RegisteredDestinationClasses` (adapter class, model base, declaration) beside `RegisteredSourceClasses` (line 88)
+  and the parameter `registered_destination` of `build_runtime_model_plan` (line 247); when given, use its
+  `read_destination_schema` as the accessor and `destination_branch` for the branch and the `nobranch` mapping
+  (lines 294-307), and do not call `_registered_destination_classes` (line 286). Do not change line 71 or
+  `_registered_destination_classes` itself; T281 replaces them.
+- [ ] T014 [P] [US1] Test plan, apply, `verify` and resume with the test destination (US1 scenarios 1 to 6) in
+  `tests/plan/test_external_destination_apply.py`: the plan has create and update operations and a binding with
+  `branch: None`; apply writes each operation through `apply_planned_operation` and resolves peers through the
+  resolver; `verify` reports `matches`, then `differs` after a change in the store, then `missing` after a removal;
+  an apply stopped after two operations resumes without writing them again; a changed snapshot between plan and
+  apply is refused as schema drift; a destination class without `destination_binding` is refused before the plan is
+  saved.
+- [ ] T015 [US1] Implement what T014 needs outside `worker.py`: refuse a run whose destination gives no
+  `destination_binding` in `infrahub_sync/potenda/__init__.py` (near line 1027, not line 269), with a message that
+  names the adapter.
+- [ ] T016 [P] [US1] Test and implement the destination-only peers of a destination outside Sync (FR-016) in
+  `infrahub_sync/plan/destination_only_peer.py` (lines 59-75), `infrahub_sync/plan/derive.py` (lines 715, 1041) and
+  `infrahub_sync/plan/problems.py` (line 783): when the run has a `registered_destination`, read
+  `human_friendly_id` from the runtime snapshot; otherwise keep reading the adapter's `schema` attribute. Test in
+  `tests/plan/test_destination_only_peer.py` with the T002 destination; T001 passes unchanged.
+- [ ] T017 [US1] [#465] Add the peer resolver Protocol (FR-005, step 8): create `infrahub_sync/plan/peer_resolver.py`
+  with `PeerResolver` (`remember(kind, identity, node_id) -> None`, `resolve(*, peer_kind, identity,
+  referring_operation_id) -> str`), and change only the import at `infrahub_sync/plan/write_surface.py:23` to use
+  it. Add `tests/plan/test_peer_resolver_protocol.py`, which checks with `ty` and at runtime that
+  `infrahub_sync.adapters.infrahub.PeerResolver` and the T002 resolver satisfy the Protocol. Tell the session on
+  PR #465 (through the user) before committing.
+
+**Checkpoint**: the P1 path works with a destination passed in directly; T001 passes.
+
+---
+
+## Phase 5: User Story 2 - A team that writes to Infrahub sees no change (Priority: P1)
+
+Independent test: T001, plus the payload check.
+
+- [ ] T018 [P] [US2] Test that the payload field check before dispatch still runs for Infrahub and is skipped for the
+  T002 destination (FR-017) in `tests/test_potenda_check_plan.py`. No code change in
+  `infrahub_sync/potenda/__init__.py:261-285`.
+- [ ] T019 [US2] Run T001 and the full unit tier after Phases 3 and 4, and record the result in
+  `dev/specs/036-write-non-infrahub-destinations/quickstart-results.md`.
+
+---
+
+## Phase 6: User Story 4 - An operator understands why a write to Peering Manager failed (Priority: P2)
+
+Independent test: the acceptance scenarios of User Story 4 with the T002 destination.
+
+- [ ] T020 [P] [US4] Test the classification (FR-019, SC-004; [contracts/failure-types.md](./contracts/failure-types.md))
+  in `tests/service/test_failure_cause.py` and `tests/service/failure_cases.py`, parametrized over every status from
+  400 to 599 raised by the T002 destination during apply, as `requests.HTTPError` and `httpx.HTTPStatusError`,
+  directly and wrapped in an adapter exception: 401 and 403 unchanged; 404 `destination_peer_missing`; 429 and 5xx
+  `destination_unavailable` with a next action that names a resume; every other 4xx `destination_rejected_write`;
+  none `internal_error`. A read failure with the same statuses keeps its current class.
+- [ ] T021 [US4] Implement T020 in `infrahub_sync/service/failure_cause.py` (step 6): an HTTP status found anywhere in
+  the cause chain, when the explicit chain holds `OperationApplyFailedError`, maps as the contract says; add
+  `destination_unavailable` to `_DESTINATION_TYPES` and `_RESUMABLE_TYPES` (line 507); add it to `FailureType` in
+  `infrahub_sync/client/models.py:1478` and its docstring; regenerate `frontend/src/api/types.generated.ts`; add it to
+  `docs/docs/reference/sync-http-api.mdx` and `docs/docs/running-a-sync.mdx`.
+- [ ] T022 [P] [US4] Test that the record names the destination (FR-020) in `tests/service/test_flow_and_prefect.py`:
+  a failed apply to `peeringmanager` gives a record whose destination is `peeringmanager` and whose rejected-write
+  text names it, not Infrahub.
+- [ ] T023 [US4] Implement T022: pass the configuration's destination name to `failure_record` from
+  `infrahub_sync/service/flow.py` (lines 2003-2011), and make `_rejected_write_template`
+  (`infrahub_sync/service/failure_cause.py:439`) name that destination. `APPLY_DESTINATION_ADAPTER` (line 82) stays
+  the default for callers that have no configuration.
+- [ ] T024 [US4] Test and implement the message of a failed HTTP write (FR-020) in `infrahub_sync/potenda/__init__.py`
+  (`_operational_failure_summary`, lines 340-359): look for an HTTP status in the cause chain and render the
+  destination, the status code, the exception type name and the operation; for an exception whose module is not
+  part of `infrahub_sync`, render only its type name. Test in `tests/cli/test_failure_output.py` with an adapter
+  exception whose text holds a token and a response body: neither appears.
+
+---
+
+## Phase 7: User Story 5 - Convert a v2 configuration that wrote to Peering Manager (Priority: P3)
+
+Independent test: the acceptance scenarios of User Story 5 with a fake Sync API reader.
+
+- [ ] T025 [P] [US5] Test the converter (FR-021, SC-005) in `tests/configuration/test_conversion.py` and
+  `tests/configuration/test_conversion_declarations.py`: with an active `peeringmanager` version that declares the
+  destination facts, a v2 configuration with a Peering Manager destination converts, reads no destination schema,
+  and registers with no error finding; with a role `source` declaration, the refusal says that the adapter does not
+  declare the role `destination`; an Infrahub destination still gets the live-schema fill.
+- [ ] T026 [US5] Implement T025 (step 7): `declarations_from_api`
+  (`infrahub_sync/configuration/conversion_declarations.py:109-135`) reads the active versions of the source and
+  the destination; `ConversionDeclarations.get` returns the destination declaration; in
+  `infrahub_sync/configuration/conversion.py` remove `_ONLY_DESTINATION` (line 321) and the refusal at line 503,
+  refuse only a destination whose declaration has no role `destination`, and change `_destination_reason` (line 552);
+  in `infrahub_sync/cli.py` call `_with_live_schema` (line 1278) only for an Infrahub destination; update the comment
+  and the `pragma: no cover` at `infrahub_sync/configuration/conversion_live_schema.py:81`.
+
+---
+
+## Phase 8: User Story 6 - Check a configuration against its destination as a worker job, part 9a (Priority: P3)
+
+Part 9a only: no credential release. Independent test: acceptance scenarios 1, 3, 4, 5 and 6 of User Story 6 for a
+package that names no stored credential.
+
+- [ ] T027 [P] [US6] Test the job (FR-022, SC-006; [contracts/destination-check-job.md](./contracts/destination-check-job.md))
+  in `tests/service/test_destination_check_job.py` and `tests/product_store/test_destination_check_jobs.py`: both
+  `/validate` routes answer `202` with `check_id`, `state: "queued"` and the findings that read no destination when
+  `branch` or `destination=true` is given; `200` as today otherwise; `branch` for a destination without branches is
+  `422 destination-has-no-branches`; `GET /configs/checks/{check_id}` returns `queued`, `running`, `done` with the
+  same body as today's synchronous answer for the same Infrahub package and branch, and `failed` with a failure type;
+  `worker_seen: false` with no live worker; `404 check-not-found`; only the starter or an administrator reads it; a
+  job whose package names a stored credential is refused with `credential-release-not-approved` and the synchronous
+  check runs instead; the table works on SQLite and PostgreSQL; old jobs are removed with old run records.
+- [ ] T028 [US6] Implement T027 (step 9a): the table and its store methods in `infrahub_sync/product_store/`
+  (`store.py`, `configs.py`, a migration as the other tables do), the routes in
+  `infrahub_sync/service/config_routes.py` (lines 833 and 910, and the new `GET`), the stage `destination-check` in
+  `infrahub_sync/service/flow.py` (`ServiceStage`, line 262) that reads an Infrahub destination without a stored
+  credential and runs `collect_destination_schema_findings`, the client methods in
+  `infrahub_sync/client/client.py` (lines 529, 549) and models, `--destination` and the wait in
+  `infrahub_sync/cli.py` (`configs validate`, line 948; `configs check`, line 1119), and the queued and running
+  states in `frontend/src/features/configurations/PackageReview.tsx` and `package-review.ts` with tests in
+  `PackageReview.test.tsx`. Add a changelog fragment of type `changed` for the `202` answer.
+
+---
+
+## Phase 9: Blocked tasks
+
+### Blocked on spec 031 T281 (PR #465)
+
+- [ ] T029 [US1] [#465] Pass the loaded destination to the run (step 10): in `infrahub_sync/service/flow.py`, give
+  `build_runtime_model_plan` the `registered_destination` that the loader of T281 returns, and include the loaded
+  destination declaration in the run declarations (`_DECLARATIONS`, line 251; `_DeclarationsWithLoadedAdapter`,
+  line 1849) so that failures are classified with it. Test in `tests/service/test_flow_adapter_loading.py`.
+- [ ] T030 [US1] [#465] Load the destination in the check that delays a scheduled start (FR-018): in
+  `_destination_not_ready` (`infrahub_sync/service/flow.py:899-938`), load the destination adapter version through
+  the loader of T281 with no run recorded, and call its `read_destination_schema` with `destination_branch` and no
+  token. Test in `tests/service/test_flow_and_prefect.py` with an installed test destination.
+- [ ] T031 [US1] Run the live quickstart against the Peering Manager demo ([quickstart.md](./quickstart.md), steps 1
+  to 7), after the adapters specification delivers the Peering Manager adapter, and record each step with its time
+  in `quickstart-results.md` (SC-001).
+
+### Blocked on the product owner (Principle VI amendment, research R8) and on T281
+
+- [ ] T032 [US6] Part 9b: amend constitution Principle VI in `.specify/memory/constitution.md` with the text that the
+  product owner approves (MINOR version), then add the claim proof of a check job (verifier only, expiry), the
+  release of the destination credential to that claim in `infrahub_sync/service/credential_routes.py` (lines
+  177-188), the load of a destination outside Sync in the `destination-check` stage, and remove the synchronous
+  fallback of T028. Test claim, expiry, wrong job, cross-job proof and audit in
+  `tests/service/test_destination_check_job.py` and `tests/service/test_worker_credentials_route.py`.
+
+### Waiting for the product owner's confirmation (no code)
+
+- [ ] T033 Ask the product owner, through the user, to confirm the reading of Principle I for a schedule that writes
+  directly to a destination without branches (R11), or to cover it in the 035 amendment. Record the answer in
+  spec.md, "Clarifications".
+
+---
+
+## Phase 10: Polish and documents
+
+- [ ] T034 [P] Write `dev/adr/0072-destination-adapters-read-their-schema-through-a-class-method.md` (FR-024): the
+  method `read_destination_schema`, the field `destination_schema_read`, the capabilities invariant, the peer
+  resolver Protocol and the worker-job check, with the alternatives of research R1, R2, R4 and R8. Add it to
+  `dev/adr/README.md`.
+- [ ] T035 [P] Update [ADR 0002](../../adr/0002-planned-write-destination-protocol.md) (the adapter-neutral peer
+  resolver) and [ADR 0014](../../adr/0014-v3-writes-through-saved-plan-apply.md) (writes to destinations other than
+  Infrahub) with a dated follow-up section each (FR-023).
+- [ ] T036 [P] Update `docs/docs/development/guides/adding-an-adapter.md` and `docs/docs/adapters/authoring-adapters.mdx`
+  with the destination contract of [contracts/destination-adapter.md](./contracts/destination-adapter.md) (FR-023).
+- [ ] T037 [P] Update `docs/docs/adapters/infrahub.mdx`, `docs/docs/adapters/peering-manager.mdx` and
+  `docs/docs/v2-to-v3.mdx`: Peering Manager as a destination, no branches and no branch review outside Infrahub, the
+  converter keeps a Peering Manager destination (FR-023). Build with `uv run invoke docs.docusaurus` and lint with
+  `rumdl`.
+- [ ] T038 Add the changelog fragments under `changelog/` for the destination contract, the new failure type, the
+  converter and the branch refusals; run `uv run invoke docs.generate` for the command-line changes; run the
+  command-line sanity checks of the constitution.
+- [ ] T039 Final check: T001 passes, `uv run invoke lint` is clean with no `ty` override, `uv run invoke
+  tests.tests-unit` passes, no change under `infrahub_sync/adapters/` (`git diff --stat
+  feat/git-only-adapter-alpha -- infrahub_sync/adapters/` is empty).
+
+---
+
+## Dependencies & Execution Order
+
+- T001 first, alone. T002 can run with it.
+- Phase 2 (T003 to T007) before every story.
+- Phase 3 (US3) before Phase 4 (US1): a run needs a registered configuration. T010 and T011 can run in parallel with
+  T008 and T009.
+- Phase 4: T012 before T013; T014 after T013; T016 in parallel with T014; T017 last in the phase ([#465]).
+- Phase 5 after Phases 3 and 4.
+- Phases 6 and 7 depend only on Phase 2 and T002, and can run in parallel with Phases 3 to 5.
+- Phase 8 depends on Phase 2 and T011 (the branch rules); it is the last unblocked phase (design, "Order").
+- Phase 9: T029 to T031 wait for T281; T032 waits for the product owner and T281; T033 can be sent at any time.
+- Phase 10 after the phases it documents; T039 last.
+
+### Parallel opportunities
+
+- T002 with T001.
+- T008, T010 in parallel; then T009, T011.
+- T020, T022, T025, T027 are test tasks in different files and can be written in parallel once Phase 2 is done.
+- T034 to T037 in parallel.
+
+## Implementation Strategy
+
+1. Setup and foundational phases, then US3 and US1 with the destination passed in directly: this is the smallest
+   delivery that proves the contract (T001 to T019).
+2. US4 and US5 next; they are independent of each other.
+3. US6 part 9a last among the unblocked work.
+4. When PR #465 lands T281: T029 to T031, then the live quickstart.
+5. When the product owner answers: T032 and T033.
+6. Rebase on PR #465 before and after each [#465] task, and on 035 when the stacks meet.
