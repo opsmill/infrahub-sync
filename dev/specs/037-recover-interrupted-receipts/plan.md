@@ -107,7 +107,9 @@ request is opened without the user asking.
   spec 031 T281 (branch `031-t281-load-destination-adapter`) also change: that session changes
   `install_adapter_version` as little as it can and may add a migration to `run_adapter_uses`.
   Rebase before step 1, before step 3 and before the pull request, and agree the merge order
-  with that session.
+  with that session. Another session is dropping Python 3.10 on that branch and replacing
+  `timezone.utc` with `UTC` across about 200 files; new code follows the form the merged branch
+  uses, and `invoke tests.check-310` runs only if it still exists.
 - **A reclaimed live install.** A live install longer than 15 minutes is reclaimed; the fence
   rolls back its late commit, and the operator gets an error on the first attempt. The fetch
   limit (600 seconds) makes this unlikely.
