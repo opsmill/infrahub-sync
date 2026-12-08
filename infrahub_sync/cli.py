@@ -359,7 +359,7 @@ _NOT_SYNC_API_HINT = (
 )
 
 
-def _error_fields(error: SyncClientError) -> tuple[str, tuple[tuple[str, object], ...]]:
+def _error_fields(error: SyncClientError) -> tuple[str, tuple[tuple[str, object], ...]]:  # pylint: disable=too-many-branches  # one branch per error class
     """Render bounded error fields and the fixed store-refusal and address guidance."""
     if isinstance(error, ClientInputError):
         fields: tuple[tuple[str, object], ...] = (("argument", error.argument),)

@@ -1,6 +1,8 @@
 # pylint: disable=too-many-lines  # the configuration routes, their refusals and the receipts of their mutations
 """HTTP-only adapter for the shared configuration application service."""
 
+# pylint: disable=too-many-lines  # the configuration routes, and the destination check jobs they queue and read
+
 from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime
 from functools import wraps
@@ -1162,7 +1164,7 @@ def configuration_router(routes: ConfigurationRoutes, authenticate: Any, idempot
     # Registered before the `/configs/{config_id}` routes: `validate` and `checks` are valid
     # configuration IDs.
     @router.post("/configs/validate", response_model=PackageCheckResource, responses=_CHECK_QUEUED)
-    def check_package(
+    def check_package(  # pylint: disable=too-many-arguments,too-many-positional-arguments
         body: PackageCheckRequest,
         principal: Annotated[Principal, Depends(check_publisher)],
         offset: Annotated[str, page_offset] = "0",
