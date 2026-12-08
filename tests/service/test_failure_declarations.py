@@ -5,12 +5,14 @@ files only: their declarations left the Sync package (T063, T064). A refused req
 client of a run that loaded the adapter file is still a refused token or a missing permission.
 
 The declaration of the active version of an installed destination adapter classifies a failed write
-too (spec 036).
+too, and the read of the destination of a failed run gives no destination when the store cannot
+answer (spec 036).
 """
 
 from __future__ import annotations
 
 import json
+import sqlite3
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, cast
 
@@ -19,7 +21,9 @@ import pytest
 pytest.importorskip("prefect")
 
 from infrahub_sync.adapter_files.libraries import PURE_PLATFORM, PURE_PYTHON_TAG
+from infrahub_sync.configuration import ConfigurationPackageParseError
 from infrahub_sync.plan.errors import PlanArtifactError
+from infrahub_sync.product_store import ProductStoreProviderError
 from infrahub_sync.product_store.store import local_product_projection
 from infrahub_sync.service import flow as service_flow
 from infrahub_sync.service.failure_cause import failure_class
@@ -140,3 +144,39 @@ def test_without_the_destination_adapter_the_refused_write_has_no_status(
 
     assert declarations is service_flow._DECLARATIONS
     assert failure_class(_refused_write(), declarations=declarations) == "internal_error"
+
+
+class _FailingLookup:
+    """A store whose read of a configuration version raises `error`."""
+
+    def __init__(self, error: Exception) -> None:
+        self._error = error
+
+    def lookup_configuration_version(self, config_id: str, registry_version: int) -> object:
+        del config_id, registry_version
+        raise self._error
+
+
+_FAILED_RUN = SimpleNamespace(config_id="cfg_" + "a" * 32, registry_version=1)
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        pytest.param(ProductStoreProviderError(sqlstate="08006"), id="provider-error"),
+        pytest.param(sqlite3.OperationalError("database is locked"), id="local-store-error"),
+        pytest.param(LookupError("no version"), id="lookup-error"),
+        pytest.param(ConfigurationPackageParseError("not a package"), id="not-a-package"),
+    ],
+)
+def test_a_failed_read_of_the_destination_gives_no_destination(error: Exception) -> None:
+    projection = cast("Any", _FailingLookup(error))
+
+    assert service_flow._failure_destination(projection, cast("Any", _FAILED_RUN)) is None
+
+
+def test_a_defect_in_the_read_of_the_destination_is_not_hidden() -> None:
+    projection = cast("Any", _FailingLookup(TypeError("a defect")))
+
+    with pytest.raises(TypeError, match="a defect"):
+        service_flow._failure_destination(projection, cast("Any", _FAILED_RUN))

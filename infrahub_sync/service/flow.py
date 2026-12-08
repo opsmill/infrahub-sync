@@ -2051,7 +2051,9 @@ def _failure_destination(projection: ProductProjection, run: ProductRun) -> str 
         if stored is None:
             return None
         return parse_stored_configuration_package(stored.declared_content).package.configuration.destination.name
-    except Exception as unexpected:  # noqa: BLE001  # pylint: disable=broad-exception-caught
+    # `ConfigurationPackageParseError` covers `RemovedCredentialFormatError`, a version stored in the
+    # removed credential format.
+    except (LookupError, ConfigurationPackageParseError, *_STORE_READ_ERRORS) as unexpected:
         logger.warning("the destination of the failed run could not be read (%s)", type(unexpected).__name__)
         return None
 
