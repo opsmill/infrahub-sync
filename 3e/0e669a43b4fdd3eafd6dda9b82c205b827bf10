@@ -1,0 +1,19 @@
+dev/specs/037-recover-interrupted-receipts/alignment-check.md
+  s_715001323f65d5::t_16c85140a393cb 1-31
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "3e0e669a43b4fdd3eafd6dda9b82c205b827bf10",
+  "prompts": {},
+  "sessions": {
+    "s_715001323f65d5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fc38f036-0db8-4300-b189-9084bca2efa4",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
