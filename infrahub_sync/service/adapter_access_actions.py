@@ -555,12 +555,15 @@ class AdapterAccessActions:
                 return existing.response_status, existing.response_body
         stored, _created = projection.reserve_mutation(receipt, secrets=secrets)
         _require_matching(stored, receipt)
-        if stored.state == "accepted" or not projection.claim_mutation(stored.receipt_id, secrets=secrets):
+        claimed_at = (
+            None if stored.state == "accepted" else projection.claim_mutation(stored.receipt_id, secrets=secrets)
+        )
+        if claimed_at is None:
             raise ServiceAPIError(409, "idempotency-in-progress", _IN_PROGRESS_MESSAGE, mutation_id=stored.receipt_id)
         try:
             answer = act(now)
         except Exception:
-            projection.release_mutation(stored.receipt_id, secrets=secrets)
+            projection.release_mutation(stored.receipt_id, claimed_at=claimed_at, secrets=secrets)
             raise
         completed = projection.complete_mutation(
             stored.receipt_id, response_status=status, response_body=answer, flow_run_id=None, secrets=secrets

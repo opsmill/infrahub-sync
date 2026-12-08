@@ -154,6 +154,8 @@ EXPECTED_PUBLIC_NAMES = {
     "ProductProjection",
     "ProductStoreProviderError",
     "ProductRun",
+    "ReceiptAnswer",
+    "ReceiptClaimLostError",
     "RelatedResource",
     "ResolvedCredential",
     "RunAdapterUse",
@@ -191,6 +193,7 @@ EXPECTED_PUBLIC_NAMES = {
     "local_product_projection",
     "production_product_projection",
     "read_bootstrap_record",
+    "receipt_claim_time",
     "run_apply_progress",
 }
 

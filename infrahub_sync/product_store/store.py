@@ -126,6 +126,7 @@ from infrahub_sync.product_store.models import (
     NewAdapterVersion,
     PrefectExecutionLink,
     ProductRun,
+    ReceiptAnswer,
     RelatedResource,
     ResolvedCredential,
     RunFilters,
@@ -176,6 +177,17 @@ if TYPE_CHECKING:
     from infrahub_sync.product_store.worker_readiness import WorkerReadiness
 
 logger = structlog.get_logger(__name__)
+
+_Written = TypeVar("_Written")
+"""The value that a store write wrote, from which a ``ReceiptAnswer`` builds its body."""
+
+MUTATION_RECEIPT_RECLAIM_AGE = timedelta(minutes=15)
+"""How old a claim must be before a retry with the same key may claim the receipt again (spec 037, R3).
+
+It is longer than the longest request: an adapter install fetches for up to 600 seconds, then
+runs its checks. A live request older than this is reclaimed, and the check of its claim time
+makes its late write fail, so only one attempt saves a change.
+"""
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS product_runs (
@@ -1258,6 +1270,19 @@ class WriteAdmissionConflictError(ValueError):
     """A product run cannot admit another execution while a cancellation is in flight."""
 
 
+class ReceiptClaimLostError(RuntimeError):
+    """The receipt no longer holds the caller's claim time: a newer attempt holds the receipt.
+
+    A request that waited longer than the reclaim age was reclaimed by a retry with the same
+    key. Its write is rolled back and nothing of it is stored; the service answers
+    ``409 idempotency-in-progress`` with the receipt's identifier (spec 037, research R3).
+    """
+
+    def __init__(self, receipt_id: str) -> None:
+        self.receipt_id = receipt_id
+        super().__init__(f"the mutation receipt {receipt_id!r} is held by a newer attempt")
+
+
 class ArtifactUnavailableError(RuntimeError):
     """A referenced artifact is not available as a complete, valid publication."""
 
@@ -1529,7 +1554,7 @@ class _RunStore(Protocol):  # pylint: disable=too-many-public-methods
         self, run_id: str, flow_run_id: str, operation: str
     ) -> LookupResult[MutationReceipt]: ...
 
-    def complete_mutation(
+    def complete_mutation(  # pylint: disable=too-many-arguments
         self,
         receipt_id: str,
         *,
@@ -1539,11 +1564,12 @@ class _RunStore(Protocol):  # pylint: disable=too-many-public-methods
         updated_at: datetime,
         event: AuditEvent | None = None,
         events: Sequence[AuditEvent] = (),
+        claimed_at: str | None = None,
     ) -> MutationReceipt: ...
 
-    def claim_mutation(self, receipt_id: str, *, updated_at: datetime) -> bool: ...
+    def claim_mutation(self, receipt_id: str, *, updated_at: datetime) -> str | None: ...
 
-    def release_mutation(self, receipt_id: str, *, updated_at: datetime) -> None: ...
+    def release_mutation(self, receipt_id: str, *, claimed_at: str, updated_at: datetime) -> None: ...
 
     def record_audit(self, event: AuditEvent) -> None: ...
 
@@ -2076,11 +2102,13 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
         placeholder: str,
         dialect: Literal["sqlite", "postgresql"],
         initialization_retry_codes: frozenset[str] = frozenset(),
+        receipt_reclaim_age: timedelta = MUTATION_RECEIPT_RECLAIM_AGE,
     ) -> None:
         self._connect = connect
         self._placeholder = placeholder
         self._dialect = dialect
         self._initialization_retry_codes = initialization_retry_codes
+        self._receipt_reclaim_age = receipt_reclaim_age
         self._initialize()
 
     def _sql(self, statement: str) -> str:
@@ -4156,13 +4184,13 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
                 "UPDATE mutation_receipts SET state = 'accepted', response_status = ?, response_body = ?, "
                 "updated_at = ? WHERE receipt_id = ? AND state IN ('reserved', 'processing')"
             ),
-            (response_status, _json(response_body), updated_at.isoformat(), receipt_id),
+            (response_status, _json(response_body), _receipt_time(updated_at), receipt_id),
         )
         if cursor.rowcount != 1:
             msg = f"Mutation receipt {receipt_id!r} is unavailable for completion"
             raise ValueError(msg)
 
-    def complete_mutation(
+    def complete_mutation(  # pylint: disable=too-many-arguments
         self,
         receipt_id: str,
         *,
@@ -4172,20 +4200,37 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
         updated_at: datetime,
         event: AuditEvent | None = None,
         events: Sequence[AuditEvent] = (),
+        claimed_at: str | None = None,
     ) -> MutationReceipt:
-        """Complete a receipt with its stored answer; ``event`` and then ``events`` are saved with it."""
+        """Complete a receipt with its stored answer; ``event`` and then ``events`` are saved with it.
+
+        With ``claimed_at``, the answer is stored only while the receipt is ``processing`` with
+        that claim time. This serves a request that answers without a store write (spec 037,
+        research R2).
+
+        Raises:
+            ReceiptClaimLostError: ``claimed_at`` is set and the receipt no longer holds it;
+                nothing is stored.
+            ValueError: The receipt is already complete with a different response.
+        """
+        if claimed_at is None:
+            condition, parameters = "state IN ('reserved', 'processing')", (receipt_id,)
+        else:
+            condition, parameters = "state = 'processing' AND updated_at = ?", (receipt_id, claimed_at)
         with self._transaction() as cursor:
             cursor.execute(
                 self._sql(
-                    "UPDATE mutation_receipts SET state = 'accepted', response_status = ?, response_body = ?, "
-                    "flow_run_id = ?, updated_at = ? WHERE receipt_id = ? AND state IN ('reserved', 'processing')"
+                    "UPDATE mutation_receipts SET state = 'accepted', response_status = ?, response_body = ?, "  # noqa: S608 - fixed conditions, placeholders only.
+                    f"flow_run_id = ?, updated_at = ? WHERE receipt_id = ? AND {condition}"
                 ),
-                (response_status, _json(response_body), flow_run_id, updated_at.isoformat(), receipt_id),
+                (response_status, _json(response_body), flow_run_id, _receipt_time(updated_at), *parameters),
             )
             completed = cursor.rowcount == 1
             if completed:
                 for item in _merged_events(event, events):
                     self._insert_event(cursor, item)
+        if claimed_at is not None and not completed:
+            raise ReceiptClaimLostError(receipt_id)
         receipt = self._lookup_mutation_by_id(receipt_id)
         if completed:
             return receipt
@@ -4218,7 +4263,7 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
                 response_status,
                 _json(response_body),
                 flow_run_id,
-                updated_at.isoformat(),
+                _receipt_time(updated_at),
                 receipt_id,
             ),
         )
@@ -4226,29 +4271,109 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
             msg = f"Mutation receipt {receipt_id!r} is unavailable for completion"
             raise ValueError(msg)
 
-    def claim_mutation(self, receipt_id: str, *, updated_at: datetime) -> bool:
-        """Claim one retryable receipt before its service call begins."""
+    def claim_mutation(self, receipt_id: str, *, updated_at: datetime) -> str | None:
+        """Claim one receipt before its service call begins, and return the claim time, or None.
+
+        A ``reserved`` receipt is claimed. A ``processing`` receipt is claimed again when its
+        claim is older than the reclaim age: the request that held it stopped before it stored
+        anything, or is still running and will fail the check of its claim time. The claim time
+        is ``updated_at``, written in UTC with microseconds, so text order is time order.
+        The receipt row is locked first, so two claims never both succeed.
+        """
+        claimed_at = _receipt_time(updated_at)
+        cutoff = _receipt_time(updated_at - self._receipt_reclaim_age)
         with self._transaction() as cursor:
             cursor.execute(
-                self._sql(
-                    "UPDATE mutation_receipts SET state = 'processing', updated_at = ? "
-                    "WHERE receipt_id = ? AND state = 'reserved'"
-                ),
-                (updated_at.isoformat(), receipt_id),
+                self._sql("UPDATE mutation_receipts SET receipt_id = receipt_id WHERE receipt_id = ?"), (receipt_id,)
             )
-            claimed = cursor.rowcount == 1
-        return claimed
+            cursor.execute(
+                self._sql("SELECT state, updated_at, operation FROM mutation_receipts WHERE receipt_id = ?"),
+                (receipt_id,),
+            )
+            row = cursor.fetchone()
+            if row is None:
+                return None
+            state, previous, operation = str(row[0]), str(row[1]), str(row[2])
+            if not (state == "reserved" or (state == "processing" and previous < cutoff)):
+                return None
+            cursor.execute(
+                self._sql("UPDATE mutation_receipts SET state = 'processing', updated_at = ? WHERE receipt_id = ?"),
+                (claimed_at, receipt_id),
+            )
+        if state == "processing":
+            age = updated_at - datetime.fromisoformat(previous)
+            logger.warning(
+                "mutation receipt reclaimed",
+                receipt_id=receipt_id,
+                operation=operation,
+                claim_age_seconds=round(age.total_seconds(), 3),
+            )
+        return claimed_at
 
-    def release_mutation(self, receipt_id: str, *, updated_at: datetime) -> None:
-        """Return an unsuccessful in-flight receipt to retryable reservation state."""
+    def release_mutation(self, receipt_id: str, *, claimed_at: str, updated_at: datetime) -> None:
+        """Return a failed in-flight receipt to ``reserved``, only while it still holds ``claimed_at``.
+
+        A receipt that a newer attempt reclaimed holds another claim time and is left unchanged,
+        so a late failure of the first attempt never releases the claim of the second.
+        """
         with self._transaction() as cursor:
             cursor.execute(
                 self._sql(
                     "UPDATE mutation_receipts SET state = 'reserved', updated_at = ? "
-                    "WHERE receipt_id = ? AND state = 'processing'"
+                    "WHERE receipt_id = ? AND state = 'processing' AND updated_at = ?"
                 ),
-                (updated_at.isoformat(), receipt_id),
+                (_receipt_time(updated_at), receipt_id, claimed_at),
             )
+
+    def _lock_claimed_receipt(self, cursor: _Cursor, answer: ReceiptAnswer[Any]) -> None:
+        """Lock the receipt of ``answer`` at the start of a write's transaction and check its claim.
+
+        The write-first lock is the one ``cancel_planned_run`` takes on a run row: a reclaim
+        waits for this transaction, and this transaction sees a reclaim that committed first.
+
+        Raises:
+            ReceiptClaimLostError: The receipt is not ``processing`` with the claim time of
+                ``answer``; the caller's transaction rolls back.
+        """
+        cursor.execute(
+            self._sql(
+                "UPDATE mutation_receipts SET receipt_id = receipt_id "
+                "WHERE receipt_id = ? AND state = 'processing' AND updated_at = ?"
+            ),
+            (answer.receipt_id, answer.claimed_at),
+        )
+        if cursor.rowcount != 1:
+            raise ReceiptClaimLostError(answer.receipt_id)
+
+    def _store_receipt_answer(
+        self, cursor: _Cursor, answer: ReceiptAnswer[_Written], written: _Written, *, updated_at: datetime
+    ) -> None:
+        """Store ``answer`` on its receipt and save its events, at the end of a write's transaction.
+
+        ``answer.body_for(written)`` builds the body; it runs inside the open transaction and
+        must make no store call.
+
+        Raises:
+            ReceiptClaimLostError: The receipt is not ``processing`` with the claim time of
+                ``answer``; the caller's transaction rolls back with the write.
+        """
+        cursor.execute(
+            self._sql(
+                "UPDATE mutation_receipts SET state = 'accepted', response_status = ?, response_body = ?, "
+                "updated_at = ? WHERE receipt_id = ? AND state = 'processing' AND updated_at = ?"
+            ),
+            (
+                answer.status,
+                _json(answer.body_for(written)),
+                _receipt_time(updated_at),
+                answer.receipt_id,
+                answer.claimed_at,
+            ),
+        )
+        if cursor.rowcount != 1:
+            raise ReceiptClaimLostError(answer.receipt_id)
+        for event in answer.events:
+            self._insert_event(cursor, event)
 
     def _lookup_mutation_by_id(self, receipt_id: str) -> MutationReceipt:
         with self._reading() as cursor:
@@ -7429,7 +7554,7 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
 class SQLiteRunStore(_RelationalRunStore):
     """SQLite relational provider rooted at an explicit cache location."""
 
-    def __init__(self, database: Path) -> None:
+    def __init__(self, database: Path, *, receipt_reclaim_age: timedelta = MUTATION_RECEIPT_RECLAIM_AGE) -> None:
         database.parent.mkdir(parents=True, exist_ok=True)
 
         def connect() -> DBAPIConnection:
@@ -7443,18 +7568,24 @@ class SQLiteRunStore(_RelationalRunStore):
             )
             return cast("DBAPIConnection", connection)
 
-        super().__init__(connect, placeholder="?", dialect="sqlite")
+        super().__init__(connect, placeholder="?", dialect="sqlite", receipt_reclaim_age=receipt_reclaim_age)
 
 
 class PostgreSQLRunStore(_RelationalRunStore):
     """PostgreSQL DB-API provider; the caller supplies its connection factory."""
 
-    def __init__(self, connect: Callable[[], DBAPIConnection]) -> None:
+    def __init__(
+        self,
+        connect: Callable[[], DBAPIConnection],
+        *,
+        receipt_reclaim_age: timedelta = MUTATION_RECEIPT_RECLAIM_AGE,
+    ) -> None:
         super().__init__(
             connect,
             placeholder="%s",
             dialect="postgresql",
             initialization_retry_codes=_POSTGRESQL_SCHEMA_INITIALIZATION_RETRY_CODES,
+            receipt_reclaim_age=receipt_reclaim_age,
         )
 
 
@@ -8167,10 +8298,13 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
         event: AuditEvent | None = None,
         events: Sequence[AuditEvent] = (),
         secrets: Sequence[str] = (),
+        claimed_at: str | None = None,
     ) -> MutationReceipt:
         """Persist the exact accepted HTTP response, Prefect identity and the decision's events together.
 
         ``event`` and then each event of ``events`` are saved in the transaction of the answer.
+        With ``claimed_at``, the answer is stored only while the receipt still holds that claim
+        time, and ``ReceiptClaimLostError`` is raised otherwise (spec 037).
         """
         sanitized = cast("Mapping[str, Any]", _redact_value(_normalize_mapping(response_body), secrets))
         return self._records.complete_mutation(
@@ -8181,15 +8315,21 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
             updated_at=datetime.now(UTC),
             event=_redacted_event(event, secrets),
             events=tuple(_redact_event(item, secrets) for item in events),
+            claimed_at=claimed_at,
         )
 
-    def claim_mutation(self, receipt_id: str, *, secrets: Sequence[str] = ()) -> bool:
-        """Atomically make one retryable receipt the sole in-flight service caller."""
+    def claim_mutation(self, receipt_id: str, *, secrets: Sequence[str] = ()) -> str | None:
+        """Make this request the one caller in progress of a receipt, and return the claim time, or None.
+
+        A receipt left ``processing`` longer than the reclaim age is claimed again (spec 037).
+        The caller keeps the claim time for ``release_mutation``, ``complete_mutation`` and a
+        ``ReceiptAnswer``.
+        """
         return self._records.claim_mutation(redact(receipt_id, secrets), updated_at=datetime.now(UTC))
 
-    def release_mutation(self, receipt_id: str, *, secrets: Sequence[str] = ()) -> None:
-        """Make a failed in-flight receipt available for a later retry."""
-        self._records.release_mutation(redact(receipt_id, secrets), updated_at=datetime.now(UTC))
+    def release_mutation(self, receipt_id: str, *, claimed_at: str, secrets: Sequence[str] = ()) -> None:
+        """Make a failed in-flight receipt available for a later retry, while it still holds ``claimed_at``."""
+        self._records.release_mutation(redact(receipt_id, secrets), claimed_at=claimed_at, updated_at=datetime.now(UTC))
 
     def record_audit(self, event: AuditEvent, *, secrets: Sequence[str] = ()) -> None:
         """Append one immutable, secret-safe event that saves nothing else, such as a refusal."""
@@ -9952,6 +10092,20 @@ def _now(value: datetime | None) -> datetime:
     return datetime.now(UTC) if value is None else value
 
 
+def _receipt_time(value: datetime) -> str:
+    """Format a receipt's ``updated_at``, its claim time, in UTC with microseconds (spec 037).
+
+    Every value has the same length, so comparing the text in SQL compares the times, which
+    the reclaim cutoff relies on; a time whose microseconds are zero keeps them.
+    """
+    return value.astimezone(UTC).isoformat(timespec="microseconds")
+
+
+def receipt_claim_time(receipt: MutationReceipt) -> str:
+    """Return the claim time of a receipt that ``claim_mutation`` returned in its ``updated_at``."""
+    return _receipt_time(receipt.updated_at)
+
+
 def _utc_iso(value: datetime) -> str:
     """Format an aware timestamp in UTC, so that stored text order equals time order.
 
@@ -10337,7 +10491,7 @@ def _receipt_values(receipt: MutationReceipt) -> tuple[Any, ...]:
         None if receipt.response_body is None else _json(receipt.response_body),
         receipt.flow_run_id,
         receipt.created_at.isoformat(),
-        receipt.updated_at.isoformat(),
+        _receipt_time(receipt.updated_at),
     )
 
 
@@ -10522,6 +10676,29 @@ def _redact_event(event: AuditEvent, secrets: Sequence[str]) -> AuditEvent:
 
 def _redacted_event(event: AuditEvent | None, secrets: Sequence[str]) -> AuditEvent | None:
     return None if event is None else _redact_event(event, secrets)
+
+
+def _redacted_receipt_answer(
+    answer: ReceiptAnswer[_Written] | None, secrets: Sequence[str]
+) -> ReceiptAnswer[_Written] | None:
+    """Return ``answer`` with the request's secrets removed from its receipt, its body and its events.
+
+    The projection calls it before it passes an answer to a record-store write, as
+    ``complete_mutation`` redacts the answer that it stores (spec 037, FR-010).
+    """
+    if answer is None:
+        return None
+    body_for = answer.body_for
+
+    def redacted_body(written: _Written) -> Mapping[str, Any]:
+        return cast("Mapping[str, Any]", _redact_value(_normalize_mapping(body_for(written)), secrets))
+
+    return replace(
+        answer,
+        receipt_id=redact(answer.receipt_id, secrets),
+        body_for=redacted_body,
+        events=tuple(_redact_event(event, secrets) for event in answer.events),
+    )
 
 
 _Subject = TypeVar("_Subject")

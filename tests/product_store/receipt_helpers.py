@@ -1,0 +1,82 @@
+"""Test helpers for a request that stops while it holds its receipt (spec 037).
+
+``ProcessStop`` stands for the Sync API process ending in the middle of a request. The
+``short_reclaim_records_fixture`` factory gives a record store whose reclaim age is one second,
+and ``ReceiptClock`` gives the times that a test passes to it, so a test moves the clock past
+the reclaim age instead of waiting.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta
+from typing import TYPE_CHECKING, Any
+
+import pytest
+
+from infrahub_sync.product_store.store import PostgreSQLRunStore, SQLiteRunStore
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Iterator
+
+SHORT_RECLAIM_AGE = timedelta(seconds=1)
+"""The reclaim age of the record store that ``short_reclaim_records_fixture`` gives."""
+
+_CLOCK_START = datetime(2026, 12, 8, 9, 0, tzinfo=UTC)
+
+
+class ProcessStop(BaseException):
+    """A stop of the Sync API process in the middle of a request, raised by a test.
+
+    It derives from ``BaseException`` so that it passes every ``except Exception`` of the
+    service and of the store, as the end of a process does: no handler releases the receipt
+    or answers the request. The store's transactions still roll back on it, because their
+    connections close without a commit.
+
+    It is not ``KeyboardInterrupt``: pytest treats a ``KeyboardInterrupt`` as the operator
+    stopping the session, and ends the whole test run.
+    """
+
+
+@dataclass
+class ReceiptClock:
+    """A clock that a test moves; ``now()`` gives the current time, always in UTC."""
+
+    current: datetime = field(default=_CLOCK_START)
+
+    def now(self) -> datetime:
+        """Return the current time of the clock."""
+        return self.current
+
+    def advance(self, delta: timedelta) -> datetime:
+        """Move the clock forward by ``delta`` and return the new time."""
+        self.current += delta
+        return self.current
+
+
+def short_reclaim_records_fixture(name: str = "records") -> Callable[..., Iterator[Any]]:
+    """Build a fixture, called ``name``, that gives a record store with ``SHORT_RECLAIM_AGE``.
+
+    The fixture has a SQLite parameter and a PostgreSQL parameter, which is marked
+    ``integration``. The PostgreSQL parameter reads the ``_postgresql_schema`` fixture of the
+    test module, built with ``postgresql_schema_fixture``.
+    """
+
+    @pytest.fixture(name=name, params=("sqlite", pytest.param("postgresql", marks=pytest.mark.integration)))
+    def _fixture(request: pytest.FixtureRequest, tmp_path: Any) -> Iterator[Any]:  # noqa: ANN401 - pytest's tmp_path.
+        if request.param == "sqlite":
+            yield SQLiteRunStore(tmp_path / "records.sqlite3", receipt_reclaim_age=SHORT_RECLAIM_AGE)
+            return
+        schema = request.getfixturevalue("_postgresql_schema")
+        # pylint: disable-next=import-outside-toplevel
+        import psycopg
+
+        # pylint: disable-next=import-outside-toplevel
+        from infrahub_sync.service.storage import PsycopgConnectionFactory
+
+        def connect() -> Any:  # noqa: ANN401 - the store's own DB-API connection protocol.
+            return PsycopgConnectionFactory(psycopg.connect)(schema.dsn)
+
+        yield PostgreSQLRunStore(connect, receipt_reclaim_age=SHORT_RECLAIM_AGE)
+
+    return _fixture

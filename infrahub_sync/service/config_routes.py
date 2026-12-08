@@ -625,7 +625,8 @@ class ConfigurationRoutes:
                 assert stored.response_body is not None
                 self._audit(actor, operation, reason, "replayed", *_configuration_of(stored, stored.response_body))
                 return stored.response_status, stored.response_body
-        if not projection.claim_mutation(stored.receipt_id, secrets=self._secrets):
+        claimed_at = projection.claim_mutation(stored.receipt_id, secrets=self._secrets)
+        if claimed_at is None:
             self._audit(actor, operation, reason, "refused-idempotency-in-progress", *_configuration_of(receipt, None))
             raise ServiceAPIError(409, "idempotency-in-progress", "the matching request is still being processed")
         try:
@@ -648,14 +649,14 @@ class ConfigurationRoutes:
                 event_type = CONFIG_VERSION_REGISTERED if result.created else CONFIG_VERSION_RETRIEVED
         except ConfigurationAPIError as error:
             if error.proven_pre_effect:
-                projection.release_mutation(stored.receipt_id, secrets=self._secrets)
+                projection.release_mutation(stored.receipt_id, claimed_at=claimed_at, secrets=self._secrets)
             self._audit(actor, operation, reason, "unavailable", *_configuration_of(receipt, None))
             raise
         except ServiceAPIError as error:
             # A name in use, and each refusal for the adapter version of the configuration, is
             # given before anything is stored, so the same key can be sent again, for example
             # after the package is renamed or after an install of its adapter.
-            projection.release_mutation(stored.receipt_id, secrets=self._secrets)
+            projection.release_mutation(stored.receipt_id, claimed_at=claimed_at, secrets=self._secrets)
             self._audit(actor, operation, reason, f"refused-{error.code}", *_configuration_of(receipt, None))
             raise
         response = jsonable_encoder(result)

@@ -971,7 +971,7 @@ def test_duplicate_cancel_claim_loss_replays_concurrent_completion(
     response_body = {"run": {"run_id": run_id}, "orchestration": []}
     original_claim = projection.claim_mutation
 
-    def lose_to_completed_duplicate(receipt_id: str, *, secrets=()) -> bool:
+    def lose_to_completed_duplicate(receipt_id: str, *, secrets=()) -> str | None:
         assert original_claim(receipt_id, secrets=secrets)
         projection.complete_mutation(
             receipt_id,
@@ -979,7 +979,7 @@ def test_duplicate_cancel_claim_loss_replays_concurrent_completion(
             response_body=response_body,
             flow_run_id=flow_run_id,
         )
-        return False
+        return None
 
     monkeypatch.setattr(projection, "claim_mutation", lose_to_completed_duplicate)
 

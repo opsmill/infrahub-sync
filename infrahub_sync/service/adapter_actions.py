@@ -466,14 +466,14 @@ class AdapterActions:
         if replayed is not None:
             return replayed
         projection = self._access.projection
-        receipt_id = self._claim(mutation, f"adapter-source:{body.adapter_source}")
+        receipt_id, claimed_at = self._claim(mutation, f"adapter-source:{body.adapter_source}")
         try:
             status, content = self._install_adapter_source(principal, body)
         except ServiceAPIError:
-            projection.release_mutation(receipt_id, secrets=self._secrets)
+            projection.release_mutation(receipt_id, claimed_at=claimed_at, secrets=self._secrets)
             raise
         except Exception:
-            projection.release_mutation(receipt_id, secrets=self._secrets)
+            projection.release_mutation(receipt_id, claimed_at=claimed_at, secrets=self._secrets)
             raise
         completed = projection.complete_mutation(
             receipt_id, response_status=status, response_body=content, flow_run_id=None, secrets=self._secrets
@@ -775,8 +775,8 @@ class AdapterActions:
         assert existing.response_body is not None
         return existing.response_status, existing.response_body
 
-    def _claim(self, mutation: _Mutation, resource_id: str) -> str:
-        """Reserve and claim the receipt of a request, and return its identifier.
+    def _claim(self, mutation: _Mutation, resource_id: str) -> tuple[str, str]:
+        """Reserve and claim the receipt of a request, and return its identifier and its claim time.
 
         Raises:
             ServiceAPIError: ``409 idempotency-conflict`` or ``409 idempotency-in-progress``.
@@ -797,9 +797,12 @@ class AdapterActions:
         )
         stored, _created = projection.reserve_mutation(receipt, secrets=self._secrets)
         _require_matching(stored, mutation)
-        if stored.state == "accepted" or not projection.claim_mutation(stored.receipt_id, secrets=self._secrets):
+        claimed_at = (
+            None if stored.state == "accepted" else projection.claim_mutation(stored.receipt_id, secrets=self._secrets)
+        )
+        if claimed_at is None:
             raise ServiceAPIError(409, "idempotency-in-progress", _IN_PROGRESS_MESSAGE, mutation_id=stored.receipt_id)
-        return stored.receipt_id
+        return stored.receipt_id, claimed_at
 
     def _refusal(  # pylint: disable=too-many-arguments,too-many-positional-arguments
         self,

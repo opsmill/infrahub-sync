@@ -144,7 +144,10 @@ class AdapterRemovals:
                 return existing.response_status, existing.response_body
         stored, _created = projection.reserve_mutation(receipt, secrets=self._secrets)
         _require_matching(stored, receipt)
-        if stored.state == "accepted" or not projection.claim_mutation(stored.receipt_id, secrets=self._secrets):
+        claimed_at = (
+            None if stored.state == "accepted" else projection.claim_mutation(stored.receipt_id, secrets=self._secrets)
+        )
+        if claimed_at is None:
             raise ServiceAPIError(409, "idempotency-in-progress", _IN_PROGRESS_MESSAGE, mutation_id=stored.receipt_id)
         try:
             change = projection.remove_adapter_version(
@@ -156,14 +159,14 @@ class AdapterRemovals:
                 secrets=self._secrets,
             )
         except AdapterVersionNotFoundError:
-            projection.release_mutation(stored.receipt_id, secrets=self._secrets)
+            projection.release_mutation(stored.receipt_id, claimed_at=claimed_at, secrets=self._secrets)
             raise self._refusal(request, 404, "adapter-version-not-found", _NOT_FOUND_MESSAGE) from None
         except AdapterVersionActiveError as error:
-            projection.release_mutation(stored.receipt_id, secrets=self._secrets)
+            projection.release_mutation(stored.receipt_id, claimed_at=claimed_at, secrets=self._secrets)
             message = _ACTIVE_MESSAGE.format(version=error.version.adapter_version, name=error.version.adapter_name)
             raise self._refusal(request, 409, "adapter-version-active", message) from None
         except Exception:
-            projection.release_mutation(stored.receipt_id, secrets=self._secrets)
+            projection.release_mutation(stored.receipt_id, claimed_at=claimed_at, secrets=self._secrets)
             raise
         completed = projection.complete_mutation(
             stored.receipt_id,

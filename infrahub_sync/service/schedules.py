@@ -51,6 +51,7 @@ from infrahub_sync.product_store import (
     ScheduleVersionNotValidForAdapterError,
     VersionCredentialsMissingError,
     configs,
+    receipt_claim_time,
 )
 from infrahub_sync.product_store.models import (
     DEFAULT_START_LATE_SECONDS,
@@ -603,7 +604,9 @@ class ScheduleService:  # pylint: disable=too-many-instance-attributes
         except PermissionError:
             raise self._released(reserved, self._forbidden(context, request.operation)) from None
         except ScheduleNameInUseError:
-            self._projection.release_mutation(reserved.receipt_id, secrets=self._secrets)
+            self._projection.release_mutation(
+                reserved.receipt_id, claimed_at=receipt_claim_time(reserved), secrets=self._secrets
+            )
             raise self._refusal(
                 context,
                 409,
@@ -611,7 +614,9 @@ class ScheduleService:  # pylint: disable=too-many-instance-attributes
                 f"a schedule that is not deleted already has the name {request.name!r}",
             ) from None
         except ScheduleExistsForConfigurationError as error:
-            self._projection.release_mutation(reserved.receipt_id, secrets=self._secrets)
+            self._projection.release_mutation(
+                reserved.receipt_id, claimed_at=receipt_claim_time(reserved), secrets=self._secrets
+            )
             raise self._refusal(
                 context,
                 409,
@@ -622,10 +627,14 @@ class ScheduleService:  # pylint: disable=too-many-instance-attributes
         except ScheduleVersionNotValidForAdapterError as error:
             # An install committed after the check above: the transaction of the
             # insert validated the version with the version that is active now.
-            self._projection.release_mutation(reserved.receipt_id, secrets=self._secrets)
+            self._projection.release_mutation(
+                reserved.receipt_id, claimed_at=receipt_claim_time(reserved), secrets=self._secrets
+            )
             raise self._not_valid_for_adapter(context, request.registry_version, error.validation) from None
         except VersionCredentialsMissingError as error:
-            self._projection.release_mutation(reserved.receipt_id, secrets=self._secrets)
+            self._projection.release_mutation(
+                reserved.receipt_id, claimed_at=receipt_claim_time(reserved), secrets=self._secrets
+            )
             raise self._credentials_missing(context, error) from None
         return await self._answer(reserved, 201, context.of(schedule), now)
 
@@ -1049,7 +1058,9 @@ class ScheduleService:  # pylint: disable=too-many-instance-attributes
     def _released(self, receipt: MutationReceipt | None, error: ServiceAPIError) -> ServiceAPIError:
         """Make the receipt of a refused request available for a later attempt, and return the refusal."""
         if receipt is not None:
-            self._projection.release_mutation(receipt.receipt_id, secrets=self._secrets)
+            self._projection.release_mutation(
+                receipt.receipt_id, claimed_at=receipt_claim_time(receipt), secrets=self._secrets
+            )
         return error
 
     def _managed_schedule(
@@ -1158,7 +1169,12 @@ class ScheduleService:  # pylint: disable=too-many-instance-attributes
         """
         stored, _created = self._projection.reserve_mutation(receipt, secrets=self._secrets)
         self._require_matching(stored, receipt, context)
-        if stored.state == "accepted" or not self._projection.claim_mutation(stored.receipt_id, secrets=self._secrets):
+        claimed_at = (
+            None
+            if stored.state == "accepted"
+            else self._projection.claim_mutation(stored.receipt_id, secrets=self._secrets)
+        )
+        if claimed_at is None:
             raise self._refusal(
                 context,
                 409,
@@ -1166,7 +1182,8 @@ class ScheduleService:  # pylint: disable=too-many-instance-attributes
                 "the matching request is still being processed",
                 mutation_id=stored.receipt_id,
             )
-        return stored
+        # The returned receipt carries the claim, so ``receipt_claim_time`` gives the claim time back.
+        return stored.model_copy(update={"state": "processing", "updated_at": datetime.fromisoformat(claimed_at)})
 
     async def _answer(  # pylint: disable=too-many-arguments
         self,

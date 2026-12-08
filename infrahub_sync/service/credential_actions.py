@@ -797,19 +797,22 @@ class CredentialActions:
                 return existing.response_status, existing.response_body
         stored, _created = projection.reserve_mutation(receipt, secrets=secrets)
         _require_matching(stored, receipt)
-        if stored.state == "accepted" or not projection.claim_mutation(stored.receipt_id, secrets=secrets):
+        claimed_at = (
+            None if stored.state == "accepted" else projection.claim_mutation(stored.receipt_id, secrets=secrets)
+        )
+        if claimed_at is None:
             raise ServiceAPIError(409, "idempotency-in-progress", _IN_PROGRESS_MESSAGE, mutation_id=stored.receipt_id)
         try:
             credential = act(now)
         except CredentialNameTakenError:
-            projection.release_mutation(stored.receipt_id, secrets=secrets)
+            projection.release_mutation(stored.receipt_id, claimed_at=claimed_at, secrets=secrets)
             raise ServiceAPIError(409, "credential-exists", _EXISTS_MESSAGE.format(name=mutation.name)) from None
         except StoredCredentialNotFoundError:
-            projection.release_mutation(stored.receipt_id, secrets=secrets)
+            projection.release_mutation(stored.receipt_id, claimed_at=claimed_at, secrets=secrets)
             raise _not_found(mutation.name) from None
         except CredentialInUseError as in_use:
             # The receipt is released, so the same key deletes once nothing names the credential.
-            projection.release_mutation(stored.receipt_id, secrets=secrets)
+            projection.release_mutation(stored.receipt_id, claimed_at=claimed_at, secrets=secrets)
             raise ServiceAPIError(
                 409,
                 "credential-in-use",
@@ -818,10 +821,10 @@ class CredentialActions:
             ) from None
         except StoredCredentialInvalidError:
             # The checks above hold every rule of the store; this answers a rule added there later.
-            projection.release_mutation(stored.receipt_id, secrets=secrets)
+            projection.release_mutation(stored.receipt_id, claimed_at=claimed_at, secrets=secrets)
             raise ServiceAPIError(422, "credential-fields-invalid", FIELDS_INVALID_MESSAGE) from None
         except Exception:
-            projection.release_mutation(stored.receipt_id, secrets=secrets)
+            projection.release_mutation(stored.receipt_id, claimed_at=claimed_at, secrets=secrets)
             raise
         completed = projection.complete_mutation(
             stored.receipt_id,

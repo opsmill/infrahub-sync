@@ -71,6 +71,7 @@ from infrahub_sync.product_store.models import (
     PrefectExecutionLink,
     PrimaryResource,
     ProductRun,
+    ReceiptAnswer,
     RelatedResource,
     ResolvedCredential,
     RunFilters,
@@ -109,6 +110,7 @@ from infrahub_sync.product_store.store import (
     EarlierProductDatabaseError,
     ProductProjection,
     ProductStoreProviderError,
+    ReceiptClaimLostError,
     RunNotFoundError,
     S3Client,
     ScheduleChangedError,
@@ -123,6 +125,7 @@ from infrahub_sync.product_store.store import (
     local_product_projection,
     production_product_projection,
     read_bootstrap_record,
+    receipt_claim_time,
     run_apply_progress,
 )
 from infrahub_sync.product_store.stored_credentials import (
@@ -216,6 +219,8 @@ __all__ = (
     "ProductProjection",
     "ProductRun",
     "ProductStoreProviderError",
+    "ReceiptAnswer",
+    "ReceiptClaimLostError",
     "RelatedResource",
     "ResolvedCredential",
     "RunAdapterUse",
@@ -253,5 +258,6 @@ __all__ = (
     "local_product_projection",
     "production_product_projection",
     "read_bootstrap_record",
+    "receipt_claim_time",
     "run_apply_progress",
 )

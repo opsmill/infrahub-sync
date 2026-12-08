@@ -1245,8 +1245,9 @@ class RunService:  # pylint: disable=too-many-public-methods  # the routes and t
                 run_id=run_id,
                 mutation_id=receipt.receipt_id,
             )
-        if receipt.state == "reserved" and not self._projection.claim_mutation(
-            receipt.receipt_id, secrets=self._secrets
+        if (
+            receipt.state == "reserved"
+            and self._projection.claim_mutation(receipt.receipt_id, secrets=self._secrets) is None
         ):
             completed = self._projection.lookup_mutation(receipt.actor, receipt.key_digest).value
             if completed is not None and completed.state == "accepted":
