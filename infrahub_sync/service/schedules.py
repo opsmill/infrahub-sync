@@ -613,39 +613,39 @@ class ScheduleService:  # pylint: disable=too-many-instance-attributes
         )
         self._require_valid_for_adapter(context, request.config_id, request.registry_version)
         reserved = self._reserve(receipt, context)
-        schedule = ScheduleRecord(
-            schedule_id=reserved.resource_id,
-            name=request.name,
-            config_id=request.config_id,
-            registry_version=request.registry_version,
-            operation=request.operation,
-            cron=request.cron,
-            timezone=request.timezone,
-            write_target=write_target,
-            write_when_left_out=request.write_when_left_out,
-            left_out_set_by=principal.actor if request.write_when_left_out else None,
-            left_out_set_at=now if request.write_when_left_out else None,
-            overlap_policy=request.overlap_policy,
-            start_late_by_at_most_seconds=(
-                DEFAULT_START_LATE_SECONDS
-                if request.start_late_by_at_most_seconds is None
-                else request.start_late_by_at_most_seconds
-            ),
-            state="active",
-            owner=principal.actor,
-            created_at=now,
-            updated_at=now,
-        )
-        # The refusals below name no schedule, because none was stored; the accepted event does.
-        written = context.of(schedule)
-        answer = self._receipt_answer(reserved, 201, written, now)
-        # The receipt is released on every exit but an answer, a stop that is not an `Exception`
+        # From the claim on, the receipt is released on every exit but an answer, a stop that is not an `Exception`
         # included, so a retry with the same key runs again instead of answering
         # `409 idempotency-in-progress` (issue 469). The release names the claim time: after the
         # transaction that stored the answer the receipt is `accepted`, and after a lost claim a newer
         # attempt holds it, so in both cases the release changes nothing.
         created = False
         try:
+            schedule = ScheduleRecord(
+                schedule_id=reserved.resource_id,
+                name=request.name,
+                config_id=request.config_id,
+                registry_version=request.registry_version,
+                operation=request.operation,
+                cron=request.cron,
+                timezone=request.timezone,
+                write_target=write_target,
+                write_when_left_out=request.write_when_left_out,
+                left_out_set_by=principal.actor if request.write_when_left_out else None,
+                left_out_set_at=now if request.write_when_left_out else None,
+                overlap_policy=request.overlap_policy,
+                start_late_by_at_most_seconds=(
+                    DEFAULT_START_LATE_SECONDS
+                    if request.start_late_by_at_most_seconds is None
+                    else request.start_late_by_at_most_seconds
+                ),
+                state="active",
+                owner=principal.actor,
+                created_at=now,
+                updated_at=now,
+            )
+            # The refusals below name no schedule, because none was stored; the accepted event does.
+            written = context.of(schedule)
+            answer = self._receipt_answer(reserved, 201, written, now)
             self._projection.create_schedule(
                 schedule, authorized_by=principal.actor, secrets=self._secrets, answer=answer
             )
@@ -992,7 +992,7 @@ class ScheduleService:  # pylint: disable=too-many-instance-attributes
         if replayed is not None:
             return replayed
         reserved: MutationReceipt | None = None
-        # The receipt is released on every exit but an answer, a stop that is not an `Exception`
+        # From the claim on, the receipt is released on every exit but an answer, a stop that is not an `Exception`
         # included, so a retry with the same key runs again instead of answering
         # `409 idempotency-in-progress` (issue 469). The release names the claim time: after the
         # transaction that stored the answer the receipt is `accepted`, and after a lost claim a newer
