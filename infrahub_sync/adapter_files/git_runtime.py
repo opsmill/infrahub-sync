@@ -197,6 +197,9 @@ def prepare_directory(  # pylint: disable=too-many-arguments,too-many-locals
     )
     members = runtime_members(source, wheels)
     check_member_names([*members, DECLARATION_FILE_NAME])
+    # Refuse an over-limit tree before writing it; ``directory_digest`` checks the written tree again.
+    if len(members) + 1 > limits.max_members or sum(map(len, members.values())) > limits.max_unpacked_bytes:
+        raise _unreadable()
     directory = work / "runtime"
     directory.mkdir()
     for name, content in members.items():
