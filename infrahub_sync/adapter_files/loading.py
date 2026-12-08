@@ -46,6 +46,20 @@ Sync API, the registration, the install and the health check never call it.
    resume and a verify load no source adapter, so they never reach this step.
 8. Import the classes that ``entry`` names.
 
+:func:`load_destination_adapter` loads the destination adapter that the configuration names, with
+steps 3 and 5 to 8 and the role ``destination`` in ``run_adapter_uses`` (T281). The destination
+``infrahub`` is part of the Sync package and loads nothing. A plan and a sync load the active
+version and record it. An apply, a ``verify`` and a resume load the version that the plan recorded,
+also after a newer install, so that the plan is applied with the code that built it; a removed
+version, or one that this Sync version does not run, is refused with the cause code of step 3. A
+load with no run, for a check that has no run, records nothing. The validation of step 4 is made
+for the source only: no row of ``configuration_version_adapters`` names a destination (T278).
+
+The directories of a source and of a destination are both appended to the import path. Step 8
+checks that the module of each class comes from the directory of its own version, so two adapters
+whose top-level packages have the same name never exchange their classes: the second one fails with
+no cause code. A library that both directories hold is imported once, from the first directory.
+
 The adapter file, its cache on the worker and its unpacked copies are removed (spec 031, FR-099,
 T222). The causes that described the file are removed with it: ``adapter-platform-mismatch``,
 ``adapter-file-unavailable``, ``adapter-file-too-large``, ``adapter-file-unreadable`` and
@@ -106,6 +120,7 @@ from infrahub_sync.product_store.adapter_versions import (
     installed_sync_version,
 )
 from infrahub_sync.product_store.models import AdapterVersionRef
+from infrahub_sync.product_store.run_adapter_uses import DESTINATION_ROLE, SOURCE_ROLE
 
 try:
     from infrahub_sync.adapter_files import unpacked_copies
@@ -327,8 +342,13 @@ class AdapterLoadStore(Protocol):
         git_commit: str | None = None,
         lock_sha256: str | None = None,
         now: datetime | None = None,
+        role: str = ...,
     ) -> RunAdapterUse:
-        """Record the adapter version that a run loaded for its source, and return the row of the run."""
+        """Record the adapter version that a run loaded for ``role``, and return the row of the run for that role."""
+        ...
+
+    def read_run_adapter_use(self, run_id: str, role: str = ...) -> RunAdapterUse | None:
+        """Return the adapter version that a run recorded for ``role``, or ``None``."""
         ...
 
 
@@ -336,12 +356,14 @@ class AdapterLoadStore(Protocol):
 class _LoadTimes:
     """The time of each loading step of one run that completed, for the log line of the run (FR-030b)."""
 
-    run_id: str
+    run_id: str | None
     started: float = field(default_factory=perf_counter)
     last: float = 0.0
     seconds: dict[str, float] = field(default_factory=dict)
     adapter: str | None = None
     adapter_version: str | None = None
+    # ``destination`` for the destination adapter; the line of a source names no role, as before T281.
+    role: str | None = None
     # Whether the directory of the version was installed and matched its manifest before the run (FR-030b).
     ready: bool | None = None
 
@@ -374,6 +396,8 @@ class _LoadTimes:
             "adapter": self.adapter,
             "adapter_version": self.adapter_version,
         }
+        if self.role is not None:
+            fields["role"] = self.role
         if cause is not None:
             fields["cause"] = cause
         if error_type is not None:
@@ -396,7 +420,8 @@ class _ProcessRecord:
     on it keeps another process from removing the directory until it is closed.
     """
 
-    results: dict[str, LoadedAdapter | None] = field(default_factory=dict)
+    # By run and role: the source and the destination of one run are two results.
+    results: dict[tuple[str, str], LoadedAdapter | None] = field(default_factory=dict)
     paths: list[str] = field(default_factory=list)
     leases: list[int] = field(default_factory=list)
 
@@ -437,8 +462,9 @@ def load_registered_adapter(  # pylint: disable=too-many-arguments
         AdapterLoadStepError: a store, database or internal error; it holds the class of the
             error and not its text.
     """
-    if run_id in _RECORD.results:
-        return _RECORD.results[run_id]
+    key = (run_id, SOURCE_ROLE)
+    if key in _RECORD.results:
+        return _RECORD.results[key]
     source = package.configuration.source
     # Before the check on the adapters of the Sync package: a stored version that sets the field is refused
     # whatever adapter its source names (FR-024a). This refusal reads nothing, logs nothing and
@@ -449,7 +475,7 @@ def load_registered_adapter(  # pylint: disable=too-many-arguments
     times.adapter = source.name
     try:
         if source.name in SYNC_ADAPTER_NAMES:
-            _RECORD.results[run_id] = None
+            _RECORD.results[key] = None
             return None
         version = _validated_version(
             store,
@@ -473,21 +499,132 @@ def load_registered_adapter(  # pylint: disable=too-many-arguments
         error_type = type(error).__name__
         times.log(cause="error", error_type=error_type)
         raise AdapterLoadStepError(adapter_name=source.name, error_type=error_type) from None
-    _RECORD.results[run_id] = loaded
+    _RECORD.results[key] = loaded
     times.log()
     return loaded
+
+
+def load_destination_adapter(  # pylint: disable=too-many-arguments
+    store: AdapterLoadStore,
+    *,
+    run_id: str | None,
+    package: ConfigurationPackage,
+    scratch: Path,
+    settings: AdapterLoadSettings,
+    recorded: bool = False,
+    sync_version: str | None = None,
+    provided: ProvidedLibraries | None = None,
+) -> LoadedAdapter | None:
+    """Load the destination adapter that a configuration names, and return its classes (T281).
+
+    Returns ``None``, and reads and loads nothing, when the destination names ``infrahub``, which
+    is part of Sync (FR-022b). The run then writes through the Infrahub adapter of the Sync package.
+
+    With ``recorded`` false, for a plan or a sync, the active version of the adapter is loaded and
+    recorded for ``run_id`` with the role ``destination``. With ``run_id`` ``None`` it is loaded and
+    nothing is recorded: for a check that has no run, such as the scheduled-start check.
+
+    With ``recorded`` true, for an apply, a ``verify`` or a resume of the run ``run_id``, the
+    version that the plan of the run recorded with the role ``destination`` is loaded, whatever
+    version is active (spec 031, T278, working assumption of 2026-12-08).
+
+    ``package`` is the stored package whose checksum the caller verified. ``scratch``,
+    ``settings``, ``sync_version`` and ``provided`` are those of :func:`load_registered_adapter`.
+    The first result for the destination of ``run_id`` in this process is returned again by a
+    later call. Call :func:`release_loaded_adapters` when the stage ends.
+
+    Raises:
+        ValueError: ``recorded`` is true and ``run_id`` is ``None``.
+        AdapterLoadError: ``adapter-not-installed`` when a plan finds no active
+            version; ``adapter-version-changed`` when the run recorded another adapter, or no
+            destination version, before this stage; ``adapter-version-removed`` and
+            ``adapter-sync-version-unsupported`` when the version cannot run (step 3); and the
+            other cause codes of steps 3 and 5 to 8.
+        AdapterLoadStepError: a store, database or internal error; it holds the class of the
+            error and not its text.
+    """
+    if recorded and run_id is None:
+        msg = "an apply, a verify or a resume loads the destination adapter version of its run"
+        raise ValueError(msg)
+    destination = package.configuration.destination
+    if destination.name in SYNC_ADAPTER_NAMES:
+        return None
+    key = None if run_id is None else (run_id, DESTINATION_ROLE)
+    if key is not None and key in _RECORD.results:
+        return _RECORD.results[key]
+    # A package that sets `destination.adapter` does not parse, so no override reaches this step.
+    times = _LoadTimes(run_id)
+    times.adapter, times.role = destination.name, DESTINATION_ROLE
+    try:
+        version = (
+            _recorded_destination_version(store, run_id, destination.name)
+            if recorded and run_id is not None
+            else _active_destination_version(store, destination.name)
+        )
+        _require_usable(version, sync_version or installed_sync_version(), provided)
+        times.step("check")
+        loaded = _loaded(
+            store, version, run_id=run_id, scratch=scratch, settings=settings, times=times, role=DESTINATION_ROLE
+        )
+    except AdapterLoadError as error:
+        times.adapter, times.adapter_version = error.adapter_name, error.adapter_version
+        times.log(cause=error.code, error_type=error.error_type)
+        raise
+    except Exception as error:  # noqa: BLE001  # pylint: disable=broad-exception-caught
+        # As for the source: the class of the error is kept, its text is not (FR-030f).
+        error_type = type(error).__name__
+        times.log(cause="error", error_type=error_type)
+        raise AdapterLoadStepError(adapter_name=destination.name, error_type=error_type) from None
+    if key is not None:
+        _RECORD.results[key] = loaded
+    times.log()
+    return loaded
+
+
+def _active_destination_version(store: AdapterLoadStore, adapter_name: str) -> AdapterVersion:
+    """Return the active version of the destination adapter, or refuse a plan when it has none."""
+    version = active_adapter_version(store, adapter_name)
+    if version is None:
+        raise AdapterLoadError(
+            code="adapter-not-installed", adapter_name=adapter_name, pending_cause=_pending_cause(store, adapter_name)
+        )
+    return version
+
+
+def _recorded_destination_version(store: AdapterLoadStore, run_id: str, adapter_name: str) -> AdapterVersion:
+    """Return the destination adapter version that the plan of a run recorded.
+
+    Raises:
+        AdapterLoadError: ``adapter-version-changed`` when the run recorded no destination version,
+            or one of another adapter: the plan was not built with an installed version of this
+            adapter, and the next action is a new plan. ``adapter-version-removed`` when the row of
+            the version is gone.
+    """
+    used = store.read_run_adapter_use(run_id, role=DESTINATION_ROLE)
+    if used is None or used.adapter_name != adapter_name:
+        raise AdapterLoadError(code="adapter-version-changed", adapter_name=adapter_name)
+    version = store.read_adapter_version(used.adapter_name, used.adapter_version)
+    if version is None:
+        # The row of an adapter version is never deleted; read as removed if it ever is.
+        raise AdapterLoadError(
+            code="adapter-version-removed", adapter_name=adapter_name, adapter_version=used.adapter_version
+        )
+    return version
 
 
 def _loaded(  # pylint: disable=too-many-arguments
     store: AdapterLoadStore,
     version: AdapterVersion,
     *,
-    run_id: str,
+    run_id: str | None,
     scratch: Path,
     settings: AdapterLoadSettings,
     times: _LoadTimes,
+    role: str = SOURCE_ROLE,
 ) -> LoadedAdapter:
     """Do steps 5 to 8 for a checked and validated adapter version, and record the time of each step.
+
+    The row of step 7 is written for ``role``; no row is written when ``run_id`` is ``None``.
 
     Raises:
         AdapterLoadError: the run cannot load its adapter, or an earlier execution of the run
@@ -513,21 +650,23 @@ def _loaded(  # pylint: disable=too-many-arguments
     path = str(directory)
     sys.path.append(path)
     _RECORD.paths.append(path)
-    recorded = store.record_run_adapter_use(
-        run_id,
-        adapter_name=name,
-        adapter_version=number,
-        sha256_hex=version.sha256,
-        git_commit=version.git_commit,
-        lock_sha256=version.lock_sha256,
-    )
-    if (recorded.adapter_name, recorded.adapter_version, recorded.sha256) != (name, number, version.sha256):
-        # The row of a run is never changed. An earlier execution of this run loaded another
-        # adapter version, before an install, so this execution must not read
-        # the source with this one: the run would mix the two.
-        raise refusal(code="adapter-version-changed")
-    # The database write of step 7 is timed apart, so that the import time is the import only.
-    times.step("record")
+    if run_id is not None:
+        recorded = store.record_run_adapter_use(
+            run_id,
+            adapter_name=name,
+            adapter_version=number,
+            sha256_hex=version.sha256,
+            git_commit=version.git_commit,
+            lock_sha256=version.lock_sha256,
+            **({} if role == SOURCE_ROLE else {"role": role}),
+        )
+        if (recorded.adapter_name, recorded.adapter_version, recorded.sha256) != (name, number, version.sha256):
+            # The row of a run is never changed. An earlier execution of this run loaded another
+            # adapter version, before an install, so this execution must not read
+            # the source, or write the destination, with this one: the run would mix the two.
+            raise refusal(code="adapter-version-changed")
+        # The database write of step 7 is timed apart, so that the import time is the import only.
+        times.step("record")
     declaration = _declaration(version)
     try:
         adapter_class = _imported_class(declaration.entry.adapter, directory)
