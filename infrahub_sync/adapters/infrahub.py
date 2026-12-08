@@ -120,7 +120,7 @@ def _page_read_config(settings: Mapping[str, Any]) -> dict[str, int]:
     pagination_size = _positive_int_setting(settings, "pagination_size")
     if pagination_size is not None:
         config["pagination_size"] = pagination_size
-    elif not os.environ.get("INFRAHUB_PAGINATION_SIZE"):
+    elif "INFRAHUB_PAGINATION_SIZE" not in os.environ:
         config["pagination_size"] = DEFAULT_PAGINATION_SIZE
     max_concurrent_execution = _positive_int_setting(settings, "max_concurrent_execution")
     if max_concurrent_execution is not None:

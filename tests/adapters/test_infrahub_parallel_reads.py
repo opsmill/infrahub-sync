@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Any
 from unittest.mock import MagicMock
 
 import pytest
+from pydantic import ValidationError
 
 from infrahub_sync import SyncAdapter, SyncConfig
 from infrahub_sync.adapters import infrahub as infrahub_adapter
@@ -95,6 +96,17 @@ def test_a_setting_takes_precedence_over_the_sdk_environment_variable(monkeypatc
     adapter = InfrahubAdapter(target="destination", adapter=adapter_settings, config=config)
 
     assert adapter.client.pagination_size == 300
+
+
+def test_an_empty_sdk_environment_variable_is_left_for_the_sdk_to_refuse(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(infrahub_adapter, "InfrahubClientSync", _FakeClient)
+    adapter_settings = SyncAdapter(name="infrahub", settings={"url": "http://infrahub.test"})
+    config = SyncConfig(name="t", source=SyncAdapter(name="netbox"), destination=adapter_settings, schema_mapping=[])
+    monkeypatch.setenv("INFRAHUB_API_TOKEN", "test-token")
+    monkeypatch.setenv("INFRAHUB_PAGINATION_SIZE", "")
+
+    with pytest.raises(ValidationError, match="pagination_size"):
+        InfrahubAdapter(target="destination", adapter=adapter_settings, config=config)
 
 
 @pytest.mark.parametrize("name", ["pagination_size", "max_concurrent_execution"])
