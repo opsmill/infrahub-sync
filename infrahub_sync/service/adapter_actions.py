@@ -467,9 +467,10 @@ class AdapterActions:
             return replayed
         projection = self._access.projection
         receipt_id = self._claim(mutation, f"adapter-source:{body.adapter_source}")
-        # The receipt is released on every exit but an answer, a stop that is not an `Exception`
-        # included, so a retry with the same key runs again instead of answering
-        # `409 idempotency-in-progress` (issue 469).
+        # The receipt is released on every exit before the answer exists, a stop that is not an
+        # `Exception` included, so a retry with the same key runs again instead of answering
+        # `409 idempotency-in-progress`. A stop after the write and before the receipt completes
+        # still leaves it in progress: issue 469.
         answered = False
         try:
             status, content = self._install_adapter_source(principal, body)

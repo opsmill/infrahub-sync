@@ -146,9 +146,10 @@ class AdapterRemovals:
         _require_matching(stored, receipt)
         if stored.state == "accepted" or not projection.claim_mutation(stored.receipt_id, secrets=self._secrets):
             raise ServiceAPIError(409, "idempotency-in-progress", _IN_PROGRESS_MESSAGE, mutation_id=stored.receipt_id)
-        # The receipt is released on every exit but an answer, a stop that is not an `Exception`
-        # included, so a retry with the same key runs again instead of answering
-        # `409 idempotency-in-progress` (issue 469).
+        # The receipt is released on every exit before the answer exists, a stop that is not an
+        # `Exception` included, so a retry with the same key runs again instead of answering
+        # `409 idempotency-in-progress`. A stop after the write and before the receipt completes
+        # still leaves it in progress: issue 469.
         removed = False
         try:
             change = projection.remove_adapter_version(

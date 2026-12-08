@@ -309,3 +309,27 @@ def test_a_token_moved_to_another_adapter_source_does_not_decrypt(api: AccountAp
         token_of(cipher, source)
 
     assert refused.value.reason == "authentication-failed"
+
+
+class _Stopped(BaseException):
+    """Stands in for a stop that is not an `Exception`, such as a cancellation or an interrupt."""
+
+
+def test_a_stop_during_a_creation_releases_its_retry_key(api: AccountApi, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Issue 469: a receipt left in progress would answer the retry `409 idempotency-in-progress`."""
+    real_create = api.store.create_adapter_source
+    stops = [_Stopped()]
+
+    def stopping_once(*arguments: Any, **keywords: Any) -> Any:  # noqa: ANN401 - the arguments of the creation
+        if stops:
+            raise stops.pop()
+        return real_create(*arguments, **keywords)
+
+    monkeypatch.setattr(api.store, "create_adapter_source", stopping_once)
+    body = {"name": "acme", "address": "https://git.example.com/acme/adapters.git"}
+
+    with pytest.raises(_Stopped):
+        _create(api, body, key="stopped")
+    retried = _create(api, body, key="stopped")
+
+    assert retried.status_code == 201, retried.text
