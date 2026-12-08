@@ -1,19 +1,23 @@
 """The health check ``adapters`` and its report at the start of the Sync API (spec 031, FR-034, FR-034a).
 
-The check reports three facts:
+The check reports these facts:
 
 - each active adapter version that cannot run under this Sync release: its declaration does not
   include this Sync version, or it requires a library version that this release does not provide.
   A run of a configuration whose adapter has such an active version is refused before any read;
-- each adapter whose kept version that a start added is ordered after its active version: a newer
-  maintained version is available (decision E);
 - the configurations that are not valid with the active version of their adapter: those that the
-  history entry of the active version listed, with no later validation with it.
+  history entry of the active version listed, with no later validation with it;
+- the number of sync workers that have each active version ready, and the last pre-heat error of
+  each worker, from ``adapter_worker_readiness`` (FR-034a, FR-095, T251);
+- each install of a listed version that a start could not make, with its cause
+  (``adapter_pending_installs``, FR-097, T267).
 
-An administrator repairs the first and the third with an install or an activation; a restart does
-not. :func:`adapters_health` builds the check for ``GET /api/health``, which shows only the status
-and the counts to a caller without sign-in (decision 5). :func:`log_adapters_at_start` writes the
-warning lines of the check when the Sync API starts.
+It reports no newer maintained version: no start adds a version since the Sync image carries no
+adapter (spec 031, T222), and the list of maintained adapters gives no such report (decision of
+T269). An administrator repairs both with an install, of another version or of an
+earlier version again; a restart does not. :func:`adapters_health` builds the check for ``GET
+/api/health``, which shows only the status and the counts to a caller without sign-in (decision 5).
+:func:`log_adapters_at_start` writes the warning lines of the check when the Sync API starts.
 
 The checks are the ones that a run applies at its start (``adapter_files.loading``): the same
 functions on the same stored facts, so the check and the refusal of a run agree. The check reads
@@ -27,21 +31,23 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Final, Protocol
 
 import structlog
-from packaging.version import InvalidVersion, Version
 
 from infrahub_sync.adapter_files.libraries import check_stored_libraries, target_of
 from infrahub_sync.client.models import (
-    AdapterNewerVersionHealthResource,
+    AdapterReadyHealthResource,
     AdaptersHealthResource,
     AdapterVersionHealthResource,
+    PendingInstallHealthResource,
+    WorkerPreheatErrorResource,
 )
+from infrahub_sync.product_store.worker_readiness import ready_counts
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
-
     from infrahub_sync.adapter_files.libraries import ProvidedLibraries, Target
     from infrahub_sync.product_store import AdapterVersion
     from infrahub_sync.product_store.adapter_health import AdapterHealthSummary
+    from infrahub_sync.product_store.pending_installs import PendingInstall
+    from infrahub_sync.product_store.worker_readiness import WorkerReadiness
 
 logger = structlog.get_logger(__name__)
 
@@ -59,29 +65,13 @@ class AdapterHealthStore(Protocol):
         """Return the facts of FR-034 for every adapter that has an active version."""
         ...
 
+    def read_worker_readiness(self) -> tuple[WorkerReadiness, ...]:
+        """Return the readiness rows of the workers that run (FR-095)."""
+        ...
 
-def is_ordered_after(version: str, other: str) -> bool:
-    """Return whether ``version`` is ordered after ``other`` as versions are ordered; ``False`` for a text that is not one."""
-    try:
-        return Version(version) > Version(other)
-    except InvalidVersion:
-        return False
-
-
-def newer_image_versions(versions: Iterable[AdapterVersion], active_version: str) -> tuple[str, ...]:
-    """Return each kept version that a start added and that is ordered after the active version, lowest first.
-
-    These are the newer maintained versions that the adapter list and the health check name
-    (decision E). A version that an administrator installed is not one of them.
-    """
-    newer = [
-        version.adapter_version
-        for version in versions
-        if version.state == "registered"
-        and version.origin == "image"
-        and is_ordered_after(version.adapter_version, active_version)
-    ]
-    return tuple(sorted(newer, key=Version))
+    def read_pending_installs(self) -> tuple[PendingInstall, ...]:
+        """Return the installs of a listed version that a start could not make (FR-097)."""
+        ...
 
 
 def version_causes(version: AdapterVersion, provided: ProvidedLibraries, target: Target | None) -> tuple[str, ...]:
@@ -121,9 +111,10 @@ def adapters_health(store: AdapterHealthStore, *, provided: ProvidedLibraries, m
     """Return the check ``adapters`` for the provided libraries and the processor type of this Sync API.
 
     The answer holds the counts and the lists; the health route removes the lists for a caller
-    without sign-in. ``degraded`` when an active version has a cause of :func:`version_causes`, or
-    when a configuration is not valid with the active version of its adapter. The lists are
-    sorted by adapter name.
+    without sign-in. ``degraded`` when an active version has a cause of :func:`version_causes`,
+    when a configuration is not valid with the active version of its adapter, or when a sync worker
+    that runs has a last pre-heat error (FR-034a, FR-095). The lists are sorted by adapter name;
+    the pre-heat errors by worker.
     """
     summary = store.adapter_health_summary()
     try:
@@ -131,8 +122,38 @@ def adapters_health(store: AdapterHealthStore, *, provided: ProvidedLibraries, m
     except ValueError:
         target = None
     versions: list[AdapterVersionHealthResource] = []
-    newer: list[AdapterNewerVersionHealthResource] = []
     not_valid: set[str] = set()
+    workers = [row for row in store.read_worker_readiness() if row.role == "sync-worker"]
+    counts = ready_counts(workers)
+    ready = [
+        AdapterReadyHealthResource(
+            name=adapter.active.adapter_name,
+            version=adapter.active.adapter_version,
+            workers=counts.get((adapter.active.adapter_name, adapter.active.adapter_version, adapter.active.sha256), 0),
+        )
+        for adapter in summary.adapters
+    ]
+    errors = [
+        WorkerPreheatErrorResource(
+            worker=row.host_name,
+            adapter=row.last_error_adapter or "",
+            version=row.last_error_version or "",
+            code=row.last_error_code,
+            recorded_at=row.last_error_at,
+        )
+        for row in workers
+        if row.last_error_code is not None
+    ]
+    pending = [
+        PendingInstallHealthResource(
+            name=row.adapter_name,
+            kind=row.kind,
+            version=row.adapter_version,
+            cause=row.cause,
+            recorded_at=row.recorded_at,
+        )
+        for row in store.read_pending_installs()
+    ]
     for adapter in summary.adapters:
         active = adapter.active
         causes = version_causes(active, provided, target)
@@ -145,21 +166,18 @@ def adapters_health(store: AdapterHealthStore, *, provided: ProvidedLibraries, m
                     configurations=adapter.configurations,
                 )
             )
-        available = newer_image_versions(adapter.versions, active.adapter_version)
-        if available:
-            newer.append(
-                AdapterNewerVersionHealthResource(
-                    name=active.adapter_name, active=active.adapter_version, available=available[-1]
-                )
-            )
         not_valid |= adapter.not_valid_configurations
     return AdaptersHealthResource(
-        status="degraded" if versions or not_valid else "ok",
+        status="degraded" if versions or not_valid or errors or pending else "ok",
         versions_that_cannot_run=len(versions),
-        newer_maintained_versions=len(newer),
         configurations_not_valid=len(not_valid),
         versions=versions,
-        newer_versions=newer,
+        workers_reporting=len(workers),
+        workers_with_preheat_error=len(errors),
+        ready=sorted(ready, key=lambda item: item.name),
+        preheat_errors=errors,
+        pending_installs=len(pending),
+        pending=pending,
     )
 
 
@@ -167,8 +185,7 @@ def log_adapters_at_start(store: AdapterHealthStore, *, provided: ProvidedLibrar
     """Write the warning lines of the check ``adapters`` when the Sync API starts (FR-034).
 
     One line for each active version that cannot run under this Sync release, with its causes and
-    the number of configurations; one line for each adapter with a newer maintained version; and
-    one line with the number of configurations that are not valid. Nothing is written when there
+    the number of configurations, and one line with the number of configurations that are not valid. Nothing is written when there
     is nothing to report. No line names a configuration.
 
     The report never stops a start: when the product database cannot be read, one line says so
@@ -189,18 +206,7 @@ def log_adapters_at_start(store: AdapterHealthStore, *, provided: ProvidedLibrar
             causes=version.causes,
             configurations=version.configurations,
             sync_version=provided.sync_version,
-            next_action=(
-                "install another version with `infrahub-sync adapters install`, or make a kept version active "
-                "with `infrahub-sync adapters activate`"
-            ),
-        )
-    for item in health.newer_versions or ():
-        logger.warning(
-            "a newer maintained adapter version is available",
-            adapter=item.name,
-            version=item.available,
-            active_version=item.active,
-            next_action="make it active with `infrahub-sync adapters activate`",
+            next_action=("install another version, or an earlier version again, with `infrahub-sync adapters install`"),
         )
     if health.configurations_not_valid:
         logger.warning(

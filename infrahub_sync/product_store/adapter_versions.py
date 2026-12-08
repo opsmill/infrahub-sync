@@ -5,8 +5,8 @@ connection and the transaction, as in ``product_store/stored_credentials.py``. `
 imports this module, never the reverse at run time.
 
 A row is never deleted. Its ``state`` moves ``registered`` → ``removed`` → ``registered``, and its
-``sha256`` never changes (research R7). The store holds no byte of an adapter file: the object
-store holds the file, under a key that names the checksum.
+``sha256`` never changes (research R7). ``sha256`` is the SHA-256 of the stored source, which the
+table ``adapter_version_sources`` holds (``adapter_sources_stored.py``).
 
 A registration inserts with ``ON CONFLICT DO NOTHING`` and, when the key exists, locks the row
 before it reads it. Two registrations of one key at the same time therefore meet no error of
@@ -54,9 +54,6 @@ _FIELDS = (
     "adapter_name",
     "adapter_version",
     "sha256",
-    "size_bytes",
-    "python_tag",
-    "platform",
     "declaration",
     "sync_versions",
     "libraries",
@@ -66,6 +63,12 @@ _FIELDS = (
     "registered_at",
     "removed_by",
     "removed_at",
+    "adapter_source_name",
+    "adapter_source_address",
+    "git_reference",
+    "directory",
+    "git_commit",
+    "lock_sha256",
 )
 # SQLite and PostgreSQL both accept ``ON CONFLICT ... DO NOTHING``. On PostgreSQL the statement
 # waits for a registration of the same key that has not committed yet, and then inserts nothing.
@@ -80,8 +83,7 @@ _SELECT_VERSION = _SELECT_VERSIONS + _BY_KEY
 # Changes no value and takes the lock of the row until the transaction ends: a row lock on
 # PostgreSQL, the write lock of the database on SQLite.
 _LOCK_VERSION = "UPDATE adapter_versions SET state = state WHERE adapter_name = ? AND adapter_version = ?"
-# The origin is the one of the install that returns the version: the same bytes can come from an
-# administrator or from the image.
+# The origin is the one of the install that returns the version.
 _RESTORE_VERSION = (
     "UPDATE adapter_versions SET state = 'registered', origin = ?, "
     "registered_by = ?, registered_at = ?, removed_by = NULL, removed_at = NULL "
@@ -139,9 +141,6 @@ class AdapterVersionChange:
 
     version: AdapterVersion
     outcome: AdapterVersionOutcome
-    # Set by a removal that changed the row: whether the object of the adapter file was deleted.
-    # ``None`` for a registration, and for a removal that changed nothing.
-    file_deleted: bool | None = None
 
     @property
     def changed(self) -> bool:
@@ -159,7 +158,6 @@ def _utc_iso(value: datetime) -> str:
 
 def _version_from_row(row: Sequence[Any]) -> AdapterVersion:
     values = dict(zip(_FIELDS, row, strict=True))
-    values["size_bytes"] = int(values["size_bytes"])
     values["declaration"] = json.loads(values["declaration"])
     return AdapterVersion.model_validate(values)
 
@@ -207,9 +205,6 @@ def register_adapter_version(
         (
             *key,
             new.sha256,
-            new.size_bytes,
-            new.python_tag,
-            new.platform,
             json.dumps(new.declaration, sort_keys=True, separators=(",", ":")),
             new.sync_versions,
             new.libraries,
@@ -219,6 +214,12 @@ def register_adapter_version(
             at,
             None,
             None,
+            new.adapter_source_name,
+            new.adapter_source_address,
+            new.git_reference,
+            new.directory,
+            new.git_commit,
+            new.lock_sha256,
         ),
     )
     inserted = cursor.rowcount == 1
@@ -382,7 +383,7 @@ _SELECT_ANY_REGISTERED_OF_NAME = (
 class ConfigurationAdapterChangedError(RuntimeError):
     """The active version of an adapter is not the one that the caller validated with.
 
-    An install, an activation or a start committed between the validation of a package and the
+    An install or a start committed between the validation of a package and the
     transaction that records it (``409 config-adapter-changed``), or the version that the
     loading step read is no longer active. Nothing was written. The caller sends the request
     again.
@@ -510,7 +511,7 @@ class AdapterRegistryReader(ActiveVersionReader, Protocol):
 def active_adapter_version(reader: ActiveVersionReader, adapter_name: str) -> AdapterVersion | None:
     """Return the row of the active version of an adapter, or ``None`` when it has none.
 
-    The adapters of the Sync package (``infrahub``, ``genericrestapi``) never have an active version
+    The adapter of the Sync package (``infrahub``) never has an active version
     (FR-022b).
     """
     if adapter_name in SYNC_ADAPTER_NAMES:
@@ -608,7 +609,7 @@ def declarations_of_configuration(
     - With ``run_id``, when the run recorded the adapter version that it loaded
       (``run_adapter_uses``) for the adapter that the source names: the declaration of that
       adapter version. The row of an adapter version is never deleted, so a run keeps its
-      declaration after an install or an activation of another version, and after a removal of
+      declaration after an install of another version, and after a removal of
       the version.
     - Otherwise: the declaration of the active version of the adapter, and the declarations of
       ``fallback`` for an adapter that has none. This is what a reader gets before the run

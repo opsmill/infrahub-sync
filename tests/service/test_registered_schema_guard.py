@@ -611,11 +611,9 @@ def test_no_worker_parameter_offers_a_schema_override() -> None:
         "configuration_name",
         "confirm_left_out",
         "schedule_id",
-        # Spec 031: the identifier of a build job. A flow run that carries it runs the build job only,
-        # never a stage of a run, so it never reaches the guard and overrides nothing.
-        "build_job_id",
     )
-    # The stages of a run, which the guard decides, take no build job and no other new parameter.
+    # The stages of a run, which the guard decides, take no build job and no other new parameter;
+    # the parameter of a build job is removed with the build worker (spec 031, T247).
     assert "build_job_id" not in inspect.signature(service_flow._service_sync_run).parameters
 
 

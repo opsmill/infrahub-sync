@@ -551,7 +551,6 @@ class MutationReceipt(BaseModel):
         "credential",
         "adapter_version",
         "adapter_install",
-        "adapter_activation",
         "adapter_source",
     ] = "run"
     resource_id: str = Field(min_length=1)
@@ -585,7 +584,7 @@ class MutationReceipt(BaseModel):
         ):
             resource = self.resource_kind if self.resource_kind in {"schedule", "credential"} else "configuration"
             msg = f"a {resource} mutation receipt cannot carry run or Prefect identifiers"
-            if self.resource_kind in {"adapter_version", "adapter_install", "adapter_activation"}:
+            if self.resource_kind in {"adapter_version", "adapter_install"}:
                 msg = "an adapter version mutation receipt cannot carry run or Prefect identifiers"
             if self.resource_kind == "adapter_source":
                 msg = "an adapter source mutation receipt cannot carry run or Prefect identifiers"
@@ -791,8 +790,11 @@ RunPage: TypeAlias = StorePage[ProductRun]
 ADAPTER_NAME_PATTERN = r"^[a-z][a-z0-9_-]{0,127}$"
 ADAPTER_VERSION_MAX_LENGTH = 64
 SHA256_PATTERN = r"^[0-9a-f]{64}$"
-# How an adapter version reached the store: an install through the Sync API, or a start.
-AdapterOrigin: TypeAlias = Literal["api", "image"]
+# A Git commit identifier: 40 hexadecimal characters for SHA-1, 64 for SHA-256 repositories.
+GIT_COMMIT_PATTERN = r"^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+# How an adapter version reached the store: an install through the Sync API. The origin ``image``
+# is removed with the adapters of the Sync image (spec 031, T222).
+AdapterOrigin: TypeAlias = Literal["api"]
 AdapterVersionState: TypeAlias = Literal["registered", "removed"]
 
 
@@ -914,18 +916,13 @@ class EventDetails(BaseModel):
     adapter_version: str | None = Field(default=None, min_length=1, max_length=ADAPTER_VERSION_MAX_LENGTH)
     sha256: str | None = Field(default=None, pattern=SHA256_PATTERN)
     from_adapter_version: str | None = Field(default=None, min_length=1, max_length=ADAPTER_VERSION_MAX_LENGTH)
-    # The events of an install, an activation and an activation by a start (spec 031, phase 11):
-    # the kind of source of the file, the commit SHA that a build read, the build job, and the
+    # The events of an install and of an install by a start (spec 031, phase 11):
+    # the kind of source of the file, the commit SHA that the install read, and the
     # number of configurations that the warning of the action listed. ``from_adapter_version`` is
     # then the version that was active before. No key holds a token or a password.
-    source_kind: Literal["archive", "adapter-source", "file", "image"] | None = None
+    source_kind: Literal["adapter-source"] | None = None
     git_commit: str | None = Field(default=None, pattern=r"^[0-9a-f]{40}([0-9a-f]{24})?$")
-    build_job_id: str | None = Field(default=None, min_length=1)
     invalid_configurations: int | None = Field(default=None, ge=0)
-    # True on the event of an install of a prebuilt file under a reserved name with the option
-    # ``allow_reserved_name``, and of an activation of such a version (decision of 2026-12-01);
-    # ``None`` on every other event.
-    reserved_name_override: Literal[True] | None = None
 
     @field_validator("start_at", "first_start_at", "last_start_at")
     @classmethod
@@ -1242,12 +1239,14 @@ def normalized_adapter_version(value: str) -> str:
 
 
 class NewAdapterVersion(BaseModel):
-    """What a registration records of one adapter file (spec 031, data-model.md).
+    """What an install records of one adapter version fetched from an adapter source (spec 031, data-model.md).
 
-    ``adapter_version`` is held normalized. ``declaration`` is the document of the file.
-    ``libraries`` is the JSON text of ``adapter_files.libraries.stored_libraries``. The record
-    holds no byte of the file: the object store holds the file under a key that names
-    ``sha256``.
+    ``adapter_version`` is held normalized. ``declaration`` is the declaration read from the adapter
+    directory. ``libraries`` is the JSON text of ``adapter_files.libraries.stored_libraries``.
+    ``sha256`` is the SHA-256 of the stored source (FR-013, FR-091); the table
+    ``adapter_version_sources`` holds the source. The other facts are copies of what the install
+    fetched (FR-013): the adapter source and its address, the tag or commit of the request, the
+    directory of the repository, the commit SHA and the SHA-256 of ``uv.lock``.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -1255,13 +1254,16 @@ class NewAdapterVersion(BaseModel):
     adapter_name: str = Field(pattern=ADAPTER_NAME_PATTERN)
     adapter_version: str
     sha256: str = Field(pattern=SHA256_PATTERN)
-    size_bytes: int = Field(ge=1)
-    python_tag: str = Field(min_length=1)
-    platform: str = Field(min_length=1)
     declaration: dict[str, Any]
     sync_versions: str = Field(min_length=1)
     libraries: str = Field(min_length=1)
     origin: AdapterOrigin
+    adapter_source_name: str = Field(min_length=1)
+    adapter_source_address: str = Field(min_length=1)
+    git_reference: str = Field(min_length=1)
+    directory: str = Field(min_length=1)
+    git_commit: str = Field(pattern=GIT_COMMIT_PATTERN)
+    lock_sha256: str = Field(pattern=SHA256_PATTERN)
 
     @field_validator("adapter_version")
     @classmethod

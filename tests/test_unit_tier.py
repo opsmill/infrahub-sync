@@ -98,7 +98,6 @@ def test_the_unit_command_excludes_compose_and_keeps_the_plugin(
         "not smoke",
         "not docker",
         "not compose",
-        "not network",
     }
     assert PLUGIN_NAME not in command
     assert "no:" not in command

@@ -29,7 +29,6 @@ import yaml
 from pydantic import ValidationError
 
 from infrahub_sync import cli_accounts, cli_adapters, cli_credentials, cli_session
-from infrahub_sync.adapter_files.archive import AdapterFileError
 from infrahub_sync.adapter_files.declaration import AdapterDeclarationError
 from infrahub_sync.client import (
     APIError,
@@ -88,11 +87,9 @@ from infrahub_sync.configuration.conversion import (
     visible_v2_variables,
 )
 from infrahub_sync.configuration.conversion_declarations import (
-    AdapterFileNameError,
     ConversionDeclarations,
     NoSupportedAdapterVersionError,
     declarations_from_api,
-    declarations_from_file,
     needs_declaration,
 )
 from infrahub_sync.configuration.conversion_report import next_step_lines, refusal_lines, report_lines
@@ -1099,37 +1096,16 @@ def _v2_source(path: Path, data: object) -> str:
         _convert_fail(f"error: {path.name} cannot be converted: {error}", 2)
 
 
-def _conversion_declarations(ctx: typer.Context, source_name: str, adapter_file: Path | None) -> ConversionDeclarations:
+def _conversion_declarations(ctx: typer.Context, source_name: str) -> ConversionDeclarations:
     """Return the declarations that the conversion reads (spec 031, research R18).
 
-    ``--adapter-file`` wins: its declaration is read from the archive, and the Sync API is not
-    asked. Otherwise the declaration of the source adapter comes from the Sync API, except for the
-    Infrahub adapter, which is part of Sync: its declaration always comes from the Sync package, so
-    ``--adapter-file`` is refused with exit 2 when the source is ``infrahub`` (FR-022b).
+    The declaration of the source adapter comes from the Sync API, except for the adapters that are
+    part of Sync: their declarations always come from the Sync package (FR-022b). The option
+    ``--adapter-file`` is removed with the adapter file (T220, T222).
     """
-    if adapter_file is not None and not needs_declaration(source_name):
-        _convert_fail(
-            f"error: --adapter-file is refused because the source of config.yml is {source_name}: the Infrahub "
-            "adapter is part of Sync and its declaration comes from the Sync package; run again without "
-            "--adapter-file",
-            2,
-        )
-    if adapter_file is not None:
-        try:
-            return declarations_from_file(adapter_file, source_name)
-        except AdapterFileNameError as error:
-            _convert_fail(f"error: --adapter-file {adapter_file.name}: {error}", 2)
-        except (AdapterFileError, AdapterDeclarationError) as error:
-            # Neither message holds a member name or a value of the file.
-            _convert_fail(f"error: --adapter-file {adapter_file.name} cannot be read ({error.code}): {error}", 2)
-        except OSError:
-            _convert_fail(f"error: cannot read {adapter_file}", 2)
     if not needs_declaration(source_name):
         return ConversionDeclarations()
-    hint = (
-        f"configs convert reads the declaration of the {source_name} adapter from the Sync API; "
-        "without the Sync API, pass --adapter-file with the adapter file of the adapter"
-    )
+    hint = f"configs convert reads the declaration of the {source_name} adapter from the Sync API"
     with _client_errors(hint=lambda _: hint):
         client = _client(ctx)
         try:
@@ -1137,7 +1113,7 @@ def _conversion_declarations(ctx: typer.Context, source_name: str, adapter_file:
         except AdapterDeclarationError:
             raise ProtocolError(_GET_ADAPTER_VERSION) from None
         except NoSupportedAdapterVersionError as error:
-            _convert_fail(f"error: {error}; or pass --adapter-file with an adapter file that supports it", 1)
+            _convert_fail(f"error: {error}", 1)
 
 
 @configs_app.command("check")
@@ -1193,14 +1169,6 @@ def configs_convert(  # pylint: disable=too-many-arguments
     ctx: typer.Context,
     path: Path = typer.Argument(..., help="The v1 or v2 config.yml to read."),
     *,
-    adapter_file: Path | None = typer.Option(
-        None,
-        "--adapter-file",
-        help=(
-            "Read the declaration of the source adapter from this adapter file, and not from the "
-            "Sync API. No code of the file runs."
-        ),
-    ),
     output: Path | None = typer.Option(
         None, "--output", help="Where to write the package. Defaults to package.yml next to PATH."
     ),
@@ -1222,15 +1190,12 @@ def configs_convert(  # pylint: disable=too-many-arguments
 
     \b
     The command reads the declaration of the source adapter, which states the
-    settings the adapter accepts and its credentials. With --adapter-file, it
-    reads the declaration from that adapter file and opens no connection to
-    the Sync API; no code of the file runs. Otherwise it reads the declaration
-    of the active version of the adapter, with the address and the token of
-    every other command. The Infrahub adapter is part of Sync: a configuration
-    whose source is Infrahub needs neither, and the command refuses
-    --adapter-file for it. A source adapter that has no active version in the
-    Sync API is refused. An administrator can install it with
-    `infrahub-sync adapters install`, or you can pass --adapter-file with its adapter file.
+    settings the adapter accepts and its credentials: the declaration of the
+    active version of the adapter in the Sync API, read with the address and
+    the token of every other command. The Infrahub adapter is part of Sync: a
+    configuration whose source is Infrahub needs no Sync API. A source adapter
+    that has no active version in the Sync API is refused. An administrator
+    can install it with `infrahub-sync adapters install`.
 
     \b
     The command never prints or reads a credential value. With --live-schema
@@ -1271,8 +1236,7 @@ def configs_convert(  # pylint: disable=too-many-arguments
     - --output names the input file, even with --force
     - there is no terminal and --yes is not given
     - the package cannot be written
-    - the Sync API cannot be reached or refuses the request, and
-      --adapter-file is not given
+    - the Sync API cannot be reached or refuses the request
     - no registered version of the source adapter supports the version of the
       Sync API
 
@@ -1282,11 +1246,7 @@ def configs_convert(  # pylint: disable=too-many-arguments
     - PATH is not valid YAML
     - PATH is not a v1 or v2 configuration
     - the directory of the output file does not exist
-    - the Sync API address or token is missing or invalid, and --adapter-file
-      is not given
-    - the --adapter-file file cannot be read, is not an adapter file, or
-      declares another adapter than the source of config.yml
-    - --adapter-file is given and the source of config.yml is `infrahub`
+    - the Sync API address or token is missing or invalid
     """
     data = _read_v2_configuration(path)
     source_name = _v2_source(path, data)
@@ -1299,7 +1259,7 @@ def configs_convert(  # pylint: disable=too-many-arguments
         _convert_fail(f"error: --output {target} is the input file {path}; choose another path", 1)
     if target.exists() and not force:
         _convert_fail(f"{target} exists; pass --force to replace it", 1)
-    declarations = _conversion_declarations(ctx, source_name, adapter_file)
+    declarations = _conversion_declarations(ctx, source_name)
     try:
         result = convert_v2_configuration(
             cast("Mapping[str, Any]", data),
@@ -1361,10 +1321,16 @@ def _echo_run(resource: RunResource) -> None:
         )
     )
     # Printed only for a run that loaded a source adapter (spec 031, FR-023): the name, the
-    # version and the checksum that the run recorded. They stay after the version is removed.
+    # version, the checksum, the commit SHA and the SHA-256 of the lock that the run recorded
+    # (T245). They stay after the version is removed. A run recorded before T245 has no commit.
     adapter = resource.adapter or run.adapter
     if adapter is not None:
-        _echo_fields((("adapter", f"{adapter.name} {adapter.version} sha256={adapter.sha256}"),))
+        line = f"{adapter.name} {adapter.version} sha256={adapter.sha256}"
+        if adapter.commit is not None:
+            line += f" commit={adapter.commit}"
+        if adapter.lock_sha256 is not None:
+            line += f" lock_sha256={adapter.lock_sha256}"
+        _echo_fields((("adapter", line),))
     # Printed only for an approved run: an unapproved run has no approval lines at all.
     if run.approval is not None:
         _echo_fields(
@@ -2003,8 +1969,16 @@ _RUN_EXECUTION_CONFLICT = "run-execution-conflict"
 _VERIFY_REQUIRED = "verify-required"
 _CHECKSUM_CONFLICT = "checksum-conflict"
 _APPROVAL_REQUIRED = "approval-required"
+# The refusal of a verify, an apply or a resume of a plan whose adapter version an administrator
+# removed (spec 031, decision of the product owner of 2026-12-08).
+_ADAPTER_VERSION_REMOVED = "adapter-version-removed"
+_ADAPTER_VERSION_REMOVED_HINT = (
+    "the adapter version that this plan was made with was removed; create and review a new plan with "
+    "`infrahub-sync plan`"
+)
 _RESUME_REFUSAL_HINTS = {
     _VERIFY_REQUIRED: "run infrahub-sync verify {run_id} first",
+    _ADAPTER_VERSION_REMOVED: _ADAPTER_VERSION_REMOVED_HINT,
     # An interrupted run that was never approved, a `sync` run for example, is approved like a
     # planned one (spec 016 FR-019).
     _APPROVAL_REQUIRED: "run infrahub-sync approve {run_id} --expected-checksum {expected_checksum} first",
@@ -2017,6 +1991,13 @@ _RUN_EXECUTION_CONFLICT_NEXT_ACTION = (
     "then `infrahub-sync runs resume RUN_ID --expected-checksum CHECKSUM`; otherwise create and review a new plan with "
     "`infrahub-sync plan`. If a stage of this run is still running, wait for it to finish."
 )
+
+
+def _removed_adapter_version_hint(error: SyncClientError) -> str | None:
+    """The next step of a verify or an apply refused because the adapter version of its plan was removed."""
+    if isinstance(error, APIError) and error.code == _ADAPTER_VERSION_REMOVED:
+        return _ADAPTER_VERSION_REMOVED_HINT
+    return None
 
 
 def _echo_left_out_stop(failure: Mapping[str, Any], *, stage: str, err: bool) -> bool:
@@ -2248,7 +2229,7 @@ def apply_cmd(
     poll_interval: float = typer.Option(DEFAULT_POLL_INTERVAL, "--poll-interval", help="Poll interval in seconds."),
 ) -> None:
     """Apply a service-owned plan after binding its reviewed checksum."""
-    with _client_errors():
+    with _client_errors(hint=_removed_adapter_version_hint):
         client = _waiting_client(ctx, wait_timeout=wait_timeout, poll_interval=poll_interval)
 
         def submit(key: str) -> RunResource:
@@ -2345,7 +2326,7 @@ def verify_cmd(
     poll_interval: float = typer.Option(DEFAULT_POLL_INTERVAL, "--poll-interval", help="Poll interval in seconds."),
 ) -> None:
     """Check that the named run's saved plan would apply now, without writing."""
-    with _client_errors():
+    with _client_errors(hint=_removed_adapter_version_hint):
         client = _waiting_client(ctx, wait_timeout=wait_timeout, poll_interval=poll_interval)
         try:
             # Only the wait raises RunTerminalError; submitting the verification cannot.
@@ -2408,8 +2389,7 @@ def _echo_verification_operations(verification: dict[str, Any]) -> None:
 def whoami_cmd(ctx: typer.Context) -> None:
     """Show the account of the API token or the saved session, and the settings of the Sync API that it reads.
 
-    The command prints the account, whether it is an administrator, whether approval is required, and
-    whether the Sync API builds adapters from source (`source_builds`).
+    The command prints the account, whether it is an administrator, and whether approval is required.
     """
     with _client_errors():
         principal = _client(ctx).me()
@@ -2418,7 +2398,6 @@ def whoami_cmd(ctx: typer.Context) -> None:
                 ("actor", principal.actor),
                 ("administrator", principal.administrator),
                 ("approval_required", principal.approval_required),
-                ("source_builds", principal.source_builds),
             )
         )
 
@@ -2676,7 +2655,7 @@ def runs_show(
     Then `trigger_type` is `manual` for a run a person started and `scheduled` for a run a schedule started; a
     scheduled run also shows its `schedule_id` and `scheduled_start_at`, the start time of the cadence.
     A run that loaded the adapter of its source adds an `adapter:` line after `prefect_flow_run_url`, with the
-    name, the version and the SHA-256 of the adapter file that the run verified. The line stays as it is after
+    name, the version and the SHA-256 of the installed adapter directory that the run verified. The line stays as it is after
     the adapter version is removed.
     A run with a stage that received the values of a stored credential adds a `Credentials used:` section, with one
     line per stage and block: `<stage> <block>: <name> revision <number>`. The name and the revision are the ones
@@ -3177,17 +3156,11 @@ def _adapter_refusal_warnings(refusal: ScheduleAdapterRefusalResource) -> list[s
 
 
 def _adapter_action_warnings(wait: ScheduleAdapterRefusalResource) -> list[str]:
-    """Return the warning and the hint of a schedule whose runs wait for an install or an activation (spec 031)."""
-    activate = (
-        f"`infrahub-sync adapters activate {wait.adapter_name} <version>`"
-        if wait.adapter_name is not None
-        else "`infrahub-sync adapters activate`"
-    )
+    """Return the warning and the hint of a schedule whose runs wait for an install (spec 031, FR-026c)."""
     return [
-        f"warning: this schedule waits for an install or an activation of its adapter: {_refusal_text(wait)}",
+        f"warning: this schedule waits for an install of its adapter: {_refusal_text(wait)}",
         f"hint: `infrahub-sync runs show {wait.run_id}` gives the cause and the next action; an administrator "
-        f"installs another version with `infrahub-sync adapters install`, or makes a kept version active with "
-        f"{activate}",
+        "installs another version, or an earlier version again, with `infrahub-sync adapters install`",
     ]
 
 
@@ -3334,7 +3307,7 @@ def schedules_show(
     """Show every field of a schedule: its state, the reason of a stopped schedule, its last run and the count of
     consecutive failed runs. A stopped schedule adds a warning with the action its reason needs. A schedule whose
     latest run was refused for its adapter adds a warning that names the configuration and the cause, and says
-    that the schedule waits for an install or an activation when one of these repairs that cause.
+    that the schedule waits for an install when an install repairs that cause.
     """
     with _client_errors():
         resource = _resolve_schedule(_client(ctx), schedule)
@@ -3554,6 +3527,12 @@ def demo_prepare_netbox_cmd(
     infrahub-sync credentials create netbox-token
 
     infrahub-sync credentials create infrahub-token
+
+    An administrator also installs the NetBox adapter from an adapter source, for example:
+
+    infrahub-sync adapters install --source <adapter source> --ref <tag or commit> --directory adapters/netbox --reason "NetBox demo"
+
+    The registration of the configuration is refused while no version of the NetBox adapter is installed.
 
     Use an Infrahub that holds no other schema.
 

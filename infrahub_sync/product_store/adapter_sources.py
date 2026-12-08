@@ -1,7 +1,7 @@
 """Statements for the adapter sources (spec 031, data-model.md, ``adapter_sources``, FR-072, FR-072a).
 
 An adapter source is a Git repository that an administrator names once: a name, an ``https://``
-address and an optional access token. A build request names an adapter source and never a token
+address and an optional access token. An install names an adapter source and never a token
 (FR-061). The address of an adapter source never changes: a token is released only for the address
 stored with it (FR-069); to change the address, an administrator deletes the adapter source and
 creates another.
@@ -10,10 +10,10 @@ The store never holds a token. The service layer encrypts it with the key of sto
 hands the store the key identifier, the nonce and the ciphertext (:class:`EncryptedValue`), as base64
 text, bound to the name and the address of the row.
 
-A deletion locks the row first, then refuses while a build job of the adapter source is ``waiting``
-or ``building`` (FR-072). The creation of a build job of an adapter source (T163) takes the same lock
-first, so one of the two waits for the other: a deletion that waited sees the new job and is refused,
-and a creation that waited finds no adapter source.
+A deletion locks the row and removes it. It is not refused while an adapter version was installed from
+the adapter source (decision of T270): a version runs from its stored source, and its row and its history
+keep the name and the address. An install locks the row again before it stores a version, so a
+deletion during the fetch of an install refuses that install (:func:`lock_adapter_source`).
 
 Every function takes a cursor and the store's placeholder translator, so the caller owns the
 connection and the transaction. ``store.py`` imports this module, never the reverse at run time.
@@ -42,7 +42,6 @@ if TYPE_CHECKING:
 __all__ = [
     "AdapterSource",
     "AdapterSourceExistsError",
-    "AdapterSourceInUseError",
     "AdapterSourceNotFoundError",
 ]
 
@@ -72,10 +71,6 @@ _UPDATE_TOKEN = (
     "UPDATE adapter_sources SET token_key_id = ?, token_nonce = ?, token_ciphertext = ?, updated_by = ?, "
     "updated_at = ? WHERE name = ? AND address = ?"
 )
-_SELECT_JOBS_IN_PROGRESS = (
-    "SELECT build_job_id FROM adapter_build_jobs WHERE adapter_source_name = ? "
-    "AND state IN ('waiting', 'building') ORDER BY build_job_id"
-)
 _DELETE = "DELETE FROM adapter_sources WHERE name = ?"
 
 
@@ -93,15 +88,6 @@ class AdapterSourceNotFoundError(LookupError):
     def __init__(self, name: str) -> None:
         self.name = name
         super().__init__(f"no adapter source has the name {name!r}")
-
-
-class AdapterSourceInUseError(RuntimeError):
-    """A build job of the adapter source is ``waiting`` or ``building`` (``409 adapter-source-in-use``)."""
-
-    def __init__(self, name: str, build_job_ids: Sequence[str]) -> None:
-        self.name = name
-        self.build_job_ids = tuple(build_job_ids)
-        super().__init__(f"a build job of the adapter source {name!r} is waiting or building")
 
 
 @dataclass(frozen=True)
@@ -207,32 +193,34 @@ def set_adapter_source_token(  # pylint: disable=too-many-arguments
     return changed
 
 
-def delete_adapter_source(cursor: _Cursor, sql: Sql, name: str) -> AdapterSource:
-    """Lock the adapter source, check that no build job of it is in progress, and remove it.
+def lock_adapter_source(cursor: _Cursor, sql: Sql, name: str, address: str) -> None:
+    """Lock the adapter source, and check that it still has the address that an install read (T270).
 
-    The build jobs and the history entries keep their copies of the name and the address.
+    Raises:
+        AdapterSourceNotFoundError: no adapter source has this name, or it has another address: it was
+            deleted, and maybe created again, since the install read it.
+    """
+    cursor.execute(sql(_LOCK), (name,))
+    source = read_adapter_source(cursor, sql, name)
+    if source is None or source.address != address:
+        raise AdapterSourceNotFoundError(name)
+
+
+def delete_adapter_source(cursor: _Cursor, sql: Sql, name: str) -> AdapterSource:
+    """Lock the adapter source and remove it.
+
+    An adapter version installed from it keeps running from its stored source, and its row and the
+    history entries keep their copies of the name and the address (decision of T270).
 
     Returns:
         The adapter source as it was, for the event of the deletion.
 
     Raises:
         AdapterSourceNotFoundError: no adapter source has this name.
-        AdapterSourceInUseError: a build job of the adapter source is ``waiting`` or ``building``.
-            Nothing was removed.
     """
     cursor.execute(sql(_LOCK), (name,))
     source = read_adapter_source(cursor, sql, name)
     if source is None:
         raise AdapterSourceNotFoundError(name)
-    cursor.execute(sql(_SELECT_JOBS_IN_PROGRESS), (name,))
-    jobs = [str(row[0]) for row in cursor.fetchall()]
-    if jobs:
-        raise AdapterSourceInUseError(name, jobs)
     cursor.execute(sql(_DELETE), (name,))
     return source
-
-
-def lock_adapter_source(cursor: _Cursor, sql: Sql, name: str) -> AdapterSource | None:
-    """Take the lock of the adapter source and return it, or ``None`` when there is none (for T163)."""
-    cursor.execute(sql(_LOCK), (name,))
-    return read_adapter_source(cursor, sql, name)

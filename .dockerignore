@@ -10,17 +10,6 @@
 !LICENSE.txt
 !infrahub_sync
 !opsmill_prefect_extras
-# The adapter projects, which the `adapter-files` stage builds into the adapter files of
-# the image: of each project, only what the build reads. The build reads the project's
-# `uv.lock` for the versions and the SHA-256 values of the libraries that the file
-# carries. It does not read the project's `README.md`, `tests` or `changelog`, and a
-# local `.env`, coverage data or build output must not reach the context. `tasks/dev.py`
-# hashes the same paths.
-!adapters/*/pyproject.toml
-!adapters/*/uv.lock
-!adapters/*/infrahub-sync-adapter.json
-!adapters/*/infrahub_sync_*
-adapters/*/infrahub_sync_*.egg-info
 # The NetBox demo's schema and package, which the wheel carries; only these two
 # paths, not the `examples` and `tests` trees around them.
 !examples/netbox_to_infrahub/package.yml

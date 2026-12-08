@@ -68,11 +68,22 @@ _ADAPTER_ACTIVATION_SQLITE_CHECK = (
     "'adapter_install', 'adapter_activation') "
     "AND NEW.run_id IS NULL AND NEW.prefect_key IS NULL AND NEW.target_run_id IS NULL AND NEW.flow_run_id IS NULL)"
 )
-_CURRENT_SQLITE_TRIGGERS = {
-    "mutation_receipts_kinds_with_adapter_source_insert",
-    "mutation_receipts_kinds_with_adapter_source_update",
+# The check of the build that added ``adapter_source`` (T159), which still accepts ``adapter_activation``.
+_ADAPTER_SOURCE_SQLITE_TRIGGERS = {
+    "mutation_receipts_kinds_with_adapter_source_insert": "INSERT",
+    "mutation_receipts_kinds_with_adapter_source_update": "UPDATE",
 }
-_CURRENT_CONSTRAINT = "mutation_receipts_kinds_with_adapter_source"
+_ADAPTER_SOURCE_SQLITE_CHECK = (
+    "(NEW.resource_kind = 'run' AND NEW.run_id IS NOT NULL AND NEW.prefect_key IS NOT NULL) OR "
+    "(NEW.resource_kind IN ('configuration', 'configuration-registry', 'schedule', 'credential', 'adapter_version', "
+    "'adapter_install', 'adapter_activation', 'adapter_source') "
+    "AND NEW.run_id IS NULL AND NEW.prefect_key IS NULL AND NEW.target_run_id IS NULL AND NEW.flow_run_id IS NULL)"
+)
+_CURRENT_SQLITE_TRIGGERS = {
+    "mutation_receipts_kinds_without_adapter_activation_insert",
+    "mutation_receipts_kinds_without_adapter_activation_update",
+}
+_CURRENT_CONSTRAINT = "mutation_receipts_kinds_without_adapter_activation"
 _INSERT_RECEIPT = (
     "INSERT INTO mutation_receipts (receipt_id, actor, key_digest, operation, request_fingerprint, "
     "resource_kind, resource_id, run_id, state, created_at, updated_at) "
@@ -209,11 +220,11 @@ def _adapter_version_sqlite_database(
         connection.commit()
 
 
-@pytest.mark.parametrize("kind", ["adapter_install", "adapter_activation"])
-def test_a_database_with_the_adapter_version_check_accepts_an_install_or_activation_receipt_after_the_start(
+@pytest.mark.parametrize("kind", ["adapter_install"])
+def test_a_database_with_the_adapter_version_check_accepts_an_install_receipt_after_the_start(
     tmp_path: Path, kind: str
 ) -> None:
-    """The check that this branch gave first refuses the two kinds of phase 11; the start replaces it."""
+    """The check that this branch gave first refuses the install kind of phase 11; the start replaces it."""
     database = tmp_path / "adapter-version.sqlite3"
     _adapter_version_sqlite_database(database)
     with sqlite3.connect(database) as connection, pytest.raises(sqlite3.IntegrityError, match=_REFUSAL):
@@ -243,6 +254,27 @@ def test_a_database_with_the_adapter_activation_check_accepts_an_adapter_access_
     assert created
     assert stored.resource_kind == kind
     assert _sqlite_triggers(database) == _CURRENT_SQLITE_TRIGGERS
+
+
+def test_a_database_with_the_adapter_source_check_refuses_an_activation_receipt_after_the_start(
+    tmp_path: Path,
+) -> None:
+    """FR-056 is removed (T215): the start replaces the check that accepted ``adapter_activation``."""
+    database = tmp_path / "adapter-source.sqlite3"
+    _adapter_version_sqlite_database(database, _ADAPTER_SOURCE_SQLITE_TRIGGERS, _ADAPTER_SOURCE_SQLITE_CHECK)
+    with sqlite3.connect(database) as connection:
+        connection.execute(_INSERT_RECEIPT.format(receipt_id="m-1", kind="adapter_activation", run_id="NULL"))
+        connection.execute("DELETE FROM mutation_receipts")
+
+    projection = ProductProjection(SQLiteRunStore(database), FileArtifactStore(tmp_path / "objects"))
+    stored, created = projection.reserve_mutation(_adapter_receipt(kind="adapter_source"))
+
+    assert (created, stored.resource_kind) == (True, "adapter_source")
+    assert _sqlite_triggers(database) == _CURRENT_SQLITE_TRIGGERS
+    with sqlite3.connect(database) as connection, pytest.raises(sqlite3.IntegrityError, match=_REFUSAL):
+        connection.execute(_INSERT_RECEIPT.format(receipt_id="m-2", kind="adapter_activation", run_id="NULL"))
+    with pytest.raises(ValidationError):
+        _adapter_receipt(kind="adapter_activation")
 
 
 def test_an_adapter_version_receipt_names_no_run() -> None:

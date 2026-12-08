@@ -57,6 +57,7 @@ from infrahub_sync.product_store import (
     RelatedResource,
     RunFilters,
 )
+from infrahub_sync.product_store.adapter_installs import EXPIRY_ACTOR
 from infrahub_sync.product_store.adapter_versions import declarations_of_configuration
 from infrahub_sync.product_store.configs import CONFIGURATION_NOT_FOUND_REASON, CONFIGURATION_VERSION_NOT_FOUND_REASON
 from infrahub_sync.product_store.models import (
@@ -339,6 +340,13 @@ class _PlanLayoutCache:
 
 
 REASON_REFUSED_MESSAGE = "reason must not contain a secret or a token"
+# The refusal of a verify, an apply or a resume of a plan whose adapter version an administrator
+# removed (spec 031, decision of the product owner of 2026-12-08).
+ADAPTER_VERSION_REMOVED_REASON = "adapter-version-removed"
+ADAPTER_VERSION_REMOVED_MESSAGE = (
+    "the adapter version {name} {version} that this plan was made with was removed, so the plan cannot be "
+    "verified, applied or resumed; create and review a new plan with `infrahub-sync plan`"
+)
 
 
 def is_free_text(value: str, secrets: Sequence[str]) -> bool:
@@ -637,6 +645,7 @@ class RunService:  # pylint: disable=too-many-public-methods  # the routes and t
         if existing is not None:
             return await self._resume_or_replay(existing, parameters, principal, request.reason)
         self._require_supported_run_configuration(run, "verify")
+        self._refuse_removed_adapter_version(run, principal, "verify", request.reason)
         if not run.reconciliation_required or run_has_saved_plan(run):
             # A run that requires reconciliation but saved no plan, a `sync` stopped while it
             # was still planning, keeps its write admission, so the reservation refuses it with
@@ -701,6 +710,7 @@ class RunService:  # pylint: disable=too-many-public-methods  # the routes and t
         if approval_required():
             self._require_matching_approval(run, request, principal)
         self._require_supported_run_configuration(run, "apply")
+        self._refuse_removed_adapter_version(run, principal, "apply", request.reason)
         plan = self._plan(run_id)
         if not plan.checksum_ok or plan.checksum != request.expected_checksum:
             raise self._refusal(
@@ -786,6 +796,7 @@ class RunService:  # pylint: disable=too-many-public-methods  # the routes and t
         if approval_required():
             self._require_matching_approval(run, request, principal, operation=operation)
         self._require_supported_run_configuration(run, operation)
+        self._refuse_removed_adapter_version(run, principal, operation, request.reason)
         try:
             plan = self._plan(run_id)
         except ServiceAPIError:
@@ -998,6 +1009,38 @@ class RunService:  # pylint: disable=too-many-public-methods  # the routes and t
             operation=operation,
             reason=reason,
             outcome="refused-cancelled",
+        )
+
+    def _refuse_removed_adapter_version(
+        self, run: ProductRun, principal: Principal, operation: str, reason: str | None
+    ) -> None:
+        """Refuse to verify, apply or resume a plan whose adapter version was removed (spec 031).
+
+        An administrator removes an adapter version that is not active also while a saved plan or
+        an interrupted write uses it (decision of the product owner of 2026-12-08). The plan of
+        such a run is refused before any receipt is reserved, and the refusal is recorded. A run
+        that loaded no adapter of a registered version is not refused, and neither is a run whose
+        version the expiry task removed (``sync:expiry``): the expiry task keeps the version of
+        each run that can still be verified, applied or resumed, and does not change (FR-096).
+
+        Raises:
+            ServiceAPIError: ``409 adapter-version-removed``.
+        """
+        used = self._projection.read_run_adapter_use(run.run_id)
+        if used is None:
+            return
+        version = self._projection.read_adapter_version(used.adapter_name, used.adapter_version)
+        if version is None or version.state != "removed" or version.removed_by == EXPIRY_ACTOR:
+            return
+        raise self._refusal(
+            409,
+            ADAPTER_VERSION_REMOVED_REASON,
+            ADAPTER_VERSION_REMOVED_MESSAGE.format(name=used.adapter_name, version=used.adapter_version),
+            run_id=run.run_id,
+            actor=principal.actor,
+            operation=operation,
+            reason=reason,
+            outcome=f"refused-{ADAPTER_VERSION_REMOVED_REASON}",
         )
 
     def _refuse_scheduled_branch_review(

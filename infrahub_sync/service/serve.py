@@ -33,6 +33,7 @@ from .health import (
     task_manager_db_check,
 )
 from .liveness import LivenessPolicy, RunLivenessReconciler
+from .maintained_adapters import packaged_maintained_adapters
 from .orchestration import (
     CancellationResult,
     DeploymentSchedule,
@@ -55,7 +56,6 @@ from .settings import (
     CredentialSettingsError,
     HealthSettingsError,
     admin_account_settings,
-    build_work_pool,
     credential_settings,
     encryption_key,
     health_check_timeout_seconds,
@@ -293,8 +293,6 @@ def build_app(
         work_pool,
         # The reconciler submits the automatic check and resume through the run service.
         submitter=service,
-        # Build jobs run on the build worker: its pool tells a lost build job (spec 031, FR-068c, FR-074).
-        build_work_pool_name=build_work_pool(),
     )
     schedules = schedule_service_factory(
         projection,
@@ -303,6 +301,9 @@ def build_app(
         delivered_write_targets=DELIVERED_SCHEDULE_WRITE_TARGETS,
         secrets=resolver.secret_values,
     )
+    # The list of maintained adapters of the Sync package (spec 031, T272). It ships empty, and an
+    # empty list starts no pass of the install of listed versions (T273).
+    listed_adapters = packaged_maintained_adapters()
     return app_factory(
         service,
         resolver,
@@ -311,6 +312,7 @@ def build_app(
         schedules=schedules,
         health_checker=health_checker,
         credential_cipher=None if credential_key is None else CredentialCipher(credential_key),
+        **({"listed_adapters": listed_adapters} if listed_adapters else {}),
     )
 
 

@@ -116,6 +116,10 @@ class _Projection:
         """The run recorded no adapter version."""
         del run_id
 
+    def read_pending_installs(self) -> tuple[()]:  # noqa: PLR6301 - a method of the projection
+        """No start left an install of the adapter pending (FR-097, T267): the adapter is not installed."""
+        return ()
+
     def lookup_configuration_version(self, config_id: str, registry_version: int) -> LookupResult[ConfigurationVersion]:
         return LookupResult(
             value=ConfigurationVersion(

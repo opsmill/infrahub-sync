@@ -43,8 +43,6 @@ const me = (actor: string, administrator = false): Principal => ({
   actor,
   administrator,
   approval_required: false,
-  source_builds: true,
-  prebuilt_installs: true,
 });
 
 const OWNER = me("alice");

@@ -1,13 +1,10 @@
 """Where `configs convert` reads the declaration of the source adapter (spec 031, research R18).
 
-The source adapter of a v2 configuration is a registered adapter file in V3, so the conversion
-reads its declaration from one of two places:
-
-- an adapter file that the engineer gives with ``--adapter-file``. The declaration is read from
-  the archive as data: no code of the file is imported or run, and the Sync API is not asked.
-- the Sync API. The declaration is the one of the active version of the adapter, which is the
-  version that registration of the converted package validates it with
-  (``RegistryDeclarationSource.for_package``).
+The source adapter of a v2 configuration is an installed adapter in V3, so the conversion reads
+its declaration from the Sync API: the declaration of the active version of the adapter, which is
+the version that registration of the converted package validates it with
+(``RegistryDeclarationSource.for_package``). The option ``--adapter-file`` is removed with the
+adapter file (spec 031, T220, T222).
 
 The Infrahub adapter is part of Sync, so its declaration always comes from the Sync package. The
 Sync package holds no other declaration, so an adapter that has no active version in the Sync API
@@ -19,15 +16,13 @@ from __future__ import annotations
 import json
 from typing import TYPE_CHECKING, Final, Protocol
 
-from infrahub_sync.adapter_files.archive import DEFAULT_ARCHIVE_LIMITS, read_archive
 from infrahub_sync.adapter_files.declaration import SYNC_ADAPTER_NAMES, AdapterDeclarationError, parse_declaration
 from infrahub_sync.configuration.capabilities import PACKAGED_DECLARATIONS
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Iterator
-    from pathlib import Path
 
-    from infrahub_sync.adapter_files.declaration import AdapterDeclaration, AdapterFileDeclaration
+    from infrahub_sync.adapter_files.declaration import AdapterDeclaration
     from infrahub_sync.client.models import AdapterResource, AdapterVersionDetailResource
     from infrahub_sync.configuration.capabilities import ListedDeclarationSource
 
@@ -60,7 +55,7 @@ class NoSupportedAdapterVersionError(Exception):
         listed = ", ".join(versions)
         super().__init__(
             f"the active version of the {name} adapter does not support the version of the Sync API "
-            f"(active: {listed}); an administrator installs or activates a version that supports it"
+            f"(active: {listed}); an administrator installs a version that supports it"
         )
 
 
@@ -87,7 +82,7 @@ class ConversionDeclarations:
     def get(self, name: str) -> AdapterDeclaration | None:
         """Return the declaration of the adapter with exactly this name, or ``None``.
 
-        The declaration of an adapter of the Sync package (``infrahub``, ``genericrestapi``) always
+        The declaration of the adapter of the Sync package (``infrahub``) always
         comes from the Sync package, even when the source declaration names it (research R18, FR-022b).
         """
         if self._source is not None and name == self._source.name and name not in SYNC_ADAPTER_NAMES:
@@ -102,49 +97,13 @@ class ConversionDeclarations:
         return tuple(sorted(names))
 
 
-class AdapterFileNameError(Exception):
-    """The adapter file declares another adapter than the source of the configuration."""
-
-    def __init__(self, declared: str, source: str) -> None:
-        self.declared = declared
-        self.source = source
-        super().__init__(
-            f"the adapter file declares the {declared} adapter, and config.yml names {source} as its source"
-        )
-
-
 def needs_declaration(source_name: str) -> bool:
-    """Return whether the source adapter's declaration comes from an adapter file or the Sync API.
+    """Return whether the source adapter's declaration comes from the Sync API.
 
     The Infrahub adapter and the generic REST API adapter are part of Sync: their declarations
     always come from the Sync package (FR-022b, FR-076).
     """
     return source_name not in SYNC_ADAPTER_NAMES
-
-
-def declaration_from_file(path: Path) -> AdapterFileDeclaration:
-    """Read the declaration of an adapter file, as registration reads it, without running its code.
-
-    Raises:
-        OSError: the file cannot be read.
-        AdapterFileError: the file is not an adapter archive within the limits of the contract.
-        AdapterDeclarationError: the archive holds no declaration, or one that breaks a rule.
-    """
-    view = read_archive(path, DEFAULT_ARCHIVE_LIMITS)
-    return parse_declaration(view.declaration)
-
-
-def declarations_from_file(path: Path, source_name: str) -> ConversionDeclarations:
-    """Return the declarations of a conversion whose source adapter is declared by an adapter file.
-
-    Raises:
-        AdapterFileNameError: the file declares another adapter than ``source_name``.
-        OSError, AdapterFileError, AdapterDeclarationError: as :func:`declaration_from_file`.
-    """
-    declaration = declaration_from_file(path)
-    if declaration.name != source_name:
-        raise AdapterFileNameError(declaration.name, source_name)
-    return ConversionDeclarations(declaration)
 
 
 def declarations_from_api(client: AdapterVersionReader, source_name: str) -> ConversionDeclarations:

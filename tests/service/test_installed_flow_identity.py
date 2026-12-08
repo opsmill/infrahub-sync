@@ -28,7 +28,7 @@ from prefect.workers.process import ProcessWorker
 
 from infrahub_sync.service import deploy
 from infrahub_sync.service import flow as installed_flow
-from infrahub_sync.service.orchestration import BUILD_DEFINITION, SERVICE_DEFINITION
+from infrahub_sync.service.orchestration import SERVICE_DEFINITION
 
 INSTALLED_FLOW_FILE = Path(installed_flow.__file__ or "").resolve()
 
@@ -109,31 +109,25 @@ def test_the_service_declares_no_flow_working_directory_setting() -> None:
 
 
 class _ExistingDeploymentClient:
-    """A Prefect client holding the service deployment, which still carries a pull step, and the build deployment.
+    """A Prefect client holding the service deployment, which still carries a pull step.
 
-    The build deployment (spec 031, FR-068c) carries the same pull steps, so both are converged.
+    The build deployment is removed with the build worker (spec 031, T247), so only the service
+    deployment is read.
     """
 
     def __init__(self, pull_steps: list[dict[str, Any]] | None) -> None:
         self.deployment_id = uuid4()
-        self.build_deployment_id = uuid4()
         self.pull_steps = pull_steps
-        self.build_pull_steps = pull_steps
         self.updates: list[DeploymentUpdate] = []
 
     async def read_deployment_by_name(self, name: str) -> Any:  # noqa: ANN401 - Prefect model stand-in.
-        assert name in {SERVICE_DEFINITION.key, BUILD_DEFINITION.key}
-        if name == BUILD_DEFINITION.key:
-            return SimpleNamespace(id=self.build_deployment_id, pull_steps=self.build_pull_steps)
+        assert name == SERVICE_DEFINITION.key
         return SimpleNamespace(id=self.deployment_id, pull_steps=self.pull_steps)
 
     async def update_deployment(self, deployment_id: UUID, deployment: DeploymentUpdate) -> None:
-        assert deployment_id in {self.deployment_id, self.build_deployment_id}
+        assert deployment_id == self.deployment_id
         self.updates.append(deployment)
-        if deployment_id == self.deployment_id:
-            self.pull_steps = deployment.pull_steps
-        else:
-            self.build_pull_steps = deployment.pull_steps
+        self.pull_steps = deployment.pull_steps
 
     async def __aenter__(self) -> Self:
         return self
@@ -185,8 +179,8 @@ async def test_deploying_the_service_converges_existing_pull_steps_to_empty(
 
     assert await deploy._deploy() == 0
 
-    assert (client.pull_steps, client.build_pull_steps) == ([], [])
-    assert [update.pull_steps for update in client.updates] == [[], []]
+    assert client.pull_steps == []
+    assert [update.pull_steps for update in client.updates] == [[]]
 
 
 @pytest.mark.usefixtures("offline_catalogue_apply")
@@ -217,8 +211,8 @@ async def test_deploying_the_service_needs_no_working_directory_in_the_environme
     assert await deploy._deploy() == 0
 
     assert client.pull_steps == []
-    # The service catalogue, then the build catalogue (spec 031, FR-068c).
-    assert offline_catalogue_apply == ["catalogue", "catalogue"]
+    # The service catalogue only: the build catalogue is removed with the build worker (spec 031, T247).
+    assert offline_catalogue_apply == ["catalogue"]
 
 
 # The worker parent resolves the deployment's entrypoint in its own process: a
@@ -237,7 +231,7 @@ sys.path.insert(0, {repository_root!r})
 # The parent imports its own entry module first, exactly as `python -m` does, before it
 # is ever asked to resolve the flow.
 from infrahub_sync.service import worker as service_worker
-from infrahub_sync.service.orchestration import BUILD_DEFINITION, SERVICE_DEFINITION
+from infrahub_sync.service.orchestration import SERVICE_DEFINITION
 
 report = {{}}
 os.chdir({shadow!r})

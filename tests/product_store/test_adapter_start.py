@@ -1,229 +1,158 @@
-"""The start rule in the product store (spec 031, T141; FR-032, decision E).
+"""The product store at a start (spec 031, T221, T268; FR-004, FR-032, FR-099).
 
-``ProductProjection.start_adapter_version`` decides, in the transaction that holds the lock of the
-adapter name and of the row of its active version, whether a version of the image becomes active,
-is added as a kept version, or is left as it is. Each case runs on the three profiles of
-``test_adapter_installs.py``. The rows of the test adapter ``sample`` are written from the
-declaration of the fixture project, with a stand-in object.
+The Sync image carries no adapter, so a start installs nothing from it: the store has no start
+rule, and neither a version nor a history entry can name the image as its origin (T222).
+
+A database that 3.0.0a6 or 3.0.0a7 created has no adapter table. Decision of T268: no migration
+code; this build adds its tables, and the deployment starts as a new deployment.
 """
 
 from __future__ import annotations
 
-from datetime import timedelta
-from typing import TYPE_CHECKING
+import sqlite3
+from pathlib import Path
 
 import pytest
+from pydantic import ValidationError
 
-from infrahub_sync.product_store import (
-    AdapterVersionExistsError,
-    AuditEvent,
-    EventDetails,
-    RelatedResource,
+from infrahub_sync.product_store import MutationReceipt, NewAdapterVersion, ProductProjection, adapter_installs
+from infrahub_sync.product_store import store as store_module
+from infrahub_sync.product_store.models import EventFilters
+from infrahub_sync.product_store.store import (
+    FileArtifactStore,
+    PostgreSQLRunStore,
+    S3ArtifactStore,
+    SQLiteRunStore,
 )
-from infrahub_sync.product_store.adapter_installs import (
-    EXPIRY_ACTOR,
-    START_REASON_ACTIVE_CANNOT_RUN,
-    START_REASON_NO_ACTIVE_VERSION,
-)
-from tests.product_store.sample_adapters import ADMIN, SAMPLE, T0, install_sample, new_sample_version, sample_content
-from tests.product_store.test_contract import _PROFILES_WITH_POSTGRESQL, _projection_profile
-
-if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator
-    from datetime import datetime
-    from pathlib import Path
-
-    from infrahub_sync.product_store import AdapterAction, AdapterVersion, AdapterVersionChange, ProductProjection
-
-START_ACTOR = "sync:bootstrap"
-INSTALLED = "infrahub_sync.adapter.installed"
-REMOVED = "infrahub_sync.adapter.removed"
+from infrahub_sync.service.events import ADAPTER_INSTALLED, adapter_event
+from tests.product_store.sample_adapters import ADMIN, SAMPLE_SOURCE, T0, new_sample_version, sample_stored_source
+from tests.product_store.test_contract import _connect, _FakeS3
 
 
-@pytest.fixture(params=_PROFILES_WITH_POSTGRESQL)
-def projection(request: pytest.FixtureRequest, tmp_path: Path) -> Iterator[ProductProjection]:
-    yield from _projection_profile(request.param, tmp_path, "the adapter start store's PostgreSQL parameter")
+def test_the_store_has_no_start_rule() -> None:
+    assert not hasattr(ProductProjection, "start_adapter_version")
+    assert not hasattr(adapter_installs, "START_REASON_NO_ACTIVE_VERSION")
+    assert not hasattr(adapter_installs, "START_REASON_ACTIVE_CANNOT_RUN")
 
 
-def _installed(action: AdapterAction) -> AuditEvent:
-    return AuditEvent(
-        event_id=f"start-{action.history_id}",
-        actor=START_ACTOR,
-        operation="adapter-start",
-        reason=None,
-        outcome="accepted",
+def test_a_version_cannot_name_the_image_as_its_origin() -> None:
+    data = new_sample_version("1.0.0").model_dump()
+
+    with pytest.raises(ValidationError):
+        NewAdapterVersion.model_validate({**data, "origin": "image"})
+
+
+def test_the_tables_accept_no_origin_and_no_source_kind_of_the_image() -> None:
+    schema = store_module._SCHEMA  # the table definitions are the rule that is tested
+    assert "origin TEXT NOT NULL CHECK (origin IN ('api'))" in schema
+    assert "source_kind TEXT NOT NULL CHECK (source_kind IN ('adapter-source'))" in schema
+    assert "'image'" not in schema
+
+
+# --- A product database of 3.0.0a6 or 3.0.0a7 (T268) ---------------------------------------------
+
+_FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
+# The statements of a database that the store of tag 3.0.0a6 created, for each dialect. On PostgreSQL the
+# statements are those of its PostgreSQL store on the emulator of `test_contract.py`.
+_ALPHA_SCHEMAS = {
+    "sqlite": _FIXTURES / "product_store_3_0_0a6.sql",
+    "postgresql-emulated": _FIXTURES / "product_store_3_0_0a6_postgresql_emulated.sql",
+}
+
+
+def _alpha_database(path: Path, dialect: str = "sqlite") -> Path:
+    """Create a database with the tables that 3.0.0a6 and 3.0.0a7 created, and no row."""
+    with sqlite3.connect(path) as connection:
+        connection.executescript(_ALPHA_SCHEMAS[dialect].read_text(encoding="utf-8"))
+    return path
+
+
+def _alpha_projection(dialect: str, tmp_path: Path) -> ProductProjection:
+    database = _alpha_database(tmp_path / "alpha.sqlite3", dialect)
+    if dialect == "sqlite":
+        return ProductProjection(SQLiteRunStore(database), FileArtifactStore(tmp_path / "objects"))
+    return ProductProjection(
+        PostgreSQLRunStore(_connect(database)), S3ArtifactStore(_FakeS3(), bucket="artifacts", prefix="alpha")
+    )
+
+
+@pytest.mark.parametrize("dialect", sorted(_ALPHA_SCHEMAS))
+def test_the_fixture_has_the_tables_of_the_alpha_releases_and_no_adapter_table(tmp_path: Path, dialect: str) -> None:
+    with sqlite3.connect(_alpha_database(tmp_path / "alpha.sqlite3", dialect)) as connection:
+        tables = {row[0] for row in connection.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+
+    tables.discard("_fake_postgresql_constraints")
+    assert len(tables) == 24
+    assert {"configurations", "configuration_versions", "accounts", "stored_credentials"} <= tables
+    assert not any(table.startswith("adapter") for table in tables)
+
+
+@pytest.mark.parametrize("dialect", ["sqlite", "postgresql-emulated"])
+def test_a_database_of_an_alpha_release_starts_as_a_new_deployment(tmp_path: Path, dialect: str) -> None:
+    """Decision of T268: no migration code. This build adds its adapter tables to the database and installs into it.
+
+    The database has no adapter version, so its configurations wait for an install, as on a new
+    deployment. The PostgreSQL case runs the statements of the PostgreSQL store on the emulator; a real
+    PostgreSQL server is not used.
+    """
+    projection = _alpha_projection(dialect, tmp_path)
+
+    assert projection.read_active_versions() == ()
+    assert projection.list_adapter_sources() == ()
+    source = projection.create_adapter_source(
+        name=SAMPLE_SOURCE.details["adapter_source"],
+        address=SAMPLE_SOURCE.details["address"],
+        token=None,
+        actor=ADMIN,
+        now=T0,
+    )
+    receipt = MutationReceipt(
+        receipt_id="m-alpha",
+        actor=ADMIN,
+        key_digest="0" * 64,
+        operation="adapter-install",
+        request_fingerprint="1" * 64,
+        reason="the first install",
+        resource_kind="adapter_install",
+        resource_id=f"adapter-source:{source.name}",
         created_at=T0,
-        event_type=INSTALLED,
-        related=(RelatedResource(kind="adapter_version", id=f"{action.adapter_name}@{action.adapter_version}"),),
-        details=EventDetails(adapter_version=action.adapter_version, sha256=action.sha256),
+        updated_at=T0,
+    )
+    stored, created = projection.reserve_mutation(receipt)
+    action = projection.install_adapter_version(
+        new_sample_version("1.0.0"),
+        stored_source=sample_stored_source("1.0.0"),
+        actor=ADMIN,
+        reason="the first install",
+        source=SAMPLE_SOURCE,
+        now=T0,
+        event_for=lambda done: adapter_event(
+            ADAPTER_INSTALLED,
+            actor=ADMIN,
+            operation="adapter-install",
+            name=done.adapter_name,
+            version=done.adapter_version,
+            sha256=done.sha256,
+            created_at=T0,
+        ),
+        require_adapter_source=True,
     )
 
-
-def _removed(change: AdapterVersionChange) -> AuditEvent:
-    version = change.version
-    return AuditEvent(
-        event_id=f"expired-{version.adapter_version}",
-        actor=EXPIRY_ACTOR,
-        operation="adapter-start",
-        reason="kept-versions-limit",
-        outcome="accepted",
-        created_at=T0,
-        event_type=REMOVED,
-        related=(RelatedResource(kind="adapter_version", id=f"{version.adapter_name}@{version.adapter_version}"),),
-        details=EventDetails(adapter_version=version.adapter_version, sha256=version.sha256),
-    )
-
-
-def _never(_version: AdapterVersion) -> bool:
-    return False
-
-
-def _always(_version: AdapterVersion) -> bool:
-    return True
-
-
-def _start(
-    projection: ProductProjection,
-    version: str,
-    *,
-    as_version: str | None = None,
-    cannot_run: Callable[[AdapterVersion], bool] = _never,
-    now: datetime = T0,
-) -> AdapterAction | None:
-    new = new_sample_version(version, as_version=as_version).model_copy(update={"origin": "image"})
-    if projection.read_adapter_version(SAMPLE, new.adapter_version) is None:
-        projection.put_adapter_file(SAMPLE, new.adapter_version, sample_content(new.declaration))
-    return projection.start_adapter_version(
-        new,
-        actor=START_ACTOR,
-        cannot_run=cannot_run,
-        now=now,
-        event_for=_installed,
-        expired_event_for=_removed,
-    )
-
-
-def _events(projection: ProductProjection, event_type: str) -> list[AuditEvent]:
-    return [event for event in projection.audit_events() if event.event_type == event_type]
-
-
-def test_with_no_active_version_the_start_records_and_activates_the_version(projection: ProductProjection) -> None:
-    action = _start(projection, "1.0.0")
-
-    assert action is not None
-    assert (action.action, action.outcome, action.previous_version) == ("start", "registered", None)
+    assert created
+    assert stored.resource_kind == "adapter_install"
     assert action.history_id is not None
-    active = projection.read_active_version(SAMPLE)
-    assert active is not None
-    assert (active.adapter_version, active.history_id) == ("1.0.0", action.history_id)
-    (entry,) = projection.read_adapter_history(SAMPLE).items
-    assert (entry.action, entry.actor, entry.reason, entry.source_kind) == (
-        "start",
-        START_ACTOR,
-        START_REASON_NO_ACTIVE_VERSION,
-        "image",
-    )
-    row = projection.read_adapter_version(SAMPLE, "1.0.0")
-    assert row is not None
-    assert (row.origin, row.registered_by) == ("image", START_ACTOR)
-    assert [event.details.adapter_version for event in _events(projection, INSTALLED) if event.details] == ["1.0.0"]
-
-
-def test_with_an_active_version_that_can_run_the_start_adds_a_kept_version(projection: ProductProjection) -> None:
-    install_sample(projection, "1.0.0")
-
-    action = _start(projection, "1.1.0", now=T0 + timedelta(minutes=1))
-
-    assert action is not None
-    assert (action.action, action.outcome, action.previous_version, action.history_id) == (
-        "start",
-        "registered",
-        "1.0.0",
-        None,
-    )
-    active = projection.read_active_version(SAMPLE)
+    active = projection.read_active_version("sample")
     assert active is not None
     assert active.adapter_version == "1.0.0"
-    assert [entry.action for entry in projection.read_adapter_history(SAMPLE).items] == ["install"]
-    assert _events(projection, INSTALLED) == []
-
-
-def test_with_an_active_version_that_cannot_run_the_start_activates_the_version(
-    projection: ProductProjection,
-) -> None:
-    install_sample(projection, "1.0.0")
-
-    action = _start(projection, "1.1.0", cannot_run=_always, now=T0 + timedelta(minutes=1))
-
-    assert action is not None
-    assert (action.action, action.previous_version) == ("start", "1.0.0")
-    assert action.history_id is not None
-    entry = projection.read_adapter_history(SAMPLE).items[0]
-    assert (entry.action, entry.reason, entry.previous_version) == ("start", START_REASON_ACTIVE_CANNOT_RUN, "1.0.0")
-
-
-def test_a_registered_row_with_no_active_version_is_activated_as_it_is(projection: ProductProjection) -> None:
-    """A database of an earlier start: the row is kept, and nothing is recorded again."""
-    new = new_sample_version("1.0.0").model_copy(update={"origin": "image"})
-    projection.put_adapter_file(SAMPLE, "1.0.0", sample_content(new.declaration))
-    projection.register_adapter_version(new, actor=START_ACTOR, now=T0)
-
-    action = _start(projection, "1.0.0", now=T0 + timedelta(minutes=1))
-
-    assert action is not None
-    assert (action.outcome, action.action) == ("unchanged", "start")
-    active = projection.read_active_version(SAMPLE)
-    assert active is not None
-    assert active.adapter_version == "1.0.0"
-
-
-def test_a_version_that_has_a_row_and_activates_nothing_writes_nothing(projection: ProductProjection) -> None:
-    install_sample(projection, "1.0.0")
-    install_sample(projection, "1.1.0", now=T0 + timedelta(minutes=1))
-    events = projection.audit_events()
-
-    assert _start(projection, "1.1.0", now=T0 + timedelta(minutes=2)) is None
-    assert projection.audit_events() == events
-
-
-def test_a_removed_version_is_never_added_again(projection: ProductProjection) -> None:
-    install_sample(projection, "1.0.0")
-    install_sample(projection, "1.1.0", now=T0 + timedelta(minutes=1))
-    projection.remove_adapter_version(SAMPLE, "1.0.0", actor=ADMIN, now=T0 + timedelta(minutes=2))
-
-    assert _start(projection, "1.0.0", cannot_run=_always, now=T0 + timedelta(minutes=3)) is None
-    row = projection.read_adapter_version(SAMPLE, "1.0.0")
-    assert row is not None
-    assert row.state == "removed"
-
-
-def test_another_checksum_for_the_version_is_refused(projection: ProductProjection) -> None:
-    install_sample(projection, "1.0.0")
-    other = new_sample_version("1.1.0", as_version="1.0.0").model_copy(update={"origin": "image"})
-
-    with pytest.raises(AdapterVersionExistsError):
-        projection.start_adapter_version(other, actor=START_ACTOR, cannot_run=_never, now=T0)
-
-
-def test_a_kept_version_that_a_start_adds_counts_for_the_automatic_removal(projection: ProductProjection) -> None:
-    """FR-058: six versions are kept before the start, so the start removes the oldest, with its event."""
-    for minor in range(6):
-        install_sample(projection, "1.0.0", as_version=f"0.{minor}.0", now=T0 + timedelta(minutes=minor))
-    kept = [
-        row.adapter_version
-        for row in projection.list_adapter_versions(adapter_name=SAMPLE, limit=20).items
-        if row.state == "registered"
-    ]
-    assert kept == ["0.1.0", "0.2.0", "0.3.0", "0.4.0", "0.5.0"]
-
-    action = _start(projection, "1.1.0", now=T0 + timedelta(hours=1))
-
-    assert action is not None
-    assert [change.version.adapter_version for change in action.expired] == ["0.1.0"]
-    assert [
-        (event.actor, event.details.adapter_version if event.details else None)
-        for event in _events(projection, REMOVED)
-    ] == [(EXPIRY_ACTOR, "0.1.0")]
-    row = projection.read_adapter_version(SAMPLE, "0.1.0")
-    assert row is not None
-    assert (row.state, row.removed_by) == ("removed", EXPIRY_ACTOR)
+    assert projection.read_stored_source("sample", "1.0.0") is not None
+    events = projection.list_events(EventFilters(), limit=10).items
+    assert [event.event_type for event in events] == [ADAPTER_INSTALLED]
+    # The check of the receipts of 3.0.0a6 accepted no adapter receipt: the start replaced it by its name.
+    with sqlite3.connect(tmp_path / "alpha.sqlite3") as connection:
+        if dialect == "sqlite":
+            rows = connection.execute("SELECT name FROM sqlite_master WHERE type = 'trigger'")
+        else:
+            rows = connection.execute("SELECT constraint_name FROM _fake_postgresql_constraints")
+        names = {row[0] for row in rows}
+    assert not any(name.startswith("mutation_receipts_resource_kinds") for name in names)
+    assert any(name.startswith("mutation_receipts_kinds_without_adapter_activation") for name in names)

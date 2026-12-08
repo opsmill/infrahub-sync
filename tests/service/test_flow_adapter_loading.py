@@ -1,7 +1,8 @@
-"""A run loads the registered adapter file of its configuration (spec 031, research R10; T045, T046).
+"""A run loads the installed adapter version of its configuration (spec 031, research R10; T045, T046).
 
-The product store, the object store, the loading step, the engine and the test adapter `sample`
-are the product's own. Only the Infrahub client and the schema read are stand-ins, so no test
+The product store, the loading step, the engine and the test adapter `sample` are the product's
+own. The worker installs the directory of each version from its built file, in place of the install
+from the stored source and the package index (`sample_installer`, T241). Only the Infrahub client and the schema read are stand-ins, so no test
 reaches a network. The tests that end in a failure record run the whole service flow against a
 throwaway Prefect backend.
 """
@@ -26,7 +27,6 @@ from prefect.testing.utilities import prefect_test_harness
 
 from infrahub_sync import DiffSyncMixin
 from infrahub_sync.adapter_files import loading as loading_module
-from infrahub_sync.adapter_files.build import build_adapter_file
 from infrahub_sync.adapter_files.declaration import AdapterDeclarationError
 from infrahub_sync.adapter_files.loading import (
     AdapterLoadCause,
@@ -44,12 +44,16 @@ from infrahub_sync.product_store import (
     local_product_projection,
 )
 from infrahub_sync.product_store import adapter_versions as adapter_versions_module
+from infrahub_sync.product_store.adapter_sources_stored import pack_source
 from infrahub_sync.product_store.adapter_versions import declarations_of_configuration
 from infrahub_sync.runtime_schema import worker as worker_module
 from infrahub_sync.service import flow as service_flow
+from infrahub_sync.service import worker_install as service_worker_install
 from infrahub_sync.service.flow import service_sync_run
+from infrahub_sync.service.models import run_adapter_resource
 from infrahub_sync.service.scratch import StageScratch
 from infrahub_sync.utils import get_potenda_from_instance
+from tests.adapter_files.archives import project_adapter_file
 from tests.configuration.validation_packages import credential_package_data, name_source_adapter
 from tests.conftest import SAMPLE_ADAPTER_PROJECTS
 from tests.declaration_sources import PROJECT_ADAPTER_NAMES
@@ -57,8 +61,9 @@ from tests.helpers.stored_credentials import create_stored_credential_names
 from tests.product_store.sample_adapters import (
     ADMIN,
     SAMPLE,
-    T0,
+    expire_versions,
     install_adapter_file,
+    sample_installer,
     sample_package_data,
 )
 from tests.runtime_schema.test_registered_execution import MAPPING, SNAPSHOT, _InfrahubClient
@@ -93,7 +98,8 @@ class _CountedCredentials:
     requests = 0
 
     def __init__(self, run_id: str = "", flow_run_id: str = "") -> None:
-        del run_id, flow_run_id
+        self.run_id = run_id
+        self.flow_run_id = flow_run_id
 
     def values(self) -> dict[str, dict[str, str]]:  # noqa: PLR6301 - the method of the stand-in
         _CountedCredentials.requests += 1
@@ -183,8 +189,9 @@ class Site:
 
 @pytest.fixture
 def site(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, sample_adapter_files: dict[str, Path]) -> Iterator[Site]:
-    """A site whose worker caches below the test directory and reads a stand-in destination."""
+    """A site whose worker recovers each version from its built file and reads a stand-in destination."""
     monkeypatch.setattr(service_flow, "_ADAPTER_CACHE_DIRECTORY", tmp_path / "adapter-cache")
+    monkeypatch.setattr(service_worker_install, "stored_source_installer", sample_installer)
     monkeypatch.setattr("infrahub_sync.adapters.infrahub.InfrahubClientSync", _InfrahubClient)
     monkeypatch.setattr(worker_module, "read_destination_schema_snapshot", lambda *_args, **_kwargs: SNAPSHOT)
     monkeypatch.setenv("INFRAHUB_SYNC_CACHE_DIR", str(tmp_path / "runs"))
@@ -243,6 +250,12 @@ def test_a_plan_loads_the_adapter_file_reads_the_source_with_it_and_records_the_
     used = site.projection.read_run_adapter_use("run-plan-loads")
     assert used is not None
     assert (used.adapter_name, used.adapter_version, used.sha256) == (SAMPLE, "1.0.0", row.sha256)
+    # FR-023, T245: the commit SHA and the SHA-256 of the lock of the version that the run loaded.
+    assert (used.git_commit, used.lock_sha256) == (row.git_commit, row.lock_sha256)
+    assert used.git_commit is not None
+    assert used.lock_sha256 is not None
+    shown = run_adapter_resource(used)
+    assert (shown.commit, shown.lock_sha256) == (row.git_commit, row.lock_sha256)
     # The stage released what it loaded: nothing of the adapter stays in the process.
     assert not [name for name in sys.modules if name.split(".")[0] == _SAMPLE_MODULE]
 
@@ -285,8 +298,7 @@ def test_registered_source_import_excludes_deployment_credential(
     module = project / _SAMPLE_MODULE / "adapter.py"
     with module.open("a", encoding="utf-8") as stream:
         stream.write(f"\nimport os\nSampleAdapter.worker_setting_present = {setting!r} in os.environ\n")
-    built = build_adapter_file(project, site.root / "built")
-    install_adapter_file(site.projection, built.path)
+    install_adapter_file(site.projection, project_adapter_file(project))
     version = site.configuration()
     run_id = "run-environment-isolation"
     site.run(version, run_id)
@@ -371,7 +383,11 @@ def test_a_sync_loads_at_its_first_context_before_its_write_lock_and_records_one
     first = seen["use"].recorded_at
     instance = site.context(version, "run-sync-loads", "sync")
     assert instance._runtime_models.source.adapter_class.__name__ == "SampleAdapter"
-    assert len(list(site.scratch.glob("infrahub-sync-adapter-*"))) == 1
+    again_row = site.projection.read_adapter_version(SAMPLE, "1.0.0")
+    assert again_row is not None
+    # T229: `<name>/<version>/<sha256 of the stored source>` below the directory of installed versions.
+    installed = site.scratch / "installed" / SAMPLE / "1.0.0"
+    assert [entry.name for entry in installed.iterdir() if entry.is_dir()] == [again_row.sha256]
     again = site.projection.read_run_adapter_use("run-sync-loads")
     assert again is not None
     assert again.recorded_at == first
@@ -486,7 +502,7 @@ def test_a_stage_that_reads_no_source_refuses_an_unreadable_declaration_with_its
 def test_the_declaration_of_a_run_is_the_one_of_the_adapter_version_that_the_run_recorded(site: Site) -> None:
     site.register("1.0.0")
     version = site.configuration(encoding="utf-8")
-    site.run(version, "run-declaration")
+    flow_run_id = site.run(version, "run-declaration")
     site.context(version, "run-declaration", "plan")
     # An install makes 1.1.0 the active version after the run loaded 1.0.0.
     site.register("1.1.0")
@@ -499,7 +515,12 @@ def test_the_declaration_of_a_run_is_the_one_of_the_adapter_version_that_the_run
     assert cast("Any", of_configuration.get(SAMPLE)).allowed_settings == ("records_path",)
     assert cast("Any", of_another_run.get(SAMPLE)).allowed_settings == ("records_path",)
     # A removed adapter version still gives the declaration of the run that loaded it.
-    site.projection.remove_adapter_version(SAMPLE, "1.0.0", actor=ADMIN, now=T0)
+    # The run uses 1.0.0, so the expiry task keeps its stored source until the run is finished (FR-096).
+    assert expire_versions(site.projection, SAMPLE, keep="1.1.0") == ()
+    # The plan of the run is interrupted: a plan is planned again, never resumed, so the run is finished.
+    assert site.projection.interrupt_execution("run-declaration", flow_run_id, terminal_at=datetime.now(timezone.utc))
+    (removed,) = expire_versions(site.projection, SAMPLE, keep="1.1.0")
+    assert removed.version.adapter_version == "1.0.0"
     kept = declarations_of_configuration(site.projection, SAMPLE, run_id="run-declaration")
     assert cast("Any", kept.get(SAMPLE)).allowed_settings == ("records_path", "encoding")
 
@@ -548,9 +569,9 @@ def test_a_run_validates_a_configuration_version_that_has_no_validation_row_and_
 ) -> None:
     site.register("1.0.0", "1.1.0")
     version = site.configuration()
-    # The activation validates the latest version only: version 1 has no validation with 1.0.0.
+    # The install of 1.0.0 again validates the latest version only: version 1 has no validation with 1.0.0.
     site.projection.add_configuration_version(version.config_id, site.package("sample-renamed"), registered_by=ADMIN)
-    site.projection.activate_adapter_version(SAMPLE, "1.0.0", actor=ADMIN, reason="back to 1.0.0")
+    site.register("1.0.0")
 
     state = _flow(site, monkeypatch, version, "run-validates")
 
@@ -591,21 +612,20 @@ def test_a_run_whose_validation_has_an_error_finding_is_refused_with_codes_and_l
 
 
 @pytest.mark.usefixtures("prefect_harness")
-def test_a_changed_byte_in_the_object_fails_the_run_before_any_read(
+def test_a_stored_source_that_differs_from_its_version_fails_the_run_before_any_read(
     site: Site, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """The worker checks the SHA-256 of the stored source before it installs the version (T241; decision of T230)."""
     site.register("1.0.0")
     version = site.configuration()
-    (stored_file,) = (site.root / "store" / "artifacts").rglob("file")
-    data = bytearray(stored_file.read_bytes())
-    data[len(data) // 2] ^= 0x01
-    stored_file.write_bytes(bytes(data))
+    other = pack_source({"another-file.txt": b"not the source of the version\n"})
+    monkeypatch.setattr(site.projection, "read_stored_source", lambda *_arguments: other)
 
-    state = _flow(site, monkeypatch, version, "run-changed-byte")
+    state = _flow(site, monkeypatch, version, "run-changed-directory")
 
     assert state.is_failed()
-    _refused(site, "run-changed-byte", "adapter-checksum-mismatch")
-    assert site.projection.read_run_adapter_use("run-changed-byte") is None
+    _refused(site, "run-changed-directory", "adapter-checksum-mismatch")
+    assert site.projection.read_run_adapter_use("run-changed-directory") is None
 
 
 @pytest.mark.usefixtures("prefect_harness")

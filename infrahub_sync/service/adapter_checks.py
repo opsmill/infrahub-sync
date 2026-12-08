@@ -1,24 +1,19 @@
-"""The checks on an adapter file that every registration applies (spec 031, contracts/adapter-file.md).
+"""The checks on an adapter that every install applies (spec 031, contracts/adapter-file.md).
 
-Two callers record an adapter file: the install route (``adapter_actions``) and the start, which
-installs or adds the adapter files of the image (``adapter_bootstrap``). Both call
-:func:`check_adapter_file`, so a file is checked in the same way and in the same order whichever of
-the two records it:
+An install calls :func:`check_adapter_view` on the directory that it prepared from Git. No install
+records an adapter file since the start rule and the file installs are removed (T217, T222), and the
+check of an adapter file went with the build code (T248). The order of the checks:
 
 1. the archive rules and the limits on the unpacked size and on the members;
-2. the declaration, the name and the version that a record can hold, then the reserved names
-   (``adapter-name-reserved``): ``infrahub`` and ``genericrestapi`` for every caller, and the names of
-   :func:`check_reserved_name` or :func:`check_reserved_file_name` for an install;
+2. the declaration, the name and the version that a record can hold, then the names of the adapters
+   that are part of Sync (``SYNC_ADAPTER_NAMES``, ``adapter-name-reserved``);
 3. ``sync_versions`` against the version of this Sync;
 4. the libraries, the modules, the members and the platform, against the libraries that Sync provides.
 
-The reserved names (FR-020): ``infrahub`` and ``genericrestapi`` are part of Sync and are never
-installed, and the names of the list that the image build wrote are installed only from an adapter
-source whose address is the OpsMill repository, at a release tag of it, or from a prebuilt file
-when the administrator gives the option ``allow_reserved_name`` (decision of 2026-12-01). A source
-archive and an adapter source call :func:`check_reserved_name`; a prebuilt file calls
-:func:`check_reserved_file_name`. A start passes no such check, because it installs or adds the
-files of the image under their reserved names.
+The reserved names of the image are removed (FR-020 removed, T217): any name is installed from any
+adapter source. ``infrahub`` stays refused while it is part of Sync (``SYNC_ADAPTER_NAMES``); an
+adapter source calls :func:`check_sync_adapter_name` for it too. The generic REST API adapter left
+the Sync package (T282) and is installed like any other adapter.
 
 This module reads the bytes and the metadata of a file. It never imports, runs or unpacks anything
 from it (FR-008). A refusal holds names and versions that the file states, and no other content.
@@ -29,9 +24,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Final
-from urllib.parse import urlsplit
 
-from infrahub_sync.adapter_files.archive import AdapterFileError, ArchiveLimits, read_archive
 from infrahub_sync.adapter_files.declaration import (
     SYNC_ADAPTER_NAMES,
     AdapterDeclarationError,
@@ -43,62 +36,20 @@ from infrahub_sync.product_store.models import ADAPTER_NAME_PATTERN, normalized_
 from infrahub_sync.product_store.store import adapter_file_key
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Collection, Sequence
+    from collections.abc import Callable, Mapping, Sequence
 
     from infrahub_sync.adapter_files.archive import ArchiveView
     from infrahub_sync.adapter_files.declaration import AdapterFileDeclaration
     from infrahub_sync.adapter_files.libraries import LibraryFinding, ProvidedLibraries
     from infrahub_sync.product_store.models import AdapterOrigin
 
-# The one repository from which a name of the image is installed, at a release tag (FR-020).
-OPSMILL_REPOSITORY: Final = "https://github.com/opsmill/infrahub-sync"
 ADAPTER_NAME_RESERVED: Final = "adapter-name-reserved"
-
-
-_OPSMILL_HOST: Final = "github.com"
-_OPSMILL_PATH: Final = "/opsmill/infrahub-sync"
-
-
-def is_opsmill_repository(address: str) -> bool:
-    """Return whether ``address`` is the OpsMill repository, the one source of a reserved name (FR-020).
-
-    The spellings of :data:`OPSMILL_REPOSITORY` that GitHub serves as the same repository are
-    equivalent: any letter case of the scheme and of the host, one trailing ``/``, and one trailing
-    ``.git`` (also ``.git/``), so the clone address counts. The path is compared as written
-    otherwise, with its letter case. An address with a user, a port, a query or a fragment, another
-    host, another path, or ``http`` is not the OpsMill repository. Only the decision on a reserved
-    name reads this: the stored address, the address that ``git`` reads and the binding of the token
-    stay as the administrator wrote them.
-    """
-    try:
-        parts = urlsplit(address)
-    except ValueError:
-        return False
-    if parts.scheme.lower() != "https" or parts.netloc.lower() != _OPSMILL_HOST or parts.query or parts.fragment:
-        return False
-    if "?" in address or "#" in address:
-        return False
-    path = parts.path.removesuffix("/")
-    path = path.removesuffix(".git")
-    return path == _OPSMILL_PATH
 
 
 _ADAPTER_NAME: Final = re.compile(ADAPTER_NAME_PATTERN)
 _DECLARATION_INVALID: Final = "adapter-declaration-invalid"
 _PLATFORM_MISMATCH: Final = "adapter-platform-mismatch"
 _SYNC_NAME_MESSAGE = "the adapter name {name!r} is reserved: this adapter is part of Sync and is never installed"
-_IMAGE_NAME_MESSAGE = (
-    "the adapter name {name!r} is reserved: the Sync image carries this adapter, so a version of it is installed "
-    "only from an adapter source of the OpsMill repository ({repository}) at a release tag; give your adapter "
-    "another name, such as {name}-acme"
-)
-_IMAGE_NAME_FILE_MESSAGE = (
-    "the adapter name {name!r} is reserved: the Sync image carries this adapter, so a version of it is installed "
-    "from an adapter source of the OpsMill repository ({repository}) at a release tag, or from a prebuilt file "
-    "only with the option allow_reserved_name (`infrahub-sync adapters install --file FILE "
-    "--allow-reserved-name`), which takes the origin of the file on trust; give your own adapter another name, "
-    "such as {name}-acme"
-)
 _NAME_OR_VERSION_MESSAGE = (
     "declaration field {field!r} is invalid: an adapter name holds at most 128 characters, and a version "
     "holds at most 64 characters once it is normalized"
@@ -107,11 +58,6 @@ _TARGET_MESSAGE = (
     "this Sync API runs on a processor type that the Sync image is not published for, so it cannot check "
     "the platform of an adapter file"
 )
-_LIMIT_MAXIMUM: Final = {
-    "file-bytes": "max_file_bytes",
-    "unpacked-bytes": "max_unpacked_bytes",
-    "members": "max_members",
-}
 
 
 class AdapterFileRefusedError(Exception):
@@ -154,31 +100,29 @@ class CheckedAdapterFile:
     declaration: AdapterFileDeclaration
     view: ArchiveView
 
-    def new_version(self, *, origin: AdapterOrigin) -> NewAdapterVersion:
-        """Return the record of this file for one registration.
+    def new_version(self, *, origin: AdapterOrigin, sha256: str, fetched: Mapping[str, str]) -> NewAdapterVersion:
+        """Return the record of this file for one install.
+
+        ``sha256`` is the SHA-256 of the stored source (FR-013, FR-091). ``fetched`` holds what the
+        install fetched (FR-013): ``adapter_source_name``, ``adapter_source_address``,
+        ``git_reference``, ``directory``, ``git_commit`` and ``lock_sha256``.
 
         Raises:
-            pydantic.ValidationError: the declaration states a value that the record refuses. The
-                checks hold every rule of the record, so this answers a rule added there later.
+            pydantic.ValidationError: the declaration or ``fetched`` states a value that the record
+                refuses. The checks hold every rule of the record, so this answers a rule added there later.
         """
-        return NewAdapterVersion(
-            adapter_name=self.name,
-            adapter_version=self.version,
-            sha256=self.sha256,
-            size_bytes=self.size_bytes,
-            python_tag=self.declaration.python_tag,
-            platform=self.declaration.platform,
-            declaration=self.declaration.model_dump(mode="json"),
-            sync_versions=self.declaration.sync_versions,
-            libraries=stored_libraries(self.view),
-            origin=origin,
+        return NewAdapterVersion.model_validate(
+            {
+                "adapter_name": self.name,
+                "adapter_version": self.version,
+                "sha256": sha256,
+                "declaration": self.declaration.model_dump(mode="json"),
+                "sync_versions": self.declaration.sync_versions,
+                "libraries": stored_libraries(self.view),
+                "origin": origin,
+                **fetched,
+            }
         )
-
-
-def _limit_details(error: AdapterFileError, limits: ArchiveLimits) -> dict[str, Any] | None:
-    if error.limit is None:
-        return None
-    return {"limit": error.limit, "maximum": getattr(limits, _LIMIT_MAXIMUM[error.limit])}
 
 
 def _named(declaration: AdapterFileDeclaration, checksum: str) -> tuple[str, str]:
@@ -222,87 +166,33 @@ def _require_no_finding(findings: Sequence[LibraryFinding], name: str, version: 
     raise AdapterFileRefusedError(first.code, first.message, details=details, name=name, version=version)
 
 
-def check_reserved_name(
-    name: str,
-    version: str | None = None,
-    *,
-    image_names: Collection[str],
-    opsmill_release_tag: bool = False,
-) -> None:
-    """Refuse an install under a reserved name (FR-020, SC-016), whatever its source.
-
-    ``infrahub`` and ``genericrestapi`` are part of Sync and are always refused. A name of
-    ``image_names``, the names of the list that the image build wrote, is accepted only when
-    ``opsmill_release_tag`` is true: the source is an adapter source whose address is
-    :data:`OPSMILL_REPOSITORY` and the request names a release tag of it, never a commit
-    identifier alone. Only the adapter source route can establish that; a source archive always
-    passes ``False``. A prebuilt file has its own check, :func:`check_reserved_file_name`.
+def check_sync_adapter_name(name: str, version: str | None = None) -> None:
+    """Refuse an install of an adapter that is part of Sync (``SYNC_ADAPTER_NAMES``: ``infrahub``).
 
     Raises:
-        AdapterFileRefusedError: ``adapter-name-reserved``, with the reserved name in ``details``
-            and in the message.
+        AdapterFileRefusedError: ``adapter-name-reserved``, with the name in ``details`` and in the
+            message.
     """
     if name in SYNC_ADAPTER_NAMES:
-        message = _SYNC_NAME_MESSAGE.format(name=name)
-    elif name in image_names and not opsmill_release_tag:
-        message = _IMAGE_NAME_MESSAGE.format(name=name, repository=OPSMILL_REPOSITORY)
-    else:
-        return
-    raise AdapterFileRefusedError(ADAPTER_NAME_RESERVED, message, details={"name": name}, name=name, version=version)
-
-
-def check_reserved_file_name(
-    name: str,
-    version: str | None = None,
-    *,
-    image_names: Collection[str],
-    allow_reserved_name: bool,
-) -> None:
-    """Refuse a prebuilt file under a reserved name unless the administrator gave the option (FR-020, T181).
-
-    Decision of 2026-12-01: a name of ``image_names`` is accepted for a prebuilt file only with
-    ``allow_reserved_name``, the option ``allow_reserved_name`` of the install route
-    (``adapters install --file --allow-reserved-name``). The administrator then takes the origin of the
-    file on trust; the install records it. ``infrahub`` and ``genericrestapi`` stay refused with the
-    option. A name that is not reserved passes, with or without the option.
-
-    Raises:
-        AdapterFileRefusedError: ``adapter-name-reserved``, with the reserved name in ``details``
-            and in the message.
-    """
-    if name in SYNC_ADAPTER_NAMES:
-        check_reserved_name(name, version, image_names=image_names)
-    if name in image_names and not allow_reserved_name:
-        message = _IMAGE_NAME_FILE_MESSAGE.format(name=name, repository=OPSMILL_REPOSITORY)
         raise AdapterFileRefusedError(
-            ADAPTER_NAME_RESERVED, message, details={"name": name}, name=name, version=version
+            ADAPTER_NAME_RESERVED,
+            _SYNC_NAME_MESSAGE.format(name=name),
+            details={"name": name},
+            name=name,
+            version=version,
         )
 
 
-def check_adapter_file(  # pylint: disable=too-many-arguments
-    data: bytes,
+def check_adapter_view(
+    view: ArchiveView,
     checksum: str,
+    size: int,
     *,
-    limits: ArchiveLimits,
     provided: ProvidedLibraries,
     machine: str,
     reserved: Callable[[str, str], None] | None = None,
 ) -> CheckedAdapterFile:
-    """Apply the checks of a registration to the adapter file ``data``, in their order.
-
-    ``checksum`` is the SHA-256 of ``data``. ``limits`` are the limits on an archive, ``provided``
-    holds the libraries and the version of this Sync, and ``machine`` is the processor type of the
-    process that will load the file. ``reserved`` is called with the name and the version right
-    after the declaration is read, before ``sync_versions``: an install passes
-    :func:`check_reserved_name`, and a start passes nothing.
-
-    Raises:
-        AdapterFileRefusedError: the refusal of the first check that fails.
-    """
-    try:
-        view = read_archive(data, limits)
-    except AdapterFileError as error:
-        raise AdapterFileRefusedError(error.code, str(error), details=_limit_details(error, limits)) from None
+    """Check the declaration, wheel contents and target of a prepared adapter."""
     try:
         declaration = parse_declaration(view.declaration)
     except AdapterDeclarationError as error:
@@ -318,5 +208,5 @@ def check_adapter_file(  # pylint: disable=too-many-arguments
         raise AdapterFileRefusedError(_PLATFORM_MISMATCH, _TARGET_MESSAGE, name=name, version=version) from None
     _require_no_finding(check_libraries(view, declaration, provided, target), name, version)
     return CheckedAdapterFile(
-        name=name, version=version, sha256=checksum, size_bytes=len(data), declaration=declaration, view=view
+        name=name, version=version, sha256=checksum, size_bytes=size, declaration=declaration, view=view
     )

@@ -1,7 +1,8 @@
 """The classes of the NetBox adapter project, for core tests that use NetBox as their example source.
 
 The NetBox module `infrahub_sync/adapters/netbox.py` left the Sync package (spec 031, T063). Its
-code is now `adapters/netbox/infrahub_sync_netbox/adapter.py`, which is not installed in the Sync
+code is in `opsmill/infrahub-sync-adapters`. The tests hold a copy of its module in
+`tests/fixtures/maintained_adapters/netbox/infrahub_sync_netbox/adapter.py`, which is not installed in the Sync
 environment, and `pynetbox` is no longer a dependency of Sync.
 
 A test that imports `NetboxAdapter` or `NetboxModel` from here gets the classes of the project. The
@@ -20,7 +21,7 @@ from types import ModuleType
 from typing import Any
 from unittest.mock import MagicMock
 
-NETBOX_PROJECT = Path(__file__).resolve().parents[1] / "adapters" / "netbox"
+NETBOX_PROJECT = Path(__file__).resolve().parent / "fixtures" / "maintained_adapters" / "netbox"
 NETBOX_PROJECT_MODULE = "infrahub_sync_netbox.adapter"
 
 

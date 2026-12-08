@@ -1707,15 +1707,11 @@ def test_confirmation_schema_errors_and_openapi_contract(
         "/accounts/{name}/tokens",
         "/accounts/{name}/tokens/{token_id}",
         "/adapters",
-        "/adapters/install/file",
-        "/adapters/install/source",
         "/adapters/install/adapter-source",
-        "/adapter-builds/{build_job_id}",
         "/adapter-sources",
         "/adapter-sources/{name}",
         "/adapter-sources/{name}/token",
         "/adapters/{name}",
-        "/adapters/{name}/activate",
         "/adapters/{name}/history",
         "/adapters/{name}/versions/{version}",
         "/auth/sign-in",
@@ -1747,7 +1743,6 @@ def test_confirmation_schema_errors_and_openapi_contract(
         "/version",
         "/worker/runs/{run_id}/credentials",
         "/worker/schedules/{schedule_id}/proposed-change-states",
-        "/worker/adapter-builds/{build_job_id}/credentials",
     }
     for path, route in paths.items():
         for operation in route.values():
@@ -1758,13 +1753,10 @@ def test_confirmation_schema_errors_and_openapi_contract(
             assert "401" in operation["responses"]
             assert "422" in operation["responses"]
             assert operation["security"] == [{"BearerAuth": []}]
-    # The install of a prebuilt file takes the bytes of an adapter file, not a JSON document (spec 031).
-    assert paths["/adapters/install/file"]["post"]["requestBody"] == {
-        "required": True,
-        "description": "The bytes of the adapter file.",
-        "content": {"application/zip": {"schema": {"type": "string", "format": "binary"}}},
-    }
-    assert {"200", "201", "403", "409", "413", "503"} <= set(paths["/adapters/install/file"]["post"]["responses"])
+    # The build job route and its worker route are removed with the build worker (spec 031, T247).
+    assert not [path for path in paths if "adapter-builds" in path]
+    # No route takes the bytes of an adapter file or of a source archive (spec 031, T217).
+    assert not any("application/zip" in str(route) for route in paths.values())
     assert "post" not in paths["/adapters"]
 
 
@@ -2383,8 +2375,6 @@ def test_a_run_stored_without_a_branch_shows_null(
                 "actor": "owner",
                 "administrator": False,
                 "approval_required": False,
-                "source_builds": True,
-                "prebuilt_installs": True,
             },
         ),
         (
@@ -2393,8 +2383,6 @@ def test_a_run_stored_without_a_branch_shows_null(
                 "actor": "admin",
                 "administrator": True,
                 "approval_required": False,
-                "source_builds": True,
-                "prebuilt_installs": True,
             },
         ),
     ],
@@ -3074,12 +3062,20 @@ def test_a_run_returns_the_adapter_version_that_it_loaded_and_keeps_it_after_oth
     loaded = _create(client, key="adapter-run-key-0001").json()["run"]["run_id"]
     other = _create(client, key="adapter-run-key-0002").json()["run"]["run_id"]
     headers = {"Authorization": f"Bearer {OWNER_TOKEN}"}
-    projection.record_run_adapter_use(loaded, adapter_name="netbox", adapter_version="1.5.0", sha256_hex="c" * 64)
+    projection.record_run_adapter_use(
+        loaded,
+        adapter_name="netbox",
+        adapter_version="1.5.0",
+        sha256_hex="c" * 64,
+        git_commit="d" * 40,
+        lock_sha256="e" * 64,
+    )
 
     shown = client.get(f"/runs/{loaded}", headers=headers).json()
     listed = {item["run_id"]: item["adapter"] for item in client.get("/runs", headers=headers).json()["items"]}
 
-    expected = {"name": "netbox", "version": "1.5.0", "sha256": "c" * 64}
+    # T245: the commit SHA and the SHA-256 of the lock that the run recorded.
+    expected = {"name": "netbox", "version": "1.5.0", "sha256": "c" * 64, "commit": "d" * 40, "lock_sha256": "e" * 64}
     assert shown["adapter"] == expected
     assert shown["run"]["adapter"] == expected
     assert listed == {loaded: expected, other: None}

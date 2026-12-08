@@ -107,29 +107,23 @@ SAMPLE_ADAPTER_VERSIONS = ("1.0.0", "1.1.0")
 
 @pytest.fixture(scope="session")
 def sample_adapter_files(tmp_path_factory: pytest.TempPathFactory) -> dict[str, Path]:
-    """Build the adapter file of each version of the test adapter, and return the paths by version.
+    """Write the adapter file of each version of the test adapter, and return the paths by version.
 
     The keys are `"1.0.0"` and `"1.1.0"`. Each value is the path of a file named
-    `sample-<version>-py3-any.adapter.zip`, built by `build_adapter_file` from
-    `tests/fixtures/adapter_projects/sample/<version>/`. The files are built once in a test session,
-    or once in each worker process of pytest-xdist; two builds of one project give the same bytes,
-    so every worker has the same files. A test reads the files and does not change them.
-
-    The one build code builds them (T174): the test adapter requires no library, so the download
-    step reads no package index and the build runs offline; it still needs the program `uv`. No build
-    backend runs. The fixture fails, and does not skip, when a file cannot be built.
+    `sample-<version>-py3-any.adapter.zip`, assembled by `project_adapter_file` from
+    `tests/fixtures/adapter_projects/sample/<version>/`. Two calls give the same bytes, so every
+    worker of pytest-xdist has the same files. A test reads the files and does not change them.
+    The file stands for the directory that a worker installs from Git: no build runs (spec 031, T248).
     """
-    # Imported here, so that a test session that builds no adapter file does not import the module.
-    from infrahub_sync.adapter_files.build import AdapterBuildError, build_adapter_file
+    from tests.adapter_files.archives import project_adapter_file
 
     output = tmp_path_factory.mktemp("sample-adapter-files")
-    try:
-        return {
-            version: build_adapter_file(SAMPLE_ADAPTER_PROJECTS / version, output).path
-            for version in SAMPLE_ADAPTER_VERSIONS
-        }
-    except AdapterBuildError as error:
-        pytest.fail("the test adapter file cannot be built:\n" + "\n".join(error.lines()))
+    files: dict[str, Path] = {}
+    for version in SAMPLE_ADAPTER_VERSIONS:
+        path = output / f"sample-{version}-py3-any.adapter.zip"
+        path.write_bytes(project_adapter_file(SAMPLE_ADAPTER_PROJECTS / version))
+        files[version] = path
+    return files
 
 
 @pytest.fixture(autouse=True)
@@ -142,8 +136,8 @@ def project_declarations_for_examples(request: pytest.FixtureRequest, monkeypatc
     `missing-adapter` (spec 031, T073). These tests do not register one, so for each test:
 
     - the declaration source that the Sync package passes by default (`PACKAGED_DECLARATIONS`)
-      also answers for each adapter project under `adapters/`, with the declaration of
-      `adapters/<name>/infrahub-sync-adapter.json`;
+      also answers for each maintained adapter, with the declaration of
+      `tests/fixtures/maintained_adapters/<name>/infrahub-sync-adapter.json`;
     - `RegistryDeclarationSource` gives a source adapter with no registered version the
       declaration of its `fallback`, as it did before T073.
 
@@ -157,12 +151,13 @@ def project_declarations_for_examples(request: pytest.FixtureRequest, monkeypatc
         return
     from infrahub_sync.configuration.capabilities import PACKAGED_DECLARATIONS
     from infrahub_sync.product_store.adapter_versions import RegistryDeclarationSource
-    from tests.declaration_sources import project_declarations
+    from tests.declaration_sources import project_declarations, reference_rest_declaration
 
     declarations: dict[str, AdapterDeclaration | None] = {
         name: PACKAGED_DECLARATIONS.get(name) for name in PACKAGED_DECLARATIONS.names()
     }
     declarations.update(project_declarations())
+    declarations["genericrestapi"] = reference_rest_declaration()
     monkeypatch.setattr(PACKAGED_DECLARATIONS, "_declarations", MappingProxyType(dict(sorted(declarations.items()))))
     registered_get = RegistryDeclarationSource.get
 
@@ -175,7 +170,7 @@ def project_declarations_for_examples(request: pytest.FixtureRequest, monkeypatc
     monkeypatch.setattr(RegistryDeclarationSource, "get", get)
 
 
-NETBOX_PROJECT = Path(__file__).parents[1] / "adapters" / "netbox"
+NETBOX_PROJECT = Path(__file__).parent / "fixtures" / "maintained_adapters" / "netbox"
 NETBOX_PROJECT_MODULE = "infrahub_sync_netbox.adapter"
 
 
@@ -212,7 +207,7 @@ def netbox_runs_without_adapter_row(monkeypatch: pytest.MonkeyPatch) -> Iterator
     - lets the loading step return no adapter for a NetBox configuration whose adapter has no
       active version, as it did before T073 for an adapter that had its module in the Sync package;
     - gives the run of such a configuration the classes of
-      `adapters/netbox/infrahub_sync_netbox/adapter.py` as its source classes.
+      `tests/fixtures/maintained_adapters/netbox/infrahub_sync_netbox/adapter.py` as its source classes.
 
     `sys.modules` holds a stand-in for `pynetbox` unless the test installs its own: the Sync
     environment has no `pynetbox`. A test of the loading step itself must not use this fixture.

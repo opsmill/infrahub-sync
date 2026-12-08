@@ -10,7 +10,9 @@ anywhere else on that page still fails.
 The range of Sync versions that every maintained adapter project requires
 (`infrahub-sync>=3.0.0a1,<4`) is a lower bound, not a candidate reference: it does not go
 stale at the next candidate. Pages that show it in an example are allowed that exact
-specifier only, and only while the adapter projects state it; a bare candidate version
+specifier only, and only while the declarations of the maintained adapters that the tests hold
+(`tests/fixtures/maintained_adapters/`, copied from `opsmill/infrahub-sync-adapters`) state it; a
+bare candidate version
 next to it still fails.
 
 A page may still legitimately name a specific commit sha, for example to pin a copy
@@ -21,6 +23,7 @@ guards against, so this test does not flag commit shas.
 
 from __future__ import annotations
 
+import json
 import re
 from pathlib import Path
 
@@ -47,10 +50,9 @@ CONTAINER_IMAGE_DOC = DOCS_ROOT / "container-image.mdx"
 CONTAINER_IMAGE_ALLOWED_VERSIONS = ("3.0.0-a1", "3.0.0alpha1", "v3.0.0a1", "3.0.0a1")
 
 # The range of Sync versions that the maintained adapter projects require, shown in examples.
-ADAPTER_PROJECTS_ROOT = REPO_ROOT / "adapters"
+MAINTAINED_DECLARATIONS = REPO_ROOT / "tests" / "fixtures" / "maintained_adapters"
 ADAPTER_SYNC_RANGE = ">=3.0.0a1,<4"
 _ADAPTER_SYNC_RANGE_TEXT = re.compile(re.escape(ADAPTER_SYNC_RANGE) + r"(?![\d.,])")
-_PROJECT_SYNC_REQUIREMENT = re.compile(r'"infrahub-sync([<>=!~][^"]*)"')
 
 
 def guide_pages() -> list[Path]:
@@ -102,12 +104,11 @@ def test_candidate_version_regex_catches_underscore_adjacent_versions(text: str)
     assert CANDIDATE_VERSION.search(text) is not None, f"{text!r} should match CANDIDATE_VERSION"
 
 
-def test_the_allowed_range_is_the_range_of_every_adapter_project() -> None:
-    """The allowance ends when the adapter projects change their range of Sync versions."""
+def test_the_allowed_range_is_the_range_of_every_maintained_adapter() -> None:
+    """The allowance ends when the maintained adapters change their range of Sync versions."""
     ranges = {
-        match.group(1)
-        for project in sorted(ADAPTER_PROJECTS_ROOT.glob("*/pyproject.toml"))
-        for match in _PROJECT_SYNC_REQUIREMENT.finditer(project.read_text(encoding="utf-8"))
+        json.loads(path.read_text(encoding="utf-8"))["sync_versions"]
+        for path in sorted(MAINTAINED_DECLARATIONS.glob("*/infrahub-sync-adapter.json"))
     }
 
     assert ranges == {ADAPTER_SYNC_RANGE}

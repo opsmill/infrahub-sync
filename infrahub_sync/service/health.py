@@ -5,12 +5,11 @@ One round of checks runs the four component checks, the read of the work pool an
 after it ended, so a monitoring tool that polls often does not multiply the load on the components.
 
 The check `adapters` (spec 031, FR-034) reports the active adapter versions that cannot run under
-this Sync release, the newer maintained versions that a start added, and the configurations that
-are not valid with the active version of their adapter. It reads the product database only. It
-does not change the status of the report or the status code of the answer: an install or an
-activation by an administrator repairs what it reports, and a restart does not. The round builds
-the check with its lists; the route removes them for a caller without sign-in (decision 5), so one
-report serves every caller.
+this Sync release and the configurations that are not valid with the active version of their
+adapter. It reads the product database only. It does not
+change the status of the report or the status code of the answer: an install by an administrator
+repairs what it reports, and a restart does not. The round builds the check with its lists; the
+route removes them for a caller without sign-in (decision 5), so one report serves every caller.
 
 A failure is reported as one of seven categories. The text of an error is read only to choose a
 category: it is never logged, returned or re-raised, because a client error can quote a host name,
@@ -352,7 +351,7 @@ class HealthChecker:
                 category=classify_error(error).value,
                 error_type=type(error).__name__,
             )
-            return AdaptersHealthResource(status="unknown", versions=[], newer_versions=[])
+            return AdaptersHealthResource(status="unknown", versions=[])
 
     async def _run_check(self, dependency: DependencyCheck) -> DependencyHealthResource:
         try:

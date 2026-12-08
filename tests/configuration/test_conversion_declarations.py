@@ -36,8 +36,8 @@ def _adapter(name: str, version: str | None, *, supported: bool = True) -> Adapt
         else AdapterActiveVersionResource(
             version=version,
             sha256="ab" * 32,
-            origin="image",
-            origin_text="from the Sync image",
+            origin="api",
+            origin_text="installed by an administrator",
             supports_this_sync_version=supported,
         )
     )
@@ -67,11 +67,8 @@ class _Reader:
             state="registered",
             kept=True,
             active=True,
-            origin="image",
+            origin="api",
             sha256="ab" * 32,
-            size_bytes=1,
-            python_tag="py3",
-            platform="any",
             sync_versions=">=3.0.0a1,<4",
             supports_this_sync_version=True,
             registered_by="root",

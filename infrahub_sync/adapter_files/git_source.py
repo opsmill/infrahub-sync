@@ -456,7 +456,7 @@ def read_repository(  # pylint: disable=too-many-arguments
         raise _failed(git, "init", created, _FAILED, "the worker could not make the repository of the read")
     git = _Git(git_program, environment, repository, deadline, secrets)
     is_commit = _COMMIT.fullmatch(reference) is not None
-    tagged = _tag_exists(git, address, reference) and not is_commit
+    tagged = not is_commit and _tag_exists(git, address, reference)
     if not tagged and not is_commit:
         raise GitReadError(REFERENCE_NOT_FOUND, _NOT_FOUND_MESSAGE.format(reference=reference))
     commit = _fetch(git, address, reference, tag=tagged)

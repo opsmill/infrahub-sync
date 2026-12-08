@@ -97,12 +97,9 @@ concurrency:
 jobs:
   build:
     runs-on: ${{ matrix.runner }}
-    # The adapter files stage builds ten adapter projects, and each `uv` call of that
-    # build may run for 900 seconds before it is stopped, so a stalled package index
-    # could hold a runner for hours under GitHub's six-hour default. The adapter step
-    # took 27 seconds with an empty uv cache on 2026-11-28, and the whole build and
-    # smoke test of one platform takes a few minutes; 60 minutes leaves room for a slow
-    # index and stops a build that hangs.
+    # The whole build and smoke test of one platform takes a few minutes; 60 minutes
+    # leaves room for a slow package index and stops a build that hangs before
+    # GitHub's six-hour default.
     timeout-minutes: 60
     permissions:
       contents: read
@@ -190,28 +187,6 @@ jobs:
         # `--no-sync`: the step above installed the environment, and the suite hashes
         # the checkout's uv.lock against the image's, so nothing may re-lock it here.
         run: uv run --no-sync pytest -m docker tests/image/test_image_artifact.py tests/image/test_no_vendor_client.py tests/image/test_build_proxy.py
-
-      # The release notes name the adapter versions that the image carries
-      # (spec 031, decision K). The `record_adapters` job of workflow-publish.yml
-      # reads the list of each processor type from this artifact. The container
-      # is created and never started.
-      - name: Read the adapter list of the image
-        if: steps.check.outputs.skip == 'false' && inputs.publish
-        run: |
-          set -euo pipefail
-          mkdir -p "${RUNNER_TEMP}/image-adapters"
-          CONTAINER="$(docker create infrahub-sync:smoke)"
-          docker cp "${CONTAINER}:/opt/infrahub-sync/image_adapters.json" "${RUNNER_TEMP}/image-adapters/image_adapters.json"
-          docker rm "${CONTAINER}" >/dev/null
-
-      - name: Upload the adapter list of the image
-        if: steps.check.outputs.skip == 'false' && inputs.publish
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7.0.1
-        with:
-          name: image-adapters-${{ matrix.platform == 'linux/amd64' && 'amd64' || 'arm64' }}
-          path: ${{ runner.temp }}/image-adapters/image_adapters.json
-          if-no-files-found: error
-          retention-days: 1
 
       - name: Login to Harbor
         if: steps.check.outputs.skip == 'false' && inputs.publish

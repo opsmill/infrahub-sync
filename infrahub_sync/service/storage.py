@@ -177,6 +177,18 @@ def _database_url(values: Mapping[str, str]) -> str:
     return database_url
 
 
+def service_database_url(values: Mapping[str, str]) -> str:
+    """Return the product database setting of the service, checked as a PostgreSQL connection string.
+
+    The pre-heat of a sync worker opens its listening connection with it (spec 031, T254).
+
+    Raises:
+        ValueError: the setting is missing or is not a connection string; the message names the
+            setting, never its value.
+    """
+    return _database_url(values)
+
+
 def service_guard_session(*, environ: Mapping[str, str] | None = None) -> psycopg.Connection[Any]:
     """Open the configuration write guard's own direct PostgreSQL session.
 

@@ -990,7 +990,7 @@ _REFUSAL = {
 def test_the_resource_shows_that_the_schedule_waits_for_an_adapter_action(
     api: ScheduleApi, reason: str, version: str | None
 ) -> None:
-    """A cause of the repair list: an install or an activation repairs it (FR-026c, decision 2)."""
+    """A cause of the repair list: an install repairs it (FR-026c, decision 2)."""
     schedule_id = api.create()["schedule_id"]
     run_id = api.scheduled_run(schedule_id, _START)
 

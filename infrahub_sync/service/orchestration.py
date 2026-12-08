@@ -58,21 +58,6 @@ SERVICE_DEFINITION = WorkflowDefinition(
     entrypoint=_SERVICE_FLOW_ENTRYPOINT,
     tags=("infrahub-sync", "service"),
 )
-# The second deployment of the service flow, bound to the build work pool
-# (`INFRAHUB_SYNC_BUILD_WORK_POOL`): every build job, a check included, is a flow run of it, so the
-# orchestrator hands it only to a worker that polls the build pool, a worker started with
-# `--role build` (spec 031, FR-068c).
-BUILD_DEPLOYMENT_NAME = "build"
-BUILD_DEFINITION = WorkflowDefinition(
-    flow_name=SERVICE_FLOW_NAME,
-    deployment_name=BUILD_DEPLOYMENT_NAME,
-    module="infrahub_sync.service.flow",
-    function="service_sync_run",
-    entrypoint=_SERVICE_FLOW_ENTRYPOINT,
-    tags=("infrahub-sync", "build"),
-)
-# The title of the flow run of a build job, at its creation and when it starts.
-BUILD_RUN_NAME: Final = "Build adapter file"
 
 
 # The title Prefect's UI shows for a run, instead of the name Prefect generates for a
@@ -224,19 +209,6 @@ class PoolStatus:
 
 # The stage that a flow run of a schedule runs (spec 021, research R1).
 SCHEDULE_STAGE: Final = "sync"
-# The one parameter of a flow run of the build deployment, which carries a build job (spec 031).
-BUILD_JOB_PARAMETER: Final = "build_job_id"
-
-
-def build_job_parameters(build_job_id: str) -> dict[str, object]:
-    """Return the parameters of the flow run of the build deployment that runs one build job."""
-    return {BUILD_JOB_PARAMETER: build_job_id}
-
-
-def is_build_job(parameters: dict[str, object]) -> bool:
-    """Return whether the parameters are those of a build job: ``build_job_id`` and nothing else."""
-    value = parameters.get(BUILD_JOB_PARAMETER)
-    return set(parameters) == {BUILD_JOB_PARAMETER} and isinstance(value, str) and bool(value)
 
 
 @dataclass(frozen=True, slots=True)
@@ -472,20 +444,14 @@ class PrefectOrchestration:
         ``stage:`` and, for a registered run, ``config:`` and ``config-version:``; Prefect adds
         the deployment's tags. A replay with the same idempotency key returns the flow run
         Prefect created first, with the title and tags it was created with.
-
-        A build job, whose parameters are ``build_job_id`` only, is a flow run of the build
-        deployment, which only a build worker polls; every other flow run is one of the service
-        deployment (spec 031, FR-068c).
         """
-        build = is_build_job(parameters)
         labelled = _LabelledCreationClient(
             self._client,
-            name=BUILD_RUN_NAME if build else run_name(parameters.get("stage"), parameters.get("configuration_name")),
+            name=run_name(parameters.get("stage"), parameters.get("configuration_name")),
             tags=sorted(run_tags(parameters)),
         )
         executor = self._executor_factory(labelled)
-        definition = BUILD_DEFINITION if build else SERVICE_DEFINITION
-        handle = await executor.submit(definition, parameters, idempotency_key=idempotency_key)
+        handle = await executor.submit(SERVICE_DEFINITION, parameters, idempotency_key=idempotency_key)
         return Submission(flow_run_id=handle.id, state=await handle.status())
 
     async def observe(self, flow_run_id: str) -> Observation:

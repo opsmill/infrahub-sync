@@ -4,7 +4,7 @@ Creating a schedule, or changing the configuration version that it names, valida
 with the active version of the adapter that its source names, and records the validation. A
 version with an error finding is refused with ``422 schedule-version-not-valid-for-adapter`` and
 the findings. The transaction that writes the schedule locks the active version and checks again,
-so an install or an activation between the check and the write is seen (T134).
+so an install between the check and the write is seen (T134).
 
 The test adapter ``sample`` has two versions. Version 1.1.0 no longer allows the setting
 ``encoding``. Each case registers two configuration versions while 1.0.0 is active, and then

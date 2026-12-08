@@ -40,13 +40,24 @@ states the rules. The step reaches the network and runs no code of the project:
 
 from __future__ import annotations
 
+import base64
+import csv
+import hashlib
+import io
+import os
 import shutil
 import sys
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Final, Literal
+from itertools import starmap
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, Final, Literal
 from urllib.parse import quote
 
+from packaging.utils import canonicalize_name
+
+from infrahub_sync.adapter_files.archive import DIST_INFO_SUFFIX
 from infrahub_sync.adapter_files.build_network import PROXY_VARIABLES, index_address_key, proxy_secret_values
+from infrahub_sync.adapter_files.libraries import BYTE_CODE_DIRECTORY, BYTE_CODE_SUFFIXES
 from infrahub_sync.adapter_files.process_group import (
     ProgramNotStartedError,
     TimeLimitPassedError,
@@ -55,18 +66,22 @@ from infrahub_sync.adapter_files.process_group import (
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping, Sequence
-    from pathlib import Path
 
     from infrahub_sync.adapter_files.libraries import Target
     from infrahub_sync.adapter_files.lock import LockedPackage
     from infrahub_sync.adapter_files.process_group import Deadline
+    from infrahub_sync.adapter_files.source_archive import AdapterSource
 
 __all__ = [
+    "BuildErrorCode",
+    "BuildProcessError",
     "DownloadError",
     "PackageIndex",
     "PackageIndexSetting",
     "download_libraries",
     "python_platform",
+    "regular_files",
+    "runtime_members",
     "uv_environment",
 ]
 
@@ -167,8 +182,8 @@ class PackageIndex:
 class PackageIndexSetting:
     """The package index setting of a build: a main index and the additional indexes in their order.
 
-    A build worker reads it from its build network settings when it starts (FR-068); ``adapters
-    build``, the image stage and CI name theirs.
+    The Sync API and the sync worker read it from INFRAHUB_SYNC_RUNTIME_INDEX_URL and
+    INFRAHUB_SYNC_RUNTIME_EXTRA_INDEX_URLS.
     """
 
     main: PackageIndex
@@ -280,6 +295,7 @@ class _Run:
     deadline: Deadline
     secrets: tuple[str, ...]
     proxy: Mapping[str, str] = field(default_factory=dict)
+    cache_directory: Path | None = None
     count: int = 0
 
     def install(self, index: PackageIndex, packages: Sequence[LockedPackage]) -> bool:
@@ -304,7 +320,7 @@ class _Run:
             "--target",
             str(self.directory / "libraries"),
             "--cache-dir",
-            str(self.directory / "cache"),
+            str(self.cache_directory or self.directory / "cache"),
             "--python-version",
             self.target.python_version,
             "--python-platform",
@@ -319,10 +335,17 @@ class _Run:
             "--requirement",
             str(requirements),
         ]
+        env = uv_environment(index, self.ca_bundle, proxy=self.proxy)
         try:
+            if self.cache_directory is not None and self.cache_directory.is_dir():
+                cached = run_in_process_group(
+                    [*arguments, "--offline"], env=env, cwd=self.directory, deadline=self.deadline
+                )
+                if cached.returncode == 0:
+                    return True
             finished = run_in_process_group(
                 arguments,
-                env=uv_environment(index, self.ca_bundle, proxy=self.proxy),
+                env=env,
                 cwd=self.directory,
                 deadline=self.deadline,
             )
@@ -378,6 +401,7 @@ def _install_from(run: _Run, index: PackageIndex, packages: Sequence[LockedPacka
 def download_libraries(  # pylint: disable=too-many-arguments
     packages: Iterable[LockedPackage],
     *,
+    cache_directory: Path | None = None,
     target: Target,
     setting: PackageIndexSetting,
     directory: Path,
@@ -409,6 +433,7 @@ def download_libraries(  # pylint: disable=too-many-arguments
     (directory / "libraries").mkdir(parents=True, exist_ok=True)
     run = _Run(
         uv=program,
+        cache_directory=cache_directory,
         python=python or sys.executable,
         target=target,
         directory=directory,
@@ -448,3 +473,129 @@ def download_libraries(  # pylint: disable=too-many-arguments
                     raise DownloadError(NO_WHEEL, msg, library=package.name, version=package.version)
                 pending.append((package, candidates[1:]))
     return directory / "libraries"
+
+
+# --- The members of an installed directory (moved from worker_build.py, T241) -----------------------
+
+_INVALID_SOURCE: Final = "adapter-source-invalid"
+_INSTALLER_FILES: Final = frozenset({"INSTALLER", "REQUESTED", "direct_url.json"})
+_SCRIPTS_DIRECTORY: Final = "bin"
+_GENERATOR: Final = "infrahub-sync"
+
+
+BuildErrorCode = Literal[
+    "adapter-source-invalid",
+    "adapter-source-lock-missing",
+    "adapter-source-lock-unreadable",
+    "adapter-source-local-path",
+    "adapter-source-installer-arguments",
+    "adapter-source-compiled-code",
+    "adapter-build-timeout",
+    "adapter-build-failed",
+]
+
+
+class BuildProcessError(Exception):
+    """The build process made no adapter file.
+
+    ``code`` is a cause of a build job (contracts/http-api.md, "Build job causes"): the code of a rule
+    of the source, ``adapter-build-timeout``, or ``adapter-build-failed`` for another error, whose
+    message names the class of the error only. ``details`` holds what the rule names (``field``,
+    ``library``).
+    """
+
+    def __init__(self, code: BuildErrorCode, message: str, *, details: Mapping[str, Any] | None = None) -> None:
+        super().__init__(message)
+        self.code: BuildErrorCode = code
+        self.details: dict[str, Any] = dict(details or {})
+
+
+def record_line(path: str, content: bytes) -> tuple[str, str, str]:
+    digest = base64.urlsafe_b64encode(hashlib.sha256(content).digest()).rstrip(b"=").decode()
+    return (path, f"sha256={digest}", str(len(content)))
+
+
+def record_text(lines: Sequence[tuple[str, str, str]]) -> bytes:
+    buffer = io.StringIO()
+    csv.writer(buffer, lineterminator="\n").writerows(sorted(lines))
+    return buffer.getvalue().encode()
+
+
+def regular_files(root: Path) -> dict[str, bytes]:
+    """Return the regular files below ``root``, by their path with ``/``; a symbolic link is left out."""
+    files: dict[str, bytes] = {}
+    for current, directories, names in os.walk(root):
+        directories.sort()
+        for name in sorted(names):
+            path = Path(current) / name
+            if path.is_symlink() or not path.is_file():
+                continue
+            files[path.relative_to(root).as_posix()] = path.read_bytes()
+    return files
+
+
+def _installer_leftover(path: str) -> bool:
+    """Whether a path of the installed libraries is something the installer added, or never runs from a file."""
+    parts = path.split("/")
+    name = parts[-1]
+    if path == ".lock" or parts[0] == _SCRIPTS_DIRECTORY or name.endswith(".pth"):
+        return True
+    if BYTE_CODE_DIRECTORY in parts[:-1] or name.endswith(BYTE_CODE_SUFFIXES):
+        return True
+    in_metadata = len(parts) == 2 and parts[0].endswith(DIST_INFO_SUFFIX)
+    return in_metadata and (name in _INSTALLER_FILES or (name.startswith("uv_") and name.endswith(".json")))
+
+
+def library_members(libraries: Path) -> dict[str, bytes]:
+    """Copy the installed libraries without the leftovers of the installer, and write each ``RECORD`` again."""
+    installed = regular_files(libraries)
+    if "bin/__init__.py" in installed:
+        # A package named `bin` is a library, not the console scripts of the installer.
+        members = {path: content for path, content in installed.items() if not path.endswith(".pth")}
+    else:
+        members = {path: content for path, content in installed.items() if not _installer_leftover(path)}
+    for directory in sorted(
+        {path.split("/", 1)[0] for path in members if path.split("/", 1)[0].endswith(DIST_INFO_SUFFIX)}
+    ):
+        record = f"{directory}/RECORD"
+        if record not in members:
+            continue
+        listed = [row[0] for row in csv.reader(members[record].decode("utf-8").splitlines()) if row]
+        paths = {path for path in listed if path in members and path != record}
+        paths.update(path for path in members if path.startswith(f"{directory}/") and path != record)
+        lines = [record_line(path, members[path]) for path in paths]
+        lines.append((record, "", ""))
+        members[record] = record_text(lines)
+    return members
+
+
+def adapter_members(source: AdapterSource) -> dict[str, bytes]:
+    """Return the files of the package of the adapter and its ``*.dist-info``."""
+    package = {path: content for path, content in source.files.items() if path.startswith(f"{source.package}/")}
+    distribution = canonicalize_name(source.project_name).replace("-", "_")
+    directory = f"{distribution}-{source.project_version}{DIST_INFO_SUFFIX}"
+    metadata = f"Metadata-Version: 2.1\nName: {source.project_name}\nVersion: {source.project_version}\n"
+    metadata += "".join(f"Requires-Dist: {requirement}\n" for requirement in source.dependencies)
+    wheel = f"Wheel-Version: 1.0\nGenerator: {_GENERATOR}\nRoot-Is-Purelib: true\nTag: py3-none-any\n"
+    info = {f"{directory}/METADATA": metadata.encode(), f"{directory}/WHEEL": wheel.encode()}
+    record = f"{directory}/RECORD"
+    lines = list(starmap(record_line, {**package, **info}.items()))
+    lines.append((record, "", ""))
+    return {**package, **info, record: record_text(lines)}
+
+
+def runtime_members(source: AdapterSource, installed: Path) -> dict[str, bytes]:
+    """Collect importable project files and checked wheel metadata for a worker environment."""
+    libraries = library_members(installed)
+    adapter = adapter_members(source)
+    shared = sorted(
+        {path for path in adapter if path in libraries}
+        | {path for path in libraries if path.startswith(f"{source.package}/")}
+    )
+    if shared:
+        msg = (
+            f"a carried library installs files of the package {source.package!r} of the adapter, or its "
+            f"*.dist-info: {', '.join(repr(path) for path in shared[:5])}"
+        )
+        raise BuildProcessError(_INVALID_SOURCE, msg, details={"field": shared[0]})
+    return {**libraries, **adapter}

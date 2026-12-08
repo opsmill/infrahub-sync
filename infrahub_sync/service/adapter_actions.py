@@ -1,4 +1,4 @@
-# pylint: disable=too-many-lines  # the install, activation and reads of the adapters, and the install of a source
+# pylint: disable=too-many-lines  # the install and reads of the adapters, and the install of a source
 """The actions of the adapter routes (spec 031, contracts/http-api.md and contracts/adapter-file.md).
 
 ``adapter_routes`` mounts the routes; each route calls one method of ``AdapterActions``.
@@ -13,111 +13,70 @@ Rights: every mutation names one permission, ``manage-adapters``, which administ
 the body is read. Every signed-in account lists the adapters and views an adapter, a version and
 the history (FR-016, FR-059).
 
-The order of the checks of an install of a prebuilt file (``POST /adapters/install/file``), each
-of which refuses and stores nothing:
-
-1. the size of the body, while the route reads it (``413 adapter-file-too-large``);
-2. the reason, which must hold no secret of the process (``422 secret-parameter-refused``);
-3. the archive rules and the limits on the unpacked size and on the members;
-4. the declaration, then the reserved names (``422 adapter-name-reserved``, FR-020): ``infrahub`` and
-   ``genericrestapi`` always, and the names of the list of the image unless the request gives the
-   option ``allow_reserved_name`` (decision of 2026-12-01). With the option, the history entry, the
-   event and the answer record ``reserved_name_override``; the option with a name that is not
-   reserved changes nothing;
-5. ``sync_versions`` against the version of this Sync;
-6. the libraries, the modules, the members and the platform, against the libraries that Sync provides;
-7. another checksum already recorded for the name and the version (``409 adapter-version-exists``).
-
-``adapter_checks`` holds the checks 3 to 6, which the bootstrap step applies too. Then the file is
-stored as an object (``503 object-store-unavailable`` records nothing), and one transaction of the
-product store records the version, validates the configurations, writes the history entry, the
-warning, the active version and the event ``adapter.installed``, and the automatic removal of the
-versions that FR-058 no longer keeps, each with ``adapter.removed`` by ``sync:expiry``. With
-``check``, nothing is stored (FR-055).
-
-An install from a source archive (``POST /adapters/install/source``, FR-060, FR-062) runs the same
-first two checks, with the limit of a source archive (``413 adapter-source-too-large``), then refuses
-every install and every check in prebuilt-only mode (``INFRAHUB_SYNC_SOURCE_BUILDS=false``,
-``422 adapter-source-builds-disabled``, FR-068a), then reads the archive as data with the rules of a source and the reserved names
-(``adapter_files.source_archive``; a source archive never installs a reserved name). The Sync API
-never builds: it stores the archive under its checksum, records a build job ``waiting`` and starts
-the flow run of the job, whose worker builds and installs the file (``adapter_build_flow``). With
-``check``, it validates the configurations with the declaration only, and stores no archive and no
-job (FR-055). ``GET /adapter-builds/{build_job_id}`` reads a job.
+No route installs a prebuilt adapter file or an uploaded source archive (FR-060 and FR-063 removed).
+An install names an adapter source. An install of the version that is installed already, with the
+same checksum, makes it active again (FR-014). In the transaction of an install that makes a version
+active, the expiry task removes the stored source of each other version of the adapter that is not
+active and that no unfinished run uses, and writes ``adapter.removed`` by ``sync:expiry`` for each
+(FR-096, decisions of T261 and T262). An administrator removes a version that is not active with
+``DELETE /adapters/{name}/versions/{version}`` (``adapter_removal``, decision of the product owner of
+2026-12-08).
 
 An install from an adapter source (``POST /adapters/install/adapter-source``, FR-061) names the
-adapter source, a tag or a commit and an optional directory, never a token or an address. The Sync
-API refuses every install and every check in prebuilt-only mode, because a check reads the
-repository over the network (FR-055, FR-068a), then records a ``waiting``
-build job in one transaction that first takes the lock of the adapter source, as its deletion does,
-and copies the address of the row (``404 adapter-source-not-found`` when there is none). The worker
-reads the repository, applies the rules of a source and the reserved names (a reserved name only at
-a tag of the OpsMill repository, FR-020), builds and installs. With ``check``, the job is recorded
-with ``check = true``: its worker validates the configurations with the declaration only, and stores
-no version, no file and no history entry (FR-055, third session of 2026-11-30).
+adapter source, a tag or a full commit and the directory of the project, never a token or an
+address (``404 adapter-source-not-found`` when the adapter source does not exist). During the
+request the Sync API reads the repository at the address stored with the adapter source, with its
+token (FR-069), runs every check of FR-015 as data, reads the metadata of each locked wheel from
+the package index (T235), and writes the stored source, the version row, the history entry and the
+event in one transaction (FR-062, FR-091). No build job is created (T237). With ``check``, the
+Sync API fetches the source and runs every check, and stores no version, no source and no history
+entry (FR-055, T231).
 
-An activation (``POST /adapters/{name}/activate``) reads no object and no address outside the
-deployment (FR-056, SC-011): it checks the stored row against this Sync release, then one
-transaction validates and makes the version active, with ``adapter.activated``.
+No route activates a kept version (FR-056 removed): an administrator goes back to an earlier
+version by installing it again (FR-051).
 
-Idempotency: an install and an activation take ``Idempotency-Key``. The receipt stores the answer
+Idempotency: an install takes ``Idempotency-Key``. The receipt stores the answer
 and a fingerprint of the request, so a repeat with the same key returns the stored answer, and the
-same key with another request is refused. The fingerprint of an install of a file holds the option
-``allow_reserved_name`` when it is given. A refusal releases the receipt.
+same key with another request is refused. A refusal releases the receipt.
 
-Audit: each refusal writes ``adapter.install_refused`` or ``adapter.activation_refused`` with the
-code of the refusal in ``cause``, and with the name, the version and the checksum once they are
-known. No event, message or log line holds content of the file other than names and versions, and
-no value of a setting.
+Audit: each refusal writes ``adapter.install_refused`` with the code of the refusal in ``cause``,
+and with the name and the version once they are known. No event, message or log line holds content
+of the source other than names and versions, and no value of a setting.
 """
 
 from __future__ import annotations
 
 import os
 import platform
-from dataclasses import dataclass
-from functools import partial
+from dataclasses import dataclass, field
 from hashlib import sha256
 from typing import TYPE_CHECKING, Any, Final
 from uuid import uuid4
 
 import structlog
 from pydantic import ValidationError
-from starlette.concurrency import run_in_threadpool
 
-from infrahub_sync.adapter_files.archive import ArchiveLimits
+from infrahub_sync.adapter_files.archive import DEFAULT_ARCHIVE_LIMITS, ArchiveLimits
 from infrahub_sync.adapter_files.declaration import INFRAHUB_ADAPTER_NAME
-from infrahub_sync.adapter_files.libraries import check_stored_libraries, packaged_provided_libraries, target_of
-from infrahub_sync.adapter_files.names import image_adapter_files
-from infrahub_sync.adapter_files.source_archive import (
-    SOURCE_ARCHIVE_MAX_BYTES,
-    SourceArchiveError,
-    read_source_archive,
-    source_archive_limits,
-)
-from infrahub_sync.execution import LiveSecretValues
+from infrahub_sync.adapter_files.git_source import read_repository
+from infrahub_sync.adapter_files.libraries import packaged_provided_libraries
+from infrahub_sync.adapter_files.source_archive import SOURCE_ARCHIVE_MAX_BYTES
+from infrahub_sync.execution import LiveSecretValues, register_secret_values
 from infrahub_sync.plan.canonical import canonical_json_bytes
 from infrahub_sync.product_store import (
-    NOT_TAKEN_CAUSE,
-    AdapterFileStoreError,
     AdapterSourceNotFoundError,
     AdapterVersionExistsError,
-    BuildJobStateError,
     InstallSource,
     MutationReceipt,
-    NewBuildJob,
+    NewAdapterVersion,
 )
-from infrahub_sync.product_store.adapter_installs import (
-    EXPIRY_ACTOR,
-    EXPIRY_REASON,
-    AdapterVersionActiveError,
-    AdapterVersionNotKeptError,
-)
-from infrahub_sync.product_store.adapter_versions import AdapterVersionNotFoundError
+from infrahub_sync.product_store.adapter_installs import EXPIRY_ACTOR
+from infrahub_sync.product_store.adapter_sources_stored import StoredSourceTooLargeError
 from infrahub_sync.product_store.models import normalized_adapter_version
+from infrahub_sync.product_store.worker_readiness import ready_counts
 
-from .adapter_checks import AdapterFileRefusedError, check_adapter_file, check_reserved_file_name, check_reserved_name
-from .adapter_health import newer_image_versions
+from .adapter_access_actions import KEY_NOT_CONFIGURED_MESSAGE, AccessValueUndecryptableError, token_of
+from .adapter_bootstrap import BOOTSTRAP_ACTOR, ListedInstallError
 from .adapter_models import (
     ActiveAdapterVersionResource,
     AdapterActionAnswer,
@@ -136,27 +95,25 @@ from .adapter_models import (
     AdapterSourceResource,
     AdapterVersionDetail,
     AdapterVersionResource,
-    BuildJobAdapter,
-    BuildJobResource,
+    PendingInstallResource,
 )
 from .adapter_removal import REMOVE_OPERATION, AdapterRemovals
+from .adapter_source_install import SourceInstallRefusedError, fetch_and_check
 from .events import (
-    ADAPTER_ACTIVATED,
-    ADAPTER_ACTIVATION_REFUSED,
     ADAPTER_INSTALL_REFUSED,
     ADAPTER_INSTALLED,
     ADAPTER_REMOVAL_REFUSED,
     ADAPTER_REMOVED,
     adapter_event,
 )
-from .orchestration import build_job_parameters
 from .paging import InvalidCursorError, decode_cursor, encode_cursor, timestamp_cursor, timestamp_key
 from .service import REASON_REFUSED_MESSAGE, ServiceAPIError, is_free_text
 from .settings import (
-    adapter_file_max_bytes,
+    RuntimeNetwork,
     adapter_max_members,
     adapter_source_max_bytes,
     adapter_unpacked_max_bytes,
+    runtime_network,
 )
 
 if TYPE_CHECKING:
@@ -164,25 +121,25 @@ if TYPE_CHECKING:
     from datetime import datetime
 
     from infrahub_sync.adapter_files.libraries import ProvidedLibraries
-    from infrahub_sync.adapter_files.source_archive import AdapterSource
-    from infrahub_sync.client.models import AdapterActivateRequest, AdapterSourceInstallRequest
+    from infrahub_sync.client.models import AdapterSourceInstallRequest
     from infrahub_sync.product_store import (
         AdapterSource as StoredAdapterSource,
     )
     from infrahub_sync.product_store import (
         AdapterVersion,
-        AdapterVersionChange,
         AuditEvent,
-        BuildJob,
-        NewAdapterVersion,
     )
     from infrahub_sync.product_store.adapter_installs import (
         AdapterAction,
         AdapterOverview,
         HistoryEntry,
     )
+    from infrahub_sync.product_store.adapter_versions import AdapterVersionChange
 
+    from .adapter_source_install import FetchedSource
     from .auth import Principal
+    from .credential_crypto import CredentialCipher
+    from .maintained_adapters import MaintainedAdapter
     from .paging import FilterValue, SortKey
     from .service import AccountAccess, RunService
 
@@ -191,58 +148,27 @@ logger = structlog.get_logger(__name__)
 # The one permission of the adapter checks (FR-017). Administrators hold it.
 MANAGE_ADAPTERS: Final = "manage-adapters"
 INSTALL_OPERATION: Final = "adapter-install"
-ACTIVATE_OPERATION: Final = "adapter-activate"
 
 FORBIDDEN_MESSAGE = f"this action needs the {MANAGE_ADAPTERS} permission, which administrators hold"
 _INSTALL_RESOURCE_KIND: Final = "adapter_install"
-_ACTIVATION_RESOURCE_KIND: Final = "adapter_activation"
 # The event of a caller without the permission, by the operation that it asked for.
 _REFUSAL_EVENT_TYPES: Final = {
     INSTALL_OPERATION: ADAPTER_INSTALL_REFUSED,
-    ACTIVATE_OPERATION: ADAPTER_ACTIVATION_REFUSED,
     REMOVE_OPERATION: ADAPTER_REMOVAL_REFUSED,
 }
 _CHANGED_STATUS: Final = 201
 _UNCHANGED_STATUS: Final = 200
-_ORIGIN_TEXTS: Final = {"image": "from the Sync image", "api": "installed by an administrator"}
+_ORIGIN_TEXTS: Final = {"api": "installed by an administrator"}
 _IDEMPOTENCY_CONFLICT_MESSAGE = "Idempotency-Key was already used by this actor for different content"
 _IN_PROGRESS_MESSAGE = "the matching request is still being processed"
 _NOT_FOUND_MESSAGE = "no adapter version has this name and this version"
 _ADAPTER_NOT_FOUND_MESSAGE = "no adapter has this name"
-_FILE_BYTES_MESSAGE = "the adapter file is larger than the limit of {maximum} bytes for one file"
-_EXISTS_MESSAGE = (
-    "the adapter {name!r} already has a version {version!r} with another checksum; an adapter version does "
-    "not change, so give the file another version"
-)
-_OBJECT_STORE_MESSAGE = "the adapter file could not be stored, and nothing was recorded; send the request again"
-_NOT_KEPT_MESSAGE = (
-    "the file of the version {version!r} of the adapter {name!r} was removed; an install of the same version "
-    "stores it again"
-)
-_ACTIVE_MESSAGE = "the version {version!r} is the active version of the adapter {name!r} already; nothing changed"
-_CANNOT_RUN_MESSAGE = (
-    "the version {version!r} of the adapter {name!r} cannot run under this Sync release; `details.findings` "
-    "lists each cause, and nothing changed"
-)
-_SYNC_VERSION_FINDING = "the adapter version does not support the version {sync_version} of this Sync release"
-_LIBRARY_CAUSES: Final = frozenset({"adapter-library-version", "adapter-library-provided", "adapter-library-missing"})
-_ACCEPTED_STATUS: Final = 202
-_SOURCE_BYTES_MESSAGE = "the source archive is larger than the limit of {maximum} bytes for one source archive"
-BUILDS_DISABLED_CODE: Final = "adapter-source-builds-disabled"
-BUILDS_DISABLED_MESSAGE: Final = (
-    "building from source is turned off on this deployment (INFRAHUB_SYNC_SOURCE_BUILDS is false), so it "
-    "accepts no source archive and no adapter source, a check included; build the prebuilt adapter file with "
-    "`infrahub-sync adapters build` on a computer with network, and install it with "
-    "`POST /api/adapters/install/file` (`infrahub-sync adapters install --file`)"
-)
-_ARCHIVE_STORE_MESSAGE = "the source archive could not be stored, and nothing was recorded; send the request again"
-_ORCHESTRATION_MESSAGE = (
-    "the orchestrator did not confirm the flow run of the build job, so the job ended {cause} and no worker "
-    "builds it; send the request again ({error})"
-)
-_BUILD_NOT_FOUND_MESSAGE = "no build job has this identifier"
 _SOURCE_NOT_FOUND_MESSAGE = "no adapter source has the name {name!r}; `infrahub-sync adapters sources list` lists them"
-_BUILD_KEY_PREFIX: Final = "adapter-build:"
+_EXISTS_MESSAGE: Final = (
+    "the adapter {name!r} already has a version {version!r} with another checksum; an adapter version does "
+    "not change, so give the project another version"
+)
+_RECORD_MESSAGE: Final = "the declaration states a value that an adapter version cannot record"
 
 
 @dataclass(frozen=True)
@@ -251,37 +177,37 @@ class AdapterRegistrationSettings:
 
     ``limits`` are the three limits of the deployment. ``provided`` holds the libraries and the
     version of this Sync, and ``machine`` is the processor type of the Sync API process.
-    ``image_adapter_names`` are the names of the list that the image build wrote, which an install
-    reserves (FR-020). ``source_max_bytes`` is the limit of one source archive
-    (``INFRAHUB_SYNC_ADAPTER_SOURCE_MAX_BYTES``).
+    ``source_max_bytes`` is the size limit of a stored source (``INFRAHUB_SYNC_ADAPTER_SOURCE_MAX_BYTES``,
+    T225), and ``network`` the package indexes, the proxy variables and the certificates that an
+    install reads with (T239).
     """
 
     limits: ArchiveLimits
     provided: ProvidedLibraries
     machine: str
-    image_adapter_names: frozenset[str] = frozenset()
     source_max_bytes: int = SOURCE_ARCHIVE_MAX_BYTES
+    network: RuntimeNetwork = field(default_factory=lambda: runtime_network({}))
 
 
 def process_adapter_settings(environ: Mapping[str, str] | None = None) -> AdapterRegistrationSettings:
     """Return the install settings of this Sync API process, from its environment and the Sync package.
 
     Raises:
-        AdapterSettingsError: a variable of the adapter files holds a value that is not accepted.
-        ValueError: a list of the Sync package or of the image does not have the shape that Sync reads.
-        OSError: the list of the image exists but cannot be read.
+        AdapterSettingsError: a variable of the adapter files or a package index setting holds a value
+            that is not accepted, or the netrc file cannot be read.
+        ValueError: the list of the libraries of the Sync package does not have the shape that Sync reads.
     """
     env = os.environ if environ is None else environ
     return AdapterRegistrationSettings(
         limits=ArchiveLimits(
-            max_file_bytes=adapter_file_max_bytes(env),
+            max_file_bytes=DEFAULT_ARCHIVE_LIMITS.max_file_bytes,
             max_unpacked_bytes=adapter_unpacked_max_bytes(env),
             max_members=adapter_max_members(env),
         ),
         provided=packaged_provided_libraries(),
         machine=platform.machine(),
-        image_adapter_names=frozenset(file.name for file in image_adapter_files()),
         source_max_bytes=adapter_source_max_bytes(env),
+        network=runtime_network(env),
     )
 
 
@@ -296,66 +222,25 @@ class _Subject:
 
 @dataclass(frozen=True)
 class _Mutation:
-    """One install or activation request: who sent it, what it asks, and its idempotency key."""
+    """One install request: who sent it, what it asks, and its idempotency key."""
 
     principal: Principal
     operation: str
     resource_kind: str
     fingerprint: str
     key_digest: str
-    reason: str
-
-
-@dataclass(frozen=True)
-class SourceAccepted:
-    """A source install that passed every check: its stored job, and the receipt that waits for its answer."""
-
-    receipt_id: str
-    job: BuildJob
+    reason: str | None
 
 
 class AdapterActions:
-    """The actions of the adapter routes, over the product store of a ``RunService``.
-
-    ``source_builds`` is the value of ``INFRAHUB_SYNC_SOURCE_BUILDS`` that the Sync API read when it
-    started: ``False`` is prebuilt-only mode, which refuses every install from a source, a check
-    included (FR-068a).
-    """
+    """The actions of the adapter routes, over the product store of a ``RunService``."""
 
     def __init__(
-        self,
-        service: RunService,
-        settings: AdapterRegistrationSettings,
-        *,
-        source_builds: bool = True,
-        prebuilt_installs: bool = True,
+        self, service: RunService, settings: AdapterRegistrationSettings, cipher: CredentialCipher | None = None
     ) -> None:
         self._service = service
         self._settings = settings
-        self._source_builds = source_builds
-        self._prebuilt_installs = prebuilt_installs
-
-    def require_prebuilt_installs(self, principal: Principal) -> None:
-        """Reject a prebuilt upload before reading the body when the deployment disables it."""
-        if not self._prebuilt_installs:
-            raise self._refusal(
-                principal,
-                INSTALL_OPERATION,
-                _Subject(),
-                422,
-                "adapter-prebuilt-installs-disabled",
-                "Installing a prebuilt adapter file is disabled on this deployment.",
-            )
-
-    @property
-    def max_file_bytes(self) -> int:
-        """The largest body, in bytes, that the install route of a prebuilt file reads."""
-        return self._settings.limits.max_file_bytes
-
-    @property
-    def max_source_bytes(self) -> int:
-        """The largest body, in bytes, that the install route of a source archive reads."""
-        return self._settings.source_max_bytes
+        self._cipher = cipher
 
     @property
     def _access(self) -> AccountAccess:
@@ -396,8 +281,10 @@ class AdapterActions:
         after = None if cursor is None else _adapter_name(decode_cursor(cursor, filters))
         page = self._access.projection.list_adapter_overviews(name=name, after=after, limit=limit)
         last = page.items[-1] if page.has_more and page.items else None
+        ready = self._ready_counts()
+        pending = self._pending_installs()
         return AdapterPage(
-            items=[self._adapter(item) for item in page.items],
+            items=[self._adapter(item, ready, pending) for item in page.items],
             next_cursor=None if last is None else encode_cursor((last.name,), filters),
         )
 
@@ -412,9 +299,10 @@ class AdapterActions:
         if overview is None:
             raise ServiceAPIError(404, "adapter-not-found", _ADAPTER_NOT_FOUND_MESSAGE)
         active = None if overview.active is None else overview.active.adapter_version
+        ready = self._ready_counts()
         return AdapterDetail(
-            **self._adapter(overview).model_dump(),
-            versions=[self._resource(version, active) for version in overview.versions],
+            **self._adapter(overview, ready, self._pending_installs()).model_dump(),
+            versions=[self._resource(version, active, ready) for version in overview.versions],
             configurations_not_valid=[
                 AdapterNotValidConfiguration(
                     config_id=item.config_id, name=item.name, registry_version=item.registry_version
@@ -454,9 +342,29 @@ class AdapterActions:
     def resource(self, version: AdapterVersion) -> AdapterVersionResource:
         """Return the answer of the routes for one adapter version, with whether it is active."""
         active = self._access.projection.read_active_version(version.adapter_name)
-        return self._resource(version, None if active is None else active.adapter_version)
+        return self._resource(version, None if active is None else active.adapter_version, self._ready_counts())
 
-    def _resource(self, version: AdapterVersion, active_version: str | None) -> AdapterVersionResource:
+    def _ready_counts(self) -> dict[tuple[str, str, str], int]:
+        """Return how many sync workers that run have each version ready (FR-095, T251)."""
+        return ready_counts(self._access.projection.read_worker_readiness())
+
+    def _pending_installs(self) -> dict[str, PendingInstallResource]:
+        """Return the pending install of each adapter that has one, by name (FR-097, T267)."""
+        return {
+            row.adapter_name: PendingInstallResource(
+                kind=row.kind,
+                version=row.adapter_version,
+                tag=row.tag,
+                commit=row.git_commit,
+                cause=row.cause,
+                recorded_at=row.recorded_at,
+            )
+            for row in self._access.projection.read_pending_installs()
+        }
+
+    def _resource(
+        self, version: AdapterVersion, active_version: str | None, ready: Mapping[tuple[str, str, str], int]
+    ) -> AdapterVersionResource:
         return AdapterVersionResource(
             name=version.adapter_name,
             version=version.adapter_version,
@@ -465,16 +373,19 @@ class AdapterActions:
             active=version.adapter_version == active_version,
             origin=version.origin,
             sha256=version.sha256,
-            size_bytes=version.size_bytes,
-            python_tag=version.python_tag,
-            platform=version.platform,
             sync_versions=version.sync_versions,
             supports_this_sync_version=version.supports_sync_version(self._settings.provided.sync_version),
             registered_by=version.registered_by,
             registered_at=version.registered_at,
+            ready_workers=ready.get((version.adapter_name, version.adapter_version, version.sha256), 0),
         )
 
-    def _adapter(self, overview: AdapterOverview) -> AdapterResource:
+    def _adapter(
+        self,
+        overview: AdapterOverview,
+        ready: Mapping[tuple[str, str, str], int],
+        pending: Mapping[str, PendingInstallResource],
+    ) -> AdapterResource:
         sync_version = self._settings.provided.sync_version
         rows = {version.adapter_version: version for version in overview.versions}
         active_row = None if overview.active is None else rows.get(overview.active.adapter_version)
@@ -490,263 +401,44 @@ class AdapterActions:
                 supports_this_sync_version=active_row.supports_sync_version(sync_version),
                 activated_by=None if entry is None else entry.actor,
                 activated_at=None if entry is None else entry.recorded_at,
-                reserved_name_override=entry is not None and entry.reserved_name_override,
+                ready_workers=ready.get((active_row.adapter_name, active_row.adapter_version, active_row.sha256), 0),
             )
         kept = [version for version in overview.versions if version.state == "registered"]
-        newer = () if active_row is None else newer_image_versions(kept, active_row.adapter_version)
         return AdapterResource(
             name=overview.name,
             active=active,
             kept_versions=[version.adapter_version for version in kept],
-            newer_maintained_version=newer[-1] if newer else None,
             configurations=overview.configurations,
+            pending_install=pending.get(overview.name),
         )
 
     # ------------------------------------------------------------------
-    # Install of a prebuilt file
+    # Install from an adapter source, and the build jobs
     # ------------------------------------------------------------------
 
-    def body_too_large(self, principal: Principal) -> ServiceAPIError:
-        """Record that a request body passed the file limit, and return the refusal ``413 adapter-file-too-large``.
-
-        The route calls it as soon as the body passes the limit, so the file has no checksum yet.
-        """
-        maximum = self.max_file_bytes
-        return self._refusal(
-            principal,
-            INSTALL_OPERATION,
-            _Subject(),
-            413,
-            "adapter-file-too-large",
-            _FILE_BYTES_MESSAGE.format(maximum=maximum),
-            details={"limit": "file-bytes", "maximum": maximum},
-        )
-
-    def install_file(  # pylint: disable=too-many-locals,too-many-arguments
-        self,
-        principal: Principal,
-        data: bytes,
-        *,
-        reason: str,
-        check: bool,
-        idempotency_key: str,
-        allow_reserved_name: bool = False,
-    ) -> tuple[int, dict[str, Any]]:
-        """Install the prebuilt adapter file ``data`` and make it active, or check it (FR-013, FR-053, FR-055).
-
-        The answer is ``201`` when a new version became active or a removed version was stored
-        again, and ``200`` when the version is known with the same checksum, and for ``check``.
-        ``allow_reserved_name`` accepts a name of the list of the image (decision of 2026-12-01):
-        the history entry, the event and the answer then record ``reserved_name_override``.
-
-        Raises:
-            ServiceAPIError: ``422 secret-parameter-refused``, ``422`` with a code of
-                contracts/adapter-file.md, ``409 adapter-version-exists``,
-                ``503 object-store-unavailable``, or a refusal of the key. The refusal is
-                recorded and nothing is stored.
-        """
-        checksum = sha256(data).hexdigest()
-        self._require_free_reason(principal, INSTALL_OPERATION, _Subject(checksum), reason)
-        request: dict[str, object] = {
-            "operation": INSTALL_OPERATION,
-            "sha256": checksum,
-            "reason": reason,
-            "check": check,
-        }
-        if allow_reserved_name:
-            # Only when given, so that the fingerprint of a request without the option does not change.
-            request["allow_reserved_name"] = True
-        mutation = _Mutation(
-            principal=principal,
-            operation=INSTALL_OPERATION,
-            resource_kind=_INSTALL_RESOURCE_KIND,
-            fingerprint=_fingerprint(request),
-            key_digest=sha256(idempotency_key.encode()).hexdigest(),
-            reason=reason,
-        )
-        replayed = self._replayed(mutation)
-        if replayed is not None:
-            return replayed
-        new = self._checked(principal, data, checksum, allow_reserved_name=allow_reserved_name)
-        override = allow_reserved_name and new.adapter_name in self._settings.image_adapter_names
-        subject = _Subject(checksum, new.adapter_name, new.adapter_version)
-        projection = self._access.projection
-        recorded = projection.read_adapter_version(new.adapter_name, new.adapter_version)
-        if recorded is not None and recorded.sha256 != checksum:
-            # Refused before the object is stored, so a refused file leaves nothing.
-            raise self._exists(principal, subject)
-        receipt_id = self._claim(mutation, f"{new.adapter_name}@{new.adapter_version}")
-        now = self._access.now()
-        try:
-            if not check:
-                projection.put_adapter_file(new.adapter_name, new.adapter_version, data)
-            action = projection.install_adapter_version(
-                new,
-                actor=principal.actor,
-                reason=reason,
-                source=InstallSource(kind="file", reserved_name_override=override),
-                secrets=self._secrets,
-                check=check,
-                now=now,
-                event_for=_action_event(ADAPTER_INSTALLED, INSTALL_OPERATION, principal, reason, now),
-                expired_event_for=_expired_event(INSTALL_OPERATION, now),
-            )
-        except AdapterFileStoreError:
-            projection.release_mutation(receipt_id, secrets=self._secrets)
-            logger.warning(
-                "adapter file not stored", adapter=new.adapter_name, version=new.adapter_version, sha256=checksum
-            )
-            raise ServiceAPIError(503, "object-store-unavailable", _OBJECT_STORE_MESSAGE) from None
-        except AdapterVersionExistsError:
-            # Another request recorded another checksum for the key since the read above.
-            projection.release_mutation(receipt_id, secrets=self._secrets)
-            raise self._exists(principal, subject) from None
-        except Exception:
-            projection.release_mutation(receipt_id, secrets=self._secrets)
-            raise
-        changed = not check and action.outcome in {"registered", "restored"}
-        status = _CHANGED_STATUS if changed else _UNCHANGED_STATUS
-        logger.info(
-            "adapter install answered",
-            adapter=new.adapter_name,
-            version=new.adapter_version,
-            sha256=checksum,
-            outcome=action.outcome,
-            check=check,
-            invalid_configurations=len(action.configurations_not_valid),
-            reserved_name_override=override,
-        )
-        if override:
-            logger.warning(
-                "adapter file accepted under a reserved name with the option allow_reserved_name",
-                adapter=new.adapter_name,
-                version=new.adapter_version,
-                sha256=checksum,
-                check=check,
-            )
-        return self._complete(receipt_id, status, _answer(action, libraries_checked=True))
-
-    # ------------------------------------------------------------------
-    # Install from a source archive, and the build jobs
-    # ------------------------------------------------------------------
-
-    def source_too_large(self, principal: Principal) -> ServiceAPIError:
-        """Record that a body passed the limit of a source archive, and return ``413 adapter-source-too-large``."""
-        maximum = self.max_source_bytes
-        return self._refusal(
-            principal,
-            INSTALL_OPERATION,
-            _Subject(),
-            413,
-            "adapter-source-too-large",
-            _SOURCE_BYTES_MESSAGE.format(maximum=maximum),
-            details={"limit": "file-bytes", "maximum": maximum},
-        )
-
-    def accept_source(
-        self, principal: Principal, data: bytes, *, reason: str, check: bool, idempotency_key: str
-    ) -> SourceAccepted | tuple[int, dict[str, Any]]:
-        """Check a source archive and store it with a ``waiting`` build job, or answer a check (FR-055, FR-060).
-
-        Returns the stored answer of a repeat with the same key, the answer of a check (``200``,
-        ``libraries_checked`` false, no checksum, nothing stored), or the accepted source, whose
-        flow run :meth:`start_build` starts. The Sync API never builds (FR-062).
-
-        Raises:
-            ServiceAPIError: ``422 secret-parameter-refused``, ``422 adapter-source-builds-disabled``
-                in prebuilt-only mode, a check included (FR-068a),
-                ``422`` with a code of a source archive or ``adapter-name-reserved``,
-                ``503 object-store-unavailable``, or a refusal of the key. The refusal is recorded
-                and nothing is stored.
-        """
-        checksum = sha256(data).hexdigest()
-        self._require_free_reason(principal, INSTALL_OPERATION, _Subject(checksum), reason)
-        mutation = _Mutation(
-            principal=principal,
-            operation=INSTALL_OPERATION,
-            resource_kind=_INSTALL_RESOURCE_KIND,
-            fingerprint=_fingerprint(
-                {
-                    "operation": INSTALL_OPERATION,
-                    "source": "archive",
-                    "sha256": checksum,
-                    "reason": reason,
-                    "check": check,
-                }
-            ),
-            key_digest=sha256(idempotency_key.encode()).hexdigest(),
-            reason=reason,
-        )
-        replayed = self._replayed(mutation)
-        if replayed is not None:
-            return replayed
-        # Prebuilt-only mode refuses a check too, before a byte of the archive is read (FR-068a).
-        if not self._source_builds:
-            raise self._refusal(
-                principal, INSTALL_OPERATION, _Subject(checksum), 422, BUILDS_DISABLED_CODE, BUILDS_DISABLED_MESSAGE
-            )
-        source, version = self._read_source(principal, data, checksum)
-        name = source.declaration.name
-        receipt_id = self._claim(mutation, f"archive:{checksum}")
-        projection = self._access.projection
-        try:
-            if check:
-                action = projection.check_adapter_declaration(
-                    name,
-                    version,
-                    source.declaration,
-                    source=InstallSource(kind="archive", details={"sha256": checksum}),
-                    secrets=self._secrets,
-                )
-                logger.info(
-                    "adapter source check answered",
-                    adapter=name,
-                    version=version,
-                    archive_sha256=checksum,
-                    invalid_configurations=len(action.configurations_not_valid),
-                )
-                return self._complete(receipt_id, _UNCHANGED_STATUS, _answer(action, libraries_checked=False))
-            projection.put_source_archive(data)
-            job = projection.create_build_job(
-                NewBuildJob(
-                    build_job_id=f"build-{uuid4().hex}",
-                    source_kind="archive",
-                    reason=reason,
-                    requested_by=principal.actor,
-                    archive_sha256=checksum,
-                    adapter_name=name,
-                    adapter_version=version,
-                ),
-                now=self._access.now(),
-            )
-        except AdapterFileStoreError:
-            projection.release_mutation(receipt_id, secrets=self._secrets)
-            logger.warning("adapter source archive not stored", adapter=name, version=version, archive_sha256=checksum)
-            raise ServiceAPIError(503, "object-store-unavailable", _ARCHIVE_STORE_MESSAGE) from None
-        except Exception:
-            projection.release_mutation(receipt_id, secrets=self._secrets)
-            raise
-        return SourceAccepted(receipt_id=receipt_id, job=job)
-
-    def accept_adapter_source(
+    def install_adapter_source(
         self, principal: Principal, body: AdapterSourceInstallRequest, *, idempotency_key: str
-    ) -> SourceAccepted | tuple[int, dict[str, Any]]:
-        """Record a ``waiting`` build job of an adapter source, for an install or for ``check`` (FR-055, FR-061).
+    ) -> tuple[int, dict[str, Any]]:
+        """Fetch, check and install a version from an adapter source in the request (FR-055, FR-061, FR-062).
 
-        Returns the stored answer of a repeat with the same key, or the accepted job, whose flow run
-        :meth:`start_build` starts. The Sync API reads no repository and never builds (FR-062): the
-        worker of the job reads it, and ends the job ``failed`` with ``adapter-name-reserved``, or
-        with the code of a rule of a source, when the files break one.
+        The Sync API reads the repository at the address stored with the adapter source, with its
+        token (FR-069), checks the source as data (FR-015, FR-075) and reads the metadata of each
+        locked wheel (T235). An install writes the stored source, the version row, the history
+        entry and the event in one transaction, and answers ``201`` when the active version changed
+        and ``200`` otherwise. With ``check``, nothing is stored and the answer is ``200``. No build
+        job is created and no flow run starts. The route runs this method in the thread pool, so the
+        fetch does not hold the event loop; no store transaction is open during the fetch.
 
         Raises:
-            ServiceAPIError: ``422 secret-parameter-refused``, ``422 adapter-source-builds-disabled``
-                in prebuilt-only mode, a check included, because a check reads the repository
-                (FR-055, FR-068a),
-                ``404 adapter-source-not-found``, or a refusal of the key. The refusal is recorded
-                and nothing is stored.
+            ServiceAPIError: ``422 secret-parameter-refused``, ``404 adapter-source-not-found``, a
+                refusal of the key, ``503 credential-key-not-configured``, ``500
+                adapter-access-undecryptable``, or the refusal of a check (``422``, or ``502`` for a
+                repository or a package index that did not answer). The refusal is recorded with its
+                code, and nothing is stored.
         """
-        for text in (body.reason, body.reference, body.directory or ""):
-            self._require_free_reason(principal, INSTALL_OPERATION, _Subject(), text)
+        for text in (body.reason, body.reference, body.directory):
+            if text is not None:
+                self._require_free_reason(principal, INSTALL_OPERATION, _Subject(), text)
         mutation = _Mutation(
             principal=principal,
             operation=INSTALL_OPERATION,
@@ -768,32 +460,30 @@ class AdapterActions:
         replayed = self._replayed(mutation)
         if replayed is not None:
             return replayed
-        # Prebuilt-only mode refuses a check too: it reads the repository over the network (FR-055, FR-068a).
-        if not self._source_builds:
-            raise self._refusal(
-                principal, INSTALL_OPERATION, _Subject(), 422, BUILDS_DISABLED_CODE, BUILDS_DISABLED_MESSAGE
-            )
         projection = self._access.projection
         receipt_id = self._claim(mutation, f"adapter-source:{body.adapter_source}")
-
-        def job_for(source: StoredAdapterSource) -> NewBuildJob:
-            # Built inside the lock of the adapter source: the job copies the address of the row.
-            return NewBuildJob(
-                build_job_id=f"build-{uuid4().hex}",
-                source_kind="adapter-source",
-                reason=body.reason,
-                requested_by=principal.actor,
-                adapter_source_name=source.name,
-                adapter_source_address=source.address,
-                git_reference=body.reference,
-                directory=body.directory,
-                check=body.check,
-            )
-
         try:
-            job = projection.create_adapter_source_build_job(body.adapter_source, job_for, now=self._access.now())
-        except AdapterSourceNotFoundError:
+            status, content = self._install_adapter_source(principal, body)
+        except ServiceAPIError:
             projection.release_mutation(receipt_id, secrets=self._secrets)
+            raise
+        except Exception:
+            projection.release_mutation(receipt_id, secrets=self._secrets)
+            raise
+        completed = projection.complete_mutation(
+            receipt_id, response_status=status, response_body=content, flow_run_id=None, secrets=self._secrets
+        )
+        assert completed.response_status is not None
+        assert completed.response_body is not None
+        return completed.response_status, completed.response_body
+
+    def _install_adapter_source(
+        self, principal: Principal, body: AdapterSourceInstallRequest
+    ) -> tuple[int, dict[str, Any]]:
+        """Fetch and check the source, then install it or check it. Return the status and the answer."""
+        projection = self._access.projection
+        adapter_source = projection.read_adapter_source(body.adapter_source)
+        if adapter_source is None:
             raise self._refusal(
                 principal,
                 INSTALL_OPERATION,
@@ -802,287 +492,248 @@ class AdapterActions:
                 "adapter-source-not-found",
                 _SOURCE_NOT_FOUND_MESSAGE.format(name=body.adapter_source),
                 details={"name": body.adapter_source},
-            ) from None
-        except Exception:
-            projection.release_mutation(receipt_id, secrets=self._secrets)
-            raise
-        logger.info(
-            "adapter source build job recorded",
-            build_job_id=job.build_job_id,
-            adapter_source=job.adapter_source_name,
-            reference=job.git_reference,
-            directory=job.directory,
-            check=job.check,
-        )
-        return SourceAccepted(receipt_id=receipt_id, job=job)
-
-    async def start_build(self, accepted: SourceAccepted) -> tuple[int, dict[str, Any]]:
-        """Start the flow run of an accepted build job, and answer ``202`` with the job (FR-062).
-
-        The flow run carries ``build_job_id`` only; its idempotency key comes from the job, so a
-        repeat creates no second flow run.
-
-        Raises:
-            ServiceAPIError: ``503 orchestration-unavailable`` when the orchestrator did not
-                confirm the flow run. The job then ends ``failed`` with ``adapter-build-not-taken``
-                and the receipt is released, so a request sent again makes a new job, and the
-                first one never runs beside it. When a worker took the job meanwhile, its flow run
-                exists: the answer is ``202`` with the job, and the receipt keeps it.
-        """
-        job = accepted.job
-        key = sha256(f"{_BUILD_KEY_PREFIX}{job.build_job_id}".encode()).hexdigest()
-        try:
-            submission = await self._service.submit_flow_run(
-                build_job_parameters(job.build_job_id), idempotency_key=key
             )
-        # The orchestrator boundary, translated: the answer keeps the class of the error only.
-        except Exception as error:  # noqa: BLE001  # pylint: disable=broad-exception-caught
-            if await run_in_threadpool(self._abandon, accepted):
-                message = _ORCHESTRATION_MESSAGE.format(cause=NOT_TAKEN_CAUSE, error=type(error).__name__)
-                raise ServiceAPIError(503, "orchestration-unavailable", message) from None
-            # A worker took the job, so the orchestrator did create its flow run: the job is accepted.
-            return await run_in_threadpool(self._complete_job, accepted)
-        logger.info(
-            "adapter build job started",
-            build_job_id=job.build_job_id,
-            adapter=job.adapter_name,
-            version=job.adapter_version,
-            archive_sha256=job.archive_sha256,
-            flow_run_id=submission.flow_run_id,
-        )
-        return await run_in_threadpool(self._complete_job, accepted)
-
-    def _abandon(self, accepted: SourceAccepted) -> bool:
-        """End the job that no flow run will carry, release the receipt of its request, and return ``True``.
-
-        Returns ``False``, and changes nothing, when a worker took the job meanwhile: the
-        orchestrator did create its flow run although it did not confirm it.
-        """
-        projection = self._access.projection
+        token = self._token(adapter_source)
+        network = self._settings.network
+        # Before any program runs: the output of `git` and the log lines lose these values.
+        register_secret_values(network.secret_values)
         try:
-            projection.end_waiting_build_job(accepted.job.build_job_id, now=self._access.now())
-        except BuildJobStateError:
-            logger.warning(
-                "adapter build job taken although its flow run was not confirmed",
-                build_job_id=accepted.job.build_job_id,
+            fetched = fetch_and_check(
+                address=adapter_source.address,
+                reference=body.reference,
+                directory=body.directory,
+                token=token,
+                provided=self._settings.provided,
+                network=network,
+                max_source_bytes=self._settings.source_max_bytes,
+                read=read_repository,
             )
-            return False
-        projection.release_mutation(accepted.receipt_id, secrets=self._secrets)
-        logger.warning("adapter build job not started", build_job_id=accepted.job.build_job_id)
-        return True
-
-    def _complete_job(self, accepted: SourceAccepted) -> tuple[int, dict[str, Any]]:
-        """Store and return the answer ``202`` of an accepted source: the job as it is now."""
-        projection = self._access.projection
-        job = projection.read_build_job(accepted.job.build_job_id) or accepted.job
-        completed = projection.complete_mutation(
-            accepted.receipt_id,
-            response_status=_ACCEPTED_STATUS,
-            response_body=build_job_resource(job).model_dump(mode="json"),
-            flow_run_id=None,
-            secrets=self._secrets,
+        except SourceInstallRefusedError as error:
+            subject = _Subject(name=error.name, version=error.version)
+            raise self._refusal(
+                principal, INSTALL_OPERATION, subject, error.status, error.code, str(error), details=error.details
+            ) from None
+        origin = InstallSource(
+            kind="adapter-source",
+            details={
+                "runtime": "git-directory",
+                "adapter_source": adapter_source.name,
+                "address": adapter_source.address,
+                "reference": body.reference,
+                "directory": body.directory,
+                "commit": fetched.commit,
+            },
         )
-        assert completed.response_status is not None
-        assert completed.response_body is not None
-        return completed.response_status, completed.response_body
-
-    def read_build_job(self, build_job_id: str) -> BuildJobResource:
-        """Return one build job, for any signed-in account (FR-062).
-
-        Raises:
-            ServiceAPIError: ``404 adapter-build-not-found``.
-        """
-        job = self._access.projection.read_build_job(build_job_id)
-        if job is None:
-            raise ServiceAPIError(404, "adapter-build-not-found", _BUILD_NOT_FOUND_MESSAGE)
-        return build_job_resource(job)
-
-    def _read_source(self, principal: Principal, data: bytes, checksum: str) -> tuple[AdapterSource, str]:
-        """Read the archive as data with the rules of a source and the reserved names; return it and its version.
-
-        Raises:
-            ServiceAPIError: ``422`` with the code of the first rule that the archive breaks, or
-                ``adapter-name-reserved``. The refusal is recorded.
-        """
-        settings = self._settings
-        try:
-            source = read_source_archive(
-                data,
-                limits=source_archive_limits(settings.source_max_bytes),
-                provided=settings.provided.versions,
-                # A source archive never installs a reserved name (FR-020); T163 admits an OpsMill release tag.
-                reserved=partial(check_reserved_name, image_names=settings.image_adapter_names),
+        if body.check:
+            action = projection.check_adapter_declaration(
+                fetched.name, fetched.version, fetched.source.declaration, source=origin, secrets=self._secrets
             )
-        except SourceArchiveError as error:
-            raise self._refusal(
-                principal, INSTALL_OPERATION, _Subject(checksum), 422, error.code, str(error), details=error.details
-            ) from None
-        except AdapterFileRefusedError as error:
-            raise self._refusal(
-                principal,
-                INSTALL_OPERATION,
-                _Subject(checksum, error.name, error.version),
-                422,
-                error.code,
-                str(error),
-                details=error.details,
-            ) from None
-        name = source.declaration.name
-        try:
-            version = normalized_adapter_version(source.declaration.version)
-        except ValueError:
-            raise self._refusal(
-                principal,
-                INSTALL_OPERATION,
-                _Subject(checksum, name),
-                422,
-                "adapter-source-invalid",
-                "the declaration states a version that an adapter version cannot record",
-                details={"field": "infrahub-sync-adapter.json"},
-            ) from None
-        return source, version
+            logger.info(
+                "adapter source checked",
+                adapter=action.adapter_name,
+                version=action.adapter_version,
+                invalid_configurations=len(action.configurations_not_valid),
+            )
+            result = install_result(action, libraries_checked=True)
+            return result["status"], result["body"]
+        return self._install_fetched(principal, body, adapter_source, fetched, origin)
 
-    # ------------------------------------------------------------------
-    # Activation
-    # ------------------------------------------------------------------
-
-    def activate(
-        self, principal: Principal, name: str, body: AdapterActivateRequest, idempotency_key: str
+    def _install_fetched(  # pylint: disable=too-many-arguments,too-many-positional-arguments
+        self,
+        principal: Principal,
+        body: AdapterSourceInstallRequest,
+        adapter_source: StoredAdapterSource,
+        fetched: FetchedSource,
+        origin: InstallSource,
     ) -> tuple[int, dict[str, Any]]:
-        """Make a kept version of an adapter active, or check it (FR-055, FR-056). No object is read.
-
-        Raises:
-            ServiceAPIError: ``422 secret-parameter-refused``, ``404 adapter-version-not-found``,
-                ``409 adapter-version-not-kept``, ``409 adapter-version-active``, ``422`` with the
-                cause of a version that cannot run under this Sync release, or a refusal of the
-                key. The refusal is recorded and nothing changed.
-        """
-        version = _normalized(body.version)
-        subject = _Subject(None, name, version)
-        self._require_free_reason(principal, ACTIVATE_OPERATION, subject, body.reason)
-        if version is None:
+        """Write the stored source, the version row, the history entry and the event in one transaction."""
+        subject = _Subject(checksum=fetched.stored.sha256, name=fetched.name, version=fetched.version)
+        try:
+            new = _new_version(fetched, adapter_source, reference=body.reference, directory=body.directory)
+        except ValidationError:
             raise self._refusal(
-                principal, ACTIVATE_OPERATION, _Subject(), 404, "adapter-version-not-found", _NOT_FOUND_MESSAGE
-            )
-        mutation = _Mutation(
-            principal=principal,
-            operation=ACTIVATE_OPERATION,
-            resource_kind=_ACTIVATION_RESOURCE_KIND,
-            fingerprint=_fingerprint(
-                {
-                    "operation": ACTIVATE_OPERATION,
-                    "name": name,
-                    "version": version,
-                    "reason": body.reason,
-                    "check": body.check,
-                }
-            ),
-            key_digest=sha256(idempotency_key.encode()).hexdigest(),
-            reason=body.reason,
-        )
-        replayed = self._replayed(mutation)
-        if replayed is not None:
-            return replayed
-        projection = self._access.projection
-        row = projection.read_adapter_version(name, version)
-        if row is None:
-            raise self._refusal(
-                principal, ACTIVATE_OPERATION, subject, 404, "adapter-version-not-found", _NOT_FOUND_MESSAGE
-            )
-        subject = _Subject(row.sha256, name, version)
-        if row.state != "registered":
-            message = _NOT_KEPT_MESSAGE.format(name=name, version=version)
-            raise self._refusal(principal, ACTIVATE_OPERATION, subject, 409, "adapter-version-not-kept", message)
-        # The row of a version never changes, so this check holds in the transaction (FR-056).
-        findings = self._run_findings(row)
-        if findings:
-            message = _CANNOT_RUN_MESSAGE.format(name=name, version=version)
-            raise self._refusal(
-                principal,
-                ACTIVATE_OPERATION,
-                subject,
-                422,
-                findings[0]["code"],
-                message,
-                details={"findings": findings},
-            )
-        receipt_id = self._claim(mutation, f"{name}@{version}")
+                principal, INSTALL_OPERATION, subject, 422, "adapter-declaration-invalid", _RECORD_MESSAGE
+            ) from None
         now = self._access.now()
         try:
-            action = projection.activate_adapter_version(
-                name,
-                version,
+            action = self._access.projection.install_adapter_version(
+                new,
+                stored_source=fetched.stored,
+                max_source_bytes=self._settings.source_max_bytes,
                 actor=principal.actor,
                 reason=body.reason,
+                source=origin,
                 secrets=self._secrets,
-                check=body.check,
                 now=now,
-                event_for=_action_event(ADAPTER_ACTIVATED, ACTIVATE_OPERATION, principal, body.reason, now),
-                expired_event_for=_expired_event(ACTIVATE_OPERATION, now),
+                event_for=_installed_event(principal.actor, body.reason, now),
+                expired_event_for=_expired_event(now),
+                require_adapter_source=True,
             )
-        except AdapterVersionNotFoundError:
-            projection.release_mutation(receipt_id, secrets=self._secrets)
+        except AdapterSourceNotFoundError:
+            # Deleted, and maybe created again with another address, during the fetch (T270).
             raise self._refusal(
-                principal, ACTIVATE_OPERATION, subject, 404, "adapter-version-not-found", _NOT_FOUND_MESSAGE
+                principal,
+                INSTALL_OPERATION,
+                subject,
+                404,
+                "adapter-source-not-found",
+                _SOURCE_NOT_FOUND_MESSAGE.format(name=adapter_source.name),
+                details={"name": adapter_source.name},
             ) from None
-        except AdapterVersionNotKeptError:
-            projection.release_mutation(receipt_id, secrets=self._secrets)
-            message = _NOT_KEPT_MESSAGE.format(name=name, version=version)
+        except AdapterVersionExistsError:
             raise self._refusal(
-                principal, ACTIVATE_OPERATION, subject, 409, "adapter-version-not-kept", message
+                principal,
+                INSTALL_OPERATION,
+                subject,
+                409,
+                "adapter-version-exists",
+                _EXISTS_MESSAGE.format(name=new.adapter_name, version=new.adapter_version),
             ) from None
-        except AdapterVersionActiveError:
-            projection.release_mutation(receipt_id, secrets=self._secrets)
-            message = _ACTIVE_MESSAGE.format(name=name, version=version)
+        except StoredSourceTooLargeError as error:
             raise self._refusal(
-                principal, ACTIVATE_OPERATION, subject, 409, "adapter-version-active", message
+                principal, INSTALL_OPERATION, subject, 422, error.code, str(error), details=error.details
             ) from None
-        except Exception:
-            projection.release_mutation(receipt_id, secrets=self._secrets)
-            raise
         logger.info(
-            "adapter activation answered",
-            adapter=name,
-            version=version,
-            sha256=row.sha256,
-            check=body.check,
-            invalid_configurations=len(action.configurations_not_valid),
+            "adapter source installed",
+            adapter=action.adapter_name,
+            version=action.adapter_version,
+            sha256=action.sha256,
+            previous_version=action.previous_version,
         )
-        return self._complete(receipt_id, _UNCHANGED_STATUS, _answer(action, libraries_checked=True))
+        result = install_result(action)
+        return result["status"], result["body"]
 
-    def _run_findings(self, version: AdapterVersion) -> list[dict[str, str]]:
-        """Return why a version cannot run under this Sync release, from its stored row only.
+    # ------------------------------------------------------------------
+    # Install of a listed version by a start (T273)
+    # ------------------------------------------------------------------
 
-        The checks of the loading step on ``sync_versions`` and on the libraries, against the
-        libraries that this Sync provides for the processor type of the Sync API.
+    def install_listed(
+        self, listed: MaintainedAdapter, adapter_source: StoredAdapterSource, *, reason: str
+    ) -> AdapterAction:
+        """Install the version that the list of maintained adapters names, as a start (FR-031, FR-032, FR-097).
+
+        The same steps as an install by an administrator: the Sync API reads the repository of the
+        adapter source at the listed commit, with its token, runs every check of FR-015 as data,
+        reads the metadata of each locked wheel, and writes the stored source, the version row, the
+        history entry and ``adapter.installed`` in one transaction. The actor is the reserved actor of
+        a start, :data:`BOOTSTRAP_ACTOR`, and the history records the listed tag as the reference.
+        No receipt is written: a start sends no ``Idempotency-Key``.
+
+        Raises:
+            ListedInstallError: with the cause code of the refusal, after ``adapter.install_refused``
+                by the actor of a start was recorded. Nothing was stored.
         """
-        provided = self._settings.provided
-        findings: list[dict[str, str]] = []
-        if not version.supports_sync_version(provided.sync_version):
-            findings.append(
-                {
-                    "code": "adapter-sync-version-unsupported",
-                    "message": _SYNC_VERSION_FINDING.format(sync_version=provided.sync_version),
-                }
-            )
+        subject = _Subject(name=listed.name, version=listed.version)
         try:
-            target = target_of(provided, self._settings.machine)
-        except ValueError:
-            # Not a processor type that the Sync image is published for: the libraries cannot be judged here.
-            return findings
-        for finding in check_stored_libraries(version.libraries, provided, target):
-            code = finding.code if finding.code in _LIBRARY_CAUSES else "adapter-library-version"
-            findings.append({"code": code, "message": finding.message})
-        return findings
+            token = self._token(adapter_source)
+        except ServiceAPIError as error:
+            raise self._start_refusal(subject, error.code) from None
+        network = self._settings.network
+        register_secret_values(network.secret_values)
+        try:
+            fetched = fetch_and_check(
+                address=adapter_source.address,
+                reference=listed.commit,
+                directory=listed.directory,
+                token=token,
+                provided=self._settings.provided,
+                network=network,
+                max_source_bytes=self._settings.source_max_bytes,
+                read=read_repository,
+            )
+        except SourceInstallRefusedError as error:
+            raise self._start_refusal(_Subject(name=error.name, version=error.version), error.code) from None
+        subject = _Subject(checksum=fetched.stored.sha256, name=fetched.name, version=fetched.version)
+        if (fetched.name, fetched.version) != (listed.name, listed.version):
+            # The list names another adapter or version than the declaration at the listed commit.
+            raise self._start_refusal(subject, "adapter-declaration-invalid")
+        try:
+            new = _new_version(fetched, adapter_source, reference=listed.tag, directory=listed.directory)
+        except ValidationError:
+            raise self._start_refusal(subject, "adapter-declaration-invalid") from None
+        origin = InstallSource(
+            kind="adapter-source",
+            details={
+                "runtime": "git-directory",
+                "adapter_source": adapter_source.name,
+                "address": adapter_source.address,
+                "reference": listed.tag,
+                "directory": listed.directory,
+                "commit": fetched.commit,
+            },
+        )
+        now = self._access.now()
+        try:
+            action = self._access.projection.install_adapter_version(
+                new,
+                stored_source=fetched.stored,
+                max_source_bytes=self._settings.source_max_bytes,
+                actor=BOOTSTRAP_ACTOR,
+                reason=reason,
+                source=origin,
+                secrets=self._secrets,
+                now=now,
+                event_for=_installed_event(BOOTSTRAP_ACTOR, reason, now),
+                expired_event_for=_expired_event(now),
+                require_adapter_source=True,
+            )
+        except AdapterSourceNotFoundError:
+            raise self._start_refusal(subject, "adapter-source-not-found") from None
+        except AdapterVersionExistsError:
+            raise self._start_refusal(subject, "adapter-version-exists") from None
+        except StoredSourceTooLargeError as error:
+            raise self._start_refusal(subject, error.code) from None
+        logger.info(
+            "listed adapter version installed at start",
+            adapter=action.adapter_name,
+            version=action.adapter_version,
+            sha256=action.sha256,
+            previous_version=action.previous_version,
+        )
+        return action
+
+    def _start_refusal(self, subject: _Subject, code: str) -> ListedInstallError:
+        """Record the refusal of an install by a start with its code, and return the error to raise."""
+        event = adapter_event(
+            ADAPTER_INSTALL_REFUSED,
+            actor=BOOTSTRAP_ACTOR,
+            operation=INSTALL_OPERATION,
+            name=subject.name,
+            version=subject.version,
+            sha256=subject.checksum,
+            outcome="rejected",
+            cause=code,
+            created_at=self._access.now(),
+        )
+        self._access.projection.record_audit(event, secrets=self._secrets)
+        return ListedInstallError(code)
+
+    def _token(self, adapter_source: StoredAdapterSource) -> str | None:
+        """Return the token of the adapter source, decrypted into the redaction registry of the request.
+
+        Raises:
+            ServiceAPIError: ``503 credential-key-not-configured`` or ``500 adapter-access-undecryptable``.
+        """
+        if adapter_source.token is None:
+            return None
+        if self._cipher is None:
+            raise ServiceAPIError(503, "credential-key-not-configured", KEY_NOT_CONFIGURED_MESSAGE)
+        try:
+            return token_of(self._cipher, adapter_source)
+        except AccessValueUndecryptableError as error:
+            logger.warning("adapter source token undecryptable", adapter_source=error.subject, cause=error.reason)
+            raise ServiceAPIError(
+                500, "adapter-access-undecryptable", str(error), details={"kind": error.kind, "name": error.subject}
+            ) from None
 
     # ------------------------------------------------------------------
     # Removal
     # ------------------------------------------------------------------
 
     def remove(
-        self, principal: Principal, name: str, version: str, reason: str, idempotency_key: str
+        self, principal: Principal, name: str, version: str, reason: str | None, idempotency_key: str
     ) -> tuple[int, dict[str, Any]]:
-        """Remove one kept adapter version that is not active, and answer its resource (``adapter_removal``).
+        """Remove one adapter version that is not active, and answer its resource (``adapter_removal``).
 
         Raises:
             ServiceAPIError: a refusal of the request; see :meth:`AdapterRemovals.remove`.
@@ -1145,76 +796,6 @@ class AdapterActions:
             raise ServiceAPIError(409, "idempotency-in-progress", _IN_PROGRESS_MESSAGE, mutation_id=stored.receipt_id)
         return stored.receipt_id
 
-    def _complete(self, receipt_id: str, status: int, answer: AdapterActionAnswer) -> tuple[int, dict[str, Any]]:
-        completed = self._access.projection.complete_mutation(
-            receipt_id,
-            response_status=status,
-            response_body=answer.model_dump(mode="json"),
-            flow_run_id=None,
-            secrets=self._secrets,
-        )
-        assert completed.response_status is not None
-        assert completed.response_body is not None
-        return completed.response_status, completed.response_body
-
-    def _checked(
-        self, principal: Principal, data: bytes, checksum: str, *, allow_reserved_name: bool
-    ) -> NewAdapterVersion:
-        """Run every check of a file, and return what an install records of it.
-
-        ``allow_reserved_name`` is the option of the request (decision of 2026-12-01).
-
-        Raises:
-            ServiceAPIError: the refusal of the first check that fails. The refusal is recorded.
-        """
-        settings = self._settings
-        try:
-            checked = check_adapter_file(
-                data,
-                checksum,
-                limits=settings.limits,
-                provided=settings.provided,
-                machine=settings.machine,
-                # A prebuilt file installs a name of the image only with the option (FR-020, 2026-12-01).
-                reserved=partial(
-                    check_reserved_file_name,
-                    image_names=settings.image_adapter_names,
-                    allow_reserved_name=allow_reserved_name,
-                ),
-            )
-        except AdapterFileRefusedError as error:
-            raise self._refusal(
-                principal,
-                INSTALL_OPERATION,
-                _Subject(checksum, error.name, error.version),
-                422,
-                error.code,
-                str(error),
-                details=error.details,
-            ) from None
-        try:
-            return checked.new_version(origin="api")
-        except ValidationError:
-            # The checks above hold every rule of the record; this answers a rule added there later.
-            raise self._refusal(
-                principal,
-                INSTALL_OPERATION,
-                _Subject(checksum, checked.name, checked.version),
-                422,
-                "adapter-declaration-invalid",
-                "the declaration states a value that an adapter version cannot record",
-            ) from None
-
-    def _exists(self, principal: Principal, subject: _Subject) -> ServiceAPIError:
-        return self._refusal(
-            principal,
-            INSTALL_OPERATION,
-            subject,
-            409,
-            "adapter-version-exists",
-            _EXISTS_MESSAGE.format(name=subject.name, version=subject.version),
-        )
-
     def _refusal(  # pylint: disable=too-many-arguments,too-many-positional-arguments
         self,
         principal: Principal,
@@ -1226,7 +807,7 @@ class AdapterActions:
         *,
         details: dict[str, Any] | None = None,
     ) -> ServiceAPIError:
-        """Record the refusal of an install or an activation with its code, and return the answer of the refusal."""
+        """Record the refusal of an install with its code, and return the answer of the refusal."""
         self._record_refusal(principal, operation, subject, outcome="rejected", cause=code)
         logger.info(
             "adapter action refused",
@@ -1255,6 +836,55 @@ class AdapterActions:
         self._access.projection.record_audit(event, secrets=self._secrets)
 
 
+def _new_version(
+    fetched: FetchedSource, adapter_source: StoredAdapterSource, *, reference: str, directory: str
+) -> NewAdapterVersion:
+    """Return the row of a fetched version, installed from ``adapter_source`` at ``reference``.
+
+    Raises:
+        ValidationError: the declaration states a value that a version row does not accept.
+    """
+    return NewAdapterVersion.model_validate(
+        {
+            "adapter_name": fetched.name,
+            "adapter_version": fetched.version,
+            "sha256": fetched.stored.sha256,
+            "declaration": fetched.source.declaration.model_dump(mode="json"),
+            "sync_versions": fetched.source.declaration.sync_versions,
+            "libraries": fetched.libraries,
+            "origin": "api",
+            "adapter_source_name": adapter_source.name,
+            "adapter_source_address": adapter_source.address,
+            "git_reference": reference,
+            "directory": directory,
+            "git_commit": fetched.commit,
+            "lock_sha256": fetched.lock_sha256,
+        }
+    )
+
+
+def _installed_event(actor: str, reason: str | None, now: datetime) -> Callable[[AdapterAction], AuditEvent]:
+    """Return the builder of the event of an install, which the transaction of the install writes."""
+
+    def build(action: AdapterAction) -> AuditEvent:
+        return adapter_event(
+            ADAPTER_INSTALLED,
+            actor=actor,
+            operation=INSTALL_OPERATION,
+            name=action.adapter_name,
+            version=action.adapter_version,
+            sha256=action.sha256,
+            from_version=action.previous_version,
+            reason=reason,
+            source_kind=action.source.kind,
+            git_commit=action.source.details.get("commit"),
+            invalid_configurations=len(action.configurations_not_valid),
+            created_at=now,
+        )
+
+    return build
+
+
 def _adapter_name(key: SortKey) -> str:
     """Return the adapter name that a cursor of the adapter list holds.
 
@@ -1276,7 +906,7 @@ def _normalized(text: str) -> str | None:
 
 def _source(kind: str, details: Mapping[str, str]) -> AdapterSourceResource:
     """Return the source of a history entry, with only the keys of its kind. Never a token."""
-    fields = ("sha256",) if kind == "archive" else ()
+    fields: tuple[str, ...] = ()
     if kind == "adapter-source":
         fields = ("adapter_source", "address", "reference", "directory", "commit")
     return AdapterSourceResource.model_validate({"kind": kind, **{key: details.get(key) for key in fields}})
@@ -1293,15 +923,13 @@ def _history_item(entry: HistoryEntry) -> AdapterHistoryItem:
         recorded_at=entry.recorded_at,
         reason=entry.reason,
         source=_source(entry.source_kind, entry.source),
-        build_job_id=entry.build_job_id,
         invalid_configurations=entry.invalid_configurations,
         file_kept=entry.file_kept,
-        reserved_name_override=entry.reserved_name_override,
     )
 
 
 def _answer(action: AdapterAction, *, libraries_checked: bool) -> AdapterActionAnswer:
-    """Return the answer of an install or an activation. A finding holds no message and no value of a setting."""
+    """Return the answer of an install. A finding holds no message and no value of a setting."""
     configurations = [
         AdapterActionConfiguration(
             config_id=item.config_id,
@@ -1338,64 +966,17 @@ def _answer(action: AdapterAction, *, libraries_checked: bool) -> AdapterActionA
         configurations_not_valid=configurations,
         summary=AdapterActionSummary(validated=action.validated, not_valid=len(configurations)),
         libraries_checked=libraries_checked,
-        reserved_name_override=action.source.reserved_name_override,
-    )
-
-
-def build_job_resource(job: BuildJob) -> BuildJobResource:
-    """Return the answer of ``GET /api/adapter-builds/{build_job_id}`` for one build job.
-
-    ``install`` is the body of the answer of the install that followed the build, or of its
-    refusal. Never a token, a password or output of a process: the row holds none.
-    """
-    adapter = None
-    if job.adapter_name is not None and job.adapter_version is not None:
-        adapter = BuildJobAdapter(name=job.adapter_name, version=job.adapter_version, sha256=job.sha256)
-    if job.source_kind == "archive":
-        details = {"sha256": job.archive_sha256 or ""}
-    else:
-        details = {
-            "adapter_source": job.adapter_source_name or "",
-            "address": job.adapter_source_address or "",
-            "reference": job.git_reference or "",
-            "directory": job.directory or "",
-            "commit": job.git_commit or "",
-        }
-    install = None if job.install_result is None else job.install_result.get("body")
-    return BuildJobResource(
-        build_job_id=job.build_job_id,
-        state=job.state,
-        cause=job.cause,
-        message=job.message,
-        adapter=adapter,
-        source=_source(job.source_kind, {key: value for key, value in details.items() if value}),
-        check=job.check,
-        requested_by=job.requested_by,
-        requested_at=job.requested_at,
-        started_at=job.started_at,
-        ended_at=job.ended_at,
-        install=dict(install) if isinstance(install, dict) else None,
     )
 
 
 def install_result(action: AdapterAction, *, libraries_checked: bool = True) -> dict[str, Any]:
-    """Return the status and the body of the answer of an install, as ``POST /api/adapters/install/file`` gives them.
+    """Return the status and the body of the answer of an install: ``201`` when the active version changed.
 
-    The build job of a worker records it, so ``GET /api/adapter-builds/{build_job_id}`` can show
-    the install that followed the build (contracts/http-api.md). A job that runs ``--check`` on an
-    adapter source records the answer of the check, with ``libraries_checked`` false (FR-055).
+    The install from an adapter source answers with it in the request (contracts/http-api.md).
     """
     changed = not action.check and action.outcome in {"registered", "restored"}
     status = _CHANGED_STATUS if changed else _UNCHANGED_STATUS
     return {"status": status, "body": _answer(action, libraries_checked=libraries_checked).model_dump(mode="json")}
-
-
-def refusal_result(status: int, code: str, message: str, details: Mapping[str, Any] | None = None) -> dict[str, Any]:
-    """Return the status and the error envelope of a refused install, as the route would answer it."""
-    error: dict[str, Any] = {"code": code, "message": message, "status": status}
-    if details:
-        error["details"] = dict(details)
-    return {"status": status, "body": {"error": error}}
 
 
 def _fingerprint(request: Mapping[str, object]) -> str:
@@ -1412,10 +993,32 @@ def _require_matching(stored: MutationReceipt, mutation: _Mutation) -> None:
         raise ServiceAPIError(409, "idempotency-conflict", _IDEMPOTENCY_CONFLICT_MESSAGE, mutation_id=stored.receipt_id)
 
 
+def _expired_event(now: datetime) -> Callable[[AdapterVersionChange], AuditEvent]:
+    """Return the builder of the event of the removal of a stored source by the expiry task (FR-021, FR-096).
+
+    The event is ``adapter.removed`` by the reserved actor ``sync:expiry``, with the operation of the
+    install whose transaction ran the expiry task (decision of T262).
+    """
+
+    def build(change: AdapterVersionChange) -> AuditEvent:
+        version = change.version
+        return adapter_event(
+            ADAPTER_REMOVED,
+            actor=EXPIRY_ACTOR,
+            operation=INSTALL_OPERATION,
+            name=version.adapter_name,
+            version=version.adapter_version,
+            sha256=version.sha256,
+            created_at=now,
+        )
+
+    return build
+
+
 def _action_event(
-    event_type: str, operation: str, principal: Principal, reason: str, now: datetime
+    event_type: str, operation: str, principal: Principal, reason: str | None, now: datetime
 ) -> Callable[[AdapterAction], AuditEvent]:
-    """Return the builder of the event of an install or an activation, which the store writes in its transaction."""
+    """Return the builder of the event of an install, which the store writes in its transaction."""
 
     def build(action: AdapterAction) -> AuditEvent:
         commit = action.source.details.get("commit")
@@ -1430,28 +1033,7 @@ def _action_event(
             reason=reason,
             source_kind=action.source.kind,
             git_commit=commit,
-            build_job_id=action.source.build_job_id,
             invalid_configurations=len(action.configurations_not_valid),
-            reserved_name_override=action.source.reserved_name_override,
-            created_at=now,
-        )
-
-    return build
-
-
-def _expired_event(operation: str, now: datetime) -> Callable[[AdapterVersionChange], AuditEvent]:
-    """Return the builder of the event of an automatic removal (FR-058), by the reserved actor ``sync:expiry``."""
-
-    def build(change: AdapterVersionChange) -> AuditEvent:
-        version = change.version
-        return adapter_event(
-            ADAPTER_REMOVED,
-            actor=EXPIRY_ACTOR,
-            operation=operation,
-            name=version.adapter_name,
-            version=version.adapter_version,
-            sha256=version.sha256,
-            reason=EXPIRY_REASON,
             created_at=now,
         )
 
@@ -1459,9 +1041,6 @@ def _expired_event(operation: str, now: datetime) -> Callable[[AdapterVersionCha
 
 
 __all__ = [
-    "ACTIVATE_OPERATION",
-    "BUILDS_DISABLED_CODE",
-    "BUILDS_DISABLED_MESSAGE",
     "FORBIDDEN_MESSAGE",
     "INFRAHUB_ADAPTER_NAME",
     "INSTALL_OPERATION",
@@ -1475,10 +1054,6 @@ __all__ = [
     "AdapterRegistrationSettings",
     "AdapterVersionDetail",
     "AdapterVersionResource",
-    "BuildJobResource",
-    "SourceAccepted",
-    "build_job_resource",
     "install_result",
     "process_adapter_settings",
-    "refusal_result",
 ]

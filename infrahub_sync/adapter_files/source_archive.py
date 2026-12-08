@@ -1,30 +1,27 @@
-"""The source archive of an adapter project: its rules, the refusals at send, and the packing of a directory.
+"""The rules of the source of an adapter project, and the files of a project directory.
 
 ``dev/specs/031-registered-adapters/contracts/adapter-file.md`` ("The source archive") states the rules.
-``infrahub-sync adapters install DIRECTORY`` packs a project with :func:`pack_project` and sends the
-archive (FR-060). The Sync API reads it with :func:`read_source_archive` before it stores anything, and
-refuses it with the code of the first rule that it breaks. The files of an adapter source, read from
-the tree of a commit, and the directory that ``adapters build`` reads pass :func:`check_source`, the
-same rules without the archive.
+The files of an adapter source, read from the tree of a commit, and the files of a project directory
+(:func:`project_files`, which the tests read) pass :func:`check_source`. No command packs a project
+and no route takes an uploaded source archive (FR-060 removed, T217). The size limits of a source
+(:func:`source_archive_limits`, ``INFRAHUB_SYNC_ADAPTER_SOURCE_MAX_BYTES``) apply to the tree that the
+Git reader reads.
 
 The rules, in the order in which they are applied:
 
-1. The archive rules of an adapter file and the limits: a source archive is at most 16 MiB
-   (``INFRAHUB_SYNC_ADAPTER_SOURCE_MAX_BYTES``) and at most the unpacked limits of an adapter file
-   (``adapter-source-too-large``); any other break is ``adapter-source-invalid``.
-2. The root holds ``uv.lock`` (``adapter-source-lock-missing``), ``pyproject.toml`` and
+1. The root holds ``uv.lock`` (``adapter-source-lock-missing``), ``pyproject.toml`` and
    ``infrahub-sync-adapter.json`` (``adapter-source-invalid``).
-3. The declaration can be read (``adapter-source-invalid``), then its name is not reserved
-   (``adapter-name-reserved``, through the ``reserved`` callable of the caller, FR-020).
-4. The root holds the three files and one directory, the top-level package that ``entry`` names, and
+2. The declaration can be read (``adapter-source-invalid``), then the ``reserved`` callable of the
+   caller refuses the name of an adapter that is part of Sync (``adapter-name-reserved``).
+3. The root holds the three files and one directory, the top-level package that ``entry`` names, and
    nothing else; no byte code, ``.pth``, ``sitecustomize.py`` or ``usercustomize.py``
    (``adapter-source-invalid``). The package holds no compiled code (``adapter-source-compiled-code``,
    FR-067).
-5. ``pyproject.toml`` states ``[project] name``, ``version`` and ``dependencies`` as static values
+4. ``pyproject.toml`` states ``[project] name``, ``version`` and ``dependencies`` as static values
    (``adapter-source-invalid``), and no ``installer-arguments`` in
    ``[tool.infrahub-sync.adapter-build]`` (``adapter-source-installer-arguments``, FR-066). Every other
    table, ``[build-system]`` and ``[tool.uv]`` among them, is not read.
-6. ``uv.lock`` can be read and agrees with ``pyproject.toml`` (``adapter-source-lock-unreadable``), and
+5. ``uv.lock`` can be read and agrees with ``pyproject.toml`` (``adapter-source-lock-unreadable``), and
    takes no library that the file may carry from a local path, a Git repository or an address
    (``adapter-source-local-path``, FR-075). ``infrahub-sync`` and the provided libraries are not
    carried, so their source is not read.
@@ -35,11 +32,8 @@ Nothing here imports or runs code of the project: the files are read as data.
 from __future__ import annotations
 
 import importlib
-import io
 import json
 import os
-import stat
-import zipfile
 from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
@@ -47,9 +41,7 @@ from typing import TYPE_CHECKING, Any, Final, Literal
 
 from infrahub_sync.adapter_files.archive import (
     DEFAULT_ARCHIVE_LIMITS,
-    AdapterFileError,
     ArchiveLimits,
-    read_members,
 )
 from infrahub_sync.adapter_files.declaration import DECLARATION_FILE_NAME, AdapterDeclarationError, parse_declaration
 from infrahub_sync.adapter_files.libraries import (
@@ -77,10 +69,8 @@ __all__ = [
     "SourceArchiveError",
     "check_source",
     "is_package_file",
-    "pack_project",
     "project_files",
     "project_package",
-    "read_source_archive",
     "source_archive_limits",
 ]
 
@@ -111,20 +101,14 @@ _INSTALLER_ARGUMENTS_KEY: Final = "installer-arguments"
 _STATIC_FIELDS: Final = ("name", "version", "dependencies")
 _LOCK_REMEDY: Final = "run `uv lock` in the project directory"
 _SHOWN_NAMES: Final = 5
-# A fixed time and mode for each member, so that the same files give the same archive and the same
-# SHA-256, which is the object key of a source archive.
-_FIXED_TIMESTAMP: Final = (1980, 1, 1, 0, 0, 0)
-_MEMBER_MODE: Final = (stat.S_IFREG | 0o644) << 16
-_UNIX: Final = 3
-_COMPRESSION_LEVEL: Final = 9
 
 
 class SourceArchiveError(ValueError):
     """A source breaks a rule of "The source archive" (contracts/adapter-file.md).
 
-    ``code`` is the code of the refusal (contracts/http-api.md, ``POST /api/adapters/install/source``
-    and "Build job causes"). ``details`` holds what a client shows without the message: ``field`` (the
-    member or the rule) for ``adapter-source-invalid``, ``limit`` and ``maximum`` for
+    ``code`` is the code of the refusal (contracts/http-api.md, "Build job causes"). ``details`` holds
+    what a client shows without the message: ``field`` (the member or the rule) for
+    ``adapter-source-invalid``, ``limit`` and ``maximum`` for
     ``adapter-source-too-large``, ``library`` for ``adapter-source-local-path``. A message holds the
     names and paths that the source states, and no other content of a file.
     """
@@ -318,8 +302,8 @@ def _project_table(content: bytes) -> tuple[str, str, tuple[str, ...]]:
         msg = (
             f"the {PROJECT_FILE_NAME} of the project states {_INSTALLER_ARGUMENTS_KEY} in the table "
             f"[{'.'.join(_BUILD_TABLE)}], which a build does not accept: a project cannot name a package index. "
-            "The deployment sets additional indexes on the build worker with "
-            "INFRAHUB_SYNC_BUILD_EXTRA_INDEX_URLS; remove the key"
+            "The deployment sets additional indexes for every adapter with "
+            "INFRAHUB_SYNC_RUNTIME_EXTRA_INDEX_URLS; remove the key"
         )
         raise SourceArchiveError(
             _INSTALLER_ARGUMENTS, msg, details={"field": f"{'.'.join(_BUILD_TABLE)}.{_INSTALLER_ARGUMENTS_KEY}"}
@@ -374,10 +358,9 @@ def check_source(
     """Apply the rules of a source to its files, in the order of the module docstring, and return the source.
 
     ``files`` maps each path, relative to the root of the project, to its bytes. ``provided`` holds
-    the names of the libraries that Sync provides. ``reserved`` refuses a reserved name with the
-    name and the version of the declaration: the Sync API and the build job pass
-    ``check_reserved_name`` of ``infrahub_sync/service/adapter_checks.py`` (FR-020), which raises
-    its own error; ``adapters build`` passes none.
+    the names of the libraries that Sync provides. ``reserved`` refuses a name with the name and the
+    version of the declaration: the build job passes ``check_sync_adapter_name`` of
+    ``infrahub_sync/service/adapter_checks.py``, which raises its own error.
 
     Raises:
         SourceArchiveError: the first rule that the source breaks.
@@ -402,37 +385,7 @@ def check_source(
     )
 
 
-def read_source_archive(
-    data: bytes,
-    *,
-    limits: ArchiveLimits,
-    provided: Collection[str],
-    reserved: Callable[[str, str], None] | None = None,
-) -> AdapterSource:
-    """Check a source archive with the archive rules and the rules of a source, and return the source.
-
-    ``limits`` are the limits of :func:`source_archive_limits`. The other arguments are those of
-    :func:`check_source`.
-
-    Raises:
-        SourceArchiveError: the first rule that the archive breaks.
-    """
-    try:
-        files = read_members(data, limits)
-    except AdapterFileError as error:
-        message = str(error).replace("adapter file", "source archive")
-        if error.limit is not None:
-            maximum = {
-                "file-bytes": limits.max_file_bytes,
-                "unpacked-bytes": limits.max_unpacked_bytes,
-                "members": limits.max_members,
-            }[error.limit]
-            raise SourceArchiveError(_TOO_LARGE, message, details={"limit": error.limit, "maximum": maximum}) from None
-        raise _invalid(message, "archive") from None
-    return check_source(files, provided=provided, reserved=reserved)
-
-
-# --- The packing of a project directory -----------------------------------------------------------
+# --- The files of a project directory ------------------------------------------------------------
 
 
 def _package_files(directory: Path, package: str) -> dict[str, bytes]:
@@ -459,7 +412,7 @@ def project_files(directory: Path) -> dict[str, bytes]:
 
     These are ``pyproject.toml``, ``uv.lock``, ``infrahub-sync-adapter.json`` and the regular files
     of the package that ``entry`` names. Nothing else is read: no virtual environment, no test, no
-    byte code and no symbolic link (contracts/cli.md, ``adapters install``).
+    byte code and no symbolic link.
 
     Raises:
         SourceArchiveError: ``adapter-source-lock-missing`` when the project has no ``uv.lock``, or
@@ -485,29 +438,3 @@ def project_files(directory: Path) -> dict[str, bytes]:
         msg = f"a file of the package {package!r} of the project cannot be read"
         raise _invalid(msg, package) from None
     return files
-
-
-def _zip_bytes(files: Mapping[str, bytes]) -> bytes:
-    """Write a zip archive that depends on the paths and the bytes of the files only."""
-    buffer = io.BytesIO()
-    with zipfile.ZipFile(buffer, "w") as archive:
-        for name in sorted(files):
-            entry = zipfile.ZipInfo(name, date_time=_FIXED_TIMESTAMP)
-            entry.create_system = _UNIX
-            entry.external_attr = _MEMBER_MODE
-            entry.compress_type = zipfile.ZIP_DEFLATED
-            archive.writestr(entry, files[name], compresslevel=_COMPRESSION_LEVEL)
-    return buffer.getvalue()
-
-
-def pack_project(directory: Path) -> bytes:
-    """Pack a project directory into a source archive, for ``infrahub-sync adapters install DIRECTORY``.
-
-    The members are sorted, with one timestamp and one file mode, so that the same files give the
-    same bytes. The Sync API applies the rules; the command refuses only a project with no
-    ``uv.lock`` before it sends anything (FR-060).
-
-    Raises:
-        SourceArchiveError: the errors of :func:`project_files`.
-    """
-    return _zip_bytes(project_files(directory))

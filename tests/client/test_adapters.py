@@ -1,8 +1,7 @@
 """The client methods of the adapters: each calls its route (spec 031, T137, contracts/http-api.md).
 
 The client runs on the base install, so these cases use a mock transport; the routes themselves
-are tested in ``tests/service/test_adapter_install.py``, ``test_adapter_activate_route.py`` and
-``test_adapter_history_route.py``.
+are tested in ``tests/service/test_adapter_install.py`` and ``test_adapter_history_route.py``.
 """
 
 from __future__ import annotations
@@ -16,8 +15,6 @@ import httpx
 import pytest
 
 from infrahub_sync.client import (
-    AdapterActionResource,
-    AdapterBuildResource,
     AdapterDetailResource,
     AdapterHistoryPage,
     AdapterPage,
@@ -28,13 +25,16 @@ from infrahub_sync.client import (
     ProtocolError,
     SyncClient,
 )
-from infrahub_sync.client import client as client_module
-from infrahub_sync.client.models import ADAPTER_NAME_PATTERN
+from infrahub_sync.client.models import (
+    ADAPTER_NAME_PATTERN,
+    AdapterActionResource,
+    AdapterHistoryEntryResource,
+    PrincipalResource,
+)
 from infrahub_sync.product_store import models as store_models
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
-    from pathlib import Path
 
 URL = "https://sync.example.test"
 BEARER = "bearer-value-1"
@@ -80,14 +80,13 @@ def _listed(name: str = "netbox", version: str = "1.5.0", **extra: object) -> di
             "activated_at": NOW.isoformat(),
         },
         "kept_versions": [version],
-        "newer_maintained_version": None,
         "configurations": 3,
         **extra,
     }
 
 
 def _action(**extra: object) -> dict[str, object]:
-    """Return the answer of an install or an activation, with one configuration that is not valid."""
+    """Return the answer of an install, with one configuration that is not valid."""
     return {
         "adapter": {"name": "netbox", "version": "1.5.0", "sha256": CHECKSUM},
         "previous_version": "1.4.0",
@@ -139,246 +138,26 @@ def _client(recorder: _Recorder) -> SyncClient:
     return SyncClient(URL, BEARER, transport=httpx.MockTransport(recorder))
 
 
-@pytest.fixture
-def adapter_file(tmp_path: Path) -> Path:
-    path = tmp_path / "netbox-1.5.0-py3-any.adapter.zip"
-    path.write_bytes(b"the bytes of an adapter file")
-    return path
-
-
 def test_the_adapter_name_pattern_of_the_client_is_the_one_of_the_store() -> None:
     assert ADAPTER_NAME_PATTERN == store_models.ADAPTER_NAME_PATTERN
 
 
-# --- The install of a prebuilt file -------------------------------------------------------------------
+# --- The install from an adapter source ---------------------------------------------
 
 
-def test_install_adapter_file_sends_the_bytes_the_reason_and_a_key_and_reads_the_warning(adapter_file: Path) -> None:
-    recorder = _Recorder(httpx.Response(201, json=_action()))
-
-    status, answer = _client(recorder).install_adapter_file(adapter_file, reason=REASON, idempotency_key="one-key")
-
-    assert status == 201
-    assert isinstance(answer, AdapterActionResource)
-    assert (answer.adapter.name, answer.adapter.version, answer.previous_version) == ("netbox", "1.5.0", "1.4.0")
-    (item,) = answer.configurations_not_valid
-    assert [(finding.code, finding.location) for finding in item.findings] == [
-        ("unknown-setting", "/configuration/source/settings/x")
-    ]
-    request = recorder.request
-    assert (request.method, request.url.path) == ("POST", "/api/adapters/install/file")
-    assert dict(request.url.params) == {"reason": REASON}
-    assert recorder.bodies == [b"the bytes of an adapter file"]
-    assert request.headers["Content-Type"] == "application/zip"
-    assert request.headers["Content-Length"] == str(len(b"the bytes of an adapter file"))
-    assert "Transfer-Encoding" not in request.headers
-    assert request.headers["Idempotency-Key"] == "one-key"
-    assert request.headers["Authorization"] == f"Bearer {BEARER}"
-
-
-def test_install_adapter_file_reads_the_file_in_parts(adapter_file: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """The file is sent as a stream: the request body is an iterator of parts, never the whole file."""
-    monkeypatch.setattr(client_module, "_UPLOAD_CHUNK_BYTES", 5)
-    parts: list[bytes] = []
-
-    class Transport(httpx.BaseTransport):
-        """Read the body part by part, as a network transport does. ``MockTransport`` reads it whole first."""
-
-        def handle_request(self, request: httpx.Request) -> httpx.Response:  # noqa: PLR6301
-            if request.url.path == "/api/version":
-                return httpx.Response(200, json=VERSION)
-            assert isinstance(request.stream, httpx.SyncByteStream)
-            parts.extend(request.stream)
-            return httpx.Response(201, json=_action())
-
-    SyncClient(URL, BEARER, transport=Transport()).install_adapter_file(adapter_file, reason=REASON)
-
-    assert parts == [b"the b", b"ytes ", b"of an", b" adap", b"ter f", b"ile"]
-
-
-def test_install_adapter_file_sends_check_and_makes_a_key_when_none_is_given(adapter_file: Path) -> None:
-    recorder = _Recorder(
-        httpx.Response(200, json=_action(check=True, history_id=None)), httpx.Response(200, json=_action())
-    )
-    client = _client(recorder)
-
-    status, answer = client.install_adapter_file(str(adapter_file), reason=REASON, check=True)
-    client.install_adapter_file(adapter_file, reason=REASON)
-
-    assert (status, answer.check, answer.history_id) == (200, True, None)
-    first, second = recorder.requests
-    assert dict(first.url.params) == {"reason": REASON, "check": "true"}
-    assert re.fullmatch(r"adapter-install-[0-9a-f]{32}", first.headers["Idempotency-Key"])
-    assert first.headers["Idempotency-Key"] != second.headers["Idempotency-Key"]
-
-
-@pytest.mark.parametrize(
-    ("status", "code", "details"),
-    [
-        (413, "adapter-file-too-large", {"limit": "file-bytes", "maximum": 10}),
-        (422, "adapter-declaration-invalid", {"field": "name"}),
-        (409, "adapter-version-exists", None),
-        (403, "forbidden", None),
-        (503, "object-store-unavailable", None),
-    ],
-)
-def test_install_adapter_file_raises_the_refusal_with_its_code_and_its_details(
-    adapter_file: Path, status: int, code: str, details: dict[str, object] | None
+@pytest.mark.parametrize("status", [201, 200])
+def test_install_from_adapter_source_sends_the_name_the_reference_and_the_directory_and_reads_the_answer(
+    status: int,
 ) -> None:
-    error: dict[str, object] = {"code": code, "message": "a message that the client does not keep", "status": status}
-    if details is not None:
-        error["details"] = details
-    recorder = _Recorder(httpx.Response(status, json={"error": error}))
-
-    with pytest.raises(APIError) as refused:
-        _client(recorder).install_adapter_file(adapter_file, reason=REASON)
-
-    assert (refused.value.status, refused.value.code, refused.value.details) == (status, code, details)
-    assert "a message" not in str(refused.value)
-
-
-@pytest.mark.parametrize(
-    ("arguments", "argument"),
-    [
-        ({"reason": None}, "reason"),
-        ({"reason": " padded"}, "reason"),
-        ({"reason": REASON, "check": "yes"}, "check"),
-        ({"reason": REASON, "idempotency_key": " "}, "idempotency_key"),
-    ],
-)
-def test_install_adapter_file_refuses_an_argument_before_any_request(
-    adapter_file: Path, arguments: dict[str, object], argument: str
-) -> None:
-    recorder = _Recorder()
-
-    with pytest.raises(ClientInputError) as refused:
-        _client(recorder).install_adapter_file(adapter_file, **arguments)  # ty: ignore[invalid-argument-type]
-
-    assert refused.value.argument == argument
-    assert recorder.requests == []
-
-
-def test_install_adapter_file_refuses_a_file_that_cannot_be_opened(tmp_path: Path) -> None:
-    recorder = _Recorder()
-    client = _client(recorder)
-
-    for path in (tmp_path / "missing.adapter.zip", tmp_path):
-        with pytest.raises(ClientInputError) as refused:
-            client.install_adapter_file(path, reason=REASON)
-        assert refused.value.argument == "path"
-        assert str(tmp_path) not in str(refused.value)
-    assert recorder.requests == []
-
-
-def test_install_adapter_file_refuses_an_answer_that_is_not_the_answer_of_an_install(adapter_file: Path) -> None:
-    recorder = _Recorder(httpx.Response(201, json={"name": "netbox"}))
-
-    with pytest.raises(ProtocolError):
-        _client(recorder).install_adapter_file(adapter_file, reason=REASON)
-
-
-# --- The install from a source archive and the build jobs ---------------------------------------------
-
-ARCHIVE = b"the bytes of a source archive"
-
-
-def _job(state: str = "waiting", **extra: object) -> dict[str, object]:
-    """Return the answer of the build job route."""
-    return {
-        "build_job_id": "build-1",
-        "state": state,
-        "cause": None,
-        "message": None,
-        "adapter": {"name": "netbox", "version": "1.5.0", "sha256": None},
-        "source": {"kind": "archive", "sha256": CHECKSUM},
-        "check": False,
-        "requested_by": "root",
-        "requested_at": NOW.isoformat(),
-        "started_at": None,
-        "ended_at": None,
-        "install": None,
-        **extra,
-    }
-
-
-def test_install_adapter_source_sends_the_archive_and_reads_the_build_job() -> None:
-    recorder = _Recorder(httpx.Response(202, json=_job()))
-
-    status, answer = _client(recorder).install_adapter_source(ARCHIVE, reason=REASON, idempotency_key="one-key")
-
-    assert status == 202
-    assert isinstance(answer, AdapterBuildResource)
-    assert (answer.build_job_id, answer.state, answer.ended, answer.install) == ("build-1", "waiting", False, None)
-    request = recorder.request
-    assert (request.method, request.url.path) == ("POST", "/api/adapters/install/source")
-    assert dict(request.url.params) == {"reason": REASON}
-    assert recorder.bodies == [ARCHIVE]
-    assert request.headers["Content-Type"] == "application/zip"
-    assert request.headers["Content-Length"] == str(len(ARCHIVE))
-    assert request.headers["Idempotency-Key"] == "one-key"
-
-
-def test_install_adapter_source_with_check_reads_the_answer_of_an_install() -> None:
-    answer_body = _action(check=True, history_id=None, libraries_checked=False)
-    answer_body["adapter"] = {"name": "netbox", "version": "1.5.0", "sha256": None}
-    recorder = _Recorder(httpx.Response(200, json=answer_body))
-
-    status, answer = _client(recorder).install_adapter_source(ARCHIVE, reason=REASON, check=True)
-
-    assert status == 200
-    assert isinstance(answer, AdapterActionResource)
-    assert (answer.libraries_checked, answer.adapter.sha256) == (False, None)
-    assert dict(recorder.request.url.params) == {"reason": REASON, "check": "true"}
-    assert re.fullmatch(r"adapter-install-[0-9a-f]{32}", recorder.request.headers["Idempotency-Key"])
-
-
-def test_install_adapter_source_raises_the_refusal_with_its_details() -> None:
-    error = {
-        "code": "adapter-source-local-path",
-        "message": "a message that the client does not keep",
-        "status": 422,
-        "details": {"library": "acme-lib"},
-    }
-    recorder = _Recorder(httpx.Response(422, json={"error": error}))
-
-    with pytest.raises(APIError) as refused:
-        _client(recorder).install_adapter_source(ARCHIVE, reason=REASON)
-
-    assert (refused.value.code, refused.value.details) == ("adapter-source-local-path", {"library": "acme-lib"})
-
-
-@pytest.mark.parametrize(
-    ("arguments", "argument"),
-    [
-        ({"archive": b"", "reason": REASON}, "archive"),
-        ({"archive": "text", "reason": REASON}, "archive"),
-        ({"archive": ARCHIVE, "reason": None}, "reason"),
-        ({"archive": ARCHIVE, "reason": REASON, "check": "yes"}, "check"),
-        ({"archive": ARCHIVE, "reason": REASON, "idempotency_key": " "}, "idempotency_key"),
-    ],
-)
-def test_install_adapter_source_refuses_an_argument_before_any_request(
-    arguments: dict[str, object], argument: str
-) -> None:
-    recorder = _Recorder()
-    archive = arguments.pop("archive")
-
-    with pytest.raises(ClientInputError) as refused:
-        _client(recorder).install_adapter_source(archive, **arguments)  # ty: ignore[invalid-argument-type]
-
-    assert refused.value.argument == argument
-    assert recorder.requests == []
-
-
-def test_install_from_adapter_source_sends_the_name_the_reference_and_the_directory() -> None:
-    source = {"kind": "adapter-source", "adapter_source": "opsmill", "reference": "adapter-netbox/1.5.0"}
-    recorder = _Recorder(httpx.Response(202, json=_job(adapter=None, source=source)))
+    """The Sync API fetches and installs in the request and answers with the install (T237); there is no build job."""
+    recorder = _Recorder(httpx.Response(status, json=_action()))
 
     answer = _client(recorder).install_from_adapter_source(
         "opsmill", "adapter-netbox/1.5.0", reason=REASON, directory="adapters/netbox", idempotency_key="one-key"
     )
 
-    assert (answer.build_job_id, answer.state) == ("build-1", "waiting")
+    assert isinstance(answer, AdapterActionResource)
+    assert (answer.adapter.name, answer.adapter.version, answer.history_id) == ("netbox", "1.5.0", "h-1")
     request = recorder.request
     assert (request.method, request.url.path) == ("POST", "/api/adapters/install/adapter-source")
     assert request.headers["Idempotency-Key"] == "one-key"
@@ -391,13 +170,102 @@ def test_install_from_adapter_source_sends_the_name_the_reference_and_the_direct
     }
 
 
+@pytest.mark.parametrize("check", [False, True], ids=["install", "check"])
+def test_install_from_adapter_source_without_a_reason_sends_null(*, check: bool) -> None:
+    """The reason is optional (product owner, 2026-12-08): a missing reason is sent as null, never as a text."""
+    recorder = _Recorder(httpx.Response(200, json=_action(check=check)))
+
+    _client(recorder).install_from_adapter_source(
+        "opsmill", "adapter-netbox/1.5.0", directory="adapters/netbox", check=check
+    )
+
+    body = json.loads(recorder.bodies[0])
+    assert "reason" in body
+    assert body["reason"] is None
+
+
+@pytest.mark.parametrize("reason", ["", " padded ", "line\nbreak", "x" * 513])
+def test_install_from_adapter_source_refuses_a_given_reason_outside_the_rules(reason: str) -> None:
+    recorder = _Recorder()
+
+    with pytest.raises(ClientInputError) as refused:
+        _client(recorder).install_from_adapter_source("opsmill", "v1", reason=reason, directory="adapters/a")
+
+    assert refused.value.argument == "reason"
+    assert recorder.requests == []
+
+
+def test_an_adapter_history_entry_without_a_reason_is_read_as_none() -> None:
+    entry = AdapterHistoryEntryResource.model_validate(
+        {
+            "history_id": "h-1",
+            "action": "install",
+            "version": "1.5.0",
+            "sha256": "ab" * 32,
+            "actor": "root",
+            "recorded_at": "2026-12-08T10:00:00+00:00",
+            "reason": None,
+            "source": {"kind": "adapter-source"},
+            "invalid_configurations": 0,
+            "file_kept": True,
+        }
+    )
+
+    assert entry.reason is None
+
+
+def test_install_from_adapter_source_waits_longer_than_the_fetch_time_limit_of_the_sync_api() -> None:
+    """The command waits for the one install request, whose fetch may take 600 seconds (contracts/http-api.md)."""
+    recorder = _Recorder(httpx.Response(201, json=_action()))
+
+    _client(recorder).install_from_adapter_source(
+        "opsmill", "adapter-netbox/1.5.0", reason=REASON, directory="adapters/netbox"
+    )
+
+    timeout = recorder.request.extensions["timeout"]
+    assert min(timeout["read"], timeout["write"]) > 600
+
+
+def test_install_from_adapter_source_with_check_reads_the_answer_of_the_check() -> None:
+    check = _action(check=True, history_id=None, adapter={"name": "netbox", "version": "1.5.0", "sha256": None})
+    recorder = _Recorder(httpx.Response(200, json=check))
+
+    answer = _client(recorder).install_from_adapter_source(
+        "opsmill", "v1.5.0", reason=REASON, directory="adapters/netbox", check=True
+    )
+
+    assert (answer.check, answer.history_id, answer.libraries_checked) == (True, None, True)
+    assert json.loads(recorder.bodies[0])["check"] is True
+
+
+def test_install_from_adapter_source_raises_the_refusal_of_the_sync_api() -> None:
+    refusal = {"error": {"code": "adapter-source-local-path", "message": "m", "status": 422}}
+    recorder = _Recorder(httpx.Response(422, json=refusal))
+
+    with pytest.raises(APIError) as refused:
+        _client(recorder).install_from_adapter_source("opsmill", "v1", reason=REASON, directory="adapters/netbox")
+
+    assert refused.value.code == "adapter-source-local-path"
+
+
+def test_install_from_adapter_source_needs_a_directory() -> None:
+    """FR-061: the directory is required; a call without one sends nothing."""
+    recorder = _Recorder()
+
+    with pytest.raises(TypeError):
+        _client(recorder).install_from_adapter_source("opsmill", "v1", reason=REASON)  # ty: ignore[missing-argument]
+
+    assert recorder.requests == []
+
+
 @pytest.mark.parametrize(
     ("arguments", "argument"),
     [
-        ({"adapter_source": "Not A Name", "reference": "v1"}, "adapter_source"),
-        ({"adapter_source": "opsmill", "reference": "--upload-pack=x"}, "reference"),
+        ({"adapter_source": "Not A Name", "reference": "v1", "directory": "adapters/a"}, "adapter_source"),
+        ({"adapter_source": "opsmill", "reference": "--upload-pack=x", "directory": "adapters/a"}, "reference"),
         ({"adapter_source": "opsmill", "reference": "v1", "directory": "../up"}, "directory"),
-        ({"adapter_source": "opsmill", "reference": "v1", "check": "yes"}, "check"),
+        ({"adapter_source": "opsmill", "reference": "v1", "directory": ""}, "directory"),
+        ({"adapter_source": "opsmill", "reference": "v1", "directory": "adapters/a", "check": "yes"}, "check"),
     ],
 )
 def test_install_from_adapter_source_refuses_an_argument_before_any_request(
@@ -412,86 +280,30 @@ def test_install_from_adapter_source_refuses_an_argument_before_any_request(
     assert recorder.requests == []
 
 
-def test_get_adapter_build_reads_one_job_and_its_install() -> None:
-    install = _action()
-    recorder = _Recorder(httpx.Response(200, json=_job("built", install=install)))
-
-    job = _client(recorder).get_adapter_build("build-1")
-
-    assert (job.state, job.ended, job.install) == ("built", True, install)
-    assert (recorder.request.method, recorder.request.url.path) == ("GET", "/api/adapter-builds/build-1")
+def test_the_client_has_no_call_that_reads_a_build_job() -> None:
+    """The build worker and its route are removed (spec 031, T248): an install answers in the request."""
+    assert not hasattr(SyncClient, "get_adapter_build")
+    assert not any("build" in name for name in dir(SyncClient))
 
 
-def test_get_adapter_build_refuses_a_text_that_is_not_an_identifier_and_raises_not_found() -> None:
-    recorder = _Recorder(
-        httpx.Response(404, json={"error": {"code": "adapter-build-not-found", "message": "m", "status": 404}})
-    )
-    client = _client(recorder)
-
-    with pytest.raises(ClientInputError) as refused:
-        client.get_adapter_build("../runs")
-    with pytest.raises(APIError) as missing:
-        client.get_adapter_build("build-2")
-
-    assert refused.value.argument == "build_job_id"
-    assert missing.value.code == "adapter-build-not-found"
+# --- The activation, removed ---------------------------------------------------------------------------
 
 
-# --- The activation -----------------------------------------------------------------------------------
+def test_the_client_has_no_method_that_uploads_an_adapter() -> None:
+    """T218: an install names an adapter source only (FR-060 and FR-063 removed)."""
+    assert not hasattr(SyncClient, "install_adapter_file")
+    assert not hasattr(SyncClient, "install_adapter_source")
 
 
-def test_activate_adapter_sends_the_version_the_reason_and_check_with_a_key() -> None:
-    recorder = _Recorder(httpx.Response(200, json=_action()), httpx.Response(200, json=_action(check=True)))
-    client = _client(recorder)
-
-    answer = client.activate_adapter("netbox", "1.4.0", reason=REASON, idempotency_key="one-key")
-    client.activate_adapter("netbox", "1.4.0", reason=REASON, check=True)
-
-    assert isinstance(answer, AdapterActionResource)
-    first, second = recorder.requests
-    assert (first.method, first.url.path) == ("POST", "/api/adapters/netbox/activate")
-    assert json.loads(recorder.bodies[0]) == {"version": "1.4.0", "reason": REASON, "check": False}
-    assert json.loads(recorder.bodies[1]) == {"version": "1.4.0", "reason": REASON, "check": True}
-    assert first.headers["Idempotency-Key"] == "one-key"
-    assert re.fullmatch(r"adapter-activate-[0-9a-f]{32}", second.headers["Idempotency-Key"])
+def test_the_principal_has_no_setting_of_source_builds() -> None:
+    """T218: ``source_builds`` and ``prebuilt_installs`` of ``GET /api/me`` are removed (FR-068b removed)."""
+    assert {"source_builds", "prebuilt_installs"}.isdisjoint(PrincipalResource.model_fields)
 
 
-@pytest.mark.parametrize(
-    ("status", "code"),
-    [
-        (404, "adapter-version-not-found"),
-        (409, "adapter-version-not-kept"),
-        (409, "adapter-version-active"),
-        (422, "adapter-sync-version-unsupported"),
-    ],
-)
-def test_activate_adapter_raises_the_refusal_with_its_code(status: int, code: str) -> None:
-    error = {"code": code, "message": "a message", "status": status, "details": {"findings": []}}
-    recorder = _Recorder(httpx.Response(status, json={"error": error}))
-
-    with pytest.raises(APIError) as refused:
-        _client(recorder).activate_adapter("netbox", "1.4.0", reason=REASON)
-
-    assert (refused.value.status, refused.value.code) == (status, code)
-
-
-@pytest.mark.parametrize(
-    ("arguments", "argument"),
-    [
-        ({"name": "NetBox", "version": "1.0.0", "reason": REASON}, "name"),
-        ({"name": "netbox", "version": "", "reason": REASON}, "version"),
-        ({"name": "netbox", "version": "1.0.0", "reason": ""}, "reason"),
-        ({"name": "netbox", "version": "1.0.0", "reason": REASON, "check": 1}, "check"),
-    ],
-)
-def test_activate_adapter_refuses_an_argument_before_any_request(arguments: dict[str, object], argument: str) -> None:
-    recorder = _Recorder()
-
-    with pytest.raises(ClientInputError) as refused:
-        _client(recorder).activate_adapter(**arguments)  # ty: ignore[invalid-argument-type]
-
-    assert refused.value.argument == argument
-    assert recorder.requests == []
+def test_the_client_has_no_method_that_activates_a_version() -> None:
+    """FR-056 is removed: an earlier version is made active again by an install of its tag (FR-051)."""
+    assert not hasattr(SyncClient, "activate_adapter")
+    assert not any("activate" in name for name in dir(SyncClient))
 
 
 # --- The reads ----------------------------------------------------------------------------------------
@@ -589,7 +401,7 @@ def test_get_adapter_reads_the_versions_and_the_configurations_that_are_not_vali
 def test_adapter_history_reads_one_page_newest_first() -> None:
     entry = {
         "history_id": "h-2",
-        "action": "activate",
+        "action": "install",
         "version": "1.4.0",
         "previous_version": "1.5.0",
         "sha256": CHECKSUM,
@@ -597,7 +409,6 @@ def test_adapter_history_reads_one_page_newest_first() -> None:
         "recorded_at": NOW.isoformat(),
         "reason": "1.5.0 breaks netbox-lab",
         "source": {"kind": "file"},
-        "build_job_id": None,
         "invalid_configurations": 0,
         "file_kept": True,
     }
@@ -607,7 +418,7 @@ def test_adapter_history_reads_one_page_newest_first() -> None:
 
     assert isinstance(page, AdapterHistoryPage)
     assert [(item.action, item.version, item.actor, item.source.kind) for item in page.items] == [
-        ("activate", "1.4.0", "root", "file")
+        ("install", "1.4.0", "root", "file")
     ]
     assert (recorder.request.url.path, dict(recorder.request.url.params)) == (
         "/api/adapters/netbox/history",
@@ -651,9 +462,7 @@ def test_get_adapter_version_refuses_an_argument_before_any_request(name: str, v
     assert recorder.requests == []
 
 
-# --- remove_adapter_version ------------------------------------------------------------------------
-
-CONFIG = "c-" + "1" * 32
+# --- remove_adapter_version (decision of the product owner of 2026-12-08) ---------------------------
 
 
 def test_remove_adapter_version_sends_the_reason_in_the_query_and_reads_the_removed_version() -> None:
@@ -672,6 +481,17 @@ def test_remove_adapter_version_sends_the_reason_in_the_query_and_reads_the_remo
     assert recorder.bodies == [b""]
 
 
+@pytest.mark.parametrize("reason", [None, "omitted"], ids=["none", "omitted"])
+def test_remove_adapter_version_without_a_reason_sends_no_reason(reason: str | None) -> None:
+    """The reason is optional (product owner, 2026-12-08): a query parameter has no null, so none is sent."""
+    recorder = _Recorder(httpx.Response(200, json=_adapter(state="removed")))
+    arguments = {} if reason == "omitted" else {"reason": reason}
+
+    _client(recorder).remove_adapter_version("netbox", "1.5.0", **arguments)
+
+    assert dict(recorder.request.url.params) == {}
+
+
 def test_remove_adapter_version_quotes_the_version_and_makes_a_key_for_each_call() -> None:
     recorder = _Recorder(
         httpx.Response(200, json=_adapter("1.5.0+local", state="removed")),
@@ -688,26 +508,10 @@ def test_remove_adapter_version_quotes_the_version_and_makes_a_key_for_each_call
     assert first.headers["Idempotency-Key"] != second.headers["Idempotency-Key"]
 
 
-def test_remove_adapter_version_raises_the_refusal_with_the_configurations_and_the_schedules() -> None:
-    details = {
-        "configurations": [{"config_id": CONFIG, "name": "netbox-prod", "registry_version": 7}],
-        "schedules": [{"schedule_id": "s-" + "1" * 32, "name": "nightly"}],
-    }
-    error = {
-        "code": "adapter-version-in-use",
-        "message": "a message that the client does not keep",
-        "status": 409,
-        "details": details,
-    }
-    recorder = _Recorder(httpx.Response(409, json={"error": error}))
-
-    with pytest.raises(APIError) as refused:
-        _client(recorder).remove_adapter_version("netbox", "1.5.0", reason="cleanup")
-
-    assert (refused.value.status, refused.value.code, refused.value.details) == (409, "adapter-version-in-use", details)
-
-
-@pytest.mark.parametrize(("status", "code"), [(404, "adapter-version-not-found"), (403, "forbidden")])
+@pytest.mark.parametrize(
+    ("status", "code"),
+    [(409, "adapter-version-active"), (404, "adapter-version-not-found"), (403, "forbidden")],
+)
 def test_remove_adapter_version_raises_the_refusal_with_its_code(status: int, code: str) -> None:
     error = {"code": code, "message": "a message that the client does not keep", "status": status}
     recorder = _Recorder(httpx.Response(status, json={"error": error}))
@@ -723,7 +527,6 @@ def test_remove_adapter_version_raises_the_refusal_with_its_code(status: int, co
     [
         ({"name": "Not A Name", "version": "1.5.0", "reason": "cleanup"}, "name"),
         ({"name": "netbox", "version": "not a version", "reason": "cleanup"}, "version"),
-        ({"name": "netbox", "version": "1.5.0", "reason": None}, "reason"),
         ({"name": "netbox", "version": "1.5.0", "reason": ""}, "reason"),
         ({"name": "netbox", "version": "1.5.0", "reason": " padded "}, "reason"),
         ({"name": "netbox", "version": "1.5.0", "reason": "x" * 513}, "reason"),

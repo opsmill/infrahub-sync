@@ -201,6 +201,13 @@ def _require_distinct_paths(files: list[str], directories: set[str]) -> None:
         raise _unreadable(msg)
 
 
+def check_member_names(names: list[str]) -> None:
+    """Check that the files of a runtime directory can be written without aliases."""
+    for name in names:
+        _require_member_name(name)
+    _require_distinct_paths(names, set())
+
+
 def _checked_files(archive: zipfile.ZipFile, limits: ArchiveLimits) -> list[zipfile.ZipInfo]:
     """Check the directory of the archive, and return the entries that are files, sorted by name.
 
@@ -253,9 +260,10 @@ def _open_checked(file: bytes | Path, limits: ArchiveLimits) -> Iterator[tuple[z
             yield archive, _checked_files(archive, limits)
 
 
-def _distribution(archive: zipfile.ZipFile, directory: str, present: frozenset[str]) -> CarriedDistribution:
+def carried_distribution(
+    distribution: PathDistribution, directory: str, present: frozenset[str]
+) -> CarriedDistribution:
     """Read the text files of one ``*.dist-info`` directory. This parses text and imports nothing."""
-    distribution = PathDistribution(zipfile.Path(archive, f"{directory}/"))
     name: str | None = None
     version: str | None = None
     requires: tuple[str, ...] = ()
@@ -308,7 +316,10 @@ def read_archive(file: bytes | Path, limits: ArchiveLimits) -> ArchiveView:
             }
         )
         try:
-            distributions = tuple(_distribution(archive, directory, present) for directory in directories)
+            distributions = tuple(
+                carried_distribution(PathDistribution(zipfile.Path(archive, f"{directory}/")), directory, present)
+                for directory in directories
+            )
         except (ValueError, csv.Error):
             # A metadata file that is not text, or that the metadata reader cannot parse.
             msg = "a metadata file of a carried library in the adapter file cannot be read"
@@ -320,56 +331,6 @@ def read_archive(file: bytes | Path, limits: ArchiveLimits) -> ArchiveView:
             unpacked_bytes=sum(entry.file_size for entry in entries),
             record_mismatches=_record_mismatches(archive, present),
         )
-
-
-def read_members(file: bytes, limits: ArchiveLimits) -> dict[str, bytes]:
-    """Check a zip archive with the archive rules of an adapter file, and return the content of each file.
-
-    The source archive of an adapter project follows the same rules (contracts/adapter-file.md, "The
-    source archive"). The limits are enforced on the directory of the archive and again on the bytes
-    that are read. Nothing is written to a disk.
-
-    Raises:
-        AdapterFileError: with the code ``adapter-file-unreadable`` or ``adapter-file-too-large``.
-    """
-    with _open_checked(file, limits) as (archive, entries), _reading():
-        members: dict[str, bytes] = {}
-        read = 0
-        for entry in entries:
-            chunks: list[bytes] = []
-            with archive.open(entry) as source:
-                while chunk := source.read(_CHUNK_BYTES):
-                    read += len(chunk)
-                    if read > limits.max_unpacked_bytes:
-                        msg = f"the adapter file unpacks to more than the limit of {limits.max_unpacked_bytes} bytes"
-                        raise _too_large(msg, "unpacked-bytes")
-                    chunks.append(chunk)
-            members[entry.filename] = b"".join(chunks)
-        return members
-
-
-@dataclass(frozen=True)
-class ExpectedFile:
-    """What one file of an unpacked adapter file must hold: its size, its CRC-32 and its SHA-256."""
-
-    size: int
-    crc32: int
-    sha256: bytes
-
-
-@dataclass(frozen=True)
-class ExpectedTree:
-    """What :func:`unpack` writes for an adapter file, read from the archive (research R24).
-
-    ``files`` maps the path of each file, with ``/`` as separator, to what it must hold.
-    ``directories`` holds the path of each directory that :func:`unpack` creates below the
-    directory it unpacks into: the parents of the files. A directory entry of the archive with no
-    file below it is not created, so it is not listed.
-    """
-
-    files: dict[str, ExpectedFile]
-    directories: frozenset[str]
-    unpacked_bytes: int
 
 
 _RECORD_HASH_PREFIX: Final = "sha256="
@@ -417,11 +378,7 @@ def _member_digest(archive: zipfile.ZipFile, name: str) -> bytes:
 
 
 def _record_mismatches(archive: zipfile.ZipFile, present: frozenset[str]) -> tuple[str, ...]:
-    """Return, sorted, each file whose SHA-256 differs from a ``RECORD`` line that names it.
-
-    These are the lines that :func:`expected_tree` takes a SHA-256 from, so a file that passes
-    this check gives :func:`expected_tree` the SHA-256 of its own content.
-    """
+    """Return, sorted, each file whose SHA-256 differs from a ``RECORD`` line that names it."""
     digests: dict[str, bytes] = {}
     mismatches: set[str] = set()
     for name, recorded in _record_lines(archive, present):
@@ -430,38 +387,6 @@ def _record_mismatches(archive: zipfile.ZipFile, present: frozenset[str]) -> tup
         if digests[name] != recorded:
             mismatches.add(name)
     return tuple(sorted(mismatches))
-
-
-def expected_tree(file: bytes, limits: ArchiveLimits) -> ExpectedTree:
-    """Return what :func:`unpack` writes for ``file``, without writing anything (research R24).
-
-    The size and the CRC-32 of each file come from the directory of the archive. The SHA-256 comes
-    from the ``RECORD`` of its ``*.dist-info`` directory when that names one, and otherwise from the
-    member, which is decompressed. ``RECORD`` is not checked against the members here: registration
-    and the build command refuse a file with a ``RECORD`` line that differs from its member
-    (``adapter-file-record-mismatch``, :attr:`ArchiveView.record_mismatches`).
-
-    Raises:
-        AdapterFileError: with the code ``adapter-file-unreadable`` or ``adapter-file-too-large``.
-    """
-    with _open_checked(file, limits) as (archive, entries), _reading():
-        present = frozenset(entry.filename for entry in entries)
-        recorded = dict(_record_lines(archive, present))
-        files: dict[str, ExpectedFile] = {}
-        directories: set[str] = set()
-        for entry in entries:
-            name = entry.filename
-            components = name.split("/")
-            directories.update("/".join(components[:depth]) for depth in range(1, len(components)))
-            digest = recorded.get(name)
-            if digest is None:
-                digest = hashlib.sha256(archive.read(entry)).digest()
-            files[name] = ExpectedFile(size=entry.file_size, crc32=entry.CRC, sha256=digest)
-    return ExpectedTree(
-        files=files,
-        directories=frozenset(directories),
-        unpacked_bytes=sum(expected.size for expected in files.values()),
-    )
 
 
 def _write_members(

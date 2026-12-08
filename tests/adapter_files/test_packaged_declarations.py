@@ -10,15 +10,10 @@ modules are not imported on every Python version of the unit tier.
 
 The NetBox, Nautobot, Prometheus, ACI, Slurp'it, Peering Manager and IP Fabric declarations left
 the Sync package with their adapters (spec 031, T063, T064, T067, T068, T070, T066 and T072). Their
-facts are literal in ``tests/adapters_parity/test_netbox_project.py``,
-``tests/adapters_parity/test_nautobot_project.py``, ``tests/adapters_parity/test_prometheus_project.py``,
-``tests/adapters_parity/test_aci_project.py``, ``tests/adapters_parity/test_slurpitsync_project.py``,
-``tests/adapters_parity/test_peeringmanager_project.py`` and
-``tests/adapters_parity/test_ipfabricsync_project.py``, which check the declaration of each adapter
-file against them. The generic REST API declaration left with T065 and came back with T147 (FR-076):
-it is stored next to the Infrahub declaration, ``infrahub_sync/adapters/genericrestapi.adapter.json``.
-The methods of the v2 conversion are checked against the declaration of the Sync package or of the
-project of each adapter.
+projects and the parity tests of their declarations are in ``opsmill/infrahub-sync-adapters`` (T279).
+The generic REST API declaration left with its adapter too (T282); the tests hold a copy in
+``tests/fixtures/maintained_adapters/genericrestapi.adapter.json``. The methods of the v2 conversion
+are checked against the declaration of the Sync package or of each maintained adapter.
 """
 
 from __future__ import annotations
@@ -28,7 +23,6 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from infrahub_sync import execution
 from infrahub_sync.adapter_files.declaration import (
     RELATIVE_MAPPING_ENDPOINTS,
     PackagedDeclaration,
@@ -46,7 +40,7 @@ from infrahub_sync.configuration.capabilities import (
     credential_field_map,
 )
 from infrahub_sync.configuration.conversion_authentication import V2_AUTHENTICATION_METHODS
-from tests.declaration_sources import PROJECT_ADAPTER_NAMES, project_declaration
+from tests.declaration_sources import PROJECT_ADAPTER_NAMES, InMemoryDeclarationSource, project_declaration
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -61,7 +55,7 @@ pytestmark = pytest.mark.registered_declarations_only
 REPO_ROOT = Path(__file__).resolve().parents[2]
 ADAPTERS = REPO_ROOT / "infrahub_sync" / "adapters"
 DECLARATION_FILES = {
-    "genericrestapi": ADAPTERS / "genericrestapi.adapter.json",
+    "genericrestapi": REPO_ROOT / "tests" / "fixtures" / "maintained_adapters" / "genericrestapi.adapter.json",
     "infrahub": ADAPTERS / "infrahub.adapter.json",
 }
 
@@ -126,17 +120,6 @@ CREDENTIAL_FIELDS_BY_METHOD: dict[str, dict[str, Any]] = {
     "genericrestapi": _REST_METHODS,
 }
 
-# `ADAPTER_CREDENTIAL_ENV_VARS` as it was. An adapter that is absent had no hint.
-CREDENTIAL_ENVIRONMENT_HINTS: dict[str, tuple[str, ...]] = {
-    "infrahub": ("INFRAHUB_ADDRESS", "INFRAHUB_API_TOKEN"),
-    "genericrestapi": (
-        "GENERICRESTAPI_URL",
-        "GENERICRESTAPI_TOKEN",
-        "GENERICRESTAPI_USERNAME",
-        "GENERICRESTAPI_PASSWORD",
-    ),
-}
-
 AUTH_METHODS: tuple[object, ...] = (
     None,
     "token",
@@ -163,7 +146,8 @@ def _maintained_declaration(name: str) -> AdapterDeclaration:
 def test_there_is_one_declaration_for_each_adapter_of_the_table() -> None:
     assert sorted(DECLARATION_FILES) == NAMES
     assert len(NAMES) == 2
-    assert list(PACKAGED_DECLARATIONS.names()) == NAMES
+    # The generic REST API adapter left the Sync package (T282); its declaration is a fixture of the tests.
+    assert list(PACKAGED_DECLARATIONS.names()) == ["infrahub"]
 
 
 def test_the_sync_package_has_no_declarations_directory() -> None:
@@ -176,9 +160,9 @@ def test_a_declaration_has_the_name_of_its_file(name: str) -> None:
     assert _declaration(name).name == name
 
 
-@pytest.mark.parametrize("name", NAMES)
-def test_the_packaged_source_gives_the_declaration_of_the_file(name: str) -> None:
-    assert PACKAGED_DECLARATIONS.get(name) == _declaration(name)
+def test_the_packaged_source_gives_the_declaration_of_the_file() -> None:
+    assert PACKAGED_DECLARATIONS.get("infrahub") == _declaration("infrahub")
+    assert PACKAGED_DECLARATIONS.get("genericrestapi") is None
 
 
 # --- BUILTIN_ADAPTER_CAPABILITIES ----------------------------------------------------------------
@@ -298,39 +282,14 @@ def test_a_declaration_gives_the_credential_field_map_of_the_tables(name: str, m
     expected = _expected_field_map(name, method)
 
     from_source = _field_map_or_refusal(
-        lambda: credential_field_map(name, settings, declarations=PACKAGED_DECLARATIONS)
+        lambda: credential_field_map(
+            name, settings, declarations=InMemoryDeclarationSource(_declaration(item) for item in NAMES)
+        )
     )
     from_declaration = _field_map_or_refusal(lambda: declared_credential_field_map(_declaration(name), settings))
 
     assert from_source == expected
     assert from_declaration == expected
-
-
-# --- ADAPTER_CREDENTIAL_ENV_VARS -----------------------------------------------------------------
-
-
-@pytest.mark.parametrize("name", NAMES)
-def test_a_declaration_states_the_environment_hints_of_the_table(name: str) -> None:
-    assert _declaration(name).credential_environment_hints == CREDENTIAL_ENVIRONMENT_HINTS.get(name, ())
-
-
-def test_the_environment_hint_table_names_no_other_adapter() -> None:
-    """Each packaged adapter has a hint; the other source adapters left the Sync package (T063 to T072)."""
-    assert set(CREDENTIAL_ENVIRONMENT_HINTS) == set(NAMES)
-
-
-@pytest.mark.parametrize("name", NAMES)
-def test_the_missing_credential_hint_names_the_variables_of_the_declaration(name: str) -> None:
-    detail = f"Error initializing {name.capitalize()}Adapter: the token must be specified"
-    variables = CREDENTIAL_ENVIRONMENT_HINTS.get(name, ())
-
-    hint = execution._missing_credential_hint(detail, PACKAGED_DECLARATIONS)
-
-    if not variables:
-        assert not hint
-        return
-    joined = " and ".join(variables) if len(variables) < 3 else ", ".join(variables[:-1]) + f", and {variables[-1]}"
-    assert hint == f" Set the runner-environment variables {joined}."
 
 
 # --- The rule gives the findings of the function it replaces -------------------------------------

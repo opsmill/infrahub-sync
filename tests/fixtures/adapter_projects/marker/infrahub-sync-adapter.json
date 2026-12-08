@@ -18,6 +18,5 @@
     "adapter": "infrahub_sync_marker.adapter:MarkerAdapter",
     "model": "infrahub_sync_marker.adapter:MarkerModel"
   },
-  "credential_environment_hints": [],
   "request_error_modules": []
 }

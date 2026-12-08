@@ -10,26 +10,23 @@ import { useNavigate, useSearch } from "@tanstack/react-router";
 import { type ReactNode, useRef, useState } from "react";
 import { cn } from "tailwind-variants";
 
-import { adapterBuildQuery, adapterSourcesQuery, adaptersQuery, meQuery } from "#/api/queries";
-import type { Adapter, AdapterSource, BuildJob } from "#/api/types";
+import { useInvalidateAdapters } from "#/api/actions";
+import { adapterSourcesQuery, adaptersQuery, meQuery } from "#/api/queries";
+import type { Adapter, AdapterSource } from "#/api/types";
 import { FOCUS_RAC } from "#/components/classes";
 import { Bar, ErrorPanel, Notice } from "#/components/page";
 import { originOf, type SideSource, sideSources } from "#/domain/adapters";
 import { formatRelative, useNow } from "#/lib/time";
 import { useDocumentTitle } from "#/lib/title";
 
-import { BuildPanel } from "./BuildPanel";
+import { AnswerPanel, type InstallOutcome } from "./AnswerPanel";
 import { InListFrame } from "./parts";
 import { AddSourceForm, type InstallPreset, SourceInstall } from "./SourceForms";
 import { keyOf, type Selected, searchOf, selectedOf } from "./search";
 import { UpdatePanel } from "./UpdatePanel";
-import { type Dropped, ZipDrop, ZipReview } from "./ZipParts";
 
 /** What is open in the list of the selected entry. */
-type Open =
-  | { type: "install"; preset?: InstallPreset }
-  | { type: "update"; name: string }
-  | { type: "zip"; dropped: Dropped; round: number };
+type Open = { type: "install"; preset?: InstallPreset } | { type: "update"; name: string };
 
 const originKey = (adapter: Adapter): string => {
   const origin = originOf(adapter);
@@ -99,7 +96,6 @@ function sourceLine(adapter: Adapter): ReactNode {
   const a = adapter.active;
   const s = a?.source;
   if (!a || !s) return "no active version";
-  if (s.kind === "image") return "from the Sync image";
   if (s.kind === "adapter-source")
     return (
       <>
@@ -112,9 +108,7 @@ function sourceLine(adapter: Adapter): ReactNode {
         )}
       </>
     );
-  if (s.kind === "file")
-    return a.reserved_name_override ? "prebuilt file under a reserved name" : "prebuilt file";
-  return "source archive";
+  return null;
 }
 
 function AdapterRow({
@@ -131,6 +125,8 @@ function AdapterRow({
   children?: ReactNode;
 }) {
   const a = adapter.active;
+  // The install of a listed version that a start could not make, with its cause (FR-097, T257).
+  const pending = adapter.pending_install;
   const origin = originOf(adapter);
   return (
     <li className={cn(children && "bg-content-muted/50")}>
@@ -170,8 +166,20 @@ function AdapterRow({
             )}
             <span className="tabular-nums">{adapter.configurations}</span>{" "}
             {adapter.configurations === 1 ? "configuration" : "configurations"}
-            {adapter.newer_maintained_version && (
-              <> · {adapter.newer_maintained_version} added by a start, not active</>
+            {a && (
+              <>
+                {" "}
+                · ready on <span className="tabular-nums">{a.ready_workers}</span>{" "}
+                {a.ready_workers === 1 ? "sync worker" : "sync workers"}
+              </>
+            )}
+            {pending && (
+              <>
+                {" "}
+                · pending {pending.kind === "migration" ? "migration to" : "install of"}{" "}
+                <span className="font-mono tabular-nums">{pending.version}</span>:{" "}
+                <span className="font-mono">{pending.cause}</span>
+              </>
             )}
           </p>
         </div>
@@ -203,19 +211,9 @@ function SourceFacts({ source, count }: { source: SideSource; count: number }) {
   );
 }
 
-const HEADINGS: Record<"all" | "image" | "files", { title: string; text: string }> = {
-  all: {
-    title: "All adapters",
-    text: "Choose where to install from on the side: an adapter source, or a .zip file.",
-  },
-  image: {
-    title: "Sync image",
-    text: "Shipped with this version of Sync. Update one from the OpsMill repository, or with its release file.",
-  },
-  files: {
-    title: "Uploaded files",
-    text: "Prebuilt files and source archives. The page reads each .zip to tell which.",
-  },
+const ALL_HEADING = {
+  title: "All adapters",
+  text: "Choose an adapter source on the side to install from it.",
 };
 
 /** The Adapters page. */
@@ -227,15 +225,16 @@ export function AdaptersPage() {
   const now = useNow();
   const me = useQuery(meQuery());
   const administrator = me.data?.administrator === true;
-  const prebuiltInstalls = me.data !== undefined && me.data.prebuilt_installs !== false;
-  const sourceBuilds = me.data?.source_builds !== false;
   const adapters = useQuery(adaptersQuery());
   // Only an administrator may read the adapter sources (FR-090).
   const sources = useQuery({ ...adapterSourcesQuery(), enabled: administrator });
   const [open, setOpen] = useState<{ key: string; value: Open }>();
+  // The answer of the last install or check. It stays above the list in every side entry.
+  const [outcome, setOutcome] = useState<InstallOutcome>();
+  const invalidate = useInvalidateAdapters();
   const headingRef = useRef<HTMLHeadingElement>(null);
 
-  const selected = selectedOf(search, administrator && sourceBuilds, prebuiltInstalls);
+  const selected = selectedOf(search, administrator);
   const selectedKey = keyOf(selected);
   const list = adapters.data ?? [];
   const saved = administrator ? sources.data : undefined;
@@ -251,19 +250,16 @@ export function AdaptersPage() {
       : list.filter((a) => originKey(a) === selectedKey);
 
   function canUpdate(adapter: Adapter) {
-    if (prebuiltInstalls) return true;
     const origin = adapter.active?.source;
     return (
-      sourceBuilds &&
-      (origin?.kind === "image" ||
-        (origin?.kind === "adapter-source" &&
-          side.some((item) => item.saved && item.name === origin.adapter_source)))
+      origin?.kind === "adapter-source" &&
+      side.some((item) => item.saved && item.name === origin.adapter_source)
     );
   }
 
   function choose(next: Selected) {
     setOpen(undefined);
-    void navigate({ to: "/adapters", search: searchOf(next, search.build) });
+    void navigate({ to: "/adapters", search: searchOf(next) });
   }
 
   /** Closes what is open and returns the focus to the control that opened it. */
@@ -275,15 +271,11 @@ export function AdaptersPage() {
     });
   }
 
-  /** The page follows a new build job: it is in the address, so it outlives this view. */
-  function follow(job: BuildJob) {
-    client.setQueryData(adapterBuildQuery(job.build_job_id).queryKey, job);
+  /** Shows the answer of an install or a check; the list shows a new active version. */
+  function answered(next: InstallOutcome) {
     setOpen(undefined);
-    void navigate({
-      to: "/adapters",
-      search: searchOf(selected, job.build_job_id),
-      replace: true,
-    });
+    setOutcome(next);
+    void invalidate();
   }
 
   function sourceAdded(item: AdapterSource) {
@@ -292,33 +284,12 @@ export function AdaptersPage() {
     );
   }
 
-  const buildPanel = search.build ? (
-    <BuildPanel
-      key={search.build}
-      buildJobId={search.build}
-      canBuild={administrator && sourceBuilds}
-      canChangeTag={(job) =>
-        job.source.kind === "adapter-source" &&
-        side.some((s) => s.saved && s.name === job.source.adapter_source)
-      }
-      onClose={() => void navigate({ to: "/adapters", search: searchOf(selected), replace: true })}
-      onStarted={follow}
-      onChangeTag={(job) => {
-        const name = job.source.adapter_source ?? "";
-        const next: Selected = { kind: "source", name };
-        setOpen({
-          key: keyOf(next),
-          value: {
-            type: "install",
-            preset: {
-              tag: job.source.reference ?? "",
-              directory: job.source.directory ?? "",
-              tagIsPrefix: false,
-            },
-          },
-        });
-        void navigate({ to: "/adapters", search: searchOf(next) });
-      }}
+  const answerPanel = outcome ? (
+    <AnswerPanel
+      outcome={outcome}
+      canInstall={administrator}
+      onAnswer={answered}
+      onClose={() => setOutcome(undefined)}
     />
   ) : null;
 
@@ -336,7 +307,7 @@ export function AdaptersPage() {
             <p className="text-subtle text-xs">No adapter source has this name.</p>
           )}
         </div>
-        {administrator && sourceBuilds && source?.saved && (
+        {administrator && source?.saved && (
           <Button
             size="sm"
             variant="primary"
@@ -351,23 +322,17 @@ export function AdaptersPage() {
       </header>
     );
   } else if (selected.kind !== "add") {
-    const words = HEADINGS[selected.kind];
+    const words = ALL_HEADING;
     heading = (
       <header className="flex min-w-0 flex-col gap-0.5">
         <h2 className="font-semibold text-base">{words.title}</h2>
-        <p className="max-w-[70ch] text-pretty text-subtle text-xs">
-          {prebuiltInstalls
-            ? words.text
-            : selected.kind === "image"
-              ? "Shipped with this version of Sync."
-              : "Choose an adapter source to install from."}
-        </p>
+        <p className="max-w-[70ch] text-pretty text-subtle text-xs">{words.text}</p>
       </header>
     );
   }
 
   let slot: ReactNode = null;
-  if (administrator && sourceBuilds && current?.type === "install" && source?.saved) {
+  if (administrator && current?.type === "install" && source?.saved) {
     slot = (
       <InListFrame
         title={
@@ -381,19 +346,9 @@ export function AdaptersPage() {
           source={source}
           preset={current.preset}
           onClose={() => close("[data-source-install]")}
-          onJob={follow}
+          onAnswer={answered}
         />
       </InListFrame>
-    );
-  } else if (administrator && prebuiltInstalls && current?.type === "zip") {
-    slot = (
-      <ZipReview
-        key={current.round}
-        dropped={current.dropped}
-        adapters={list}
-        onClose={() => close()}
-        onJob={follow}
-      />
     );
   }
 
@@ -421,7 +376,7 @@ export function AdaptersPage() {
               // The journey goes on: the new source is selected, with its install open.
               const next: Selected = { kind: "source", name: item.name };
               setOpen({ key: keyOf(next), value: { type: "install" } });
-              void navigate({ to: "/adapters", search: searchOf(next, search.build) });
+              void navigate({ to: "/adapters", search: searchOf(next) });
             }}
           />
         </InListFrame>
@@ -431,14 +386,6 @@ export function AdaptersPage() {
     main = (
       <>
         {heading}
-        {administrator && selected.kind === "files" && current?.type !== "zip" && (
-          <ZipDrop
-            sourceBuilds={sourceBuilds}
-            onDropped={(dropped) =>
-              setOpen({ key: selectedKey, value: { type: "zip", dropped, round: Date.now() } })
-            }
-          />
-        )}
         <Card className="bg-content bg-none p-0">
           <ul aria-label="Adapters" className="divide-y">
             {slot && <li className="bg-content-muted/50">{slot}</li>}
@@ -469,15 +416,10 @@ export function AdaptersPage() {
               >
                 {administrator && current?.type === "update" && current.name === adapter.name && (
                   <UpdatePanel
-                    prebuiltInstalls={prebuiltInstalls}
-                    sourceBuilds={sourceBuilds}
                     adapter={adapter}
                     side={side}
-                    saved={sources.data ?? []}
-                    adapters={list}
                     onClose={() => close(`[data-adapter-update="${CSS.escape(adapter.name)}"]`)}
-                    onJob={follow}
-                    onSourceAdded={sourceAdded}
+                    onAnswer={answered}
                   />
                 )}
               </AdapterRow>
@@ -543,13 +485,6 @@ export function AdaptersPage() {
               current={selected.kind === "all"}
               onPress={() => choose({ kind: "all" })}
             />
-            <SideItem
-              label="Sync image"
-              entry="image"
-              count={count("image")}
-              current={selected.kind === "image"}
-              onPress={() => choose({ kind: "image" })}
-            />
             {side.map((s) => (
               <SideItem
                 key={s.name}
@@ -572,17 +507,7 @@ export function AdaptersPage() {
                 onPress={() => choose({ kind: "source", name: s.name })}
               />
             ))}
-            {prebuiltInstalls && (
-              <SideItem
-                label="Uploaded files"
-                entry="files"
-                detail="Prebuilt files and source archives"
-                count={count("files")}
-                current={selected.kind === "files"}
-                onPress={() => choose({ kind: "files" })}
-              />
-            )}
-            {administrator && sourceBuilds && (
+            {administrator && (
               <SideItem
                 add
                 label="Add a source"
@@ -594,7 +519,7 @@ export function AdaptersPage() {
           </ul>
         </nav>
         <div className="flex min-w-0 flex-col gap-3">
-          {buildPanel && <Card className="bg-content bg-none p-0">{buildPanel}</Card>}
+          {answerPanel && <Card className="bg-content bg-none p-0">{answerPanel}</Card>}
           {main}
         </div>
       </div>

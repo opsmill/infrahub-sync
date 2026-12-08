@@ -24,6 +24,7 @@ from packaging.version import Version
 from pydantic import SecretStr, TypeAdapter, ValidationError
 
 from infrahub_sync.adapter_files.declaration import SYNC_ADAPTER_NAMES
+from infrahub_sync.adapter_files.source_archive import SOURCE_ARCHIVE_MAX_BYTES
 from infrahub_sync.cache.paths import generate_run_id
 from infrahub_sync.configuration import (
     ConfigurationPackage,
@@ -48,13 +49,15 @@ from infrahub_sync.configuration.validation import AdapterValidation, validate_f
 from infrahub_sync.execution import REDACTED, json_string_forms, redact, redact_ordered, redaction_order
 from infrahub_sync.plan.canonical import canonical_json_bytes
 from infrahub_sync.product_store import accounts as account_statements
-from infrahub_sync.product_store import adapter_builds as build_statements
 from infrahub_sync.product_store import adapter_health as health_statements
 from infrahub_sync.product_store import adapter_installs as install_statements
 from infrahub_sync.product_store import adapter_sources as source_statements
+from infrahub_sync.product_store import adapter_sources_stored as stored_source_statements
 from infrahub_sync.product_store import adapter_versions as adapter_statements
+from infrahub_sync.product_store import pending_installs as pending_statements
 from infrahub_sync.product_store import run_adapter_uses as run_adapter_statements
 from infrahub_sync.product_store import stored_credentials as credential_statements
+from infrahub_sync.product_store import worker_readiness as readiness_statements
 from infrahub_sync.product_store.accounts import (
     SIGN_IN_ATTEMPTS_BOUND,
     AccountIdentifierAllocationError,
@@ -63,13 +66,10 @@ from infrahub_sync.product_store.accounts import (
     DuplicateCredentialError,
 )
 from infrahub_sync.product_store.adapter_installs import (
-    AdapterVersionActiveError,
-    AdapterVersionNotKeptError,
     InvalidConfiguration,
 )
 from infrahub_sync.product_store.adapter_versions import (
     AdapterVersionExistsError,
-    AdapterVersionNotFoundError,
     ConfigurationAdapterChangedError,
     RegistryDeclarationSource,
     ValidatedAdapter,
@@ -153,7 +153,6 @@ if TYPE_CHECKING:
     from infrahub_sync.adapter_files.declaration import AdapterDeclaration
     from infrahub_sync.potenda.read_progress import Side
     from infrahub_sync.product_store.adapter_access_value import EncryptedValue
-    from infrahub_sync.product_store.adapter_builds import BuildJob, NewBuildJob
     from infrahub_sync.product_store.adapter_health import AdapterHealthSummary
     from infrahub_sync.product_store.adapter_installs import (
         ActiveVersion,
@@ -167,9 +166,12 @@ if TYPE_CHECKING:
         NotValidConfiguration,
     )
     from infrahub_sync.product_store.adapter_sources import AdapterSource
+    from infrahub_sync.product_store.adapter_sources_stored import StoredSource
     from infrahub_sync.product_store.adapter_versions import AdapterVersionChange
+    from infrahub_sync.product_store.pending_installs import PendingInstall
     from infrahub_sync.product_store.run_adapter_uses import RunAdapterUse
     from infrahub_sync.product_store.stored_credentials import Encrypt
+    from infrahub_sync.product_store.worker_readiness import WorkerReadiness
 
 logger = structlog.get_logger(__name__)
 
@@ -346,12 +348,15 @@ CREATE TABLE IF NOT EXISTS automatic_resumes (
 );
 CREATE TABLE IF NOT EXISTS adapter_versions (
     adapter_name TEXT NOT NULL, adapter_version TEXT NOT NULL,
-    sha256 TEXT NOT NULL CHECK (length(sha256) = 64), size_bytes INTEGER NOT NULL,
-    python_tag TEXT NOT NULL, platform TEXT NOT NULL, declaration TEXT NOT NULL, sync_versions TEXT NOT NULL,
+    sha256 TEXT NOT NULL CHECK (length(sha256) = 64),
+    declaration TEXT NOT NULL, sync_versions TEXT NOT NULL,
     libraries TEXT NOT NULL,
-    origin TEXT NOT NULL CHECK (origin IN ('api', 'image')),
+    origin TEXT NOT NULL CHECK (origin IN ('api')),
     state TEXT NOT NULL CHECK (state IN ('registered', 'removed')),
     registered_by TEXT NOT NULL, registered_at TEXT NOT NULL, removed_by TEXT, removed_at TEXT,
+    adapter_source_name TEXT NOT NULL, adapter_source_address TEXT NOT NULL, git_reference TEXT NOT NULL,
+    directory TEXT NOT NULL, git_commit TEXT NOT NULL,
+    lock_sha256 TEXT NOT NULL CHECK (length(lock_sha256) = 64),
     PRIMARY KEY (adapter_name, adapter_version),
     CHECK ((state = 'registered' AND removed_by IS NULL AND removed_at IS NULL)
         OR (state = 'removed' AND removed_by IS NOT NULL AND removed_at IS NOT NULL))
@@ -366,18 +371,24 @@ CREATE TABLE IF NOT EXISTS configuration_version_adapters (
 CREATE TABLE IF NOT EXISTS run_adapter_uses (
     run_id TEXT NOT NULL, role TEXT NOT NULL, adapter_name TEXT NOT NULL, adapter_version TEXT NOT NULL,
     sha256 TEXT NOT NULL CHECK (length(sha256) = 64), recorded_at TEXT NOT NULL,
+    git_commit TEXT, lock_sha256 TEXT CHECK (lock_sha256 IS NULL OR length(lock_sha256) = 64),
     PRIMARY KEY (run_id, role), FOREIGN KEY (run_id) REFERENCES product_runs(run_id)
+);
+CREATE TABLE IF NOT EXISTS adapter_version_sources (
+    adapter_name TEXT NOT NULL, adapter_version TEXT NOT NULL,
+    sha256 TEXT NOT NULL CHECK (length(sha256) = 64), size_bytes INTEGER NOT NULL CHECK (size_bytes >= 0),
+    content TEXT NOT NULL, stored_at TEXT NOT NULL,
+    PRIMARY KEY (adapter_name, adapter_version),
+    FOREIGN KEY (adapter_name, adapter_version) REFERENCES adapter_versions(adapter_name, adapter_version)
 );
 CREATE TABLE IF NOT EXISTS adapter_history (
     history_id TEXT NOT NULL PRIMARY KEY, adapter_name TEXT NOT NULL, adapter_version TEXT NOT NULL,
     sha256 TEXT NOT NULL CHECK (length(sha256) = 64),
-    action TEXT NOT NULL CHECK (action IN ('install', 'activate', 'start')),
-    previous_version TEXT, actor TEXT NOT NULL, reason TEXT NOT NULL,
-    source_kind TEXT NOT NULL CHECK (source_kind IN ('archive', 'adapter-source', 'file', 'image')),
-    source TEXT NOT NULL, build_job_id TEXT,
+    action TEXT NOT NULL CHECK (action IN ('install', 'start')),
+    previous_version TEXT, actor TEXT NOT NULL, reason TEXT,
+    source_kind TEXT NOT NULL CHECK (source_kind IN ('adapter-source')),
+    source TEXT NOT NULL,
     invalid_configurations INTEGER NOT NULL CHECK (invalid_configurations >= 0), recorded_at TEXT NOT NULL,
-    reserved_name_override BOOLEAN NOT NULL DEFAULT FALSE,
-    CHECK (NOT reserved_name_override OR source_kind = 'file'),
     FOREIGN KEY (adapter_name, adapter_version) REFERENCES adapter_versions(adapter_name, adapter_version)
 );
 CREATE INDEX IF NOT EXISTS adapter_history_of_adapter ON adapter_history (adapter_name, recorded_at, history_id);
@@ -394,34 +405,6 @@ CREATE TABLE IF NOT EXISTS adapter_active_versions (
     FOREIGN KEY (adapter_name, adapter_version) REFERENCES adapter_versions(adapter_name, adapter_version),
     FOREIGN KEY (history_id) REFERENCES adapter_history(history_id)
 );
-CREATE TABLE IF NOT EXISTS adapter_build_jobs (
-    build_job_id TEXT NOT NULL PRIMARY KEY,
-    source_kind TEXT NOT NULL CHECK (source_kind IN ('archive', 'adapter-source')),
-    archive_sha256 TEXT, adapter_source_name TEXT, adapter_source_address TEXT, git_reference TEXT, directory TEXT,
-    git_commit TEXT,
-    state TEXT NOT NULL CHECK (state IN ('waiting', 'building', 'built', 'failed')),
-    "check" BOOLEAN NOT NULL, cause TEXT, reason TEXT NOT NULL, adapter_name TEXT, adapter_version TEXT,
-    sha256 TEXT CHECK (sha256 IS NULL OR length(sha256) = 64), history_id TEXT,
-    requested_by TEXT NOT NULL, requested_at TEXT NOT NULL, started_at TEXT, ended_at TEXT, worker_identity TEXT,
-    deadline_at TEXT, cause_library TEXT, cause_library_version TEXT, cause_address TEXT, install_result TEXT,
-    CHECK ((source_kind = 'archive' AND archive_sha256 IS NOT NULL AND adapter_source_name IS NULL
-            AND NOT "check")
-        OR (source_kind = 'adapter-source' AND archive_sha256 IS NULL AND adapter_source_name IS NOT NULL
-            AND adapter_source_address IS NOT NULL AND git_reference IS NOT NULL)),
-    CHECK ((state = 'waiting' AND started_at IS NULL AND worker_identity IS NULL AND ended_at IS NULL)
-        OR (state = 'building' AND started_at IS NOT NULL AND worker_identity IS NOT NULL AND ended_at IS NULL)
-        OR (state IN ('built', 'failed') AND started_at IS NOT NULL AND worker_identity IS NOT NULL
-            AND ended_at IS NOT NULL)
-        OR (state = 'failed' AND started_at IS NULL AND worker_identity IS NULL AND ended_at IS NOT NULL)),
-    CHECK ((state = 'failed' AND cause IS NOT NULL AND sha256 IS NULL) OR (state <> 'failed' AND cause IS NULL)),
-    CHECK (history_id IS NULL OR state = 'built'),
-    CHECK (install_result IS NULL OR state = 'built'),
-    CHECK ((cause_library IS NULL AND cause_library_version IS NULL AND cause_address IS NULL) OR state = 'failed')
-);
-CREATE TABLE IF NOT EXISTS build_release_claims (
-    build_job_id TEXT PRIMARY KEY REFERENCES adapter_build_jobs(build_job_id) ON DELETE CASCADE, verifier TEXT NOT NULL
-);
-CREATE INDEX IF NOT EXISTS adapter_build_jobs_building ON adapter_build_jobs (state) WHERE state = 'building';
 CREATE TABLE IF NOT EXISTS adapter_sources (
     name TEXT NOT NULL PRIMARY KEY, address TEXT NOT NULL,
     token_key_id TEXT, token_nonce TEXT, token_ciphertext TEXT,
@@ -429,33 +412,38 @@ CREATE TABLE IF NOT EXISTS adapter_sources (
     CHECK ((token_key_id IS NULL AND token_nonce IS NULL AND token_ciphertext IS NULL)
         OR (token_key_id IS NOT NULL AND token_nonce IS NOT NULL AND token_ciphertext IS NOT NULL))
 );
-CREATE INDEX IF NOT EXISTS adapter_build_jobs_source ON adapter_build_jobs (adapter_source_name)
-    WHERE adapter_source_name IS NOT NULL;
 """
+# The readiness of each worker (spec 031, T251, FR-095): a new table, created whole.
+_SCHEMA += readiness_statements.SCHEMA
+_SCHEMA += pending_statements.SCHEMA
+# The stored source (spec 031, data-model.md, "The stored source", FR-091, T233) is a new table,
+# created whole: one row for each adapter version, written in the transaction of the install that writes
+# the version row and the history entry, and removed by the expiry task while the version row stays.
+# ``content`` is the base64 text of the bytes that ``adapter_sources_stored.pack_source`` writes, because
+# the store has no binary column; ``size_bytes`` and ``sha256`` are those of the bytes before the encoding,
+# and ``sha256`` is ``adapter_versions.sha256``. The row holds no wheel and no token.
+# ``adapter_versions`` and ``run_adapter_uses`` were redefined on 2026-12-07 (record 0067, T233), with no
+# migration: the columns of the adapter file go, and the facts of FR-013 and FR-023 come. A development
+# database of an earlier build of this branch is refused at start-up, and starts empty. The two new columns
+# of ``run_adapter_uses`` accept no value until T245 records them.
 # The table of the adapter sources (spec 031, data-model.md, ``adapter_sources``, FR-072) is a new
 # table, created whole on an earlier database. A token is three encrypted columns; the check keeps
-# them together. ``address`` never changes. The index on
-# ``adapter_build_jobs.adapter_source_name`` serves the check that refuses to delete an adapter
-# source while a build job of it is ``waiting`` or ``building``.
-# The table of build jobs (spec 031, data-model.md, ``adapter_build_jobs``) is a new table, created
-# whole on an earlier database; a database whose table an earlier build of this branch created without
-# the columns of the deadline, of the message and of the install refusal is refused at start-up
-# (``_COLUMNS_ADDED_SINCE_AN_EARLIER_BUILD``). A ``waiting`` job that no worker took ends ``failed`` with
-# no worker and no start. ``check`` is a reserved word of SQL, so the schema and every
-# statement of ``adapter_builds.py`` quote it. The checks hold the two enumerations, the fields of
-# each kind of source, the fields of each state and the cause of a failed job. The state moves
-# ``waiting`` -> ``building`` -> ``built`` or ``failed`` through compare-and-set statements only.
-# ``adapter_history.build_job_id`` keeps no foreign key: a history entry holds copies (FR-057), as
-# its ``source`` does, and the install that writes it does not read the job.
+# them together. ``address`` never changes.
+# The tables of build jobs and of their release claims (``adapter_build_jobs``,
+# ``build_release_claims``) and ``adapter_history.build_job_id`` are removed with the build worker
+# (spec 031, T247). A development database of an earlier build of this branch that still has the
+# column is refused at start-up (``_COLUMNS_REMOVED_SINCE_AN_EARLIER_BUILD``); a table of build jobs
+# that it holds is not read and not upgraded in place (data-model.md, "The rule on tables").
 # The three tables of one active version (spec 031, data-model.md, revised on 2026-11-30) are new
 # tables, created whole on an earlier database:
-# - ``adapter_history`` holds each install, activation and activation by a start. No statement of
-#   the store updates or deletes a row. ``source`` is JSON text of copies, never a token.
-#   ``build_job_id`` has no foreign key (see the note on ``adapter_build_jobs`` above).
-#   ``reserved_name_override`` is true for a prebuilt file installed under a reserved name with the
-#   option ``allow_reserved_name``, and for an activation that copied that source (decision of
-#   2026-12-01); the check allows it for the source ``file`` only. A table of an earlier build of
-#   this branch without it is refused at start-up (``_COLUMNS_ADDED_SINCE_AN_EARLIER_BUILD``).
+# - ``adapter_history`` holds each install and each install by a start. No statement of the store
+#   updates or deletes a row. A database of an earlier build of this branch can hold an entry with the
+#   action ``activate``, which no request writes since the activation was removed (FR-056, T215).
+#   ``source`` is JSON text of copies, never a token.
+#   The source kinds ``archive`` and ``file`` and the column ``reserved_name_override`` are removed
+#   with the install of an uploaded source archive and of a prebuilt file (FR-060, FR-063 and
+#   FR-020 removed, T217). A table of an earlier build of this branch that still has the column is
+#   refused at start-up (``_COLUMNS_REMOVED_SINCE_AN_EARLIER_BUILD``).
 # - ``adapter_history_findings`` holds the warning of one history entry: each configuration
 #   version that was not valid with the version that the entry made active, with the code, the
 #   severity and the location of each finding, and no message.
@@ -495,16 +483,27 @@ CREATE INDEX IF NOT EXISTS adapter_build_jobs_source ON adapter_build_jobs (adap
 _COLUMNS_ADDED_SINCE_AN_EARLIER_BUILD: dict[str, tuple[str, ...]] = {
     "product_runs": ("trigger_type", "schedule_id", "scheduled_start_at"),
     "audit_events": ("details",),
-    # Spec 031: the build job table of an earlier build of this branch (chunk 7 of Phase 11).
-    "adapter_build_jobs": ("deadline_at", "cause_library", "cause_library_version", "cause_address", "install_result"),
-    # Spec 031: the history of an earlier build of this branch, before the option of a reserved name (T181).
-    "adapter_history": ("reserved_name_override",),
+    # Spec 031: the facts of an install from an adapter source (FR-013, T233).
+    "adapter_versions": (
+        "adapter_source_name",
+        "adapter_source_address",
+        "git_reference",
+        "directory",
+        "git_commit",
+        "lock_sha256",
+    ),
+    # Spec 031: the commit SHA and the SHA-256 of the lock of what a run loaded (FR-023, T233).
+    "run_adapter_uses": ("git_commit", "lock_sha256"),
 }
 # The columns that this build no longer has, in a table that an earlier build of this branch
 # created (spec 031, data-model.md). Such a column has no value in a row that this build writes,
 # so start-up refuses the database before it writes anything.
 _COLUMNS_REMOVED_SINCE_AN_EARLIER_BUILD: dict[str, tuple[str, ...]] = {
-    "adapter_versions": ("signature_state", "signature_key_id"),
+    # Spec 031: the signature columns (decision F of 2026-11-30), and the columns of the adapter file (T233).
+    "adapter_versions": ("signature_state", "signature_key_id", "size_bytes", "python_tag", "platform"),
+    # Spec 031: the option of a reserved name is removed with the install of a prebuilt file (T217),
+    # and the build job of an install with the build worker (T247).
+    "adapter_history": ("reserved_name_override", "build_job_id"),
 }
 _SELECT_SQLITE_TABLE_COLUMNS = "SELECT name FROM pragma_table_info(?)"
 _SELECT_POSTGRESQL_TABLE_COLUMNS = (
@@ -622,13 +621,13 @@ _CONFIGURATION_BINDING_CHECK_EXPRESSION = (
 # gives the check a new name, and start-up drops the check of an earlier build by its name
 # before it creates the new one (spec 027 adds ``credential``, spec 031 adds
 # ``adapter_version``, then ``adapter_install`` and ``adapter_activation``, and then
-# ``adapter_source``). Without the new
-# name, the check of an earlier build would be found and kept, and would refuse the new kind. A
-# build that adds a kind moves the current names to the earlier names and never removes an
-# earlier name.
+# ``adapter_source``; T215 removes ``adapter_activation`` with the activation). Without the new
+# name, the check of an earlier build would be found and kept, and would accept or refuse another
+# set of kinds. A build that changes the kinds moves the current names to the earlier names and
+# never removes an earlier name.
 _SQLITE_MUTATION_RECEIPT_RESOURCE_TRIGGER_NAMES = (
-    "mutation_receipts_kinds_with_adapter_source_insert",
-    "mutation_receipts_kinds_with_adapter_source_update",
+    "mutation_receipts_kinds_without_adapter_activation_insert",
+    "mutation_receipts_kinds_without_adapter_activation_update",
 )
 _EARLIER_SQLITE_MUTATION_RECEIPT_RESOURCE_TRIGGER_NAMES = (
     "mutation_receipts_resource_consistent_insert",
@@ -641,12 +640,14 @@ _EARLIER_SQLITE_MUTATION_RECEIPT_RESOURCE_TRIGGER_NAMES = (
     "mutation_receipts_kinds_with_adapter_activation_update",
     "mutation_receipts_kinds_with_adapter_access_insert",
     "mutation_receipts_kinds_with_adapter_access_update",
+    "mutation_receipts_kinds_with_adapter_source_insert",
+    "mutation_receipts_kinds_with_adapter_source_update",
 )
 # The resource kinds of a receipt that names no run. One text for the SQLite triggers and the
 # PostgreSQL check.
 _RECEIPT_KINDS_WITHOUT_RUN = (
     "'configuration', 'configuration-registry', 'schedule', 'credential', 'adapter_version', "
-    "'adapter_install', 'adapter_activation', 'adapter_source'"
+    "'adapter_install', 'adapter_source'"
 )
 _SQLITE_MUTATION_RECEIPT_RESOURCE_CHECK = f"""NOT (
     (NEW.resource_kind = 'run' AND NEW.run_id IS NOT NULL AND NEW.prefect_key IS NOT NULL)
@@ -665,13 +666,14 @@ BEFORE UPDATE ON mutation_receipts
 FOR EACH ROW WHEN {_SQLITE_MUTATION_RECEIPT_RESOURCE_CHECK}
 BEGIN SELECT RAISE(ABORT, 'mutation receipt resource identity is inconsistent'); END;
 """
-_MUTATION_RECEIPT_RESOURCE_CONSTRAINT = "mutation_receipts_kinds_with_adapter_source"
+_MUTATION_RECEIPT_RESOURCE_CONSTRAINT = "mutation_receipts_kinds_without_adapter_activation"
 _EARLIER_MUTATION_RECEIPT_RESOURCE_CONSTRAINTS = (
     "mutation_receipts_resource_consistent",
     "mutation_receipts_resource_kinds",
     "mutation_receipts_kinds_with_adapter_version",
     "mutation_receipts_kinds_with_adapter_activation",
     "mutation_receipts_kinds_with_adapter_access",
+    "mutation_receipts_kinds_with_adapter_source",
 )
 _MUTATION_RECEIPT_RESOURCE_CHECK = (
     "(resource_kind = 'run' AND run_id IS NOT NULL AND prefect_key IS NOT NULL) OR "
@@ -1230,38 +1232,6 @@ class AdapterFileKeyError(ValueError):
     """An adapter name, an adapter version or a checksum cannot be part of the key of an adapter file."""
 
 
-class AdapterFileStoreError(RuntimeError):
-    """The object store could not store or delete an adapter file. Nothing is known to be written."""
-
-    def __init__(self) -> None:
-        super().__init__("the object store could not store or delete the adapter file")
-
-
-class AdapterFileUnavailableError(RuntimeError):
-    """The object of an adapter file is missing, or the object store could not be read."""
-
-    def __init__(self) -> None:
-        super().__init__("the adapter file cannot be read from the object store")
-
-
-class AdapterFileTooLargeError(ValueError):
-    """The recorded size of an adapter file is over the limit of the reader. Nothing was read.
-
-    The object and its record can agree: the limit of this deployment is lower than the size of
-    a file that was registered under a higher limit.
-    """
-
-    def __init__(self) -> None:
-        super().__init__("the adapter file is larger than the limit on an adapter file")
-
-
-class AdapterFileChecksumError(ValueError):
-    """The size or the SHA-256 of an adapter file differs from the size or the checksum that names it."""
-
-    def __init__(self) -> None:
-        super().__init__("the adapter file does not have the size and the SHA-256 that its record states")
-
-
 class RunNotFoundError(ValueError):
     """A requested mutation targets a Sync run ID that does not exist."""
 
@@ -1316,7 +1286,7 @@ class ScheduleVersionNotValidForAdapterError(ValueError):
 
     The transaction that would write the schedule locks the active version of the adapter that
     the source of the version names, and validates the version with it when no validation of the
-    pair is recorded (spec 031, FR-026b). An install or an activation that committed after an
+    pair is recorded (spec 031, FR-026b). An install that committed after an
     earlier validation leads here. ``validation`` holds
     the findings. Nothing was written.
     """
@@ -1865,16 +1835,21 @@ class _RunStore(Protocol):  # pylint: disable=too-many-public-methods
         self,
         new: NewAdapterVersion,
         *,
+        stored_source: StoredSource,
         actor: str,
-        reason: str,
+        reason: str | None,
         source: InstallSource,
         declarations: DeclarationSource,
         secrets: Sequence[str] = (),
         check: bool = False,
+        max_source_bytes: int = SOURCE_ARCHIVE_MAX_BYTES,
         now: datetime | None = None,
         event_for: Callable[[AdapterAction], AuditEvent] | None = None,
         expired_event_for: Callable[[AdapterVersionChange], AuditEvent] | None = None,
+        require_adapter_source: bool = False,
     ) -> AdapterAction: ...
+
+    def read_stored_source(self, adapter_name: str, adapter_version: str) -> StoredSource | None: ...
 
     def check_adapter_declaration(
         self,
@@ -1887,35 +1862,19 @@ class _RunStore(Protocol):  # pylint: disable=too-many-public-methods
         secrets: Sequence[str] = (),
     ) -> AdapterAction: ...
 
-    def activate_adapter_version(
-        self,
-        adapter_name: str,
-        adapter_version: str,
-        *,
-        actor: str,
-        reason: str,
-        declarations: DeclarationSource,
-        secrets: Sequence[str] = (),
-        check: bool = False,
-        now: datetime | None = None,
-        event_for: Callable[[AdapterAction], AuditEvent] | None = None,
-        expired_event_for: Callable[[AdapterVersionChange], AuditEvent] | None = None,
-    ) -> AdapterAction: ...
-
-    def start_adapter_version(
-        self,
-        new: NewAdapterVersion,
-        *,
-        actor: str,
-        cannot_run: Callable[[AdapterVersion], bool],
-        declarations: DeclarationSource,
-        secrets: Sequence[str] = (),
-        now: datetime | None = None,
-        event_for: Callable[[AdapterAction], AuditEvent] | None = None,
-        expired_event_for: Callable[[AdapterVersionChange], AuditEvent] | None = None,
-    ) -> AdapterAction | None: ...
-
     def read_active_version(self, adapter_name: str) -> ActiveVersion | None: ...
+
+    def read_active_versions(self) -> tuple[ActiveVersion, ...]: ...
+
+    def record_worker_readiness(self, readiness: WorkerReadiness, *, stale_before: datetime) -> None: ...
+
+    def read_worker_readiness(self, *, fresh_after: datetime) -> tuple[WorkerReadiness, ...]: ...
+
+    def record_pending_install(self, pending: PendingInstall) -> None: ...
+
+    def clear_pending_install(self, adapter_name: str) -> None: ...
+
+    def read_pending_installs(self) -> tuple[PendingInstall, ...]: ...
 
     def list_adapter_overviews(
         self, *, name: str | None = None, after: str | None = None, limit: int = DEFAULT_LIMIT
@@ -1930,6 +1889,8 @@ class _RunStore(Protocol):  # pylint: disable=too-many-public-methods
     def read_adapter_history_entry(self, adapter_name: str, history_id: str) -> HistoryEntry | None: ...
 
     def read_adapter_history_findings(self, history_id: str) -> tuple[HistoryFinding, ...]: ...
+
+    def read_adapter_install_source(self, version: AdapterVersion) -> InstallSource: ...
 
     def read_adapter_version(self, adapter_name: str, adapter_version: str) -> AdapterVersion | None: ...
 
@@ -1959,73 +1920,21 @@ class _RunStore(Protocol):  # pylint: disable=too-many-public-methods
         expected: AdapterVersionRef | None = None,
     ) -> AdapterValidation | None: ...
 
-    def record_run_adapter_use(
-        self, run_id: str, *, adapter_name: str, adapter_version: str, sha256_hex: str, now: datetime | None = None
+    def record_run_adapter_use(  # pylint: disable=too-many-arguments
+        self,
+        run_id: str,
+        *,
+        adapter_name: str,
+        adapter_version: str,
+        sha256_hex: str,
+        git_commit: str | None = None,
+        lock_sha256: str | None = None,
+        now: datetime | None = None,
     ) -> RunAdapterUse: ...
 
     def read_run_adapter_use(self, run_id: str) -> RunAdapterUse | None: ...
 
     def run_adapter_uses(self, run_ids: Sequence[str]) -> dict[str, RunAdapterUse]: ...
-
-    def create_build_job(self, new: NewBuildJob, *, now: datetime | None = None) -> BuildJob: ...
-
-    def read_build_job(self, build_job_id: str) -> BuildJob | None: ...
-
-    def take_build_job(
-        self,
-        build_job_id: str,
-        *,
-        worker_identity: str,
-        claim_verifier: str,
-        time_limit_seconds: float | None = None,
-        now: datetime | None = None,
-    ) -> BuildJob: ...
-
-    def record_build_source(
-        self,
-        build_job_id: str,
-        *,
-        worker_identity: str,
-        git_commit: str | None = None,
-        adapter_name: str | None = None,
-        adapter_version: str | None = None,
-    ) -> BuildJob: ...
-
-    def renew_build_deadline(
-        self,
-        build_job_id: str,
-        *,
-        worker_identity: str,
-        time_limit_seconds: float,
-    ) -> BuildJob: ...
-
-    def end_build_job(
-        self,
-        build_job_id: str,
-        *,
-        worker_identity: str,
-        state: Literal["built", "failed"],
-        cause: str | None = None,
-        sha256_hex: str | None = None,
-        adapter_name: str | None = None,
-        adapter_version: str | None = None,
-        history_id: str | None = None,
-        install_result: Mapping[str, Any] | None = None,
-        cause_library: str | None = None,
-        cause_library_version: str | None = None,
-        cause_address: str | None = None,
-        now: datetime | None = None,
-    ) -> BuildJob: ...
-
-    def record_build_install(self, build_job_id: str, *, history_id: str) -> BuildJob: ...
-
-    def end_lost_build_jobs(
-        self, *, live_workers: Collection[str] | None, grace_seconds: float, now: datetime | None = None
-    ) -> tuple[BuildJob, ...]: ...
-
-    def end_waiting_build_job(self, build_job_id: str, *, now: datetime | None = None) -> BuildJob: ...
-
-    def end_waiting_build_jobs(self, *, limit_seconds: float, now: datetime | None = None) -> tuple[BuildJob, ...]: ...
 
     def read_adapter_source(self, name: str) -> AdapterSource | None: ...
 
@@ -2057,10 +1966,6 @@ class _RunStore(Protocol):  # pylint: disable=too-many-public-methods
         self, *, name: str, event_for: Callable[[AdapterSource], AuditEvent] | None = None
     ) -> AdapterSource: ...
 
-    def create_adapter_source_build_job(
-        self, name: str, job_for: Callable[[AdapterSource], NewBuildJob], *, now: datetime | None = None
-    ) -> BuildJob: ...
-
     def record_results(self, run_id: str, results: Mapping[str, Any]) -> None: ...
 
     def finish(
@@ -2091,20 +1996,6 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
         self._dialect = dialect
         self._initialization_retry_codes = initialization_retry_codes
         self._initialize()
-
-    def _build_time(self, cursor: _Cursor) -> datetime:
-        """Read the database wall clock for build claims, renewal and credential release.
-
-        PostgreSQL's transaction timestamp can predate a wait on the build row.
-        """
-        if self._dialect == "postgresql":
-            cursor.execute("SELECT clock_timestamp()")
-        else:
-            cursor.execute("SELECT strftime('%Y-%m-%dT%H:%M:%f+00:00', 'now')")
-        row = cursor.fetchone()
-        assert row is not None
-        value = row[0]
-        return value if isinstance(value, datetime) else datetime.fromisoformat(value)
 
     def _sql(self, statement: str) -> str:
         """Translate placeholders in module-owned SQL without string literals containing ``?``."""
@@ -4516,7 +4407,7 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
 
         Runs first in the transaction that registers a version, before the stored credentials
         are locked: the lock of the adapter name, then the row of ``adapter_active_versions``,
-        the order of an install and of an activation. The adapter is the one that the source of
+        the order of the installs. The adapter is the one that the source of
         ``package`` names, whatever an earlier version of the configuration named (FR-022).
         ``validated`` is the active version that the caller validated the package with, before
         this transaction began (research R12, "A race"), or ``None`` when it used the declaration
@@ -4524,7 +4415,7 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
         (FR-022b).
 
         Raises:
-            ConfigurationAdapterChangedError: an install, an activation or a start changed the
+            ConfigurationAdapterChangedError: an install or a start changed the
                 active version after the validation (``409 config-adapter-changed``).
         """
         source_name = package.configuration.source.name
@@ -5001,7 +4892,7 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
 
         The transaction locks the active version of the adapter of the configuration version and
         requires that the version of the schedule is valid with it
-        (``_require_schedule_version_valid``), so an install or an activation cannot commit
+        (``_require_schedule_version_valid``), so an install cannot commit
         between that check and the insert. ``declarations`` gives the declaration of the
         destination adapter, and ``secrets`` are redacted from the findings.
 
@@ -5192,7 +5083,7 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
                 msg = f"a schedule in the state {stored.state!r} cannot move to the state {schedule.state!r}"
                 raise ScheduleTransitionError(msg)
             if schedule.state != "deleted" and schedule.registry_version != stored.registry_version:
-                # The same locks and checks as a creation: neither an install, an activation nor a
+                # The same locks and checks as a creation: neither an install nor a
                 # deletion of a credential that the new version names can commit beside this change.
                 self._require_schedule_version_valid(
                     cursor, schedule.config_id, schedule.registry_version, declarations, secrets
@@ -6254,38 +6145,21 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
     ) -> bool:
         """Lock the claim and commit its optional release event only while the proof is valid."""
         with self._transaction() as cursor:
-            if claim.flow_run_id is None:
-                if event is not None:
-                    cursor.execute(
-                        self._sql("UPDATE adapter_build_jobs SET state = state WHERE build_job_id = ?"),
-                        (claim.resource_id,),
-                    )
-                statement = (
-                    "SELECT j.deadline_at FROM adapter_build_jobs j JOIN build_release_claims c "
-                    "ON c.build_job_id = j.build_job_id WHERE j.build_job_id = ? AND j.worker_identity = ? "
-                    "AND j.state = 'building' AND c.verifier = ?"
+            if event is not None:
+                cursor.execute(
+                    self._sql("UPDATE prefect_executions SET purpose = purpose WHERE run_id = ? AND flow_run_id = ?"),
+                    (claim.resource_id, claim.flow_run_id),
                 )
-                params = (claim.resource_id, claim.worker_id, claim.digest)
-            else:
-                if event is not None:
-                    cursor.execute(
-                        self._sql(
-                            "UPDATE prefect_executions SET purpose = purpose WHERE run_id = ? AND flow_run_id = ?"
-                        ),
-                        (claim.resource_id, claim.flow_run_id),
-                    )
-                statement = (
+            cursor.execute(
+                self._sql(
                     "SELECT NULL FROM prefect_executions e JOIN execution_release_claims c "
                     "ON c.run_id = e.run_id AND c.flow_run_id = e.flow_run_id WHERE e.run_id = ? AND e.flow_run_id = ? "
                     "AND e.claiming_worker_id = ? AND e.claimed_at IS NOT NULL AND e.terminal_at IS NULL "
                     "AND e.cancellation_requested_at IS NULL AND c.verifier = ?"
-                )
-                params = (claim.resource_id, claim.flow_run_id, claim.worker_id, claim.digest)
-            cursor.execute(self._sql(statement), params)
-            row = cursor.fetchone()
-            if row is None:
-                return False
-            if row[0] is not None and datetime.fromisoformat(row[0]) <= self._build_time(cursor):
+                ),
+                (claim.resource_id, claim.flow_run_id, claim.worker_id, claim.digest),
+            )
+            if cursor.fetchone() is None:
                 return False
             if event is not None:
                 credential_statements.record_credential_uses(cursor, self._sql, uses)
@@ -6322,7 +6196,7 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
                 written; the caller records the refusal.
         """
         with self._transaction() as cursor:
-            # The lock that an install, an activation and a registration of a configuration take
+            # The lock that an install and a registration of a configuration take
             # first (`_require_active_adapter`).
             self._lock_adapter_name(cursor, new.adapter_name)
             change = adapter_statements.register_adapter_version(cursor, self._sql, new, actor=actor, now=_now(now))
@@ -6339,10 +6213,10 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
         now: datetime | None = None,
         event_for: Callable[[AdapterVersionChange], AuditEvent] | None = None,
     ) -> AdapterVersionChange:
-        """Move an adapter version that is not active to ``removed`` and write the event, in one transaction.
+        """Remove an adapter version that is not active, with its stored source, and write the event, in one transaction.
 
         The transaction locks the adapter name, then the row of its active version, then the row
-        of the version, as an activation does (FR-042). No history entry changes (FR-044).
+        of the version, as an install does. No history entry changes (FR-044).
 
         Raises:
             AdapterVersionNotFoundError: no row exists for the key.
@@ -6368,32 +6242,59 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
         self,
         new: NewAdapterVersion,
         *,
+        stored_source: StoredSource,
         actor: str,
-        reason: str,
+        reason: str | None,
         source: InstallSource,
         declarations: DeclarationSource,
         secrets: Sequence[str] = (),
         check: bool = False,
+        max_source_bytes: int = SOURCE_ARCHIVE_MAX_BYTES,
         now: datetime | None = None,
         event_for: Callable[[AdapterAction], AuditEvent] | None = None,
         expired_event_for: Callable[[AdapterVersionChange], AuditEvent] | None = None,
+        require_adapter_source: bool = False,
     ) -> AdapterAction:
-        """Install one adapter version and make it active, in one transaction (FR-051 to FR-055, FR-057).
+        """Install one adapter version and make it active, in one transaction (FR-014, FR-051 to FR-055, FR-057).
 
+        0. Refuse a stored source over ``max_source_bytes``, or whose SHA-256 is not ``new.sha256``,
+           before anything is read or written (FR-091).
         1. Lock the adapter name, then the row of its active version, then the row of the version.
         2. Refuse another checksum for the name and the version.
         3. Validate the configurations whose source names the adapter (``_validate_configurations``).
-        4. Unless ``check``, and unless the version is active already: record the row of the version
+        4. Unless ``check``: store the source of the version when it has none, also when it was
+           removed by the expiry task (FR-014, FR-091).
+        5. Unless ``check``, and unless the version is active already: record the row of the version
            (new, restored or unchanged), the validations that pass, the history entry with its
-           warning, the active version and the event; then the automatic removal (FR-058).
+           warning, the active version and the event. A version installed before, with the same
+           checksum, becomes active again (FR-014).
+        6. Then the expiry task removes the stored source of each other version of the adapter that
+           no unfinished run uses (``expire_sources``, FR-096), each with the event of
+           ``expired_event_for`` (decision of T262).
 
-        With ``check``, or for the version that is active already, nothing is written.
+        With ``check``, nothing is written. For the version that is active already, only a missing
+        source is written, and no stored source is removed.
+
+        With ``require_adapter_source``, step 1 first locks the adapter source that ``new`` names and
+        checks that it still has the address that the install read (T270).
 
         Raises:
+            StoredSourceTooLargeError: the stored source is larger than ``max_source_bytes``.
+            StoredSourceChecksumError: the SHA-256 of the stored source is not ``new.sha256``.
             AdapterVersionExistsError: the name and the version are recorded with another checksum.
+            AdapterSourceNotFoundError: with ``require_adapter_source``, the adapter source was
+                deleted, or created again with another address, since the install read it.
         """
+        stored_source_statements.require_size(stored_source.size_bytes, max_source_bytes)
+        if stored_source.sha256 != new.sha256:
+            msg = "the checksum of the stored source is not the checksum of the adapter version"
+            raise stored_source_statements.StoredSourceChecksumError(msg)
         at = _now(now)
         with self._transaction() as cursor:
+            if require_adapter_source:
+                source_statements.lock_adapter_source(
+                    cursor, self._sql, new.adapter_source_name, new.adapter_source_address
+                )
             self._lock_adapter_name(cursor, new.adapter_name)
             active = install_statements.lock_active_version(cursor, self._sql, new.adapter_name)
             previous = None if active is None else active.adapter_version
@@ -6401,6 +6302,8 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
             if existing is not None and existing.sha256 != new.sha256:
                 raise AdapterVersionExistsError(existing)
             is_active = existing is not None and existing.state == "registered" and previous == existing.adapter_version
+            if is_active and not check:
+                self._store_source(cursor, new, stored_source, at)
             if check or is_active:
                 validated, _passes, invalid = self._validate_configurations(
                     cursor,
@@ -6425,6 +6328,7 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
                     configurations_not_valid=invalid,
                 )
             change = adapter_statements.register_adapter_version(cursor, self._sql, new, actor=actor, now=at)
+            self._store_source(cursor, new, stored_source, at)
             return self._make_active(
                 cursor,
                 change.version,
@@ -6442,6 +6346,21 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
                 ),
                 active,
             )
+
+    def _store_source(self, cursor: _Cursor, new: NewAdapterVersion, stored: StoredSource, at: datetime) -> None:
+        """Store the source of the version of ``new`` when it has none, after its version row (FR-014, FR-091)."""
+        stored_source_statements.store_source(
+            cursor, self._sql, adapter_name=new.adapter_name, adapter_version=new.adapter_version, source=stored, now=at
+        )
+
+    def read_stored_source(self, adapter_name: str, adapter_version: str) -> StoredSource | None:
+        """Return the stored source of an adapter version, or ``None`` when it has none (FR-091)."""
+        try:
+            version = normalized_adapter_version(adapter_version)
+        except ValueError:
+            return None
+        with self._reading() as cursor:
+            return stored_source_statements.read_source(cursor, self._sql, adapter_name, version)
 
     def check_adapter_declaration(  # pylint: disable=too-many-arguments
         self,
@@ -6484,173 +6403,6 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
             configurations_not_valid=invalid,
         )
 
-    def activate_adapter_version(  # pylint: disable=too-many-arguments
-        self,
-        adapter_name: str,
-        adapter_version: str,
-        *,
-        actor: str,
-        reason: str,
-        declarations: DeclarationSource,
-        secrets: Sequence[str] = (),
-        check: bool = False,
-        now: datetime | None = None,
-        event_for: Callable[[AdapterAction], AuditEvent] | None = None,
-        expired_event_for: Callable[[AdapterVersionChange], AuditEvent] | None = None,
-    ) -> AdapterAction:
-        """Make a kept version active, in one transaction (FR-056), as an install does but with no file.
-
-        The history entry copies the source of the entry that first installed the version. With
-        ``check``, nothing is written.
-
-        Raises:
-            AdapterVersionNotFoundError: no row exists for the name and the version.
-            AdapterVersionNotKeptError: the version is removed.
-            AdapterVersionActiveError: the version is active already.
-        """
-        at = _now(now)
-        with self._transaction() as cursor:
-            self._lock_adapter_name(cursor, adapter_name)
-            active = install_statements.lock_active_version(cursor, self._sql, adapter_name)
-            version = adapter_statements.lock_adapter_version(cursor, self._sql, adapter_name, adapter_version)
-            if version is None:
-                raise AdapterVersionNotFoundError(adapter_name, adapter_version)
-            if version.state != "registered":
-                raise AdapterVersionNotKeptError(version)
-            if active is not None and active.adapter_version == version.adapter_version:
-                raise AdapterVersionActiveError(version)
-            source = install_statements.first_source_of(cursor, self._sql, version)
-            request = _ActivationRequest(
-                action="activate",
-                outcome="unchanged",
-                actor=actor,
-                reason=reason,
-                source=source,
-                declarations=declarations,
-                secrets=secrets,
-                now=at,
-                event_for=event_for,
-                expired_event_for=expired_event_for,
-            )
-            if not check:
-                return self._make_active(cursor, version, request, active)
-            validated, _passes, invalid = self._validate_configurations(
-                cursor,
-                adapter_name,
-                AdapterVersionRef(name=version.adapter_name, version=version.adapter_version),
-                adapter_statements.declaration_of(version),
-                declarations,
-                secrets,
-            )
-            return install_statements.AdapterAction(
-                adapter_name=version.adapter_name,
-                adapter_version=version.adapter_version,
-                sha256=version.sha256,
-                action="activate",
-                outcome="unchanged",
-                previous_version=None if active is None else active.adapter_version,
-                check=True,
-                history_id=None,
-                source=source,
-                version=version,
-                validated=validated,
-                configurations_not_valid=invalid,
-            )
-
-    def start_adapter_version(  # pylint: disable=too-many-arguments
-        self,
-        new: NewAdapterVersion,
-        *,
-        actor: str,
-        cannot_run: Callable[[AdapterVersion], bool],
-        declarations: DeclarationSource,
-        secrets: Sequence[str] = (),
-        now: datetime | None = None,
-        event_for: Callable[[AdapterAction], AuditEvent] | None = None,
-        expired_event_for: Callable[[AdapterVersionChange], AuditEvent] | None = None,
-    ) -> AdapterAction | None:
-        """Apply the start rule to one adapter version of the image, in one transaction (FR-032, decision E).
-
-        1. Lock the adapter name, then the row of its active version, then the row of the version.
-        2. A row in the state ``removed`` is left as it is: a start never adds a version again.
-        3. The version becomes active, with the history action ``start``, when the adapter has no
-           active version, or when ``cannot_run`` is true for its active version. A version with no
-           row is recorded first; a ``registered`` row with the same checksum is activated as it is.
-           The start validates and warns as an install does (``_make_active``).
-        4. Otherwise a version with no row is recorded as a kept version that is not active.
-
-        After a new row, the versions that FR-058 no longer keeps are moved to ``removed``, each
-        with the event of ``expired_event_for``. Returns ``None`` when nothing was written.
-
-        Raises:
-            AdapterVersionExistsError: the name and the version are recorded with another checksum.
-        """
-        at = _now(now)
-        with self._transaction() as cursor:
-            self._lock_adapter_name(cursor, new.adapter_name)
-            active = install_statements.lock_active_version(cursor, self._sql, new.adapter_name)
-            existing = adapter_statements.lock_adapter_version(cursor, self._sql, new.adapter_name, new.adapter_version)
-            if existing is not None and existing.sha256 != new.sha256:
-                raise AdapterVersionExistsError(existing)
-            if existing is not None and existing.state != "registered":
-                return None
-            reason = self._start_reason(cursor, active, cannot_run)
-            if existing is not None and (
-                reason is None or (active is not None and active.adapter_version == existing.adapter_version)
-            ):
-                return None
-            if reason is not None:
-                version = existing
-                outcome: Literal["registered", "restored", "unchanged"] = "unchanged"
-                if version is None:
-                    change = adapter_statements.register_adapter_version(cursor, self._sql, new, actor=actor, now=at)
-                    version, outcome = change.version, _install_outcome(change)
-                request = _ActivationRequest(
-                    action="start",
-                    outcome=outcome,
-                    actor=actor,
-                    reason=reason,
-                    source=install_statements.InstallSource(kind="image"),
-                    declarations=declarations,
-                    secrets=secrets,
-                    now=at,
-                    event_for=event_for,
-                    expired_event_for=expired_event_for,
-                )
-                return self._make_active(cursor, version, request, active)
-            assert active is not None  # A start with no active version always activates.
-            change = adapter_statements.register_adapter_version(cursor, self._sql, new, actor=actor, now=at)
-            expired = install_statements.expire_versions(
-                cursor, self._sql, new.adapter_name, active.adapter_version, now=at
-            )
-            if expired_event_for is not None:
-                for removed in expired:
-                    self._insert_event(cursor, expired_event_for(removed))
-            return install_statements.AdapterAction(
-                adapter_name=new.adapter_name,
-                adapter_version=new.adapter_version,
-                sha256=new.sha256,
-                action="start",
-                outcome=_install_outcome(change),
-                previous_version=active.adapter_version,
-                check=False,
-                history_id=None,
-                source=install_statements.InstallSource(kind="image"),
-                version=change.version,
-                expired=expired,
-            )
-
-    def _start_reason(
-        self, cursor: _Cursor, active: ActiveVersion | None, cannot_run: Callable[[AdapterVersion], bool]
-    ) -> str | None:
-        """Return the reason for which a start activates a version of the image, or ``None`` (FR-032)."""
-        if active is None:
-            return install_statements.START_REASON_NO_ACTIVE_VERSION
-        row = adapter_statements.read_adapter_version(cursor, self._sql, active.adapter_name, active.adapter_version)
-        if row is None or cannot_run(row):
-            return install_statements.START_REASON_ACTIVE_CANNOT_RUN
-        return None
-
     def _make_active(
         self,
         cursor: _Cursor,
@@ -6661,8 +6413,8 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
         """Validate, record and make ``version`` active, in the caller's transaction, which holds the locks.
 
         Writes the validations that pass (FR-052), the history entry and its warning (FR-053,
-        FR-057), the active version, the event of ``request``, and then moves each version that
-        FR-058 no longer keeps to ``removed`` with its event. The caller deletes their objects.
+        FR-057), the active version and the event of ``request``, and then removes the stored source
+        of each other version that FR-096 no longer keeps, with its event.
         """
         target = AdapterVersionRef(name=version.adapter_name, version=version.adapter_version)
         validated, passes, invalid = self._validate_configurations(
@@ -6707,7 +6459,13 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
             history_id=history_id,
             now=request.now,
         )
-        expired = install_statements.expire_versions(
+        if self._dialect == "postgresql":
+            # Delivered when this transaction commits, and never when it is rolled back (FR-094, T250).
+            install_statements.notify_active_version(cursor, self._sql, version.adapter_name)
+        # An install of the adapter ends its pending install; the next pass of the start records it
+        # again when it still needs the listed version (FR-097, T273).
+        pending_statements.clear_pending(cursor, self._sql, version.adapter_name)
+        expired = install_statements.expire_sources(
             cursor, self._sql, version.adapter_name, version.adapter_version, now=request.now
         )
         result = install_statements.AdapterAction(
@@ -6741,7 +6499,7 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
         declarations: DeclarationSource,
         secrets: Sequence[str],
     ) -> tuple[int, tuple[tuple[str, int], ...], tuple[InvalidConfiguration, ...]]:
-        """Validate the configuration versions that an install or an activation covers (FR-052), writing nothing.
+        """Validate the configuration versions that an install covers (FR-052), writing nothing.
 
         The configurations whose latest version has a source that names the adapter, in the order
         of their registration. For each, the latest version and each version that a schedule that
@@ -6837,6 +6595,36 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
         with self._reading() as cursor:
             return install_statements.read_active_version(cursor, self._sql, adapter_name)
 
+    def read_active_versions(self) -> tuple[ActiveVersion, ...]:
+        """Return the active version of every adapter that has one, by adapter name. Takes no lock."""
+        with self._reading() as cursor:
+            return install_statements.read_active_versions(cursor, self._sql)
+
+    def record_worker_readiness(self, readiness: WorkerReadiness, *, stale_before: datetime) -> None:
+        """Write the readiness row of one worker, and remove the rows refreshed before ``stale_before`` (FR-095)."""
+        with self._transaction() as cursor:
+            readiness_statements.write_readiness(cursor, self._sql, readiness, stale_before=stale_before)
+
+    def read_worker_readiness(self, *, fresh_after: datetime) -> tuple[WorkerReadiness, ...]:
+        """Return the readiness rows refreshed at or after ``fresh_after`` (FR-095)."""
+        with self._reading() as cursor:
+            return readiness_statements.read_readiness(cursor, self._sql, fresh_after=fresh_after)
+
+    def record_pending_install(self, pending: PendingInstall) -> None:
+        """Write the pending install of one adapter in place of its earlier one (FR-097)."""
+        with self._transaction() as cursor:
+            pending_statements.write_pending(cursor, self._sql, pending)
+
+    def clear_pending_install(self, adapter_name: str) -> None:
+        """Remove the pending install of one adapter, when it has one (FR-097)."""
+        with self._transaction() as cursor:
+            pending_statements.clear_pending(cursor, self._sql, adapter_name)
+
+    def read_pending_installs(self) -> tuple[PendingInstall, ...]:
+        """Return every pending install, by adapter name (FR-097)."""
+        with self._reading() as cursor:
+            return pending_statements.read_pending(cursor, self._sql)
+
     def read_adapter_history(
         self, adapter_name: str, *, after: tuple[datetime, str] | None = None, limit: int = DEFAULT_LIMIT
     ) -> HistoryPage:
@@ -6853,6 +6641,11 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
         """Return the warning of one history entry."""
         with self._reading() as cursor:
             return install_statements.read_history_findings(cursor, self._sql, history_id)
+
+    def read_adapter_install_source(self, version: AdapterVersion) -> InstallSource:
+        """Return the immutable provenance for this registered version."""
+        with self._reading() as cursor:
+            return install_statements.first_source_of(cursor, self._sql, version)
 
     def read_adapter_version(self, adapter_name: str, adapter_version: str) -> AdapterVersion | None:
         """Return the row of one adapter version in any state, or ``None``."""
@@ -7124,8 +6917,16 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
             )
         return validation
 
-    def record_run_adapter_use(
-        self, run_id: str, *, adapter_name: str, adapter_version: str, sha256_hex: str, now: datetime | None = None
+    def record_run_adapter_use(  # pylint: disable=too-many-arguments
+        self,
+        run_id: str,
+        *,
+        adapter_name: str,
+        adapter_version: str,
+        sha256_hex: str,
+        git_commit: str | None = None,
+        lock_sha256: str | None = None,
+        now: datetime | None = None,
     ) -> RunAdapterUse:
         """Record the adapter version that a run loaded for its source, and return the row of the run."""
         with self._transaction() as cursor:
@@ -7137,6 +6938,8 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
                 adapter_version=adapter_version,
                 sha256=sha256_hex,
                 now=_now(now),
+                git_commit=git_commit,
+                lock_sha256=lock_sha256,
             )
 
     def read_run_adapter_use(self, run_id: str) -> RunAdapterUse | None:
@@ -7153,143 +6956,6 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
                 batch = unique[start : start + _EVENT_RESOURCE_BATCH]
                 found.update(run_adapter_statements.read_run_adapter_uses(cursor, self._sql, batch))
         return found
-
-    def create_build_job(self, new: NewBuildJob, *, now: datetime | None = None) -> BuildJob:
-        """Record a new build job in the state ``waiting``."""
-        with self._transaction() as cursor:
-            return build_statements.create_build_job(cursor, self._sql, new, now=_now(now))
-
-    def read_build_job(self, build_job_id: str) -> BuildJob | None:
-        """Return the build job, or ``None``."""
-        with self._reading() as cursor:
-            return build_statements.read_build_job(cursor, self._sql, build_job_id)
-
-    def take_build_job(
-        self,
-        build_job_id: str,
-        *,
-        worker_identity: str,
-        claim_verifier: str,
-        time_limit_seconds: float | None = None,
-        now: datetime | None = None,
-    ) -> BuildJob:
-        """Move a ``waiting`` job to ``building`` for one worker."""
-        with self._transaction() as cursor:
-            return build_statements.take_build_job(
-                cursor,
-                self._sql,
-                build_job_id,
-                worker_identity=worker_identity,
-                claim_verifier=claim_verifier,
-                now=self._build_time(cursor) if now is None else now,
-                time_limit_seconds=time_limit_seconds,
-            )
-
-    def record_build_source(
-        self,
-        build_job_id: str,
-        *,
-        worker_identity: str,
-        git_commit: str | None = None,
-        adapter_name: str | None = None,
-        adapter_version: str | None = None,
-    ) -> BuildJob:
-        """Record the commit, and the name and version of the declaration, that the worker read."""
-        with self._transaction() as cursor:
-            return build_statements.record_build_source(
-                cursor,
-                self._sql,
-                build_job_id,
-                worker_identity=worker_identity,
-                git_commit=git_commit,
-                adapter_name=adapter_name,
-                adapter_version=adapter_version,
-            )
-
-    def renew_build_deadline(
-        self,
-        build_job_id: str,
-        *,
-        worker_identity: str,
-        time_limit_seconds: float,
-    ) -> BuildJob:
-        """Set the deadline of a ``building`` job to now plus the time limit, as it enters its install step."""
-        with self._transaction() as cursor:
-            return build_statements.renew_build_deadline(
-                cursor,
-                self._sql,
-                build_job_id,
-                worker_identity=worker_identity,
-                clock=lambda: self._build_time(cursor),
-                time_limit_seconds=time_limit_seconds,
-            )
-
-    def end_build_job(
-        self,
-        build_job_id: str,
-        *,
-        worker_identity: str,
-        state: Literal["built", "failed"],
-        cause: str | None = None,
-        sha256_hex: str | None = None,
-        adapter_name: str | None = None,
-        adapter_version: str | None = None,
-        history_id: str | None = None,
-        install_result: Mapping[str, Any] | None = None,
-        cause_library: str | None = None,
-        cause_library_version: str | None = None,
-        cause_address: str | None = None,
-        now: datetime | None = None,
-    ) -> BuildJob:
-        """End a ``building`` job that this worker took, as ``built`` or ``failed``."""
-        with self._transaction() as cursor:
-            return build_statements.end_build_job(
-                cursor,
-                self._sql,
-                build_job_id,
-                worker_identity=worker_identity,
-                state=state,
-                now=_now(now),
-                cause=cause,
-                sha256=sha256_hex,
-                adapter_name=adapter_name,
-                adapter_version=adapter_version,
-                history_id=history_id,
-                install_result=install_result,
-                cause_library=cause_library,
-                cause_library_version=cause_library_version,
-                cause_address=cause_address,
-            )
-
-    def record_build_install(self, build_job_id: str, *, history_id: str) -> BuildJob:
-        """Record the history entry of the install that followed a ``built`` job."""
-        with self._transaction() as cursor:
-            return build_statements.record_build_install(cursor, self._sql, build_job_id, history_id=history_id)
-
-    def end_lost_build_jobs(
-        self, *, live_workers: Collection[str] | None, grace_seconds: float, now: datetime | None = None
-    ) -> tuple[BuildJob, ...]:
-        """End each ``building`` job whose worker is not live, with ``adapter-build-worker-lost``."""
-        with self._transaction() as cursor:
-            return build_statements.end_lost_build_jobs(
-                cursor,
-                self._sql,
-                live_workers=live_workers,
-                now=self._build_time(cursor) if now is None else now,
-                grace_seconds=grace_seconds,
-            )
-
-    def end_waiting_build_job(self, build_job_id: str, *, now: datetime | None = None) -> BuildJob:
-        """End one ``waiting`` job with ``adapter-build-not-taken``."""
-        with self._transaction() as cursor:
-            return build_statements.end_waiting_build_job(cursor, self._sql, build_job_id, now=_now(now))
-
-    def end_waiting_build_jobs(self, *, limit_seconds: float, now: datetime | None = None) -> tuple[BuildJob, ...]:
-        """End each ``waiting`` job that no worker took within ``limit_seconds``."""
-        with self._transaction() as cursor:
-            return build_statements.end_waiting_build_jobs(
-                cursor, self._sql, now=_now(now), limit_seconds=limit_seconds
-            )
 
     def read_adapter_source(self, name: str) -> AdapterSource | None:
         """Return the adapter source with this name, or ``None`` (spec 031, FR-072)."""
@@ -7357,16 +7023,6 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
             if event_for is not None:
                 self._insert_event(cursor, event_for(source))
             return source
-
-    def create_adapter_source_build_job(
-        self, name: str, job_for: Callable[[AdapterSource], NewBuildJob], *, now: datetime | None = None
-    ) -> BuildJob:
-        """Lock the adapter source, then record the job that ``job_for`` builds from it, in one transaction."""
-        with self._transaction() as cursor:
-            source = source_statements.lock_adapter_source(cursor, self._sql, name)
-            if source is None:
-                raise source_statements.AdapterSourceNotFoundError(name)
-            return build_statements.create_build_job(cursor, self._sql, job_for(source), now=_now(now))
 
     def record_results(self, run_id: str, results: Mapping[str, Any]) -> None:
         with self._transaction() as cursor:
@@ -9044,7 +8700,7 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
     ) -> AdapterVersionChange:
         """Record one registered version of an adapter (spec 031, FR-013, FR-014).
 
-        The caller stores the file first (:meth:`put_adapter_file`). The outcome of the result
+        The outcome of the result
         is ``registered`` for a new version, ``restored`` for a removed version registered again
         with the same checksum, and ``unchanged`` when the name, the version and the checksum are
         registered already. The secret-safe event that ``event_for`` builds is written in the
@@ -9058,7 +8714,7 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
             new, actor=actor, now=now, event_for=_redacted_change_event_for(event_for, secrets)
         )
 
-    def remove_adapter_version(
+    def remove_adapter_version(  # pylint: disable=too-many-arguments
         self,
         adapter_name: str,
         adapter_version: str,
@@ -9068,89 +8724,64 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
         event_for: Callable[[AdapterVersionChange], AuditEvent] | None = None,
         secrets: Sequence[str] = (),
     ) -> AdapterVersionChange:
-        """Remove one kept adapter version that is not active (spec 031, FR-042 to FR-044; research R7).
+        """Remove one adapter version that is not active (spec 031, decision of the product owner of 2026-12-08).
 
-        One transaction locks the adapter name, then the row of its active version, then the row
-        of the version, refuses the active version, sets the state ``removed`` with the account
-        and the time, and writes the secret-safe event that ``event_for`` builds. An activation of
-        the same version takes the same locks first, so the two never both succeed. The row and
-        the history entries stay, so an earlier run, an earlier configuration version and the
-        history still show the name and the version (FR-044). After that transaction, the object
-        of the adapter file is deleted, and ``file_deleted`` of the result says whether it was.
-
-        When the object store cannot delete the object, the removal has still succeeded: the
-        row is ``removed``, one log line names the adapter version, and ``file_deleted`` is
-        false. No run reads the object of a removed version, and an install of the same file
-        finds the object present.
+        One transaction locks the adapter name, then the row of its active version, then the row of
+        the version, refuses the active version, removes the stored source, sets the state
+        ``removed`` with the account and the time, and writes the secret-safe event that
+        ``event_for`` builds, as the expiry task does for ``sync:expiry``. An install takes the same
+        locks first, so a removal never removes the version that an install made active. An
+        unfinished run does not keep the version: a later verify, apply or resume of its plan is
+        refused with ``adapter-version-removed``. The row, the history entries and the run records
+        stay (FR-044). The installed directories of the workers are not touched: a worker removes
+        the directory of an inactive version once no stage leases it (FR-030c).
 
         A version that is removed already is returned with the outcome ``unchanged``: no event
-        is written and the object store is not called.
-
-        An install of the same file that runs at the same moment stores its object before its
-        transaction, so this deletion, which comes after the transaction of the removal, can
-        come after the install restored the row and leave a registered version with no object.
-        A run of that version is then refused with ``adapter-file-unavailable``; installing the
-        file again stores the object again.
+        is written.
 
         Raises:
             AdapterVersionNotFoundError: no row exists for the name and the version.
             AdapterVersionActiveError: the version is the active version of its adapter. Nothing
-                was written and nothing was deleted.
+                was written.
         """
-        change = self._records.remove_adapter_version(
+        return self._records.remove_adapter_version(
             adapter_name,
             adapter_version,
             actor=actor,
             now=now,
             event_for=_redacted_change_event_for(event_for, secrets),
         )
-        if not change.changed:
-            return change
-        return replace(change, file_deleted=self._delete_removed_file(change.version))
-
-    def _delete_removed_file(self, removed: AdapterVersion) -> bool:
-        """Delete the object of a version whose row is ``removed``, and return whether it was deleted.
-
-        A failure is logged with the adapter version and not raised: the removal has succeeded.
-        """
-        try:
-            self.delete_adapter_file(removed.adapter_name, removed.adapter_version, removed.sha256)
-        except (AdapterFileKeyError, AdapterFileStoreError):
-            # The error of an object provider can quote an address, so only its fact is logged.
-            logger.warning(
-                "adapter file not deleted after the removal of its adapter version",
-                adapter=removed.adapter_name,
-                version=removed.adapter_version,
-                sha256=removed.sha256,
-            )
-            return False
-        return True
 
     def install_adapter_version(  # pylint: disable=too-many-arguments
         self,
         new: NewAdapterVersion,
         *,
+        stored_source: StoredSource,
         actor: str,
-        reason: str,
+        reason: str | None,
         source: InstallSource,
         declarations: DeclarationSource | None = None,
         secrets: Sequence[str] = (),
         check: bool = False,
+        max_source_bytes: int = SOURCE_ARCHIVE_MAX_BYTES,
         now: datetime | None = None,
         event_for: Callable[[AdapterAction], AuditEvent] | None = None,
         expired_event_for: Callable[[AdapterVersionChange], AuditEvent] | None = None,
+        require_adapter_source: bool = False,
     ) -> AdapterAction:
-        """Install one adapter version and make it active (spec 031, FR-051 to FR-055, FR-057, FR-058).
+        """Install one adapter version and make it active (spec 031, FR-014, FR-051 to FR-055, FR-057).
 
-        The caller stores the file first (:meth:`put_adapter_file`), unless ``check``. One
-        transaction takes the lock of the adapter name and of the row of its active version,
+        One transaction takes the lock of the adapter name and of the row of its active version,
         records the row of the version (new, or restored for a removed version with the same
         checksum), validates the latest version of each configuration whose source names the
         adapter and each version that a schedule that is not deleted names, records the
         validations that pass, and writes the history entry with its warning, the active version
-        and the secret-safe event that ``event_for`` builds. Then the versions that FR-058 no
-        longer keeps are moved to ``removed`` in the same transaction, each with the event that
-        ``expired_event_for`` builds, and their objects are deleted after it (``expired``).
+        and the secret-safe event that ``event_for`` builds. An install of a version installed
+        before, with the same checksum, makes it active again (FR-014). In the same transaction, the
+        expiry task removes the stored source of each other version of the adapter that is not
+        active and that no unfinished run uses, moves its row to ``removed`` by ``sync:expiry``, and
+        writes the secret-safe event that ``expired_event_for`` builds (FR-096, decisions of T261 and
+        T262). ``expired`` of the result holds those versions.
 
         The version becomes active whatever the findings (FR-053): ``configurations_not_valid``
         of the result is the warning. With ``check``, or when the version is active already,
@@ -9161,12 +8792,30 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
         declared keys that a finding names, from the reason and the source that the history entry
         keeps, and from the events.
 
+        ``stored_source`` is the source that the install fetched: the transaction stores it with
+        the version row and the history entry, or stores nothing (FR-062, FR-091). Its SHA-256 is
+        ``new.sha256``. A version that has its source already keeps it; a version whose source the
+        expiry task removed gets it again (FR-014). ``max_source_bytes`` is the size limit of a
+        stored source (``INFRAHUB_SYNC_ADAPTER_SOURCE_MAX_BYTES``, T225).
+
+        With ``require_adapter_source``, the transaction first locks the adapter source that ``new``
+        names and checks that it still has the address that the install read: no transaction is
+        open during the fetch, so an administrator can delete it in the meantime (T270).
+
         Raises:
+            AdapterSourceNotFoundError: with ``require_adapter_source``, the adapter source was
+                deleted, or created again with another address. Nothing was written.
+            StoredSourceTooLargeError: the stored source is larger than ``max_source_bytes``
+                (``adapter-source-too-large``). Nothing was written.
+            StoredSourceChecksumError: the SHA-256 of the stored source is not ``new.sha256``.
+                Nothing was written.
             AdapterVersionExistsError: the name and the version are recorded with another
                 checksum, in any state. Nothing was written.
         """
-        action = self._records.install_adapter_version(
+        return self._records.install_adapter_version(
             new,
+            stored_source=stored_source,
+            max_source_bytes=max_source_bytes,
             actor=actor,
             reason=_redact_value(reason, secrets),
             source=_redacted_source(source, secrets),
@@ -9176,8 +8825,8 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
             now=now,
             event_for=_redacted_action_event_for(event_for, secrets),
             expired_event_for=_redacted_change_event_for(expired_event_for, secrets),
+            require_adapter_source=require_adapter_source,
         )
-        return self._delete_expired_files(action)
 
     def check_adapter_declaration(  # pylint: disable=too-many-arguments
         self,
@@ -9204,104 +8853,48 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
             secrets=secrets,
         )
 
-    def activate_adapter_version(  # pylint: disable=too-many-arguments
-        self,
-        adapter_name: str,
-        adapter_version: str,
-        *,
-        actor: str,
-        reason: str,
-        declarations: DeclarationSource | None = None,
-        secrets: Sequence[str] = (),
-        check: bool = False,
-        now: datetime | None = None,
-        event_for: Callable[[AdapterAction], AuditEvent] | None = None,
-        expired_event_for: Callable[[AdapterVersionChange], AuditEvent] | None = None,
-    ) -> AdapterAction:
-        """Make a kept version of an adapter active (spec 031, FR-056), validated and warned as an install is.
-
-        The transaction reads no object: the declaration is the one of the row. The history entry
-        copies the source of the entry that first installed the version, or the origin of the row
-        when no entry did. The caller checks before that the version can run under this Sync
-        release; the row of a version never changes, so the check holds in the transaction.
-
-        Raises:
-            AdapterVersionNotFoundError: no row exists for the name and the version.
-            AdapterVersionNotKeptError: the file of the version was removed.
-            AdapterVersionActiveError: the version is active already.
-        """
-        action = self._records.activate_adapter_version(
-            adapter_name,
-            adapter_version,
-            actor=actor,
-            reason=_redact_value(reason, secrets),
-            declarations=PACKAGED_DECLARATIONS if declarations is None else declarations,
-            secrets=secrets,
-            check=check,
-            now=now,
-            event_for=_redacted_action_event_for(event_for, secrets),
-            expired_event_for=_redacted_change_event_for(expired_event_for, secrets),
-        )
-        return self._delete_expired_files(action)
-
-    def start_adapter_version(  # pylint: disable=too-many-arguments
-        self,
-        new: NewAdapterVersion,
-        *,
-        actor: str,
-        cannot_run: Callable[[AdapterVersion], bool],
-        declarations: DeclarationSource | None = None,
-        secrets: Sequence[str] = (),
-        now: datetime | None = None,
-        event_for: Callable[[AdapterAction], AuditEvent] | None = None,
-        expired_event_for: Callable[[AdapterVersionChange], AuditEvent] | None = None,
-    ) -> AdapterAction | None:
-        """Install, activate or add one adapter version of the Sync image by the start rule (spec 031, FR-032).
-
-        The caller stores the file first (:meth:`put_adapter_file`) when the version has no row.
-        One transaction takes the lock of the adapter name and of the row of its active version.
-        A version whose row is ``removed`` is left as it is, so a start never adds it again. When
-        the adapter has no active version, or ``cannot_run`` is true for the row of its active
-        version, the version becomes active with the history action ``start``, validated and
-        warned as an install is (FR-052, FR-053), with the event that ``event_for`` builds.
-        Otherwise a version with no row is recorded as a kept version that is not active, and the
-        result has no ``history_id``. After a new row, the versions that FR-058 no longer keeps
-        are moved to ``removed``, each with the event that ``expired_event_for`` builds, and their
-        objects are deleted after the transaction.
-
-        Returns ``None`` when nothing was written: the row is ``removed``, or it is ``registered``
-        and the start rule activates nothing.
-
-        Raises:
-            AdapterVersionExistsError: the name and the version are recorded with another
-                checksum, in any state. Nothing was written.
-        """
-        action = self._records.start_adapter_version(
-            new,
-            actor=actor,
-            cannot_run=cannot_run,
-            declarations=PACKAGED_DECLARATIONS if declarations is None else declarations,
-            secrets=secrets,
-            now=now,
-            event_for=_redacted_action_event_for(event_for, secrets),
-            expired_event_for=_redacted_change_event_for(expired_event_for, secrets),
-        )
-        return None if action is None else self._delete_expired_files(action)
-
-    def _delete_expired_files(self, action: AdapterAction) -> AdapterAction:
-        """Delete the objects of the versions that the automatic removal of ``action`` moved to ``removed``."""
-        if not action.expired:
-            return action
-        return replace(
-            action,
-            expired=tuple(
-                replace(change, file_deleted=self._delete_removed_file(change.version)) for change in action.expired
-            ),
-        )
-
     def read_active_version(self, adapter_name: str) -> ActiveVersion | None:
         """Return the active version of an adapter, or ``None`` when it has none (spec 031, FR-051)."""
         return self._records.read_active_version(adapter_name)
+
+    def read_active_versions(self) -> tuple[ActiveVersion, ...]:
+        """Return the active version of every adapter that has one, by adapter name (spec 031, FR-094)."""
+        return self._records.read_active_versions()
+
+    def record_worker_readiness(self, readiness: WorkerReadiness, *, now: datetime | None = None) -> None:
+        """Write the readiness row of one worker (spec 031, T251, FR-095).
+
+        The same write removes the rows that no worker refreshed for ``READINESS_STALE_SECONDS``
+        before ``now``.
+        """
+        at = _now(now)
+        self._records.record_worker_readiness(
+            readiness, stale_before=at - timedelta(seconds=readiness_statements.READINESS_STALE_SECONDS)
+        )
+
+    def read_worker_readiness(self, *, fresh_after: datetime | None = None) -> tuple[WorkerReadiness, ...]:
+        """Return the readiness rows of the workers that run (spec 031, T251, FR-095).
+
+        Without ``fresh_after``, the rows refreshed in the last ``READINESS_STALE_SECONDS``.
+        """
+        after = (
+            _now(None) - timedelta(seconds=readiness_statements.READINESS_STALE_SECONDS)
+            if fresh_after is None
+            else fresh_after
+        )
+        return self._records.read_worker_readiness(fresh_after=after)
+
+    def record_pending_install(self, pending: PendingInstall) -> None:
+        """Record the install of a listed version that a start could not make, with its cause (spec 031, FR-097)."""
+        self._records.record_pending_install(pending)
+
+    def clear_pending_install(self, adapter_name: str) -> None:
+        """Remove the pending install of one adapter, when it has one (spec 031, FR-097)."""
+        self._records.clear_pending_install(adapter_name)
+
+    def read_pending_installs(self) -> tuple[PendingInstall, ...]:
+        """Return every pending install, by adapter name (spec 031, FR-097)."""
+        return self._records.read_pending_installs()
 
     def list_adapter_overviews(
         self, *, name: str | None = None, after: str | None = None, limit: int = DEFAULT_LIMIT
@@ -9344,6 +8937,18 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
     def read_adapter_history_findings(self, history_id: str) -> tuple[HistoryFinding, ...]:
         """Return the warning of one history entry: each configuration version that was not valid (FR-053)."""
         return self._records.read_adapter_history_findings(history_id)
+
+    def read_adapter_install_source(self, version: AdapterVersion) -> InstallSource:
+        """Return the repository and pinned commit of a Git installation."""
+        return self._records.read_adapter_install_source(version)
+
+    def read_stored_source(self, adapter_name: str, adapter_version: str) -> StoredSource | None:
+        """Return the stored source of an adapter version, or ``None`` when it has none (spec 031, FR-091).
+
+        Raises:
+            StoredSourceChecksumError: the bytes of the row do not have the SHA-256 of the row.
+        """
+        return self._records.read_stored_source(adapter_name, adapter_version)
 
     def read_adapter_version(self, adapter_name: str, adapter_version: str) -> AdapterVersion | None:
         """Return one adapter version in any state, or ``None`` when no row exists."""
@@ -9422,19 +9027,35 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
             expected=expected,
         )
 
-    def record_run_adapter_use(
-        self, run_id: str, *, adapter_name: str, adapter_version: str, sha256_hex: str, now: datetime | None = None
+    def record_run_adapter_use(  # pylint: disable=too-many-arguments
+        self,
+        run_id: str,
+        *,
+        adapter_name: str,
+        adapter_version: str,
+        sha256_hex: str,
+        git_commit: str | None = None,
+        lock_sha256: str | None = None,
+        now: datetime | None = None,
     ) -> RunAdapterUse:
         """Record the adapter version that a run loaded for its source, and return the row of the run (FR-023).
 
-        The process of the run calls this after it verified the checksum ``sha256_hex`` and
-        before it reads the source. The row holds copies of the name, the version and the
-        checksum, so it stays readable after a removal (FR-044). A run has one row, which is
-        never changed: when the run has a row already, nothing is written and that row is
-        returned, so the caller can compare it with what it loaded.
+        The process of the run calls this after it checked the directory of the version against
+        its manifest and before it reads the source. The row holds copies of the name, the
+        version, the checksum ``sha256_hex`` of the stored source, the commit SHA ``git_commit``
+        and the SHA-256 of the lock ``lock_sha256``, so it stays readable after a removal
+        (FR-044, T245). A run has one row, which is never changed: when the run has a row
+        already, nothing is written and that row is returned, so the caller can compare it with
+        what it loaded.
         """
         return self._records.record_run_adapter_use(
-            run_id, adapter_name=adapter_name, adapter_version=adapter_version, sha256_hex=sha256_hex, now=now
+            run_id,
+            adapter_name=adapter_name,
+            adapter_version=adapter_version,
+            sha256_hex=sha256_hex,
+            git_commit=git_commit,
+            lock_sha256=lock_sha256,
+            now=now,
         )
 
     def read_run_adapter_use(self, run_id: str) -> RunAdapterUse | None:
@@ -9444,173 +9065,6 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
     def run_adapter_uses(self, run_ids: Sequence[str]) -> dict[str, RunAdapterUse]:
         """Return, for each run of ``run_ids`` that loaded a source adapter, what it loaded (spec 031, FR-023)."""
         return self._records.run_adapter_uses(run_ids)
-
-    def create_build_job(self, new: NewBuildJob, *, now: datetime | None = None) -> BuildJob:
-        """Record a new build job in the state ``waiting`` (FR-062), and return its row.
-
-        Raises:
-            BuildJobExistsError: a job with this identifier exists.
-        """
-        return self._records.create_build_job(new, now=now)
-
-    def read_build_job(self, build_job_id: str) -> BuildJob | None:
-        """Return the build job, or ``None`` when there is none with this identifier."""
-        return self._records.read_build_job(build_job_id)
-
-    def take_build_job(
-        self,
-        build_job_id: str,
-        *,
-        worker_identity: str,
-        proof: SecretStr | None = None,
-        time_limit_seconds: float | None = None,
-        now: datetime | None = None,
-    ) -> BuildJob:
-        """Move a ``waiting`` job to ``building`` for the worker ``worker_identity``, and return its row.
-
-        ``worker_identity`` is the identifier of the worker in the work pool. Only one worker takes
-        a job; a lost job is never taken again (FR-074). ``time_limit_seconds`` is the time limit of
-        the build of this worker; the row records the deadline that the backstop reads.
-
-        Raises:
-            BuildJobNotFoundError: there is no such job.
-            BuildJobStateError: the job is not ``waiting``, and this worker does not hold it.
-        """
-        return self._records.take_build_job(
-            build_job_id,
-            worker_identity=worker_identity,
-            time_limit_seconds=time_limit_seconds,
-            now=now,
-            claim_verifier=verifier(proof or new_claim_proof()),
-        )
-
-    def record_build_source(
-        self,
-        build_job_id: str,
-        *,
-        worker_identity: str,
-        git_commit: str | None = None,
-        adapter_name: str | None = None,
-        adapter_version: str | None = None,
-    ) -> BuildJob:
-        """Record the commit, and the name and version of the declaration, that the worker of the job read.
-
-        Raises:
-            BuildJobNotFoundError: there is no such job.
-            BuildJobStateError: the job is not ``building``, or another worker took it.
-        """
-        return self._records.record_build_source(
-            build_job_id,
-            worker_identity=worker_identity,
-            git_commit=git_commit,
-            adapter_name=adapter_name,
-            adapter_version=adapter_version,
-        )
-
-    def renew_build_deadline(
-        self,
-        build_job_id: str,
-        *,
-        worker_identity: str,
-        time_limit_seconds: float,
-    ) -> BuildJob:
-        """Set the deadline of a ``building`` job to now plus ``time_limit_seconds``, and return its row.
-
-        The worker calls it as the job enters its install step, so the install has a time limit of
-        its own and the backstop does not end the job as lost while the install runs. The store reads the database
-        clock after locking the row. When the build deadline has passed, renewal also revokes the
-        expired credential proof.
-
-        Raises:
-            BuildJobNotFoundError: there is no such job.
-            BuildJobStateError: the job is not ``building``, or another worker took it.
-        """
-        return self._records.renew_build_deadline(
-            build_job_id, worker_identity=worker_identity, time_limit_seconds=time_limit_seconds
-        )
-
-    def end_build_job(
-        self,
-        build_job_id: str,
-        *,
-        worker_identity: str,
-        state: Literal["built", "failed"],
-        cause: str | None = None,
-        sha256_hex: str | None = None,
-        adapter_name: str | None = None,
-        adapter_version: str | None = None,
-        history_id: str | None = None,
-        install_result: Mapping[str, Any] | None = None,
-        cause_library: str | None = None,
-        cause_library_version: str | None = None,
-        cause_address: str | None = None,
-        now: datetime | None = None,
-    ) -> BuildJob:
-        """End a ``building`` job that this worker took, as ``built`` or ``failed``, and return its row.
-
-        ``built`` names the checksum of the adapter file, except for a check, and the result of the
-        install that followed: ``install_result`` (the status and the body of the answer of the install,
-        or of its refusal) and ``history_id`` when the install wrote a history entry. ``failed`` names its cause code, and the library, its version
-        or the address of a package index that the cause names. A failed job changes no active
-        version (FR-062).
-
-        Raises:
-            BuildJobNotFoundError: there is no such job.
-            BuildJobStateError: the job is not ``building``, or another worker took it.
-        """
-        return self._records.end_build_job(
-            build_job_id,
-            worker_identity=worker_identity,
-            state=state,
-            cause=cause,
-            sha256_hex=sha256_hex,
-            adapter_name=adapter_name,
-            adapter_version=adapter_version,
-            history_id=history_id,
-            install_result=install_result,
-            cause_library=cause_library,
-            cause_library_version=cause_library_version,
-            cause_address=cause_address,
-            now=now,
-        )
-
-    def record_build_install(self, build_job_id: str, *, history_id: str) -> BuildJob:
-        """Record the history entry of the install that followed a ``built`` job, and return its row.
-
-        Raises:
-            BuildJobNotFoundError: there is no such job.
-            BuildJobStateError: the job is not ``built``, or holds a history entry already.
-        """
-        return self._records.record_build_install(build_job_id, history_id=history_id)
-
-    def end_lost_build_jobs(
-        self, *, live_workers: Collection[str] | None, grace_seconds: float, now: datetime | None = None
-    ) -> tuple[BuildJob, ...]:
-        """End each ``building`` job whose worker is not live as ``failed`` with ``adapter-build-worker-lost``.
-
-        ``live_workers`` holds the identifiers of the live workers of the work pool (record 0056), or
-        ``None`` when the pool gave no detail of its workers. A job taken less than
-        ``grace_seconds`` ago is not ended for a worker that is not live. A job whose deadline
-        passed by ``grace_seconds`` is ended whatever the pool reports. No other worker takes a
-        lost job (FR-074).
-        """
-        return self._records.end_lost_build_jobs(live_workers=live_workers, grace_seconds=grace_seconds, now=now)
-
-    def end_waiting_build_job(self, build_job_id: str, *, now: datetime | None = None) -> BuildJob:
-        """End one ``waiting`` job as ``failed`` with ``adapter-build-not-taken``, and return its row.
-
-        The Sync API calls it when the orchestrator did not confirm the flow run of the job, so
-        that the job cannot run beside the one of an install sent again.
-
-        Raises:
-            BuildJobNotFoundError: there is no such job.
-            BuildJobStateError: the job is not ``waiting``: a worker took it meanwhile.
-        """
-        return self._records.end_waiting_build_job(build_job_id, now=now)
-
-    def end_waiting_build_jobs(self, *, limit_seconds: float, now: datetime | None = None) -> tuple[BuildJob, ...]:
-        """End each ``waiting`` job requested ``limit_seconds`` ago or more as ``failed`` with ``adapter-build-not-taken``."""
-        return self._records.end_waiting_build_jobs(limit_seconds=limit_seconds, now=now)
 
     def read_adapter_source(self, name: str) -> AdapterSource | None:
         """Return the adapter source with this name, or ``None`` (spec 031, FR-072)."""
@@ -9679,141 +9133,12 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
         event_for: Callable[[AdapterSource], AuditEvent] | None = None,
         secrets: Sequence[str] = (),
     ) -> AdapterSource:
-        """Delete an adapter source, refused while a build job of it is ``waiting`` or ``building`` (FR-072).
+        """Delete an adapter source (FR-072). It is not refused while a version was installed from it (T270).
 
         Raises:
             AdapterSourceNotFoundError: no adapter source has this name.
-            AdapterSourceInUseError: a build job of the adapter source is in progress; nothing was removed.
         """
         return self._records.delete_adapter_source(name=name, event_for=_redacted_event_for(event_for, secrets))
-
-    def create_adapter_source_build_job(
-        self, name: str, job_for: Callable[[AdapterSource], NewBuildJob], *, now: datetime | None = None
-    ) -> BuildJob:
-        """Record a ``waiting`` build job of the adapter source ``name``, with the address stored with it (FR-061).
-
-        The transaction takes the lock of the adapter source first, as its deletion does, so a
-        deletion and a new job never both pass: a deletion that waited sees the new job and is
-        refused, and a job that waited finds no adapter source. ``job_for`` builds the job from the
-        locked row, so the job copies the address that the row holds at that moment.
-
-        Raises:
-            AdapterSourceNotFoundError: no adapter source has this name; nothing was recorded.
-            BuildJobExistsError: a job with the identifier exists.
-        """
-        return self._records.create_adapter_source_build_job(name, job_for, now=now)
-
-    def put_adapter_file(self, adapter_name: str, adapter_version: str, data: bytes) -> str:
-        """Store an adapter file under ``adapters/<name>/<version>/<sha256>/file`` and return its SHA-256.
-
-        The key holds the checksum of ``data``, so an object already present at the key holds
-        the same bytes and counts as success (research R6).
-
-        Raises:
-            AdapterFileKeyError: the name or the version cannot be part of a key.
-            AdapterFileStoreError: the object store could not store the file.
-        """
-        checksum = sha256(data).hexdigest()
-        key = adapter_file_key(adapter_name, adapter_version, checksum)
-        try:
-            self._artifacts.put_object_if_absent(key, data)
-        except Exception:  # noqa: BLE001  # pylint: disable=broad-exception-caught
-            # Object providers share no error base; the provider's error can quote an address.
-            raise AdapterFileStoreError from None
-        return checksum
-
-    def put_source_archive(self, data: bytes) -> str:
-        """Store a source archive under ``adapter-sources/<sha256>/archive`` and return its SHA-256.
-
-        The checksum of the archive is its object key (data-model.md, ``adapter_build_jobs``), so an
-        object already present at the key holds the same bytes and counts as success.
-
-        Raises:
-            AdapterFileStoreError: the object store could not store the archive.
-        """
-        checksum = sha256(data).hexdigest()
-        try:
-            self._artifacts.put_object_if_absent(source_archive_key(checksum), data)
-        except Exception:  # noqa: BLE001  # pylint: disable=broad-exception-caught
-            # Object providers share no error base; the provider's error can quote an address.
-            raise AdapterFileStoreError from None
-        return checksum
-
-    def read_source_archive(self, sha256_hex: str, *, limit: int) -> bytes:
-        """Return the bytes of a source archive, only when they have the SHA-256 of its key.
-
-        Raises:
-            AdapterFileKeyError: the checksum is not 64 lower-case hexadecimal digits.
-            AdapterFileUnavailableError: the object is missing, or the object store could not be read.
-            AdapterFileTooLargeError: the stored object is larger than ``limit``. Nothing is read.
-            AdapterFileChecksumError: the SHA-256 of the object differs from its key.
-        """
-        key = source_archive_key(sha256_hex)
-        try:
-            stored = self._artifacts.object_size(key)
-            data = None if stored is None or stored > limit else self._artifacts.read_object_bounded(key, limit=stored)
-        except Exception:  # noqa: BLE001  # pylint: disable=broad-exception-caught
-            raise AdapterFileUnavailableError from None
-        if stored is None:
-            raise AdapterFileUnavailableError
-        if stored > limit:
-            raise AdapterFileTooLargeError
-        if data is None:
-            raise AdapterFileUnavailableError
-        if sha256(data).hexdigest() != sha256_hex:
-            raise AdapterFileChecksumError
-        return data
-
-    def read_adapter_file(
-        self, adapter_name: str, adapter_version: str, sha256_hex: str, *, size_bytes: int, limit: int
-    ) -> bytes:
-        """Return the bytes of an adapter file, only when they have the recorded size and SHA-256.
-
-        ``size_bytes`` and ``sha256_hex`` are those of the row. The stored size is checked first,
-        so an object of another size is refused without a transfer, and the transfer is bounded
-        by ``limit``, as the bounded read of a run artifact is.
-
-        Raises:
-            AdapterFileKeyError: the name, the version or the checksum cannot be part of a key.
-            AdapterFileUnavailableError: the object is missing, or the object store could not be read.
-            AdapterFileTooLargeError: the recorded size is over ``limit``. Nothing is read.
-            AdapterFileChecksumError: the size or the SHA-256 of the object differs from the row.
-        """
-        key = adapter_file_key(adapter_name, adapter_version, sha256_hex)
-        if size_bytes > limit:
-            raise AdapterFileTooLargeError
-        try:
-            stored = self._artifacts.object_size(key)
-            data = (
-                None
-                if stored is None or stored != size_bytes
-                else self._artifacts.read_object_bounded(key, limit=size_bytes)
-            )
-        except Exception:  # noqa: BLE001  # pylint: disable=broad-exception-caught
-            # Object providers share no error base; the provider's error can quote an address.
-            raise AdapterFileUnavailableError from None
-        if stored is None:
-            raise AdapterFileUnavailableError
-        if stored != size_bytes:
-            raise AdapterFileChecksumError
-        if data is None:
-            raise AdapterFileUnavailableError
-        if len(data) != size_bytes or sha256(data).hexdigest() != sha256_hex:
-            raise AdapterFileChecksumError
-        return data
-
-    def delete_adapter_file(self, adapter_name: str, adapter_version: str, sha256_hex: str) -> None:
-        """Delete the object of an adapter file; an object that is missing already is not an error.
-
-        Raises:
-            AdapterFileKeyError: the name, the version or the checksum cannot be part of a key.
-            AdapterFileStoreError: the object store could not delete the file.
-        """
-        key = adapter_file_key(adapter_name, adapter_version, sha256_hex)
-        try:
-            self._artifacts.delete_object(key)
-        except Exception:  # noqa: BLE001  # pylint: disable=broad-exception-caught
-            raise AdapterFileStoreError from None
 
     def record_results(
         self,
@@ -10809,7 +10134,7 @@ def _redacted_change_event_for(
 def _redacted_action_event_for(
     event_for: Callable[[AdapterAction], AuditEvent] | None, secrets: Sequence[str]
 ) -> Callable[[AdapterAction], AuditEvent] | None:
-    """Wrap a builder of the event of an install or an activation so that the event it builds is secret-safe."""
+    """Wrap a builder of the event of an install so that the event it builds is secret-safe."""
     if event_for is None:
         return None
     return lambda action: _redact_event(event_for(action), secrets)
@@ -10839,16 +10164,16 @@ def _install_outcome(change: AdapterVersionChange) -> Literal["registered", "res
 class _ActivationRequest:  # pylint: disable=too-many-instance-attributes
     """What a transaction that makes a version active records besides the version (``_make_active``)."""
 
-    action: Literal["install", "activate", "start"]
+    action: Literal["install", "start"]
     outcome: Literal["registered", "restored", "unchanged"]
     actor: str
-    reason: str
+    reason: str | None
     source: InstallSource
     declarations: DeclarationSource
     secrets: Sequence[str]
     now: datetime
     event_for: Callable[[AdapterAction], AuditEvent] | None
-    expired_event_for: Callable[[AdapterVersionChange], AuditEvent] | None
+    expired_event_for: Callable[[AdapterVersionChange], AuditEvent] | None = None
 
 
 _CONFIGURATION_VERSION_INVALID = "configuration-version-invalid"
@@ -10871,18 +10196,6 @@ _ADAPTER_FILE_NAME = re.compile(ADAPTER_NAME_PATTERN)
 _ADAPTER_FILE_SHA256 = re.compile(SHA256_PATTERN)
 # The characters of a normalized version: digits, lower-case letters, and ``.``, ``+`` and ``!``.
 _ADAPTER_FILE_VERSION = re.compile(r"^[0-9a-z.+!]+$")
-
-
-def source_archive_key(sha256_hex: str) -> str:
-    """Return the key of a source archive below the prefix of the store: ``adapter-sources/<sha256>/archive``.
-
-    Raises:
-        AdapterFileKeyError: the checksum is not 64 lower-case hexadecimal digits.
-    """
-    if _ADAPTER_FILE_SHA256.fullmatch(sha256_hex) is None:
-        msg = "a source archive is named by its SHA-256 checksum"
-        raise AdapterFileKeyError(msg)
-    return f"adapter-sources/{sha256_hex}/archive"
 
 
 def adapter_file_key(adapter_name: str, adapter_version: str, sha256_hex: str) -> str:

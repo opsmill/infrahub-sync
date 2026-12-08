@@ -1,19 +1,24 @@
-"""Statements and results of an install and an activation of an adapter version (spec 031, phase 11).
+"""Statements and results of an install of an adapter version (spec 031, phase 11).
 
-``store.py`` holds the transaction of an install (``install_adapter_version``) and of an activation
-(``activate_adapter_version``): it takes the lock of the adapter name, then the lock of the row of
-``adapter_active_versions`` (:func:`lock_active_version`), validates the configurations with the
-declaration of the version, and writes. The removal of a kept version (:func:`remove_kept_version`)
-and the automatic removal (:func:`expire_versions`, FR-058) take the same locks first. This module holds what that transaction reads and writes
-with its cursor, and the results that it returns. Every function takes a cursor and the store's
-placeholder translator, as the functions of ``product_store/adapter_versions.py`` do. ``store.py``
-imports this module, never the reverse at run time.
+``store.py`` holds the transaction of an install (``install_adapter_version``): it takes the lock of
+the adapter name, then the lock of the row of ``adapter_active_versions``
+(:func:`lock_active_version`), validates the configurations with the declaration of the version,
+and writes. The version installed most recently is the active version (FR-051); an install of the
+same name, version and checksum makes it active again (FR-014). In the same transaction, the
+expiry task (:func:`expire_sources`, FR-096) removes the stored source of each other version of the
+adapter that no unfinished run uses. An administrator removes a version that is not active
+(:func:`remove_kept_version`, decision of the product owner of 2026-12-08); it takes the same locks
+first, and an unfinished run does not keep the version from it. This module holds what these
+transactions read and write with their cursor, and the results that they return. Every function
+takes a cursor and the store's placeholder translator, as the functions of
+``product_store/adapter_versions.py`` do. ``store.py`` imports this module, never the reverse at
+run time.
 
 The tables (data-model.md):
 
 - ``adapter_active_versions``: the active version of each adapter. A row is inserted by the first
   install and never deleted.
-- ``adapter_history``: each install, activation and activation by a start. A row is never changed.
+- ``adapter_history``: each install and each install by a start. A row is never changed.
 - ``adapter_history_findings``: the warning of one history entry, without the message of a finding.
 """
 
@@ -24,6 +29,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any, Final, Literal
 
+from infrahub_sync.product_store.adapter_sources_stored import remove_source
 from infrahub_sync.product_store.adapter_versions import (
     AdapterVersionChange,
     AdapterVersionNotFoundError,
@@ -41,17 +47,13 @@ if TYPE_CHECKING:
     from infrahub_sync.product_store.store import _Cursor
 
 __all__ = [
+    "ADAPTERS_CHANNEL",
     "EXPIRY_ACTOR",
-    "EXPIRY_REASON",
-    "KEPT_VERSIONS",
-    "START_REASON_ACTIVE_CANNOT_RUN",
-    "START_REASON_NO_ACTIVE_VERSION",
     "ActiveVersion",
     "AdapterAction",
     "AdapterOverview",
     "AdapterOverviewPage",
     "AdapterVersionActiveError",
-    "AdapterVersionNotKeptError",
     "HistoryEntry",
     "HistoryFinding",
     "HistoryPage",
@@ -62,22 +64,36 @@ __all__ = [
     "ValidatedVersion",
 ]
 
-# The reserved actor of an automatic removal (FR-058). No account has this identifier, and no
-# request acts as it.
-EXPIRY_ACTOR: Final = "sync:expiry"
-# The reason that the event of an automatic removal holds (contracts/http-api.md, "Automatic removal").
-EXPIRY_REASON: Final = "kept-versions-limit"
-# The number of versions of an adapter that Sync keeps besides the active version (FR-058).
-KEPT_VERSIONS: Final = 5
-# The fixed reasons of a history entry of a start, which name its cause (data-model.md, FR-032).
-START_REASON_NO_ACTIVE_VERSION: Final = "start: the adapter had no active version"
-START_REASON_ACTIVE_CANNOT_RUN: Final = "start: the active version cannot run under this Sync release"
+# The channel of the notification that the install transaction sends on PostgreSQL (FR-094, T250). It
+# carries the adapter name only; a worker trusts nothing in it and reads the active versions again.
+ADAPTERS_CHANNEL: Final = "infrahub_sync_adapters"
+_NOTIFY: Final = "SELECT pg_notify(?, ?)"
 
-HistoryAction = Literal["install", "activate", "start"]
-SourceKind = Literal["archive", "adapter-source", "file", "image"]
+# The reserved actor of the expiry task, which removes the stored source of a version (FR-096,
+# decision of T262). No account has this identifier, and no request acts as it.
+EXPIRY_ACTOR: Final = "sync:expiry"
+# The versions of an adapter that an unfinished run uses (FR-093, FR-096). A run is unfinished:
+# - while it has no ``finished_at``, or an execution that has not ended (a verify of a withdrawn plan
+#   runs while the run is ``cancelled`` and finished);
+# - while its saved plan can still be applied (``planned``);
+# - while its interrupted write can still be resumed: it requires reconciliation and is not cancelled,
+#   as ``resume_view.run_is_resumable`` reads it, also after a later verify or resume ended ``failed``.
+#   An interrupted plan (``interrupted`` without reconciliation) is planned again, never resumed.
+# Every role counts.
+_SELECT_VERSIONS_OF_UNFINISHED_RUNS = (
+    "SELECT DISTINCT uses.adapter_version FROM run_adapter_uses AS uses "
+    "JOIN product_runs AS runs ON runs.run_id = uses.run_id "
+    "WHERE uses.adapter_name = ? AND (runs.finished_at IS NULL OR runs.phase = 'planned' "
+    "OR (runs.reconciliation_required AND runs.phase <> 'cancelled') "
+    "OR EXISTS (SELECT 1 FROM prefect_executions AS executions "
+    "WHERE executions.run_id = runs.run_id AND executions.terminal_at IS NULL))"
+)
+
+HistoryAction = Literal["install", "start"]
+SourceKind = Literal["adapter-source"]
 # What an install did to the row of the version: ``registered`` for a new row, ``restored`` for a
 # removed row that the same file returns to ``registered``, ``unchanged`` for a registered row.
-# An activation and a check have ``unchanged``.
+# A check has ``unchanged``.
 InstallOutcome = Literal["registered", "restored", "unchanged"]
 
 _ACTIVE_FIELDS = ("adapter_name", "adapter_version", "history_id", "updated_at")
@@ -104,10 +120,8 @@ _HISTORY_FIELDS = (
     "reason",
     "source_kind",
     "source",
-    "build_job_id",
     "invalid_configurations",
     "recorded_at",
-    "reserved_name_override",
 )
 _INSERT_HISTORY = (
     f"INSERT INTO adapter_history ({', '.join(_HISTORY_FIELDS)}) "  # noqa: S608 - module constants only.
@@ -123,9 +137,9 @@ _SELECT_HISTORY = (
 _HISTORY_AFTER = " AND (history.recorded_at < ? OR (history.recorded_at = ? AND history.history_id < ?))"
 _HISTORY_ORDER = " ORDER BY history.recorded_at DESC, history.history_id DESC LIMIT ?"
 _HISTORY_BY_ID = " AND history.history_id = ?"
-# The entry that first installed a version, whose source an activation copies.
+# The entry that first installed a version: the provenance of the version.
 _SELECT_FIRST_SOURCE = (
-    "SELECT source_kind, source, build_job_id, reserved_name_override FROM adapter_history "
+    "SELECT source_kind, source FROM adapter_history "
     "WHERE adapter_name = ? AND adapter_version = ? AND action IN ('install', 'start') "
     "ORDER BY recorded_at, history_id LIMIT 1"
 )
@@ -153,10 +167,9 @@ _SELECT_SCHEDULES_OF_CONFIGURATION = (
 
 
 class AdapterVersionActiveError(RuntimeError):
-    """The adapter version is the active version of its adapter (FR-043, ``409 adapter-version-active``).
+    """The adapter version is the active version of its adapter (``409 adapter-version-active``).
 
-    A removal of the active version and an activation of the active version are refused. ``version``
-    is the row, which did not change.
+    A removal of the active version is refused. ``version`` is the row, which did not change.
     """
 
     def __init__(self, version: AdapterVersion) -> None:
@@ -166,31 +179,18 @@ class AdapterVersionActiveError(RuntimeError):
         )
 
 
-class AdapterVersionNotKeptError(RuntimeError):
-    """The file of the adapter version was removed, so it cannot be activated (``409 adapter-version-not-kept``)."""
-
-    def __init__(self, version: AdapterVersion) -> None:
-        self.version = version
-        super().__init__(
-            f"the file of the version {version.adapter_version!r} of the adapter {version.adapter_name!r} was removed"
-        )
-
-
 @dataclass(frozen=True)
 class InstallSource:
     """Where the file of an install came from, as the history entry records it (FR-057).
 
-    ``details`` holds copies: for ``archive`` the checksum of the archive, for ``adapter-source``
-    the name and the address of the adapter source, the reference, the directory and the commit.
-    Never a token. ``reserved_name_override`` is true for a prebuilt file that an administrator
-    installed under a reserved name with the option ``allow_reserved_name`` (decision of
-    2026-12-01, FR-020); an activation copies it with the rest of the source.
+    ``details`` holds copies: for ``adapter-source`` the name and the address of the adapter
+    source, the reference, the directory and the commit. Never a token. The install of a prebuilt
+    file and of an uploaded source archive are removed (FR-060 and FR-063 removed), and so are their
+    kinds ``file`` and ``archive``.
     """
 
     kind: SourceKind
     details: Mapping[str, str] = field(default_factory=dict)
-    build_job_id: str | None = None
-    reserved_name_override: bool = False
 
 
 @dataclass(frozen=True)
@@ -237,7 +237,7 @@ class InvalidConfiguration:
 
 @dataclass(frozen=True)
 class AdapterAction:
-    """What an install, an activation or a check of one adapter version did (contracts/http-api.md).
+    """What an install or a check of one adapter version did (contracts/http-api.md).
 
     ``version`` is the row of the version, or ``None`` for a check of a version that has no row.
     ``sha256`` is ``None`` for a check of a source, which reads the declaration only and builds no
@@ -245,8 +245,8 @@ class AdapterAction:
     ``history_id`` is ``None`` for a check, and for an install of the version that is active
     already: nothing changed then. ``validated`` is the number of configurations whose source
     names the adapter; ``configurations_not_valid`` is the warning. ``expired`` holds each version
-    that the automatic removal moved to ``removed`` after this action, the oldest first, with
-    ``file_deleted`` once the facade has deleted its object.
+    whose stored source the expiry task removed in the transaction of the install (FR-096), by
+    version.
     """
 
     adapter_name: str
@@ -271,11 +271,7 @@ class AdapterAction:
 
 @dataclass(frozen=True)
 class HistoryEntry:
-    """One row of ``adapter_history``, with whether the file of its version is kept (FR-057).
-
-    ``reserved_name_override`` is true when the file was a prebuilt file installed under a reserved
-    name with the option ``allow_reserved_name`` (decision of 2026-12-01).
-    """
+    """One row of ``adapter_history``, with whether the file of its version is kept (FR-057)."""
 
     history_id: str
     adapter_name: str
@@ -284,14 +280,12 @@ class HistoryEntry:
     action: HistoryAction
     previous_version: str | None
     actor: str
-    reason: str
+    reason: str | None
     source_kind: SourceKind
     source: dict[str, str]
-    build_job_id: str | None
     invalid_configurations: int
     recorded_at: datetime
     file_kept: bool
-    reserved_name_override: bool = False
 
 
 @dataclass(frozen=True)
@@ -384,7 +378,7 @@ def lock_active_version(cursor: _Cursor, sql: Sql, adapter_name: str) -> ActiveV
 
     The caller holds the lock of the adapter name already, which serializes the transactions of
     an adapter that has no row yet. Every transaction that changes the row, or reads it to
-    validate (install, activation, removal), calls this function before it locks a row of
+    validate (install, removal), calls this function before it locks a row of
     ``adapter_versions`` or a stored credential, so two of them cannot wait for each other.
     """
     cursor.execute(sql(_LOCK_ACTIVE), (adapter_name,))
@@ -409,19 +403,28 @@ def set_active_version(
     cursor.execute(sql(_UPDATE_ACTIVE), (adapter_version, history_id, at, adapter_name))
 
 
+def notify_active_version(cursor: _Cursor, sql: Sql, adapter_name: str) -> None:
+    """Send the notification of a new active version on PostgreSQL, in the caller's transaction (FR-094).
+
+    ``NOTIFY`` takes no parameter, so the statement calls ``pg_notify``. PostgreSQL delivers the
+    notification when the transaction commits, and drops it when the transaction is rolled back.
+    """
+    cursor.execute(sql(_NOTIFY), (ADAPTERS_CHANNEL, adapter_name))
+    cursor.fetchall()
+
+
 def first_source_of(cursor: _Cursor, sql: Sql, version: AdapterVersion) -> InstallSource:
-    """Return the source of the history entry that first installed a version, which an activation copies.
+    """Return the source of the history entry that first installed a version: its provenance.
 
     A version with no such entry, such as one that an earlier build registered, gets the source
-    of its origin: ``image`` for a version that a start added, ``file`` otherwise.
+    ``adapter-source`` with no details, because an account installs from an adapter source only.
+    The Sync image carries no adapter, so no version comes from it (T222).
     """
     cursor.execute(sql(_SELECT_FIRST_SOURCE), (version.adapter_name, version.adapter_version))
     row = cursor.fetchone()
     if row is None:
-        return InstallSource(kind="image" if version.origin == "image" else "file")
-    return InstallSource(
-        kind=row[0], details=json.loads(str(row[1])), build_job_id=row[2], reserved_name_override=bool(row[3])
-    )
+        return InstallSource(kind="adapter-source")
+    return InstallSource(kind=row[0], details=json.loads(str(row[1])))
 
 
 def insert_history(
@@ -433,7 +436,7 @@ def insert_history(
     action: HistoryAction,
     previous_version: str | None,
     actor: str,
-    reason: str,
+    reason: str | None,
     source: InstallSource,
     invalid: Sequence[InvalidConfiguration],
     now: datetime,
@@ -452,10 +455,8 @@ def insert_history(
             reason,
             source.kind,
             json.dumps(dict(source.details), sort_keys=True, separators=(",", ":")),
-            source.build_job_id,
             len(invalid),
             utc_iso(now),
-            source.reserved_name_override,
         ),
     )
     for configuration in invalid:
@@ -486,15 +487,12 @@ def _history_from_row(row: Sequence[Any]) -> HistoryEntry:
         action=values["action"],
         previous_version=None if values["previous_version"] is None else str(values["previous_version"]),
         actor=str(values["actor"]),
-        reason=str(values["reason"]),
+        reason=None if values["reason"] is None else str(values["reason"]),
         source_kind=values["source_kind"],
         source=json.loads(str(values["source"])),
-        build_job_id=None if values["build_job_id"] is None else str(values["build_job_id"]),
         invalid_configurations=int(values["invalid_configurations"]),
         recorded_at=datetime.fromisoformat(str(values["recorded_at"])),
         file_kept=row[len(_HISTORY_FIELDS)] == "registered",
-        # SQLite returns 0 or 1 for a BOOLEAN column; PostgreSQL returns a bool.
-        reserved_name_override=bool(values["reserved_name_override"]),
     )
 
 
@@ -621,41 +619,34 @@ def read_validated_versions(cursor: _Cursor, sql: Sql, config_id: str) -> tuple[
     )
 
 
-def versions_to_expire(
-    versions: Sequence[AdapterVersion], active_version: str, *, kept: int = KEPT_VERSIONS
-) -> tuple[AdapterVersion, ...]:
-    """Return the registered versions that FR-058 no longer keeps, the oldest first.
-
-    The ``kept`` versions installed or added most recently (by ``registered_at``) are kept, and the
-    active version in addition. Two versions with the same time are ordered by the text of their
-    version, so the answer does not depend on the order of the rows.
-    """
-    newest_first = sorted(
-        (version for version in versions if version.state == "registered"),
-        key=lambda version: (version.registered_at, version.adapter_version),
-        reverse=True,
-    )
-    keep = {version.adapter_version for version in newest_first[:kept]} | {active_version}
-    return tuple(reversed([version for version in newest_first if version.adapter_version not in keep]))
-
-
-def expire_versions(
+def expire_sources(
     cursor: _Cursor, sql: Sql, adapter_name: str, active_version: str, *, now: datetime
 ) -> tuple[AdapterVersionChange, ...]:
-    """Move each version that FR-058 no longer keeps to ``removed``, the oldest first, and return them.
+    """Remove the stored source of each version of an adapter that FR-096 no longer keeps, and return them.
 
-    The caller holds the lock of the adapter name and of the active version, so no other
-    transaction installs, activates or removes a version of the adapter meanwhile. The caller
-    writes the events and deletes the objects after the transaction.
+    The expiry task (``sync:expiry``) keeps the source of the active version and of each version that an
+    unfinished run uses (FR-093). It removes the source of every other ``registered`` version and moves
+    its row to ``removed`` with ``removed_by = sync:expiry``: ``state`` says whether the source is
+    stored (decision of T261). The version row and the history rows stay (FR-044, FR-096). An install
+    of the same name, version and checksum stores the source again (FR-014).
+
+    The caller holds the lock of the adapter name and of the row of ``adapter_active_versions``, so no
+    other install of the adapter changes the active version meanwhile, and writes the events. The
+    versions are returned in the order of their text.
     """
+    cursor.execute(sql(_SELECT_VERSIONS_OF_UNFINISHED_RUNS), (adapter_name,))
+    kept = {str(row[0]) for row in cursor.fetchall()} | {active_version}
     changes: list[AdapterVersionChange] = []
-    for version in versions_to_expire(registered_versions_of(cursor, sql, adapter_name), active_version):
+    for version in sorted(registered_versions_of(cursor, sql, adapter_name), key=lambda row: row.adapter_version):
+        if version.adapter_version in kept:
+            continue
+        remove_source(cursor, sql, adapter_name, version.adapter_version)
         removed = mark_removed(cursor, sql, version, actor=EXPIRY_ACTOR, now=now)
         changes.append(AdapterVersionChange(removed, "removed"))
     return tuple(changes)
 
 
-def remove_kept_version(
+def remove_kept_version(  # pylint: disable=too-many-arguments
     cursor: _Cursor,
     sql: Sql,
     adapter_name: str,
@@ -665,16 +656,18 @@ def remove_kept_version(
     now: datetime,
     active_version: str | None,
 ) -> AdapterVersionChange:
-    """Lock one adapter version, check that it is not the active version, and move it to ``removed``.
+    """Lock one adapter version, refuse the active version, and remove it as the expiry task does.
 
     The caller holds the lock of the adapter name and of the row of ``adapter_active_versions``
-    (:func:`lock_active_version`), and passes the active version that it read: an activation of
-    the same version takes the same locks first, so a removal and an activation of one version
-    never both succeed (FR-042). The row and the history entries stay, so an earlier run, an
-    earlier configuration version and the history still show the name and the version (FR-044).
-    The caller deletes the object after this transaction commits.
+    (:func:`lock_active_version`), and passes the active version that it read: an install takes the
+    same locks first, so a removal never removes the version that an install made active. The stored
+    source is removed and the row moves to ``removed`` with ``actor`` (decision of the product owner
+    of 2026-12-08). An unfinished run does not keep the version: a later verify, apply or resume of
+    its plan is refused with ``adapter-version-removed``. The row, the history entries and the run
+    records stay (FR-044).
 
-    A version that is removed already is returned with the outcome ``unchanged``.
+    A version that is removed already, by an account or by the expiry task, is returned with the
+    outcome ``unchanged``.
 
     Raises:
         AdapterVersionNotFoundError: no row exists for the key.
@@ -687,4 +680,5 @@ def remove_kept_version(
         return AdapterVersionChange(existing, "unchanged")
     if existing.adapter_version == active_version:
         raise AdapterVersionActiveError(existing)
+    remove_source(cursor, sql, adapter_name, adapter_version)
     return AdapterVersionChange(mark_removed(cursor, sql, existing, actor=actor, now=now), "removed")

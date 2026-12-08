@@ -27,12 +27,15 @@ from prefect.workers.process import ProcessWorker
 
 from infrahub_sync.product_store import PrefectExecutionLink, ProductRun, local_product_projection
 from infrahub_sync.service import flow as service_flow
+from infrahub_sync.service import worker as worker_module
 from infrahub_sync.service.orchestration import SERVICE_DEFINITION
 from infrahub_sync.service.worker import ServiceProcessWorker, ServiceWorkerIdentityError, service_worker_name
 from tests.service.execution_fixtures import append_execution
 from tests.service.prefect_launch import LaunchRecorder
 
 if TYPE_CHECKING:
+    from collections.abc import Coroutine
+
     from prefect.client.schemas.objects import FlowRun, WorkPool
 
 POOL_NAME = "service-pool"
@@ -479,3 +482,33 @@ async def test_child_refuses_stale_identity_after_start_before_claim(
     link = stored.prefect_executions[0]
     assert link.claimed_at is None
     assert link.claiming_worker_id is None
+
+
+@pytest.mark.parametrize(
+    "variable",
+    [
+        "INFRAHUB_SYNC_BUILD_INDEX_URL",
+        "INFRAHUB_SYNC_BUILD_EXTRA_INDEX_URLS",
+        "INFRAHUB_SYNC_BUILD_NETRC_FILE",
+        "INFRAHUB_SYNC_BUILD_TIMEOUT_SECONDS",
+        "INFRAHUB_SYNC_BUILD_WORK_POOL",
+    ],
+)
+def test_a_worker_with_a_former_build_setting_in_its_environment_starts(
+    monkeypatch: pytest.MonkeyPatch, variable: str
+) -> None:
+    """The build worker is removed (spec 031, T247): a former build setting is not read, so it refuses nothing."""
+    monkeypatch.setenv(variable, "https://build-index.example/simple/")
+    monkeypatch.setattr(worker_module, "install_custom_ca_bundle", lambda: None)
+    checked: list[str] = []
+    started: list[str] = []
+
+    def run(coroutine: Coroutine[object, object, object]) -> None:
+        coroutine.close()
+        started.append("started")
+
+    monkeypatch.setattr(worker_module.asyncio, "run", run)
+
+    assert worker_module.main(["--pool", POOL_NAME], start_check=checked.append) == 0
+    assert checked == [POOL_NAME]
+    assert started == ["started"]

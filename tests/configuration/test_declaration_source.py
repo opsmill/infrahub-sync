@@ -18,7 +18,7 @@ from infrahub_sync.configuration.capabilities import (
 )
 
 # The adapters that are part of the Sync package: Infrahub, and the generic REST API adapter (FR-076).
-PACKAGED_NAMES = ("genericrestapi", "infrahub")
+PACKAGED_NAMES = ("infrahub",)
 
 
 def test_the_packaged_source_states_the_adapters_of_the_sync_package_only() -> None:

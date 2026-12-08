@@ -1,6 +1,6 @@
 [project]
 name = "infrahub-sync"
-version = "3.0.0a6"
+version = "3.0.0a7"
 description = "Infrahub-Sync is a versatile Python package that synchronizes data between a source and a destination system"
 authors = [{ name = "OpsMill", email = "info@opsmill.com" }]
 readme = "README.md"
@@ -93,11 +93,10 @@ service = [
     "fastapi==0.141.1; python_version >= '3.11'",
     "prefect==3.8.6; python_version >= '3.11'",
     "psycopg[binary]>=3.2,<4; python_version >= '3.11'",
-    # `pynetbox` and `pynautobot` left with the NetBox and Nautobot adapters: the adapter
-    # files built from `adapters/netbox/` and `adapters/nautobot/` carry them.
-    # `prometheus-client` left with the Prometheus adapter, which `adapters/prometheus/`
-    # builds. Prefect still requires it, so Sync still provides it and the Prometheus adapter
-    # file does not carry it.
+    # `pynetbox` and `pynautobot` left with the NetBox and Nautobot adapters, which install them
+    # from their projects in `opsmill/infrahub-sync-adapters`. `prometheus-client` left with the
+    # Prometheus adapter. Prefect still requires it, so Sync still provides it and the Prometheus
+    # adapter does not install it.
     # Same reason and removal condition as in `prefect`: the Prefect 3.8.6 scheduler fails with
     # SQLAlchemy 2.1 (PrefectHQ/prefect#23199).
     "sqlalchemy>=2.0,<2.1; python_version >= '3.11'",
@@ -134,6 +133,9 @@ dev = [
     "infrahub-sdk[ctl]>=1.18,<2; python_version >= '3.11'",
     "infrahub-testcontainers>=1.11.9,<2; python_version >= '3.11'",
     "testcontainers>=4.8,<4.9; python_version >= '3.11'",
+]
+screenshots = [
+    "playwright==1.60.0",
 ]
 
 [tool.uv]
@@ -237,7 +239,6 @@ markers = [
     "smoke: end-to-end smoke tests against the running development stack (`invoke dev.start`), run by `invoke dev.smoke`. Opt in with -m smoke; each test skips when the stack is not reachable.",
     "docker: image smoke tests; needs Docker, `INFRAHUB_SYNC_DOCKER_IMAGE` and `VERSION`. Opt in with -m docker.",
     "compose: Compose deployment lifecycle; needs Docker. Opt in with -m compose. They share one session-scoped stack and run single-process.",
-    "network: tests that build the adapter file of a project under `adapters/`, for which the installer reads the package index. Opt in with -m network.",
     "registered_declarations_only: the declaration of a source adapter comes from a registered adapter version only in this test, as in a deployment; the test gets no declaration of an adapter project (`tests/conftest.py`).",
     "timeout: bounds a test's wall-clock runtime via pytest-timeout; the test fails instead of hanging past the given number of seconds.",
 ]
@@ -249,7 +250,7 @@ filterwarnings = [
 # A bare `pytest` runs only the offline tests: the marker expression is the one of
 # `invoke tests.tests-unit` (`OFFLINE_MARKERS` in `tasks/tests.py`). A `-m` on the command line
 # replaces it, as in `pytest -m integration` and `invoke dev.smoke` (spec 031, FR-070).
-addopts = "-vs --cov-report term-missing --cov-report xml --dist loadscope -m 'not integration and not smoke and not docker and not compose and not network'"
+addopts = "-vs --cov-report term-missing --cov-report xml --dist loadscope -m 'not integration and not smoke and not docker and not compose'"
 strict_markers = true
 
 [tool.ruff]
@@ -274,6 +275,9 @@ exclude = [
     # linted and formatted in its own repository.
     "frontend/vendor",
     ".specify",
+    # A copy of the NetBox adapter module of `opsmill/infrahub-sync-adapters`, which the tests use as
+    # an example source. It is linted in its own repository.
+    "tests/fixtures/maintained_adapters",
 ]
 
 
@@ -427,10 +431,16 @@ max-complexity = 33
 # entry point — local, invoke, and CI's inlined commands — agrees.
 # frontend/vendor is the opsmill/infrahub submodule that holds the design system;
 # upstream code, checked in its own repository.
-# adapters/ holds one standalone project for each adapter, with its own environment and its own
-# vendor client, which the environment of the root does not have; each project is checked from its
-# own directory (see adapters/README.md).
-exclude = ["examples/**", "tests/vendored_prefect_extras/**", "frontend/vendor/**", ".specify/**", "adapters/**"]
+# tests/fixtures/maintained_adapters holds a copy of the NetBox adapter module of
+# opsmill/infrahub-sync-adapters, whose vendor client the environment of the root does not have;
+# it is checked in its own repository.
+exclude = [
+    "examples/**",
+    "tests/vendored_prefect_extras/**",
+    "frontend/vendor/**",
+    ".specify/**",
+    "tests/fixtures/maintained_adapters/**",
+]
 
 [tool.ty.environment]
 python-version = "3.10"
@@ -455,8 +465,6 @@ exclude = [
     ".claude/**",
     ".codex/**",
     "changelog/**",
-    # The news fragments of each adapter project: one paragraph each, no heading, like `changelog/`.
-    "adapters/*/changelog/**",
     # Archived spec artifacts are a historical record, and `rumdl fmt` loses text in
     # them (see docs/docs/development/knowledge/quality-gates.md). Excluded from BOTH `check` and `fmt`
     # so `invoke format` cannot rewrite them.

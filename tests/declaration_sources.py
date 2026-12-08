@@ -15,7 +15,12 @@ from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final
 
-from infrahub_sync.adapter_files.declaration import DECLARATION_FILE_NAME, parse_declaration
+from infrahub_sync.adapter_files.declaration import (
+    DECLARATION_FILE_NAME,
+    PackagedDeclaration,
+    parse_declaration,
+    parse_packaged_declaration,
+)
 from infrahub_sync.adapter_files.libraries import PURE_PLATFORM, PURE_PYTHON_TAG
 from infrahub_sync.configuration import capabilities
 from infrahub_sync.configuration.capabilities import (
@@ -44,15 +49,20 @@ Read from the Sync package as it is: the Infrahub declaration only, without the 
 the adapter projects that `tests/conftest.py` adds to `PACKAGED_DECLARATIONS` for each test.
 """
 
-ADAPTER_PROJECTS: Final = Path(__file__).parents[1] / "adapters"
+ADAPTER_PROJECTS: Final = Path(__file__).parent / "fixtures" / "maintained_adapters"
 PROJECT_ADAPTER_NAMES: Final = tuple(
     sorted(path.parent.name for path in ADAPTER_PROJECTS.glob(f"*/{DECLARATION_FILE_NAME}"))
 )
-"""The name of each adapter project under `adapters/`: the maintained source adapters (spec 031)."""
+"""The name of each maintained source adapter whose declaration the tests hold (spec 031).
+
+The adapter projects are in `opsmill/infrahub-sync-adapters`. `tests/fixtures/maintained_adapters/` holds a
+copy of the declaration of each one, and the module of the NetBox adapter, for the tests of Sync that use them
+as example sources.
+"""
 
 
 def project_declaration(name: str) -> AdapterFileDeclaration:
-    """The declaration of the adapter project `adapters/<name>/`, as registration reads it from the adapter file.
+    """The declaration of the maintained adapter `<name>`, as registration reads it.
 
     The declaration of a source adapter is in its project only (spec 031, T063 to T073).
     """
@@ -62,17 +72,22 @@ def project_declaration(name: str) -> AdapterFileDeclaration:
     return parse_declaration(json.dumps(document).encode())
 
 
+def reference_rest_declaration() -> PackagedDeclaration:
+    """Load the declaration of the generic REST API adapter that the conversion tests use."""
+    return parse_packaged_declaration((ADAPTER_PROJECTS / "genericrestapi.adapter.json").read_bytes())
+
+
 def project_declarations() -> dict[str, AdapterFileDeclaration]:
-    """The declaration of each adapter project under `adapters/`, by adapter name."""
+    """The declaration of each maintained adapter of the tests, by adapter name."""
     return {name: project_declaration(name) for name in PROJECT_ADAPTER_NAMES}
 
 
 def capabilities_with_projects() -> dict[str, Any]:
-    """The configuration facts of the packaged declarations and of the adapter projects, by adapter name."""
-    projects = InMemoryDeclarationSource(project_declarations().values())
+    """The configuration facts of the packaged declarations and of the maintained adapters, by adapter name."""
+    projects = InMemoryDeclarationSource([*project_declarations().values(), reference_rest_declaration()])
     return {
         **PACKAGED_CAPABILITIES,
-        **{name: get_adapter_capabilities(name, declarations=projects) for name in PROJECT_ADAPTER_NAMES},
+        **{name: get_adapter_capabilities(name, declarations=projects) for name in projects.names()},
     }
 
 

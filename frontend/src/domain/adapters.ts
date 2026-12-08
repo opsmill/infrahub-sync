@@ -3,20 +3,16 @@
  * name the page computes for a new adapter source, the OpsMill repository, the tag that the update
  * of a row fills in, and the side column that tells where adapters come from.
  */
-import { isEnvelope } from "#/api/errors";
 import type { Adapter, AdapterSource } from "#/api/types";
 
-/** The repository of the maintained adapters. Its release tags are `adapters/<name>/<version>`. */
-export const OPSMILL_ADDRESS = "https://github.com/opsmill/infrahub-sync";
-
-/** The reason a check sends when none is typed yet (decision of 2026-12-01, open items). */
-export const CHECK_REASON = "Check from the web interface before an install";
+/**
+ * The repository of the maintained adapters (FR-087). Its release tags are `<name>/v<version>`, and the
+ * list of maintained adapters of the Sync package names it (`infrahub_sync/maintained_adapters.json`).
+ */
+export const OPSMILL_ADDRESS = "https://github.com/opsmill/infrahub-sync-adapters";
 
 /** The name of an adapter source: the rule of a stored credential name on the Sync API. */
 export const SOURCE_NAME_PATTERN = /^[a-z][a-z0-9-]{0,62}$/;
-
-/** The adapters that are part of Sync: refused under any option (FR-020). */
-const SYNC_ADAPTER_NAMES = new Set(["infrahub", "genericrestapi"]);
 
 const COMMIT = /^[0-9a-f]{40}$/;
 
@@ -29,7 +25,7 @@ export function isOpsmillAddress(address: string): boolean {
   const match = /^https:\/\/github\.com(\/[^?#]*)$/i.exec(address.trim());
   if (!match) return false;
   const path = match[1].replace(/\/$/, "").replace(/\.git$/, "");
-  return path === "/opsmill/infrahub-sync";
+  return path === "/opsmill/infrahub-sync-adapters";
 }
 
 /**
@@ -101,13 +97,11 @@ export function versionOfTag(tag: string): string | undefined {
 }
 
 /**
- * The tag that the update of a row fills in, up to the version. An adapter of an adapter source
- * keeps its last tag without the version (`servicenow-cmdb/v` from `servicenow-cmdb/v0.14.0-rc.3`);
- * an adapter of the image takes the release tags of the OpsMill repository (`adapters/<name>/`)
- * when that repository is saved as an adapter source. A commit, or a tag whose last part is not a
- * version, gives an empty tag.
+ * The tag that the update of a row fills in, up to the version: the last tag of the adapter source
+ * without the version (`servicenow-cmdb/v` from `servicenow-cmdb/v0.14.0-rc.3`). A commit, a tag
+ * whose last part is not a version, or an adapter with no active version gives an empty tag.
  */
-export function tagPrefix(adapter: Adapter, opsmillSaved: boolean): string {
+export function tagPrefix(adapter: Adapter): string {
   const source = adapter.active?.source;
   if (source?.kind === "adapter-source") {
     const reference = source.reference ?? "";
@@ -115,31 +109,23 @@ export function tagPrefix(adapter: Adapter, opsmillSaved: boolean): string {
     const last = reference.split("/").pop() ?? "";
     return reference.slice(0, reference.length - last.length) + (last.startsWith("v") ? "v" : "");
   }
-  if (source?.kind === "image" && opsmillSaved) return `adapters/${adapter.name}/`;
   return "";
 }
 
-/** The directory that the update of a row fills in: the same one, or `adapters/<name>` for the image. */
+/** The directory that the update of a row fills in: the directory of its active version. */
 export function directoryOf(adapter: Adapter): string {
   const source = adapter.active?.source;
   if (source?.kind === "adapter-source") return source.directory ?? "";
-  return `adapters/${adapter.name}`;
+  return "";
 }
 
 /** Where the active version of an adapter comes from, as the side column files it. */
-export type Origin =
-  | { kind: "image" }
-  | { kind: "source"; name: string }
-  | { kind: "files" }
-  | { kind: "none" };
+export type Origin = { kind: "source"; name: string } | { kind: "none" };
 
 export function originOf(adapter: Adapter): Origin {
   const source = adapter.active?.source;
-  if (!source) return { kind: "none" };
-  if (source.kind === "image") return { kind: "image" };
-  if (source.kind === "adapter-source" && source.adapter_source)
+  if (source?.kind === "adapter-source" && source.adapter_source)
     return { kind: "source", name: source.adapter_source };
-  if (source.kind === "file" || source.kind === "archive") return { kind: "files" };
   return { kind: "none" };
 }
 
@@ -184,16 +170,4 @@ export function sideSources(
     if (oa !== ob) return oa ? -1 : 1;
     return a.name.localeCompare(b.name);
   });
-}
-
-/**
- * The reserved name that the option `allow_reserved_name` would accept, from the refusal of a
- * prebuilt file: a name of the list of the image. `infrahub` and `genericrestapi` are refused with
- * the option too, so the page never offers it for them.
- */
-export function reservedNameOption(error: unknown): string | undefined {
-  if (!isEnvelope(error) || error.error.code !== "adapter-name-reserved") return undefined;
-  const name = (error.error.details as Record<string, unknown> | null | undefined)?.name;
-  if (typeof name !== "string" || SYNC_ADAPTER_NAMES.has(name)) return undefined;
-  return name;
 }

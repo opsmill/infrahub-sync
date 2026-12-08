@@ -25,7 +25,6 @@ pytest.importorskip("cryptography")
 
 from structlog.testing import capture_logs
 
-from infrahub_sync.product_store import NewBuildJob
 from infrahub_sync.product_store.claim_proof import CLAIM_HEADER, ReleaseClaim
 from infrahub_sync.product_store.store import SQLiteRunStore
 from infrahub_sync.service.auth import apply_worker_account
@@ -199,29 +198,19 @@ def test_another_execution_proof_cannot_release_run_credentials(released: Releas
     assert released.released_events() == []
 
 
-def test_run_and_build_proofs_cannot_be_exchanged(released: Released) -> None:
+def test_the_proof_of_a_run_releases_nothing_on_the_removed_build_route(released: Released) -> None:
+    """T247, FR-069: the route that released the token of an adapter source to a build job is removed."""
     released.store_credentials()
     run_id, flow_id = released.run()
     api = released.api
-    api.store.create_build_job(
-        NewBuildJob(
-            build_job_id=run_id,
-            source_kind="archive",
-            reason="test",
-            requested_by=api.identifier("admin"),
-            archive_sha256="b" * 64,
-        )
-    )
-    api.store.take_build_job(run_id, worker_identity="test-build-worker", proof=api.proof("build-proof"))
-    run_answer = released.release(run_id, flow_id, headers=api.worker_headers(WORKER_TOKEN, "build-proof"))
+
     build_answer = api.client.post(
         f"/worker/adapter-builds/{run_id}/credentials",
         headers=api.worker_headers(WORKER_TOKEN, flow_id),
         json={"worker_identity": "test-build-worker"},
     )
 
-    _refused(run_answer, 403, "claim-proof-refused")
-    _refused(build_answer, 403, "claim-proof-refused")
+    assert build_answer.status_code == 404
     assert released.released_events() == []
 
 

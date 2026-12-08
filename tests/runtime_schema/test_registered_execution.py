@@ -37,7 +37,7 @@ from infrahub_sync.runtime_schema import worker as worker_module
 from infrahub_sync.utils import PlanApplier, get_potenda_from_instance
 from tests.configuration.validation_packages import DESTINATION_CREDENTIAL, credential_package_data
 from tests.helpers.stored_credentials import create_stored_credential_names
-from tests.product_store.sample_adapters import ADMIN, SAMPLE, install_adapter_file
+from tests.product_store.sample_adapters import ADMIN, SAMPLE, install_adapter_file, recover_sample_directory
 from tests.runtime_schema.override_refusals import (
     assert_registration_refuses_the_override,
     assert_run_start_refuses_the_override,
@@ -513,7 +513,7 @@ def test_the_classes_of_a_registered_adapter_file_reach_engine_assembly(
             registry_version=version.registry_version,
             package=package,
             scratch=tmp_path / "scratch",
-            settings=AdapterLoadSettings(cache_directory=None),
+            settings=AdapterLoadSettings(cache_directory=None, install=recover_sample_directory),
         )
         assert loaded is not None
         declarations = declarations_of_configuration(

@@ -9,9 +9,12 @@ import zipfile
 import zlib
 from base64 import urlsafe_b64encode
 from io import BytesIO
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from infrahub_sync.adapter_files.archive import ArchiveLimits
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 LIMITS = ArchiveLimits(max_file_bytes=1024 * 1024, max_unpacked_bytes=4 * 1024 * 1024, max_members=200)
 FIXED_TIMESTAMP = (2020, 1, 1, 0, 0, 0)
@@ -37,7 +40,6 @@ def declaration_document(**changes: object) -> dict[str, Any]:
             "adapter": "infrahub_sync_sample.adapter:SampleAdapter",
             "model": "infrahub_sync_sample.adapter:SampleModel",
         },
-        "credential_environment_hints": [],
         "request_error_modules": [],
     }
     document.update(changes)
@@ -140,3 +142,38 @@ def same_crc32(content: bytes, length: int) -> bytes:
     assert zlib.crc32(forged) == zlib.crc32(content)
     assert forged != content
     return forged
+
+
+def project_adapter_file(project: Path) -> bytes:
+    """Return the adapter file of a test adapter project, as the former build command wrote it.
+
+    The file holds the declaration of the project, each package directory of the project, and the
+    ``*.dist-info`` directory of the distribution ``infrahub-sync-<name>``, whose ``RECORD`` states
+    the hash of each file. The members have a fixed date, so two calls give the same bytes. The
+    project requires no library: no other library is in the file.
+    """
+    declaration = (project / "infrahub-sync-adapter.json").read_bytes()
+    document = json.loads(declaration)
+    name, version = document["name"], document["version"]
+    files: dict[str, bytes] = {"infrahub-sync-adapter.json": declaration}
+    for package in sorted(path.parent for path in project.glob("*/__init__.py")):
+        for path in sorted(package.rglob("*.py")):
+            files[path.relative_to(project).as_posix()] = path.read_bytes()
+    directory = f"infrahub_sync_{name}-{version}.dist-info"
+    files[f"{directory}/METADATA"] = (
+        f"Metadata-Version: 2.1\nName: infrahub-sync-{name}\nVersion: {version}\n\n".encode()
+    )
+    files[f"{directory}/WHEEL"] = (
+        b"Wheel-Version: 1.0\nGenerator: infrahub-sync\nRoot-Is-Purelib: true\nTag: py3-none-any\n"
+    )
+    listed = sorted(path for path in files if path != "infrahub-sync-adapter.json")
+    record = [f"{path},{record_digest(files[path])},{len(files[path])}\n" for path in listed]
+    files[f"{directory}/RECORD"] = "".join(sorted([*record, f"{directory}/RECORD,,\n"])).encode()
+    buffer = BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        for path in sorted(files):
+            info = zipfile.ZipInfo(path, date_time=(1980, 1, 1, 0, 0, 0))
+            info.compress_type = zipfile.ZIP_DEFLATED
+            info.external_attr = REGULAR_FILE << 16
+            archive.writestr(info, files[path])
+    return buffer.getvalue()

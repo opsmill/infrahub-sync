@@ -1,9 +1,12 @@
 """The loading step of a run (spec 031, research R10): `infrahub_sync.adapter_files.loading`.
 
-Each test uses a product store on SQLite with a file object store, and the adapter files of the
-test adapter `sample` that the build command made. The step changes the import path and the
-loaded modules of the process, so each test releases what it loaded. The test of two versions
-at the same time runs two new Python processes (FR-028).
+Each test uses a product store on SQLite and the adapter files of the test adapter `sample` that the
+build command made. Each version is installed as a Git install records it, with the digest of the
+directory that its file unpacks to, and the run recovers that directory with
+`recover_sample_directory`, which stands for the fetch from Git. No version is an adapter file
+(T222). The step changes the import path and the loaded modules of the process, so each test
+releases what it loaded. The test of two versions at the same time runs two new Python processes
+(FR-028).
 """
 
 from __future__ import annotations
@@ -22,10 +25,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import pytest
-from structlog.testing import capture_logs
 
 from infrahub_sync.adapter_files import loading
-from infrahub_sync.adapter_files.archive import DEFAULT_ARCHIVE_LIMITS, ArchiveLimits
 from infrahub_sync.adapter_files.libraries import LibraryFinding
 from infrahub_sync.adapter_files.loading import (
     AdapterLoadError,
@@ -33,18 +34,25 @@ from infrahub_sync.adapter_files.loading import (
     load_registered_adapter,
     release_loaded_adapters,
 )
+from infrahub_sync.adapter_files.worker_download import DownloadError
 from infrahub_sync.configuration import ConfigurationPackage, parse_stored_configuration_package
-from infrahub_sync.product_store import InstallSource, NewAdapterVersion, ProductProjection, ProductRun
-from infrahub_sync.product_store.store import FileArtifactStore, SQLiteRunStore, adapter_file_key
+from infrahub_sync.product_store import ProductProjection, ProductRun
+from infrahub_sync.product_store.adapter_sources_stored import StoredSource, pack_source
+from infrahub_sync.product_store.pending_installs import PendingInstall
+from infrahub_sync.product_store.store import FileArtifactStore, SQLiteRunStore
 from tests.adapter_files.archives import adapter_members, zip_bytes
 from tests.configuration.validation_packages import name_source_adapter, package_data
 from tests.declaration_sources import PROJECT_ADAPTER_NAMES
 from tests.product_store.sample_adapters import (
     ADMIN,
     SAMPLE,
+    SAMPLE_SOURCE,
     T0,
     install_adapter_file,
+    new_sample_version,
+    recover_sample_directory,
     sample_package_data,
+    sample_stored_source,
 )
 
 if TYPE_CHECKING:
@@ -61,15 +69,23 @@ NOT_LOADED_LINE = "adapter not loaded for the run"
 
 
 class Site:
-    """One product store with its object store, a cache directory and a scratch directory."""
+    """One product store, a scratch directory, and the recovery of the directory of a version."""
 
     def __init__(self, root: Path) -> None:
         self.root = root
-        self.objects = root / "objects"
-        self.projection = ProductProjection(SQLiteRunStore(root / "records.sqlite3"), FileArtifactStore(self.objects))
+        self.projection = ProductProjection(
+            SQLiteRunStore(root / "records.sqlite3"), FileArtifactStore(root / "objects")
+        )
         self.scratch = root / "scratch"
         self.scratch.mkdir()
-        self.settings = AdapterLoadSettings(cache_directory=root / "cache")
+        # The checksum of each version whose directory a run recovered, in order.
+        self.recovered: list[str] = []
+        self.settings = AdapterLoadSettings(cache_directory=None, install=self.recover)
+
+    def recover(self, version: AdapterVersion, stored: StoredSource, work: Path) -> Path:
+        """Install the directory of a version from its stored source, as a worker does, and record it."""
+        self.recovered.append(version.sha256)
+        return recover_sample_directory(version, stored, work)
 
     def run(self, run_id: str = RUN_ID) -> str:
         """Create an unfinished run, which the row of `run_adapter_uses` refers to."""
@@ -102,19 +118,9 @@ class Site:
         arguments.update(changes)
         return load_registered_adapter(self.projection, **arguments)
 
-    def object_path(self, version: str, checksum: str) -> Path:
-        """Return the path of the object of one adapter file."""
-        return self.objects.joinpath(*adapter_file_key(SAMPLE, version, checksum).split("/"))
-
-    def cached(self) -> list[Path]:
-        """Return the files of the cache, sorted."""
-        directory = self.settings.cache_directory
-        assert directory is not None
-        return sorted(directory.glob("*.zip")) if directory.is_dir() else []
-
 
 def _installed(projection: ProductProjection, content: bytes | Path) -> AdapterVersion:
-    """Install an adapter file, which makes it the active version of its adapter, and return its row."""
+    """Install the version of an adapter file from Git, which makes it the active version, and return its row."""
     action = install_adapter_file(projection, content)
     assert action.version is not None
     return action.version
@@ -138,7 +144,7 @@ def _refusal(site: Site, version: ConfigurationVersion, **changes: Any) -> Adapt
     return refused.value
 
 
-# --- A run loads the file -----------------------------------------------------------------------
+# --- A run loads the directory of its version ---------------------------------------------------
 
 
 def test_a_run_loads_the_classes_from_its_own_directory_and_records_what_it_loaded(
@@ -177,9 +183,10 @@ def test_a_second_call_for_the_run_returns_the_first_result(site: Site, sample_a
     assert len(list(site.scratch.iterdir())) == 1
 
 
-def test_releasing_removes_the_directory_the_path_entry_and_the_modules(
+def test_releasing_removes_the_path_entry_and_the_modules_and_keeps_the_directory(
     site: Site, sample_adapter_files: dict[str, Path]
 ) -> None:
+    """The directory of an installed version outlives the stage, for a later run (T222)."""
     _installed(site.projection, sample_adapter_files["1.0.0"])
     site.run()
     before = list(sys.path)
@@ -188,14 +195,42 @@ def test_releasing_removes_the_directory_the_path_entry_and_the_modules(
     release_loaded_adapters()
 
     assert sys.path == before
-    assert not loaded.directory.exists()
+    assert loaded.directory.is_dir()
     assert not [name for name in sys.modules if name.split(".")[0] == SAMPLE_MODULE]
 
 
-def test_the_file_is_kept_unpacked_below_the_directory_that_the_setting_names_and_reused(
+def test_a_stage_that_leases_the_directory_of_a_removed_version_finishes_and_the_directory_goes_later(
+    site: Site, sample_adapter_files: dict[str, Path]
+) -> None:
+    """Decision of 2026-12-08: a removal by an administrator does not reach a stage that holds its lease.
+
+    The worker removes the directory of an inactive version only once no stage leases it, as for any
+    inactive version (FR-030c).
+    """
+    _installed(site.projection, sample_adapter_files["1.0.0"])
+    version = site.configuration()
+    site.run()
+    site.settings = replace(site.settings, unpack_directory=site.root / "exec" / "adapters")
+    loaded = site.load(version)
+    _installed(site.projection, sample_adapter_files["1.1.0"])
+    assert site.projection.remove_adapter_version(SAMPLE, "1.0.0", actor=ADMIN).outcome == "removed"
+    assert site.projection.read_stored_source(SAMPLE, "1.0.0") is None
+
+    loading.remove_inactive_versions(site.settings, {(SAMPLE, "1.1.0")})
+
+    # The stage keeps its directory and its classes, and a later call of the stage returns them.
+    assert loaded.directory.is_dir()
+    assert Path(sys.modules[loaded.adapter_class.__module__].__file__ or "").is_file()
+    assert site.load(version) is loaded
+    release_loaded_adapters()
+    loading.remove_inactive_versions(site.settings, {(SAMPLE, "1.1.0")})
+    assert not loaded.directory.exists()
+
+
+def test_the_directory_is_kept_below_the_directory_that_the_setting_names_and_reused(
     site: Site, sample_adapter_files: dict[str, Path], caplog: pytest.LogCaptureFixture
 ) -> None:
-    """Research R24: the copy outlives the stage, the import writes no byte code into it, a later run reuses it."""
+    """The directory outlives the stage, the import writes no byte code into it, a later run reuses it."""
     row = _installed(site.projection, sample_adapter_files["1.0.0"])
     version = site.configuration()
     site.run()
@@ -204,7 +239,8 @@ def test_the_file_is_kept_unpacked_below_the_directory_that_the_setting_names_an
 
     loaded = site.load(version)
 
-    assert loaded.directory == site.root / "exec" / "adapters" / "copies" / row.sha256
+    # T229: `<name>/<version>/<sha256 of the stored source>`, below the directory of installed versions.
+    assert loaded.directory == site.root / "exec" / "adapters" / "installed" / SAMPLE / "1.0.0" / row.sha256
     assert list(site.scratch.iterdir()) == []
     release_loaded_adapters()
     assert loaded.directory.is_dir()
@@ -214,9 +250,11 @@ def test_the_file_is_kept_unpacked_below_the_directory_that_the_setting_names_an
     assert again.directory == loaded.directory
     assert again.adapter_class.__name__ == "SampleAdapter"
     (_, first), (_, second) = _timing_lines(caplog)
-    assert (first["copy_reused"], second["copy_reused"]) == ("False", "True")
-    assert _steps(first) == {"check", "read", "cache_write", "unpack", "record", "import"}
-    assert _steps(second) == {"check", "read", "hash", "verify", "record", "import"}
+    # FR-030b: the install is a step of the run that installed the version, and the line says whether it was ready.
+    assert _steps(first) == {"check", "install", "verify", "record", "import"}
+    assert _steps(second) == {"check", "verify", "record", "import"}
+    assert (first["ready"], second["ready"]) == ("False", "True")
+    assert site.recovered == [row.sha256]
 
 
 def test_the_row_of_a_run_is_never_changed_and_a_run_that_recorded_another_version_does_not_import(
@@ -247,6 +285,180 @@ def test_the_row_of_a_run_is_never_changed_and_a_run_that_recorded_another_versi
     assert site.projection.run_adapter_uses([RUN_ID, "run-unknown"]) == {RUN_ID: first}
 
 
+def test_a_version_that_is_not_a_git_install_fails_with_no_cause_code(site: Site) -> None:
+    """T222: the file path is removed, so a version that an earlier build recorded from a file cannot load."""
+    site.projection.install_adapter_version(
+        new_sample_version("1.0.0"),
+        stored_source=sample_stored_source("1.0.0"),
+        actor=ADMIN,
+        reason="an earlier build",
+        source=SAMPLE_SOURCE,
+        now=T0,
+    )
+    version = site.configuration()
+    site.run()
+    before = list(sys.path)
+
+    with pytest.raises(loading.AdapterLoadStepError) as failed:
+        site.load(version)
+
+    assert not isinstance(failed.value, AdapterLoadError)
+    assert (failed.value.adapter_name, failed.value.error_type) == (SAMPLE, "AdapterDirectoryUnavailableError")
+    assert site.recovered == []
+    _nothing_was_loaded(site, before)
+
+
+def test_a_worker_with_no_recovery_fails_with_no_cause_code(site: Site, sample_adapter_files: dict[str, Path]) -> None:
+    """`adapter-file-unavailable` is removed (T222): a process that cannot recover a directory fails (FR-030f)."""
+    _installed(site.projection, sample_adapter_files["1.0.0"])
+    version = site.configuration()
+    site.run()
+    site.settings = replace(site.settings, install=None)
+
+    with pytest.raises(loading.AdapterLoadStepError) as failed:
+        site.load(version)
+
+    assert failed.value.error_type == "AdapterDirectoryUnavailableError"
+
+
+def test_a_directory_that_differs_from_its_manifest_while_another_stage_leases_it_is_refused(
+    site: Site, sample_adapter_files: dict[str, Path]
+) -> None:
+    """T230: a directory that differs is installed again only when no other stage leases it."""
+    _installed(site.projection, sample_adapter_files["1.0.0"])
+    version = site.configuration()
+    site.run()
+    first = site.load(version)
+    # The first stage still leases the directory; adapter code changes a file of it.
+    for current, _directories, _files in os.walk(first.directory):
+        Path(current).chmod(0o700)
+    (first.directory / "an-added-file.txt").write_text("not in the install", encoding="utf-8")
+    site.run("run-load-002")
+
+    refused = _refusal(site, version, run_id="run-load-002")
+
+    assert (refused.code, refused.adapter_name, refused.adapter_version) == (
+        "adapter-checksum-mismatch",
+        SAMPLE,
+        "1.0.0",
+    )
+    assert len(site.recovered) == 1
+
+
+def test_a_directory_that_differs_from_its_manifest_and_that_no_stage_leases_is_installed_again(
+    site: Site, sample_adapter_files: dict[str, Path]
+) -> None:
+    row = _installed(site.projection, sample_adapter_files["1.0.0"])
+    version = site.configuration()
+    site.run()
+    first = site.load(version)
+    release_loaded_adapters()
+    for current, _directories, _files in os.walk(first.directory):
+        Path(current).chmod(0o700)
+    (first.directory / "an-added-file.txt").write_text("not in the install", encoding="utf-8")
+    site.run("run-load-002")
+
+    again = site.load(version, run_id="run-load-002")
+
+    assert not (again.directory / "an-added-file.txt").exists()
+    assert site.recovered == [row.sha256, row.sha256]
+
+
+def test_a_stored_source_that_differs_from_the_version_is_refused_before_the_install(
+    site: Site, sample_adapter_files: dict[str, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The worker checks the SHA-256 of the stored source against the version row (T240, T241)."""
+    _installed(site.projection, sample_adapter_files["1.0.0"])
+    version = site.configuration()
+    site.run()
+    other = pack_source({"another-file.txt": b"not the source of the version\n"})
+    monkeypatch.setattr(site.projection, "read_stored_source", lambda *_arguments: other)
+    before = list(sys.path)
+
+    refused = _refusal(site, version)
+
+    assert (refused.code, refused.adapter_version) == ("adapter-checksum-mismatch", "1.0.0")
+    assert site.recovered == []
+    _nothing_was_loaded(site, before)
+
+
+def test_a_version_whose_stored_source_was_removed_is_refused_with_adapter_version_removed(
+    site: Site, sample_adapter_files: dict[str, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """FR-096, T230: the expiry task removed the stored source between the read of the version and its install."""
+    _installed(site.projection, sample_adapter_files["1.0.0"])
+    version = site.configuration()
+    site.run()
+    monkeypatch.setattr(site.projection, "read_stored_source", lambda *_arguments: None)
+
+    refused = _refusal(site, version)
+
+    assert (refused.code, refused.adapter_version) == ("adapter-version-removed", "1.0.0")
+    assert site.recovered == []
+
+
+@pytest.mark.parametrize(
+    "code", ["adapter-package-index-unavailable", "adapter-library-hash-mismatch", "adapter-library-no-wheel"]
+)
+def test_a_failed_install_by_the_run_is_refused_with_the_code_of_the_download_step(
+    site: Site, sample_adapter_files: dict[str, Path], code: str
+) -> None:
+    """T230: a failed install by a run reuses the codes of `worker_download.py`, and publishes nothing."""
+    _installed(site.projection, sample_adapter_files["1.0.0"])
+    version = site.configuration()
+    site.run()
+
+    def failing(*_arguments: object) -> Path:
+        raise DownloadError(code, "the install of the libraries failed")  # ty: ignore[invalid-argument-type]
+
+    site.settings = replace(site.settings, install=failing)
+
+    refused = _refusal(site, version)
+
+    assert (refused.code, refused.adapter_version) == (code, "1.0.0")
+    assert not list(site.scratch.rglob("*.manifest.json"))
+
+
+def test_the_installed_directory_states_the_tags_and_a_directory_of_another_target_does_not_load(
+    site: Site, sample_adapter_files: dict[str, Path]
+) -> None:
+    """The install writes the `python_tag` and the `platform` of the worker into the directory only (T241)."""
+    _installed(site.projection, sample_adapter_files["1.0.0"])
+    version = site.configuration()
+    site.run()
+
+    def other_target(row: AdapterVersion, stored: StoredSource, work: Path) -> Path:
+        directory = recover_sample_directory(row, stored, work)
+        declaration = json.loads((directory / "infrahub-sync-adapter.json").read_bytes())
+        declaration.update(python_tag="cp39", platform="linux_s390x")
+        (directory / "infrahub-sync-adapter.json").write_text(json.dumps(declaration), encoding="utf-8")
+        return directory
+
+    site.settings = replace(site.settings, install=other_target)
+
+    with pytest.raises(loading.AdapterLoadStepError) as failed:
+        site.load(version)
+
+    assert failed.value.error_type == "AdapterPlatformError"
+
+
+def test_the_causes_of_the_adapter_file_are_removed() -> None:
+    """T222: these causes described the adapter file, its object, its cache and its unpacked copy."""
+    from typing import get_args
+
+    causes = set(get_args(loading.AdapterLoadCause))
+
+    for removed in (
+        "adapter-platform-mismatch",
+        "adapter-file-unavailable",
+        "adapter-file-too-large",
+        "adapter-file-unreadable",
+        "adapter-entry-outside-file",
+    ):
+        assert removed not in causes, removed
+    assert {"adapter-checksum-mismatch", "adapter-unpack-dir-noexec", "adapter-unpack-dir-error"} <= causes
+
+
 # --- The Infrahub adapter, which is part of Sync -------------------------------------------------
 
 
@@ -260,11 +472,11 @@ def test_a_source_that_names_infrahub_loads_nothing(site: Site) -> None:
     assert site.projection.read_run_adapter_use(RUN_ID) is None
 
 
-def test_a_source_that_names_genericrestapi_records_and_loads_no_adapter_version(site: Site) -> None:
-    """The generic REST API adapter is part of the Sync package again (FR-022b, FR-076).
+def test_a_source_that_names_genericrestapi_needs_an_installed_version(site: Site) -> None:
+    """The generic REST API adapter left the Sync package (T282): a run of it loads its installed version.
 
-    The configuration is validated with the declaration of the Sync package, no adapter version is
-    read or recorded, and a run loads no file.
+    With no installed version, the loading step refuses the run with `adapter-not-installed`, as for
+    every other source adapter.
     """
     data = package_data("generic-rest")
     data["configuration"]["source"] = {
@@ -273,15 +485,11 @@ def test_a_source_that_names_genericrestapi_records_and_loads_no_adapter_version
     }
     version = site.projection.create_configuration(ConfigurationPackage.model_validate(data), registered_by=ADMIN)
     site.run()
-    before = list(sys.path)
 
-    assert site.projection.read_active_version("genericrestapi") is None
-    assert site.load(version) is None
-    assert site.projection.read_run_adapter_use(RUN_ID) is None
-    stored = site.projection.lookup_configuration_version(version.config_id, 1).value
-    assert stored is not None
-    assert stored.validated_with == ()
-    assert sys.path == before
+    refused = _refusal(site, version)
+
+    assert refused.code == "adapter-not-installed"
+    assert refused.adapter_name == "genericrestapi"
 
 
 # --- One refusal for each cause -----------------------------------------------------------------
@@ -369,6 +577,36 @@ def test_a_configuration_whose_adapter_has_no_active_version_is_refused_with_ada
     _nothing_was_loaded(site, before)
 
 
+def test_a_run_refused_while_an_install_of_its_adapter_is_pending_carries_the_cause(
+    site: Site, sample_adapter_files: dict[str, Path]
+) -> None:
+    """T267, T273: the cause code stays `adapter-not-installed`; the pending install adds its cause (FR-097)."""
+    _installed(site.projection, sample_adapter_files["1.0.0"])
+    name = PROJECT_ADAPTER_NAMES[0]
+    site.projection.record_pending_install(
+        PendingInstall(
+            adapter_name=name,
+            kind="install",
+            adapter_version="1.2.0",
+            tag=f"{name}/v1.2.0",
+            git_commit="c" * 40,
+            cause="adapter-git-unavailable",
+            recorded_at=datetime(2026, 12, 7, 12, 0, tzinfo=timezone.utc),
+        )
+    )
+    data = name_source_adapter(package_data(f"{name}-prod"), name)
+    version = site.projection.create_configuration(ConfigurationPackage.model_validate(data), registered_by=ADMIN)
+    site.run()
+
+    refused = _refusal(site, version)
+
+    assert (refused.code, refused.adapter_name, refused.pending_cause) == (
+        "adapter-not-installed",
+        name,
+        "adapter-git-unavailable",
+    )
+
+
 def test_a_removed_adapter_version_is_refused(
     site: Site, sample_adapter_files: dict[str, Path], monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -431,18 +669,21 @@ def test_an_adapter_version_whose_libraries_this_release_does_not_serve_is_refus
     _nothing_was_loaded(site, before)
 
 
-def test_a_processor_type_that_no_file_is_made_for_is_refused(
+def test_a_processor_type_that_no_version_is_made_for_fails_with_no_cause_code(
     site: Site, sample_adapter_files: dict[str, Path], monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """T222: `adapter-platform-mismatch` is removed with the adapter file; the check stays (FR-030f)."""
     _installed(site.projection, sample_adapter_files["1.0.0"])
     version = site.configuration()
     site.run()
     monkeypatch.setattr(loading.host_platform, "machine", lambda: "riscv64")
     before = list(sys.path)
 
-    refused = _refusal(site, version)
+    with pytest.raises(loading.AdapterLoadStepError) as failed:
+        site.load(version)
 
-    assert refused.code == "adapter-platform-mismatch"
+    assert not isinstance(failed.value, AdapterLoadError)
+    assert (failed.value.adapter_name, failed.value.error_type) == (SAMPLE, "AdapterPlatformError")
     _nothing_was_loaded(site, before)
 
 
@@ -467,7 +708,8 @@ def test_a_file_with_compiled_code_fits_only_its_interpreter_and_processor_type(
     fits: bool,  # noqa: FBT001
 ) -> None:
     monkeypatch.setattr(loading.sys, "platform", system)
-    version = types.SimpleNamespace(python_tag=python_tag, platform=platform)
+    # The stored declaration states the target since the version row holds neither (T233).
+    version = types.SimpleNamespace(declaration={"python_tag": python_tag, "platform": platform})
 
     assert loading._fits_this_process(version, machine) is fits  # ty: ignore[invalid-argument-type]
 
@@ -478,9 +720,9 @@ def test_a_configuration_version_with_no_validation_row_is_validated_and_recorde
     for number in ("1.0.0", "1.1.0"):
         _installed(site.projection, sample_adapter_files[number])
     first = site.configuration()
-    # An activation of the earlier version, which validates the latest version of each configuration.
+    # An install of the earlier version again, which validates the latest version of each configuration.
     site.projection.add_configuration_version(first.config_id, _package("sample-renamed"), registered_by=ADMIN)
-    site.projection.activate_adapter_version(SAMPLE, "1.0.0", actor=ADMIN, reason="back to 1.0.0")
+    _installed(site.projection, sample_adapter_files["1.0.0"])
     site.run()
     assert [ref.version for ref in first.validated_with] == ["1.1.0"]
 
@@ -526,118 +768,6 @@ def test_a_configuration_version_that_is_not_valid_for_the_adapter_version_is_re
     assert (loaded.name, loaded.version) == (SAMPLE, "1.1.0")
 
 
-def test_a_missing_object_is_refused(site: Site, sample_adapter_files: dict[str, Path]) -> None:
-    row = _installed(site.projection, sample_adapter_files["1.0.0"])
-    version = site.configuration()
-    site.run()
-    site.object_path("1.0.0", row.sha256).unlink()
-    before = list(sys.path)
-
-    refused = _refusal(site, version)
-
-    assert (refused.code, refused.adapter_version) == ("adapter-file-unavailable", "1.0.0")
-    _nothing_was_loaded(site, before)
-
-
-def _change_one_byte(path: Path) -> None:
-    data = bytearray(path.read_bytes())
-    data[len(data) // 2] ^= 0x01
-    path.write_bytes(bytes(data))
-
-
-def test_a_changed_byte_in_the_object_is_refused(site: Site, sample_adapter_files: dict[str, Path]) -> None:
-    row = _installed(site.projection, sample_adapter_files["1.0.0"])
-    version = site.configuration()
-    site.run()
-    _change_one_byte(site.object_path("1.0.0", row.sha256))
-    before = list(sys.path)
-
-    refused = _refusal(site, version)
-
-    assert refused.code == "adapter-checksum-mismatch"
-    assert site.cached() == []
-    _nothing_was_loaded(site, before)
-
-
-def test_a_changed_byte_in_the_cache_is_refused_and_the_cached_file_is_removed(
-    site: Site, sample_adapter_files: dict[str, Path]
-) -> None:
-    row = _installed(site.projection, sample_adapter_files["1.0.0"])
-    version = site.configuration()
-    site.run()
-    site.load(version)
-    release_loaded_adapters()
-    (cached,) = site.cached()
-    assert cached.name == f"{row.sha256}.zip"
-    _change_one_byte(cached)
-    site.run("run-load-002")
-    before = list(sys.path)
-
-    refused = _refusal(site, version, run_id="run-load-002")
-
-    assert refused.code == "adapter-checksum-mismatch"
-    assert site.cached() == []
-    assert sys.path == before
-    assert site.projection.read_run_adapter_use("run-load-002") is None
-    # The next run reads the object store again.
-    site.run("run-load-003")
-    assert site.load(version, run_id="run-load-003").sha256 == row.sha256
-    assert [path.name for path in site.cached()] == [f"{row.sha256}.zip"]
-
-
-def test_a_cached_file_of_another_size_is_refused_without_being_read(
-    site: Site, sample_adapter_files: dict[str, Path]
-) -> None:
-    _installed(site.projection, sample_adapter_files["1.0.0"])
-    version = site.configuration()
-    site.run()
-    site.load(version)
-    release_loaded_adapters()
-    (cached,) = site.cached()
-    cached.write_bytes(cached.read_bytes() + b"\x00")
-    site.run("run-load-002")
-
-    assert _refusal(site, version, run_id="run-load-002").code == "adapter-checksum-mismatch"
-
-
-def test_a_second_run_reads_the_cache_and_not_the_object_store(
-    site: Site, sample_adapter_files: dict[str, Path]
-) -> None:
-    row = _installed(site.projection, sample_adapter_files["1.0.0"])
-    version = site.configuration()
-    site.run()
-    site.load(version)
-    release_loaded_adapters()
-    site.object_path("1.0.0", row.sha256).unlink()
-    site.run("run-load-002")
-
-    assert site.load(version, run_id="run-load-002").sha256 == row.sha256
-
-
-def test_the_log_gives_the_time_of_each_step_and_where_the_file_was_read(
-    site: Site, sample_adapter_files: dict[str, Path]
-) -> None:
-    """The loading time of a run is read from the log of its worker (quickstart scenario 6)."""
-    row = _installed(site.projection, sample_adapter_files["1.0.0"])
-    version = site.configuration()
-    site.run()
-    with capture_logs() as first:
-        site.load(version)
-    release_loaded_adapters()
-    site.run("run-load-002")
-    with capture_logs() as second:
-        site.load(version, run_id="run-load-002")
-
-    assert [line["event"] for line in first] == ["adapter file read from the object store", LOADED_LINE]
-    assert [line["event"] for line in second] == ["adapter file read from the cache of the worker", LOADED_LINE]
-    loaded = second[-1]
-    assert (loaded["run_id"], loaded["adapter"], loaded["adapter_version"]) == ("run-load-002", "sample", "1.0.0")
-    assert loaded["size_bytes"] == row.size_bytes
-    steps = [loaded[name] for name in ("check_seconds", "read_seconds", "unpack_seconds", "import_seconds")]
-    assert all(isinstance(step, float) and step >= 0 for step in steps)
-    assert loaded["load_seconds"] >= max(steps)
-
-
 def _timing_lines(caplog: pytest.LogCaptureFixture) -> list[tuple[str, dict[str, str]]]:
     """Return the event and the key-value pairs of each line of the loading times, as `logging` received it."""
     lines = []
@@ -654,11 +784,11 @@ def _steps(pairs: dict[str, str]) -> set[str]:
     return {key.removesuffix("_seconds") for key in pairs if key.endswith("_seconds") and key != "load_seconds"}
 
 
-def test_each_run_logs_one_line_with_the_time_of_read_hash_unpack_and_import(
+def test_each_run_logs_one_line_with_the_time_of_each_step(
     site: Site, sample_adapter_files: dict[str, Path], caplog: pytest.LogCaptureFixture
 ) -> None:
-    """FR-030b: the hash is apart from the read for a file of the cache; the store hashes as it reads."""
-    row = _installed(site.projection, sample_adapter_files["1.0.0"])
+    """FR-030b: the loading time of a run is read from the log of its worker (quickstart scenario 6)."""
+    _installed(site.projection, sample_adapter_files["1.0.0"])
     version = site.configuration()
     site.run()
     caplog.set_level(logging.INFO, logger=loading.__name__)
@@ -670,40 +800,20 @@ def test_each_run_logs_one_line_with_the_time_of_read_hash_unpack_and_import(
     (first_event, first), (second_event, second) = _timing_lines(caplog)
 
     assert (first_event, second_event) == (LOADED_LINE, LOADED_LINE)
-    assert (first["run_id"], first["file_source"]) == (RUN_ID, "object_store")
-    assert _steps(first) == {"check", "read", "cache_write", "unpack", "record", "import"}
-    assert (second["run_id"], second["file_source"]) == ("run-load-002", "cache")
-    assert _steps(second) == {"check", "read", "hash", "unpack", "record", "import"}
-    assert (second["adapter"], second["adapter_version"], second["size_bytes"]) == (
-        "sample",
-        "1.0.0",
-        str(row.size_bytes),
-    )
+    assert (first["run_id"], second["run_id"]) == (RUN_ID, "run-load-002")
+    # FR-030b: the install, when the run installed the version itself, the check of the digest and the import.
+    assert _steps(first) == {"check", "install", "verify", "record", "import"}
+    assert _steps(second) == {"check", "verify", "record", "import"}
+    assert (first["ready"], second["ready"]) == ("False", "True")
+    assert "file_source" not in first
+    assert "size_bytes" not in first
+    assert (second["adapter"], second["adapter_version"]) == ("sample", "1.0.0")
     times = {key: float(value) for key, value in second.items() if key.endswith("_seconds")}
     assert all(value >= 0 for value in times.values())
     assert times["load_seconds"] >= max(value for key, value in times.items() if key != "load_seconds")
 
 
-def test_a_refused_run_logs_the_steps_that_completed_and_its_cause(
-    site: Site, sample_adapter_files: dict[str, Path], caplog: pytest.LogCaptureFixture
-) -> None:
-    """A file that passes the unpacked limit: read and hash completed, the unpack and the import did not."""
-    _installed(site.projection, sample_adapter_files["1.0.0"])
-    version = site.configuration()
-    site.run()
-    site.settings = replace(site.settings, limits=replace(DEFAULT_ARCHIVE_LIMITS, max_unpacked_bytes=10))
-    caplog.set_level(logging.INFO, logger=loading.__name__)
-
-    assert _refusal(site, version).code == "adapter-file-too-large"
-
-    ((event, pairs),) = _timing_lines(caplog)
-    assert event == NOT_LOADED_LINE
-    assert (pairs["cause"], pairs["adapter"], pairs["adapter_version"]) == ("adapter-file-too-large", "sample", "1.0.0")
-    assert _steps(pairs) == {"check", "read", "cache_write"}
-    assert "load_seconds" in pairs
-
-
-def test_a_run_refused_before_its_file_is_read_logs_its_cause_and_no_step(
+def test_a_run_refused_before_its_directory_is_used_logs_its_cause_and_no_step(
     site: Site, sample_adapter_files: dict[str, Path], caplog: pytest.LogCaptureFixture
 ) -> None:
     _installed(site.projection, sample_adapter_files["1.0.0"])
@@ -716,7 +826,6 @@ def test_a_run_refused_before_its_file_is_read_logs_its_cause_and_no_step(
     ((event, pairs),) = _timing_lines(caplog)
     assert (event, pairs["cause"]) == (NOT_LOADED_LINE, refused.code)
     assert _steps(pairs) == set()
-    assert "file_source" not in pairs
     assert "size_bytes" not in pairs
 
 
@@ -738,83 +847,17 @@ def test_a_run_whose_adapter_does_not_import_logs_the_class_name_of_the_error_on
 
     ((event, pairs),) = _timing_lines(caplog)
     assert (event, pairs["cause"], pairs["error_type"]) == (NOT_LOADED_LINE, "adapter-load-failed", "ValueError")
-    assert _steps(pairs) == {"check", "read", "cache_write", "unpack", "record"}
+    assert _steps(pairs) == {"check", "install", "verify", "record"}
     assert adapter_text not in caplog.text
-
-
-def test_a_recorded_size_over_the_file_limit_is_refused(site: Site, sample_adapter_files: dict[str, Path]) -> None:
-    row = _installed(site.projection, sample_adapter_files["1.0.0"])
-    version = site.configuration()
-    site.run()
-    site.settings = replace(site.settings, limits=replace(DEFAULT_ARCHIVE_LIMITS, max_file_bytes=row.size_bytes - 1))
-    before = list(sys.path)
-
-    refused = _refusal(site, version)
-
-    assert refused.code == "adapter-file-too-large"
-    _nothing_was_loaded(site, before)
-
-
-@pytest.mark.parametrize(
-    ("limits", "code"),
-    [
-        (replace(DEFAULT_ARCHIVE_LIMITS, max_unpacked_bytes=10), "adapter-file-too-large"),
-        (replace(DEFAULT_ARCHIVE_LIMITS, max_members=1), "adapter-file-too-large"),
-    ],
-)
-def test_the_unpack_applies_the_limits_again(
-    site: Site, sample_adapter_files: dict[str, Path], limits: ArchiveLimits, code: str
-) -> None:
-    _installed(site.projection, sample_adapter_files["1.0.0"])
-    version = site.configuration()
-    site.run()
-    site.settings = replace(site.settings, limits=limits)
-    before = list(sys.path)
-
-    refused = _refusal(site, version)
-
-    assert refused.code == code
-    _nothing_was_loaded(site, before)
-
-
-def test_an_object_that_is_not_an_adapter_file_is_refused(site: Site, sample_adapter_files: dict[str, Path]) -> None:
-    """A row whose object is not a zip archive: the checksum is right, and the unpack refuses the bytes."""
-    row = _installed(site.projection, sample_adapter_files["1.0.0"])
-    version = site.configuration()
-    garbage = b"not a zip archive"
-    checksum = site.projection.put_adapter_file(SAMPLE, "1.2.0", garbage)
-    document = {**row.declaration, "version": "1.2.0"}
-    site.projection.install_adapter_version(
-        NewAdapterVersion.model_validate(
-            {
-                **row.model_dump(include={"python_tag", "platform", "sync_versions", "libraries"}),
-                "adapter_name": SAMPLE,
-                "adapter_version": "1.2.0",
-                "sha256": checksum,
-                "size_bytes": len(garbage),
-                "declaration": document,
-                "origin": "api",
-            }
-        ),
-        actor=ADMIN,
-        reason="a file that is not an archive",
-        source=InstallSource(kind="file"),
-        now=T0,
-    )
-    site.run()
-    before = list(sys.path)
-
-    refused = _refusal(site, version)
-
-    assert (refused.code, refused.adapter_version) == ("adapter-file-unreadable", "1.2.0")
-    _nothing_was_loaded(site, before)
 
 
 def test_compiled_code_on_a_mount_that_does_not_allow_loading_it_is_refused(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    compiled = types.SimpleNamespace(adapter_name=SAMPLE, adapter_version="2.0.0", platform="linux_x86_64")
-    pure = types.SimpleNamespace(adapter_name=SAMPLE, adapter_version="2.0.0", platform="any")
+    compiled = types.SimpleNamespace(
+        adapter_name=SAMPLE, adapter_version="2.0.0", declaration={"platform": "linux_x86_64"}
+    )
+    pure = types.SimpleNamespace(adapter_name=SAMPLE, adapter_version="2.0.0", declaration={"platform": "any"})
     monkeypatch.setattr(loading.os, "ST_NOEXEC", 8, raising=False)
     monkeypatch.setattr(loading.os, "statvfs", lambda _path: types.SimpleNamespace(f_flag=8 | 2))
 
@@ -827,51 +870,26 @@ def test_compiled_code_on_a_mount_that_does_not_allow_loading_it_is_refused(
     loading._require_loadable_mount(tmp_path, compiled)  # ty: ignore[invalid-argument-type]
 
 
-def test_the_mount_is_checked_before_the_unpack_and_nothing_is_written(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A file with compiled code on a `noexec` mount is refused before any directory or member is written."""
-    compiled = types.SimpleNamespace(adapter_name=SAMPLE, adapter_version="2.0.0", platform="linux_x86_64")
-    base = tmp_path / "unpack"
-    checked: list[Path] = []
-    unpacked: list[Path] = []
-
-    def statvfs(path: Path) -> types.SimpleNamespace:
-        checked.append(Path(path))
-        return types.SimpleNamespace(f_flag=8)
-
-    monkeypatch.setattr(loading.os, "ST_NOEXEC", 8, raising=False)
-    monkeypatch.setattr(loading.os, "statvfs", statvfs)
-    monkeypatch.setattr(loading, "unpack", lambda _data, directory, _limits: unpacked.append(directory))
-    holders = list(loading._RECORD.holders)
-    settings = AdapterLoadSettings(unpack_directory=base)
-
-    with pytest.raises(AdapterLoadError) as refused:
-        loading._unpacked(b"", compiled, tmp_path / "scratch", settings)  # ty: ignore[invalid-argument-type]
-
-    assert refused.value.code == "adapter-unpack-dir-noexec"
-    assert checked == [base]
-    assert unpacked == []
-    assert list(base.iterdir()) == []
-    assert loading._RECORD.holders == holders
-
-
 def test_the_refusal_for_a_noexec_mount_names_the_setting_to_change() -> None:
     refused = AdapterLoadError("adapter-unpack-dir-noexec", adapter_name="msgraphsync", adapter_version="1.0.0")
-    other = AdapterLoadError("adapter-file-unavailable", adapter_name="msgraphsync", adapter_version="1.0.0")
+    other = AdapterLoadError("adapter-checksum-mismatch", adapter_name="msgraphsync", adapter_version="1.0.0")
 
     assert loading.ADAPTER_UNPACK_DIR_SETTING == "INFRAHUB_SYNC_ADAPTER_UNPACK_DIR"
     assert "INFRAHUB_SYNC_ADAPTER_UNPACK_DIR" in str(refused)
     assert str(refused).startswith(
         "the adapter msgraphsync 1.0.0 cannot be loaded for the run: adapter-unpack-dir-noexec"
     )
-    assert str(other) == "the adapter msgraphsync 1.0.0 cannot be loaded for the run: adapter-file-unavailable"
+    assert str(other) == "the adapter msgraphsync 1.0.0 cannot be loaded for the run: adapter-checksum-mismatch"
 
 
-def test_a_module_that_was_not_loaded_from_the_file_is_refused(
+def test_a_module_that_was_not_loaded_from_the_directory_fails_with_no_cause_code(
     site: Site, sample_adapter_files: dict[str, Path], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A module with the name of the entry is loaded already, from another place."""
+    """A module with the name of the entry is loaded already, from another place.
+
+    T222: `adapter-entry-outside-file` is removed with the adapter file. The check stays, and it is
+    not `adapter-load-failed`: the loading step fails with no cause code (FR-030f).
+    """
     _installed(site.projection, sample_adapter_files["1.0.0"])
     version = site.configuration()
     site.run()
@@ -881,9 +899,11 @@ def test_a_module_that_was_not_loaded_from_the_file_is_refused(
     (elsewhere / "adapter.py").write_text("class SampleAdapter: ...\n\n\nclass SampleModel: ...\n", encoding="utf-8")
     monkeypatch.syspath_prepend(str(elsewhere.parent))
 
-    refused = _refusal(site, version)
+    with pytest.raises(loading.AdapterLoadStepError) as failed:
+        site.load(version)
 
-    assert (refused.code, refused.adapter_version) == ("adapter-entry-outside-file", "1.0.0")
+    assert not isinstance(failed.value, AdapterLoadError)
+    assert failed.value.error_type == "AdapterEntryOutsideDirectoryError"
     for name in [name for name in sys.modules if name.split(".")[0] == SAMPLE_MODULE]:
         del sys.modules[name]
 
@@ -926,29 +946,6 @@ def test_an_adapter_that_does_not_import_is_refused_with_the_class_name_of_its_e
     assert site.projection.read_run_adapter_use(RUN_ID) is not None
 
 
-def test_an_unpack_that_the_file_system_refuses_is_refused_without_the_path_of_the_member(
-    site: Site, sample_adapter_files: dict[str, Path], monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
-) -> None:
-    _installed(site.projection, sample_adapter_files["1.0.0"])
-    version = site.configuration()
-    site.run()
-    member_path = "/scratch/infrahub-sync-adapter-x/files/a-member-name-that-no-record-holds.py"
-
-    def refuse(_data: bytes, _directory: Path, _limits: ArchiveLimits) -> None:
-        raise OSError(errno.ENAMETOOLONG, "File name too long", member_path)
-
-    monkeypatch.setattr(loading, "unpack", refuse)
-    caplog.set_level(logging.INFO, logger=loading.__name__)
-
-    refused = _refusal(site, version)
-
-    assert (refused.code, refused.adapter_version) == ("adapter-file-unreadable", "1.0.0")
-    assert refused.__cause__ is None
-    assert refused.__suppress_context__
-    assert "no-record-holds" not in str(refused)
-    assert "no-record-holds" not in caplog.text
-
-
 # --- The cause codes of decision 3 (FR-030d to FR-030f) -----------------------------------------
 
 _MARKER = "loading-marker-db.internal-10.0.0.7"
@@ -958,7 +955,6 @@ _MARKER = "loading-marker-db.internal-10.0.0.7"
 def test_a_disk_error_of_the_unpack_directory_is_refused_with_its_class_and_no_text(
     site: Site,
     sample_adapter_files: dict[str, Path],
-    monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
     number: int,
 ) -> None:
@@ -967,10 +963,10 @@ def test_a_disk_error_of_the_unpack_directory_is_refused_with_its_class_and_no_t
     version = site.configuration()
     site.run()
 
-    def refuse(_data: bytes, _directory: Path, _limits: ArchiveLimits) -> None:
+    def refuse(*_arguments: object) -> Path:
         raise OSError(number, os.strerror(number), f"/scratch/{_MARKER}/files/module.py")
 
-    monkeypatch.setattr(loading, "unpack", refuse)
+    site.settings = replace(site.settings, install=refuse)
     caplog.set_level(logging.INFO, logger=loading.__name__)
 
     refused = _refusal(site, version)
@@ -987,37 +983,6 @@ def test_a_disk_error_of_the_unpack_directory_is_refused_with_its_class_and_no_t
     assert _MARKER not in str(refused)
     assert _MARKER not in caplog.text
     assert "adapter-unpack-dir-error" in caplog.text
-
-
-def test_a_full_unpack_directory_refuses_the_run_after_the_copy_and_the_private_unpack_fail(
-    site: Site, sample_adapter_files: dict[str, Path], monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
-) -> None:
-    """With the setting, a copy that cannot be written falls back to a private unpack; when that fails too, the run is refused."""
-    from infrahub_sync.adapter_files import unpacked_copies  # pylint: disable=import-outside-toplevel
-
-    _installed(site.projection, sample_adapter_files["1.0.0"])
-    version = site.configuration()
-    site.run()
-    attempts: list[Path] = []
-
-    def full(_data: bytes, directory: Path, _limits: ArchiveLimits) -> None:
-        attempts.append(directory)
-        raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC), f"{directory}/{_MARKER}")
-
-    monkeypatch.setattr(loading, "unpack", full)
-    monkeypatch.setattr(unpacked_copies, "unpack", full)
-    caplog.set_level(logging.INFO, logger=loading.__name__)
-    unpack_directory = site.root / "unpack"
-
-    refused = _refusal(site, version, settings=replace(site.settings, unpack_directory=unpack_directory))
-
-    assert (refused.code, refused.error_type) == ("adapter-unpack-dir-error", "OSError")
-    # The copy was tried first, then the private directory of the run.
-    assert len(attempts) == 2
-    assert unpack_directory / unpacked_copies.COPIES_NAME in attempts[0].parents
-    assert "unpacked copy of the adapter file cannot be used" in caplog.text
-    assert _MARKER not in str(refused)
-    assert _MARKER not in caplog.text
 
 
 def test_an_unpack_directory_that_cannot_be_created_is_refused_with_adapter_unpack_dir_error(
@@ -1082,11 +1047,11 @@ def test_a_store_error_of_the_loading_step_keeps_its_class_and_not_its_text(
     class _DatabaseError(Exception):
         pass
 
-    def fail(*_arguments: object, **_named: object) -> bytes:
+    def fail(*_arguments: object, **_named: object) -> object:
         message = f"connection to {_MARKER} refused"
         raise _DatabaseError(message)
 
-    monkeypatch.setattr(site.projection, "read_adapter_file", fail)
+    monkeypatch.setattr(site.projection, "read_adapter_install_source", fail)
     caplog.set_level(logging.INFO, logger=loading.__name__)
 
     with pytest.raises(loading.AdapterLoadStepError) as failed:
@@ -1104,79 +1069,13 @@ def test_a_store_error_of_the_loading_step_keeps_its_class_and_not_its_text(
 # --- The cache ----------------------------------------------------------------------------------
 
 
-def test_the_cache_removes_the_file_used_least_recently_first(
-    site: Site, sample_adapter_files: dict[str, Path]
-) -> None:
-    rows = {number: _installed(site.projection, sample_adapter_files[number]) for number in ("1.0.0", "1.1.0")}
-    directory = site.settings.cache_directory
-    assert directory is not None
-    directory.mkdir()
-    older, newer = directory / ("a" * 64 + ".zip"), directory / ("b" * 64 + ".zip")
-    for path, age in ((older, 300), (newer, 100)):
-        path.write_bytes(b"x" * 600)
-        os.utime(path, (time.time() - age, time.time() - age))
-    # Room for the new file and one of the two others.
-    site.settings = replace(site.settings, cache_max_bytes=rows["1.1.0"].size_bytes + 700)
-    site.run()
-
-    site.load(site.configuration())
-
-    assert [path.name for path in site.cached()] == sorted([f"{rows['1.1.0'].sha256}.zip", newer.name])
-
-
-def test_a_file_larger_than_the_cache_is_loaded_and_not_kept(site: Site, sample_adapter_files: dict[str, Path]) -> None:
-    _installed(site.projection, sample_adapter_files["1.0.0"])
-    site.settings = replace(site.settings, cache_max_bytes=16)
-    site.run()
-
-    assert site.load(site.configuration()).version == "1.0.0"
-    assert site.cached() == []
-
-
-def test_a_cache_that_cannot_be_written_does_not_refuse_the_run(
-    site: Site, sample_adapter_files: dict[str, Path]
-) -> None:
-    _installed(site.projection, sample_adapter_files["1.0.0"])
-    blocked = site.root / "a-file"
-    blocked.write_text("", encoding="utf-8")
-    site.settings = replace(site.settings, cache_directory=blocked / "cache")
-    site.run()
-
-    assert site.load(site.configuration()).version == "1.0.0"
-
-
-def test_a_file_at_a_name_that_another_process_could_write_does_not_keep_the_file_out_of_the_cache(
-    site: Site, sample_adapter_files: dict[str, Path]
-) -> None:
-    """The temporary name is new for each write, so a file left at a name that was predictable changes nothing."""
-    row = _installed(site.projection, sample_adapter_files["1.0.0"])
-    directory = site.settings.cache_directory
-    assert directory is not None
-    directory.mkdir()
-    (directory / f".writing-{os.getpid()}-{row.sha256}").write_bytes(b"left by another process")
-    site.run()
-
-    assert site.load(site.configuration()).version == "1.0.0"
-
-    assert [path.name for path in site.cached()] == [f"{row.sha256}.zip"]
-    assert (directory / f"{row.sha256}.zip").read_bytes() == sample_adapter_files["1.0.0"].read_bytes()
-
-
-def test_no_cache_directory_means_no_cache(site: Site, sample_adapter_files: dict[str, Path]) -> None:
-    _installed(site.projection, sample_adapter_files["1.0.0"])
-    site.settings = replace(site.settings, cache_directory=None)
-    site.run()
-
-    assert site.load(site.configuration()).version == "1.0.0"
-    assert not (site.root / "cache").exists()
-
-
 # --- Two runs at the same time, with two versions (FR-028) --------------------------------------
 
 _PROCESS = """
 import json, sys, time
 from pathlib import Path
 
+from infrahub_sync.adapter_files.archive import DEFAULT_ARCHIVE_LIMITS, unpack
 from infrahub_sync.adapter_files.loading import AdapterLoadSettings, load_registered_adapter
 from infrahub_sync.configuration import parse_stored_configuration_package
 from infrahub_sync.product_store import ProductProjection
@@ -1189,10 +1088,18 @@ version = projection.lookup_configuration_version(config_id, 1).value
 package = parse_stored_configuration_package(version.declared_content).package
 scratch = root / ("scratch-" + run_id)
 scratch.mkdir()
+
+
+def recover(version, _stored, work):
+    directory = work / "runtime"
+    unpack((root / "staged" / (version.sha256 + ".zip")).read_bytes(), directory, DEFAULT_ARCHIVE_LIMITS)
+    return directory
+
+
 started = time.perf_counter()
 loaded = load_registered_adapter(
     projection, run_id=run_id, config_id=config_id, registry_version=1, package=package, scratch=scratch,
-    settings=AdapterLoadSettings(cache_directory=root / "cache"),
+    settings=AdapterLoadSettings(cache_directory=None, install=recover),
 )
 seconds = time.perf_counter() - started
 Path(ready).write_text("ready")
@@ -1218,14 +1125,18 @@ def test_two_processes_load_two_versions_of_the_adapter_at_the_same_time(
     The first run loads 1.0.0 and keeps it while an install makes 1.1.0 active; the second run
     then loads 1.1.0. Both processes hold their version until the end (FR-028).
     """
-    _installed(site.projection, sample_adapter_files["1.0.0"])
+    staged = site.root / "staged"
+    staged.mkdir()
+    row = _installed(site.projection, sample_adapter_files["1.0.0"])
+    (staged / f"{row.sha256}.zip").write_bytes(sample_adapter_files["1.0.0"].read_bytes())
     old = site.configuration(name="sample-old")
     new = site.configuration(name="sample-new")
     go = site.root / "go"
     processes = []
     for run_id, version, install in (("run-old", old, None), ("run-new", new, "1.1.0")):
         if install is not None:
-            _installed(site.projection, sample_adapter_files[install])
+            row = _installed(site.projection, sample_adapter_files[install])
+            (staged / f"{row.sha256}.zip").write_bytes(sample_adapter_files[install].read_bytes())
         site.run(run_id)
         ready = site.root / f"ready-{run_id}"
         process = subprocess.Popen(  # noqa: S603 - this interpreter and a fixed program
@@ -1256,14 +1167,13 @@ def test_two_processes_load_two_versions_of_the_adapter_at_the_same_time(
         "run-old": "1.0.0",
         "run-new": "1.1.0",
     }
-    assert len(site.cached()) == 2
 
 
 # --- Nothing comes from Prefect (FR-029) --------------------------------------------------------
 
 
 def test_the_loading_step_imports_no_prefect_and_no_service_module() -> None:
-    """The step reads the product store and the object store only; the worker admission is not involved."""
+    """The step reads the product store only; the worker admission is not involved."""
     import ast
 
     tree = ast.parse(Path(loading.__file__).read_text(encoding="utf-8"))

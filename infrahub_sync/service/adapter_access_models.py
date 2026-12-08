@@ -1,8 +1,8 @@
-"""The request and answer models of adapter sources and their worker token release (spec 031).
+"""The request and answer models of adapter sources (spec 031).
 
-``contracts/http-api.md`` ("Adapter sources", "Worker routes") states them. A request that can
-hold a token shows no field in its representation or in a validation error. No answer model for
-accounts holds a token. ``ReleasedBuildAccess`` is the only answer model whose field holds one.
+``contracts/http-api.md`` ("Adapter sources") states them. A request that can hold a token shows no
+field in its representation or in a validation error. No answer model holds a token: the token of an
+adapter source never leaves the Sync API (FR-069), so its release to a build job is removed (T247).
 """
 
 from __future__ import annotations
@@ -18,7 +18,6 @@ from infrahub_sync.product_store.models import STORED_CREDENTIAL_NAME_PATTERN
 ADDRESS_MAX_LENGTH: Final = 2048
 # The longest token, as for the value of a stored credential.
 ACCESS_VALUE_MAX_LENGTH: Final = 4096
-WORKER_IDENTITY_MAX_LENGTH: Final = 200
 
 # An adapter source has the name pattern of stored credentials (data-model.md, ``adapter_sources``).
 AdapterSourceName = Annotated[str, Field(pattern=STORED_CREDENTIAL_NAME_PATTERN)]
@@ -71,30 +70,3 @@ class AdapterSourceList(BaseModel):
     """Every adapter source, sorted by name."""
 
     items: list[AdapterSourceItem]
-
-
-class ReleaseBuildAccessRequest(BaseModel):
-    """The worker that asks for the access values of its build job: ``POST /worker/adapter-builds/{id}/credentials``."""
-
-    model_config = ConfigDict(extra="forbid", frozen=True)
-
-    worker_identity: str = Field(min_length=1, max_length=WORKER_IDENTITY_MAX_LENGTH)
-
-
-class ReleasedSource(BaseModel):
-    """The adapter source of a build job with its token: it goes to ``address`` only (FR-069)."""
-
-    model_config = ConfigDict(frozen=True)
-
-    name: str
-    address: str
-    token: str | None = Field(default=None, repr=False)
-
-
-class ReleasedBuildAccess(BaseModel):
-    """The adapter source token released to a build worker, or none for a source archive."""
-
-    model_config = ConfigDict(frozen=True)
-
-    build_job_id: str
-    adapter_source: ReleasedSource | None

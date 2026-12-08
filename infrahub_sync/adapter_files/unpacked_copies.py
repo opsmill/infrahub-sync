@@ -1,63 +1,80 @@
-"""The unpacked copies of adapter files that a worker keeps (spec 031, research R24, FR-030c).
+"""The directories of installed adapter versions that a worker keeps (spec 031, FR-030c, T241).
 
-:mod:`infrahub_sync.adapter_files.loading` uses this module when ``INFRAHUB_SYNC_ADAPTER_UNPACK_DIR``
-is set. It makes a copy, compares a copy with the archive, and removes copies that no run uses. It
-imports nothing from an adapter file, and returns differences as categories, never as paths.
+:mod:`infrahub_sync.adapter_files.loading` uses this module for each version that a run loads. It
+leases the directory of a version, compares its digest with its manifest, and installs it when it is
+absent or differs and no other stage leases it. The pre-heat of a worker removes the directories of
+versions that are no longer active and that no stage leases (:func:`remove_inactive_directories`). It
+imports nothing from an adapter.
 """
 
 from __future__ import annotations
 
 import fcntl
-import hashlib
 import os
 import re
-import stat
-import zlib
 from contextlib import suppress
+from dataclasses import dataclass
 from pathlib import Path
 from secrets import token_hex
 from shutil import rmtree
+from time import perf_counter
 from typing import TYPE_CHECKING, Final
 
-from infrahub_sync.adapter_files.archive import AdapterFileError, unpack
+from infrahub_sync.adapter_files import manifest
+from infrahub_sync.adapter_files.git_runtime import directory_digest
 
 if TYPE_CHECKING:
-    from infrahub_sync.adapter_files.archive import ArchiveLimits, ExpectedFile, ExpectedTree
+    from collections.abc import Callable, Collection
 
-# Below ``<unpack dir>/copies``, for each checksum:
-#
-# - ``<sha256>``: the unpacked copy, files 0444 and directories 0555, so that an import cannot write
-#   byte code into it. The mode does not protect the copy from adapter code, which runs as the same
-#   user: each run verifies the copy against the file that it has just verified.
-# - ``<sha256>.use``: a run that uses the copy holds a shared lock on it until its stage ends. A copy
-#   is removed only under an exclusive lock taken without waiting, so a copy in use is never removed.
-# - ``<sha256>.make``: a run that makes the copy holds an exclusive lock on it, so two runs that use
-#   the file for the first time at the same time unpack it once.
-# - ``<sha256>.bytes``: the unpacked size, for the bound on the copies.
-# - ``.unpacking-<sha256>-*`` and ``.removing-*``: a copy being made or being removed. One that a
-#   process left when it was stopped is removed by the next run that makes a copy.
-#
-# Beside ``copies``, directly below the unpack directory, a run that cannot use a copy unpacks the
-# file into a private directory ``<prefix><token>`` (:func:`private_directory`). The run holds an
-# exclusive lock on ``.<prefix><token>.lock``, taken before the directory is created, until its
-# stage ends. A private directory whose lock no process holds was left by a stopped process, and
-# the next run removes it (:func:`sweep_private_directories`).
+    from infrahub_sync.adapter_files.archive import ArchiveLimits
 
-COPIES_NAME: Final = "copies"
-_UNREADABLE: Final = "adapter-file-unreadable"
+# Below the root of the installed directories, ``<name>/<version>/`` holds, for each checksum of a
+# stored source (T229):
+#
+# - ``<sha256>``: the directory of the version, files 0444 and directories 0555, so that an import
+#   cannot write byte code into it. The mode does not protect it from adapter code, which runs as
+#   the same user: each run compares its digest with the manifest.
+# - ``<sha256>.manifest.json``: the digest of the directory when it was installed (T229).
+# - ``<sha256>.use``: a run that uses the directory holds a shared lock on it until its stage ends.
+#   A directory is removed or installed again only under an exclusive lock taken without waiting,
+#   so a directory in use is never removed.
+# - ``<sha256>.make``: a run that installs the directory holds an exclusive lock on it, so two runs
+#   that need it at the same time install it once.
+# - ``.unpacking-<sha256>-*`` and ``.removing-*``: a directory being installed or being removed. One
+#   that a process left when it was stopped is removed by the next install of a directory, and by the
+#   pre-heat.
+#
+# The lock files are never removed: a process that waits on one must hold the same file as the next
+# process that opens it.
+
 USE_SUFFIX: Final = ".use"
 _MAKE_SUFFIX: Final = ".make"
+# The size of a directory, which an install wrote until the eviction by size was removed (T260).
 _BYTES_SUFFIX: Final = ".bytes"
 _MAKING_PREFIX: Final = ".unpacking-"
 _REMOVING_PREFIX: Final = ".removing-"
-_PRIVATE_LOCK_SUFFIX: Final = ".lock"
-_EXISTING_LOCK_FLAGS: Final = os.O_RDWR | os.O_NOFOLLOW | os.O_CLOEXEC
 COPY_NAME: Final = re.compile(r"[0-9a-f]{64}")
 _MAKING_NAME: Final = re.compile(r"\.unpacking-([0-9a-f]{64})-")
-_FILE_MODE: Final = stat.S_IFREG | 0o444
-_DIRECTORY_MODE: Final = stat.S_IFDIR | 0o555
-_HASH_CHUNK_BYTES: Final = 1024 * 1024
 _LOCK_FLAGS: Final = os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC
+
+
+class InstalledDirectoryMismatchError(Exception):
+    """The directory differs from its manifest, and another stage leases it, so it is not installed again (T230)."""
+
+
+@dataclass(frozen=True)
+class AcquiredDirectory:
+    """The leased directory of a version.
+
+    ``lease`` is the open lock file whose shared lock keeps the directory until the stage ends.
+    ``installed`` says whether this call installed the directory, and ``install_seconds`` how long
+    the install took, ``0.0`` when the directory was ready (FR-030b).
+    """
+
+    path: Path
+    lease: int
+    installed: bool
+    install_seconds: float = 0.0
 
 
 def lock(path: Path, *, exclusive: bool) -> int:
@@ -101,118 +118,88 @@ def _lock_without_waiting(path: Path) -> int | None:
     return None
 
 
-def private_lock_path(directory: Path) -> Path:
-    """Return the lock file of a private directory made by :func:`private_directory`."""
-    return directory.parent / f".{directory.name}{_PRIVATE_LOCK_SUFFIX}"
+def acquire_git_directory(  # pylint: disable=too-many-arguments
+    root: Path,
+    name: str,
+    version: str,
+    sha256: str,
+    *,
+    limits: ArchiveLimits,
+    prepare: Callable[[Path], Path],
+) -> AcquiredDirectory:
+    """Lease the directory ``<root>/<name>/<version>/<sha256>``, installed and checked against its manifest.
 
-
-def private_directory(base: Path, prefix: str) -> tuple[Path, int]:
-    """Create a new directory ``<prefix><token>`` below ``base``, and return it with its lock.
-
-    The exclusive lock on its lock file is taken before the directory exists, so
-    :func:`sweep_private_directories` never removes a directory that a run is making. The caller
-    keeps the descriptor open until it removes the directory, then removes the lock file and
-    closes the descriptor; the kernel releases the lock when the process is stopped.
-    """
-    while True:
-        directory = base / f"{prefix}{token_hex(8)}"
-        lock_path = private_lock_path(directory)
-        descriptor = os.open(lock_path, _LOCK_FLAGS | os.O_EXCL, 0o600)
-        try:
-            fcntl.flock(descriptor, fcntl.LOCK_EX)
-            # A sweep can take the lock between the open and the lock above, and remove the file:
-            # this lock then protects nothing, so the run starts again with another name.
-            if not _still_named(lock_path, descriptor):
-                os.close(descriptor)
-                continue
-            directory.mkdir(mode=0o700)
-        except OSError:
-            with suppress(OSError):
-                lock_path.unlink()
-            os.close(descriptor)
-            raise
-        return directory, descriptor
-
-
-def _still_named(path: Path, descriptor: int) -> bool:
-    """Whether ``path`` still names the file that ``descriptor`` has open."""
-    try:
-        return os.lstat(path).st_ino == os.fstat(descriptor).st_ino
-    except FileNotFoundError:
-        return False
-
-
-def sweep_private_directories(base: Path, prefix: str) -> None:
-    """Remove each private directory below ``base`` whose lock no process holds, and its lock file.
-
-    Only a directory with a lock file is removed: one without it was not made by
-    :func:`private_directory`. A lock file whose directory is gone is removed too. Nothing that
-    cannot be read or removed stops the sweep.
-    """
-    lock_prefix = f".{prefix}"
-    try:
-        entries = [entry.name for entry in base.iterdir()]
-    except OSError:
-        return
-    for name in entries:
-        if not (name.startswith(lock_prefix) and name.endswith(_PRIVATE_LOCK_SUFFIX)):
-            continue
-        lock_path = base / name
-        try:
-            descriptor = os.open(lock_path, _EXISTING_LOCK_FLAGS)
-        except OSError:
-            continue
-        try:
-            if not try_exclusive(descriptor):
-                continue
-            _remove_tree(base / name[1 : -len(_PRIVATE_LOCK_SUFFIX)])
-            with suppress(OSError):
-                lock_path.unlink()
-        finally:
-            os.close(descriptor)
-
-
-def make_copy(  # pylint: disable=too-many-arguments
-    data: bytes, name: str, copies: Path, expected: ExpectedTree, *, limits: ArchiveLimits, max_bytes: int
-) -> bool:
-    """Unpack the file into the copy ``name``: under a temporary name, made read-only, then renamed.
-
-    The run holds the lock ``<sha256>.make`` while it does so, so that two runs do not unpack the
-    same file at once. Returns ``False``, and unpacks nothing, when another run made the copy while
-    this run waited for that lock. Unused copies are removed first, so that the copies stay within
-    ``max_bytes`` while no run uses them. The temporary copy is compared with ``expected`` before
-    it is renamed, and a copy that differs is refused with ``adapter-file-unreadable``: a member
-    that differs from the SHA-256 of a ``RECORD`` line, which registration also refuses.
+    A directory that matches its manifest is leased as it is. A missing directory is installed:
+    ``prepare`` builds it in a scratch location, its digest is written to the manifest, and both are
+    published by atomic rename. A directory that differs from its manifest is installed again only
+    when no other stage leases it (T230). An install removes what a stopped install or removal left,
+    and no other directory (FR-030c).
 
     Raises:
-        AdapterFileError: with the code ``adapter-file-unreadable`` or ``adapter-file-too-large``.
+        InstalledDirectoryMismatchError: the directory differs from its manifest and another stage
+            leases it.
     """
-    directory = copies / name
-    making = lock(copies / f"{name}{_MAKE_SUFFIX}", exclusive=True)
+    copies = root / name / version
+    copies.mkdir(parents=True, exist_ok=True)
+    directory = copies / sha256
+    making = lock(copies / f"{sha256}{_MAKE_SUFFIX}", exclusive=True)
     try:
-        if os.path.lexists(directory):
-            return False
-        _evict_copies(copies, keep=name, incoming=expected.unpacked_bytes, max_bytes=max_bytes)
-        temporary = copies / f"{_MAKING_PREFIX}{name}-{os.getpid()}-{token_hex(4)}"
+        use = copies / f"{sha256}{USE_SUFFIX}"
+        lease = lock(use, exclusive=False)
         try:
-            unpack(data, temporary, limits)
-            _make_read_only(temporary)
-            # The run imports a copy that it made without verifying it again, so the copy is
-            # verified here, before any code of it can run: a later run verifies the copy against
-            # the same values, and a copy that matched them only after adapter code changed it
-            # would pass.
-            if copy_mismatch(temporary, expected) is not None:
-                msg = "the unpacked adapter file differs from the sizes, CRC-32 and SHA-256 that it states"
-                raise AdapterFileError(_UNREADABLE, msg)
-            (copies / f"{name}{_BYTES_SUFFIX}").write_text(str(expected.unpacked_bytes), encoding="ascii")
-            # The same parent directory: the rename needs no write access to the copy itself.
-            temporary.rename(directory)
+            installed, seconds = False, 0.0
+            if not manifest.matches(directory, limits):
+                published = directory.exists() or manifest.manifest_path(directory).exists()
+                os.close(lease)
+                lease = -1
+                if published:
+                    taken = _lock_without_waiting(use)
+                    if taken is None:
+                        raise InstalledDirectoryMismatchError
+                    lease = taken
+                else:
+                    lease = lock(use, exclusive=True)
+                started = perf_counter()
+                _install(copies, sha256, limits=limits, prepare=prepare)
+                seconds = perf_counter() - started
+                installed = True
+                share(lease)
+                for version_directory in _version_directories(root):
+                    _remove_leftovers(version_directory, keep=directory)
+            os.utime(lease)
+            result = AcquiredDirectory(directory.resolve(), lease, installed, round(seconds, 3))
+            lease = -1
+            return result
         finally:
-            if os.path.lexists(temporary):
-                _remove_tree(temporary)
+            if lease >= 0:
+                os.close(lease)
     finally:
         os.close(making)
-    return True
+
+
+def _install(copies: Path, sha256: str, *, limits: ArchiveLimits, prepare: Callable[[Path], Path]) -> None:
+    """Install the directory ``sha256`` below ``copies`` and its manifest.
+
+    The caller holds the exclusive lock of the directory. The directory is built in a scratch
+    location, made read-only, and published by rename, then its manifest by rename. A process that
+    is stopped before the end leaves no published directory with a manifest.
+    """
+    remove_copy(copies, sha256)
+    work = copies / f"{_MAKING_PREFIX}{sha256}-{os.getpid()}-{token_hex(4)}"
+    work.mkdir(mode=0o700)
+    try:
+        prepared = prepare(work)
+        digest = directory_digest(prepared, limits)
+        staged = copies / f"{_MAKING_PREFIX}{sha256}-{token_hex(8)}"
+        prepared.rename(staged)
+        try:
+            _make_read_only(staged)
+            staged.rename(copies / sha256)
+        finally:
+            _remove_tree(staged)
+        manifest.write_manifest(manifest.manifest_path(copies / sha256), digest)
+    finally:
+        _remove_tree(work)
 
 
 def _make_read_only(root: Path) -> None:
@@ -244,64 +231,70 @@ def remove_copy(copies: Path, name: str) -> None:
     try:
         (copies / name).rename(aside)
     except FileNotFoundError:
+        with suppress(OSError):
+            manifest.manifest_path(copies / name).unlink()
         return
+    with suppress(OSError):
+        manifest.manifest_path(copies / name).unlink()
     _remove_tree(aside)
     with suppress(OSError):
         (copies / f"{name}{_BYTES_SUFFIX}").unlink()
 
 
-def _copy_bytes(copies: Path, name: str) -> int:
-    """Return the recorded unpacked size of a copy; a size that cannot be read adds up the files."""
-    try:
-        return int((copies / f"{name}{_BYTES_SUFFIX}").read_text(encoding="ascii"))
-    except (OSError, ValueError):
-        total = 0
-        for current, _directories, files in os.walk(copies / name):
-            for file_name in files:
-                with suppress(OSError):
-                    total += (Path(current) / file_name).lstat().st_size
-        return total
+def _version_directories(root: Path) -> list[Path]:
+    """Return each ``<name>/<version>`` directory below ``root``."""
+    found: list[Path] = []
+    for adapter in sorted(root.iterdir()) if root.is_dir() else ():
+        if adapter.is_symlink() or not adapter.is_dir():
+            continue
+        found.extend(version for version in sorted(adapter.iterdir()) if version.is_dir() and not version.is_symlink())
+    return found
 
 
-def _evict_copies(copies: Path, *, keep: str, incoming: int, max_bytes: int) -> None:
-    """Remove unused copies, the one used least recently first, until ``incoming`` more bytes fit.
+def _remove_leftovers(copies: Path, *, keep: Path | None = None) -> None:
+    """Remove what a stopped process left in ``copies`` while it installed or removed a directory.
 
-    A copy that a run uses holds a shared lock and is never removed, so the copies can exceed
-    ``max_bytes`` while runs use them. What a stopped process left while it made or removed a copy
-    is removed as well. The caller holds the lock ``<keep>.make``, so a copy of ``keep`` being made
-    was left by a stopped process.
+    A directory being installed is kept while its maker holds the lock ``<sha256>.make``. ``keep`` is
+    the directory that the caller installed under that lock: what is left for it was left by a
+    stopped process.
     """
-    candidates: list[tuple[float, str, int]] = []
-    for entry in copies.iterdir():
+    for entry in list(copies.iterdir()):
         if entry.name.startswith(_REMOVING_PREFIX):
             _remove_tree(entry)
             continue
         making = _MAKING_NAME.search(entry.name)
-        if making is not None and making.group(1) == keep:
+        if making is None:
+            continue
+        if keep is not None and copies == keep.parent and making.group(1) == keep.name:
             _remove_tree(entry)
-            continue
-        if making is not None:
+        else:
             _remove_abandoned(copies, entry, making.group(1))
+
+
+def remove_inactive_directories(root: Path, active: Collection[tuple[str, str]]) -> None:
+    """Remove each installed directory below ``root`` whose version is not in ``active`` and that no stage leases.
+
+    ``active`` holds the ``(adapter name, version)`` of each active version: nothing below the
+    directory of an active version is removed, whatever its size (FR-030c, T258). A directory is
+    removed only under an exclusive lock on ``<sha256>.use`` taken without waiting, so a directory
+    that a running stage leases stays until a later call. What a stopped install or removal left is
+    removed as well. The lock files stay.
+    """
+    kept = set(active)
+    for copies in _version_directories(root):
+        _remove_leftovers(copies)
+        if (copies.parent.name, copies.name) in kept:
             continue
-        if entry.name == keep or not COPY_NAME.fullmatch(entry.name):
-            continue
-        try:
-            used = (copies / f"{entry.name}{USE_SUFFIX}").stat().st_mtime
-        except OSError:
-            used = 0.0
-        candidates.append((used, entry.name, _copy_bytes(copies, entry.name)))
-    total = sum(size for _, _, size in candidates)
-    for _, name, size in sorted(candidates):
-        if total + incoming <= max_bytes:
-            return
-        lease = _lock_without_waiting(copies / f"{name}{USE_SUFFIX}")
-        if lease is None:
-            continue
-        try:
-            remove_copy(copies, name)
-            total -= size
-        finally:
-            os.close(lease)
+        for entry in sorted(copies.iterdir()):
+            if not COPY_NAME.fullmatch(entry.name):
+                continue
+            lease = _lock_without_waiting(copies / f"{entry.name}{USE_SUFFIX}")
+            if lease is None:
+                continue
+            try:
+                remove_copy(copies, entry.name)
+            finally:
+                os.close(lease)
 
 
 def _remove_abandoned(copies: Path, entry: Path, name: str) -> None:
@@ -313,89 +306,3 @@ def _remove_abandoned(copies: Path, entry: Path, name: str) -> None:
         _remove_tree(entry)
     finally:
         os.close(making)
-
-
-def copy_mismatch(directory: Path, expected: ExpectedTree) -> str | None:
-    """Compare an unpacked copy with the file, and return the first difference found, or ``None``.
-
-    The result is a category, never a path: ``type`` for an entry that is not a regular file or a
-    directory, ``added``, ``missing``, ``mode``, ``size`` and ``content``. ``None`` when the copy
-    holds exactly the files and directories of the file, with their content and modes.
-    """
-    files: list[tuple[str, str]] = []
-    try:
-        difference = _tree_mismatch(directory, expected, files)
-    except OSError:
-        difference = "missing"
-    for path, absolute in files if difference is None else ():
-        difference = _file_mismatch(absolute, expected.files[path])
-        if difference is not None:
-            break
-    return difference
-
-
-def _entry_mismatch(mode: int, known: bool) -> str | None:
-    """Compare the type and the mode of one entry of the copy with what the file holds."""
-    if not (stat.S_ISDIR(mode) or stat.S_ISREG(mode)):
-        return "type"
-    if not known:
-        return "added"
-    if mode != (_DIRECTORY_MODE if stat.S_ISDIR(mode) else _FILE_MODE):
-        return "mode"
-    return None
-
-
-def _tree_mismatch(directory: Path, expected: ExpectedTree, files: list[tuple[str, str]]) -> str | None:
-    """Compare the entries of the copy with the file, without reading a file; add each file to ``files``.
-
-    Raises:
-        OSError: an entry cannot be read, for example because it was removed meanwhile.
-    """
-    top = os.lstat(directory).st_mode
-    if not stat.S_ISDIR(top):
-        return "type"
-    difference = _entry_mismatch(top, known=True)
-    directories = 0
-    pending = [("", str(directory))]
-    while pending and difference is None:
-        relative, absolute = pending.pop()
-        with os.scandir(absolute) as entries:
-            for entry in entries:
-                path = f"{relative}{entry.name}"
-                mode = entry.stat(follow_symlinks=False).st_mode
-                if stat.S_ISDIR(mode):
-                    known = path in expected.directories
-                    directories += 1
-                    pending.append((f"{path}/", entry.path))
-                else:
-                    known = path in expected.files
-                    files.append((path, entry.path))
-                difference = _entry_mismatch(mode, known)
-                if difference is not None:
-                    break
-    if difference is None and (len(files) != len(expected.files) or directories != len(expected.directories)):
-        difference = "missing"
-    return difference
-
-
-def _file_mismatch(absolute: str, expected: ExpectedFile) -> str | None:
-    """Compare one file of the copy with its size, CRC-32 and SHA-256 in the file."""
-    try:
-        # Without waiting: a FIFO would block the open, and the type check below refuses it.
-        descriptor = os.open(absolute, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC | os.O_NONBLOCK)
-    except OSError:
-        return "missing"
-    with os.fdopen(descriptor, "rb") as source:
-        status = os.fstat(source.fileno())
-        if not stat.S_ISREG(status.st_mode):
-            return "type"
-        if status.st_size != expected.size:
-            return "size"
-        digest = hashlib.sha256()
-        checksum = 0
-        while chunk := source.read(_HASH_CHUNK_BYTES):
-            digest.update(chunk)
-            checksum = zlib.crc32(chunk, checksum)
-    if digest.digest() != expected.sha256 or checksum != expected.crc32:
-        return "content"
-    return None

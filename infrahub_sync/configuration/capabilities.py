@@ -794,7 +794,7 @@ class PackagedDeclarationSource:
     """The declarations stored as JSON documents in the Sync package.
 
     The documents are ``infrahub_sync/adapters/<name>.adapter.json`` for each adapter that is part
-    of Sync: ``infrahub`` and ``genericrestapi`` (spec 031, FR-022b, FR-076). The declaration of
+    of Sync: ``infrahub`` only (spec 031, FR-022b, T282). The declaration of
     any other source adapter comes from a registered version of its adapter file, never from this
     source. The documents are read on the first use of the source, not at import, and the source
     keeps them. Reading a declaration imports and runs no code of an adapter.

@@ -517,13 +517,10 @@ def test_the_details_of_an_event_declare_only_the_closed_keys() -> None:
         "adapter_version",
         "sha256",
         "from_adapter_version",
-        # The events of an install and of an activation (spec 031, phase 11).
+        # The events of an install (spec 031, phase 11).
         "source_kind",
         "git_commit",
-        "build_job_id",
         "invalid_configurations",
-        # A prebuilt file installed under a reserved name with the option (spec 031, T181).
-        "reserved_name_override",
     }
     assert EventDetailsResource().model_dump() == dict.fromkeys(EventDetailsResource.model_fields)
 

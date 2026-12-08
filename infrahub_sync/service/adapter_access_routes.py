@@ -109,8 +109,8 @@ def adapter_access_router(
     ) -> Response:
         """Delete an adapter source and its token.
 
-        Refused with `409 adapter-source-in-use` while a build job of the adapter source is `waiting`
-        or `building`. The build jobs and the history keep its name and its address.
+        Not refused while an adapter version was installed from it: the version runs from its stored
+        source, and the version and the history keep its name and its address.
         """
         status, _content = actions.delete_source(principal, name, key)
         return Response(status_code=status)

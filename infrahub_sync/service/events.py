@@ -8,7 +8,7 @@ missing or invalid token gets no type, because the event list never returns it.
 from __future__ import annotations
 
 from datetime import datetime, timezone
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING
 from uuid import uuid4
 
 from infrahub_sync.product_store import (
@@ -249,25 +249,23 @@ def credentials_released_event(  # pylint: disable=too-many-arguments
 # version as ``<name>@<version>``, with its checksum. None holds a
 # setting value or a byte of the adapter file.
 ADAPTER_REGISTERED = f"{_ADAPTER_PREFIX}registered"
+# The removal of the stored source of a version: by the expiry task, by the reserved actor
+# ``sync:expiry`` (FR-021, FR-096, decision of T262), or by an administrator, with the account and
+# the reason (decision of the product owner of 2026-12-08). Each refusal of a removal by an
+# administrator is recorded as ``adapter.removal_refused``, with its code.
 ADAPTER_REMOVED = f"{_ADAPTER_PREFIX}removed"
 ADAPTER_REGISTRATION_REFUSED = f"{_ADAPTER_PREFIX}registration_refused"
 ADAPTER_REMOVAL_REFUSED = f"{_ADAPTER_PREFIX}removal_refused"
-# The events of an install and of an activation (spec 031, phase 11). ``adapter.removed`` is also
-# the event of an automatic removal (FR-058), by the reserved actor ``sync:expiry``.
+# The events of an install (spec 031, phase 11). The activation and its two events are removed
+# (FR-056, T215).
 ADAPTER_INSTALLED = f"{_ADAPTER_PREFIX}installed"
-ADAPTER_ACTIVATED = f"{_ADAPTER_PREFIX}activated"
 ADAPTER_INSTALL_REFUSED = f"{_ADAPTER_PREFIX}install_refused"
-ADAPTER_ACTIVATION_REFUSED = f"{_ADAPTER_PREFIX}activation_refused"
-# A build job ended ``failed``, with its cause code (spec 031, contracts/http-api.md, "Events").
-ADAPTER_BUILD_FAILED = f"{_ADAPTER_PREFIX}build_failed"
-# The reserved actor of what the build of a worker and its backstops do.
-SYNC_BUILD_ACTOR = "sync:build"
-# Events of adapter sources and their token release to a build worker (spec 031, FR-069).
+# Events of adapter sources (spec 031, FR-069). The events of a build job and of the release of a
+# token to it are removed with the build worker (T247).
 ADAPTER_SOURCE_CREATED = f"{_ADAPTER_PREFIX}source_created"
 ADAPTER_SOURCE_TOKEN_CHANGED = f"{_ADAPTER_PREFIX}source_token_changed"
 ADAPTER_SOURCE_DELETED = f"{_ADAPTER_PREFIX}source_deleted"
 ADAPTER_SOURCE_REFUSED = f"{_ADAPTER_PREFIX}source_refused"
-ADAPTER_BUILD_ACCESS_RELEASED = f"{_ADAPTER_PREFIX}build_access_released"
 
 
 def adapter_access_event(  # pylint: disable=too-many-arguments
@@ -278,16 +276,16 @@ def adapter_access_event(  # pylint: disable=too-many-arguments
     sources: Sequence[str] = (),
     outcome: str = "accepted",
     cause: str | None = None,
-    build_job_id: str | None = None,
+    run_id: str | None = None,
     created_at: datetime | None = None,
 ) -> AuditEvent:
-    """Build an adapter-source action or release event without including the token."""
+    """Build an adapter-source action event without including the token."""
     related = [RelatedResource(kind="account", id=actor)]
     related.extend(RelatedResource(kind="adapter_source", id=name) for name in sorted(set(sources)))
-    details = None if cause is None and build_job_id is None else EventDetails(cause=cause, build_job_id=build_job_id)
+    details = None if cause is None else EventDetails(cause=cause)
     return AuditEvent(
         event_id=f"a-{uuid4().hex}",
-        run_id=None,
+        run_id=run_id,
         actor=actor,
         operation=operation,
         reason=None,
@@ -315,29 +313,24 @@ def adapter_event(  # pylint: disable=too-many-arguments
     created_at: datetime | None = None,
     source_kind: AdapterSourceKind | None = None,
     git_commit: str | None = None,
-    build_job_id: str | None = None,
     invalid_configurations: int | None = None,
-    reserved_name_override: bool = False,
 ) -> AuditEvent:
-    """Build the event of one adapter action: an install, an activation, a removal or a refusal.
+    """Build the event of one adapter action: an install, a removal or a refusal.
 
     ``actor`` is an account identifier, or the reserved actor of bootstrap. ``name`` and
     ``version`` are ``None`` for a refusal that came before the declaration of the file was
     read; the event names the adapter version only when it has both. ``reason`` is the text
     that the administrator gave for the action. ``cause`` is the code of a refusal.
-    ``config_id`` relates the event to one configuration. For an install or an activation,
-    ``from_version`` is the version that was active before, ``source_kind``, ``git_commit`` and ``build_job_id`` say where
+    ``config_id`` relates the event to one configuration. For an install,
+    ``from_version`` is the version that was active before, ``source_kind`` and ``git_commit`` say where
     the file came from, and ``invalid_configurations`` is the number of configurations of the
-    warning (contracts/http-api.md, "Events"). ``reserved_name_override`` is true for a prebuilt file
-    installed under a reserved name with the option ``allow_reserved_name``; the event holds it only
-    then (decision of 2026-12-01).
+    warning (contracts/http-api.md, "Events").
     """
     related = [RelatedResource(kind="account", id=actor)]
     if config_id is not None:
         related.append(RelatedResource(kind="config", id=config_id))
     if name is not None and version is not None:
         related.append(RelatedResource(kind="adapter_version", id=f"{name}@{version}"))
-    override: Literal[True] | None = True if reserved_name_override else None
     facts = (
         version,
         sha256,
@@ -345,9 +338,7 @@ def adapter_event(  # pylint: disable=too-many-arguments
         cause,
         source_kind,
         git_commit,
-        build_job_id,
         invalid_configurations,
-        override,
     )
     details = (
         None
@@ -359,9 +350,7 @@ def adapter_event(  # pylint: disable=too-many-arguments
             cause=cause,
             source_kind=source_kind,
             git_commit=git_commit,
-            build_job_id=build_job_id,
             invalid_configurations=invalid_configurations,
-            reserved_name_override=override,
         )
     )
     return AuditEvent(

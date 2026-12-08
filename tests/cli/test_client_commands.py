@@ -2556,12 +2556,12 @@ def test_runs_cancel_prints_phase_cancelled_after_a_withdrawal(client: MagicMock
 
 
 @pytest.mark.parametrize(("approval_required", "rendered"), [(True, "true"), (False, "false")])
-@pytest.mark.parametrize(("source_builds", "builds_rendered"), [(True, "true"), (False, "false")])
-def test_whoami_prints_actor_administrator_approval_required_and_source_builds(
-    client: MagicMock, *, approval_required: bool, rendered: str, source_builds: bool, builds_rendered: str
+def test_whoami_prints_actor_administrator_and_approval_required_and_no_source_builds(
+    client: MagicMock, *, approval_required: bool, rendered: str
 ) -> None:
-    client.me.return_value = PrincipalResource(
-        actor="operator", administrator=False, approval_required=approval_required, source_builds=source_builds
+    """T218: the `source_builds` line is removed (FR-068b removed), also when the Sync API still sends it."""
+    client.me.return_value = PrincipalResource.model_validate(
+        {"actor": "operator", "administrator": False, "approval_required": approval_required, "source_builds": False}
     )
 
     result = _invoke(client, "whoami")
@@ -2572,12 +2572,7 @@ def test_whoami_prints_actor_administrator_approval_required_and_source_builds(
         "actor: operator",
         "administrator: false",
         f"approval_required: {rendered}",
-        f"source_builds: {builds_rendered}",
     ]
-
-
-def test_a_sync_api_that_predates_the_setting_builds_from_source() -> None:
-    assert PrincipalResource(actor="operator", administrator=False).source_builds is True
 
 
 def test_configs_list_filters_by_name_and_prints_the_name(client: MagicMock) -> None:
@@ -3563,6 +3558,18 @@ def test_runs_show_prints_the_adapter_that_the_run_loaded(client: MagicMock) -> 
 
     assert result.exit_code == 0, result.output
     assert f"adapter: netbox 1.5.0 sha256={'c' * 64}" in result.stdout.splitlines()
+
+
+def test_runs_show_prints_the_commit_and_the_lock_that_the_run_loaded(client: MagicMock) -> None:
+    """FR-023, SC-004, T245: the commit SHA and the SHA-256 of the lock of the adapter that the run loaded."""
+    adapter = RunAdapterResource(name="netbox", version="1.5.0", sha256="c" * 64, commit="d" * 40, lock_sha256="e" * 64)
+    client.get_run.return_value = _run(operation="plan", phase="planned").model_copy(update={"adapter": adapter})
+
+    result = _invoke(client, "runs", "show", "service-run-1")
+
+    assert result.exit_code == 0, result.output
+    expected = f"adapter: netbox 1.5.0 sha256={'c' * 64} commit={'d' * 40} lock_sha256={'e' * 64}"
+    assert expected in result.stdout.splitlines()
 
 
 def test_runs_show_prints_no_adapter_line_for_a_run_that_loaded_none(client: MagicMock) -> None:

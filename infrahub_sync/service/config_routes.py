@@ -653,7 +653,7 @@ class ConfigurationRoutes:
         except ServiceAPIError as error:
             # A name in use, and each refusal for the adapter version of the configuration, is
             # given before anything is stored, so the same key can be sent again, for example
-            # after the package is renamed or after an install or an activation of its adapter.
+            # after the package is renamed or after an install of its adapter.
             projection.release_mutation(stored.receipt_id, secrets=self._secrets)
             self._audit(actor, operation, reason, f"refused-{error.code}", *_configuration_of(receipt, None))
             raise

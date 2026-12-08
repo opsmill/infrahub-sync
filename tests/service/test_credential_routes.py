@@ -508,3 +508,18 @@ def test_a_path_name_outside_the_pattern_is_refused_as_an_invalid_request(
     assert response.status_code == 422
     assert response.json()["error"]["code"] == "request-invalid"
     assert "Not_A_Name" not in repr(api.events())
+
+
+def test_the_route_that_fetched_the_source_of_a_run_from_git_is_removed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """T244, FR-030, FR-069: no run path reaches Git, and the token of an adapter source never serves a run."""
+    from infrahub_sync.service import adapter_access_models, credential_actions
+
+    api = build_account_api(tmp_path, monkeypatch)
+    response = api.client.post("/worker/runs/run-1/adapter-source", json={"flow_run_id": "f", "sha256": "0" * 64})
+
+    assert response.status_code == 404
+    assert not hasattr(credential_actions.CredentialActions, "read_run_git_source")
+    assert not hasattr(adapter_access_models, "RunGitSource")
+    assert not hasattr(adapter_access_models, "RunGitSourceRequest")

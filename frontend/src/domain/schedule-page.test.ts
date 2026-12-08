@@ -43,22 +43,16 @@ const ADMIN: Principal = {
   actor: "admin",
   administrator: true,
   approval_required: false,
-  source_builds: true,
-  prebuilt_installs: true,
 };
 const OWNER: Principal = {
   actor: "alice",
   administrator: false,
   approval_required: false,
-  source_builds: true,
-  prebuilt_installs: true,
 };
 const OTHER: Principal = {
   actor: "bob",
   administrator: false,
   approval_required: false,
-  source_builds: true,
-  prebuilt_installs: true,
 };
 
 /** Friday 20 November 2026, 16:00 UTC (17:00 in Paris). */
