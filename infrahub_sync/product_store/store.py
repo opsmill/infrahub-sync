@@ -1571,6 +1571,10 @@ class _RunStore(Protocol):  # pylint: disable=too-many-public-methods
 
     def release_mutation(self, receipt_id: str, *, claimed_at: str, updated_at: datetime) -> None: ...
 
+    def replace_accepted_response_body(
+        self, receipt_id: str, *, response_body: Mapping[str, Any]
+    ) -> MutationReceipt: ...
+
     def record_audit(self, event: AuditEvent) -> None: ...
 
     def audit_events(self, run_id: str | None = None) -> tuple[AuditEvent, ...]: ...
@@ -1640,6 +1644,7 @@ class _RunStore(Protocol):  # pylint: disable=too-many-public-methods
         events: Sequence[AuditEvent] = (),
         declarations: DeclarationSource = PACKAGED_DECLARATIONS,
         secrets: Sequence[str] = (),
+        answer: ReceiptAnswer[ScheduleRecord] | None = None,
     ) -> None: ...
 
     def lookup_schedule(self, schedule_id: str) -> LookupResult[ScheduleRecord]: ...
@@ -1657,6 +1662,7 @@ class _RunStore(Protocol):  # pylint: disable=too-many-public-methods
         events: Sequence[AuditEvent] = (),
         declarations: DeclarationSource = PACKAGED_DECLARATIONS,
         secrets: Sequence[str] = (),
+        answer: ReceiptAnswer[ScheduleRecord] | None = None,
     ) -> ScheduleRecord: ...
 
     def record_schedule_prefect_sync(
@@ -4344,6 +4350,21 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
                 (_receipt_time(updated_at), receipt_id, claimed_at),
             )
 
+    def replace_accepted_response_body(self, receipt_id: str, *, response_body: Mapping[str, Any]) -> MutationReceipt:
+        """Replace the stored body of an ``accepted`` receipt, and return the receipt as it is stored.
+
+        A schedule request stores its answer with the schedule, before the match with Prefect,
+        and replaces the body with the one read after the match (spec 037, research R5). A
+        receipt in another state is left unchanged. The status, the events and the claim time
+        stay as they are.
+        """
+        with self._transaction() as cursor:
+            cursor.execute(
+                self._sql("UPDATE mutation_receipts SET response_body = ? WHERE receipt_id = ? AND state = 'accepted'"),
+                (_json(response_body), receipt_id),
+            )
+        return self._lookup_mutation_by_id(receipt_id)
+
     def _lock_claimed_receipt(self, cursor: _Cursor, answer: ReceiptAnswer[Any]) -> None:
         """Lock the receipt of ``answer`` at the start of a write's transaction and check its claim.
 
@@ -5115,6 +5136,7 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
         events: Sequence[AuditEvent] = (),
         declarations: DeclarationSource = PACKAGED_DECLARATIONS,
         secrets: Sequence[str] = (),
+        answer: ReceiptAnswer[ScheduleRecord] | None = None,
     ) -> None:
         """Store a new schedule, in the state ``active``, and ``events`` in one transaction.
 
@@ -5124,6 +5146,10 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
         between that check and the insert. ``declarations`` gives the declaration of the
         destination adapter, and ``secrets`` are redacted from the findings.
 
+        With ``answer``, the transaction first locks the claimed receipt and checks its claim time,
+        and at its end stores the answer, built from the schedule row as written, on the receipt
+        (spec 037).
+
         Raises:
             ValueError: The schedule is not in the state ``active``.
             ScheduleNameInUseError: A schedule that is not deleted has the name.
@@ -5131,12 +5157,16 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
             ScheduleVersionNotValidForAdapterError: The version has an error finding with the
                 active version of its adapter.
             VersionCredentialsMissingError: A stored credential the version names does not exist.
+            ReceiptClaimLostError: ``answer`` is set and the receipt no longer holds its claim
+                time. Nothing was written.
         """
         if schedule.state != "active":
             msg = "a schedule is created in the state active"
             raise ValueError(msg)
         try:
             with self._transaction() as cursor:
+                if answer is not None:
+                    self._lock_claimed_receipt(cursor, answer)
                 if authorized_by is not None:
                     self._require_schedule_authority(cursor, authorized_by, schedule.operation)
                 self._refuse_schedule_conflict(cursor, schedule)
@@ -5149,6 +5179,10 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
                 cursor.execute(self._sql(_INSERT_SCHEDULE), _schedule_values(schedule))
                 for event in events:
                     self._insert_event(cursor, event)
+                if answer is not None:
+                    written = self._read_schedule(cursor, schedule.schedule_id)
+                    assert written is not None
+                    self._answered(cursor, answer, written)
         except Exception as exc:  # pylint: disable=broad-exception-caught
             # Synchronous DB-API drivers do not share an integrity-error base class. Two
             # requests can both pass the check above; the unique indexes refuse the second,
@@ -5290,8 +5324,13 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
         events: Sequence[AuditEvent] = (),
         declarations: DeclarationSource = PACKAGED_DECLARATIONS,
         secrets: Sequence[str] = (),
+        answer: ReceiptAnswer[ScheduleRecord] | None = None,
     ) -> ScheduleRecord:
         """Save a change of a schedule's settings, state or owner, with ``events``, and return what is stored.
+
+        With ``answer``, the transaction first locks the claimed receipt and checks its claim time,
+        and at its end stores the answer, built from the schedule row as written, on the receipt
+        (spec 037).
 
         The row is locked first, so the checks and the update see one state. The change
         writes the version, the cadence, the write settings, the state and its reason, the
@@ -5313,8 +5352,12 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
                 uses (``declarations`` and ``secrets`` as for ``create_schedule``).
             VersionCredentialsMissingError: The change pins another version, and a stored
                 credential that version names does not exist.
+            ReceiptClaimLostError: ``answer`` is set and the receipt no longer holds its claim
+                time. Nothing was written.
         """
         with self._transaction() as cursor:
+            if answer is not None:
+                self._lock_claimed_receipt(cursor, answer)
             stored = self._locked_schedule(cursor, schedule.schedule_id)
             if stored.state == "deleted":
                 msg = f"schedule {schedule.schedule_id!r} is deleted and accepts no action"
@@ -5377,8 +5420,8 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
             for event in events:
                 self._insert_event(cursor, event)
             updated = self._read_schedule(cursor, schedule.schedule_id)
-        assert updated is not None
-        return updated
+            assert updated is not None
+            return self._answered(cursor, answer, updated)
 
     def record_schedule_prefect_sync(
         self,
@@ -8501,6 +8544,18 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
         """Make a failed in-flight receipt available for a later retry, while it still holds ``claimed_at``."""
         self._records.release_mutation(redact(receipt_id, secrets), claimed_at=claimed_at, updated_at=datetime.now(UTC))
 
+    def replace_accepted_response_body(
+        self, receipt_id: str, *, response_body: Mapping[str, Any], secrets: Sequence[str] = ()
+    ) -> MutationReceipt:
+        """Replace the stored body of an ``accepted`` receipt with ``response_body``, redacted with ``secrets``.
+
+        A schedule request calls it after the match with Prefect, so the stored answer says
+        whether Prefect matched (spec 037, research R5). A receipt in another state is left
+        unchanged. Returns the receipt as it is stored.
+        """
+        sanitized = cast("Mapping[str, Any]", _redact_value(_normalize_mapping(response_body), secrets))
+        return self._records.replace_accepted_response_body(redact(receipt_id, secrets), response_body=sanitized)
+
     def record_audit(self, event: AuditEvent, *, secrets: Sequence[str] = ()) -> None:
         """Append one immutable, secret-safe event that saves nothing else, such as a refusal."""
         self._records.record_audit(_redact_event(event, secrets))
@@ -8711,8 +8766,13 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
         events: Sequence[AuditEvent] = (),
         secrets: Sequence[str] = (),
         declarations: DeclarationSource | None = None,
+        answer: ReceiptAnswer[ScheduleRecord] | None = None,
     ) -> None:
         """Store a new active schedule and its secret-safe events in one transaction.
+
+        With ``answer``, the answer of the request is stored on its claimed receipt in the same
+        transaction, redacted with ``secrets`` (spec 037). Its ``body_for`` runs inside the open
+        transaction and must make no store call.
 
         The version of the schedule must be valid with the adapter version that the
         configuration uses, in the transaction of the insert (spec 031, FR-026b). ``declarations``
@@ -8726,6 +8786,8 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
             ScheduleVersionNotValidForAdapterError: The version has an error finding with the
                 active version of its adapter; the error holds the findings.
             VersionCredentialsMissingError: A stored credential the version names does not exist.
+            ReceiptClaimLostError: ``answer`` is set and a newer attempt claimed the receipt.
+                Nothing was written.
         """
         self._records.create_schedule(
             _redacted_schedule(schedule, secrets),
@@ -8733,6 +8795,7 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
             events=tuple(_redact_event(event, secrets) for event in events),
             declarations=PACKAGED_DECLARATIONS if declarations is None else declarations,
             secrets=secrets,
+            answer=_redacted_receipt_answer(answer, secrets),
         )
 
     def lookup_schedule(self, schedule_id: str) -> LookupResult[ScheduleRecord]:
@@ -8754,6 +8817,7 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
         events: Sequence[AuditEvent] = (),
         secrets: Sequence[str] = (),
         declarations: DeclarationSource | None = None,
+        answer: ReceiptAnswer[ScheduleRecord] | None = None,
     ) -> ScheduleRecord:
         """Save a change of a schedule with its secret-safe events, and return the stored schedule.
 
@@ -8762,12 +8826,15 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
         made from a schedule that changed since it was read. The store keeps
         ``last_start_at``, ``waiting_start_at`` and the count of failed runs as they are stored.
 
-        A change that pins another version validates it as ``create_schedule`` does.
+        A change that pins another version validates it as ``create_schedule`` does. With
+        ``answer``, the answer is stored on its claimed receipt in the same transaction, as for
+        ``create_schedule``.
 
         Raises:
             ScheduleNotFoundError, ScheduleDeletedError, ScheduleChangedError,
             ScheduleTransitionError, ValueError, ScheduleVersionNotValidForAdapterError,
-            VersionCredentialsMissingError: see `_RelationalRunStore.update_schedule`.
+            VersionCredentialsMissingError, ReceiptClaimLostError: see
+            `_RelationalRunStore.update_schedule`.
         """
         return self._records.update_schedule(
             _redacted_schedule(schedule, secrets),
@@ -8776,6 +8843,7 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
             events=tuple(_redact_event(event, secrets) for event in events),
             declarations=PACKAGED_DECLARATIONS if declarations is None else declarations,
             secrets=secrets,
+            answer=_redacted_receipt_answer(answer, secrets),
         )
 
     def record_schedule_prefect_sync(

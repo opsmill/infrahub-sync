@@ -312,22 +312,26 @@ class ScheduleApi:
         return [event.event_type for event in self.projection.audit_events() if event.event_type is not None]
 
 
-def schedule_api(
+def schedule_api(  # noqa: PLR0913 - keyword-only settings of a test builder.
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
     *,
     delivered: Collection[str] = BOTH_WRITE_TARGETS,
     accounts: Mapping[str, AccountSpec] = ACCOUNTS,
     clock: Callable[[], datetime] | None = None,
+    projection: ProductProjection | None = None,
 ) -> ScheduleApi:
     """Build a Sync API with one registered configuration and the given set of delivered write targets.
 
     ``clock``, when given, is the clock of the schedule service; otherwise the service reads the time.
+    ``projection``, when given, is the product store, such as one with a short reclaim age;
+    otherwise a local store under ``tmp_path`` is built.
     The destination of every scheduled start answers: the worker's check before admission
     (FR-035) is replaced, so no test reads a destination unless it asks for that check.
     """
     monkeypatch.setattr(service_flow, "_destination_not_ready", lambda *_args: None)
-    projection = local_product_projection(tmp_path.resolve())
+    if projection is None:
+        projection = local_product_projection(tmp_path.resolve())
     seed_accounts(projection, accounts, environment_token=ADMIN_ACCOUNT_NAME in accounts)
     create_stored_credential_names(projection, SOURCE_CREDENTIAL, DESTINATION_CREDENTIAL)
     config_id = projection.create_configuration(package()).config_id
