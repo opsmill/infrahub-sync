@@ -1,0 +1,22 @@
+tests/service/test_interrupted_run_submission.py
+  s_715001323f65d5::t_e6127ce4767b82 1-7,14-73,75-117,119-125,131-140,150,180-196
+  s_715001323f65d5::t_167a0ffef4e4c0 156,158
+  s_715001323f65d5::t_28dcb0ad86d00e 8-13,129-130,141-149,151-155,157,159-179
+  s_715001323f65d5::t_6dd202b243dfc5 74,118,126-128
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "5f8ba556e25b8692bec77f63cc5cb6e6c986bb7f",
+  "prompts": {},
+  "sessions": {
+    "s_715001323f65d5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fc38f036-0db8-4300-b189-9084bca2efa4",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
