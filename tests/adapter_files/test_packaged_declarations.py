@@ -93,7 +93,9 @@ CAPABILITY_FACTS: dict[str, dict[str, Any]] = {
         "allowed_settings": {
             "branch",
             "owner",
+            "pagination_size",
             "parallel_read_kinds",
+            "parallel_reads",
             "protect",
             "source",
             "token",

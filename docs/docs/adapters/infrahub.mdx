@@ -96,9 +96,25 @@ When reading concrete destination kinds with SDK 1.24 or later, Sync requests th
 | `source` | `{kind, name}` mapping | No | The import account | Node recorded as the source of every value the import writes. See [Lineage tracking](#lineage-tracking) |
 | `owner` | `{kind, name}` mapping | No | No owner | Node set as the owner of the values the import creates. See [Lineage tracking](#lineage-tracking) |
 | `protect` | boolean | No | false | Mark the values the import creates or changes as protected |
-| `parallel_read_kinds` | list of mapped kind names | No | `[]` | Read pages concurrently for these concrete destination kinds during a full read with SDK 1.24 or later |
+| `parallel_reads` | boolean | No | true | Read the pages of a full read in parallel. See [Full reads](#full-reads) |
+| `pagination_size` | integer, 1 to 1000 | No | 500 | Number of nodes in each page of a full read |
+| `parallel_read_kinds` | list of mapped kind names | No | - | Deprecated, and has no effect. Remove it from the package |
 
-The NetBox demo sets `parallel_read_kinds: [InterfacePhysical]`. Each plan uses up to four SDK page readers for that kind. A lower worker setting for `INFRAHUB_MAX_CONCURRENT_EXECUTION` takes precedence. A limit of one keeps reads sequential. Parallel reads add one count request per selected kind.
+#### Full reads
+
+A plan reads every node of each mapped kind, on the source and on the destination. For a kind that is a
+node in the schema of Infrahub, not a generic, the read asks only for the fields that the mapping
+converts: the identifiers, the mapped attributes and the mapped relationships. On the source, filters and
+transforms run on the converted record, so they need no other field.
+
+The read asks for 500 nodes a page, or the number that `pagination_size` sets. With `parallel_reads` on,
+up to four pages are read at a time, and each full read sends one more request first, to count the nodes.
+A lower `INFRAHUB_MAX_CONCURRENT_EXECUTION` on the worker lowers that number, and a value of 1 reads the
+pages one after the other, as `parallel_reads: false` does. `INFRAHUB_PAGINATION_SIZE` does not change the
+page size of a full read. A full read of a generic kind keeps one page at a time.
+
+`parallel_read_kinds` listed the destination kinds whose pages were read in parallel. Every full read now
+does so, and a package that still sets the list registers and runs unchanged.
 
 For the destination, a declared `branch` takes precedence over the `--branch` option of `plan`, `sync`, and `apply`. The option is used only when the package declares no branch, and `main` is used when neither is set. `INFRAHUB_DEFAULT_BRANCH` and `INFRAHUB_DEFAULT_BRANCH_FROM_GIT` do not change this choice. The completed `plan`, `sync`, and `apply` commands print `destination_branch`; `runs plan` also shows the branch saved with a plan.
 

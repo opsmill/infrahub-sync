@@ -28,7 +28,11 @@ from infrahub_sync import (
     SyncConfig,
 )
 from infrahub_sync.cache.cursors import CursorState, CursorTier
-from infrahub_sync.configuration.capabilities import infrahub_parallel_read_kinds
+from infrahub_sync.configuration.capabilities import (
+    INFRAHUB_PAGINATION_SIZE,
+    infrahub_pagination_size,
+    infrahub_parallel_reads,
+)
 from infrahub_sync.configuration.credentials import (
     is_registered_context,
     pin_infrahub_sdk_authority,
@@ -1005,7 +1009,10 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):
     # Cache state: absent means hydration has not been attempted; None means
     # one attempt was exhausted; a string is the resolved DiffSync identity.
     _peer_unique_ids: dict[tuple[str, str], str | None]
-    parallel_read_kinds: frozenset[str] = frozenset()
+    # Whether a full read of a concrete kind reads its pages in parallel, and its page size:
+    # the `parallel_reads` and `pagination_size` settings, on both sides.
+    parallel_reads: bool = False
+    pagination_size: int = INFRAHUB_PAGINATION_SIZE
 
     def __init__(
         self,
@@ -1035,12 +1042,9 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):
 
         sdk_config = infrahub_sdk_config(settings, url=infrahub_url, token=infrahub_token, branch=infrahub_branch)
         self.client = InfrahubClientSync(address=infrahub_url, config=Config(**sdk_config))
-        if target == "destination" and "parallel_read_kinds" in settings:
-            self.parallel_read_kinds = infrahub_parallel_read_kinds(
-                settings, (model.name for model in config.schema_mapping)
-            )
-            if self.parallel_read_kinds and _SDK_SUPPORTS_ONLY:
-                self.client.max_concurrent_execution = min(self.client.max_concurrent_execution, _MAX_PAGE_READERS)
+        # `parallel_read_kinds` of 3.0.0a7 has no effect: registration warns about it.
+        self.pagination_size = infrahub_pagination_size(settings.get("pagination_size", INFRAHUB_PAGINATION_SIZE))
+        self.parallel_reads = infrahub_parallel_reads(settings.get("parallel_reads", True)) and _SDK_SUPPORTS_ONLY
 
         # Parsed here, resolved against the destination by `resolve_lineage` at the start of
         # each plan and each apply. Nothing is read from the destination for lineage now.
@@ -1297,11 +1301,7 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):
             raise NotImplementedError(msg)
 
         fields = identifier_and_attribute_fields(model_cls)
-        nodes = self.client.all(
-            kind=model_name,
-            include=fields or None,
-            populate_store=False,
-        )
+        nodes = self._read_all_nodes(model_name, {"include": fields or None}, populate_store=False)
         for node in nodes:
             payload = self.infrahub_node_to_diffsync(node=node)
             yield model_cls(**payload).get_unique_id()
@@ -1351,19 +1351,44 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):
         self, kind: str, model: type[InfrahubModel], mapped: dict[str, MappedFields]
     ) -> list[InfrahubNodeSync]:
         fields = identifier_and_attribute_fields(model)
-        schema = self.schema.get(kind) if self.target == "destination" else None
-        selection = _field_selection(schema, fields)
+        # On the source as on the destination: the source's filters and transforms read the
+        # converted record, so the read needs no field beyond those the mapping converts.
+        selection = _field_selection(self.schema.get(kind), fields)
         relationships: list[tuple[RelationshipSchemaAPI, MainSchemaTypesAPI]] = []
         if "only" in selection:
             attributes, relationships = self._mapped_fields(kind, mapped)
             # Conversion and edge metadata also read mapped components outside the DiffSync attributes.
             selection["only"] = list(dict.fromkeys([*fields, *attributes, *(rel.name for rel, _ in relationships)]))
-            if kind in self.parallel_read_kinds and self.client.max_concurrent_execution > 1:
-                selection["parallel"] = True
-        nodes = self.client.all(kind=kind, populate_store=True, include_metadata=self.metadata_read, **selection)
+        nodes = self._read_all_nodes(kind, selection, populate_store=True, include_metadata=self.metadata_read)
         if relationships:
             self._load_missing_peers(nodes, relationships)
         return nodes
+
+    def _read_all_nodes(
+        self, kind: str, selection: Mapping[str, Any], *, populate_store: bool, include_metadata: bool | None = None
+    ) -> list[InfrahubNodeSync]:
+        """Read every node of `kind`, with `pagination_size` nodes a page; the one full read of the adapter.
+
+        The pages are read in parallel, by at most four readers, when `parallel_reads` is on, the
+        client allows more than one reader and the kind is concrete (a selection with `only`). The
+        SDK yields the pages in their order, so a parallel read returns the nodes in the same order
+        as a sequential one. A parallel read never takes `limit` or `offset`: the SDK reads wrong
+        pages with them (opsmill/infrahub-sdk-python#1583), so this method accepts neither.
+        """
+        client = self.client
+        keywords = dict(selection)
+        if include_metadata is not None:
+            keywords["include_metadata"] = include_metadata
+        readers = client.max_concurrent_execution
+        if self.parallel_reads and "only" in keywords and readers > 1:
+            keywords["parallel"] = True
+        page_size = client.pagination_size
+        # The SDK reads both from the client for the length of the call; the writes keep their own.
+        client.pagination_size, client.max_concurrent_execution = self.pagination_size, min(readers, _MAX_PAGE_READERS)
+        try:
+            return client.all(kind=kind, populate_store=populate_store, **keywords)
+        finally:
+            client.pagination_size, client.max_concurrent_execution = page_size, readers
 
     def _load_missing_peers(
         self,

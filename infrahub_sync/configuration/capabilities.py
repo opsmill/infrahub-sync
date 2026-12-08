@@ -154,8 +154,13 @@ class AdapterConfigurationCapabilities:
             raise ValueError(msg)
 
 
+# The page size of a full read of an Infrahub kind: the default, and the largest value accepted.
+INFRAHUB_PAGINATION_SIZE = 500
+INFRAHUB_MAX_PAGINATION_SIZE = 1000
+
+
 def infrahub_parallel_read_kinds(settings: Mapping[str, Any], mapped: Iterable[str]) -> frozenset[str]:
-    """Return the mapped destination kinds selected for parallel full reads."""
+    """Check the deprecated `parallel_read_kinds` list of 3.0.0a7; every full read is parallel now, so it has no effect."""
     kinds = settings.get("parallel_read_kinds", ())
     if not isinstance(kinds, (tuple, list)) or not all(isinstance(kind, str) for kind in kinds):
         msg = "parallel_read_kinds must be a list of mapped destination kind names"
@@ -167,29 +172,49 @@ def infrahub_parallel_read_kinds(settings: Mapping[str, Any], mapped: Iterable[s
     return selected
 
 
+def infrahub_parallel_reads(value: object = True) -> bool:
+    """Return `parallel_reads`: whether full reads read their pages in parallel. Raises ValueError for a non-boolean."""
+    if not isinstance(value, bool):
+        msg = "parallel_reads must be true or false"
+        raise ValueError(msg)  # noqa: TRY004 -- a ValueError, as every other setting refusal
+    return value
+
+
+def infrahub_pagination_size(value: object = INFRAHUB_PAGINATION_SIZE) -> int:
+    """Return `pagination_size`: the page size of a full read. Raises ValueError outside the integers 1 to 1000."""
+    if isinstance(value, bool) or not isinstance(value, int) or not 1 <= value <= INFRAHUB_MAX_PAGINATION_SIZE:
+        msg = f"pagination_size must be an integer from 1 to {INFRAHUB_MAX_PAGINATION_SIZE}"
+        raise ValueError(msg)
+    return value
+
+
 def _validate_infrahub_settings(package: ConfigurationPackage, role: AdapterRole) -> tuple[ValidationFinding, ...]:
-    findings = validate_infrahub_lineage_settings(package, role)
-    adapter = package.configuration.destination if role == "destination" else package.configuration.source
-    settings = adapter.settings or {}
-    if "parallel_read_kinds" not in settings:
-        return findings
-    message = "parallel_read_kinds applies only to the Infrahub destination"
-    if role == "destination":
+    findings = list(validate_infrahub_lineage_settings(package, role))
+    settings = (package.configuration.destination if role == "destination" else package.configuration.source).settings
+    settings = settings or {}
+    mapped = (model.name for model in package.configuration.schema_mapping)
+    checks: tuple[tuple[str, str, Callable[[], object]], ...] = (
+        ("parallel_reads", "invalid-parallel-reads", lambda: infrahub_parallel_reads(settings["parallel_reads"])),
+        ("pagination_size", "invalid-pagination-size", lambda: infrahub_pagination_size(settings["pagination_size"])),
+        # A valid list of 3.0.0a7 registers and has no effect: an adapter validator reports errors only.
+        ("parallel_read_kinds", "invalid-parallel-read-kinds", lambda: infrahub_parallel_read_kinds(settings, mapped)),
+    )
+    for setting, code, check in checks:
+        if setting not in settings:
+            continue
+        message = "parallel_read_kinds applies only to the Infrahub destination"
         try:
-            infrahub_parallel_read_kinds(settings, (model.name for model in package.configuration.schema_mapping))
+            if setting != "parallel_read_kinds" or role == "destination":
+                check()
+                continue
         except ValueError as exc:
             message = str(exc)
-        else:
-            return findings
-    return (
-        *findings,
-        ValidationFinding(
-            code="invalid-parallel-read-kinds",
-            severity="error",
-            location=f"/configuration/{role}/settings/parallel_read_kinds",
-            message=message,
-        ),
-    )
+        findings.append(
+            ValidationFinding(
+                code=code, severity="error", location=f"/configuration/{role}/settings/{setting}", message=message
+            )
+        )
+    return tuple(findings)
 
 
 class _NoDestinationToken(Enum):
