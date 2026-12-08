@@ -648,6 +648,7 @@ class ConfigurationRoutes:
             self._audit(actor, operation, reason, "refused-idempotency-in-progress", *_configuration_of(receipt, None))
             raise ServiceAPIError(409, "idempotency-in-progress", _IN_PROGRESS_MESSAGE)
         accepted = _AcceptedEvents(actor, operation, reason)
+        answered = False
         try:
             content = _registrable_document(document) if document is not None else cast("dict[str, Any]", package)
             if operation == "register-config":
@@ -677,13 +678,14 @@ class ConfigurationRoutes:
                         status_for=_version_status,
                     ),
                 )
+            answered = True
         # The transaction of the write stores the answer and the accepted event on the receipt
         # (spec 037, research R4). A failure therefore leaves one of two states: the transaction
         # committed and the receipt is `accepted`, which the release does not change, or nothing
         # was stored and the release lets the same key run again at once. A release with the
         # claim time also leaves in place the claim of a newer attempt that reclaimed the receipt.
+        # The release is in `finally`, so a stop that is not an `Exception` frees the key too.
         except ConfigurationAPIError:
-            projection.release_mutation(stored.receipt_id, claimed_at=claimed_at, secrets=self._secrets)
             self._audit(actor, operation, reason, "unavailable", *_configuration_of(receipt, None))
             raise
         except ServiceAPIError as error:
@@ -691,12 +693,11 @@ class ConfigurationRoutes:
             # claim that a newer attempt took, are given before anything is stored, so the same
             # key can be sent again, for example after the package is renamed or after an
             # install of its adapter.
-            projection.release_mutation(stored.receipt_id, claimed_at=claimed_at, secrets=self._secrets)
             self._audit(actor, operation, reason, f"refused-{error.code}", *_configuration_of(receipt, None))
             raise
-        except Exception:
-            projection.release_mutation(stored.receipt_id, claimed_at=claimed_at, secrets=self._secrets)
-            raise
+        finally:
+            if not answered:
+                projection.release_mutation(stored.receipt_id, claimed_at=claimed_at, secrets=self._secrets)
         completed = projection.lookup_mutation(stored.actor, stored.key_digest).value
         assert completed is not None
         assert completed.state == "accepted"

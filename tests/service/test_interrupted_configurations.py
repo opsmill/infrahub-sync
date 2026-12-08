@@ -3,7 +3,8 @@
 One case for each stop point of ``quickstart.md`` section 1, for a registration and for a new
 version. A stop is a ``ProcessStop`` raised from a patched call: it passes every
 ``except Exception`` of the service, as the end of the process does, so no handler releases the
-receipt.
+receipt. The request is sent inside ``killed_process``, because a killed process runs no
+``finally`` either.
 
 The projection reads the real time for a claim, so a case cannot move a clock past the reclaim
 age. The cases that retry after the reclaim age build the store with a reclaim age of zero; the
@@ -29,7 +30,7 @@ from infrahub_sync.product_store.store import FileArtifactStore, SQLiteRunStore
 from infrahub_sync.service import config_routes
 from infrahub_sync.service.events import CONFIG_REGISTERED, CONFIG_VERSION_REGISTERED, CONFIG_VERSION_RETRIEVED
 from tests.configuration.validation_packages import package_data
-from tests.product_store.receipt_helpers import ProcessStop
+from tests.product_store.receipt_helpers import ProcessStop, killed_process
 from tests.service.account_api import AccountApi, build_account_api
 from tests.service.adapter_access_api import admin_headers
 
@@ -184,7 +185,7 @@ def test_interrupted_configuration_request_after_the_commit_returns_the_stored_a
         raise ProcessStop
 
     monkeypatch.setattr(api.store, operation.method, write_then_stop)
-    with pytest.raises(ProcessStop):
+    with killed_process(api.store), pytest.raises(ProcessStop):
         operation.send(api, config_id)
     monkeypatch.setattr(api.store, operation.method, write)
     assert receipts.current().state == "accepted"
@@ -213,7 +214,7 @@ def test_interrupted_configuration_request_inside_the_transaction_saves_nothing_
         return build_event(**arguments)
 
     monkeypatch.setattr(config_routes, "config_event", stop_at_the_acceptance)
-    with pytest.raises(ProcessStop):
+    with killed_process(api.store), pytest.raises(ProcessStop):
         operation.send(api, config_id)
     monkeypatch.setattr(config_routes, "config_event", build_event)
 
@@ -239,7 +240,7 @@ def test_interrupted_configuration_request_after_the_claim_and_the_retry_makes_i
     write = getattr(api.store, operation.method)
 
     monkeypatch.setattr(api.store, operation.method, _stop)
-    with pytest.raises(ProcessStop):
+    with killed_process(api.store), pytest.raises(ProcessStop):
         operation.send(api, config_id)
     monkeypatch.setattr(api.store, operation.method, write)
     assert receipts.current().state == "processing"
@@ -260,7 +261,7 @@ def test_interrupted_configuration_request_in_progress_is_refused_before_the_rec
     write = getattr(api.store, operation.method)
 
     monkeypatch.setattr(api.store, operation.method, _stop)
-    with pytest.raises(ProcessStop):
+    with killed_process(api.store), pytest.raises(ProcessStop):
         operation.send(api, config_id)
     monkeypatch.setattr(api.store, operation.method, write)
 
@@ -325,6 +326,36 @@ def test_configuration_request_that_fails_with_a_storage_error_releases_its_rece
     monkeypatch.setattr(api.store, operation.method, write)
 
     assert refused.status_code == 503, refused.text
+    assert receipts.current().state == "reserved"
+
+    retry = operation.send(api, config_id)
+
+    _assert_answered(retry, operation)
+    assert operation.made(api)
+    _assert_one_acceptance(api, operation)
+
+
+class _Stopped(BaseException):
+    """Stands in for a stop that is not an `Exception` and not a kill, such as a cancellation."""
+
+
+def _stopped(*_arguments: Any, **_keywords: Any) -> Any:  # noqa: ANN401
+    raise _Stopped
+
+
+def test_stopped_configuration_request_releases_its_receipt_at_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, operation: _Operation
+) -> None:
+    """A stop that is not an `Exception` releases the receipt: the retry runs before the reclaim age (FR-003)."""
+    api = _api(tmp_path, monkeypatch, reclaim_age=None)
+    config_id = operation.prepare(api)
+    receipts = _Receipts(api, monkeypatch)
+    write = getattr(api.store, operation.method)
+
+    monkeypatch.setattr(api.store, operation.method, _stopped)
+    with pytest.raises(_Stopped):
+        operation.send(api, config_id)
+    monkeypatch.setattr(api.store, operation.method, write)
     assert receipts.current().state == "reserved"
 
     retry = operation.send(api, config_id)

@@ -3,6 +3,7 @@
 One case for each stop point of ``quickstart.md`` section 1, for each change: create, set the value,
 describe and delete. A stop is a ``ProcessStop`` raised from a patched call: it passes every
 ``except Exception`` of the service, as the end of the process does, so no handler releases the receipt.
+The request is sent inside ``killed_process``, because a killed process runs no ``finally`` either.
 
 The projection reads the real time for a claim, so a case cannot move a clock past the reclaim age. The
 cases that retry after the reclaim age build the store with a reclaim age of zero; the case of a request
@@ -36,7 +37,7 @@ from infrahub_sync.service.events import (
     CREDENTIAL_VALUE_CHANGED,
 )
 from tests.helpers.stored_credentials import TEST_ENCRYPTION_KEY, create_stored_credential, decrypt_stored_credential
-from tests.product_store.receipt_helpers import ProcessStop
+from tests.product_store.receipt_helpers import ProcessStop, killed_process
 from tests.service.account_api import AccountApi, build_account_api
 from tests.service.adapter_access_api import admin_headers, store_dump
 
@@ -226,7 +227,7 @@ def test_interrupted_credential_change_after_the_commit_returns_the_stored_answe
         raise ProcessStop
 
     monkeypatch.setattr(api.store, operation.method, change_then_stop)
-    with pytest.raises(ProcessStop):
+    with killed_process(api.store), pytest.raises(ProcessStop):
         operation.send(api)
     monkeypatch.setattr(api.store, operation.method, change)
     assert receipts.current().state == "accepted"
@@ -256,7 +257,7 @@ def test_interrupted_credential_change_inside_the_transaction_saves_nothing_and_
         return build_event(event_type, **arguments)
 
     monkeypatch.setattr(credential_actions, "credential_event", stop_at_the_event)
-    with pytest.raises(ProcessStop):
+    with killed_process(api.store), pytest.raises(ProcessStop):
         operation.send(api)
     monkeypatch.setattr(credential_actions, "credential_event", build_event)
 
@@ -283,7 +284,7 @@ def test_interrupted_credential_change_after_the_claim_and_the_retry_makes_it(
     change = getattr(api.store, operation.method)
 
     monkeypatch.setattr(api.store, operation.method, _stop)
-    with pytest.raises(ProcessStop):
+    with killed_process(api.store), pytest.raises(ProcessStop):
         operation.send(api)
     monkeypatch.setattr(api.store, operation.method, change)
     assert receipts.current().state == "processing"
@@ -304,7 +305,7 @@ def test_interrupted_credential_change_in_progress_is_refused_before_the_reclaim
     change = getattr(api.store, operation.method)
 
     monkeypatch.setattr(api.store, operation.method, _stop)
-    with pytest.raises(ProcessStop):
+    with killed_process(api.store), pytest.raises(ProcessStop):
         operation.send(api)
     monkeypatch.setattr(api.store, operation.method, change)
 
@@ -354,3 +355,33 @@ def test_interrupted_credential_change_with_a_late_commit_after_a_reclaim_is_ref
     assert operation.made(api)
     assert _events(api, operation) == 1
     _assert_no_value(api, tmp_path, caplog, late, retry)
+
+
+class _Stopped(BaseException):
+    """Stands in for a stop that is not an `Exception` and not a kill, such as a cancellation."""
+
+
+def _stopped(*_arguments: Any, **_keywords: Any) -> Any:  # noqa: ANN401
+    raise _Stopped
+
+
+def test_stopped_credential_change_releases_its_receipt_at_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, operation: _Operation
+) -> None:
+    """A stop that is not an `Exception` releases the receipt: the retry runs before the reclaim age (FR-003)."""
+    api = _api(tmp_path, monkeypatch, reclaim_age=None)
+    operation.prepare(api)
+    receipts = _Receipts(api, monkeypatch)
+    change = getattr(api.store, operation.method)
+
+    monkeypatch.setattr(api.store, operation.method, _stopped)
+    with pytest.raises(_Stopped):
+        operation.send(api)
+    monkeypatch.setattr(api.store, operation.method, change)
+    assert receipts.current().state == "reserved"
+
+    retry = operation.send(api)
+
+    _assert_answered(retry, operation)
+    assert operation.made(api)
+    assert _events(api, operation) == 1

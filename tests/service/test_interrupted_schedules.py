@@ -8,7 +8,8 @@ a replay does. A request that finds the schedule already in the state it asks fo
 schedule and stores its answer with the claim time.
 
 A stop is a ``ProcessStop`` raised from a patched call: it passes every ``except Exception`` of
-the service, as the end of the process does.
+the service, as the end of the process does. The request is sent inside ``killed_process``,
+because a killed process runs no ``finally`` either.
 """
 
 from __future__ import annotations
@@ -34,7 +35,7 @@ from infrahub_sync.service.events import (
     SCHEDULE_RESUMED,
     SCHEDULE_TAKEN_OVER,
 )
-from tests.product_store.receipt_helpers import ProcessStop
+from tests.product_store.receipt_helpers import ProcessStop, killed_process
 from tests.service.schedule_fixtures import OTHER_TOKEN, OWNER_TOKEN, ScheduleApi, headers, schedule_api
 
 if TYPE_CHECKING:
@@ -282,7 +283,7 @@ def test_interrupted_schedule_request_before_the_match_returns_the_stored_answer
     match = api.schedules._match
 
     monkeypatch.setattr(api.schedules, "_match", _stop)
-    with pytest.raises(ProcessStop):
+    with killed_process(api.projection), pytest.raises(ProcessStop):
         operation.send(api, target)
     monkeypatch.setattr(api.schedules, "_match", match)
     schedule_id = receipts.schedule_id()
@@ -315,7 +316,7 @@ def test_interrupted_schedule_request_before_the_body_replacement_returns_the_fi
     replace = api.projection.replace_accepted_response_body
 
     monkeypatch.setattr(api.projection, "replace_accepted_response_body", _stop)
-    with pytest.raises(ProcessStop):
+    with killed_process(api.projection), pytest.raises(ProcessStop):
         operation.send(api, target)
     monkeypatch.setattr(api.projection, "replace_accepted_response_body", replace)
     schedule_id = receipts.schedule_id()
@@ -363,7 +364,7 @@ def test_interrupted_schedule_request_inside_the_transaction_saves_nothing_and_t
     build = api.schedules._written_resource
 
     monkeypatch.setattr(api.schedules, "_written_resource", _stop)
-    with pytest.raises(ProcessStop):
+    with killed_process(api.projection), pytest.raises(ProcessStop):
         operation.send(api, target)
     monkeypatch.setattr(api.schedules, "_written_resource", build)
     assert receipts.current().state == "processing"
@@ -395,7 +396,7 @@ def test_interrupted_schedule_request_after_the_claim_and_the_retry_makes_it(
     before = _events(api, operation)
 
     monkeypatch.setattr(api.projection, operation.store_method, _stop)
-    with pytest.raises(ProcessStop):
+    with killed_process(api.projection), pytest.raises(ProcessStop):
         operation.send(api, target)
     monkeypatch.setattr(api.projection, operation.store_method, write)
     assert receipts.current().state == "processing"
@@ -419,7 +420,7 @@ def test_interrupted_schedule_request_in_progress_is_refused_before_the_reclaim_
     write = getattr(api.projection, operation.store_method)
 
     monkeypatch.setattr(api.projection, operation.store_method, _stop)
-    with pytest.raises(ProcessStop):
+    with killed_process(api.projection), pytest.raises(ProcessStop):
         operation.send(api, target)
     monkeypatch.setattr(api.projection, operation.store_method, write)
 
@@ -496,7 +497,7 @@ def test_interrupted_unchanged_schedule_request_before_its_answer_is_reclaimed_a
 
     monkeypatch.setattr(api.projection, "update_schedule", recorded_write)
     monkeypatch.setattr(api.projection, "complete_mutation", _stop)
-    with pytest.raises(ProcessStop):
+    with killed_process(api.projection), pytest.raises(ProcessStop):
         unchanged.send(api, target)
     monkeypatch.setattr(api.projection, "complete_mutation", complete)
     assert receipts.current().state == "processing"
@@ -521,7 +522,7 @@ def test_interrupted_unchanged_schedule_request_in_progress_is_refused_before_th
     complete = api.projection.complete_mutation
 
     monkeypatch.setattr(api.projection, "complete_mutation", _stop)
-    with pytest.raises(ProcessStop):
+    with killed_process(api.projection), pytest.raises(ProcessStop):
         unchanged.send(api, target)
     monkeypatch.setattr(api.projection, "complete_mutation", complete)
 
@@ -587,7 +588,7 @@ def test_the_replacement_of_a_stored_body_changes_only_an_accepted_receipt_and_r
 
     write = api.projection.update_schedule
     monkeypatch.setattr(api.projection, "update_schedule", _stop)
-    with pytest.raises(ProcessStop):
+    with killed_process(api.projection), pytest.raises(ProcessStop):
         api.client.post(f"/schedules/{schedule_id}/resume", json={}, headers=headers(key="resume-stopped"))
     monkeypatch.setattr(api.projection, "update_schedule", write)
     processing = receipts.current()
@@ -613,3 +614,57 @@ def test_a_create_refused_by_the_store_names_no_schedule_in_its_event_and_releas
     (event,) = [item for item in api.projection.audit_events() if item.event_type == SCHEDULE_REFUSED]
     assert "schedule" not in {related.kind for related in event.related}
     assert receipts.current().state == "reserved"
+
+
+class _Stopped(BaseException):
+    """Stands in for a stop that is not an `Exception` and not a kill, such as a cancellation."""
+
+
+def _stopped(*_arguments: Any, **_keywords: Any) -> Any:  # noqa: ANN401
+    raise _Stopped
+
+
+def test_stopped_schedule_request_releases_its_receipt_at_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, operation: _Operation
+) -> None:
+    """A stop that is not an `Exception` releases the receipt: the retry runs before the reclaim age (FR-003)."""
+    api = _api(tmp_path, monkeypatch, reclaim_age=None)
+    target = operation.prepare(api)
+    receipts = _Receipts(api, monkeypatch)
+    write = getattr(api.projection, operation.store_method)
+    before = _events(api, operation)
+
+    monkeypatch.setattr(api.projection, operation.store_method, _stopped)
+    with pytest.raises(_Stopped):
+        operation.send(api, target)
+    monkeypatch.setattr(api.projection, operation.store_method, write)
+    assert receipts.current().state == "reserved"
+
+    retry = operation.send(api, target)
+
+    assert retry.status_code == operation.status, retry.text
+    schedule_id = receipts.schedule_id()
+    assert operation.made(api, schedule_id)
+    assert _events(api, operation) == before + 1
+    _assert_prefect_matches(api, operation, schedule_id)
+
+
+def test_stopped_unchanged_schedule_request_releases_its_receipt_at_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, unchanged: _Operation
+) -> None:
+    """A stop before the answer of a request that writes no schedule releases the receipt (FR-003)."""
+    api = _api(tmp_path, monkeypatch, reclaim_age=None)
+    target = unchanged.prepare(api)
+    receipts = _Receipts(api, monkeypatch)
+    complete = api.projection.complete_mutation
+
+    monkeypatch.setattr(api.projection, "complete_mutation", _stopped)
+    with pytest.raises(_Stopped):
+        unchanged.send(api, target)
+    monkeypatch.setattr(api.projection, "complete_mutation", complete)
+    assert receipts.current().state == "reserved"
+
+    retry = unchanged.send(api, target)
+
+    assert retry.status_code == unchanged.status, retry.text
+    assert receipts.current().state == "accepted"

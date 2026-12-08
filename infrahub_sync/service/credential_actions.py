@@ -822,11 +822,17 @@ class CredentialActions:
             status=status,
             body_for=body_for or _resource_answer,
         )
+        # The receipt is released on every exit but an answer, a stop that is not an `Exception`
+        # included, so a retry with the same key runs again instead of answering
+        # `409 idempotency-in-progress` (issue 469). The release names the claim time: after the
+        # transaction that stored the answer the receipt is `accepted`, and after a lost claim a newer
+        # attempt holds it, so in both cases the release changes nothing.
+        answered = False
         try:
             credential = act(now, answer)
+            answered = True
         except ReceiptClaimLostError:
-            # A newer attempt holds the receipt: the release leaves its claim in place.
-            projection.release_mutation(stored.receipt_id, claimed_at=claimed_at, secrets=secrets)
+            # A newer attempt holds the receipt: the release in `finally` leaves its claim in place.
             logger.warning(
                 "credential change claim lost",
                 operation=mutation.operation,
@@ -837,14 +843,11 @@ class CredentialActions:
                 409, "idempotency-in-progress", _IN_PROGRESS_MESSAGE, mutation_id=stored.receipt_id
             ) from None
         except CredentialNameTakenError:
-            projection.release_mutation(stored.receipt_id, claimed_at=claimed_at, secrets=secrets)
             raise ServiceAPIError(409, "credential-exists", _EXISTS_MESSAGE.format(name=mutation.name)) from None
         except StoredCredentialNotFoundError:
-            projection.release_mutation(stored.receipt_id, claimed_at=claimed_at, secrets=secrets)
             raise _not_found(mutation.name) from None
         except CredentialInUseError as in_use:
             # The receipt is released, so the same key deletes once nothing names the credential.
-            projection.release_mutation(stored.receipt_id, claimed_at=claimed_at, secrets=secrets)
             raise ServiceAPIError(
                 409,
                 "credential-in-use",
@@ -853,11 +856,10 @@ class CredentialActions:
             ) from None
         except StoredCredentialInvalidError:
             # The checks above hold every rule of the store; this answers a rule added there later.
-            projection.release_mutation(stored.receipt_id, claimed_at=claimed_at, secrets=secrets)
             raise ServiceAPIError(422, "credential-fields-invalid", FIELDS_INVALID_MESSAGE) from None
-        except Exception:
-            projection.release_mutation(stored.receipt_id, claimed_at=claimed_at, secrets=secrets)
-            raise
+        finally:
+            if not answered:
+                projection.release_mutation(stored.receipt_id, claimed_at=claimed_at, secrets=secrets)
         completed = projection.lookup_mutation(stored.actor, stored.key_digest).value
         logger.info(
             "credential changed",
