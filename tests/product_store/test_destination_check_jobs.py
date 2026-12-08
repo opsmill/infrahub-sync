@@ -1,0 +1,263 @@
+"""The table of destination check jobs (spec 036, FR-022, T027, T028, T032).
+
+Each test runs on SQLite and on the PostgreSQL dialect (emulated, as the other store tests do).
+"""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime, timedelta
+from typing import TYPE_CHECKING
+
+import pytest
+from pydantic import SecretStr
+
+from infrahub_sync.account_roles import Role
+from infrahub_sync.product_store import ProductProjection
+from infrahub_sync.product_store.destination_checks import (
+    CHECK_CLAIM_SECONDS,
+    CHECK_RETENTION_SECONDS,
+    DestinationCheckJob,
+)
+from infrahub_sync.product_store.models import AuditEvent, EventFilters, RelatedResource
+from infrahub_sync.product_store.store import (
+    FileArtifactStore,
+    PostgreSQLRunStore,
+    S3ArtifactStore,
+    SQLiteRunStore,
+)
+from tests.product_store.test_contract import _connect, _FakeS3
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+_NOW = datetime(2026, 12, 8, 10, 0, tzinfo=UTC)
+_WORKER = "6f0b4f4e-2d6c-4a43-9a4c-1f5b8f0b1c11"
+_FLOW_RUN = "2b9a4a4e-2d6c-4a43-9a4c-1f5b8f0b1c22"
+_PROOF = SecretStr("proof-of-the-claim")
+_PROFILES = ("local", "postgresql-emulated")
+
+
+@pytest.fixture(params=_PROFILES)
+def projection(request: pytest.FixtureRequest, tmp_path: Path) -> ProductProjection:
+    if request.param == "local":
+        return ProductProjection(SQLiteRunStore(tmp_path / "records.sqlite3"), FileArtifactStore(tmp_path / "objects"))
+    return ProductProjection(
+        PostgreSQLRunStore(_connect(tmp_path / "postgres-emulator.sqlite3")),
+        S3ArtifactStore(_FakeS3(), bucket="product-artifacts", prefix="contract"),
+    )
+
+
+def _manager(projection: ProductProjection, name: str = "manager") -> str:
+    account = projection.create_account(name=name, password_hash=None)
+    assert projection.set_account_role(account.account_id, Role.CONFIGURATION_MANAGER, granted=True)
+    return account.account_id
+
+
+def _job(actor: str, check_id: str = "chk-1", *, created_at: datetime = _NOW) -> DestinationCheckJob:
+    return DestinationCheckJob(
+        check_id=check_id,
+        actor=actor,
+        kind="package",
+        config_id=None,
+        registry_version=None,
+        package={"configuration": {"name": "edge"}},
+        package_checksum="a" * 64,
+        destination_name="infrahub",
+        credential_name="infrahub-token",
+        branch="review",
+        page_offset=0,
+        page_limit=256,
+        state="queued",
+        created_at=created_at,
+    )
+
+
+def _claimed(projection: ProductProjection, check_id: str = "chk-1") -> None:
+    assert projection.claim_destination_check(
+        check_id, worker_id=_WORKER, flow_run_id=_FLOW_RUN, proof=_PROOF, claimed_at=_NOW
+    )
+
+
+def _event(actor: str) -> AuditEvent:
+    return AuditEvent(
+        event_id="a-" + "1" * 32,
+        actor=actor,
+        operation="release-destination-check-credentials",
+        reason=None,
+        outcome="accepted",
+        created_at=_NOW,
+        event_type="infrahub_sync.credential.released",
+        related=(RelatedResource(kind="credential", id="infrahub-token"),),
+    )
+
+
+def test_a_check_is_stored_queued_and_read_back(projection: ProductProjection) -> None:
+    actor = _manager(projection)
+    projection.create_destination_check(_job(actor), now=_NOW)
+
+    assert projection.read_destination_check("chk-1") == _job(actor)
+    assert projection.read_destination_check("chk-unknown") is None
+
+
+def test_one_worker_execution_claims_a_queued_check_once(projection: ProductProjection) -> None:
+    actor = _manager(projection)
+    projection.create_destination_check(_job(actor), now=_NOW)
+
+    _claimed(projection)
+    assert not projection.claim_destination_check(
+        "chk-1", worker_id=_WORKER, flow_run_id="other-flow-run", proof=SecretStr("other"), claimed_at=_NOW
+    )
+    job = projection.read_destination_check("chk-1")
+    assert job is not None
+    assert job.state == "running"
+    assert job.claim_expires_at == _NOW + timedelta(seconds=CHECK_CLAIM_SECONDS)
+    # The store keeps a verifier, never the proof.
+    assert job.verifier is not None
+    assert _PROOF.get_secret_value() not in job.verifier
+
+
+def test_the_release_is_authorized_only_for_the_active_claim(projection: ProductProjection) -> None:
+    actor = _manager(projection)
+    projection.create_destination_check(_job(actor), now=_NOW)
+    _claimed(projection)
+
+    def authorize(**overrides: object) -> DestinationCheckJob | None:
+        arguments: dict[str, object] = {
+            "worker_id": _WORKER,
+            "flow_run_id": _FLOW_RUN,
+            "proof": _PROOF,
+            "now": _NOW + timedelta(seconds=1),
+        }
+        arguments.update(overrides)
+        return projection.authorize_destination_check_release("chk-1", **arguments)  # type: ignore[arg-type]
+
+    assert authorize() is not None
+    assert authorize(proof=None) is None
+    assert authorize(proof=SecretStr("another-proof")) is None
+    assert authorize(worker_id="7f0b4f4e-2d6c-4a43-9a4c-1f5b8f0b1c11") is None
+    assert authorize(flow_run_id="another-flow-run") is None
+    # The claim expires.
+    assert authorize(now=_NOW + timedelta(seconds=CHECK_CLAIM_SECONDS)) is None
+
+
+def test_the_proof_of_one_check_is_refused_for_another(projection: ProductProjection) -> None:
+    actor = _manager(projection)
+    projection.create_destination_check(_job(actor, "chk-1"), now=_NOW)
+    projection.create_destination_check(_job(actor, "chk-2"), now=_NOW)
+    _claimed(projection, "chk-1")
+    assert projection.claim_destination_check(
+        "chk-2", worker_id=_WORKER, flow_run_id=_FLOW_RUN, proof=SecretStr("proof-two"), claimed_at=_NOW
+    )
+
+    assert (
+        projection.authorize_destination_check_release(
+            "chk-2", worker_id=_WORKER, flow_run_id=_FLOW_RUN, proof=_PROOF, now=_NOW
+        )
+        is None
+    )
+
+
+def test_a_queued_or_ended_check_releases_nothing(projection: ProductProjection) -> None:
+    actor = _manager(projection)
+    projection.create_destination_check(_job(actor), now=_NOW)
+    assert (
+        projection.authorize_destination_check_release(
+            "chk-1", worker_id=_WORKER, flow_run_id=_FLOW_RUN, proof=_PROOF, now=_NOW
+        )
+        is None
+    )
+    _claimed(projection)
+    assert projection.finish_destination_check(
+        "chk-1", worker_id=_WORKER, flow_run_id=_FLOW_RUN, proof=_PROOF, result={"findings": []}, ended_at=_NOW
+    )
+    assert (
+        projection.authorize_destination_check_release(
+            "chk-1", worker_id=_WORKER, flow_run_id=_FLOW_RUN, proof=_PROOF, now=_NOW
+        )
+        is None
+    )
+
+
+def test_the_release_needs_a_starter_who_may_still_manage_configurations(projection: ProductProjection) -> None:
+    actor = _manager(projection)
+    projection.create_destination_check(_job(actor), now=_NOW)
+    _claimed(projection)
+    assert projection.set_account_role(actor, Role.CONFIGURATION_MANAGER, granted=False)
+
+    assert (
+        projection.authorize_destination_check_release(
+            "chk-1", worker_id=_WORKER, flow_run_id=_FLOW_RUN, proof=_PROOF, now=_NOW
+        )
+        is None
+    )
+
+
+def test_an_authorized_release_commits_its_event(projection: ProductProjection) -> None:
+    actor = _manager(projection)
+    projection.create_destination_check(_job(actor), now=_NOW)
+    _claimed(projection)
+
+    assert projection.authorize_destination_check_release(
+        "chk-1", worker_id=_WORKER, flow_run_id=_FLOW_RUN, proof=_PROOF, now=_NOW, event=_event(actor)
+    )
+
+    page = projection.list_events(EventFilters(event_types=("infrahub_sync.credential.released",)))
+    assert [event.operation for event in page.items] == ["release-destination-check-credentials"]
+
+
+def test_a_finished_check_keeps_its_result_and_drops_its_package(projection: ProductProjection) -> None:
+    actor = _manager(projection)
+    projection.create_destination_check(_job(actor), now=_NOW)
+    _claimed(projection)
+    result = {"findings": [], "destination_read": "read", "destination_schema_fingerprint": "f" * 64}
+
+    assert not projection.finish_destination_check(
+        "chk-1", worker_id=_WORKER, flow_run_id=_FLOW_RUN, proof=SecretStr("wrong"), result=result
+    )
+    assert projection.finish_destination_check(
+        "chk-1", worker_id=_WORKER, flow_run_id=_FLOW_RUN, proof=_PROOF, result=result, ended_at=_NOW
+    )
+
+    job = projection.read_destination_check("chk-1")
+    assert job is not None
+    assert (job.state, job.result, job.package, job.ended_at) == ("done", result, None, _NOW)
+
+
+def test_a_failed_check_records_its_failure_type(projection: ProductProjection) -> None:
+    actor = _manager(projection)
+    projection.create_destination_check(_job(actor), now=_NOW)
+    _claimed(projection)
+
+    assert projection.finish_destination_check(
+        "chk-1", worker_id=_WORKER, flow_run_id=_FLOW_RUN, proof=_PROOF, failure="adapter_unavailable"
+    )
+
+    job = projection.read_destination_check("chk-1")
+    assert job is not None
+    assert (job.state, job.failure, job.result) == ("failed", "adapter_unavailable", None)
+
+
+def test_a_check_that_was_never_claimed_can_be_failed_by_the_sync_api(projection: ProductProjection) -> None:
+    actor = _manager(projection)
+    projection.create_destination_check(_job(actor), now=_NOW)
+
+    assert projection.fail_destination_check("chk-1", from_state="queued", failure="orchestration_unavailable")
+    assert not projection.fail_destination_check("chk-1", from_state="queued", failure="internal_error")
+    job = projection.read_destination_check("chk-1")
+    assert job is not None
+    assert (job.state, job.failure) == ("failed", "orchestration_unavailable")
+
+
+def test_old_ended_checks_are_removed_when_a_check_is_written(projection: ProductProjection) -> None:
+    actor = _manager(projection)
+    long_ago = _NOW - timedelta(seconds=CHECK_RETENTION_SECONDS + 60)
+    projection.create_destination_check(_job(actor, "chk-old", created_at=long_ago), now=long_ago)
+    projection.fail_destination_check("chk-old", from_state="queued", failure="internal_error", ended_at=long_ago)
+    projection.create_destination_check(_job(actor, "chk-queued", created_at=long_ago), now=long_ago)
+
+    projection.create_destination_check(_job(actor, "chk-new"), now=_NOW)
+
+    assert projection.read_destination_check("chk-old") is None
+    # A check that has not ended is kept, however old.
+    assert projection.read_destination_check("chk-queued") is not None
+    assert projection.read_destination_check("chk-new") is not None

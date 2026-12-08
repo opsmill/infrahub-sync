@@ -55,6 +55,7 @@ from infrahub_sync.product_store import adapter_installs as install_statements
 from infrahub_sync.product_store import adapter_sources as source_statements
 from infrahub_sync.product_store import adapter_sources_stored as stored_source_statements
 from infrahub_sync.product_store import adapter_versions as adapter_statements
+from infrahub_sync.product_store import destination_checks as check_statements
 from infrahub_sync.product_store import pending_installs as pending_statements
 from infrahub_sync.product_store import run_adapter_uses as run_adapter_statements
 from infrahub_sync.product_store import stored_credentials as credential_statements
@@ -172,6 +173,7 @@ if TYPE_CHECKING:
     from infrahub_sync.product_store.adapter_sources import AdapterSource
     from infrahub_sync.product_store.adapter_sources_stored import StoredSource
     from infrahub_sync.product_store.adapter_versions import AdapterVersionChange, Sql
+    from infrahub_sync.product_store.destination_checks import CheckFailure, CheckState, DestinationCheckJob
     from infrahub_sync.product_store.pending_installs import PendingInstall
     from infrahub_sync.product_store.run_adapter_uses import RunAdapterUse
     from infrahub_sync.product_store.stored_credentials import Encrypt
@@ -454,6 +456,10 @@ CREATE TABLE IF NOT EXISTS adapter_sources (
 # The readiness of each worker (spec 031, T251, FR-095): a new table, created whole.
 _SCHEMA += readiness_statements.SCHEMA
 _SCHEMA += pending_statements.SCHEMA
+_SCHEMA += check_statements.SCHEMA
+# The table of destination check jobs (spec 036, FR-022, T028) is a new table, created whole on an
+# earlier database; it adds no column to an existing table. A row holds no credential value; the
+# claim keeps the verifier of its proof only (``destination_checks.py``).
 # The stored source (spec 031, data-model.md, "The stored source", FR-091, T233) is a new table,
 # created whole: one row for each adapter version, written in the transaction of the install that writes
 # the version row and the history entry, and removed by the expiry task while the version row stays.
@@ -2007,6 +2013,48 @@ class _RunStore(Protocol):  # pylint: disable=too-many-public-methods
     def clear_pending_install(self, adapter_name: str) -> None: ...
 
     def read_pending_installs(self) -> tuple[PendingInstall, ...]: ...
+
+    def create_destination_check(self, job: DestinationCheckJob, *, remove_ended_before: datetime) -> None: ...
+
+    def read_destination_check(self, check_id: str) -> DestinationCheckJob | None: ...
+
+    def claim_destination_check(  # pylint: disable=too-many-arguments
+        self,
+        check_id: str,
+        *,
+        worker_id: str,
+        flow_run_id: str,
+        claim_verifier: str,
+        claimed_at: datetime,
+        expires_at: datetime,
+    ) -> bool: ...
+
+    def authorize_destination_check_release(  # pylint: disable=too-many-arguments
+        self,
+        check_id: str,
+        *,
+        worker_id: str,
+        flow_run_id: str,
+        digest: str | None,
+        now: datetime,
+        event: AuditEvent | None = None,
+    ) -> DestinationCheckJob | None: ...
+
+    def finish_destination_check(  # pylint: disable=too-many-arguments
+        self,
+        check_id: str,
+        *,
+        worker_id: str,
+        flow_run_id: str,
+        claim_verifier: str,
+        ended_at: datetime,
+        result: Mapping[str, Any] | None,
+        failure: CheckFailure | None,
+    ) -> bool: ...
+
+    def fail_destination_check(
+        self, check_id: str, *, from_state: CheckState, failure: CheckFailure, ended_at: datetime
+    ) -> bool: ...
 
     def list_adapter_overviews(
         self, *, name: str | None = None, after: str | None = None, limit: int = DEFAULT_LIMIT
@@ -7340,6 +7388,108 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
         with self._reading() as cursor:
             return pending_statements.read_pending(cursor, self._sql)
 
+    def create_destination_check(self, job: DestinationCheckJob, *, remove_ended_before: datetime) -> None:
+        """Write a queued destination check, and remove the checks that ended before ``remove_ended_before``."""
+        with self._transaction() as cursor:
+            check_statements.create_check(cursor, self._sql, job, remove_ended_before=remove_ended_before)
+
+    def read_destination_check(self, check_id: str) -> DestinationCheckJob | None:
+        """Return one destination check, or ``None``."""
+        with self._reading() as cursor:
+            return check_statements.read_check(cursor, self._sql, check_id)
+
+    def claim_destination_check(  # pylint: disable=too-many-arguments
+        self,
+        check_id: str,
+        *,
+        worker_id: str,
+        flow_run_id: str,
+        claim_verifier: str,
+        claimed_at: datetime,
+        expires_at: datetime,
+    ) -> bool:
+        """Give a queued destination check to one worker execution, with the verifier of its proof."""
+        with self._transaction() as cursor:
+            return check_statements.claim_check(
+                cursor,
+                self._sql,
+                check_id,
+                worker_id=worker_id,
+                flow_run_id=flow_run_id,
+                verifier=claim_verifier,
+                claimed_at=claimed_at,
+                expires_at=expires_at,
+            )
+
+    def authorize_destination_check_release(  # pylint: disable=too-many-arguments
+        self,
+        check_id: str,
+        *,
+        worker_id: str,
+        flow_run_id: str,
+        digest: str | None,
+        now: datetime,
+        event: AuditEvent | None = None,
+    ) -> DestinationCheckJob | None:
+        """Return the check while this claim may receive its credential, and commit ``event`` with the answer.
+
+        The claim is held when the check runs for this worker and flow run, ``digest`` is the
+        verifier of its proof and the claim has not expired at ``now``. The account that started
+        the check must still be active and allowed to manage configurations (constitution 4.1.0,
+        Principle VI). ``None`` otherwise, and nothing is written.
+        """
+        with self._transaction() as cursor:
+            job = check_statements.read_check(cursor, self._sql, check_id, lock=True)
+            if job is None or not check_statements.holds_claim(
+                job, worker_id=worker_id, flow_run_id=flow_run_id, digest=digest, now=now
+            ):
+                return None
+            try:
+                starter = account_statements.lock_active_account(cursor, self._sql, job.actor)
+            except account_statements.AccountNotActiveError:
+                return None
+            if Permission.MANAGE_CONFIGURATIONS not in effective_permissions(
+                starter.roles, administrator=starter.administrator
+            ):
+                return None
+            if event is not None:
+                self._insert_event(cursor, event)
+            return job
+
+    def finish_destination_check(  # pylint: disable=too-many-arguments
+        self,
+        check_id: str,
+        *,
+        worker_id: str,
+        flow_run_id: str,
+        claim_verifier: str,
+        ended_at: datetime,
+        result: Mapping[str, Any] | None,
+        failure: CheckFailure | None,
+    ) -> bool:
+        """End a running destination check of this claim with its result or its failure."""
+        with self._transaction() as cursor:
+            return check_statements.finish_check(
+                cursor,
+                self._sql,
+                check_id,
+                worker_id=worker_id,
+                flow_run_id=flow_run_id,
+                verifier=claim_verifier,
+                ended_at=ended_at,
+                result=result,
+                failure=failure,
+            )
+
+    def fail_destination_check(
+        self, check_id: str, *, from_state: CheckState, failure: CheckFailure, ended_at: datetime
+    ) -> bool:
+        """End a destination check that is still in ``from_state`` with ``failure``."""
+        with self._transaction() as cursor:
+            return check_statements.fail_check(
+                cursor, self._sql, check_id, from_state=from_state, failure=failure, ended_at=ended_at
+            )
+
     def read_adapter_history(
         self, adapter_name: str, *, after: tuple[datetime, str] | None = None, limit: int = DEFAULT_LIMIT
     ) -> HistoryPage:
@@ -9904,6 +10054,95 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
     def read_pending_installs(self) -> tuple[PendingInstall, ...]:
         """Return every pending install, by adapter name (spec 031, FR-097)."""
         return self._records.read_pending_installs()
+
+    def create_destination_check(self, job: DestinationCheckJob, *, now: datetime | None = None) -> None:
+        """Write a queued destination check (spec 036, FR-022).
+
+        The same write removes the checks that ended more than ``CHECK_RETENTION_SECONDS`` before ``now``.
+        """
+        at = _now(now)
+        self._records.create_destination_check(
+            job, remove_ended_before=at - timedelta(seconds=check_statements.CHECK_RETENTION_SECONDS)
+        )
+
+    def read_destination_check(self, check_id: str) -> DestinationCheckJob | None:
+        """Return one destination check, or ``None`` (spec 036, FR-022)."""
+        return self._records.read_destination_check(check_id)
+
+    def claim_destination_check(
+        self,
+        check_id: str,
+        *,
+        worker_id: str,
+        flow_run_id: str,
+        proof: SecretStr,
+        claimed_at: datetime | None = None,
+    ) -> bool:
+        """Give a queued destination check to one worker execution (spec 036, T032).
+
+        The store keeps the verifier of ``proof`` only. The claim ends ``CHECK_CLAIM_SECONDS`` after
+        ``claimed_at``.
+        """
+        at = _now(claimed_at)
+        return self._records.claim_destination_check(
+            check_id,
+            worker_id=worker_id,
+            flow_run_id=flow_run_id,
+            claim_verifier=verifier(proof),
+            claimed_at=at,
+            expires_at=at + timedelta(seconds=check_statements.CHECK_CLAIM_SECONDS),
+        )
+
+    def authorize_destination_check_release(  # pylint: disable=too-many-arguments
+        self,
+        check_id: str,
+        *,
+        worker_id: str,
+        flow_run_id: str,
+        proof: SecretStr | None,
+        now: datetime | None = None,
+        event: AuditEvent | None = None,
+        secrets: Sequence[str] = (),
+    ) -> DestinationCheckJob | None:
+        """Return the check while this claim may receive its credential, and record ``event`` (spec 036, T032)."""
+        return self._records.authorize_destination_check_release(
+            check_id,
+            worker_id=worker_id,
+            flow_run_id=flow_run_id,
+            digest=None if proof is None else verifier(proof),
+            now=_now(now),
+            event=_redacted_event(event, secrets),
+        )
+
+    def finish_destination_check(  # pylint: disable=too-many-arguments
+        self,
+        check_id: str,
+        *,
+        worker_id: str,
+        flow_run_id: str,
+        proof: SecretStr,
+        result: Mapping[str, Any] | None = None,
+        failure: CheckFailure | None = None,
+        ended_at: datetime | None = None,
+    ) -> bool:
+        """End a running destination check of this claim with its result or its failure (spec 036, FR-022)."""
+        return self._records.finish_destination_check(
+            check_id,
+            worker_id=worker_id,
+            flow_run_id=flow_run_id,
+            claim_verifier=verifier(proof),
+            ended_at=_now(ended_at),
+            result=result,
+            failure=failure,
+        )
+
+    def fail_destination_check(
+        self, check_id: str, *, from_state: CheckState, failure: CheckFailure, ended_at: datetime | None = None
+    ) -> bool:
+        """End a destination check that is still in ``from_state`` with ``failure`` (spec 036, FR-022)."""
+        return self._records.fail_destination_check(
+            check_id, from_state=from_state, failure=failure, ended_at=_now(ended_at)
+        )
 
     def list_adapter_overviews(
         self, *, name: str | None = None, after: str | None = None, limit: int = DEFAULT_LIMIT

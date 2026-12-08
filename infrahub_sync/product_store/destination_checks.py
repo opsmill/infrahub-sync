@@ -1,0 +1,311 @@
+"""Statements and rows of ``destination_check_jobs`` (spec 036, FR-022, research R8, T028, T032).
+
+A configuration check that reads the destination schema runs as a job of a sync worker, for every
+destination. The Sync API writes one row when a person asks for a destination check, submits a flow run of
+the stage ``destination-check``, and answers ``202`` with the identifier of the row. The worker claims the
+row with a fresh proof (the row keeps only its verifier, and the claim ends at ``claim_expires_at``), asks
+the Sync API for the stored credential that the destination of the checked package names, reads the
+destination schema and writes the result on the row. ``GET /configs/checks/{check_id}`` reads the row.
+
+A row holds the package of a check of an unregistered package until the check ends, because the worker
+checks that package; a check of a registered version holds the configuration and the version instead. The
+result holds the findings of the check, which the Sync API redacts again when it pages them. No row holds a
+credential value, a response body or the text of an exception.
+
+A row that ended more than :data:`CHECK_RETENTION_SECONDS` ago is removed when a new row is written. The
+product store removes no run record, so the check jobs have their own retention.
+
+``store.py`` holds the transactions; this module holds what they execute with their cursor, as
+``pending_installs.py`` does.
+"""
+
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass
+from datetime import datetime
+from typing import TYPE_CHECKING, Any, Final, Literal, cast
+
+from infrahub_sync.product_store.worker_readiness import stored_time
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping, Sequence
+
+    from infrahub_sync.product_store.adapter_versions import Sql
+    from infrahub_sync.product_store.store import _Cursor
+
+__all__ = [
+    "CHECK_CLAIM_SECONDS",
+    "CHECK_FAILURES",
+    "CHECK_RETENTION_SECONDS",
+    "CheckFailure",
+    "CheckKind",
+    "CheckState",
+    "DestinationCheckJob",
+]
+
+CHECK_CLAIM_SECONDS: Final = 600
+"""How long the claim of a worker lasts. After it, the Sync API releases no value to the claim, and the
+check reads as failed with ``check_expired``."""
+CHECK_RETENTION_SECONDS: Final = 7 * 24 * 3600
+"""How long a row is kept after its check ended."""
+
+CheckKind = Literal["package", "version"]
+CheckState = Literal["queued", "running", "done", "failed"]
+CheckFailure = Literal[
+    "adapter_unavailable",
+    "credential_unavailable",
+    "check_expired",
+    "orchestration_unavailable",
+    "internal_error",
+]
+CHECK_FAILURES: Final[tuple[str, ...]] = (
+    "adapter_unavailable",
+    "credential_unavailable",
+    "check_expired",
+    "orchestration_unavailable",
+    "internal_error",
+)
+
+TABLE: Final = "destination_check_jobs"
+_FIELDS: Final = (
+    "check_id",
+    "actor",
+    "kind",
+    "config_id",
+    "registry_version",
+    "package",
+    "package_checksum",
+    "destination_name",
+    "credential_name",
+    "branch",
+    "page_offset",
+    "page_limit",
+    "state",
+    "created_at",
+    "claimed_at",
+    "claim_expires_at",
+    "claiming_worker_id",
+    "flow_run_id",
+    "verifier",
+    "ended_at",
+    "result",
+    "failure",
+)
+_SELECT: Final = f"SELECT {', '.join(_FIELDS)} FROM {TABLE} WHERE check_id = ?"  # noqa: S608 - module constants only.
+_INSERT: Final = f"INSERT INTO {TABLE} ({', '.join(_FIELDS)}) VALUES ({', '.join('?' for _ in _FIELDS)})"  # noqa: S608 - module constants only.
+_DELETE_ENDED: Final = f"DELETE FROM {TABLE} WHERE ended_at IS NOT NULL AND ended_at < ?"  # noqa: S608 - module constants only.
+_CLAIM: Final = (
+    f"UPDATE {TABLE} SET state = 'running', claimed_at = ?, claim_expires_at = ?, "  # noqa: S608 - module constants only.
+    "claiming_worker_id = ?, flow_run_id = ?, verifier = ? WHERE check_id = ? AND state = 'queued'"
+)
+_CLAIMED: Final = "check_id = ? AND state = 'running' AND claiming_worker_id = ? AND flow_run_id = ? AND verifier = ?"
+_FINISH: Final = (
+    f"UPDATE {TABLE} SET state = ?, ended_at = ?, result = ?, failure = ?, package = NULL "  # noqa: S608 - module constants only.
+    f"WHERE {_CLAIMED}"
+)
+_FAIL_UNCLAIMED: Final = (
+    f"UPDATE {TABLE} SET state = 'failed', ended_at = ?, failure = ?, package = NULL "  # noqa: S608 - module constants only.
+    "WHERE check_id = ? AND state = ?"
+)
+_LOCK: Final = f"UPDATE {TABLE} SET state = state WHERE check_id = ?"  # noqa: S608 - module constants only.
+
+SCHEMA: Final = f"""
+CREATE TABLE IF NOT EXISTS {TABLE} (
+    check_id TEXT PRIMARY KEY,
+    actor TEXT NOT NULL,
+    kind TEXT NOT NULL CHECK (kind IN ('package', 'version')),
+    config_id TEXT, registry_version INTEGER, package TEXT,
+    package_checksum TEXT NOT NULL, destination_name TEXT NOT NULL, credential_name TEXT, branch TEXT,
+    page_offset INTEGER NOT NULL, page_limit INTEGER NOT NULL,
+    state TEXT NOT NULL CHECK (state IN ('queued', 'running', 'done', 'failed')),
+    created_at TEXT NOT NULL, claimed_at TEXT, claim_expires_at TEXT, claiming_worker_id TEXT, flow_run_id TEXT,
+    verifier TEXT, ended_at TEXT, result TEXT, failure TEXT
+);
+"""
+
+
+@dataclass(frozen=True)
+class DestinationCheckJob:  # pylint: disable=too-many-instance-attributes
+    """One destination check job and its state.
+
+    ``kind`` is ``package`` for a check of a package that is not registered (``package`` holds it until the
+    check ends) and ``version`` for a check of a registered version (``config_id`` and
+    ``registry_version``). ``credential_name`` is the stored credential that the destination of the checked
+    package names, or ``None``: the only credential the Sync API releases to the claim of the job.
+    ``branch`` is the Infrahub branch of the check, ``None`` for the declared branch or for a destination
+    without branches. ``page_offset`` and ``page_limit`` page the findings of the result as the request that
+    queued the check asked. ``actor`` is the account that started the check.
+
+    ``result`` is the body of the finished check before paging: the findings, the schema fingerprint and
+    how the destination read ended. ``failure`` is one of :data:`CHECK_FAILURES` for a failed check.
+    ``verifier`` is the digest of the claim proof, never the proof.
+    """
+
+    check_id: str
+    actor: str
+    kind: CheckKind
+    config_id: str | None
+    registry_version: int | None
+    package: Mapping[str, Any] | None
+    package_checksum: str
+    destination_name: str
+    credential_name: str | None
+    branch: str | None
+    page_offset: int
+    page_limit: int
+    state: CheckState
+    created_at: datetime
+    claimed_at: datetime | None = None
+    claim_expires_at: datetime | None = None
+    claiming_worker_id: str | None = None
+    flow_run_id: str | None = None
+    verifier: str | None = None
+    ended_at: datetime | None = None
+    result: Mapping[str, Any] | None = None
+    failure: CheckFailure | None = None
+
+
+def _time(value: object) -> datetime | None:
+    return None if value is None else datetime.fromisoformat(str(value))
+
+
+def _json(value: object) -> Mapping[str, Any] | None:
+    return None if value is None else cast("Mapping[str, Any]", json.loads(str(value)))
+
+
+def _from_row(row: Sequence[Any]) -> DestinationCheckJob:
+    created_at = _time(row[13])
+    assert created_at is not None
+    return DestinationCheckJob(
+        check_id=str(row[0]),
+        actor=str(row[1]),
+        kind=cast("CheckKind", str(row[2])),
+        config_id=None if row[3] is None else str(row[3]),
+        registry_version=None if row[4] is None else int(row[4]),
+        package=_json(row[5]),
+        package_checksum=str(row[6]),
+        destination_name=str(row[7]),
+        credential_name=None if row[8] is None else str(row[8]),
+        branch=None if row[9] is None else str(row[9]),
+        page_offset=int(row[10]),
+        page_limit=int(row[11]),
+        state=cast("CheckState", str(row[12])),
+        created_at=created_at,
+        claimed_at=_time(row[14]),
+        claim_expires_at=_time(row[15]),
+        claiming_worker_id=None if row[16] is None else str(row[16]),
+        flow_run_id=None if row[17] is None else str(row[17]),
+        verifier=None if row[18] is None else str(row[18]),
+        ended_at=_time(row[19]),
+        result=_json(row[20]),
+        failure=None if row[21] is None else cast("CheckFailure", str(row[21])),
+    )
+
+
+def _stored(value: datetime | None) -> str | None:
+    return None if value is None else stored_time(value)
+
+
+def _dumped(value: Mapping[str, Any] | None) -> str | None:
+    return None if value is None else json.dumps(value, sort_keys=True, separators=(",", ":"))
+
+
+def holds_claim(
+    job: DestinationCheckJob, *, worker_id: str, flow_run_id: str, digest: str | None, now: datetime
+) -> bool:
+    """Return whether this worker execution, with the verifier ``digest``, holds the running claim of ``job`` at ``now``."""
+    if digest is None or job.state != "running" or job.claim_expires_at is None:
+        return False
+    return (job.claiming_worker_id, job.flow_run_id, job.verifier) == (worker_id, flow_run_id, digest) and (
+        now < job.claim_expires_at
+    )
+
+
+def create_check(cursor: _Cursor, sql: Sql, job: DestinationCheckJob, *, remove_ended_before: datetime) -> None:
+    """Write a new queued row, and remove the rows that ended before ``remove_ended_before``."""
+    cursor.execute(sql(_DELETE_ENDED), (stored_time(remove_ended_before),))
+    cursor.execute(
+        sql(_INSERT),
+        (
+            job.check_id,
+            job.actor,
+            job.kind,
+            job.config_id,
+            job.registry_version,
+            _dumped(job.package),
+            job.package_checksum,
+            job.destination_name,
+            job.credential_name,
+            job.branch,
+            job.page_offset,
+            job.page_limit,
+            job.state,
+            stored_time(job.created_at),
+            _stored(job.claimed_at),
+            _stored(job.claim_expires_at),
+            job.claiming_worker_id,
+            job.flow_run_id,
+            job.verifier,
+            _stored(job.ended_at),
+            _dumped(job.result),
+            job.failure,
+        ),
+    )
+
+
+def read_check(cursor: _Cursor, sql: Sql, check_id: str, *, lock: bool = False) -> DestinationCheckJob | None:
+    """Return the row of one check, or ``None``; with ``lock``, hold the row until the transaction ends."""
+    if lock:
+        cursor.execute(sql(_LOCK), (check_id,))
+    cursor.execute(sql(_SELECT), (check_id,))
+    row = cursor.fetchone()
+    return None if row is None else _from_row(row)
+
+
+def claim_check(  # pylint: disable=too-many-arguments
+    cursor: _Cursor,
+    sql: Sql,
+    check_id: str,
+    *,
+    worker_id: str,
+    flow_run_id: str,
+    verifier: str,
+    claimed_at: datetime,
+    expires_at: datetime,
+) -> bool:
+    """Give a queued check to one worker execution; ``False`` when it is not queued."""
+    cursor.execute(
+        sql(_CLAIM),
+        (stored_time(claimed_at), stored_time(expires_at), worker_id, flow_run_id, verifier, check_id),
+    )
+    return cursor.rowcount == 1
+
+
+def finish_check(  # pylint: disable=too-many-arguments
+    cursor: _Cursor,
+    sql: Sql,
+    check_id: str,
+    *,
+    worker_id: str,
+    flow_run_id: str,
+    verifier: str,
+    ended_at: datetime,
+    result: Mapping[str, Any] | None,
+    failure: CheckFailure | None,
+) -> bool:
+    """End a running check of this claim with its result or its failure; ``False`` when the claim is not held."""
+    state = "failed" if failure is not None else "done"
+    cursor.execute(
+        sql(_FINISH),
+        (state, stored_time(ended_at), _dumped(result), failure, check_id, worker_id, flow_run_id, verifier),
+    )
+    return cursor.rowcount == 1
+
+
+def fail_check(
+    cursor: _Cursor, sql: Sql, check_id: str, *, from_state: CheckState, failure: CheckFailure, ended_at: datetime
+) -> bool:
+    """End a check that is still in ``from_state`` with ``failure``; ``False`` when it moved on."""
+    cursor.execute(sql(_FAIL_UNCLAIMED), (stored_time(ended_at), failure, check_id, from_state))
+    return cursor.rowcount == 1
