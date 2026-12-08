@@ -573,8 +573,8 @@ def _accumulate_destination_branch(adapter: Any, *, secrets: Sequence[str]) -> l
     """Report ``destination.settings.branch`` for a destination without branches (spec 036, FR-013).
 
     Only the destination adapter named exactly ``infrahub`` has branches, so the setting names a
-    branch that no run of any other destination uses. It needs only the name of the adapter, so
-    it is reported also for an adapter with no declaration.
+    branch that no run of any other destination uses. Like every other setting check, it runs only
+    for an adapter that has a declaration: an unknown adapter reports ``missing-adapter`` alone.
     """
     if destination_has_branches(adapter.name) or "branch" not in (adapter.settings or {}):
         return []
@@ -607,8 +607,6 @@ def _accumulate(
     )
     for role, adapter, declaration in roles:
         accumulated.extend(_from_check(role, _accumulate_adapter_override(adapter, role=role)))
-        if role == "destination":
-            accumulated.extend(_from_check(role, _accumulate_destination_branch(adapter, secrets=secrets)))
         if declaration is None:
             # Settings cannot be judged against a surface that does not exist, so this role
             # reports exactly one finding and the rest of the package is unaffected.
@@ -628,6 +626,8 @@ def _accumulate(
                 )
             )
             continue
+        if role == "destination":
+            accumulated.extend(_from_check(role, _accumulate_destination_branch(adapter, secrets=secrets)))
         accumulated.extend(
             _from_check(
                 role,

@@ -40,7 +40,8 @@ if TYPE_CHECKING:
 
 pytestmark = pytest.mark.registered_declarations_only
 
-_ADAPTER_MODULES = (PEERINGMANAGER_MODULE, "infrahub_sync_sample")
+# The module of the adapter project, the in-memory test destination and the test source adapter.
+_ADAPTER_MODULES = (PEERINGMANAGER_MODULE, "tests.helpers.external_destination", "infrahub_sync_sample")
 
 
 def _adapter_modules() -> set[str]:

@@ -75,3 +75,16 @@ def test_a_branch_setting_of_the_infrahub_destination_is_no_finding() -> None:
     findings = collect_findings(package(data), declarations=_declarations())
 
     assert "destination-branch-unsupported" not in {finding.code for finding in findings}
+
+
+def test_a_branch_setting_of_an_unknown_destination_reports_only_the_missing_adapter() -> None:
+    data = package_data()
+    data["configuration"]["destination"] = {"name": "Infrahub", "settings": {"branch": "import"}}
+
+    findings = collect_findings(package(data), declarations=_declarations())
+
+    assert [
+        (finding.code, finding.location)
+        for finding in findings
+        if finding.location.startswith("/configuration/destination")
+    ] == [("missing-adapter", "/configuration/destination")]

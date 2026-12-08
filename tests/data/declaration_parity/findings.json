@@ -4714,12 +4714,6 @@
         "location": "/configuration/destination",
         "message": "adapter 'mockdb' has no configuration capability declaration",
         "severity": "error"
-      },
-      {
-        "code": "destination-branch-unsupported",
-        "location": "/configuration/destination/settings/branch",
-        "message": "destination adapter 'mockdb' has no branches; remove destination.settings.branch",
-        "severity": "error"
       }
     ],
     "omission_warnings": [],
@@ -6913,12 +6907,6 @@
         "code": "missing-adapter",
         "location": "/configuration/destination",
         "message": "adapter 'mockdb' has no configuration capability declaration",
-        "severity": "error"
-      },
-      {
-        "code": "destination-branch-unsupported",
-        "location": "/configuration/destination/settings/branch",
-        "message": "destination adapter 'mockdb' has no branches; remove destination.settings.branch",
         "severity": "error"
       }
     ],
