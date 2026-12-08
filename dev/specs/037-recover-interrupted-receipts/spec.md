@@ -94,7 +94,9 @@ then sends a request on the same run, such as `runs cancel` or `runs resume`.
   schedules match Prefect's schedule and run requests submit a flow run. A retry with the same
   key does not create a second Prefect schedule or a second flow run.
 - **The answer depends on Prefect.** A schedule answer records whether Prefect matched the store.
-  A retry after a stop returns an answer that says what is true at the time of the retry.
+  When the stop came before the match, the stored answer says that Prefect has not matched. A
+  retry returns that answer and runs the match again, as a replay does today, so Prefect matches
+  the store after the retry.
 - **Receipts stuck before the upgrade.** This spec does not repair receipts that a V3 alpha left
   `processing` before this change. See Assumptions.
 
