@@ -368,7 +368,10 @@ def test_validating_the_netbox_package_reads_no_source(
     transcript = evidence_dir / "netbox-package-zero-source-http.jsonl"
     with authenticated_client(smoke_env, transcript=transcript) as api:
         version = _register_over_http(api, package)
-        assert version["declared_content"]["configuration"]["source"]["settings"]["url"] == source_sink
+        # A registration answers with a reference to the version, without its package (spec 007).
+        stored = api.get(f"/configs/{version['config_id']}/versions/{version['registry_version']}")
+        assert stored.status_code == 200, stored.text
+        assert stored.json()["declared_content"]["configuration"]["source"]["settings"]["url"] == source_sink
         report = api.post(f"/configs/{version['config_id']}/versions/{version['registry_version']}/validate")
         assert report.status_code == 200, report.text
         assert report.json()["findings"] == [], report.text
@@ -380,6 +383,7 @@ def test_validating_the_netbox_package_reads_no_source(
     ]
     assert exchanges == [
         ("POST", "/api/configs", 201),
+        ("GET", f"/api/configs/{version['config_id']}/versions/{version['registry_version']}", 200),
         ("POST", f"/api/configs/{version['config_id']}/versions/{version['registry_version']}/validate", 200),
     ]
     assert (
