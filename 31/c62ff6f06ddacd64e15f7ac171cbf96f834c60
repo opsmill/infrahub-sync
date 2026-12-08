@@ -1,0 +1,44 @@
+AGENTS.md
+  s_f029e0e96f516c::t_5e6be49439069b 130
+changelog/+sync-confirmation.added.md
+  s_f029e0e96f516c::t_5e6be49439069b 1
+docs/docs/reference/cli.mdx
+  s_f029e0e96f516c::t_5e6be49439069b 44,138,156
+tests/cli/test_failure_output.py
+  s_f029e0e96f516c::t_4d424f7a9aec82 117
+infrahub_sync/cli.py
+  s_f029e0e96f516c::t_055927b6c01abc 104,2113,2117-2118,2145-2166,2224,2226-2241,2254
+tests/cli/test_client_commands.py
+  s_f029e0e96f516c::t_78d8043b584474 3556-3621
+  s_f029e0e96f516c::t_5be743e209c9f6 745
+  s_f029e0e96f516c::t_4d424f7a9aec82 690,721,936,1099,1777,1799,1826,1854,1875,2034,2680,2924
+docs/docs/migrating-from-netbox-or-nautobot.mdx
+  s_f029e0e96f516c::t_b9cae0216cadcb 203-204
+docs/docs/orchestration.mdx
+  s_f029e0e96f516c::t_b9cae0216cadcb 484-486
+docs/docs/readme.mdx
+  s_f029e0e96f516c::t_b9cae0216cadcb 66-67
+tests/cli/test_apply_confirm_left_out.py
+  s_f029e0e96f516c::t_4d424f7a9aec82 109,125
+docs/docs/running-a-sync.mdx
+  s_f029e0e96f516c::t_b9cae0216cadcb 965,968-972
+  s_f029e0e96f516c::t_2c55f029accb27 973
+docs/docs/tutorials/netbox-demo-to-infrahub.mdx
+  s_f029e0e96f516c::t_b9cae0216cadcb 340-341
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "31c62ff6f06ddacd64e15f7ac171cbf96f834c60",
+  "prompts": {},
+  "sessions": {
+    "s_f029e0e96f516c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f5607306-e3e7-4a52-bd7f-4f555dc38226",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
