@@ -161,6 +161,13 @@ stop between the two leaves the first body, which says that Prefect has not matc
 returns it and runs the match again, as a replay does today (`_replayed`). The `503
 orchestration-unavailable` answer stays as today.
 
+**Correction after review.** A retry now completes the replacement. When the stored body still says
+`prefect_synced` false and the match with Prefect succeeds, the retry replaces the stored body with
+the body read after the match and returns it, as the first attempt would have done. Later retries
+return that body unchanged. A stored body that says `prefect_synced` true is returned unchanged, so
+an ordinary replay still returns the first answer (SC-004). When the match fails, the retry answers
+`503 orchestration-unavailable` and leaves the stored body as it is.
+
 **Alternative considered.** Answering the retry with a body read at the time of the retry:
 rejected, because a replay would then differ from the first answer (`next_start_at` moves), which
 changes the replay tests (SC-004).

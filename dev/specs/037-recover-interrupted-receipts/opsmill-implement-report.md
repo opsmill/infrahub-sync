@@ -64,8 +64,8 @@ so the diff holds only this spec's changes).
 | --- | --- | --- | --- |
 | pre-existing | `infrahub_sync/service/schedules.py` (`create`) | The receipt was claimed before the `try`/`finally` that releases it; an error while building the record left it `processing` for 15 minutes | Fixed in `f45147c30`: the record is built inside the `try` |
 | nit | `infrahub_sync/product_store/store.py` (`_require_append_owner`) | The same-flow-run branch could not run, because `_raise_if_own_execution` raises first | Fixed in `f45147c30`: branch removed, docstring points to the real check |
-| nit | `infrahub_sync/service/config_routes.py` | A registration whose transaction committed still answers `503` and records `unavailable` if the read-back after the commit fails; the retry replays `201` | Deferred: matches FR-007 and the test that pins it; the first answer is wrong but the retry is correct |
-| nit | `infrahub_sync/service/schedules.py` (`_replayed`) | After a stop before the body replacement, every replay returns the stored first body (`prefect_synced: false`) even after the match succeeds | Deferred: this is the decision of research R5 (a replay returns the stored answer, so replays stay identical); revisit if operators need the refreshed body |
+| nit | `infrahub_sync/service/config_routes.py` | A registration whose transaction committed still answers `503` and records `unavailable` if the read-back after the commit fails; the retry replays `201` | Fixed in cf35cd618: with a stored answer, the registration returns the configuration that the transaction read to build the answer and reads nothing after the commit, so the first attempt answers `201` and records only `accepted` |
+| nit | `infrahub_sync/service/schedules.py` (`_replayed`) | After a stop before the body replacement, every replay returns the stored first body (`prefect_synced: false`) even after the match succeeds | Fixed in 455c2be55: when the stored body still says `prefect_synced` false and the match succeeds, the replay replaces it with the body read after the match and returns it; later replays return that body unchanged (research R5) |
 
 ## 5. Autonomous decisions
 
