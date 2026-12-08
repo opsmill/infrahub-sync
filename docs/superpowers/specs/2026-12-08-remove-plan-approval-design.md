@@ -193,4 +193,5 @@ match.
   `INFRAHUB_SYNC_REQUIRE_APPROVAL` set.
 - A final `git grep -i approv` over the tracked files, outside `dev/specs/archive/`, the
   changelog and the superseded ADRs, to confirm that nothing about plan approval remains.
-  Infrahub's proposed change state `approved` is the expected exception.
+  Two exceptions are expected: Infrahub's proposed change state `approved`, and the decision
+  `approve` / `decline` on a role request (spec 034), which is not plan approval.
