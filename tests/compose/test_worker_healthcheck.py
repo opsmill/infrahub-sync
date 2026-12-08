@@ -38,3 +38,15 @@ def test_the_api_healthcheck_stays_on_the_version_route(path: Path) -> None:
     test = _services(path)["sync-api"]["healthcheck"]["test"]
 
     assert any("/api/version" in part for part in test)
+
+
+@pytest.mark.parametrize(
+    "path",
+    [*COMPOSE_FILES, REPO_ROOT / "infrahub_sync" / "testcontainers" / "docker-compose.yml"],
+    ids=lambda path: str(path.relative_to(REPO_ROOT)),
+)
+def test_the_api_healthcheck_ignores_the_proxy_variables(path: Path) -> None:
+    """`sync-api` gets the proxy variables; its loopback healthcheck must not go through the proxy."""
+    test = _services(path)["sync-api"]["healthcheck"]["test"]
+
+    assert any("httpx.get(" in part and "trust_env=False" in part for part in test), test
