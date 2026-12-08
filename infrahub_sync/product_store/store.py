@@ -525,9 +525,10 @@ _COLUMNS_ADDED_SINCE_AN_EARLIER_BUILD: dict[str, tuple[str, ...]] = {
     # Spec 031: the history of an earlier build of this branch, before the option of a reserved name (T181).
     "adapter_history": ("reserved_name_override",),
 }
-# The columns that this build no longer has, in a table that an earlier build of this branch
-# created (spec 031, data-model.md). Such a column has no value in a row that this build writes,
-# so start-up refuses the database before it writes anything.
+# The columns that this build no longer has, in a table that an earlier build created: the
+# signature columns of a development build of spec 031 (data-model.md), and the plan approval
+# columns that every earlier alpha created (spec 035, ADR 0071). Such a column has no value in a
+# row that this build writes, so start-up refuses the database before it writes anything.
 _COLUMNS_REMOVED_SINCE_AN_EARLIER_BUILD: dict[str, tuple[str, ...]] = {
     "adapter_versions": ("signature_state", "signature_key_id"),
     "product_runs": ("approved_by", "approved_at", "approved_checksum", "approval_reason"),

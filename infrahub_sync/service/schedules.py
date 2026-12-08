@@ -739,7 +739,7 @@ class ScheduleService:  # pylint: disable=too-many-instance-attributes
             if schedule.state == "active":
                 return schedule
             reason = schedule.state_reason
-            if reason == "owner-not-found" and self._reason_holds(schedule, reason):
+            if reason == "owner-not-found" and self._owner_missing(schedule):
                 raise self._stopped_refusal(context.of(schedule), reason)
             # A paused schedule, or a stopped one whose stored reason no longer holds (also
             # `repeated-failures`), that cannot run is stopped with the reason that holds now
@@ -834,14 +834,13 @@ class ScheduleService:  # pylint: disable=too-many-instance-attributes
                 await asyncio.sleep(_STOP_RETRY_SECONDS)
         await self._matched(step="start")
 
-    def _reason_holds(self, schedule: ScheduleRecord, reason: _StopReason) -> bool:
-        """Return whether one reason to stop the schedule holds now."""
-        del reason
+    def _owner_missing(self, schedule: ScheduleRecord) -> bool:
+        """Return whether the owner of the schedule is disabled or deleted now (``owner-not-found``)."""
         return self._resolver.principal_of(schedule.owner) is None
 
     def _stop_reason(self, schedule: ScheduleRecord) -> _StopReason | None:
         """Return the reason for which the Sync API stops the schedule when it starts, or ``None``."""
-        if self._reason_holds(schedule, "owner-not-found"):
+        if self._owner_missing(schedule):
             return "owner-not-found"
         return None
 
