@@ -1871,6 +1871,7 @@ class _RunStore(Protocol):  # pylint: disable=too-many-public-methods
         actor: str,
         now: datetime | None = None,
         event_for: Callable[[StoredCredential], AuditEvent] | None = None,
+        answer: ReceiptAnswer[StoredCredential] | None = None,
     ) -> StoredCredential: ...
 
     def lookup_stored_credential(self, name: str) -> StoredCredential | None: ...
@@ -1886,6 +1887,7 @@ class _RunStore(Protocol):  # pylint: disable=too-many-public-methods
         actor: str,
         now: datetime | None = None,
         event_for: Callable[[StoredCredential], AuditEvent] | None = None,
+        answer: ReceiptAnswer[StoredCredential] | None = None,
     ) -> StoredCredential: ...
 
     def set_stored_credential_description(
@@ -1896,10 +1898,15 @@ class _RunStore(Protocol):  # pylint: disable=too-many-public-methods
         actor: str,
         now: datetime | None = None,
         event_for: Callable[[StoredCredential], AuditEvent] | None = None,
+        answer: ReceiptAnswer[StoredCredential] | None = None,
     ) -> StoredCredential: ...
 
     def delete_stored_credential(
-        self, *, name: str, event_for: Callable[[StoredCredential], AuditEvent] | None = None
+        self,
+        *,
+        name: str,
+        event_for: Callable[[StoredCredential], AuditEvent] | None = None,
+        answer: ReceiptAnswer[StoredCredential] | None = None,
     ) -> StoredCredential: ...
 
     def lookup_stored_credential_revision(
@@ -6463,7 +6470,7 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
                 self._insert_event(cursor, event)
             return cleared
 
-    def create_stored_credential(
+    def create_stored_credential(  # pylint: disable=too-many-arguments
         self,
         *,
         name: str,
@@ -6473,20 +6480,29 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
         actor: str,
         now: datetime | None = None,
         event_for: Callable[[StoredCredential], AuditEvent] | None = None,
+        answer: ReceiptAnswer[StoredCredential] | None = None,
     ) -> StoredCredential:
         """Create a credential and its revision 1, and the event ``event_for`` builds, in one transaction.
 
         ``encrypt`` is called with the new identifier and revision 1 inside the transaction.
 
+        With ``answer``, the transaction first locks the claimed receipt and checks its claim time,
+        and at its end stores the answer, built from the returned credential, on the receipt
+        (spec 037).
+
         Raises:
             StoredCredentialInvalidError: the name, the description or the set of fields breaks a rule.
             CredentialNameTakenError: a credential already has this name.
             CredentialIdentifierAllocationError: every generated identifier was already in use.
+            ReceiptClaimLostError: ``answer`` is set and the receipt no longer holds its claim
+                time. Nothing was written.
         """
         created_at = _now(now)
         for _attempt in range(_CREDENTIAL_IDENTIFIER_ATTEMPTS):
             try:
                 with self._transaction() as cursor:
+                    if answer is not None:
+                        self._lock_claimed_receipt(cursor, answer)
                     credential = credential_statements.create_credential(
                         cursor,
                         self._sql,
@@ -6499,7 +6515,7 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
                     )
                     if event_for is not None:
                         self._insert_event(cursor, event_for(credential))
-                    return credential
+                    return self._answered(cursor, answer, credential)
             except Exception as exc:  # pylint: disable=broad-exception-caught
                 # DB-API drivers do not share an integrity-error base class;
                 # inspect only documented SQLite/PostgreSQL uniqueness markers.
@@ -6535,22 +6551,31 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
         actor: str,
         now: datetime | None = None,
         event_for: Callable[[StoredCredential], AuditEvent] | None = None,
+        answer: ReceiptAnswer[StoredCredential] | None = None,
     ) -> StoredCredential:
         """Write the next revision of a credential with the whole new set of fields, in one transaction.
 
         ``encrypt`` is called with the identifier and the next revision once the row is locked.
 
+        With ``answer``, the transaction first locks the claimed receipt and checks its claim time,
+        and at its end stores the answer, built from the returned credential, on the receipt
+        (spec 037).
+
         Raises:
             StoredCredentialInvalidError: the set of fields breaks a rule.
             StoredCredentialNotFoundError: no credential has this name.
+            ReceiptClaimLostError: ``answer`` is set and the receipt no longer holds its claim
+                time. Nothing was written.
         """
         with self._transaction() as cursor:
+            if answer is not None:
+                self._lock_claimed_receipt(cursor, answer)
             credential = credential_statements.change_value(
                 cursor, self._sql, name=name, fields=fields, encrypt=encrypt, actor=actor, now=_now(now)
             )
             if event_for is not None:
                 self._insert_event(cursor, event_for(credential))
-            return credential
+            return self._answered(cursor, answer, credential)
 
     def set_stored_credential_description(
         self,
@@ -6560,29 +6585,45 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
         actor: str,
         now: datetime | None = None,
         event_for: Callable[[StoredCredential], AuditEvent] | None = None,
+        answer: ReceiptAnswer[StoredCredential] | None = None,
     ) -> StoredCredential:
         """Replace the description of a credential; its revision stays.
+
+        With ``answer``, the transaction first locks the claimed receipt and checks its claim time,
+        and at its end stores the answer, built from the returned credential, on the receipt
+        (spec 037).
 
         Raises:
             StoredCredentialInvalidError: the description is too long.
             StoredCredentialNotFoundError: no credential has this name.
+            ReceiptClaimLostError: ``answer`` is set and the receipt no longer holds its claim
+                time. Nothing was written.
         """
         with self._transaction() as cursor:
+            if answer is not None:
+                self._lock_claimed_receipt(cursor, answer)
             credential = credential_statements.set_description(
                 cursor, self._sql, name=name, description=description, actor=actor, now=_now(now)
             )
             if event_for is not None:
                 self._insert_event(cursor, event_for(credential))
-            return credential
+            return self._answered(cursor, answer, credential)
 
     def delete_stored_credential(
-        self, *, name: str, event_for: Callable[[StoredCredential], AuditEvent] | None = None
+        self,
+        *,
+        name: str,
+        event_for: Callable[[StoredCredential], AuditEvent] | None = None,
+        answer: ReceiptAnswer[StoredCredential] | None = None,
     ) -> StoredCredential:
         """Delete a credential that nothing current names, with its revisions and the event, in one transaction.
 
         The transaction locks the credential row first, as a registration that names the
         credential does, and as a schedule does that is created or changed to pin a version that
-        names it, so the two cannot both pass their check (research R8, critique E4).
+        names it, so the two cannot both pass their check (research R8, critique E4). With
+        ``answer``, it locks the claimed receipt before the credential row, checks its claim time,
+        and at its end stores the answer, built from the deleted credential, on the receipt
+        (spec 037).
 
         Returns:
             The credential as it was before the deletion.
@@ -6591,12 +6632,16 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
             StoredCredentialNotFoundError: no credential has this name.
             CredentialInUseError: the latest version of a configuration, or a schedule that is
                 not deleted, names the credential. Nothing was removed and no event was written.
+            ReceiptClaimLostError: ``answer`` is set and the receipt no longer holds its claim
+                time. Nothing was written.
         """
         with self._transaction() as cursor:
+            if answer is not None:
+                self._lock_claimed_receipt(cursor, answer)
             credential = credential_statements.delete_credential(cursor, self._sql, name)
             if event_for is not None:
                 self._insert_event(cursor, event_for(credential))
-            return credential
+            return self._answered(cursor, answer, credential)
 
     def lookup_stored_credential_revision(self, credential_id: str, revision: int) -> StoredCredentialRevision | None:
         """Return one revision of a credential, with its key identifier, nonce and ciphertext."""
@@ -9188,6 +9233,7 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
         actor: str,
         now: datetime | None = None,
         event_for: Callable[[StoredCredential], AuditEvent] | None = None,
+        answer: ReceiptAnswer[StoredCredential] | None = None,
         secrets: Sequence[str] = (),
     ) -> StoredCredential:
         """Create a credential and its revision 1 from the value ``encrypt`` encrypts.
@@ -9196,9 +9242,15 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
         ``encrypt`` is called with the new identifier and revision 1 inside the transaction, and
         the secret-safe event that ``event_for`` builds is written in the same transaction.
 
+        With ``answer``, the answer of the request is stored on its claimed receipt in the same
+        transaction, redacted with ``secrets`` (spec 037). Its ``body_for`` runs inside the open
+        transaction and must make no store call.
+
         Raises:
             StoredCredentialInvalidError: the name, the description or the set of fields breaks a rule.
             CredentialNameTakenError: a credential already has this name.
+            ReceiptClaimLostError: ``answer`` is set and a newer attempt claimed the receipt.
+                Nothing was written.
         """
         return self._records.create_stored_credential(
             name=name,
@@ -9208,6 +9260,7 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
             actor=actor,
             now=now,
             event_for=_redacted_event_for(event_for, secrets),
+            answer=_redacted_receipt_answer(answer, secrets),
         )
 
     def lookup_stored_credential(self, name: str) -> StoredCredential | None:
@@ -9227,15 +9280,22 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
         actor: str,
         now: datetime | None = None,
         event_for: Callable[[StoredCredential], AuditEvent] | None = None,
+        answer: ReceiptAnswer[StoredCredential] | None = None,
         secrets: Sequence[str] = (),
     ) -> StoredCredential:
         """Write the next revision of a credential with the whole new set of fields.
 
         ``encrypt`` is called with the identifier and the next revision once the row is locked.
 
+        With ``answer``, the answer of the request is stored on its claimed receipt in the same
+        transaction, redacted with ``secrets`` (spec 037). Its ``body_for`` runs inside the open
+        transaction and must make no store call.
+
         Raises:
             StoredCredentialInvalidError: the set of fields breaks a rule.
             StoredCredentialNotFoundError: no credential has this name.
+            ReceiptClaimLostError: ``answer`` is set and a newer attempt claimed the receipt.
+                Nothing was written.
         """
         return self._records.change_stored_credential_value(
             name=name,
@@ -9244,6 +9304,7 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
             actor=actor,
             now=now,
             event_for=_redacted_event_for(event_for, secrets),
+            answer=_redacted_receipt_answer(answer, secrets),
         )
 
     def set_stored_credential_description(
@@ -9254,13 +9315,20 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
         actor: str,
         now: datetime | None = None,
         event_for: Callable[[StoredCredential], AuditEvent] | None = None,
+        answer: ReceiptAnswer[StoredCredential] | None = None,
         secrets: Sequence[str] = (),
     ) -> StoredCredential:
         """Replace the description of a credential; its revision stays.
 
+        With ``answer``, the answer of the request is stored on its claimed receipt in the same
+        transaction, redacted with ``secrets`` (spec 037). Its ``body_for`` runs inside the open
+        transaction and must make no store call.
+
         Raises:
             StoredCredentialInvalidError: the description is too long.
             StoredCredentialNotFoundError: no credential has this name.
+            ReceiptClaimLostError: ``answer`` is set and a newer attempt claimed the receipt.
+                Nothing was written.
         """
         return self._records.set_stored_credential_description(
             name=name,
@@ -9268,6 +9336,7 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
             actor=actor,
             now=now,
             event_for=_redacted_event_for(event_for, secrets),
+            answer=_redacted_receipt_answer(answer, secrets),
         )
 
     def delete_stored_credential(
@@ -9275,11 +9344,16 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
         *,
         name: str,
         event_for: Callable[[StoredCredential], AuditEvent] | None = None,
+        answer: ReceiptAnswer[StoredCredential] | None = None,
         secrets: Sequence[str] = (),
     ) -> StoredCredential:
         """Delete a credential that nothing current names, with every revision (FR-010).
 
         The secret-safe event that ``event_for`` builds is written in the same transaction.
+
+        With ``answer``, the answer of the request is stored on its claimed receipt in the same
+        transaction, redacted with ``secrets`` (spec 037). Its ``body_for`` runs inside the open
+        transaction and must make no store call.
 
         Returns:
             The credential as it was before the deletion.
@@ -9288,8 +9362,14 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
             StoredCredentialNotFoundError: no credential has this name.
             CredentialInUseError: the latest version of a configuration, or a schedule that is
                 not deleted, names the credential.
+            ReceiptClaimLostError: ``answer`` is set and a newer attempt claimed the receipt.
+                Nothing was written.
         """
-        return self._records.delete_stored_credential(name=name, event_for=_redacted_event_for(event_for, secrets))
+        return self._records.delete_stored_credential(
+            name=name,
+            event_for=_redacted_event_for(event_for, secrets),
+            answer=_redacted_receipt_answer(answer, secrets),
+        )
 
     def lookup_stored_credential_revision(self, credential_id: str, revision: int) -> StoredCredentialRevision | None:
         """Return one revision of a credential, with its key identifier, nonce and ciphertext."""
