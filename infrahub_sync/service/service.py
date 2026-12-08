@@ -1364,7 +1364,13 @@ class RunService:  # pylint: disable=too-many-public-methods  # the routes and t
                     mutation_id=receipt.receipt_id,
                 )
             stored_ids = {event.event_id for event in self._projection.audit_events(run_id)}
-            if not any(event.event_id in stored_ids for event in refusal_events.values()):
+            if completed.response_status == 202:
+                # Another attempt with the same key acknowledged the cancellation first and wrote
+                # its accepted event, so this attempt returns that answer as a replay (spec 037 R6).
+                self._audit(
+                    run_id, actor=principal.actor, operation="cancel", reason=request.reason, outcome="replayed"
+                )
+            elif not any(event.event_id in stored_ids for event in refusal_events.values()):
                 # Another writer (the worker's result or the recovery deadline) answered the
                 # request first, so its refusal has no event yet.
                 self._audit(
