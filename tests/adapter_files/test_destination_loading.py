@@ -13,7 +13,7 @@ source adapter is the test adapter ``sample``.
 from __future__ import annotations
 
 import sys
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
@@ -89,7 +89,7 @@ class Site:
                 operation="plan",
                 configuration_reference="sha256:configuration",
                 actor=ADMIN,
-                started_at=datetime(2026, 12, 8, 9, 0, tzinfo=timezone.utc),
+                started_at=datetime(2026, 12, 8, 9, 0, tzinfo=UTC),
                 phase="submitted",
             )
         )
