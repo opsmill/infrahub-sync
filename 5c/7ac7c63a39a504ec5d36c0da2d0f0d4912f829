@@ -1,0 +1,45 @@
+AGENTS.md
+  s_a92f64a5701aea::t_c4e9e8dbcbec87 118,287
+changelog/+adapters-moved-out.removed.md
+  s_a92f64a5701aea::t_0ea53c86ed0218 4
+changelog/+adapters-remove.added.md
+  s_a92f64a5701aea::t_7bbd221ecad1a3 1
+changelog/+wheel-link-percent-encoded.fixed.md
+  s_a92f64a5701aea::t_ee7dd8cd12c728 1
+docs/docs/adapters/git-runtime.md
+  s_a92f64a5701aea::t_a408807e81f088 129-131
+docs/docs/development/guidelines/testing-adapters.md
+  s_a92f64a5701aea::t_17cecd3f8e94fa 80-82
+docs/docs/development/guides/adding-an-adapter.md
+  s_a92f64a5701aea::t_bc8a06b61959d1 21-22,81,291,293-300,306,312,443
+docs/docs/development/guides/testing-an-adapter.md
+  s_a92f64a5701aea::t_dbbd2f4f144e60 18-20,143-144,148,150-151,186
+docs/docs/development/knowledge/repository-tour.md
+  s_a92f64a5701aea::t_70da37f1cdf37e 532-534
+docs/docs/development/knowledge/v2-configuration-conversion.md
+  s_a92f64a5701aea::t_9b87929e44ba20 33
+docs/docs/reference/sync-http-api.mdx
+  s_a92f64a5701aea::t_ff6209db585614 433-434
+examples/msgraphsync_to_infrahub/README.md
+  s_a92f64a5701aea::t_265528515a0a06 17-18,20-21
+examples/netbox_to_infrahub/README.md
+  s_a92f64a5701aea::t_5f7a393b6f4626 29
+examples/webex_to_infrahub/README.md
+  s_a92f64a5701aea::t_5f72ebe7034aca 16-17,19-20
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "5c7ac7c63a39a504ec5d36c0da2d0f0d4912f829",
+  "prompts": {},
+  "sessions": {
+    "s_a92f64a5701aea": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b6646cdc-761f-49ae-8ecb-fd1a240d5946",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
