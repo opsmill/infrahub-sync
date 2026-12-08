@@ -17,6 +17,7 @@ from __future__ import annotations
 import json
 import logging
 import sys
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -28,11 +29,12 @@ pytest.importorskip("prefect")
 pytest.importorskip("cryptography")
 
 from infrahub_sync.account_roles import Role
+from infrahub_sync.adapter_files.process_group import Deadline
 from infrahub_sync.adapter_files.source_archive import project_files
 from infrahub_sync.configuration import ConfigurationPackage
 from infrahub_sync.execution import redaction_scope
 from infrahub_sync.product_store.adapter_sources_stored import unpack_source
-from infrahub_sync.service import adapter_actions
+from infrahub_sync.service import adapter_actions, adapter_source_install
 from infrahub_sync.service.orchestration import Submission
 from infrahub_sync.service.settings import ADAPTER_SOURCE_MAX_BYTES_ENV, RUNTIME_INDEX_URL_ENV
 from tests.adapter_files.archives import adapter_members, declaration_bytes, zip_bytes
@@ -691,6 +693,36 @@ def test_an_index_that_cannot_be_reached_refuses_the_install_and_changes_no_acti
     active = site.api.store.read_active_version("marker")
     assert active is not None
     assert active.adapter_version == "0.9.0"
+
+
+def test_the_package_index_reads_share_the_time_limit_of_the_install(
+    site: Site,
+    repository: TestRepository,
+    git_server: GitServer,
+    index: PackageIndexServer,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The Git read and the package index reads end within one limit, so the CLI's wait outlasts the request."""
+    repository.commit(marker_project())
+    repository.tag("v1.0.0")
+    site.create_source("acme", git_server.address(), TOKEN)
+    monkeypatch.setattr(adapter_source_install, "FETCH_TIME_LIMIT_SECONDS", 1.0)
+    real_read = adapter_actions.read_repository
+
+    def reading_the_whole_limit(*arguments: Any, **keywords: Any) -> Any:  # noqa: ANN401 - the arguments of the reader
+        tree = real_read(*arguments, **{**keywords, "deadline": Deadline.after(600)})
+        time.sleep(1.2)
+        return tree
+
+    monkeypatch.setattr(adapter_actions, "read_repository", reading_the_whole_limit)
+    index.seen.clear()
+
+    response = site.install()
+
+    assert (response.status_code, response.json()["error"]["code"]) == (502, "adapter-package-index-unavailable")
+    assert index.seen == []
+    site.nothing_was_stored()
+    assert len(site.events(_REFUSED)) == 1
 
 
 def test_a_refused_token_is_refused_with_the_git_cause_and_no_record_holds_it(

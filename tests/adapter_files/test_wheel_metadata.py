@@ -29,6 +29,7 @@ pytest.importorskip("cryptography")
 
 from infrahub_sync.adapter_files.libraries import ProvidedLibrary, packaged_provided_libraries
 from infrahub_sync.adapter_files.lock import ProjectLock, read_lock
+from infrahub_sync.adapter_files.process_group import Deadline
 from infrahub_sync.adapter_files.wheel_metadata import (
     WheelMetadataError,
     image_targets,
@@ -256,6 +257,29 @@ def test_an_index_that_cannot_be_reached_is_refused(tmp_path: Path, authority: T
         )
 
     assert (refused.value.code, refused.value.address) == ("adapter-package-index-unavailable", address)
+
+
+def test_a_deadline_that_passed_refuses_the_reads_before_any_request(tmp_path: Path, authority: TestAuthority) -> None:
+    """The reads of an install stop at the deadline of the install, whatever the time limit of one request."""
+    wheel = make_wheel(tmp_path, "alpha-lib", "1.0.0")
+    lock = _lock(LockedLibrary("alpha-lib", "1.0.0", wheels=((wheel, sha256_of(wheel)),)))
+
+    with PackageIndexServer(authority) as index:
+        index.add(wheel, metadata=True)
+        with pytest.raises(WheelMetadataError) as refused:
+            read_locked_libraries(
+                lock,
+                provided=_PROVIDED.versions,
+                targets=image_targets(_PROVIDED),
+                setting=PackageIndexSetting(PackageIndex(index.address)),
+                ca_bundle=authority.bundle(tmp_path / "bundle.pem"),
+                timeout=10,
+                deadline=Deadline.after(0),
+            )
+
+    assert refused.value.code == "adapter-package-index-unavailable"
+    assert "time limit" in str(refused.value)
+    assert index.seen == []
 
 
 def test_no_user_name_and_no_password_of_an_index_is_in_a_refusal(tmp_path: Path, authority: TestAuthority) -> None:

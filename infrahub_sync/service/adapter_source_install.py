@@ -52,7 +52,8 @@ if TYPE_CHECKING:
 logger = structlog.get_logger(__name__)
 
 FETCH_TIME_LIMIT_SECONDS: Final = 600
-"""How long the fetch of one install may take, every ``git`` process together, in seconds.
+"""How long the fetch of one install may take, in seconds: every ``git`` process and every read of
+the package index together. The CLI waits 60 seconds more for the answer.
 
 The time limit of a build job of the alpha, 600 seconds by default; step 27 removes its setting.
 """
@@ -155,8 +156,8 @@ def _read(  # pylint: disable=too-many-arguments
     token: str | None,
     network: RuntimeNetwork,
     max_source_bytes: int,
+    deadline: Deadline,
 ) -> GitTree:
-    deadline = Deadline.after(FETCH_TIME_LIMIT_SECONDS)
     try:
         with tempfile.TemporaryDirectory(prefix="adapter-install-") as work:
             return read(
@@ -195,11 +196,13 @@ def fetch_and_check(  # pylint: disable=too-many-arguments,too-many-locals
     ``provided`` holds the libraries and the version of this Sync. ``network`` holds the package
     indexes, the proxy variables and the certificates of the Sync API. ``max_source_bytes`` is the
     size limit of a stored source (``INFRAHUB_SYNC_ADAPTER_SOURCE_MAX_BYTES``); it bounds the read of
-    the tree and the stored source.
+    the tree and the stored source. The Git read and the reads of the package index share one
+    deadline, :data:`FETCH_TIME_LIMIT_SECONDS` from the start.
 
     Raises:
         SourceInstallRefusedError: the refusal of the first check that fails. Nothing is stored.
     """
+    deadline = Deadline.after(FETCH_TIME_LIMIT_SECONDS)
     tree = _read(
         read,
         address=address,
@@ -208,6 +211,7 @@ def fetch_and_check(  # pylint: disable=too-many-arguments,too-many-locals
         token=token,
         network=network,
         max_source_bytes=max_source_bytes,
+        deadline=deadline,
     )
     try:
         source = check_source(tree.files, provided=provided.versions, reserved=check_sync_adapter_name)
@@ -232,7 +236,7 @@ def fetch_and_check(  # pylint: disable=too-many-arguments,too-many-locals
         raise _refused(
             _REFUSED_STATUS, error.code, str(error), details=error.details, name=name, version=version
         ) from None
-    libraries = _locked_libraries(read_libraries, source.lock, provided, network, name, version)
+    libraries = _locked_libraries(read_libraries, source.lock, provided, network, (name, version), deadline)
     for target in image_targets(provided):
         refusal = _first(check_stored_libraries(libraries, provided, target), name, version)
         if refusal is not None:
@@ -261,10 +265,14 @@ def _locked_libraries(  # pylint: disable=too-many-arguments,too-many-positional
     lock: ProjectLock,
     provided: ProvidedLibraries,
     network: RuntimeNetwork,
-    name: str,
-    version: str,
+    subject: tuple[str, str],
+    deadline: Deadline,
 ) -> str:
-    """Read the requirements of each locked wheel from the package index of the Sync API (T235)."""
+    """Read the requirements of each locked wheel from the package index of the Sync API (T235).
+
+    ``subject`` is the name and the version of the declaration. The reads stop at ``deadline``.
+    """
+    name, version = subject
     try:
         return read_libraries(
             lock,
@@ -273,6 +281,7 @@ def _locked_libraries(  # pylint: disable=too-many-arguments,too-many-positional
             setting=network.setting,
             ca_bundle=network.ca_bundle,
             proxy=network.proxy,
+            deadline=deadline,
         )
     except WheelMetadataError as error:
         details = {

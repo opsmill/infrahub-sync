@@ -50,6 +50,7 @@ if TYPE_CHECKING:
 
     from infrahub_sync.adapter_files.libraries import ProvidedLibraries, Target
     from infrahub_sync.adapter_files.lock import LockedPackage, LockedWheel, ProjectLock
+    from infrahub_sync.adapter_files.process_group import Deadline
     from infrahub_sync.adapter_files.worker_download import PackageIndex, PackageIndexSetting
 
 __all__ = [
@@ -177,14 +178,30 @@ def _no_proxy(host: str, proxy: Mapping[str, str]) -> bool:
     return False
 
 
-class _Reader:
-    """Read pages and files from the package indexes of the setting, with the bundle, the proxy and a time limit."""
+class _DeadlinePassedError(Exception):
+    """The deadline of the install passed before a read of a package index."""
 
-    def __init__(
-        self, setting: PackageIndexSetting, *, ca_bundle: Path | None, proxy: Mapping[str, str], timeout: float
+
+class _Reader:
+    """Read pages and files from the package indexes of the setting, with the bundle, the proxy and a time limit.
+
+    ``timeout`` bounds each request. ``deadline``, when given, bounds every request together: a
+    request gets at most the time left, and none starts once it has passed.
+    """
+
+    def __init__(  # pylint: disable=too-many-arguments
+        self,
+        setting: PackageIndexSetting,
+        *,
+        ca_bundle: Path | None,
+        proxy: Mapping[str, str],
+        timeout: float,
+        deadline: Deadline | None = None,
     ) -> None:
         self._setting = setting
         self._proxy = proxy
+        self._timeout = timeout
+        self._deadline = deadline
         verify: ssl.SSLContext | bool = True
         if ca_bundle is not None:
             verify = ssl.create_default_context(cafile=str(ca_bundle))
@@ -203,8 +220,14 @@ class _Reader:
         auth = None
         if index.username is not None and _same_origin(url, index.address):
             auth = httpx.BasicAuth(index.username, index.password or "")
+        timeout = self._timeout
+        if self._deadline is not None:
+            remaining = self._deadline.remaining()
+            if remaining <= 0:
+                raise _DeadlinePassedError
+            timeout = min(timeout, remaining)
         client = self._direct if _no_proxy(urlsplit(url).hostname or "", self._proxy) else self._proxied
-        return client.get(url, auth=auth, follow_redirects=True, headers={"Accept": "text/html"})
+        return client.get(url, auth=auth, follow_redirects=True, headers={"Accept": "text/html"}, timeout=timeout)
 
     def page(self, index: PackageIndex, name: str) -> list[dict[str, str]] | None:
         """Return the links of the page of a project on an index, or ``None`` when the index has no such page.
@@ -391,19 +414,21 @@ def read_locked_libraries(  # pylint: disable=too-many-arguments,too-many-locals
     ca_bundle: Path | None = None,
     proxy: Mapping[str, str] | None = None,
     timeout: float = DEFAULT_TIMEOUT_SECONDS,
+    deadline: Deadline | None = None,
 ) -> str:
     """Return the stored libraries of an adapter version, read from the metadata of each locked wheel.
 
     ``provided`` holds the names of the libraries that Sync provides, which the adapter does not carry.
     ``targets`` are the targets of the Sync image (:func:`image_targets`). ``setting`` holds the package
     indexes; ``ca_bundle`` and ``proxy`` (the proxy variables, as ``build_network.proxy_environment``
-    gives them) go to each request. Every locked file must exist for every target.
+    gives them) go to each request. Every locked file must exist for every target. ``timeout`` bounds
+    each request; ``deadline``, the deadline of the install, bounds them all together.
 
     Raises:
         WheelMetadataError: a refusal of the install; nothing is stored.
         LockError: the lock names a package that it does not record, or has a marker that cannot be read.
     """
-    reader = _Reader(setting, ca_bundle=ca_bundle, proxy=proxy or {}, timeout=timeout)
+    reader = _Reader(setting, ca_bundle=ca_bundle, proxy=proxy or {}, timeout=timeout, deadline=deadline)
     entries: dict[tuple[str, str], tuple[str, str, list[str], set[str]]] = {}
     read_files: dict[str, _Read] = {}
     try:
@@ -420,6 +445,9 @@ def read_locked_libraries(  # pylint: disable=too-many-arguments,too-many-locals
                 requires.extend(text for text in read.requires if text not in requires)
                 tags.update(str(tag) for tag in wheel.tags)
                 entries[key] = (name, version, requires, tags)
+    except _DeadlinePassedError:
+        msg = "the reads of the package index passed the time limit of the install"
+        raise WheelMetadataError(INDEX_UNAVAILABLE, msg) from None
     finally:
         reader.close()
     project = lock.project

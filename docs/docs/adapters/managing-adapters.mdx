@@ -179,7 +179,8 @@ What the install does, during the one request:
    the history of the adapter. On PostgreSQL, the transaction sends a notification, so each sync worker
    installs the version before a run needs it.
 
-The fetch of one install has a time limit of 600 seconds, which no setting changes. The command waits up
+The fetch of one install and the reads of the package index have a time limit of 600 seconds together,
+which no setting changes. The command waits up
 to 660 seconds for the answer. The Sync API keeps answering other requests during a fetch.
 
 The command prints the name, the version, the checksum of the stored source, the SHA-256 of the lock,

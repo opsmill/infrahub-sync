@@ -780,8 +780,8 @@ An Adapter Manager or an administrator installs from a Git repository that an ad
 During the request, the Sync API:
 
 1. reads the repository with `git` at the address stored with the adapter source, with its token,
-   and follows no redirect. The fetch of one install has a time limit of 600 seconds, which no
-   setting changes;
+   and follows no redirect. The fetch and the reads of step 3 have a time limit of 600 seconds
+   together, which no setting changes;
 2. takes the files of the directory at the commit: `pyproject.toml`, `uv.lock`,
    `infrahub-sync-adapter.json` and the package of the adapter, and checks them as data. It runs no
    code of the project or of a library;
@@ -862,7 +862,7 @@ Sync refuses the request with these codes, stores nothing, and writes
 | 422 | `adapter-library-metadata-unreadable` | The metadata of a locked wheel cannot be read, or names another library. |
 | 500 | `adapter-access-undecryptable` | The token of the adapter source was written under another encryption key. |
 | 502 | `adapter-git-unavailable` | The repository cannot be read, refuses the token, answers with a redirect, or the fetch passed 600 seconds. |
-| 502 | `adapter-package-index-unavailable` | A package index cannot be reached, directly or through the proxy, or refuses the user name and password of the `netrc` file. The message names the address of the index, never the proxy. |
+| 502 | `adapter-package-index-unavailable` | A package index cannot be reached, directly or through the proxy, refuses the user name and password of the `netrc` file, or the reads passed the time limit of the install. The message names the address of the index, never the proxy. |
 | 503 | `credential-key-not-configured` | The Sync API has no encryption key for the token of the adapter source. |
 
 A message names the adapter, a library, a module, a path or a version. It holds no other content of

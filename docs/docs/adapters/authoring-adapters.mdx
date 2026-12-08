@@ -184,7 +184,7 @@ infrahub-sync adapters install --source acme --ref v1.2.0 --directory netbox-acm
 
 The install validates each configuration whose source names the adapter, makes the new version active
 for every configuration, and records it in the history of the adapter. The command waits for the answer
-of the one request; the fetch has a time limit of 600 seconds.
+of the one request; the fetch and the reads of the package index have a time limit of 600 seconds together.
 [Manage adapter versions](./managing-adapters.mdx#install-an-adapter-version) describes the answer, the
 exit codes and the configurations that are not valid.
 

@@ -453,10 +453,10 @@ share. Do not mount one `ReadWriteMany` volume in worker pods on several nodes.
 
 ### The network of an adapter install {#adapter-install-network}
 
-When an Adapter Manager or an Adapter Manager or an administrator installs an adapter version from an adapter source, the Sync API reaches the
+When an Adapter Manager or an administrator installs an adapter version from an adapter source, the Sync API reaches the
 HTTPS address of the adapter source with the `git` program of the image, follows no redirect, and
-stops the fetch after 600 seconds. It then reads the metadata of each locked wheel from the package
-indexes. The Sync API stores the source in the product database. Each worker installs the version
+then reads the metadata of each locked wheel from the package indexes. It stops the fetch and the
+reads 600 seconds after the request starts. The Sync API stores the source in the product database. Each worker installs the version
 from the stored source with the `uv` program of the image, and reaches the package indexes and the
 file addresses that index pages give; it never reaches the Git server. An install fails when a
 package index cannot be reached, with the cause `adapter-package-index-unavailable`.
