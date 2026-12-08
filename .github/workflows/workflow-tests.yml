@@ -66,6 +66,11 @@ jobs:
       - name: "Install service dependencies"
         run: uv sync --python ${{ matrix.python-version }} --frozen --extra dev --extra prefect --extra service
 
+      # `tests.tests-unit` leaves out `tests/service` when a runtime of the `service` extra is
+      # missing, as in the base install; this leg must collect them.
+      - name: "Assert service runtime dependencies are installed"
+        run: uv run --no-sync python -c "import boto3, fastapi, prefect, psycopg, uvicorn"
+
       # Runs only `-m "not integration"`. Integration tests need a live
       # Infrahub instance and are opted into via `invoke tests.tests-integration`
       # (run locally; not gated here yet — TODO: add Infrahub service
