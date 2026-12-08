@@ -1,0 +1,22 @@
+docs/docs/adapters/infrahub.mdx
+  s_a92f64a5701aea::t_fd0a04a4188856 99-100,104-119
+  s_a92f64a5701aea::t_a6317a346372e9 120
+changelog/+infrahub-parallel-reads.changed.md
+  s_a92f64a5701aea::t_eee1d3126b4163 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "450ba18e58117d6b5a3979d88508f3cb6ef77404",
+  "prompts": {},
+  "sessions": {
+    "s_a92f64a5701aea": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b6646cdc-761f-49ae-8ecb-fd1a240d5946",
+        "model": "unknown"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
