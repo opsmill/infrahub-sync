@@ -943,6 +943,17 @@ def _infrahub_reachable(address: str) -> bool:
     return True
 
 
+def _sync_api_reachable(address: str) -> bool:
+    """Report whether the Sync API answers at all; a stopped stack lets the suite report itself."""
+    import httpx  # noqa: PLC0415 -- lazy so importing the tasks package never requires the service extras
+
+    try:
+        httpx.get(f"{address}/api/health", timeout=5)
+    except httpx.HTTPError:
+        return False
+    return True
+
+
 def _start_settings(context: Context, network: str = "", preset: str = "") -> DevSettings:
     """The settings of a task that starts a preset, refused when it would expose Infrahub."""
     settings = dev_settings(context, infrahub_network=network, preset=preset)
@@ -1367,8 +1378,10 @@ def dev_smoke(context: Context) -> None:
     The NetBox package rows of the suite register a package whose source is `netbox`, which
     registration refuses without an installed version (`missing-adapter`). The task installs the
     version that `dev.demo` installs, from `opsmill/infrahub-sync-adapters` at a pinned commit: the
-    Sync API reads GitHub, so the stack needs access to the network, and while that repository is
-    private, INFRAHUB_SYNC_DEV_ADAPTER_SOURCE_TOKEN. An install of the active version changes nothing.
+    Sync API reads GitHub, so the stack needs access to the network. While that repository is
+    private, set INFRAHUB_SYNC_DEV_ADAPTER_SOURCE_TOKEN to a token that can read it. An install of
+    the active version changes nothing. When the Sync API does not answer, the task installs nothing
+    and the suite reports the stack's state; a refused install stops the task before the suite.
     """
     settings = _seed_settings(context)
     # The seed and the suite write; neither may reach a stack of another Compose project.
@@ -1376,6 +1389,8 @@ def dev_smoke(context: Context) -> None:
     if mismatch is not None:
         msg = f"{mismatch}; the smoke dataset and the smoke suite write only to the stack that dev.smoke names"
         raise DevStackError(msg)
+    # Before the seed writes: a missing token stops the task with nothing written.
+    environment = _smoke_environment(settings)
     stack = "dev"
     if in_dependencies_mode(context, settings):
         print(
@@ -1388,7 +1403,10 @@ def dev_smoke(context: Context) -> None:
         load_smoke_dataset(context, settings.infrahub_url, settings.infrahub_admin_token)
     else:
         print(f" - [{NAMESPACE}] Infrahub is not reachable; the smoke suite will report the stack's state")
-    _install_demo_adapter(settings, _smoke_environment(settings))
+    if _sync_api_reachable(settings.sync_api_url):
+        _install_demo_adapter(settings, environment)
+    else:
+        print(f" - [{NAMESPACE}] The Sync API is not reachable; the smoke suite will report the stack's state")
     print(f" - [{NAMESPACE}] Running the smoke suite against {settings.project}")
     with context.cd(ESCAPED_REPO_PATH):
         # Single-process deliberately: the suite's modules share one Infrahub branch and

@@ -109,6 +109,12 @@ class CredentialClient:
 
 
 @pytest.fixture(autouse=True)
+def sync_api_answers(monkeypatch: pytest.MonkeyPatch) -> None:
+    """`dev.smoke` asks whether the Sync API answers before it installs; no test here reaches a real port."""
+    monkeypatch.setattr(dev, "_sync_api_reachable", lambda _address: True, raising=False)
+
+
+@pytest.fixture(autouse=True)
 def credential_store(monkeypatch: pytest.MonkeyPatch) -> CredentialStore:
     """Replace the Sync API client of the development tasks for every test in this directory."""
     store = CredentialStore()

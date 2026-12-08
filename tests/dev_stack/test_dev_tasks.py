@@ -494,6 +494,35 @@ def test_dev_smoke_stops_before_the_suite_when_the_install_is_refused(
     assert dev.SMOKE_COMMAND not in fake.commands
 
 
+def test_dev_smoke_installs_nothing_when_the_sync_api_does_not_answer(
+    context: Context, fake: FakeDocker, credential_store: CredentialStore, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A stopped stack lets the suite report its state, as before the install step."""
+    monkeypatch.setattr(dev, "_infrahub_reachable", lambda _address: False)
+    monkeypatch.setattr(dev, "_sync_api_reachable", lambda _address: False)
+
+    _body(dev.dev_smoke)(context)
+
+    assert not [call for call in credential_store.calls if call[0] == "install"]
+    assert fake.commands[-1] == dev.SMOKE_COMMAND
+
+
+def test_dev_smoke_without_a_sync_token_stops_before_the_seed(
+    context: Context, fake: FakeDocker, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seeded: list[str] = []
+    monkeypatch.setattr(dev, "_infrahub_reachable", lambda _address: True)
+    monkeypatch.setattr(dev, "load_smoke_dataset", lambda _context, address, _token: seeded.append(address))
+    monkeypatch.setattr(dev, "bearer_label", lambda _token: "<from ADMIN_ACCOUNT_TOKEN>")
+    monkeypatch.delenv(dev.SYNC_TOKEN_VARIABLE, raising=False)
+
+    with pytest.raises(dev.DevStackError, match=r"before `uv run invoke dev\.smoke`"):
+        _body(dev.dev_smoke)(context)
+
+    assert seeded == []
+    assert dev.SMOKE_COMMAND not in fake.commands
+
+
 # The smoke suite writes, so it runs only against the stack that `dev.smoke` names (spec 031,
 # FR-070): the container that publishes the Sync API port must belong to that Compose project.
 @pytest.mark.parametrize(
