@@ -1,0 +1,66 @@
+{
+  "format_version": 1,
+  "name": "peeringmanager",
+  "version": "2.0.0",
+  "sync_versions": ">=3.0.0a1,<4",
+  "roles": [
+    "source",
+    "destination"
+  ],
+  "destination_write_operations": [
+    "create",
+    "update"
+  ],
+  "destination_schema_read": true,
+  "allowed_settings": [
+    "api_endpoint",
+    "auth_method",
+    "password",
+    "response_key_pattern",
+    "timeout",
+    "token",
+    "url",
+    "username",
+    "verify_ssl"
+  ],
+  "credential_setting_paths": [
+    "token",
+    "username",
+    "password"
+  ],
+  "credential_fields": {
+    "fixed": {},
+    "by_setting": {
+      "setting": "auth_method",
+      "default": "token",
+      "values": {
+        "token": {
+          "token": "token"
+        },
+        "x-auth-token": {
+          "token": "token"
+        },
+        "api-key": {
+          "token": "token"
+        },
+        "key": {
+          "token": "token"
+        },
+        "basic": {
+          "username": "username",
+          "password": "password"
+        },
+        "none": {}
+      }
+    }
+  },
+  "incremental_extraction": false,
+  "rules": [
+    "relative-mapping-endpoints"
+  ],
+  "entry": {
+    "adapter": "infrahub_sync_peeringmanager.adapter:PeeringmanagerAdapter",
+    "model": "infrahub_sync_peeringmanager.adapter:PeeringmanagerModel"
+  },
+  "request_error_modules": []
+}

@@ -40,7 +40,7 @@ each phase ends with `uv run invoke tests.tests-unit`. Each user-visible change 
   `tests/product_store/test_validate_destination_schema.py`, the `default` IP namespace case of
   `tests/plan/test_destination_only_peer.py` (a destination-only peer) and one plan with a relationship update.
   Commit it alone, before T003.
-- [ ] T002 [P] Add a test destination adapter for the contract in `tests/helpers/external_destination.py`: a class
+- [X] T002 [P] Add a test destination adapter for the contract in `tests/helpers/external_destination.py`: a class
   named for the adapter `peeringmanager` with `read_destination_schema(package, branch)` returning a fixed snapshot,
   `new_peer_resolver()`, `apply_planned_operation(*, operation, peers)` writing to an in-memory store, the
   `DestinationNodeReader` methods, `destination_binding = DestinationBindingRecord(url=..., branch=None)`, and a
