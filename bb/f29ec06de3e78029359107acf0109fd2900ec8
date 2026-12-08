@@ -1,0 +1,32 @@
+dev/specs/035-remove-plan-approval/contracts/removed-interfaces.md
+  s_f029e0e96f516c::t_c7a5e37899e7b0 1-32
+dev/specs/035-remove-plan-approval/quickstart.md
+  s_f029e0e96f516c::t_498a2ac0d08ca9 1-51
+dev/specs/035-remove-plan-approval/plan.md
+  s_f029e0e96f516c::t_918e7a19743289 1-38,40-53,59-112
+  s_f029e0e96f516c::t_c8f8b39ed784fd 39,54-55
+  s_f029e0e96f516c::t_ebeaab22113f97 56-58
+dev/specs/035-remove-plan-approval/research.md
+  s_f029e0e96f516c::t_e4646e180c8b86 44-50
+  s_f029e0e96f516c::t_c8f8b39ed784fd 84-96
+  s_f029e0e96f516c::t_14a341247c4a5e 51-52
+  s_f029e0e96f516c::t_b898549a8c212c 1-43,53-83
+dev/specs/035-remove-plan-approval/data-model.md
+  s_f029e0e96f516c::t_6088bcadb91e79 1-37
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "bbf29ec06de3e78029359107acf0109fd2900ec8",
+  "prompts": {},
+  "sessions": {
+    "s_f029e0e96f516c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f5607306-e3e7-4a52-bd7f-4f555dc38226",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
