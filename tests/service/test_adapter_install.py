@@ -25,9 +25,11 @@ from infrahub_sync.account_roles import Role
 from infrahub_sync.adapter_files.archive import ArchiveLimits
 from infrahub_sync.adapter_files.libraries import packaged_provided_libraries
 from infrahub_sync.configuration import ConfigurationPackage
+from infrahub_sync.product_store.adapter_installs import AdapterAction, InstallOutcome, InstallSource
 from infrahub_sync.service.adapter_actions import (
     AdapterActions,
     AdapterRegistrationSettings,
+    install_result,
     process_adapter_settings,
 )
 from infrahub_sync.service.settings import (
@@ -334,3 +336,35 @@ def test_the_sync_api_does_not_start_with_a_setting_that_is_not_accepted(
         build_account_api(tmp_path, monkeypatch)
 
     assert "not-accepted" not in str(refused.value)
+
+
+@pytest.mark.parametrize(
+    ("outcome", "history_id", "check", "status"),
+    [
+        pytest.param("registered", "h-1", False, 201, id="new-version"),
+        pytest.param("restored", "h-1", False, 201, id="restored-version"),
+        # A kept version that is not active: its row is unchanged, and it becomes active again.
+        pytest.param("unchanged", "h-1", False, 201, id="kept-version-made-active"),
+        pytest.param("unchanged", None, False, 200, id="active-version-again"),
+        pytest.param("unchanged", None, True, 200, id="check"),
+    ],
+)
+def test_an_install_answers_201_exactly_when_the_active_version_changed(
+    outcome: InstallOutcome,
+    history_id: str | None,
+    check: bool,  # noqa: FBT001 -- a pytest parameter
+    status: int,
+) -> None:
+    action = AdapterAction(
+        adapter_name="netbox",
+        adapter_version="1.5.0",
+        sha256="a" * 64,
+        action="install",
+        outcome=outcome,
+        previous_version="1.6.0",
+        check=check,
+        history_id=history_id,
+        source=InstallSource(kind="adapter-source"),
+    )
+
+    assert install_result(action)["status"] == status

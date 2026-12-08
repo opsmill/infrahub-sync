@@ -977,9 +977,11 @@ def _answer(action: AdapterAction, *, libraries_checked: bool) -> AdapterActionA
 def install_result(action: AdapterAction, *, libraries_checked: bool = True) -> dict[str, Any]:
     """Return the status and the body of the answer of an install: ``201`` when the active version changed.
 
-    The install from an adapter source answers with it in the request (contracts/http-api.md).
+    The install from an adapter source answers with it in the request (contracts/http-api.md). The
+    active version changed when the install recorded a history entry, also for a kept version whose
+    row the install left unchanged.
     """
-    changed = not action.check and action.outcome in {"registered", "restored"}
+    changed = not action.check and action.changed_active_version
     status = _CHANGED_STATUS if changed else _UNCHANGED_STATUS
     return {"status": status, "body": _answer(action, libraries_checked=libraries_checked).model_dump(mode="json")}
 
