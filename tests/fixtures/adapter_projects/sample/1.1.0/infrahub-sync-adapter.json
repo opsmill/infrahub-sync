@@ -22,6 +22,5 @@
     "adapter": "infrahub_sync_sample.adapter:SampleAdapter",
     "model": "infrahub_sync_sample.adapter:SampleModel"
   },
-  "credential_environment_hints": [],
   "request_error_modules": []
 }

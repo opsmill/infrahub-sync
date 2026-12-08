@@ -5,8 +5,8 @@ from the root `docker-compose.yml`, drives it with the plain `docker compose`
 commands an operator uses, and it depends on no external system: no Infrahub, no source, no destination, no credential for one.
 That is the property — a deployment reaches READY on its own dependencies, holds
 an empty configuration registry until an operator registers something, and comes back empty
-after `docker compose down --volumes`. A start does register the adapter files that the
-Sync package of the image lists (spec 031, FR-032): adapter versions, not configurations.
+after `docker compose down --volumes`. The image carries no adapter, so a start registers no
+adapter version either (spec 031, FR-004, T222).
 
 The package registered here declares unreachable external addresses and
 credential references nothing resolves. Registration is content admission and
@@ -82,19 +82,8 @@ events = service_product_projection().audit_events()
 print(json.dumps(sorted(event.actor + "/" + event.operation for event in events)))
 """
 
-# How many adapters the list of the image names. On an empty database a start
-# makes one version of each of them active (spec 031, FR-031, FR-032 and
-# FR-032a), and an image built from `development/Dockerfile` lists one file for
-# each adapter project under `adapters/`.
-IMAGE_ADAPTER_COUNT = """
-import json
-from infrahub_sync.adapter_files.names import image_adapter_files
-print(json.dumps(len({file.name for file in image_adapter_files()})))
-"""
-
-# The event of each adapter version that a start makes active (`adapter.installed`
-# by the reserved actor of the start). A kept version that a start adds writes no
-# event, and a start registers no configuration version.
+# The event of an adapter version that the start rule of the image made active. The rule
+# is removed with the adapters of the image (spec 031, T222), so no start writes it.
 BOOTSTRAP_ADAPTER_EVENT = "sync:bootstrap/adapter-start"
 
 # The actor a bootstrap used to register under. Nothing writes it now, and a
@@ -152,10 +141,9 @@ def operator_events(census: list[str]) -> list[str]:
     return [event for event in census if event != BOOTSTRAP_ADAPTER_EVENT]
 
 
-def assert_start_registered_only_image_adapters(deployment: Deployment, census: list[str]) -> None:
-    """A start records one adapter activation for each adapter of the image, and nothing else."""
-    assert operator_events(census) == [], census
-    assert len(census) == probe_json(deployment, IMAGE_ADAPTER_COUNT), census
+def assert_start_registered_nothing(census: list[str]) -> None:
+    """A start records no event: it registers no configuration and installs no adapter of the image."""
+    assert census == [], census
 
 
 @pytest.fixture(scope="module")
@@ -205,14 +193,13 @@ def test_a_deployment_with_no_configuration_reaches_ready(started: Deployment, p
     assert listed.json()["items"] == [], "the fixture stored a credential"
     assert probe_json(started, SCHEMA_TABLES) > 0, "the deployment came back with no product schema"
     assert probe_json(started, REGISTRY) == [], "a start registered a configuration"
-    assert_start_registered_only_image_adapters(started, probe_json(started, AUDIT))
+    assert_start_registered_nothing(probe_json(started, AUDIT))
 
 
 def test_a_repeated_up_keeps_the_registry_empty(started: Deployment) -> None:
     """`up -d --wait` is the command an operator repeats, and the second time it registers nothing.
 
-    The first start registered the adapter files of the image; a version that has a row
-    is not registered again (FR-032), so the census does not change.
+    The first start recorded no event, and neither does the second, so the census does not change.
     """
     before = probe_json(started, AUDIT)
     repeated = started.up()
@@ -246,8 +233,7 @@ def test_a_repeated_bootstrap_leaves_registered_content_exactly_as_it_was(starte
     assert config_id
     # The operator's registration is the one decision recorded, and a repeated
     # bootstrap adds nothing to the census under any actor. The operation name is
-    # the API's to choose, so what is asserted is the count and the actor. The
-    # adapter registrations of the first start are not decisions about a configuration.
+    # the API's to choose, so what is asserted is the count and the actor.
     census = probe_json(started, AUDIT)
     assert census == audited, census
     assert len(operator_events(audited)) == 1, audited
@@ -284,5 +270,5 @@ def test_down_volumes_and_the_next_up_comes_back_empty(started: Deployment) -> N
     assert started.status() == "READY"
     assert probe_json(started, SCHEMA_TABLES) > 0
     assert probe_json(started, REGISTRY) == [], "a cold start came back with a registry"
-    # Only the adapter registrations of this new start: the operator's registration is gone.
-    assert_start_registered_only_image_adapters(started, probe_json(started, AUDIT))
+    # Nothing of this new start: the operator's registration is gone.
+    assert_start_registered_nothing(probe_json(started, AUDIT))

@@ -50,8 +50,6 @@ const me = (
   roles: [],
   permissions,
   approval_required: false,
-  source_builds: true,
-  prebuilt_installs: true,
 });
 
 const READ: Principal["permissions"] = ["read-plan-schedules", "read-write-schedules"];

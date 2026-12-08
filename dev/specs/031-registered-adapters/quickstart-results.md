@@ -2572,3 +2572,42 @@ and steps 8.1 and 8.3 still need the corresponding adapter and Sync releases. T1
 
 All three Compose projects were taken down with their volumes. No containers, volumes or networks
 with the run prefix remained. The locally built release-test image was removed.
+
+## Phase 14 spike on 2026-12-07: first install of `msgraphsync` through a proxy (T213)
+
+The measurement ran on commit `9f4028fd6` of `feat/git-only-adapter-alpha`, from 16:40 to 16:44 UTC, on an Apple
+M5 Pro with OrbStack 7.2.9 (Docker 29.8.2). A throw-away script outside the repository called `prepare_directory`
+for `adapters/msgraphsync` with the inputs of `recover_git_directory`. `uv` 0.9.7 reached `https://pypi.org/simple/`
+through a local `CONNECT` proxy, the one of `tests/adapter_files/connect_proxy.py`. The work directory and the
+`uv` cache were on a Docker named volume. The method and the reading of the numbers are in
+[research.md](./research.md), R34.
+
+| Measurement | `linux/arm64`, native | `linux/amd64`, emulated |
+| --- | --- | --- |
+| First install, empty `uv` cache (3 runs) | 5.65 s, 6.07 s, 6.14 s | 16.88 s, 18.91 s, 14.83 s |
+| Second install, `uv` cache kept | 2.51 s | 10.50 s |
+| Installed directory | 141.7 MiB, 17,511 files | 140.6 MiB, 17,511 files |
+| `directory_digest`, warm page cache (min, median, max of 5) | 0.59 s, 0.60 s, 0.67 s | 1.71 s, 2.70 s, 3.48 s |
+| `directory_digest`, page cache cleared (min, median, max of 5) | 0.80 s, 0.96 s, 1.30 s | 2.67 s, 2.95 s, 3.65 s |
+
+- Each install time includes the one digest that `prepare_directory` computes at its end.
+- Each first install opened 48 tunnels through the proxy, to `pypi.org:443` and `files.pythonhosted.org:443`. The
+  second install opened none: `uv` installed from the kept cache with `--offline`.
+- The amd64 times come from emulation on the arm64 host and are not representative. No native amd64 computer was
+  available.
+- The published 3.0.0a7 image has no `uv` on its path, so the amd64 run mounted the amd64 `uv` 0.9.7 binary of
+  `ghcr.io/astral-sh/uv:0.9.7`.
+- SC-008 (1 second to load a pre-heated version): the digest of `msgraphsync` alone takes 0.60 s with a warm page
+  cache and up to 1.30 s with a cleared one on arm64. The import time is not measured.
+
+The Docker volumes of the run were removed. The images `registry.opsmill.io/opsmill/infrahub-sync:3.0.0a7` (amd64)
+and `ghcr.io/astral-sh/uv:0.9.7` (amd64) stay in the local image store.
+
+## Phase 14, chunk 12 on 2026-12-08: the rewritten quickstart was not run (T291)
+
+`quickstart.md` was rewritten for the Git-only model on 2026-12-08. None of its scenarios ran in a development stack:
+Docker gave no answer on the computer of the unattended run since chunk 5 (2026-12-07), and the run did not try to
+start it. The offline parts that the scenarios name ran in the unit tests of their chunks. The Git server of the
+development stack (scenario 9) ran on the computer without a container: `tests/dev_stack/test_git_server.py` writes
+the repository from a stand-in checkout, serves it with `development/git_server.py` and fetches a commit at depth one
+over HTTPS. A run in a development stack of its own project name is still to do.

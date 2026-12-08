@@ -8,14 +8,13 @@ from uuid import UUID, uuid4
 
 import httpx
 import pytest
+from prefect.exceptions import SignatureMismatchError
 
 from infrahub_sync.service import flow as service_flow
 from infrahub_sync.service.orchestration import (
-    BUILD_DEFINITION,
     SERVICE_DEFINITION,
     PrefectOrchestration,
     Submission,
-    build_job_parameters,
     run_name,
 )
 
@@ -199,24 +198,10 @@ async def test_a_creation_failure_fails_the_submission() -> None:
         await _gateway(client).submit(dict(REGISTERED_PARAMETERS), idempotency_key="key-1")
 
 
-async def test_the_flow_run_of_a_build_job_carries_its_identifier_only_and_no_tag_of_a_run() -> None:
-    """Spec 031: the Sync API starts a build job as a flow run of the build deployment with one parameter (FR-068c)."""
-    client = _Client()
-
-    await _gateway(client).submit(build_job_parameters("build-1"), idempotency_key="key-1")
-
-    (created,) = client.created
-    assert created["parameters"] == {"build_job_id": "build-1"}
-    assert (created["name"], created["tags"]) == ("Build adapter file", [])
-    assert client.deployments_read == [BUILD_DEFINITION.key]
-
-
-def test_prefect_accepts_the_parameters_of_a_build_job_for_the_service_flow() -> None:
-    """The vendored executor validates the parameters against the service flow before it submits them."""
-    validated = SERVICE_DEFINITION.load().validate_parameters(build_job_parameters("build-1"))
-
-    assert validated["build_job_id"] == "build-1"
-    assert validated.get("run_id") is None
+def test_prefect_refuses_the_parameter_of_a_build_job_for_the_service_flow() -> None:
+    """The build deployment and its parameter are removed with the build worker (spec 031, T247)."""
+    with pytest.raises(SignatureMismatchError):
+        SERVICE_DEFINITION.load().validate_parameters({"build_job_id": "build-1"})
 
 
 def test_the_flow_gives_the_run_the_same_title_when_it_starts(monkeypatch: pytest.MonkeyPatch) -> None:

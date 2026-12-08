@@ -279,11 +279,10 @@ A run that succeeds or ends with no change sets the count of failed runs back to
 or missed start, a run that a person cancelled, a run that stopped for a review of records left
 out and a run refused because it could not load its adapter do not change the count. While the
 latest run of an active schedule was refused for its adapter, `schedules show` and `schedules list`
-warn that the runs are refused, and name the configuration and the cause code. When an install or an
-activation repairs the cause, the warning says that the schedule waits for one, and an Adapter
-Manager or an administrator installs another version with `infrahub-sync adapters install` or makes a kept version active with
-`infrahub-sync adapters activate`. For any other cause, `runs show` gives the action that repairs it.
-An install or an activation does not start a stopped schedule again. A resume of a schedule stopped for another reason is refused with
+warn that the runs are refused, and name the configuration and the cause code. When an install
+repairs the cause, the warning says that the schedule waits for one, and an Adapter Manager or an
+administrator installs another version with `infrahub-sync adapters install`. For any other cause,
+`runs show` gives the action that repairs it. An install does not start a stopped schedule again. A resume of a schedule stopped for another reason is refused with
 `schedule-stopped` while the reason still holds. A resume also checks the other reasons: when the
 owner's account is disabled or deleted, or the schedule writes to the default branch while approval is
 required, the resume of a paused schedule or of a schedule stopped for `repeated-failures` is

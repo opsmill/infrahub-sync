@@ -1,12 +1,8 @@
 """Run the service ProcessWorker with a canonical self-hosted Prefect identity.
 
-A worker has one of two roles (spec 031, FR-068c). A ``sync`` worker, the default, polls the service
-work pool and admits only flow runs of the service deployment with no ``build_job_id``. A ``build``
-worker polls the build work pool and admits only flow runs of the build deployment whose one
-parameter is ``build_job_id``. Only the build worker has the build network settings
-(``INFRAHUB_SYNC_BUILD_INDEX_URL``, ``INFRAHUB_SYNC_BUILD_EXTRA_INDEX_URLS`` and
-``INFRAHUB_SYNC_BUILD_NETRC_FILE``): a ``sync`` worker whose environment sets one refuses to start,
-because a run loads adapter code that would read them.
+The worker polls the service work pool and admits only flow runs of the service deployment. The
+build worker, its role and its settings are removed (spec 031, T247): a worker takes no ``--role``,
+and a former build setting in its environment is not read.
 """
 
 from __future__ import annotations
@@ -20,11 +16,10 @@ import sys
 from contextlib import contextmanager
 from contextvars import ContextVar
 from datetime import datetime, timezone
-from functools import partial
 from pathlib import Path
 from shutil import rmtree
 from tempfile import mkdtemp
-from typing import TYPE_CHECKING, Any, ClassVar, Final, Literal, cast
+from typing import TYPE_CHECKING, Any, cast
 from uuid import UUID, uuid4
 
 import anyio
@@ -37,16 +32,15 @@ from prefect.utilities.processutils import command_to_string, get_sys_executable
 from prefect.workers.process import ProcessJobConfiguration, ProcessWorker, ProcessWorkerResult
 from pydantic import PrivateAttr
 
-from .orchestration import BUILD_DEFINITION, SERVICE_DEFINITION, SERVICE_WORKER_NAME_PREFIX, is_build_job
-from .orchestration import BUILD_JOB_PARAMETER as _BUILD_JOB_PARAMETER
-from .settings import build_network_variables_set
+from .adapter_preheat import start_adapter_preheat
+from .orchestration import SERVICE_DEFINITION, SERVICE_WORKER_NAME_PREFIX
 from .start_check import StartRefusedError, check_bootstrap_record
 from .trust_store import TrustStoreError, install_custom_ca_bundle
 from .worker_alive import alive_file_path, remove_alive_file, run_alive_writer
 
 if TYPE_CHECKING:
     import logging
-    from collections.abc import Awaitable, Callable, Iterator, Mapping, Sequence
+    from collections.abc import Awaitable, Callable, Iterator, Sequence
 
     from anyio.abc import TaskStatus
     from opsmill_prefect_extras.workflows import WorkflowDefinition
@@ -57,28 +51,7 @@ if TYPE_CHECKING:
 _IDENTITY_ERROR = "service worker identity is unavailable"
 _WORKER_PAGE_SIZE = 200
 _NOT_ADMITTED = "flow run was not admitted as the service deployment"
-WorkerRole = Literal["sync", "build"]
-ROLES: Final = ("sync", "build")
-_DEFINITIONS: Final = {"sync": SERVICE_DEFINITION, "build": BUILD_DEFINITION}
-_NOT_THE_DEPLOYMENT: Final = {
-    "sync": "flow run is not a run of the service deployment",
-    "build": "flow run is not a run of the build deployment",
-}
-_SYNC_FLOW_DEFAULTS: Final[dict[str, object]] = {
-    "stage": "sync",
-    "run_id": None,
-    "config_id": None,
-    "registry_version": None,
-    "package_checksum": None,
-    "branch": None,
-    "expected_checksum": None,
-    "confirm_writes": False,
-    "configuration_name": None,
-    "confirm_left_out": False,
-    "schedule_id": None,
-}
-_BUILD_JOB_ON_SYNC = "flow run of a build job is not admitted by a sync worker"
-_NOT_ONE_BUILD_JOB = "flow run of the build deployment names no build job only"
+_NOT_THE_DEPLOYMENT = "flow run is not a run of the service deployment"
 # What Prefect 3.8.6's process job configuration resolves an unset command to.
 _SERVICE_CHILD_COMMAND = command_to_string([get_sys_executable(), "-m", "prefect.engine"])
 _SUBMISSION_IDENTITY: ContextVar[tuple[bool, int | None]] = ContextVar(
@@ -135,28 +108,6 @@ def _names_the_deployment(
     return same_records and flow.name == definition.flow_name and deployment.name == definition.deployment_name
 
 
-def _parameters_refusal(role: WorkerRole, flow_run: FlowRun) -> str | None:
-    """Name the way the parameters of the flow run do not fit the role, if any (FR-068c).
-
-    A ``build`` worker admits a flow run whose one parameter is ``build_job_id``; a ``sync`` worker
-    admits no flow run with ``build_job_id``. The text is fixed: it never quotes a parameter.
-    """
-    given = getattr(flow_run, "parameters", None)
-    parameters = given if isinstance(given, dict) else {}
-    if role == "build":
-        # Prefect fills in omitted arguments from the shared flow signature.
-        # Ignore only those defaults and keep rejecting mixed build/sync requests.
-        supplied = {
-            key: value
-            for key, value in parameters.items()
-            if key not in _SYNC_FLOW_DEFAULTS
-            or value != _SYNC_FLOW_DEFAULTS[key]
-            or type(value) is not type(_SYNC_FLOW_DEFAULTS[key])
-        }
-        return None if is_build_job(supplied) else _NOT_ONE_BUILD_JOB
-    return _BUILD_JOB_ON_SYNC if parameters.get(_BUILD_JOB_PARAMETER) is not None else None
-
-
 def _admission_refusal(
     configuration: ProcessJobConfiguration,
     flow_run: FlowRun,
@@ -164,7 +115,7 @@ def _admission_refusal(
     flow: APIFlow | None,
     work_pool: WorkPool | None,
 ) -> str | None:
-    """Name the first way this flow run differs from the deployment of the worker's role, if any.
+    """Name the first way this flow run differs from the service deployment, if any.
 
     Everything that decides what a process child executes is data on the Prefect
     server: the deployment's entrypoint and pull steps, the pool's job template, and
@@ -173,19 +124,12 @@ def _admission_refusal(
     admitted only when every fact is what `deploy` and `bootstrap` themselves
     write. The reasons are fixed text: they are recorded on the flow run, and the
     values they describe are server data that may carry anything.
-
-    The role of the configuration chooses the deployment: the service deployment for a ``sync``
-    worker, the build deployment for a ``build`` worker, each with its rule on ``build_job_id``.
     """
     # The child binds the requested stage to its durable execution and rechecks the
     # writer at claim, after this process-level deployment admission.
-    role: WorkerRole = getattr(configuration, "role", "sync")
-    definition = _DEFINITIONS[role]
+    definition = SERVICE_DEFINITION
     if deployment is None or flow is None or not _names_the_deployment(flow_run, deployment, flow, definition):
-        return _NOT_THE_DEPLOYMENT[role]
-    parameters = _parameters_refusal(role, flow_run)
-    if parameters is not None:
-        return parameters
+        return _NOT_THE_DEPLOYMENT
     checks = (
         (
             deployment.entrypoint == definition.entrypoint,
@@ -212,12 +156,8 @@ def _admission_refusal(
 
 
 class ServiceProcessJobConfiguration(ProcessJobConfiguration):
-    """Carry the worker identity generation and admission used to prepare this child.
+    """Carry the worker identity generation and admission used to prepare this child."""
 
-    ``role`` is the role of the worker that prepares it, which chooses the deployment it admits.
-    """
-
-    role: ClassVar[WorkerRole] = "sync"
     _identity_generation: int | None = PrivateAttr(default=None)
     _admitted: bool = PrivateAttr(default=False)
 
@@ -261,15 +201,6 @@ class ServiceProcessJobConfiguration(ProcessJobConfiguration):
         self._identity_generation = generation if bound else None
 
 
-class BuildProcessJobConfiguration(ServiceProcessJobConfiguration):
-    """The configuration of a child of a ``build`` worker: it admits flow runs of the build deployment only."""
-
-    role: ClassVar[WorkerRole] = "build"
-
-
-_CONFIGURATIONS: Final = {"sync": ServiceProcessJobConfiguration, "build": BuildProcessJobConfiguration}
-
-
 class _IdentityLeaseTaskStatus:
     """Release the identity lease when Prefect reports that the child started."""
 
@@ -296,11 +227,7 @@ class _IdentityLeaseTaskStatus:
 # Prefect's `BaseWorker._initiate_run` and `kill_infrastructure` raise NotImplementedError as
 # optional hooks; `ProcessWorker` does not override them either, and this worker does not use them.
 class ServiceProcessWorker(ProcessWorker):  # pylint: disable=abstract-method
-    """Resolve this process worker's server record before Prefect can poll runs.
-
-    ``role`` is ``sync`` (the default) or ``build``; it chooses the configuration of each child,
-    and so the deployment that the worker admits (FR-068c).
-    """
+    """Resolve this process worker's server record before Prefect can poll runs."""
 
     job_configuration: type[ServiceProcessJobConfiguration] = ServiceProcessJobConfiguration
 
@@ -315,7 +242,6 @@ class ServiceProcessWorker(ProcessWorker):  # pylint: disable=abstract-method
         heartbeat_interval_seconds: int | None = None,
         *,
         base_job_template: dict[str, Any] | None = None,
-        role: WorkerRole = "sync",
     ) -> None:
         super().__init__(
             work_pool_name=work_pool_name,
@@ -327,8 +253,6 @@ class ServiceProcessWorker(ProcessWorker):  # pylint: disable=abstract-method
             heartbeat_interval_seconds=heartbeat_interval_seconds,
             base_job_template=base_job_template,
         )
-        # An attribute of the instance: Prefect builds each configuration from `self.job_configuration`.
-        self.job_configuration = _CONFIGURATIONS[role]
         self._identity_lock = asyncio.Lock()
         self._identity_generation = 0
         self._identity_refresh_requests = 0
@@ -520,48 +444,15 @@ class ServiceProcessWorker(ProcessWorker):  # pylint: disable=abstract-method
             offset += _WORKER_PAGE_SIZE
 
 
-def _arguments(argv: Sequence[str] | None = None) -> tuple[str, WorkerRole]:
-    """Return the work pool and the role of the command line."""
+def _arguments(argv: Sequence[str] | None = None) -> str:
+    """Return the work pool of the command line."""
     parser = argparse.ArgumentParser(description="Start an Infrahub Sync service process worker")
     parser.add_argument("--pool", required=True, help="existing Prefect process work pool")
-    parser.add_argument(
-        "--role",
-        choices=ROLES,
-        default="sync",
-        help="sync (the default) runs the stages of runs; build runs build jobs on the build work pool",
-    )
     arguments = parser.parse_args(argv)
     pool = arguments.pool
     if not isinstance(pool, str) or not pool.strip():
         parser.error("--pool must be non-empty")
-    return pool, cast("WorkerRole", arguments.role)
-
-
-def start_check_of(role: WorkerRole) -> Callable[[str], None]:
-    """Return the check of the bootstrap record for a role.
-
-    A ``build`` worker compares the Sync version only: the record names the service work pool.
-    """
-    if role == "build":
-        return partial(check_bootstrap_record, pool_checked=False)
-    return check_bootstrap_record
-
-
-def build_settings_refusal(role: WorkerRole, environ: Mapping[str, str] | None = None) -> str | None:
-    """Return why a worker of ``role`` must not start with its environment, or ``None`` (FR-068c).
-
-    A ``sync`` worker refuses each build network setting that its environment sets; the text names
-    the variables, never a value.
-    """
-    if role == "build":
-        return None
-    names = build_network_variables_set(environ)
-    if not names:
-        return None
-    return (
-        f"a sync worker must not have {', '.join(names)}: only the build worker (--role build) has the "
-        "build network settings, because a run loads adapter code that would read them"
-    )
+    return pool
 
 
 @contextmanager
@@ -660,16 +551,12 @@ def main(
     """Start one fail-closed service process worker.
 
     The bootstrap record is checked before the worker is built: a worker whose version or
-    work pool the bootstrap has not set up exits 1 (spec 018 FR-007b); a build worker checks
-    the version only. `start_check` replaces that check, for tests; unset, the check of the
-    role (`start_check_of`) is looked up when `main` runs.
-
-    `--role` is `sync` (the default) or `build` (spec 031, FR-068c). A `sync` worker whose
-    environment sets a build network setting exits 1 before it reads the bootstrap record, and
-    names the variable, never its value.
+    work pool the bootstrap has not set up exits 1 (spec 018 FR-007b). `start_check` replaces
+    that check, for tests; unset, `check_bootstrap_record` is looked up when `main` runs.
 
     The alive file of a previous process is removed first, so the Compose healthcheck fails
-    until this process writes its own.
+    until this process writes its own. The pre-heat of the active adapter versions runs in a
+    thread beside the worker, and stops with it (FR-094).
     """
     remove_alive_file(alive_file_path(os.environ))
     try:
@@ -677,13 +564,9 @@ def main(
     except TrustStoreError as error:
         sys.stderr.write(f"{error}\n")
         return 1
-    pool, role = _arguments(argv)
-    refusal = build_settings_refusal(role)
-    if refusal is not None:
-        sys.stderr.write(f"{refusal}\n")
-        return 1
+    pool = _arguments(argv)
     try:
-        (start_check or start_check_of(role))(pool)
+        (start_check or check_bootstrap_record)(pool)
     except StartRefusedError as error:
         sys.stderr.write(f"{error}\n")
         return 1
@@ -694,10 +577,15 @@ def main(
             work_pool_name=pool,
             name=service_worker_name(),
             create_pool_if_not_found=False,
-            role=role,
         )
         interval_seconds = _heartbeat_interval_seconds()
-        asyncio.run(run_until_terminated(lambda: run_with_alive_file(worker.start, interval_seconds)))
+        # A thread beside the event loop: an install waits without giving control back, and the
+        # alive file keeps its timer (spec 031, T254). A pre-heat that fails never stops the worker.
+        pre_heat = start_adapter_preheat(os.environ)
+        try:
+            asyncio.run(run_until_terminated(lambda: run_with_alive_file(worker.start, interval_seconds)))
+        finally:
+            pre_heat.stop()
     return 0
 
 

@@ -27,7 +27,6 @@ PERSONAL_ROUTES = {
 }
 
 INTERNAL_ROUTES = {
-    "POST /worker/adapter-builds/{build_job_id}/credentials",
     "POST /worker/runs/{run_id}/credentials",
     "POST /worker/schedules/{schedule_id}/proposed-change-states",
 }
@@ -56,9 +55,6 @@ INDEPENDENTLY_AUTHORIZED = {
     "POST /adapter-sources",
     "POST /adapter-sources/{name}/token",
     "POST /adapters/install/adapter-source",
-    "POST /adapters/install/file",
-    "POST /adapters/install/source",
-    "POST /adapters/{name}/activate",
     "POST /configs",
     "POST /configs/validate",
     "POST /configs/{config_id}/versions",
@@ -71,7 +67,6 @@ INDEPENDENTLY_AUTHORIZED = {
 RUN_CREATION = "POST /runs"
 RUN_CANCELLATION = "POST /runs/{run_id}/cancel"
 ROUTE_PERMISSIONS = {
-    "GET /adapter-builds/{build_job_id}": Permission.READ_ADAPTERS,
     "GET /adapters/{name}": Permission.READ_ADAPTERS,
     "GET /adapters/{name}/history": Permission.READ_ADAPTERS,
     "GET /adapters": Permission.READ_ADAPTERS,

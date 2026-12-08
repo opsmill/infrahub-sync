@@ -1,1 +1,0 @@
-The release preparation and the infrahub-sdk update workflows now refresh the lock of each project under `adapters/` and `infrahub_sync/provided_libraries.json`, so a version bump or an SDK update no longer fails the `adapters` CI job and `tests/test_provided_libraries.py`. The new task `invoke adapters.lock` runs `uv lock` in each adapter project.

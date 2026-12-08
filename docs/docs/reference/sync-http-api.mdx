@@ -47,9 +47,10 @@ uv sync --extra dev --extra prefect --extra service
 ```
 
 The profile directly installs FastAPI, HTTPX, Uvicorn, Prefect 3.8.6, Psycopg, and Boto3.
-The NetBox and Nautobot client libraries are not part of it: the NetBox and Nautobot adapter files
-carry them. The profile no longer names `prometheus-client`, but Prefect requires it, so the profile
-still installs it and the Prometheus adapter file does not carry it. On Python 3.11 to 3.13 the `dev`
+The NetBox and Nautobot client libraries are not part of it: the locks of the NetBox and Nautobot
+adapters name them, and a worker installs them with the adapter. The profile no longer names
+`prometheus-client`, but Prefect requires it, so the profile still installs it and the lock of the
+Prometheus adapter does not name it. On Python 3.11 to 3.13 the `dev`
 extra installs `infrahubctl`; the `service` extra and the image do not. The OpsMill
 Prefect Extras integration ships with the package itself as a vendored copy of upstream
 commit `97465e75137f6121d0377cd637383cfb3530d734`. The base installation does not import
@@ -385,7 +386,7 @@ the credential:
 ### Worker routes
 
 The `worker` account is defined by `INFRAHUB_SYNC_WORKER_TOKEN` on the Sync API. It can call
-the run, build and schedule worker routes. These routes answer `403 forbidden` to every other
+the run and schedule worker routes. These routes answer `403 forbidden` to every other
 account, including an administrator. None takes an
 `Idempotency-Key` or writes a mutation receipt.
 
@@ -506,28 +507,27 @@ route releases the values to that stage.
 
 ## Registered adapters
 
-An adapter file is one zip archive that holds the code of one version of a source adapter and its
-declaration. An Adapter Manager or administrator installs a version, from a prebuilt adapter file, a source archive or
-an adapter source, and the installed version becomes the active version of the adapter for every
-configuration. Every account except `worker` can list the adapters and view their versions,
-declarations, history and build jobs. The adapter sources and the package
-index setting are read and changed by an administrator only.
+An adapter version is the source of one version of a source adapter, read from a Git repository
+that an adapter source records, at a tag or a commit. An Adapter Manager or an administrator installs a version, and the
+installed version becomes the active version of the adapter for every configuration. The Sync API
+stores the source of the version in the product database; each worker installs it, with its
+libraries, before a run uses it. Every account except `worker` can list the adapters, view an adapter
+and one of its versions, and read the history of an adapter. Removing a version that is not active,
+and reading and changing the adapter sources, need an administrator.
 
 | Method and path | Who | What it does |
 | --- | --- | --- |
 | `GET /adapters` | Every account except `worker` | Lists the adapters, one item for each adapter. Query `name`, `limit` and `cursor`. Returns `{"items": [...], "next_cursor"}`, ordered by name. |
-| `GET /adapters/{name}` | Every account except `worker` | Returns the item of one adapter with `versions`, each kept and removed version, and `configurations_not_valid`. `404 adapter-not-found` when the adapter has no version. |
+| `GET /adapters/{name}` | Every account except `worker` | Returns the item of one adapter with `versions`, each version that Sync has known, and `configurations_not_valid`. `404 adapter-not-found` when the adapter has no version. |
 | `GET /adapters/{name}/versions/{version}` | Every account except `worker` | Returns one adapter version, also a removed one, with `declaration`. `404 adapter-version-not-found`. |
 | `GET /adapters/{name}/history` | Every account except `worker` | Returns the history of the adapter, newest first. Query `limit` and `cursor`. |
-| `GET /adapter-builds/{build_job_id}` | Every account except `worker` | Returns one build job. `404 adapter-build-not-found`. |
-| `POST /adapters/install/file` | Adapter Manager or administrator | Installs a prebuilt adapter file. |
-| `POST /adapters/install/source` | Adapter Manager or administrator | Stores a source archive and starts a build job. |
-| `POST /adapters/install/adapter-source` | Adapter Manager or administrator | Starts a build job that reads an adapter source at a tag or a commit. |
-| `POST /adapters/{name}/activate` | Adapter Manager or administrator | Makes a kept version active. |
-| `DELETE /adapters/{name}/versions/{version}` | administrator | Removes the file of a kept version that is not active. |
+| `POST /adapters/install/adapter-source` | Adapter Manager or administrator | Reads an adapter source at a tag or a commit, checks it and installs it, during the request. |
+| `DELETE /adapters/{name}/versions/{version}` | administrator | Removes a version that is not active, with its stored source. Optional query `reason`, and header `Idempotency-Key`. See [Removal of an adapter version by an administrator](#removal-of-an-adapter-version-by-an-administrator). |
 | `GET /adapter-sources`, `GET /adapter-sources/{name}` | administrator | Lists the adapter sources, or returns one. |
 | `POST /adapter-sources`, `POST /adapter-sources/{name}/token`, `DELETE /adapter-sources/{name}` | administrator | Creates an adapter source, changes or removes its token, and deletes it. |
-| `POST /worker/adapter-builds/{build_job_id}/credentials` | the `worker` account | Releases the source token while the job is building and its deadline is in the future. The body identifies the worker and the `X-Sync-Claim-Proof` header carries the secret bound when that worker took the job. A missing, incorrect or expired proof receives `403 claim-proof-refused`. |
+
+No route makes an earlier version active. To go back to an earlier version, an administrator
+installs its tag or its commit again.
 
 An adapter item of `GET /adapters`:
 
@@ -539,30 +539,37 @@ An adapter item of `GET /adapters`:
     "sha256": "…",
     "origin": "api",
     "origin_text": "installed through the Sync API",
-    "source": {"kind": "adapter-source", "adapter_source": "opsmill", "address": "https://github.com/opsmill/infrahub-sync", "reference": "adapters/netbox/1.5.0", "directory": "adapters/netbox", "commit": "…"},
+    "source": {"kind": "adapter-source", "adapter_source": "private", "address": "https://git.example.com/adapters.git", "reference": "netbox/v1.5.0", "directory": "adapters/netbox", "commit": "…"},
     "supports_this_sync_version": true,
     "activated_by": "admin",
     "activated_at": "2026-11-30T10:00:00Z",
-    "reserved_name_override": false
+    "ready_workers": 2
   },
   "kept_versions": ["1.4.0", "1.5.0"],
-  "newer_maintained_version": null,
-  "configurations": 40
+  "configurations": 40,
+  "pending_install": null
 }
 ```
 
-- `origin` is `image` for a version that a start took from the Sync image, and `api` for a version
-  installed by API request. `origin_text` is `from the Sync image` or
-  `installed through the Sync API`.
-- `source.kind` is `archive`, `adapter-source`, `file` or `image`. `adapter_source`, `address`,
-  `reference`, `directory` and `commit` are set for `adapter-source` only, and `sha256` of the archive
-  for `archive` only. `source` holds no token.
-- `newer_maintained_version` is a version that a start added and that is ordered after the active
-  version, or `null`.
+- `sha256` is the checksum of the stored source of the version.
+- `origin` is `api`, and `origin_text` is `installed through the Sync API`.
+- `source.kind` is `adapter-source`. `adapter_source`, `address`, `reference`, `directory` and `commit`
+  are the adapter source, its address when the version was installed, the tag or commit that the
+  request named, the directory of the project and the commit that Sync read. `source` holds no token.
+  They stay after the adapter source is deleted.
+- `activated_by` is the name of the account that installed the active version, or `Sync (start)` for
+  an install that the Sync API made at start from the list of maintained adapters of the Sync release.
+- `ready_workers` is the number of workers that recorded, in the last 180 seconds, that they hold the
+  version installed with its checksum. A worker records it after each install pass and every 60 seconds.
+- `kept_versions` lists the versions whose stored source is present.
 - `configurations` counts the configurations whose latest configuration version names the adapter.
-- `activated_by` is `Sync (start)` for an activation by a start.
-- `reserved_name_override` is `true` when the active version is a prebuilt file that an administrator
-  installed under a reserved name with `allow_reserved_name`.
+- `pending_install` is `null`, or the install of a version of the list of maintained adapters that a
+  start of the Sync API could not make:
+  `{"kind", "version", "tag", "commit", "cause", "recorded_at"}`. `kind` is `install` for a first
+  install and `migration` for the replacement of an active version that cannot run. `cause` is the
+  cause code of the last attempt, or the class name of an error. The Sync API tries again every 300
+  seconds, and an install of any version of the adapter through the Sync API ends it. The list of
+  maintained adapters of this release is empty, so a start installs nothing.
 
 An adapter version resource:
 
@@ -575,82 +582,69 @@ An adapter version resource:
   "active": true,
   "origin": "api",
   "sha256": "…",
-  "size_bytes": 1234567,
-  "python_tag": "py3",
-  "platform": "any",
   "sync_versions": ">=3.0.0a1,<4",
   "supports_this_sync_version": true,
   "registered_by": "admin",
-  "registered_at": "2026-11-24T10:00:00Z"
+  "registered_at": "2026-11-24T10:00:00Z",
+  "ready_workers": 2
 }
 ```
 
-- `state` is `registered` or `removed`. `kept` is `true` while the file is stored.
+- `state` is `registered` or `removed`. `kept` is `true` while the stored source of the version is
+  present. A removed version keeps its record; see
+  [Removal of the stored source of a version](#removal-of-the-stored-source-of-a-version).
 - `supports_this_sync_version` is `true` when `sync_versions` includes the version of the Sync API
   that answers.
 - `registered_by` is an account name, as the Sync API returns account names elsewhere.
-- `declaration`, in `GET /adapters/{name}/versions/{version}`, is the declaration of the adapter file,
+- `ready_workers` is the number of workers that hold the version ready, as in the adapter item.
+- `declaration`, in `GET /adapters/{name}/versions/{version}`, is the declaration of the project,
   `infrahub-sync-adapter.json`.
 
-A history entry of `GET /adapters/{name}/history` holds `history_id`, `action` (`install`, `activate`
-or `start`), `version`, `previous_version`, `sha256`, `actor`, `recorded_at`, `reason`, `source` (as
-above), `build_job_id`, `invalid_configurations`, `file_kept` and `reserved_name_override`. For
-`start`, `actor` is `Sync (start)`. `file_kept` is `false` once the file of the version was removed;
-the entry stays. `reserved_name_override` is `true` for the install of a prebuilt file under a reserved
-name with `allow_reserved_name`, and for each activation of such a version.
+A history entry of `GET /adapters/{name}/history` holds `history_id`, `action` (`install` or
+`start`), `version`, `previous_version`, `sha256`, `actor`, `recorded_at`, `reason`, `source` (as
+above), `invalid_configurations` and `file_kept`. For `start`, `actor` is `Sync (start)`.
+`reason` is `null` for an install whose request gave no reason.
+`file_kept` is `false` once the stored source of the version was removed; the entry stays.
 
-### Remove an adapter version
+### Removal of the stored source of a version
 
-An administrator removes a kept adapter version that is not the active version of its adapter with
-`DELETE /adapters/{name}/versions/{version}`, or with `infrahub-sync adapters remove`. This also
-applies to a version that Sync registered from the image: a later start does not register it again.
+In the transaction of each install that makes a version active, Sync removes the stored source of each other version of the same adapter that is not active
+and that no unfinished run uses:
 
-```text
-DELETE /api/adapters/netbox/versions/1.4.0?reason=replaced%20by%201.5.0
-```
+- A run is unfinished while it has not ended, while its saved plan can still be applied, and while its
+  interrupted write can still be resumed.
+- Sync sets the version to `removed`, keeps its record and its history entries, and writes
+  `infrahub_sync.adapter.removed` with the actor `sync:expiry`, the adapter version and the checksum.
+- An earlier run still returns its `adapter` with the name, the version, the checksum, the commit and
+  the SHA-256 of the lock, and an earlier configuration version still returns the adapter version in
+  `validated_with`.
+- The source of a version whose last unfinished run ends after an install stays until the next
+  install of that adapter that makes a version active.
+- An install of the same name, version and checksum stores the source again and sets the version back
+  to `registered`.
 
-- The query parameter `reason` is required: 1 to 512 printable characters, with no space at either
-  end. Sync records it in the event of the removal.
-- The request takes `Idempotency-Key`.
-- The answer is `200` with the adapter version, and `state` is `removed`.
+Workers remove the installed directory of a version that is not active and that no running stage
+uses; see [Installed adapter versions on the worker](../compose-deployment.mdx#adapter-unpack-directory).
 
-Sync refuses the removal of the active version of an adapter with `409 adapter-version-active`.
-Make another version active first, with an activation or an install, then send the request again.
-A removal and an activation of the same version at the same moment never both succeed: one of them
-is refused.
+### Removal of an adapter version by an administrator
 
-What a removal keeps and what it deletes:
+`DELETE /adapters/{name}/versions/{version}` removes any version that is not the active version:
 
-- Sync keeps the record of the adapter version. `GET /adapters/{name}/versions/{version}` still
-  returns it, and `GET /adapters/{name}` lists it in `versions`.
-- An earlier run still returns its `adapter` with the name, the version and the checksum, an
-  earlier configuration version still returns the adapter version in `validated_with`, and the
-  history of the adapter keeps each entry that names the version.
-- A run that loaded the adapter version before the removal ends as it would have: the worker of
-  the run holds its own copy of the adapter.
-- Sync deletes the adapter file from the object store, after it changed the record. When the
-  object store cannot delete the file, the answer is still `200` and the adapter version is
-  removed; the Sync API writes one log line that names the adapter version, and the file stays in
-  the object store. No run reads the file of a removed adapter version.
-- Installing the same file again returns the adapter version to `registered`. A file with the same
-  name and version and another checksum is refused with `adapter-version-exists`.
-- Removing an adapter version that is removed already answers `200` and changes nothing.
-
-An install and a removal of the same adapter version at the same moment never both succeed: each locks
-the active version of the adapter first.
-
-Sync refuses the request with these codes, changes nothing, and records the event
-`infrahub_sync.adapter.removal_refused`:
-
-| Status | Code | Meaning |
-| --- | --- | --- |
-| 403 | `forbidden` | The account is not an administrator. |
-| 404 | `adapter-version-not-found` | No adapter version has the name and the version. |
-| 409 | `adapter-version-active` | The adapter version is the active version of its adapter. |
-| 422 | `request-invalid` | `reason` is missing, or is not 1 to 512 printable characters with no space at either end. |
-| 422 | `secret-parameter-refused` | `reason` holds a secret of the Sync API or the start of a token. |
-
-A refused request can be sent again with the same `Idempotency-Key`.
+- The query parameter `reason` is optional, and the request takes `Idempotency-Key`. Without a
+  reason, `adapter.removed` records no reason.
+- `200` returns the version with `"state": "removed"`. Sync removes its stored source, keeps its
+  record and its history entries, and writes `infrahub_sync.adapter.removed` with the account and the
+  reason. Removing a removed version returns `200` and changes nothing.
+- `409 adapter-version-active` when the version is the active version: nothing changes. Install
+  another version first.
+- `404 adapter-version-not-found`, `403 forbidden` with `details.permission` `delete-adapter-versions` for an account that is not an administrator, and
+  `422 secret-parameter-refused` for a reason that holds a secret. Each refusal writes
+  `infrahub_sync.adapter.removal_refused` with its code.
+- A saved plan or an interrupted write of the version does not refuse the removal. A later
+  `POST /runs/{run_id}/verify`, `POST /runs/{run_id}/apply` or `POST /runs/{run_id}/resume` of that
+  run is refused with `409 adapter-version-removed`, and the message says to create and review a new
+  plan.
+- A stage that is running finishes with the installed directory that it loaded.
 
 ### The adapter version of a configuration
 
@@ -659,8 +653,7 @@ with the version of the adapter that is active when the run starts.
 
 - `GET /configs` and `GET /configs/{config_id}` return `adapter`, an object with `name` and
   `version`, the active version of the adapter that the source names. It is `null` when the source
-  names `infrahub` or `genericrestapi`, which are part of Sync, and when the adapter has no active
-  version.
+  names `infrahub`, which is part of Sync, and when the adapter has no active version.
 - A configuration version returns `validated_with`, the list of the adapter versions that Sync
   validated it with, each with `name` and `version`. The registration answers, the version list
   and `GET /configs/{config_id}/versions/{registry_version}` hold it.
@@ -681,13 +674,13 @@ nothing. The same `Idempotency-Key` can be sent again after each of them.
 
 | Status | Code | Meaning |
 | --- | --- | --- |
-| 409 | `config-adapter-changed` | An install, an activation or a start changed the active version of the adapter between the validation and the registration. Send the request again. |
+| 409 | `config-adapter-changed` | An install through the Sync API or by a start changed the active version of the adapter between the validation and the registration. Send the request again. |
 
 `POST /schedules`, and a `POST /schedules/{schedule_id}/change` that names a configuration
 version, validate that version with the active version of its adapter, and record the validation.
 A version with an error finding is refused with `422 schedule-version-not-valid-for-adapter`, and
 `details.findings` holds the findings. The write of the schedule checks the version again with the
-version that is active at that moment, so an install or an activation during the request gives the
+version that is active at that moment, so an install during the request gives the
 same refusal.
 
 ### The adapter that a run loads
@@ -699,27 +692,28 @@ asks the Sync API for the stored credentials, so a run that cannot load its adap
 credential value and reads nothing from the source. An `apply`, a `resume` and a `verify` load no
 source adapter.
 
-The worker reads the adapter file from its own cache or from the object store, and verifies the
-size and the SHA-256 of the file against the adapter version in both cases. It unpacks the file
-into a directory of its own for the stage, removes that directory when the stage ends, and
-records the adapter version for the run.
+When the worker has not installed the version yet, the run installs it from the stored source and
+the package indexes of the worker. Before the import, the worker compares the installed directory
+with the manifest that it wrote at the install, and records the adapter version for the run.
 
-- `GET /runs/{run_id}` returns `adapter`, an object with `name`, `version` and `sha256`: the
-  adapter version that the run loaded and the checksum that the run verified. `run.adapter` holds
-  the same value, and each item of `GET /runs` holds it too.
+- `GET /runs/{run_id}` returns `adapter`, an object with `name`, `version`, `sha256`, `commit` and
+  `lock_sha256`: the adapter version that the run loaded, the checksum of its stored source, the
+  commit that Sync read and the SHA-256 of the lock of the project. `commit` and `lock_sha256` are
+  `null` for a run recorded before they existed. `run.adapter` holds the same value, and each item of
+  `GET /runs` holds it too.
 - `adapter` is `null` for a run that loaded no source adapter: a run whose source names
-  `infrahub` or `genericrestapi`, a run whose adapter has no active version, and a run that was
-  refused before the worker verified the adapter file. The worker records the adapter version after it verified
-  and unpacked the file and before it imports the adapter, so a run that fails with
-  `adapter-load-failed` or `adapter-entry-outside-file` returns its `adapter`.
-- The values are copies. They stay as they are after the adapter version is removed.
+  `infrahub`, a run whose adapter has no active version, and a run that was refused before the
+  worker read the adapter version.
+- The values are copies. They stay as they are after the stored source of the version is removed.
 - `infrahub-sync runs show RUN_ID` prints them in the line `adapter:`.
 
 ```json
 "adapter": {
   "name": "netbox",
   "version": "1.5.0",
-  "sha256": "9f2c…"
+  "sha256": "9f2c…",
+  "commit": "4b1d…",
+  "lock_sha256": "c07a…"
 }
 ```
 
@@ -734,57 +728,80 @@ of these codes:
 | Code | Meaning |
 | --- | --- |
 | `adapter-override-not-supported` | The stored configuration version sets `source.adapter`. Register a new version without it. |
-| `adapter-not-installed` | The adapter that the source names has no active version. Install a version of the adapter. |
+| `adapter-not-installed` | The adapter that the source names has no active version. Install a version of the adapter. When a start of the Sync API could not install a version of the list of maintained adapters, the failure record adds `pending_install` with the cause of that install. |
 | `adapter-version-not-validated` | The validation at the start of the run has an error finding. `findings` of the failure record holds the `code` and the `location` of each finding, and no message. |
-| `adapter-version-removed` | The adapter version is removed. |
-| `adapter-declaration-unreadable` | The stored declaration of the adapter version cannot be read. Install another version of the adapter, or make a kept version active. |
+| `adapter-version-removed` | The stored source of the version was removed between the read of the active version and the install by the run. |
+| `adapter-declaration-unreadable` | The stored declaration of the adapter version cannot be read. Install another version of the adapter. |
 | `adapter-sync-version-unsupported` | The adapter version does not support this Sync version. |
 | `adapter-library-version` | The adapter requires a version of a library that this Sync release does not provide. |
-| `adapter-library-provided` | The adapter file carries a library that this Sync release provides itself. |
-| `adapter-library-missing` | The adapter requires a library that neither its file nor this Sync release has. |
-| `adapter-platform-mismatch` | The adapter file does not fit the Python version or the processor type of the worker. |
-| `adapter-file-unavailable` | The worker cannot read the adapter file from the object store. |
-| `adapter-checksum-mismatch` | The size or the SHA-256 of the file differs from the adapter version, in the object store or in the cache of the worker. The worker removes a cached file that differs, so the next run reads the object store. |
-| `adapter-file-too-large` | The file is larger than a limit on adapter files of this deployment. |
-| `adapter-file-unreadable` | The file is not an adapter file that the worker can unpack. |
-| `adapter-unpack-dir-noexec` | The file holds compiled code, and the worker unpacks adapter files into a directory on a mount with the option `noexec`. The worker checks the mount before it unpacks the file, and the worker log names the setting. Set `INFRAHUB_SYNC_ADAPTER_UNPACK_DIR` on every worker to a directory on a mount that allows loading compiled code. |
-| `adapter-unpack-dir-error` | The directory that the worker unpacks the file into gives a disk error, for example because the disk is full. `cause_type` holds the class of the error, and the record holds no text of it. Check the free space and the permissions of that directory on every worker. |
-| `adapter-entry-outside-file` | A class of the adapter was not loaded from the adapter file. |
+| `adapter-library-provided` | The adapter carries a library that this Sync release provides itself. |
+| `adapter-library-missing` | The adapter requires a library that neither its lock nor this Sync release has. |
+| `adapter-checksum-mismatch` | The installed directory differs from its manifest while another stage uses it, so the worker cannot install it again; or the stored source has another SHA-256 than the version. |
+| `adapter-package-index-unavailable` | The worker cannot reach a package index to install the libraries of the version, or the index refuses the user name and password of the `netrc` file. |
+| `adapter-library-hash-mismatch` | A wheel from the package index has another SHA-256 than the lock records. |
+| `adapter-library-no-wheel` | The lock records no wheel of a library for the processor type of the worker. |
+| `adapter-unpack-dir-noexec` | The adapter uses compiled code, and the worker installs adapter versions into a directory on a mount with the option `noexec`. The worker log names the setting. Set `INFRAHUB_SYNC_ADAPTER_UNPACK_DIR` on every worker to a directory on a mount that allows loading compiled code. |
+| `adapter-unpack-dir-error` | The directory of the installed versions gives a disk error, for example because the disk is full. `cause_type` holds the class of the error, and the record holds no text of it. Check the free space and the permissions of that directory on every worker. |
 | `adapter-load-failed` | The adapter raised an error when the worker imported it. |
 | `adapter-version-changed` | An earlier execution of the run recorded another adapter version than the one that is active now. The Sync API does not start a plan or a sync of a run again, so this cause is a safeguard. Plan again. |
 
 The failure record names the adapter in `adapter` (`name`, and `version` when the adapter has an
-active version). For `adapter-load-failed`, `error_type_of_import` holds the class name of the error. It holds no content of the adapter file and no value of a setting.
+active version). For `adapter-load-failed`, `error_type_of_import` holds the class name of the error.
+It holds no content of the adapter and no value of a setting.
 
 A store error, a database error or an internal Sync error during the loading step is not an
 `adapter_unavailable` failure. The run fails with the failure type `internal_error`; `cause_type` of the
-record holds the class of the error, and neither the record nor the run log holds its text.
+record holds the class of the error, and neither the record nor the run log holds its text. A version
+that does not fit the Python version or the processor type of the worker, and an installed directory
+that a check of its content refuses, also fail the loading step with no cause code.
 
 A run of a configuration whose source is not `infrahub` and whose adapter has no active version is
-refused with `adapter-not-installed`. The Sync package holds no source adapter other than `infrahub`.
+refused with `adapter-not-installed`.
 
-### Install a prebuilt adapter file
+### Install from an adapter source
 
-An Adapter Manager or administrator installs a prebuilt adapter file with `POST /adapters/install/file`, or with
-`infrahub-sync adapters install --file FILE`. The body is the bytes of the file, with
-`Content-Type: application/zip`. The request needs an `Idempotency-Key` header and the query
-parameter `reason`, and takes the query parameters `check` and `allow_reserved_name`.
+An Adapter Manager or an administrator installs from a Git repository that an adapter source records with
+`POST /adapters/install/adapter-source`, or with
+`infrahub-sync adapters install --source NAME --ref REFERENCE --directory PATH`. The request needs an
+`Idempotency-Key` header. The body names the adapter source, never a token or an address:
 
-- `201` with the answer of an install when a new version became active, or when a removed version
-  was stored again with the same checksum.
-- `200` with the answer of an install when the version is known already with the same checksum. No
-  file is stored. When it is not the active version, the install makes it active. When it is the
-  active version, nothing changes and `history_id` is `null`.
-- With `check=true`, the answer is the same and nothing is stored: no active version, no version, no
-  file and no history entry.
-- With `allow_reserved_name=true`, a file under the name of an adapter that the Sync image carries is
-  accepted, such as a file attached to an adapter release, for a site with no network. Sync does not
-  check where the file comes from, so the account that installs it takes its origin on trust. The answer, the
-  history entry and the event `adapter.installed` hold `reserved_name_override: true`. With a name that
-  is not reserved, the option changes nothing. `infrahub` and `genericrestapi` stay refused. The same
-  `Idempotency-Key` with another value of the option is another request.
+```json
+{"adapter_source": "private", "reference": "netbox/v1.5.0", "directory": "adapters/netbox", "reason": "NetBox adapter fix", "check": false}
+```
 
-The answer of an install, and of an activation:
+- `reference` is a tag name or a full commit SHA of 40 lower-case hexadecimal characters. A
+  reference of 40 hexadecimal characters is read as a commit; any other reference must be a tag of
+  the repository, not a branch.
+- `directory` is required: the relative path of the project in the repository.
+- `reason` is optional. When present and not `null`, it is 1 to 512 printable characters, with no
+  space at either end. Without one, the history entry and the event record no reason.
+- The body refuses any other field with `422 request-invalid`.
+
+During the request, the Sync API:
+
+1. reads the repository with `git` at the address stored with the adapter source, with its token,
+   and follows no redirect. The fetch of one install has a time limit of 600 seconds, which no
+   setting changes;
+2. takes the files of the directory at the commit: `pyproject.toml`, `uv.lock`,
+   `infrahub-sync-adapter.json` and the package of the adapter, and checks them as data. It runs no
+   code of the project or of a library;
+3. reads the metadata of each wheel that the lock names, for `linux/amd64` and `linux/arm64`, from
+   the package indexes of the Sync API;
+4. writes the stored source, the version, the history entry, the change of the active version and
+   the audit event in one transaction. On PostgreSQL, the transaction notifies the workers, and each
+   worker installs the version.
+
+The Sync API keeps answering other requests during the fetch. `infrahub-sync adapters install` waits
+660 seconds for the answer.
+
+- `201` with the answer of an install when the active version changed.
+- `200` with the answer of an install when the version was active already, and for a check.
+- With `"check": true`, the Sync API fetches the source and runs every check, and stores no version,
+  no source and no history entry. `history_id` and `adapter.sha256` are `null`.
+- An install of a known name and version with the same checksum makes it the active version again,
+  and stores its source again when it was removed.
+
+The answer of an install:
 
 ```json
 {
@@ -804,8 +821,7 @@ The answer of an install, and of an activation:
     }
   ],
   "summary": {"validated": 40, "not_valid": 1},
-  "libraries_checked": true,
-  "reserved_name_override": false
+  "libraries_checked": true
 }
 ```
 
@@ -815,217 +831,54 @@ The answer of an install, and of an activation:
 - `configurations_not_valid` lists each configuration with a version that has an error finding.
   `versions` lists those versions, the highest first. A finding holds no message and no value of a
   setting.
-- `libraries_checked` is `false` for a check of a source archive or of an adapter source, which reads
-  only the declaration and builds nothing; `adapter.sha256` is then `null`.
-- `reserved_name_override` is `true` when the install was accepted under a reserved name because of
-  `allow_reserved_name`, and for an activation of such a version.
+- `libraries_checked` is `true`: the install and the check read the metadata of each locked wheel.
 
-The Sync API reads the bytes and the metadata of the file. It does not import, run or unpack the
-file. It applies these checks in order, and the first check that fails refuses the file. A refused
-file leaves no record and no stored file.
-
-1. The size of the request body.
-2. The rules of the archive, and the limits on the unpacked size and on the number of members.
-3. The declaration, then the reserved names: `infrahub` and `genericrestapi`, which are part of Sync,
-   and the name of each adapter that the Sync image carries. A prebuilt file installs the name of an
-   adapter of the image only with `allow_reserved_name`, and never `infrahub` or `genericrestapi`.
-4. `sync_versions` of the declaration, against the version of the Sync API.
-5. The libraries, the modules, the members and the platform of the file, against the libraries that
-   the Sync release provides.
-6. Whether the name and the version are installed already with another checksum.
-
-Sync verifies no signature of an adapter file: the signature, its keys and the setting
-`INFRAHUB_SYNC_ALLOW_UNSIGNED_ADAPTERS` are removed.
+Sync refuses the request with these codes, stores nothing, and writes
+`infrahub_sync.adapter.install_refused` with the code in `details.cause`:
 
 | Status | Code | Cause |
 | --- | --- | --- |
 | 403 | `forbidden` | The caller needs the Adapter Manager role or administrator level. The Sync API answers before it reads the body. |
-| 413 | `adapter-file-too-large` | The body is larger than `INFRAHUB_SYNC_ADAPTER_FILE_MAX_BYTES` (64 MiB unless set). |
-| 422 | `adapter-file-too-large` | The file unpacks to more than `INFRAHUB_SYNC_ADAPTER_UNPACKED_MAX_BYTES` (256 MiB unless set), or holds more members than `INFRAHUB_SYNC_ADAPTER_MAX_MEMBERS` (40,000 unless set). |
-| 422 | `adapter-file-unreadable` | The body is not a zip archive, or a member breaks the rules of the archive. |
-| 422 | `adapter-declaration-missing` | The file has no `infrahub-sync-adapter.json` at its root. |
-| 422 | `adapter-declaration-invalid` | The declaration breaks a rule of its format. |
-| 422 | `adapter-format-unsupported` | The declaration has a format version that this Sync release does not read. |
-| 422 | `adapter-sync-version-unsupported` | `sync_versions` does not include the version of the Sync API. |
-| 422 | `adapter-platform-mismatch` | The file was built for another Python version or processor type, or the declaration states another platform than the content has. |
-| 422 | `adapter-library-provided` | The file carries a library that Sync provides. |
-| 422 | `adapter-library-version` | A requirement on a provided library, on Sync or on a carried library is not met. |
-| 422 | `adapter-library-missing` | A requirement names a library that is neither provided nor carried. |
-| 422 | `adapter-module-collision` | A module of the file has the name of a module of Sync, of a provided library or of the Python standard library, or replaces a namespace package of a provided library. |
-| 422 | `adapter-file-unexpected-member` | The file holds a member that no carried library and no part of the adapter accounts for, a file that Python would run by itself, or Python byte code. |
-| 422 | `adapter-file-record-mismatch` | A `RECORD` file of the file states a SHA-256 that differs from the content of the member it names. |
-| 422 | `adapter-entry-outside-file` | The declaration names a class in a module that the file does not hold. |
-| 422 | `adapter-compiled-code-not-supported` | The package of the adapter holds compiled code (`.so`, `.pyd`, `.dylib`, `.dll`). An adapter with compiled code of its own is not supported. Compiled code in a library that the file carries is accepted. |
-| 422 | `adapter-name-reserved` | The declaration names `infrahub` or `genericrestapi`, or the name of an adapter of the Sync image without `allow_reserved_name`. The message and `details.name` name it. |
+| 404 | `adapter-source-not-found` | No adapter source has this name, or the adapter source was deleted, or created again with another address, during the fetch. |
 | 409 | `adapter-version-exists` | The name and the version are installed with another checksum. An adapter version does not change. |
-| 503 | `object-store-unavailable` | The file could not be stored. Nothing is recorded, and the same `Idempotency-Key` can be sent again. |
-
-`details` of a refusal holds the cause:
-
-- `limit` (`file-bytes`, `unpacked-bytes` or `members`) and `maximum` for `adapter-file-too-large`
-- `field` for a declaration that breaks a rule
-- `findings`, a list of `{"code", "message"}`, for the checks 4 and 5. The code of the answer is the
-  code of the first finding.
-
-A message names the adapter, a library, a module, a member path or a version. It holds no other
-content of the file.
-
-- An install writes the audit event `infrahub_sync.adapter.installed`, with the adapter version and
-  the SHA-256 of the file. For a file accepted under a reserved name with `allow_reserved_name`, the
-  details also hold `reserved_name_override: true`; no other event holds that key.
-- A refusal writes `infrahub_sync.adapter.install_refused`, with the code in `details.cause`. The
-  event names the adapter version and the SHA-256 once the Sync API has read them.
-- A request repeated with the same `Idempotency-Key` and the same file receives
-  the stored answer. The same key with another file answers `409`, code `idempotency-conflict`.
-- The Sync API does not start when one of the three variables above holds a value that is not
-  accepted.
-
-### Install from a source archive
-
-An Adapter Manager or administrator sends the source of an adapter project with `POST /adapters/install/source`, or
-with `infrahub-sync adapters install DIRECTORY`. The body is a source archive, with
-`Content-Type: application/zip`: the files `pyproject.toml`, `uv.lock` and
-`infrahub-sync-adapter.json` and the package of the adapter. The request needs an `Idempotency-Key`
-header and the query parameter `reason`, and takes the query parameter `check`.
-
-The Sync API reads the archive as data and does not build. It stores the archive and a build job in
-the state `waiting`, starts the job, and answers `202` with the job. A worker builds the adapter
-file, installs it as a prebuilt file is installed, and ends the job. With `check=true`, the Sync API
-validates the configurations with the declaration only and answers `200` with the answer of an
-install, `adapter.sha256` set to `null` and `libraries_checked` set to `false`. It stores no
-archive and no job. With `INFRAHUB_SYNC_SOURCE_BUILDS=false`, the request is refused, including a check.
-
-| Status | Code | Cause |
-| --- | --- | --- |
-| 403 | `forbidden` | The caller needs the Adapter Manager role or administrator level. The Sync API answers before it reads the body. |
-| 413 | `adapter-source-too-large` | The body is larger than `INFRAHUB_SYNC_ADAPTER_SOURCE_MAX_BYTES` (16 MiB unless set). |
-| 422 | `adapter-source-builds-disabled` | `INFRAHUB_SYNC_SOURCE_BUILDS` is `false`. Build the adapter file with `infrahub-sync adapters build` and install it with `POST /adapters/install/file`. |
-| 422 | `adapter-source-invalid` | The archive breaks a rule of a source archive. `details.field` names the member or the rule. |
-| 422 | `adapter-source-too-large` | The archive unpacks to more than the unpacked limit of an adapter file, or holds more members. |
-| 422 | `adapter-source-lock-missing` | The archive holds no `uv.lock`. |
+| 409 | `idempotency-conflict` | The `Idempotency-Key` was sent before with another body. |
+| 422 | `request-invalid` | The body holds another field, or the reference, the directory or the reason breaks a rule above. |
+| 422 | `secret-parameter-refused` | The reason, the reference or the directory holds a secret of the Sync API or the start of a token. |
+| 422 | `adapter-git-reference-not-found` | The tag or the commit does not exist in the repository. |
+| 422 | `adapter-source-directory-not-found` | The directory is not a directory of the commit. |
+| 422 | `adapter-source-invalid` | The files break a rule of an adapter project. `details.field` names the file or the rule. |
+| 422 | `adapter-source-too-large` | The stored source would be larger than `INFRAHUB_SYNC_ADAPTER_SOURCE_MAX_BYTES` (16 MiB unless set), or the project unpacks to more than the limits on the unpacked size or on the number of files. |
+| 422 | `adapter-source-lock-missing` | The project holds no `uv.lock`. |
 | 422 | `adapter-source-lock-unreadable` | `uv.lock` cannot be read, or does not agree with `pyproject.toml`. |
 | 422 | `adapter-source-local-path` | The lock takes a library from a local path, a Git repository or an address. `details.library` names it. Publish the library to the package index and lock the project again. |
 | 422 | `adapter-source-installer-arguments` | The project states `installer-arguments`. |
 | 422 | `adapter-source-compiled-code` | The package of the adapter holds compiled code. |
-| 422 | `adapter-name-reserved` | The declaration names a reserved name. A source archive never installs a reserved name. |
-| 503 | `object-store-unavailable` | The archive could not be stored. Nothing is recorded. |
-| 503 | `orchestration-unavailable` | The orchestrator did not confirm the flow run of the build job. The job ends `failed` with `adapter-build-not-taken`, and the same `Idempotency-Key` can be sent again. |
+| 422 | `adapter-declaration-missing`, `adapter-declaration-invalid`, `adapter-format-unsupported` | The declaration is missing, breaks a rule of its format, or has a format version that this Sync release does not read. |
+| 422 | `adapter-name-reserved` | The declaration names `infrahub`, which is part of Sync. |
+| 422 | `adapter-sync-version-unsupported` | `sync_versions` does not include the version of the Sync API. |
+| 422 | `adapter-library-provided`, `adapter-library-version`, `adapter-library-missing` | A library of the lock is provided by Sync, a requirement is not met, or a requirement names a library that is neither provided nor locked. |
+| 422 | `adapter-module-collision` | A module of the project has the name of a module of Sync, of a provided library or of the Python standard library. |
+| 422 | `adapter-library-no-wheel`, `adapter-library-no-hash`, `adapter-library-hash-mismatch` | The package index holds no wheel of a locked library for a processor type, the lock records a library with no SHA-256, or a wheel has another SHA-256 than the lock. |
+| 422 | `adapter-library-metadata-unreadable` | The metadata of a locked wheel cannot be read, or names another library. |
+| 500 | `adapter-access-undecryptable` | The token of the adapter source was written under another encryption key. |
+| 502 | `adapter-git-unavailable` | The repository cannot be read, refuses the token, answers with a redirect, or the fetch passed 600 seconds. |
+| 502 | `adapter-package-index-unavailable` | A package index cannot be reached, directly or through the proxy, or refuses the user name and password of the `netrc` file. The message names the address of the index, never the proxy. |
+| 503 | `credential-key-not-configured` | The Sync API has no encryption key for the token of the adapter source. |
 
-A refusal writes `infrahub_sync.adapter.install_refused`, with the code in `details.cause`.
+A message names the adapter, a library, a module, a path or a version. It holds no other content of
+the source.
 
-### Install from an adapter source
-
-An Adapter Manager or administrator installs from a Git repository that an adapter source records with
-`POST /adapters/install/adapter-source`, or with
-`infrahub-sync adapters install --source NAME --ref REFERENCE [--directory PATH]`. The request needs an
-`Idempotency-Key` header. The body names the adapter source, never a token or an address:
-
-```json
-{"adapter_source": "opsmill", "reference": "adapters/netbox/1.5.0", "directory": "adapters/netbox", "reason": "NetBox adapter fix", "check": false}
-```
-
-- `reference` is a tag name or a full commit SHA of 40 lower-case hexadecimal characters. A
-  reference of 40 hexadecimal characters is read as a commit; any other reference must be a tag of
-  the repository, not a branch.
-- `directory` is the directory of the repository that holds the project, or the root without it.
-
-The Sync API records a build job in the state `waiting`, starts it, and answers `202` with the job.
-It reads no repository. A worker reads the repository with `git` at the address stored with the
-adapter source, with its token, and takes the same files that `infrahub-sync adapters install
-DIRECTORY` packs: `pyproject.toml`, `uv.lock`, `infrahub-sync-adapter.json` and the package of the
-adapter. It records the commit, builds the adapter file and installs it. The history entry of the
-install records the adapter source, its address, the reference, the directory and the commit.
-
-The name of an adapter that the Sync image carries is installed only from an adapter source whose
-address is `https://github.com/opsmill/infrahub-sync`, at one of its tags. The clone address, which
-ends with `.git`, an address that ends with `/`, and an upper-case scheme or host name the same
-repository. A commit identifier or another address ends the job `failed` with `adapter-name-reserved`.
-
-With `"check": true`, the worker reads the declaration and validates the configurations, and builds
-nothing. The job ends `built`, and its `install` holds the answer of an install with
-`libraries_checked` set to `false`. No version, no file and no history entry is stored; the record
-of the job is kept, with `check` set to `true`. With `INFRAHUB_SYNC_SOURCE_BUILDS=false`, the request
-is refused, including a check.
-
-| Status | Code | Cause |
-| --- | --- | --- |
-| 403 | `forbidden` | The caller needs the Adapter Manager role or administrator level. |
-| 404 | `adapter-source-not-found` | No adapter source has this name. |
-| 409 | `idempotency-conflict` | The `Idempotency-Key` was sent before with another body. |
-| 422 | `adapter-source-builds-disabled` | `INFRAHUB_SYNC_SOURCE_BUILDS` is `false`, including for a check. |
-| 422 | `request-invalid` | The body holds another field, or the reference or the directory breaks a rule above. |
-
-While a build job of an adapter source is waiting or building, `DELETE /adapter-sources/{name}`
-refuses to delete it with `adapter-source-in-use`.
-
-A job of an adapter source ends `failed` with one of the causes of a source archive, or with:
-
-| Cause | When |
-| --- | --- |
-| `adapter-git-unavailable` | The repository cannot be read, refuses the token, or answers with a redirect. |
-| `adapter-git-reference-not-found` | The tag or the commit does not exist in the repository. |
-| `adapter-source-directory-not-found` | The directory is not a directory of the commit. |
-| `adapter-name-reserved` | The declaration names a reserved name, and the source is not the OpsMill repository at a tag. |
-
-`GET /adapter-builds/{build_job_id}` returns one build job to every account except `worker`, or `404`
-with the code `adapter-build-not-found`:
-
-```json
-{
-  "build_job_id": "build-…",
-  "state": "built",
-  "cause": null,
-  "message": null,
-  "adapter": {"name": "netbox", "version": "1.5.0", "sha256": "…"},
-  "source": {"kind": "archive", "sha256": "…"},
-  "check": false,
-  "requested_by": "admin",
-  "requested_at": "…",
-  "started_at": "…",
-  "ended_at": "…",
-  "install": {"adapter": {"name": "netbox", "version": "1.5.0", "sha256": "…"}, "history_id": "…"}
-}
-```
-
-- `state` is `waiting`, `building`, `built` or `failed`.
-- `cause` and `message` are set for `failed`. `message` is a fixed text for the cause, with the name
-  and the version of a library or the address of a package index when the cause names one.
-- `install` is `null` until the install that follows the build ends. It then holds the answer of the
-  install, or its refusal as an error envelope (`{"error": {...}}`).
-- A job that no worker takes within three times `INFRAHUB_SYNC_BUILD_TIMEOUT_SECONDS` ends `failed`
-  with `adapter-build-not-taken`.
-
-### Make a kept version active
-
-`POST /adapters/{name}/activate`, or `infrahub-sync adapters activate NAME VERSION`, makes a kept
-version active: an earlier one, a newer one, or one that a start added. The request needs an
-`Idempotency-Key` header:
-
-```json
-{"version": "1.4.0", "reason": "1.5.0 breaks netbox-lab", "check": false}
-```
-
-The Sync API builds nothing and reads no file and no address outside the deployment: it checks the
-stored version against this Sync release, validates the configurations as an install does, and
-answers `200` with the answer of an install. With `"check": true`, nothing changes. It writes
-`infrahub_sync.adapter.activated`, or `infrahub_sync.adapter.activation_refused` with the code.
-
-| Status | Code | Meaning |
-| --- | --- | --- |
-| 403 | `forbidden` | The caller needs the Adapter Manager role or administrator level. |
-| 404 | `adapter-version-not-found` | No adapter version has the name and the version. |
-| 409 | `adapter-version-not-kept` | The file of the version was removed. Install the same file again first. |
-| 409 | `adapter-version-active` | The version is active already. |
-| 422 | `adapter-sync-version-unsupported`, `adapter-library-version`, `adapter-library-provided`, `adapter-library-missing` | The version cannot run under this Sync release. `details.findings` holds each finding. |
-
-After an install or an activation, Sync keeps the files of the five versions of the adapter installed
-or added most recently, and of the active version. It removes the file of each other version, the
-oldest first, sets the version to `removed` and writes `infrahub_sync.adapter.removed` with the reason
-`kept-versions-limit`.
+- An install writes the audit event `infrahub_sync.adapter.installed`, with the adapter version and
+  the checksum of the stored source.
+- A request repeated with the same `Idempotency-Key` and the same body receives the stored answer.
+  A refused request can be sent again with the same `Idempotency-Key`.
+- The Sync API does not start when `INFRAHUB_SYNC_ADAPTER_UNPACKED_MAX_BYTES`,
+  `INFRAHUB_SYNC_ADAPTER_MAX_MEMBERS` or `INFRAHUB_SYNC_ADAPTER_SOURCE_MAX_BYTES` holds a value that
+  is not accepted.
 
 ### Adapter sources
 
-An adapter source is a Git repository that a build reads: a name, an `https://` address and an
+An adapter source is a Git repository that an install reads: a name, an `https://` address and an
 optional access token. Only an administrator reads and changes them.
 
 - `GET /adapter-sources` and `GET /adapter-sources/{name}` return items with `name`, `address`,
@@ -1036,11 +889,12 @@ optional access token. Only an administrator reads and changes them.
   password, a query or a fragment.
 - `POST /adapter-sources/{name}/token` takes `{"token": "..."}`, or `{"token": null}` to remove it,
   and answers `200` with the item. The address never changes.
-- `DELETE /adapter-sources/{name}` answers `204`, or `409 adapter-source-in-use` while a build job of
-  the adapter source is `waiting` or `building`.
-- The token is encrypted with the key of the stored credentials. The Sync API releases it only to the
-  `worker` account, for a build job of the adapter source while the job is `building` and to the worker
-  identity that took it, with the stored address.
+- `DELETE /adapter-sources/{name}` answers `204`. The deletion is not refused while an active version
+  was installed from the adapter source: the version runs from its stored source, and its record and
+  its history keep the name and the address of the adapter source. An install that is reading the
+  adapter source when it is deleted answers `404 adapter-source-not-found` and stores nothing.
+- The token is encrypted with the key of the stored credentials. It never leaves the Sync API: the
+  Sync API uses it only in the `git` processes of an install, for the address stored with it.
 - Each change writes `infrahub_sync.adapter.source_created`, `source_token_changed` or
   `source_deleted`, with no token.
 
@@ -1277,8 +1131,10 @@ OpenAPI document lists only `GET`.
   "adapters": {
     "status": "ok",
     "versions_that_cannot_run": 0,
-    "newer_maintained_versions": 0,
-    "configurations_not_valid": 0
+    "configurations_not_valid": 0,
+    "workers_reporting": 1,
+    "workers_with_preheat_error": 0,
+    "pending_installs": 0
   }
 }
 ```
@@ -1319,14 +1175,17 @@ The error categories of `dependencies[].error`:
 
 #### The check `adapters`
 
-The check `adapters` reports three facts about the active adapter versions:
+The check `adapters` reports these facts about the active adapter versions and the workers:
 
 - an active version that cannot run under this Sync release: after an upgrade of Sync, its declaration
   does not include the new Sync version, or it requires a library version that the new release does not
   provide. A run of a configuration whose source names the adapter is then refused when it starts;
-- an adapter whose kept version, which a start added from the Sync image, is newer than its active
-  version: a newer maintained version is available;
-- the configurations that are not valid with the active version of their adapter.
+- the configurations that are not valid with the active version of their adapter;
+- how many workers recorded their installed versions in the last 180 seconds, how many of each active
+  version they hold ready, and the last error of each worker when it installed an active version by
+  itself;
+- each install of a version of the list of maintained adapters that a start of the Sync API could not
+  make.
 
 Without a token, the check shows only its status and the counts:
 
@@ -1334,8 +1193,10 @@ Without a token, the check shows only its status and the counts:
 "adapters": {
   "status": "degraded",
   "versions_that_cannot_run": 1,
-  "newer_maintained_versions": 1,
-  "configurations_not_valid": 3
+  "configurations_not_valid": 3,
+  "workers_reporting": 2,
+  "workers_with_preheat_error": 1,
+  "pending_installs": 0
 }
 ```
 
@@ -1345,14 +1206,18 @@ With the token of an account, it adds the names, the versions and the cause code
 "adapters": {
   "status": "degraded",
   "versions_that_cannot_run": 1,
-  "newer_maintained_versions": 1,
   "configurations_not_valid": 3,
+  "workers_reporting": 2,
+  "workers_with_preheat_error": 1,
+  "pending_installs": 0,
   "versions": [
     {"name": "netbox", "version": "1.4.0", "causes": ["adapter-library-version"], "configurations": 3}
   ],
-  "newer_versions": [
-    {"name": "nautobot", "active": "1.0.0", "available": "1.1.0"}
-  ]
+  "ready": [{"name": "netbox", "version": "1.4.0", "workers": 1}],
+  "preheat_errors": [
+    {"worker": "sync-worker-2", "adapter": "netbox", "version": "1.4.0", "code": "adapter-package-index-unavailable", "recorded_at": "2026-12-07T10:00:00Z"}
+  ],
+  "pending": []
 }
 ```
 
@@ -1361,25 +1226,28 @@ refuse it and does not record it.
 
 | Field | Meaning |
 | --- | --- |
-| `adapters.status` | `degraded` when `versions_that_cannot_run` or `configurations_not_valid` is above zero; `ok` otherwise, also when a newer maintained version is available; `unknown` when the product database could not be read within the time limit. |
+| `adapters.status` | `degraded` when `versions_that_cannot_run`, `configurations_not_valid`, `workers_with_preheat_error` or `pending_installs` is above zero; `ok` otherwise; `unknown` when the product database could not be read within the time limit. |
 | `adapters.versions_that_cannot_run` | The number of active versions that a run would refuse under this Sync release. `null` when the status is `unknown`. |
-| `adapters.newer_maintained_versions` | The number of adapters whose kept version that a start added is newer than the active version. `null` when the status is `unknown`. |
-| `adapters.configurations_not_valid` | The number of configurations that the install or the activation of the active version of their adapter listed as not valid, and that were not validated with that version since then. `null` when the status is `unknown`. |
+| `adapters.configurations_not_valid` | The number of configurations that the install of the active version of their adapter listed as not valid, and that were not validated with that version since then. `null` when the status is `unknown`. |
+| `adapters.workers_reporting` | The number of workers that recorded their installed versions in the last 180 seconds. A worker records them after each install pass and every 60 seconds. |
+| `adapters.workers_with_preheat_error` | How many of those workers have a last install error. |
+| `adapters.pending_installs` | The number of installs of a listed version that a start could not make. The list of maintained adapters of this release is empty, so it is `0`. |
 | `adapters.versions` | With a token only. Each active version that a run would refuse, by adapter name. Empty when the status is `unknown`. |
 | `adapters.versions[].causes` | The cause codes, as the failure of a run states them: `adapter-sync-version-unsupported`, `adapter-library-version`, `adapter-library-provided` or `adapter-library-missing`. |
 | `adapters.versions[].configurations` | The number of configurations whose source names the adapter. It can be `0`. |
-| `adapters.newer_versions` | With a token only. Each adapter with a newer maintained version: `active` is its active version and `available` the newest kept version that a start added. Empty when the status is `unknown`. |
+| `adapters.ready` | With a token only. For each active version, `workers` is the number of reporting workers that hold it ready. |
+| `adapters.preheat_errors` | With a token only. The last install error of each worker: `worker` is the host name of the worker, and `code` is a cause code or the class name of the error, never its text. A later install pass with no error clears it. |
+| `adapters.pending` | With a token only. Each pending install: `name`, `kind` (`install` or `migration`), `version`, `cause` and `recorded_at`. The Sync API tries again every 300 seconds; an install of the adapter through the Sync API ends it. A pending install of an adapter with no version shows only here, not in `GET /adapters`. |
 
-- To repair a version that cannot run, an Adapter Manager or administrator installs another version of the adapter with
-  `infrahub-sync adapters install`, or makes a kept version active with
-  `infrahub-sync adapters activate`. To repair a configuration that is not valid, register a fixed
+- To repair a version that cannot run, an Adapter Manager or an administrator installs another version of the adapter with
+  `infrahub-sync adapters install`. To repair a configuration that is not valid, register a fixed
   configuration version with `infrahub-sync configs version`.
 - The check does not make the answer `503`: a restart of the Sync API does not repair what it
   reports.
 - A run that is refused for its adapter does not count toward the five failed runs in a row that
   stop a schedule. The schedule then shows `waiting_for_adapter_action`, or `refused_for_adapter` for a
-  cause that no install or activation repairs, until another version is active. An install or an
-  activation does not start a stopped schedule again: resume it with `infrahub-sync schedules resume`.
+  cause that no install repairs, until another version is active. An install does not start a
+  stopped schedule again: resume it with `infrahub-sync schedules resume`.
 - The check shows no identifier and no name of a configuration, with or without a token.
 - The check reads the product database only. It does not check the processor type of the workers;
   a run checks it when it starts.
@@ -1648,7 +1516,7 @@ returned unchanged.
 | --- | --- |
 | `POST /configs` | Register a new configuration package as version 1. Configuration Manager or administrator. The body holds exactly one of `package`, a JSON object, or `document`, the text of a YAML or JSON file, which the service parses and refuses as `POST /configs/validate` does: 400 `request` with the reason `invalid_package`, or 422 `validation` with the reason `v2_configuration`. Both or neither gets 400 `request`. The CLI sends `package`; the web interface sends `document`, so the stored package and its checksum are those of the file that was checked. For idempotency, a `document` is compared as text, and it differs from any `package`. The response names the version by `config_id`, `registry_version`, `package_checksum`, `created_at` and `registered_without_validation`, without its package content. Refused with `409 configuration-name-in-use` when another configuration already has the name of the package. |
 | `POST /configs/{config_id}/versions` | Register a new version of an existing configuration. Configuration Manager or administrator. The body holds `package` or `document` as for `POST /configs`. The response names the version as `POST /configs` does, without its package content. A new version can keep the configuration's name or rename it, and is refused with `409 configuration-name-in-use` when another configuration already has its name. The body can also hold `adapter_version`: see [The adapter version of a configuration](#the-adapter-version-of-a-configuration). |
-| `GET /me` | Return the actor that the bearer token authenticates as, its administrator flag, its roles and permissions, whether the service requires approval, and whether source builds are enabled. Every account can call it. |
+| `GET /me` | Return the actor that the bearer token authenticates as, its administrator flag, its roles and permissions, whether the service requires approval. Every account can call it. |
 | `GET /configs` | List registered configurations, newest first, one page at a time. Filter by exact `name`. |
 | `GET /configs/{config_id}` | Return one registered configuration's summary, with its `name` and `latest_version`. |
 | `GET /configs/{config_id}/versions` | List a configuration's version summaries, newest first, one page at a time. |
@@ -1727,12 +1595,7 @@ value up as a name. A name belongs to one configuration only.
 | `infrahub-sync adapters show NAME` | `GET /adapters/{name}` |
 | `infrahub-sync adapters show NAME VERSION` | `GET /adapters/{name}/versions/{version}` |
 | `infrahub-sync adapters history NAME` | `GET /adapters/{name}/history` |
-| `infrahub-sync adapters install --file FILE` | `POST /adapters/install/file` |
-| `infrahub-sync adapters install DIRECTORY` | `POST /adapters/install/source`, then `GET /adapter-builds/{build_job_id}` |
-| `infrahub-sync adapters install --source NAME --ref REFERENCE` | `POST /adapters/install/adapter-source`, then `GET /adapter-builds/{build_job_id}` |
-| `infrahub-sync adapters build-status BUILD_JOB` | `GET /adapter-builds/{build_job_id}` |
-| `infrahub-sync adapters activate NAME VERSION` | `POST /adapters/{name}/activate` |
-| `infrahub-sync adapters remove NAME VERSION` | `DELETE /adapters/{name}/versions/{version}` |
+| `infrahub-sync adapters install --source NAME --ref REFERENCE --directory PATH` | `POST /adapters/install/adapter-source` |
 | `infrahub-sync adapters sources list` | `GET /adapter-sources` |
 | `infrahub-sync adapters sources show NAME` | `GET /adapter-sources/{name}` |
 | `infrahub-sync adapters sources create [NAME]` | `POST /adapter-sources` |
@@ -1813,7 +1676,7 @@ pages with `offset` reads the first page again.
 `GET /me` returns the actor that the token authenticates as, with its roles and permissions:
 
 ```json
-{"actor": "automation@example.com", "administrator": false, "handoff_required_for": [], "roles": ["configuration-manager"], "permissions": ["apply", "cancel-plan", "cancel-verify", "cancel-write", "manage-configurations", "manage-plan-schedules", "manage-write-schedules", "plan", "read-adapters", "read-artifacts", "read-configurations", "read-credentials", "read-events", "read-logs", "read-plan-schedules", "read-plans", "read-results", "read-runs", "read-write-schedules", "resume", "sync", "verify"], "approval_required": true, "source_builds": true}
+{"actor": "automation@example.com", "administrator": false, "handoff_required_for": [], "roles": ["configuration-manager"], "permissions": ["apply", "cancel-plan", "cancel-verify", "cancel-write", "manage-configurations", "manage-plan-schedules", "manage-write-schedules", "plan", "read-adapters", "read-artifacts", "read-configurations", "read-credentials", "read-events", "read-logs", "read-plan-schedules", "read-plans", "read-results", "read-runs", "read-write-schedules", "resume", "sync", "verify"], "approval_required": true}
 ```
 
 For an account with no role, `roles` is an empty list and `permissions` holds the permissions of
@@ -1823,10 +1686,8 @@ lists the roles that wait for a credential handoff; see
 [Role changes and requests](#role-changes-and-requests).
 
 `approval_required` is `true` when the service runs with `INFRAHUB_SYNC_REQUIRE_APPROVAL` on;
-see [Require an approved plan](#require-an-approved-plan). `source_builds` is `false` when
-`INFRAHUB_SYNC_SOURCE_BUILDS=false`; source installs and checks are then refused. The request
-performs no other action. Use it to check a token and these deployment capabilities before
-you submit a run or an adapter install.
+see [Require an approved plan](#require-an-approved-plan). The request performs no other action.
+Use it to check a token and this setting before you submit a run or an adapter install.
 
 ### Find a run's flow runs in Prefect
 
@@ -1995,7 +1856,7 @@ that the event does not use is `null`, and an event that records no fact has `de
 | `cause` | A refusal code or a failure class, never text from Infrahub. For an automatic resume, `rule-6` (Prefect reported the flow run as crashed) or `rule-8` (the worker stopped sending heartbeats). | `start_failed`, `proposed_change_failed`, `automatic_resume_started` and `automatic_resume_not_started`. |
 | `reason`, `reason_detail` | The reason code of an automatic resume that did not start, and its codes and counts: `differs` for `check-found-differs`, `cause` for `check-failed`, `code` for `refused`. | `infrahub_sync.run.automatic_resume_not_started`. |
 | `start_after`, `operations_not_checked`, `resume_flow_run_id` | The position an automatic resume starts after, the uncertain operations its check did not read, and the resume's flow run. | `infrahub_sync.run.automatic_resume_started`. |
-| `adapter_version`, `sha256`, `from_adapter_version` | The version of a registered adapter, the SHA-256 of its adapter file, and the version that was active before an install or an activation. | The `infrahub_sync.adapter.*` events. An install writes `infrahub_sync.adapter.installed` and `infrahub_sync.adapter.install_refused`, and an activation `infrahub_sync.adapter.activated` and `infrahub_sync.adapter.activation_refused`. `DELETE /adapters/{name}/versions/{version}` writes `infrahub_sync.adapter.removed`, and `infrahub_sync.adapter.removal_refused` for a request that it refuses; see [Registered adapters](#registered-adapters). |
+| `adapter_version`, `sha256`, `from_adapter_version` | The version of a registered adapter, the SHA-256 of its stored source, and the version that was active before an install. | The `infrahub_sync.adapter.*` events. An install writes `infrahub_sync.adapter.installed` and `infrahub_sync.adapter.install_refused`. The removal of a stored source by an install writes `infrahub_sync.adapter.removed` with the actor `sync:expiry`; see [Removal of the stored source of a version](#removal-of-the-stored-source-of-a-version). |
 | `changes` | The settings whose stored value the change altered: one `{field, before, after}` entry per setting, described below. | `infrahub_sync.schedule.changed`. An event recorded before this key existed has `changes: null`. |
 
 Each entry of `changes` names a setting by its field of `POST /schedules/{schedule_id}/change`
@@ -2685,10 +2546,10 @@ Each route answers with the schedule resource:
   adapter. Each holds `run_id` (the refused run), `config_id`, `configuration_name` (`null` when the
   package declares no name), `reason` (the cause code of the refusal), `adapter_name` and
   `adapter_version` (`null` when the adapter has no active version).
-  `waiting_for_adapter_action` is set when an install or an activation by an administrator repairs the cause: `adapter-not-installed`, `adapter-version-removed`, `adapter-sync-version-unsupported`, `adapter-library-version`, `adapter-library-provided`, `adapter-library-missing`, `adapter-file-unreadable`, `adapter-entry-outside-file` and `adapter-load-failed`.
+  `waiting_for_adapter_action` is set when an install of an adapter version repairs the cause: `adapter-not-installed`, `adapter-declaration-unreadable`, `adapter-version-removed`, `adapter-sync-version-unsupported`, `adapter-library-version`, `adapter-library-provided`, `adapter-library-missing` and `adapter-load-failed`.
   `refused_for_adapter` is set for every other cause, `adapter-version-not-validated` included,
-  whose next action in the failure record of the run is not an install or an activation. Both are
-  `null` in every other case, and after an install or an activation makes another version active.
+  whose next action in the failure record of the run is not an install. Both are
+  `null` in every other case, and after an install makes another version active.
 - All times are in UTC.
 
 `GET /schedules` lists schedules newest first, by `created_at`, in the envelope of

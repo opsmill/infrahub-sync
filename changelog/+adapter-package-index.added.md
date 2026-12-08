@@ -1,1 +1,0 @@
-Adapter builds now read their package indexes, netrc credentials, proxy settings, and CA certificates from a dedicated build worker. Operators set `INFRAHUB_SYNC_BUILD_INDEX_URL`, `INFRAHUB_SYNC_BUILD_EXTRA_INDEX_URLS`, and `INFRAHUB_SYNC_BUILD_NETRC_FILE` on that worker. The Sync API no longer stores package index credentials.

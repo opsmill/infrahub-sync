@@ -44,10 +44,10 @@ uv run invoke tests.tests-unit
 This is the single offline default, and it is what a change has to keep green. It runs:
 
 ```text
-pytest -m "not integration and not smoke and not docker and not compose and not network" -n auto
+pytest -m "not integration and not smoke and not docker and not compose" -n auto
 ```
 
-So it excludes five marker families: `integration`, `smoke`, `docker`, `compose` and `network`. It needs no network, no credentials and no running stack.
+So it excludes four marker families: `integration`, `smoke`, `docker` and `compose`. It needs no network, no credentials and no running stack.
 
 The tests run in parallel through pytest-xdist, with one worker process per processor core. On a CI runner with 2 processor cores, the run takes about 3.5 minutes instead of about 14, which keeps the unit test jobs inside their 15-minute limit. To run the tests in one process, for example to find a test that depends on the order of other tests, pass `--workers 0`:
 
@@ -81,7 +81,6 @@ Python 3.10 ignores.
 | Smoke | `uv run invoke dev.smoke` | The development stack with a local Infrahub, started with `dev.infrahub` | Seeds and writes to the disposable stack |
 | Image smoke | `uv run pytest -m docker tests/image/test_image_artifact.py tests/image/test_no_vendor_client.py tests/image/test_build_proxy.py` | A locally built image named by `INFRAHUB_SYNC_DOCKER_IMAGE` and `VERSION`, and a Docker daemon | Throwaway containers it starts and removes |
 | Compose (opt-in) | `INFRAHUB_SYNC_DOCKER_IMAGE=infrahub-sync VERSION=compose-test uv run pytest -m compose tests/compose` | A Docker daemon and a locally built `infrahub-sync:compose-test` image | A real container stack it brings up and tears down |
-| Adapter projects (opt-in) | `uv run pytest -m network tests/adapters_parity` | The program `uv` and the package index, which the installer reads for the vendor client of each adapter project under `adapters/` | Nothing outside `tmp_path` |
 
 #### Integration
 
@@ -129,8 +128,8 @@ they receive.
 Three families need more detail than the tables give:
 
 - **Saved-plan apply** plans and applies through the Sync API of the development stack: the
-  test registers a bounded package, and the worker of the stack runs it with the registered
-  NetBox adapter file. The test process resolves no source adapter. It needs a NetBox seeded with
+  test registers a bounded package, and the worker of the stack runs it with the installed
+  NetBox adapter version. The test process resolves no source adapter. It needs a NetBox seeded with
   the fixed dataset the test module's own docstring describes (sites `site-a`/`site-b`/`site-c`,
   racks `rack-site-<x>-<n>`, devices `dev-01`…`dev-40`, tags `tag-01`…`tag-10`), which the worker
   reads at `http://netbox:8080`. `NETBOX_URL` and `NETBOX_TOKEN` only switch the module on.
@@ -439,7 +438,7 @@ The suite sets up the same services as the `from-netbox` check, then runs these 
    kinds that the loaded schema does not have.
 4. It converts the same `config.yml` with `configs convert --live-schema --yes`, using the host
    addresses of NetBox and Infrahub. The conversion reads the NetBox declaration from the stack's
-   Sync API, which registered the NetBox adapter file of the image. It then sets the package's addresses to the ones the Sync
+   Sync API, which needs an installed NetBox adapter version. It then sets the package's addresses to the ones the Sync
    worker reaches on the stack's networks (`http://netbox:8080` and
    `http://infrahub-server:8000`). It registers the package and runs `plan` on the `v2-gate`
    branch. NetBox does not change between the v2 sync and the plan.
@@ -621,37 +620,17 @@ uv run pytest -q -m "not smoke" tests/dev_stack/smoke
 [Local development stack](../../development-stack.mdx) is the full procedure for the stack
 itself.
 
-#### The package index of the development stack
+#### The NetBox adapter of the development stack
 
-Use the package index of the development stack to try adapter features on a live stack before
-any adapter package is published to PyPI: an install from an adapter source or a source archive,
-and the build of an adapter that extends a maintained one.
+`uv run invoke dev.demo` installs the NetBox adapter of `opsmill/infrahub-sync-adapters` on a live
+stack, from Git, as a deployment does: it creates the adapter source `opsmill` when it is missing and
+installs `adapters/netbox` at a pinned commit. The Sync API of the stack reads GitHub, so the stack
+needs access to the network, and, while that repository is private, a token that can read it in
+`INFRAHUB_SYNC_DEV_ADAPTER_SOURCE_TOKEN`. The stack serves no Git repository of its own.
 
-```bash
-uv run invoke dev.demo
-```
-
-`dev.demo` runs `uv run invoke adapters.publish-local`, which builds the wheel of each project
-under `adapters/` into `development/package-index/` with its index pages (PEP 503) and creates the
-development certificate authority when it is missing. It then starts the `demo` preset, which
-selects the Compose profile `package-index`, and sets
-`INFRAHUB_SYNC_BUILD_EXTRA_INDEX_URLS=https://package-index/simple/` on the build worker.
-`dev.preview` also runs `adapters.publish-local` and sets that worker value.
-
-`adapters.publish-local` names each project it skipped and the reason. A project it skipped is
-not in the index, so a build that needs that package fails in the download step. Read the
-output before you treat a failed build as a defect of the adapter.
-
-To lock a project against the index from your computer, add
-`https://localhost:8443/simple/` as an index of the project and set `SSL_CERT_FILE` to
-`development/package-index/ca.pem` before `uv lock`. The procedure, and the additional index
-that `ipfabricsync` needs, are in
-[Use the package index of the stack](../../development-stack.mdx#use-the-package-index-of-the-stack).
-
-The tests of the task and the profile are offline and run in the unit tier:
-`tests/tasks/test_adapters_publish_local.py` builds stand-in wheels and checks the index, the
-SHA-256 of each link, a second run and the certificates; `tests/compose/test_package_index_profile.py`
-reads the Compose file. Neither starts the service.
+The tests of the task are offline and run in the unit tier: `tests/dev_stack/test_dev_tasks.py`
+replaces the Sync API client and checks the address and the install request with the real address
+rule and request model. No test starts a container.
 
 #### Image smoke
 
@@ -662,7 +641,7 @@ INFRAHUB_SYNC_DOCKER_IMAGE=infrahub-sync VERSION=smoke uv run pytest -m docker t
 
 This is what the image check runs on a pull request, once per platform, on a native
 `linux/amd64` and a native `linux/arm64` runner. It checks that the CLI answers `--help`, that
-the API answers `GET /api/version`, that the image holds the built web interface, that the image carries its OCI labels, and that the Python environment of the image holds no maintained source adapter and no vendor client of one, outside the adapter files, except `prometheus-client`, which Prefect requires. The revision label
+the API answers `GET /api/version`, that the image holds the built web interface, that the image carries its OCI labels, and that the Python environment of the image holds no maintained source adapter and no vendor client of one, except `prometheus-client`, which Prefect requires. The revision label
 case compares the label to the commit checked out, so a local build without labels fails that
 case. Pass the same `--label` values CI passes to reproduce it in full.
 

@@ -1,1 +1,0 @@
-The adapter projects pin their build backend, `hatchling==1.33.0`, and the image build context holds only the files of each adapter project that the build reads. The image build uses the shared adapter builder to produce each prebuilt file from its project and locked dependencies.

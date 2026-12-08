@@ -1,0 +1,864 @@
+{
+  "configs": [
+    {
+      "config_id": "netbox-inventory",
+      "name": "NetBox inventory",
+      "latest_version": 3,
+      "created_at": "2026-11-09T13:00:00Z"
+    },
+    {
+      "config_id": "nautobot-sites",
+      "name": "Nautobot sites",
+      "latest_version": 2,
+      "created_at": "2026-11-15T13:00:00Z"
+    },
+    {
+      "config_id": "ipfabric-topology",
+      "name": "IP Fabric topology",
+      "latest_version": 1,
+      "created_at": "2026-11-19T13:00:00Z"
+    },
+    {
+      "config_id": "peering-manager",
+      "name": "Peering Manager",
+      "latest_version": 1,
+      "created_at": "2026-11-21T13:00:00Z"
+    }
+  ],
+  "runs": [
+    {
+      "run_id": "run-0108",
+      "operation": "plan",
+      "configuration_reference": "netbox-inventory",
+      "config_id": "netbox-inventory",
+      "registry_version": 3,
+      "package_checksum": "a1b2c3d4e5f6",
+      "actor": "Benito",
+      "audit_links": [],
+      "started_at": "2026-11-27T11:00:00Z",
+      "finished_at": "2026-11-27T12:00:00Z",
+      "phase": "planned",
+      "outcome": "planned",
+      "summary": {
+        "by_action": {
+          "create": 32,
+          "update": 7,
+          "delete": 1
+        },
+        "delete_operations_computed": true
+      },
+      "reconciliation_required": false,
+      "destination_branch": "sync/demo",
+      "approval": null,
+      "trigger_type": "manual",
+      "schedule_id": null,
+      "scheduled_start_at": null,
+      "artifact_refs": [],
+      "prefect_executions": [],
+      "automatic_resume_count": 0,
+      "results": {}
+    },
+    {
+      "run_id": "run-0107",
+      "operation": "sync",
+      "configuration_reference": "nautobot-sites",
+      "config_id": "nautobot-sites",
+      "registry_version": 2,
+      "package_checksum": "a1b2c3d4e5f6",
+      "actor": "Benito",
+      "audit_links": [],
+      "started_at": "2026-11-26T11:00:00Z",
+      "finished_at": "2026-11-26T12:00:00Z",
+      "phase": "applied",
+      "outcome": "succeeded",
+      "summary": {
+        "by_action": {
+          "create": 4,
+          "update": 19,
+          "delete": 0
+        },
+        "delete_operations_computed": true
+      },
+      "reconciliation_required": false,
+      "destination_branch": "sync/demo",
+      "approval": null,
+      "trigger_type": "manual",
+      "schedule_id": null,
+      "scheduled_start_at": null,
+      "artifact_refs": [],
+      "prefect_executions": [],
+      "automatic_resume_count": 0,
+      "results": {}
+    },
+    {
+      "run_id": "run-0106",
+      "operation": "plan",
+      "configuration_reference": "ipfabric-topology",
+      "config_id": "ipfabric-topology",
+      "registry_version": 1,
+      "package_checksum": "a1b2c3d4e5f6",
+      "actor": "Benito",
+      "audit_links": [],
+      "started_at": "2026-11-25T11:00:00Z",
+      "finished_at": "2026-11-25T12:00:00Z",
+      "phase": "plan-failed",
+      "outcome": "failed",
+      "summary": {
+        "by_action": {
+          "create": 0,
+          "update": 0,
+          "delete": 0
+        },
+        "delete_operations_computed": true
+      },
+      "reconciliation_required": false,
+      "destination_branch": "sync/demo",
+      "approval": null,
+      "trigger_type": "manual",
+      "schedule_id": null,
+      "scheduled_start_at": null,
+      "artifact_refs": [],
+      "prefect_executions": [],
+      "automatic_resume_count": 0,
+      "results": {
+        "plan_failure": {
+          "stage": "plan",
+          "error_type": "ConnectTimeout"
+        }
+      }
+    },
+    {
+      "run_id": "run-0105",
+      "operation": "sync",
+      "configuration_reference": "netbox-inventory",
+      "config_id": "netbox-inventory",
+      "registry_version": 3,
+      "package_checksum": "a1b2c3d4e5f6",
+      "actor": "Benito",
+      "audit_links": [],
+      "started_at": "2026-11-24T11:00:00Z",
+      "finished_at": "2026-11-24T12:00:00Z",
+      "phase": "applied",
+      "outcome": "succeeded",
+      "summary": {
+        "by_action": {
+          "create": 1687,
+          "update": 0,
+          "delete": 0
+        },
+        "delete_operations_computed": true
+      },
+      "reconciliation_required": false,
+      "destination_branch": "sync/demo",
+      "approval": null,
+      "trigger_type": "manual",
+      "schedule_id": null,
+      "scheduled_start_at": null,
+      "artifact_refs": [],
+      "prefect_executions": [],
+      "automatic_resume_count": 0,
+      "results": {}
+    },
+    {
+      "run_id": "run-0104",
+      "operation": "plan",
+      "configuration_reference": "peering-manager",
+      "config_id": "peering-manager",
+      "registry_version": 1,
+      "package_checksum": "a1b2c3d4e5f6",
+      "actor": "Benito",
+      "audit_links": [],
+      "started_at": "2026-11-23T11:00:00Z",
+      "finished_at": "2026-11-23T12:00:00Z",
+      "phase": "planned",
+      "outcome": "no-change",
+      "summary": {
+        "by_action": {
+          "create": 0,
+          "update": 0,
+          "delete": 0
+        },
+        "delete_operations_computed": true
+      },
+      "reconciliation_required": false,
+      "destination_branch": "sync/demo",
+      "approval": null,
+      "trigger_type": "manual",
+      "schedule_id": null,
+      "scheduled_start_at": null,
+      "artifact_refs": [],
+      "prefect_executions": [],
+      "automatic_resume_count": 0,
+      "results": {}
+    },
+    {
+      "run_id": "run-0103",
+      "operation": "plan",
+      "configuration_reference": "nautobot-sites",
+      "config_id": "nautobot-sites",
+      "registry_version": 2,
+      "package_checksum": "a1b2c3d4e5f6",
+      "actor": "Benito",
+      "audit_links": [],
+      "started_at": "2026-11-22T11:00:00Z",
+      "finished_at": "2026-11-22T12:00:00Z",
+      "phase": "planned",
+      "outcome": "planned",
+      "summary": {
+        "by_action": {
+          "create": 2,
+          "update": 5,
+          "delete": 0
+        },
+        "delete_operations_computed": true
+      },
+      "reconciliation_required": false,
+      "destination_branch": "sync/demo",
+      "approval": null,
+      "trigger_type": "manual",
+      "schedule_id": null,
+      "scheduled_start_at": null,
+      "artifact_refs": [],
+      "prefect_executions": [],
+      "automatic_resume_count": 0,
+      "results": {}
+    },
+    {
+      "run_id": "run-0102",
+      "operation": "sync",
+      "configuration_reference": "netbox-inventory",
+      "config_id": "netbox-inventory",
+      "registry_version": 3,
+      "package_checksum": "a1b2c3d4e5f6",
+      "actor": "Benito",
+      "audit_links": [],
+      "started_at": "2026-11-19T11:00:00Z",
+      "finished_at": "2026-11-19T12:00:00Z",
+      "phase": "applied",
+      "outcome": "succeeded",
+      "summary": {
+        "by_action": {
+          "create": 0,
+          "update": 12,
+          "delete": 0
+        },
+        "delete_operations_computed": true
+      },
+      "reconciliation_required": false,
+      "destination_branch": "sync/demo",
+      "approval": null,
+      "trigger_type": "manual",
+      "schedule_id": null,
+      "scheduled_start_at": null,
+      "artifact_refs": [],
+      "prefect_executions": [],
+      "automatic_resume_count": 0,
+      "results": {}
+    }
+  ],
+  "credentials": [
+    {
+      "name": "infrahub-token",
+      "description": "Infrahub destination",
+      "fields": [
+        "token"
+      ],
+      "revision": 2,
+      "created_by": "admin",
+      "created_at": "2026-11-14T13:00:00Z",
+      "updated_by": "Benito",
+      "updated_at": "2026-11-26T13:00:00Z"
+    },
+    {
+      "name": "netbox-token",
+      "description": "NetBox demo source",
+      "fields": [
+        "token"
+      ],
+      "revision": 1,
+      "created_by": "admin",
+      "created_at": "2026-11-16T13:00:00Z",
+      "updated_by": "admin",
+      "updated_at": "2026-11-16T13:00:00Z"
+    },
+    {
+      "name": "nautobot-token",
+      "description": "Nautobot source",
+      "fields": [
+        "token"
+      ],
+      "revision": 1,
+      "created_by": "Yvonne",
+      "created_at": "2026-11-18T13:00:00Z",
+      "updated_by": "Yvonne",
+      "updated_at": "2026-11-18T13:00:00Z"
+    },
+    {
+      "name": "ipfabric-login",
+      "description": "IP Fabric source",
+      "fields": [
+        "username",
+        "password"
+      ],
+      "revision": 3,
+      "created_by": "admin",
+      "created_at": "2026-11-19T13:00:00Z",
+      "updated_by": "Benito",
+      "updated_at": "2026-11-25T13:00:00Z"
+    },
+    {
+      "name": "peeringmanager-token",
+      "description": "Peering Manager source",
+      "fields": [
+        "token"
+      ],
+      "revision": 1,
+      "created_by": "admin",
+      "created_at": "2026-11-21T13:00:00Z",
+      "updated_by": "admin",
+      "updated_at": "2026-11-21T13:00:00Z"
+    }
+  ],
+  "accounts": [
+    {
+      "name": "admin",
+      "administrator": true,
+      "disabled": false,
+      "environment_managed": true,
+      "created_at": "2026-11-07T13:00:00Z",
+      "sign_in_refused_until": null
+    },
+    {
+      "name": "Benito",
+      "administrator": true,
+      "disabled": false,
+      "environment_managed": false,
+      "created_at": "2026-11-13T13:00:00Z",
+      "sign_in_refused_until": null
+    },
+    {
+      "name": "Yvonne",
+      "administrator": false,
+      "disabled": false,
+      "environment_managed": false,
+      "created_at": "2026-11-17T13:00:00Z",
+      "sign_in_refused_until": null
+    },
+    {
+      "name": "demo-viewer",
+      "administrator": false,
+      "disabled": true,
+      "environment_managed": false,
+      "created_at": "2026-11-20T13:00:00Z",
+      "sign_in_refused_until": null
+    }
+  ],
+  "health": {
+    "status": "healthy",
+    "dependencies": [
+      {
+        "name": "database",
+        "status": "up",
+        "error": "none"
+      },
+      {
+        "name": "object_store",
+        "status": "up",
+        "error": "none"
+      },
+      {
+        "name": "task_manager",
+        "status": "up",
+        "error": "none"
+      },
+      {
+        "name": "task_manager_db",
+        "status": "up",
+        "error": "none"
+      }
+    ],
+    "workers": {
+      "state": "known",
+      "minimum": 1,
+      "live_workers": 1,
+      "queue_depth": 0,
+      "items": [
+        {
+          "name": "demo-worker",
+          "state": "live",
+          "last_heartbeat": "2026-11-27T13:00:00Z"
+        }
+      ]
+    },
+    "timestamp": "2026-11-27T13:00:00Z"
+  },
+  "versions": {
+    "netbox-inventory": {
+      "3": {
+        "config_id": "netbox-inventory",
+        "registry_version": 3,
+        "package_checksum": "a1b2c3d4e5f6",
+        "created_at": "2026-11-18T13:00:00Z",
+        "declared_content": {
+          "format_version": 1,
+          "configuration": {
+            "name": "NetBox inventory",
+            "source": {
+              "name": "netbox",
+              "credential": "netbox-token",
+              "settings": {
+                "url": "https://source.example.test"
+              }
+            },
+            "destination": {
+              "name": "infrahub",
+              "credential": "infrahub-token",
+              "settings": {
+                "url": "https://infrahub.example.test"
+              }
+            },
+            "schema_mapping": [
+              {
+                "name": "DcimDevice",
+                "mapping": "InfraDevice",
+                "identifiers": [
+                  "name"
+                ],
+                "fields": [
+                  {
+                    "name": "name",
+                    "mapping": "name"
+                  },
+                  {
+                    "name": "status",
+                    "mapping": "status"
+                  }
+                ]
+              }
+            ],
+            "order": [
+              "DcimDevice"
+            ]
+          }
+        }
+      },
+      "2": {
+        "config_id": "netbox-inventory",
+        "registry_version": 2,
+        "package_checksum": "a1b2c3d4e5f6",
+        "created_at": "2026-11-14T13:00:00Z",
+        "declared_content": {
+          "format_version": 1,
+          "configuration": {
+            "name": "NetBox inventory",
+            "source": {
+              "name": "netbox",
+              "credential": "netbox-token",
+              "settings": {
+                "url": "https://source.example.test"
+              }
+            },
+            "destination": {
+              "name": "infrahub",
+              "credential": "infrahub-token",
+              "settings": {
+                "url": "https://infrahub.example.test"
+              }
+            },
+            "schema_mapping": [
+              {
+                "name": "DcimDevice",
+                "mapping": "InfraDevice",
+                "identifiers": [
+                  "name"
+                ],
+                "fields": [
+                  {
+                    "name": "name",
+                    "mapping": "name"
+                  },
+                  {
+                    "name": "status",
+                    "mapping": "status"
+                  }
+                ]
+              }
+            ],
+            "order": [
+              "DcimDevice"
+            ]
+          }
+        }
+      },
+      "1": {
+        "config_id": "netbox-inventory",
+        "registry_version": 1,
+        "package_checksum": "a1b2c3d4e5f6",
+        "created_at": "2026-11-09T13:00:00Z",
+        "declared_content": {
+          "format_version": 1,
+          "configuration": {
+            "name": "NetBox inventory",
+            "source": {
+              "name": "netbox",
+              "credential": "netbox-token",
+              "settings": {
+                "url": "https://source.example.test"
+              }
+            },
+            "destination": {
+              "name": "infrahub",
+              "credential": "infrahub-token",
+              "settings": {
+                "url": "https://infrahub.example.test"
+              }
+            },
+            "schema_mapping": [
+              {
+                "name": "DcimDevice",
+                "mapping": "InfraDevice",
+                "identifiers": [
+                  "name"
+                ],
+                "fields": [
+                  {
+                    "name": "name",
+                    "mapping": "name"
+                  },
+                  {
+                    "name": "status",
+                    "mapping": "status"
+                  }
+                ]
+              }
+            ],
+            "order": [
+              "DcimDevice"
+            ]
+          }
+        }
+      }
+    },
+    "nautobot-sites": {
+      "2": {
+        "config_id": "nautobot-sites",
+        "registry_version": 2,
+        "package_checksum": "a1b2c3d4e5f6",
+        "created_at": "2026-11-20T13:00:00Z",
+        "declared_content": {
+          "format_version": 1,
+          "configuration": {
+            "name": "Nautobot sites",
+            "source": {
+              "name": "nautobot",
+              "credential": "nautobot-token",
+              "settings": {
+                "url": "https://source.example.test"
+              }
+            },
+            "destination": {
+              "name": "infrahub",
+              "credential": "infrahub-token",
+              "settings": {
+                "url": "https://infrahub.example.test"
+              }
+            },
+            "schema_mapping": [
+              {
+                "name": "DcimDevice",
+                "mapping": "InfraDevice",
+                "identifiers": [
+                  "name"
+                ],
+                "fields": [
+                  {
+                    "name": "name",
+                    "mapping": "name"
+                  },
+                  {
+                    "name": "status",
+                    "mapping": "status"
+                  }
+                ]
+              }
+            ],
+            "order": [
+              "DcimDevice"
+            ]
+          }
+        }
+      },
+      "1": {
+        "config_id": "nautobot-sites",
+        "registry_version": 1,
+        "package_checksum": "a1b2c3d4e5f6",
+        "created_at": "2026-11-15T13:00:00Z",
+        "declared_content": {
+          "format_version": 1,
+          "configuration": {
+            "name": "Nautobot sites",
+            "source": {
+              "name": "nautobot",
+              "credential": "nautobot-token",
+              "settings": {
+                "url": "https://source.example.test"
+              }
+            },
+            "destination": {
+              "name": "infrahub",
+              "credential": "infrahub-token",
+              "settings": {
+                "url": "https://infrahub.example.test"
+              }
+            },
+            "schema_mapping": [
+              {
+                "name": "DcimDevice",
+                "mapping": "InfraDevice",
+                "identifiers": [
+                  "name"
+                ],
+                "fields": [
+                  {
+                    "name": "name",
+                    "mapping": "name"
+                  },
+                  {
+                    "name": "status",
+                    "mapping": "status"
+                  }
+                ]
+              }
+            ],
+            "order": [
+              "DcimDevice"
+            ]
+          }
+        }
+      }
+    },
+    "ipfabric-topology": {
+      "1": {
+        "config_id": "ipfabric-topology",
+        "registry_version": 1,
+        "package_checksum": "a1b2c3d4e5f6",
+        "created_at": "2026-11-19T13:00:00Z",
+        "declared_content": {
+          "format_version": 1,
+          "configuration": {
+            "name": "IP Fabric topology",
+            "source": {
+              "name": "ipfabricsync",
+              "credential": "ipfabric-login",
+              "settings": {
+                "url": "https://source.example.test"
+              }
+            },
+            "destination": {
+              "name": "infrahub",
+              "credential": "infrahub-token",
+              "settings": {
+                "url": "https://infrahub.example.test"
+              }
+            },
+            "schema_mapping": [
+              {
+                "name": "DcimDevice",
+                "mapping": "InfraDevice",
+                "identifiers": [
+                  "name"
+                ],
+                "fields": [
+                  {
+                    "name": "name",
+                    "mapping": "name"
+                  },
+                  {
+                    "name": "status",
+                    "mapping": "status"
+                  }
+                ]
+              }
+            ],
+            "order": [
+              "DcimDevice"
+            ]
+          }
+        }
+      }
+    },
+    "peering-manager": {
+      "1": {
+        "config_id": "peering-manager",
+        "registry_version": 1,
+        "package_checksum": "a1b2c3d4e5f6",
+        "created_at": "2026-11-21T13:00:00Z",
+        "declared_content": {
+          "format_version": 1,
+          "configuration": {
+            "name": "Peering Manager",
+            "source": {
+              "name": "peeringmanager",
+              "credential": "peeringmanager-token",
+              "settings": {
+                "url": "https://source.example.test"
+              }
+            },
+            "destination": {
+              "name": "infrahub",
+              "credential": "infrahub-token",
+              "settings": {
+                "url": "https://infrahub.example.test"
+              }
+            },
+            "schema_mapping": [
+              {
+                "name": "DcimDevice",
+                "mapping": "InfraDevice",
+                "identifiers": [
+                  "name"
+                ],
+                "fields": [
+                  {
+                    "name": "name",
+                    "mapping": "name"
+                  },
+                  {
+                    "name": "status",
+                    "mapping": "status"
+                  }
+                ]
+              }
+            ],
+            "order": [
+              "DcimDevice"
+            ]
+          }
+        }
+      }
+    }
+  },
+  "version_summaries": {
+    "netbox-inventory": [
+      {
+        "config_id": "netbox-inventory",
+        "registry_version": 3,
+        "package_checksum": "a1b2c3d4e5f6",
+        "created_at": "2026-11-18T13:00:00Z",
+        "registered_by": "Benito",
+        "registration_reason": "Demo configuration",
+        "registered_without_validation": false,
+        "latest_run": {
+          "run_id": "run-0108",
+          "phase": "planned",
+          "outcome": "planned",
+          "started_at": "2026-11-27T11:00:00Z",
+          "finished_at": "2026-11-27T12:00:00Z"
+        },
+        "latest_applied_run": {
+          "run_id": "run-0105",
+          "phase": "applied",
+          "outcome": "succeeded",
+          "started_at": "2026-11-24T11:00:00Z",
+          "finished_at": "2026-11-24T12:00:00Z"
+        }
+      },
+      {
+        "config_id": "netbox-inventory",
+        "registry_version": 2,
+        "package_checksum": "a1b2c3d4e5f6",
+        "created_at": "2026-11-14T13:00:00Z",
+        "registered_by": "Benito",
+        "registration_reason": "Demo configuration",
+        "registered_without_validation": false,
+        "latest_run": null,
+        "latest_applied_run": null
+      },
+      {
+        "config_id": "netbox-inventory",
+        "registry_version": 1,
+        "package_checksum": "a1b2c3d4e5f6",
+        "created_at": "2026-11-09T13:00:00Z",
+        "registered_by": "Benito",
+        "registration_reason": "Demo configuration",
+        "registered_without_validation": false,
+        "latest_run": null,
+        "latest_applied_run": null
+      }
+    ],
+    "nautobot-sites": [
+      {
+        "config_id": "nautobot-sites",
+        "registry_version": 2,
+        "package_checksum": "a1b2c3d4e5f6",
+        "created_at": "2026-11-20T13:00:00Z",
+        "registered_by": "Benito",
+        "registration_reason": "Demo configuration",
+        "registered_without_validation": false,
+        "latest_run": {
+          "run_id": "run-0107",
+          "phase": "applied",
+          "outcome": "succeeded",
+          "started_at": "2026-11-26T11:00:00Z",
+          "finished_at": "2026-11-26T12:00:00Z"
+        },
+        "latest_applied_run": {
+          "run_id": "run-0107",
+          "phase": "applied",
+          "outcome": "succeeded",
+          "started_at": "2026-11-26T11:00:00Z",
+          "finished_at": "2026-11-26T12:00:00Z"
+        }
+      },
+      {
+        "config_id": "nautobot-sites",
+        "registry_version": 1,
+        "package_checksum": "a1b2c3d4e5f6",
+        "created_at": "2026-11-15T13:00:00Z",
+        "registered_by": "Benito",
+        "registration_reason": "Demo configuration",
+        "registered_without_validation": false,
+        "latest_run": null,
+        "latest_applied_run": null
+      }
+    ],
+    "ipfabric-topology": [
+      {
+        "config_id": "ipfabric-topology",
+        "registry_version": 1,
+        "package_checksum": "a1b2c3d4e5f6",
+        "created_at": "2026-11-19T13:00:00Z",
+        "registered_by": "Benito",
+        "registration_reason": "Demo configuration",
+        "registered_without_validation": false,
+        "latest_run": {
+          "run_id": "run-0106",
+          "phase": "plan-failed",
+          "outcome": "failed",
+          "started_at": "2026-11-25T11:00:00Z",
+          "finished_at": "2026-11-25T12:00:00Z"
+        },
+        "latest_applied_run": null
+      }
+    ],
+    "peering-manager": [
+      {
+        "config_id": "peering-manager",
+        "registry_version": 1,
+        "package_checksum": "a1b2c3d4e5f6",
+        "created_at": "2026-11-21T13:00:00Z",
+        "registered_by": "Benito",
+        "registration_reason": "Demo configuration",
+        "registered_without_validation": false,
+        "latest_run": {
+          "run_id": "run-0104",
+          "phase": "planned",
+          "outcome": "no-change",
+          "started_at": "2026-11-23T11:00:00Z",
+          "finished_at": "2026-11-23T12:00:00Z"
+        },
+        "latest_applied_run": null
+      }
+    ]
+  }
+}

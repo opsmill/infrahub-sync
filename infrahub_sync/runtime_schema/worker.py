@@ -72,8 +72,7 @@ _REGISTERED_DESTINATION_MODULE: Final = "infrahub_sync.adapters.infrahub"
 _REGISTERED_DESTINATION_ADAPTER: Final = "InfrahubAdapter"
 _REGISTERED_DESTINATION_MODEL: Final = "InfrahubModel"
 # The source adapters of the Sync package, by name: the module, the adapter class and the model base.
-# The generic REST API adapter is part of Sync again since spec 031, FR-076, and is imported by its
-# names like the Infrahub adapter.
+# Only the Infrahub adapter is part of Sync (spec 031, T282).
 _SYNC_SOURCE_CLASSES: Final[Mapping[str, tuple[str, str, str]]] = MappingProxyType(
     {
         REGISTERED_DESTINATION_NAME: (
@@ -81,7 +80,6 @@ _SYNC_SOURCE_CLASSES: Final[Mapping[str, tuple[str, str, str]]] = MappingProxyTy
             _REGISTERED_DESTINATION_ADAPTER,
             _REGISTERED_DESTINATION_MODEL,
         ),
-        "genericrestapi": ("infrahub_sync.adapters.genericrestapi", "GenericrestapiAdapter", "GenericrestapiModel"),
     }
 )
 
@@ -226,7 +224,7 @@ def _registered_destination_classes(adapter: SyncAdapter) -> tuple[type[Any], ty
 
 
 def _source_classes_of_sync(adapter: SyncAdapter) -> tuple[type[Any], type[Any]]:
-    """Return the classes of a source adapter that is part of Sync: ``infrahub`` or ``genericrestapi``.
+    """Return the classes of a source adapter that is part of Sync: ``infrahub``.
 
     Every other source adapter is a registered adapter file, which the run loaded before it builds
     its models (``infrahub_sync.adapter_files.loading``).

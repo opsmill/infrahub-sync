@@ -5,8 +5,8 @@ This module is responsible for loading adapter (and optional model) classes
 from various sources:
 
 - Adapter modules of the Sync package: infrahub_sync.adapters.<name>. Since spec 031 (T073,
-  T147) they are `infrahub` and `genericrestapi`; every other source adapter is a registered
-  adapter file.
+  T282) it is `infrahub` only; every other source adapter is a registered adapter installed from
+  Git.
 - Dotted paths: myproj.adapters.foo:MyAdapter
 - Filesystem paths: ./adapters/foo.py:MyAdapter or a package dir
 - Python entry points: group infrahub_sync.adapters
@@ -207,7 +207,7 @@ class PluginLoader:
     Generic plugin loader responsible for resolving adapter classes.
 
     The loader can resolve classes from:
-    - Adapter modules of the Sync package: infrahub_sync.adapters.<name> (`infrahub` and `genericrestapi`)
+    - Adapter modules of the Sync package: infrahub_sync.adapters.<name> (`infrahub` only)
     - Dotted paths: myproj.adapters.foo:MyAdapter
     - Filesystem paths: ./adapters/foo.py:MyAdapter or a package dir
     - Python entry points: group infrahub_sync.adapters
@@ -304,7 +304,7 @@ class PluginLoader:
         2. Explicit dotted pkg.mod[:Class]
         3. Filesystem path.py[:Class] or dir[:Class]
         4. Entry point (group infrahub_sync.adapters, by name)
-        5. Adapter module of the Sync package, infrahub_sync.adapters.<name> (`infrahub` or `genericrestapi`)
+        5. Adapter module of the Sync package, infrahub_sync.adapters.<name> (`infrahub` only)
 
         Args:
             spec: The specification to resolve.
@@ -557,7 +557,7 @@ class PluginLoader:
         """
         Resolve a class from an adapter module of the Sync package, infrahub_sync.adapters.<name>.
 
-        Since spec 031 (T073, T147) the adapter modules of the package are `infrahub` and `genericrestapi`.
+        Since spec 031 (T073, T282) the one adapter module of the package is `infrahub`.
 
         Args:
             name: The name of the adapter module.

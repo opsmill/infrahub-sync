@@ -38,12 +38,13 @@ if TYPE_CHECKING:
 DECLARATION_FILE_NAME: Final = "infrahub-sync-adapter.json"
 SUPPORTED_FORMAT_VERSIONS: Final = frozenset({1})
 INFRAHUB_ADAPTER_NAME: Final = "infrahub"
-GENERIC_REST_ADAPTER_NAME: Final = "genericrestapi"
-SYNC_ADAPTER_NAMES: Final = frozenset({INFRAHUB_ADAPTER_NAME, GENERIC_REST_ADAPTER_NAME})
-"""The adapters that are part of the Sync package (spec 031, FR-022b, FR-076).
+SYNC_ADAPTER_NAMES: Final = frozenset({INFRAHUB_ADAPTER_NAME})
+"""The adapters that are part of the Sync package (spec 031, FR-022b): the Infrahub adapter only.
 
-Sync never installs them and records or loads no adapter version of them: a run uses the module of
-the Sync package. Their declarations are stored in the Sync package, next to their modules.
+Sync never installs it and records or loads no adapter version of it: a run uses the module of the
+Sync package. Its declaration is stored in the Sync package, next to its module. The generic REST API
+adapter left the Sync package (T282): a run of it loads its installed version, as for every other
+source adapter.
 """
 RELATIVE_MAPPING_ENDPOINTS: Final = "relative-mapping-endpoints"
 
@@ -61,7 +62,6 @@ _TAG = re.compile(r"^[A-Za-z0-9_.]+$")
 _IDENTIFIER = r"[A-Za-z_][A-Za-z0-9_]*"
 _ENTRY = re.compile(rf"^{_IDENTIFIER}(\.{_IDENTIFIER})*:{_IDENTIFIER}$")
 _MODULE_PREFIX = re.compile(rf"^{_IDENTIFIER}(\.{_IDENTIFIER})*\.?$")
-_ENVIRONMENT_VARIABLE = re.compile(r"^[A-Z][A-Z0-9_]*$")
 _MAX_FIELD_NAME_LENGTH = 128
 
 
@@ -271,7 +271,6 @@ class AdapterDeclaration(_Document):
     credential_fields: CredentialFields
     incremental_extraction: bool
     rules: tuple[str, ...]
-    credential_environment_hints: tuple[str, ...]
     request_error_modules: tuple[str, ...]
 
     @field_validator("name")
@@ -317,17 +316,6 @@ class AdapterDeclaration(_Document):
     @classmethod
     def _require_known_rules(cls, value: tuple[str, ...]) -> tuple[str, ...]:
         _require_all(value, KNOWN_RULES.__contains__, "each item must be a rule that this Sync release knows")
-        _require_distinct(value)
-        return value
-
-    @field_validator("credential_environment_hints")
-    @classmethod
-    def _require_variable_names(cls, value: tuple[str, ...]) -> tuple[str, ...]:
-        _require_all(
-            value,
-            lambda name: _ENVIRONMENT_VARIABLE.fullmatch(name) is not None,
-            "each item must be the name of an environment variable",
-        )
         _require_distinct(value)
         return value
 

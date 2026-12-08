@@ -11,8 +11,8 @@ Two boundaries, deliberately separate.
 
 The NetBox and Nautobot adapters left the Sync package (spec 031, T063 and T064). The
 tests that their real clients carry the url and the token of the resolved settings are in
-the adapter projects: `adapters/netbox/tests/test_netbox_client_settings.py` and
-`adapters/nautobot/tests/test_nautobot_client_settings.py`. No source server is reached,
+the adapter projects of `opsmill/infrahub-sync-adapters`: `adapters/netbox/tests/test_netbox_client_settings.py`
+and `adapters/nautobot/tests/test_nautobot_client_settings.py`. No source server is reached,
 imitated, or described here.
 
 Canary values never reach retained output. Comparisons happen privately and a
@@ -430,7 +430,9 @@ def test_a_source_credential_that_is_not_released_fails_the_run_inside_the_conta
 # ---------------------------------------------------------------------------
 
 ACI_PACKAGE = Path(__file__).resolve().parents[2] / "examples" / "aci_to_infrahub" / "package.yml"
-ACI_DECLARATION = Path(__file__).resolve().parents[2] / "adapters" / "aci" / "infrahub-sync-adapter.json"
+ACI_DECLARATION = (
+    Path(__file__).resolve().parents[1] / "fixtures" / "maintained_adapters" / "aci" / "infrahub-sync-adapter.json"
+)
 
 # Resolves the shipped ACI package with the real resolver, inside the worker container, from
 # the fields the Sync API releases for a credential of the user name and password kind. The
@@ -438,7 +440,7 @@ ACI_DECLARATION = Path(__file__).resolve().parents[2] / "adapters" / "aci" / "in
 #
 # The ACI module and its declaration left the Sync package (spec 031, T068). In a run, the worker
 # reads the declaration of the registered ACI adapter file. The probe stands at that point: it
-# takes the declaration of `adapters/aci/` as its second argument and reads it with the parser of
+# takes the declaration of the ACI adapter as its second argument and reads it with the parser of
 # the image, as registration reads the declaration of a file. The image holds no ACI declaration,
 # and the probe checks that too.
 ACI_PROBE = """

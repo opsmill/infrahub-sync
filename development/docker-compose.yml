@@ -27,13 +27,6 @@
 #   `infrahub` and `preview` presets turn it on; the default `sync` preset leaves
 #   it off to sync into an Infrahub that already runs elsewhere, by default one
 #   on this host at http://host.docker.internal:8000.
-# - `package-index`: `package-index`, a package index of this computer that serves the
-#   adapter packages `uv run invoke adapters.publish-local` builds from `adapters/`, at
-#   https://package-index/simple/ on the stack's network and at
-#   https://localhost:${PACKAGE_INDEX_PORT:-8443}/simple/ on this host. The `preview` and
-#   `demo` presets turn it on, and run `adapters.publish-local` first: it writes the
-#   files, the certificate and the development certificate authority that the service
-#   needs. Nothing it serves leaves this computer.
 #
 # Every Sync-image service mounts `infrahub_sync/` and `opsmill_prefect_extras/`
 # from this checkout, read-only, over the copies the image installed. A code
@@ -113,7 +106,6 @@ x-sync-env: &sync-env
   AWS_ACCESS_KEY_ID: "${MINIO_ACCESS_KEY:-devaccesskey}"
   AWS_SECRET_ACCESS_KEY: "${MINIO_SECRET_KEY:-devsecretkey}"
   INFRAHUB_SYNC_SERVICE_WORK_POOL: "${WORK_POOL:-infrahub-sync}"
-  INFRAHUB_SYNC_BUILD_WORK_POOL: "${BUILD_WORK_POOL:-infrahub-sync-build}"
   INFRAHUB_SYNC_RUN_ADMISSION_TTL_SECONDS: "${RUN_ADMISSION_TTL_SECONDS:-300}"
   INFRAHUB_SYNC_REQUIRE_APPROVAL: "${REQUIRE_APPROVAL-false}"
   INFRAHUB_SYNC_AUTOMATIC_RESUME: "${AUTOMATIC_RESUME-false}"
@@ -246,7 +238,7 @@ services:
       start_period: 20s
 
   # Converges the product schema, the artifact bucket, the work pool, and the
-  # installed deployment, and installs or adds the adapter files of the image. Registers
+  # installed deployment. Installs no adapter and registers
   # no configuration. Safe to repeat, which is what makes a rebuild-and-restart a
   # one-liner.
   sync-bootstrap:
@@ -275,6 +267,21 @@ services:
         condition: service_completed_successfully
     environment:
       <<: *sync-env
+      HTTPS_PROXY: "${HTTPS_PROXY:-}"
+      HTTP_PROXY: "${HTTP_PROXY:-}"
+      # The operator's entries, then the services reached inside the Compose network and loopback, so a
+      # host proxy never carries a call between containers. No comma is added when the operator sets none.
+      NO_PROXY: "${NO_PROXY:+${NO_PROXY},}sync-api,prefect-server,object-store,postgres,localhost,127.0.0.1"
+      https_proxy: "${https_proxy:-${HTTPS_PROXY:-}}"
+      http_proxy: "${http_proxy:-${HTTP_PROXY:-}}"
+      no_proxy: "${no_proxy:-${NO_PROXY:+${NO_PROXY},}}${no_proxy:+,}\
+        sync-api,prefect-server,object-store,postgres,localhost,127.0.0.1"
+      # The package indexes that installs read (spec 031, FR-066, FR-068): empty means the public
+      # index. The additional indexes are separated by spaces. The optional netrc secret below holds
+      # the user names and passwords of the indexes; any installed adapter can read it.
+      INFRAHUB_SYNC_RUNTIME_INDEX_URL: "${INFRAHUB_SYNC_RUNTIME_INDEX_URL:-}"
+      INFRAHUB_SYNC_RUNTIME_EXTRA_INDEX_URLS: "${INFRAHUB_SYNC_RUNTIME_EXTRA_INDEX_URLS:-}"
+      INFRAHUB_SYNC_RUNTIME_NETRC_FILE: "/run/secrets/runtime-netrc"
       INFRAHUB_SYNC_SERVICE_HOST: "0.0.0.0"
       # Required: the API does not start without the password of the `admin`
       # account, and refuses one shorter than 12 characters. A fixed development
@@ -289,8 +296,6 @@ services:
       # The token of the `worker` account, another value than the token of `admin`.
       # A fixed development value; WORKER_TOKEN replaces it, here and on sync-worker.
       INFRAHUB_SYNC_WORKER_TOKEN: "${WORKER_TOKEN:-infrahub-sync-dev-worker-token}"
-      INFRAHUB_SYNC_PREBUILT_INSTALLS: "${INFRAHUB_SYNC_PREBUILT_INSTALLS:-true}"
-      INFRAHUB_SYNC_SOURCE_BUILDS: "${INFRAHUB_SYNC_SOURCE_BUILDS:-true}"
       # The Prefect UI this stack publishes on loopback; run responses and `runs show`
       # link each flow run to it.
       INFRAHUB_SYNC_PREFECT_UI_URL: "http://127.0.0.1:${PREFECT_PORT:-4230}"
@@ -301,12 +306,19 @@ services:
     ports:
       - "127.0.0.1:${SYNC_API_PORT:-8001}:8000"
     volumes: *sync-source-and-ca
+    # The mount that allows loading compiled code, as on sync-worker: the Sync API installs the
+    # Infrahub adapter there (spec 031, FR-030a, FR-092).
+    secrets:
+      - source: runtime-netrc
+        target: runtime-netrc
+    tmpfs:
+      - "/var/lib/infrahub-sync-unpack:uid=10001,gid=10001,mode=0700,exec,size=512m"
     healthcheck:
       test:
         - "CMD"
         - "python"
         - "-c"
-        - "import httpx; httpx.get('http://127.0.0.1:8000/api/version', timeout=5).raise_for_status()"
+        - "import httpx; httpx.get('http://127.0.0.1:8000/api/version', timeout=5, trust_env=False).raise_for_status()"
       interval: 5s
       timeout: 10s
       retries: 30
@@ -332,13 +344,32 @@ services:
       # address, with the token of the `worker` account: the same value as on sync-api.
       INFRAHUB_SYNC_API_URL: "http://sync-api:8000"
       INFRAHUB_SYNC_WORKER_TOKEN: "${WORKER_TOKEN:-infrahub-sync-dev-worker-token}"
+      INFRAHUB_SYNC_ADAPTER_UNPACK_DIR: "/var/lib/infrahub-sync-unpack"
+      # The package indexes that installs read (spec 031, FR-066, FR-068): empty means the public
+      # index. The additional indexes are separated by spaces. The optional netrc secret below holds
+      # the user names and passwords of the indexes; any installed adapter can read it.
+      INFRAHUB_SYNC_RUNTIME_INDEX_URL: "${INFRAHUB_SYNC_RUNTIME_INDEX_URL:-}"
+      INFRAHUB_SYNC_RUNTIME_EXTRA_INDEX_URLS: "${INFRAHUB_SYNC_RUNTIME_EXTRA_INDEX_URLS:-}"
+      INFRAHUB_SYNC_RUNTIME_NETRC_FILE: "/run/secrets/runtime-netrc"
       HTTPS_PROXY: "${HTTPS_PROXY:-}"
       HTTP_PROXY: "${HTTP_PROXY:-}"
-      NO_PROXY: "${NO_PROXY:-}"
+      # The operator's entries, then the services reached inside the Compose network and loopback, so a
+      # host proxy never carries a call between containers. No comma is added when the operator sets none.
+      NO_PROXY: "${NO_PROXY:+${NO_PROXY},}sync-api,prefect-server,object-store,postgres,localhost,127.0.0.1"
       https_proxy: "${https_proxy:-${HTTPS_PROXY:-}}"
       http_proxy: "${http_proxy:-${HTTP_PROXY:-}}"
-      no_proxy: "${no_proxy:-${NO_PROXY:-}}"
-    volumes: *sync-source-and-ca
+      no_proxy: "${no_proxy:-${NO_PROXY:+${NO_PROXY},}}${no_proxy:+,}\
+        sync-api,prefect-server,object-store,postgres,localhost,127.0.0.1"
+    # The installed adapter versions and the cache of `uv` on one disk volume that allows loading
+    # compiled code (spec 031, FR-030a, T256), as in the root `docker-compose.yml`.
+    volumes:
+      - "../infrahub_sync:/opt/infrahub-sync/venv/lib/python3.13/site-packages/infrahub_sync:ro"
+      - "../opsmill_prefect_extras:/opt/infrahub-sync/venv/lib/python3.13/site-packages/opsmill_prefect_extras:ro"
+      - "${INFRAHUB_SYNC_CA_CERTIFICATES:-sync-ca-certificates}:/etc/infrahub-sync/ca:ro"
+      - "sync-worker-adapters:/var/lib/infrahub-sync-unpack"
+    secrets:
+      - source: runtime-netrc
+        target: runtime-netrc
     # The only service that reaches a source or a destination. The root `docker-compose.yml`
     # carries no host route on purpose; here it lets a package reach a service published
     # on this machine that has no Compose network to join, and it costs nothing when unused.
@@ -371,100 +402,7 @@ services:
       retries: 3
       start_period: 60s
 
-  sync-build-worker:
-    profiles: ["sync"]
-    image: *sync-image
-    build: *sync-build
-    command:
-      - python
-      - -m
-      - infrahub_sync.service.worker
-      - --pool
-      - ${BUILD_WORK_POOL:-infrahub-sync-build}
-      - --role
-      - build
-    depends_on:
-      sync-bootstrap:
-        condition: service_completed_successfully
-    environment:
-      <<: *sync-env
-      INFRAHUB_SYNC_API_URL: "http://sync-api:8000"
-      INFRAHUB_SYNC_WORKER_TOKEN: "${WORKER_TOKEN:-infrahub-sync-dev-worker-token}"
-      INFRAHUB_SYNC_BUILD_INDEX_URL: "${INFRAHUB_SYNC_BUILD_INDEX_URL:-}"
-      INFRAHUB_SYNC_BUILD_EXTRA_INDEX_URLS: "${INFRAHUB_SYNC_BUILD_EXTRA_INDEX_URLS:-}"
-      INFRAHUB_SYNC_BUILD_NETRC_FILE: "/run/secrets/build-netrc"
-      HTTPS_PROXY: "${HTTPS_PROXY:-}"
-      HTTP_PROXY: "${HTTP_PROXY:-}"
-      NO_PROXY: "${NO_PROXY:-}"
-      https_proxy: "${https_proxy:-${HTTPS_PROXY:-}}"
-      http_proxy: "${http_proxy:-${HTTP_PROXY:-}}"
-      no_proxy: "${no_proxy:-${NO_PROXY:-}}"
-      PREFECT_WORKER_HEARTBEAT_SECONDS: "10"
-    volumes: *sync-source-and-ca
-    secrets:
-      - source: build-netrc
-        target: build-netrc
-    extra_hosts:
-      - "host.docker.internal:host-gateway"
-    healthcheck: *sync-worker-healthcheck
-
-  # A package index of this computer (spec 031, FR-083): the wheels of the maintained adapter
-  # packages and their simple index (PEP 503), which `uv run invoke adapters.publish-local`
-  # writes into `development/package-index/` (not in Git). The directory is mounted read-only;
-  # the server answers below /simple/ and /files/ only, so the keys beside them are never
-  # served. The certificate is for the names `package-index` and `localhost`, signed by the
-  # development certificate authority of the same task. The Sync services trust that
-  # authority when the tasks set INFRAHUB_SYNC_CA_CERTIFICATES to
-  # `development/package-index/ca-certificates/`, which they do when the shell does not set it.
-  package-index:
-    profiles: ["package-index"]
-    # nginx 1.30.8, the stable release on Alpine, pinned by the digest of its multi-platform index.
-    image: "nginx:1.30.8-alpine@sha256:8eb04fe3b385090e9aa02961f77398ad09b6bf33ab07f6669a5bb7acce22c0d3"
-    configs:
-      - source: package-index-server
-        target: /etc/nginx/conf.d/default.conf
-    volumes:
-      - type: bind
-        source: ./package-index
-        target: /srv/package-index
-        read_only: true
-        # A missing directory stops the start instead of being created empty, owned by root:
-        # run `uv run invoke adapters.publish-local` first.
-        bind:
-          create_host_path: false
-    # On loopback, for an author who locks a project against https://localhost:8443/simple/;
-    # the Sync services reach https://package-index/simple/ on the stack's network.
-    ports:
-      - "127.0.0.1:${PACKAGE_INDEX_PORT:-8443}:443"
-    healthcheck:
-      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/simple/"]
-      interval: 5s
-      timeout: 5s
-      retries: 30
-
 configs:
-  # The server of the `package-index` service: HTTPS on 443, and a plain listener on the
-  # container's own loopback address for its health check. Both serve /simple/ and /files/
-  # of the mounted directory and answer 404 for every other path.
-  package-index-server:
-    content: |
-      server {
-        listen 443 ssl;
-        server_name package-index localhost;
-        ssl_certificate /srv/package-index/tls/server.pem;
-        ssl_certificate_key /srv/package-index/tls/server.key;
-        root /srv/package-index;
-        absolute_redirect off;
-        location /simple/ { index index.html; }
-        location /files/ { default_type application/octet-stream; }
-        location / { return 404; }
-      }
-      server {
-        listen 127.0.0.1:8080;
-        root /srv/package-index;
-        location /simple/ { index index.html; }
-        location / { return 404; }
-      }
   # Read once, when Postgres initializes an empty data directory. Adding a database
   # here does not reach a volume that already exists: `docker compose down --volumes`
   # does.
@@ -474,11 +412,14 @@ configs:
       CREATE DATABASE prefect;
 
 secrets:
-  build-netrc:
-    file: "${INFRAHUB_SYNC_BUILD_NETRC_SECRET_FILE:-/dev/null}"
+  # /dev/null is an empty netrc when no package index needs a user name and a password.
+  runtime-netrc:
+    file: "${INFRAHUB_SYNC_RUNTIME_NETRC_SECRET_FILE:-/dev/null}"
 
 volumes:
   postgres-data:
   object-store-data:
   # Empty, and never written: the default source of the read-only CA mount.
   sync-ca-certificates:
+  # The installed adapter versions of the sync worker and the cache of `uv` (spec 031, T256).
+  sync-worker-adapters:

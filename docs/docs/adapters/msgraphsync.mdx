@@ -6,11 +6,11 @@ import ReferenceLink from "../../src/components/Card";
 
 ## Use this adapter
 
-The `msgraphsync` adapter is an adapter project of its own, in [`adapters/msgraphsync/`](https://github.com/opsmill/infrahub-sync/tree/feature/v3-develop/adapters/msgraphsync). The command `infrahub-sync adapters build adapters/msgraphsync` builds its adapter file, which holds the adapter and the Microsoft client libraries. The Sync image carries this adapter file, and the first start of a deployment installs it and makes it active. The name `msgraphsync` is reserved: a project directory under this name is refused with `adapter-name-reserved`, and an Adapter Manager or an administrator installs another version from an adapter source of the OpsMill repository at a tag, or, at a site with no network, from the prebuilt file of an adapter release with `--allow-reserved-name`, as [Manage adapter versions](./managing-adapters.mdx#reserved-adapter-names) describes.
+The `msgraphsync` adapter is an adapter project of its own, in [`adapters/msgraphsync/`](https://github.com/opsmill/infrahub-sync-adapters/tree/001-adapters-workspace/adapters/msgraphsync) of the `opsmill/infrahub-sync-adapters` repository. An installed version holds the adapter and the Microsoft client libraries. The Sync image carries no `msgraphsync` adapter: an Adapter Manager or an administrator installs a version from Git, as [Manage adapter versions](./managing-adapters.mdx#install-an-adapter-version) describes.
 
-After the adapter file is registered, name `msgraphsync` as the source in a [configuration package](../configuration-package.mdx). Then register the package, create and review a plan, and apply the plan, as described in [Run a sync](../running-a-sync.mdx).
+After a version of the adapter is installed, name `msgraphsync` as the source in a [configuration package](../configuration-package.mdx). Then register the package, create and review a plan, and apply the plan, as described in [Run a sync](../running-a-sync.mdx).
 
-The Sync package itself holds neither the code nor a declaration of this adapter. Until the adapter file is registered, the Sync service does not accept a configuration package that names `msgraphsync`.
+The Sync package itself holds neither the code nor a declaration of this adapter. Until a version of the adapter is installed, the Sync service does not accept a configuration package that names `msgraphsync`.
 
 For a registered package, the worker gets the client secret from the Sync API for each run. The adapter reads no `MSGRAPH_*` variable, and it does not use the `AZURE_CLIENT_ID`, `AZURE_TENANT_ID` or `AZURE_CLIENT_SECRET` variables, an Azure CLI login, a managed identity or a workload identity. See [Credentials](#credentials).
 
@@ -37,14 +37,10 @@ The adapter does not:
 ### Python packages
 
 <!-- vale off -->
-The adapter uses [msgraph-sdk](https://pypi.org/project/msgraph-sdk/) (`msgraph-sdk>=1.65,<2`) and [azure-identity](https://pypi.org/project/azure-identity/) (`azure-identity>=1.27,<2`). The adapter file carries both packages and the libraries that they require, so nothing is installed in the worker.
+The adapter uses [msgraph-sdk](https://pypi.org/project/msgraph-sdk/) (`msgraph-sdk>=1.65,<2`) and [azure-identity](https://pypi.org/project/azure-identity/) (`azure-identity>=1.27,<2`). Each sync worker installs both packages and the libraries that they require in the directory of the installed version, so nothing is installed in the worker image.
 <!-- vale on -->
 
-The adapter file holds compiled libraries. It is built for one platform, `linux_x86_64` or `linux_aarch64`, and for the Python version of the Sync image, so register the file for the platform of the worker. The worker loads compiled libraries only from a mount that allows running code; see [Memory for the adapter files that the worker unpacks](../compose-deployment.mdx#adapter-unpack-directory). To build a file from the project, for example to check a change:
-
-```bash
-infrahub-sync adapters build adapters/msgraphsync --platform linux_x86_64 --output <directory>
-```
+The installed directory holds compiled libraries. The install checks that the lock has a wheel of each library for both processor types of the image, `linux/amd64` and `linux/arm64`. The worker loads compiled libraries only from a mount that allows running code; see [Installed adapter versions on the worker](../compose-deployment.mdx#adapter-unpack-directory).
 
 The unit tests of the adapter ran with `msgraph-sdk` 1.65.0 and `azure-identity` 1.27.0, against a mocked Microsoft Graph.
 
@@ -112,7 +108,7 @@ The adapter authenticates as the registered application, with its tenant ID, its
 | Application (client) ID | The setting `client_id` of the source block. |
 | Client secret | The field `token` of the stored credential that the source block names with `credential`. The package does not write the setting `client_secret`: the worker fills it from the stored credential. |
 
-An administrator creates the stored credential before the package is registered. The command asks for the client secret and does not echo it:
+A Credential Manager or an administrator creates the stored credential before the package is registered. The command asks for the client secret and does not echo it:
 
 ```bash
 infrahub-sync credentials create entra-application
@@ -126,7 +122,7 @@ When one of the three values is absent, the run stops before any request, and th
 auth 'client_secret' is missing values. The registered package must give the setting(s): tenant_id. The settings 'tenant_id' and 'client_id' are stated in the source block, and 'client_secret' is filled from the stored credential that the source block names.
 ```
 
-A registered package does not state the setting `auth`. The adapter file does not declare it, so the Sync service refuses a package that states it. The mode `auth: default` of direct adapter use is not available: it uses `DefaultAzureCredential` from `azure-identity`, which reads the Azure credentials of the computer that runs the adapter. If the setting reaches the adapter in a registered run, the run stops before any request with:
+A registered package does not state the setting `auth`. The declaration of the adapter does not list it, so the Sync service refuses a package that states it. The mode `auth: default` of direct adapter use is not available: it uses `DefaultAzureCredential` from `azure-identity`, which reads the Azure credentials of the computer that runs the adapter. If the setting reaches the adapter in a registered run, the run stops before any request with:
 
 ```text
 auth 'default' is not available in a registered configuration package: it reads the Azure credentials of the worker. Remove the setting 'auth' from the source block and name a stored credential there.
@@ -291,7 +287,7 @@ When the configuration has no `order`, Infrahub Sync computes it from the `refer
 
 <ReferenceLink title="Entra ID to Infrahub example" url="https://github.com/opsmill/infrahub-sync/tree/feature/v3-develop/examples/msgraphsync_to_infrahub" openInNewTab />
 
-The example directory contains an Infrahub schema (`schema.yml`) with the kinds `IdentityEmployee`, `IdentityServiceAccount` and `IdentityGroup`, and the configuration (`config.yml`), which is the `configuration` of a configuration package. The example has no `package.yml` yet, because the Sync service accepts a package that names `msgraphsync` only after the adapter file is registered. The configuration:
+The example directory contains an Infrahub schema (`schema.yml`) with the kinds `IdentityEmployee`, `IdentityServiceAccount` and `IdentityGroup`, and the configuration (`config.yml`), which is the `configuration` of a configuration package. The example has no `package.yml` yet, because the Sync service accepts a package that names `msgraphsync` only after a version of the adapter is installed. The configuration:
 
 - Reads enabled user accounts once, in the `accounts` collection, and splits them into employees and service accounts. User principal names that start with `svc-` load as `IdentityServiceAccount`; the others load as `IdentityEmployee`.
 - Reads security groups that are not Microsoft 365 groups, with a filter that needs `advanced_query: true`.
@@ -388,7 +384,7 @@ schema_mapping:
     infrahubctl schema load examples/msgraphsync_to_infrahub/schema.yml
     ```
 
-2. Check that the adapter has an active version, which a start installs from the Sync image:
+2. Check that the adapter has an active version, which an Adapter Manager or an administrator installs from Git:
 
     ```bash
     infrahub-sync adapters show msgraphsync
@@ -411,7 +407,7 @@ The adapter checks the settings, the collection names of the `schema_mapping` en
 
 ### `ModuleNotFoundError` outside a registered run
 
-The adapter file carries `msgraph-sdk` and `azure-identity`, so a run of a registered package does not show this error. An environment that imports the adapter project itself, for example to run its tests, must have both packages; `uv sync` in `adapters/msgraphsync/` installs them. The missing module named in the message depends on which package is missing, for example:
+Each sync worker installs `msgraph-sdk` and `azure-identity` with the version, so a run of a registered package does not show this error. An environment that imports the adapter project itself, for example to run its tests, must have both packages; `uv sync` in `adapters/msgraphsync/` installs them. The missing module named in the message depends on which package is missing, for example:
 
 ```text
 ModuleNotFoundError: No module named 'azure'

@@ -1,6 +1,6 @@
 # 64. The Sync API releases the access values of a build to its worker, and `genericrestapi` is part of the Sync package
 
-**Status**: Accepted; partly superseded on 2026-12-02 by [ADR 0065](0065-the-deployment-sets-the-build-network-of-a-worker.md)
+**Status**: Accepted; partly superseded on 2026-12-02 by [ADR 0065](0065-the-deployment-sets-the-build-network-of-a-worker.md), and on 2026-12-07 by [ADR 0067](0067-adapters-are-installed-from-git-and-stored-in-the-product-store.md) (the release of the token to a build) and [ADR 0069](0069-the-infrahub-and-generic-rest-adapters-leave-the-sync-package.md) (the principle III part)
 **Date**: 2026-12-01
 **Source**: `dev/specs/031-registered-adapters/spec.md` (Clarifications of 2026-11-30, second and third
 sessions; FR-022b, FR-049a, FR-049b, FR-068, FR-069, FR-072, FR-072a, FR-075, FR-076),

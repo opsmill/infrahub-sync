@@ -58,13 +58,8 @@ def check_bootstrap_record(
     environ: Mapping[str, str] | None = None,
     connect: Callable[[Mapping[str, str]], DBAPIConnection] = service_database_connection,
     sync_version: Callable[[], str] = installed_server_version,
-    pool_checked: bool = True,
 ) -> None:
     """Return when the bootstrap record names this Sync version and `work_pool`; refuse otherwise.
-
-    With `pool_checked` false, the work pool is not compared: the record names the service work
-    pool, and a build worker polls the build work pool, which bootstrap creates with it (spec 031,
-    FR-068c). The version is compared in every case.
 
     Raises:
         StartRefusedError: when the record is missing or names another version or work pool,
@@ -86,7 +81,7 @@ def check_bootstrap_record(
             work_pool,
         )
         raise StartRefusedError
-    if record.sync_version != expected_version or (pool_checked and record.work_pool != work_pool):
+    if record.sync_version != expected_version or record.work_pool != work_pool:
         logger.error(
             "refusing to start: the bootstrap record names Sync version %s and work pool %s; "
             "expected Sync version %s and work pool %s. Run the bootstrap for this version.",

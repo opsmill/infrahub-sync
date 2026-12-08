@@ -48,7 +48,6 @@ _VALID: dict[str, Any] = {
         "adapter": "infrahub_sync_netbox.adapter:NetboxAdapter",
         "model": "infrahub_sync_netbox.adapter:NetboxModel",
     },
-    "credential_environment_hints": ["NETBOX_TOKEN"],
     "request_error_modules": ["pynetbox."],
 }
 _BY_SETTING: dict[str, Any] = {
@@ -293,10 +292,6 @@ _INVALID_CASES: list[tuple[str, dict[str, Any], str]] = [
     ("entry-with-path", {"entry": {**_VALID["entry"], "model": "../adapter:NetboxModel"}}, "entry.model"),
     ("entry-without-model", {"entry": {"adapter": _VALID["entry"]["adapter"]}}, "entry.model"),
     ("entry-unknown-field", {"entry": {**_VALID["entry"], "factory": "a:b"}}, "entry.factory"),
-    # credential_environment_hints
-    ("hints-absent", {"credential_environment_hints": ...}, "credential_environment_hints"),
-    ("hints-not-a-name", {"credential_environment_hints": ["NETBOX TOKEN"]}, "credential_environment_hints"),
-    ("hints-a-value", {"credential_environment_hints": ["token=abc"]}, "credential_environment_hints"),
     # request_error_modules
     ("request-error-modules-absent", {"request_error_modules": ...}, "request_error_modules"),
     ("request-error-modules-not-a-module", {"request_error_modules": ["py netbox."]}, "request_error_modules"),

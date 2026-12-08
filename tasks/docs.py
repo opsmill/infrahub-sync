@@ -1,3 +1,4 @@
+import os
 import sys
 from pathlib import Path
 
@@ -15,6 +16,16 @@ def generate(context: Context) -> None:
     """Generate documentation for the infrahub-sync cli."""
     del context  # Generation runs in process; invoke still passes its context.
     _generate_infrahubsync_documentation()
+
+
+@task
+def screenshots(context: Context, *, update: bool = False, channel: str = "") -> None:
+    """Check the web UI docs screens; pass --update to regenerate their PNGs."""
+    del context  # Capture runs in process; invoke still passes its context.
+    # The screenshot extra is optional, so normal Invoke tasks must not import Playwright.
+    from scripts.capture_ui_screenshots import capture  # noqa: PLC0415
+
+    capture(update=update or os.environ.get("UPDATE_DOCS_SCREENSHOTS") == "1", channel=channel or None)
 
 
 def _generate_infrahubsync_documentation() -> None:

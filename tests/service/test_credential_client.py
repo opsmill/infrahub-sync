@@ -554,3 +554,9 @@ def test_a_states_answer_that_is_not_json_is_refused_without_its_text() -> None:
 
     leaked = _holds_a_value(f"{raised.value} {raised.value!r} {raised.value.__cause__!r} {raised.value.__context__!r}")
     assert not leaked
+
+
+def test_the_client_has_no_read_of_the_source_of_a_run_from_git() -> None:
+    """T244, FR-030: a worker installs a version from the stored source; no run reads Git through the Sync API."""
+    assert not hasattr(credential_client, "read_run_git_source")
+    assert not hasattr(credential_client, "RunGitSource")

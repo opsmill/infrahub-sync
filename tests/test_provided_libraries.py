@@ -6,12 +6,10 @@ The file is written by `invoke adapters.provided-libraries`. These tests read `u
 
 from __future__ import annotations
 
-import importlib.util
 import json
 import re
 import shutil
 import subprocess  # noqa: S404 - fixed argv, `uv export` reads the lock
-import sys
 from pathlib import Path
 
 import pytest
@@ -24,7 +22,6 @@ from infrahub_sync.adapter_files.libraries import (
     parse_provided_libraries,
     target_of,
 )
-from infrahub_sync.adapter_files.lock import read_lock
 from tasks import adapters
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -161,48 +158,3 @@ def test_the_generator_reads_names_versions_modules_and_namespaces_from_record(t
         ],
     }
     parse_provided_libraries(json.dumps(document))
-
-
-# Each adapter project declares the Python versions of the Sync service, and its lock holds each
-# library that Sync provides at the version that Sync provides (spec 031, FR-048a, decision 8), so that
-# the tests of a project run against the libraries of the Sync image. `invoke adapters.lock` writes the
-# locks that way; run it after `invoke adapters.provided-libraries`.
-ADAPTER_PYTHON = ">=3.11,<3.14"
-RELOCK = "run `uv run invoke adapters.provided-libraries adapters.lock` and commit the result"
-_PROJECT_NAME = re.compile(r'^name = "([^"]+)"$', re.MULTILINE)
-_REQUIRES_PYTHON = re.compile(r'^requires-python = "([^"]+)"$', re.MULTILINE)
-_TY_PYTHON = re.compile(r'^python-version = "([^"]+)"$', re.MULTILINE)
-
-
-def test_the_task_finds_every_adapter_project() -> None:
-    """The cases below would pass on a repository whose `adapters/` holds no project."""
-    assert len(adapters.adapter_projects()) >= 9
-
-
-@pytest.mark.parametrize("project", adapters.adapter_projects(), ids=lambda project: project.name)
-def test_each_adapter_project_declares_the_python_versions_of_the_service(project: Path) -> None:
-    text = (project / "pyproject.toml").read_text(encoding="utf-8")
-
-    assert _REQUIRES_PYTHON.findall(text) == [ADAPTER_PYTHON]
-    # The type check of the project checks the oldest Python that the project declares.
-    assert _TY_PYTHON.findall(text) == ["3.11"]
-
-
-@pytest.mark.skipif(
-    sys.version_info < (3, 11) and importlib.util.find_spec("tomli") is None,
-    reason="reading a lock needs tomllib (Python 3.11) or tomli",
-)
-@pytest.mark.parametrize("project", adapters.adapter_projects(), ids=lambda project: project.name)
-def test_each_adapter_lock_holds_the_provided_libraries_at_the_provided_versions(
-    project: Path, provided: ProvidedLibraries
-) -> None:
-    name = _PROJECT_NAME.search((project / "pyproject.toml").read_text(encoding="utf-8"))
-    assert name is not None
-    lock = read_lock((project / "uv.lock").read_bytes(), name[1])
-    versions = {library.name: library.version for library in provided.libraries}
-
-    held = [package for package in lock.packages if package.name in versions]
-    other = sorted(f"{package.name} {package.version}" for package in held if package.version != versions[package.name])
-
-    assert held, f"the lock of {project.name} holds no library that Sync provides"
-    assert other == [], f"the lock of {project.name} holds other versions than Sync provides: {RELOCK}"

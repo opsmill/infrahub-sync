@@ -689,6 +689,10 @@ class _StubProjection:
         """The run recorded no adapter version."""
         del run_id
 
+    def read_pending_installs(self) -> tuple[()]:  # noqa: PLR6301 - a method of the projection
+        """No start left an install of the adapter pending (FR-097, T267): the adapter is not installed."""
+        return ()
+
     def lookup_configuration_version(self, config_id: str, registry_version: int) -> LookupResult[ConfigurationVersion]:
         assert self._binding is not None
         return LookupResult(
@@ -702,17 +706,11 @@ class _StubProjection:
         )
 
 
-@pytest.mark.parametrize(
-    ("name", "classes"),
-    [
-        ("infrahub", ("InfrahubAdapter", "InfrahubModel")),
-        ("genericrestapi", ("GenericrestapiAdapter", "GenericrestapiModel")),
-    ],
-)
+@pytest.mark.parametrize(("name", "classes"), [("infrahub", ("InfrahubAdapter", "InfrahubModel"))])
 def test_a_source_of_the_sync_package_takes_its_classes_from_the_sync_package(
     name: str, classes: tuple[str, str]
 ) -> None:
-    """`infrahub` and `genericrestapi` are part of Sync (spec 031, FR-022b, FR-076): no adapter file is loaded."""
+    """`infrahub` is part of Sync (spec 031, FR-022b): no adapter is loaded for it."""
     from infrahub_sync import SyncAdapter
 
     adapter_class, model_base = worker_module._source_classes_of_sync(SyncAdapter(name=name, settings={}))
@@ -721,7 +719,7 @@ def test_a_source_of_the_sync_package_takes_its_classes_from_the_sync_package(
     assert adapter_class.__module__ == f"infrahub_sync.adapters.{name}"
 
 
-@pytest.mark.parametrize("name", ["aci", "webex", "peeringmanager"])
+@pytest.mark.parametrize("name", ["aci", "webex", "peeringmanager", "genericrestapi"])
 def test_a_source_outside_the_sync_package_has_no_class_of_the_sync_package(name: str) -> None:
     from infrahub_sync import SyncAdapter
     from infrahub_sync.runtime_schema import UnsupportedSourceAdapterError

@@ -8,6 +8,8 @@ the ``uv`` on the path, or the program that ``INFRAHUB_SYNC_TEST_UV`` names (the
 from __future__ import annotations
 
 import importlib.util
+import inspect
+import json
 import os
 import shutil
 import sys
@@ -20,7 +22,9 @@ import pytest
 pytest.importorskip("cryptography")
 
 from infrahub_sync.adapter_files.build_network import PROXY_VARIABLES, proxy_environment, proxy_secret_values
+from infrahub_sync.adapter_files.git_runtime import prepare_directory
 from infrahub_sync.adapter_files.libraries import packaged_provided_libraries, target_of
+from infrahub_sync.adapter_files.loading import AdapterLoadSettings
 from infrahub_sync.adapter_files.lock import LockedPackage, read_lock
 from infrahub_sync.adapter_files.process_group import Deadline
 from infrahub_sync.adapter_files.worker_download import (
@@ -33,6 +37,7 @@ from infrahub_sync.adapter_files.worker_download import (
     python_platform,
     uv_environment,
 )
+from infrahub_sync.service.worker_install import adapter_load_settings, install_version
 
 from .connect_proxy import ConnectProxy
 from .package_index import (
@@ -84,7 +89,7 @@ def _download(tmp_path: Path, packages: tuple[LockedPackage, ...], setting: Pack
         setting=setting,
         directory=step,
         deadline=kwargs.pop("deadline", Deadline.after(120)),
-        uv=_UV,
+        uv=kwargs.pop("uv", _UV),
         **kwargs,
     )
 
@@ -427,6 +432,50 @@ def test_a_refused_password_is_unavailable_and_the_output_holds_no_value(
     assert "a-wrong-password" not in str(raised.value)
     assert "a-wrong-password" not in raised.value.detail
     assert "main-user" not in raised.value.detail
+
+
+def test_each_install_downloads_into_the_cache_of_its_own_directory_and_never_offline(tmp_path: Path) -> None:
+    """A cache that another process can write is never installed from: ``uv`` does not hash its files again.
+
+    A program in place of ``uv`` records its arguments, so the test reads the one command that the
+    step runs.
+    """
+    calls = tmp_path / "calls.jsonl"
+    program = tmp_path / "fake-uv"
+    program.write_text(
+        f"#!{sys.executable}\n"
+        "import json, sys\n"
+        f"with open({str(calls)!r}, 'a', encoding='utf-8') as file:\n"
+        "    file.write(json.dumps(sys.argv[1:]) + '\\n')\n",
+        encoding="utf-8",
+    )
+    program.chmod(0o755)
+    wheel = _wheel(tmp_path / "wheels", "alpha-lib", "1.0.0")
+    packages = _packages(LockedLibrary("alpha-lib", "1.0.0", wheels=((wheel, sha256_of(wheel)),)))
+
+    _download(tmp_path, packages, PackageIndexSetting(PackageIndex(unused_address())), uv=str(program))
+
+    commands = [json.loads(line) for line in calls.read_text(encoding="utf-8").splitlines()]
+    assert len(commands) == 1
+    (command,) = commands
+    assert command[command.index("--cache-dir") + 1] == str(tmp_path / "step" / "cache")
+    assert "--offline" not in command
+    assert "--require-hashes" in command
+
+
+@pytest.mark.parametrize(
+    ("function", "name"),
+    [
+        pytest.param(download_libraries, "download_libraries", id="download-step"),
+        pytest.param(prepare_directory, "prepare_directory", id="git-runtime"),
+        pytest.param(install_version, "install_version", id="worker-install"),
+        pytest.param(AdapterLoadSettings, "AdapterLoadSettings", id="load-settings"),
+        pytest.param(adapter_load_settings, "adapter_load_settings", id="worker-load-settings"),
+    ],
+)
+def test_no_install_takes_a_shared_cache_directory(function: object, name: str) -> None:
+    parameters = inspect.signature(function).parameters  # ty: ignore[invalid-argument-type]
+    assert not [parameter for parameter in parameters if "cache" in parameter], name
 
 
 def test_a_passed_time_limit_ends_the_step(tmp_path: Path) -> None:

@@ -1,7 +1,7 @@
-"""The build network of a build: the address rules of a package index, and the proxy variables (spec 031, FR-068, FR-073a).
+"""The network of an install: the address rules of a package index, and the proxy variables (spec 031, FR-068, FR-073a).
 
-The deployment sets the build network in the environment of the build worker, and the callers of the
-one build code outside a worker (``adapters build``, the image stage, CI) read their own environment:
+The deployment sets the network in the environment of the Sync API and of each sync worker. The build
+worker and the build code of adapter files are removed (T247, T248):
 
 - an address of a package index is HTTPS, with a host, and holds no user, no password, no query
   and no fragment (:func:`index_address_refusal`); two addresses are the same index when
@@ -16,7 +16,7 @@ values that the output of ``uv`` and ``git``, the records and the log lines lose
 of each proxy variable and its password, as written and decoded. ``NO_PROXY`` holds host names and no
 credential: it is copied, and not redacted, so that a host name in a record stays intact.
 
-This module is part of the base install: ``adapters build`` runs it without the service profile.
+This module is part of the base install: it imports nothing of the service profile.
 """
 
 from __future__ import annotations
@@ -30,12 +30,15 @@ if TYPE_CHECKING:
 __all__ = [
     "PROXY_ADDRESS_VARIABLES",
     "PROXY_VARIABLES",
+    "PUBLIC_PACKAGE_INDEX",
     "index_address_key",
     "index_address_refusal",
     "proxy_environment",
     "proxy_secret_values",
 ]
 
+PUBLIC_PACKAGE_INDEX: Final = "https://pypi.org/simple/"
+"""The main index of a caller that names none: the public Python Package Index (FR-068)."""
 PROXY_ADDRESS_VARIABLES: Final = ("HTTPS_PROXY", "HTTP_PROXY", "https_proxy", "http_proxy")
 """The proxy variables that hold an address, which can hold a user name and a password."""
 PROXY_VARIABLES: Final = ("HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY", "https_proxy", "http_proxy", "no_proxy")

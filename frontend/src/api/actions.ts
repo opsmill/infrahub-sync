@@ -3,7 +3,7 @@ import { useState } from "react";
 
 import { $api, fetchClient } from "./client";
 import { scheduleQuery } from "./queries";
-import type { AdapterAnswer, BuildJob, Schedule } from "./types";
+import type { AdapterAnswer, Schedule } from "./types";
 
 /**
  * One idempotency key per intent. A dialog keeps its key while it is open, so pressing the
@@ -313,12 +313,13 @@ export function useInvalidateAdapters() {
 }
 
 /**
- * The answer of an install request: the answer of a check or an install (`200`, `201`), the build
- * job that a worker runs (`202`), or the refusal to describe.
+ * The answer of an install request: the answer of a check or an install, or the refusal to
+ * describe. The Sync API answers in the request: `201` when the active version changed, `200` when
+ * it was active already and for a check, `422` for a refused check and `502` when the repository or
+ * a package index does not answer.
  */
 export type InstallResult =
   | { kind: "answer"; answer: AdapterAnswer }
-  | { kind: "job"; job: BuildJob }
   | { kind: "refused"; error: unknown };
 
 async function sendInstall(
@@ -327,59 +328,11 @@ async function sendInstall(
   try {
     const { data, error, response } = await request();
     if (!response.ok) return { kind: "refused", error };
-    if (response.status === 202) return { kind: "job", job: data as BuildJob };
     return { kind: "answer", answer: data as AdapterAnswer };
   } catch (error) {
     // A network failure, or an answer without a Sync API envelope.
     return { kind: "refused", error };
   }
-}
-
-/** What an install of a `.zip` asks for, besides its bytes. */
-export interface ZipInstallOptions {
-  reason: string;
-  check: boolean;
-  /** For a prebuilt file only: accept a name of the list of the image (FR-020, T181). */
-  allowReservedName?: boolean;
-}
-
-/**
- * `POST /adapters/install/file` (a prebuilt file) or `POST /adapters/install/source` (a source
- * archive), for an administrator. The body is the bytes of the `.zip` the page read, sent as they
- * are with `Content-Type: application/zip`. The fetch client is called directly, so the bytes do not
- * stay in the cache of mutations. A new `idempotencyKey` for each intent: a new check, an install,
- * and the resend with `allowReservedName`.
- */
-export function installAdapterZip(
-  kind: "file" | "archive",
-  bytes: Uint8Array,
-  { reason, check, allowReservedName = false }: ZipInstallOptions,
-  idempotencyKey: string
-): Promise<InstallResult> {
-  const common = {
-    // The generated type of a raw body is a string; the bytes are sent unchanged.
-    body: bytes as unknown as string,
-    bodySerializer: (body: unknown) => body as BodyInit,
-    headers: { "Content-Type": "application/zip" },
-  };
-  const header = { "Idempotency-Key": idempotencyKey };
-  if (kind === "file") {
-    return sendInstall(() =>
-      fetchClient.POST("/adapters/install/file", {
-        ...common,
-        params: {
-          query: { reason, check, ...(allowReservedName ? { allow_reserved_name: true } : {}) },
-          header,
-        },
-      })
-    );
-  }
-  return sendInstall(() =>
-    fetchClient.POST("/adapters/install/source", {
-      ...common,
-      params: { query: { reason, check }, header },
-    })
-  );
 }
 
 /** What an install from an adapter source asks for: the body of the route. */
@@ -392,8 +345,8 @@ export interface SourceInstallRequest {
 }
 
 /**
- * `POST /adapters/install/adapter-source`, for an administrator. It answers a build job, also for
- * a check, which runs on a worker. An empty directory is left out: the project is at the root.
+ * `POST /adapters/install/adapter-source`, for an Adapter Manager or an administrator. The Sync API reads the repository
+ * and answers in the request, also for a check. The directory of the project is required.
  */
 export function installFromAdapterSource(
   { adapterSource, reference, directory, reason, check }: SourceInstallRequest,
@@ -405,8 +358,8 @@ export function installFromAdapterSource(
       body: {
         adapter_source: adapterSource,
         reference: reference.trim(),
-        ...(directory.trim() ? { directory: directory.trim() } : {}),
-        reason: reason.trim(),
+        directory: directory.trim(),
+        reason: optional(reason),
         check,
       },
     })

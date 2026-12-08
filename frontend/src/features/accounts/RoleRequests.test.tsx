@@ -26,8 +26,6 @@ const base: Principal = {
   roles: ["account-manager"],
   handoff_required_for: [],
   approval_required: false,
-  source_builds: false,
-  prebuilt_installs: false,
 };
 afterEach(() => {
   cleanup();

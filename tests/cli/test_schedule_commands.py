@@ -375,7 +375,7 @@ _WAIT = ScheduleAdapterRefusalResource(
 
 
 def test_show_prints_that_the_schedule_waits_for_an_adapter_action_with_the_configuration(client: MagicMock) -> None:
-    """A cause of the repair list: the lines and the hint of contracts/cli.md, which names the install and the activation."""
+    """A cause of the repair list: the lines and the hint of contracts/cli.md, which name the install only (FR-026c)."""
     client.get_schedule.side_effect = None
     client.get_schedule.return_value = _schedule(last_run_id="run-11", waiting_for_adapter_action=_WAIT)
 
@@ -391,16 +391,16 @@ def test_show_prints_that_the_schedule_waits_for_an_adapter_action_with_the_conf
         assert line in result.stdout
     stderr = " ".join(result.stderr.split())
     assert (
-        "warning: this schedule waits for an install or an activation of its adapter: the runs of the configuration "
+        "warning: this schedule waits for an install of its adapter: the runs of the configuration "
         "NetBox to Infrahub (from-netbox) are refused because they cannot load the adapter netbox "
         "(adapter-not-installed); these runs do not count as failed runs"
     ) in stderr
     assert (
         "hint: `infrahub-sync runs show run-11` gives the cause and the next action; an Adapter Manager installs "
-        "another version with `infrahub-sync adapters install`, or makes a kept version active with "
-        "`infrahub-sync adapters activate netbox <version>`"
+        "another version, or an earlier version again, with `infrahub-sync adapters install`"
     ) in stderr
     assert "move" not in stderr
+    assert "activat" not in stderr
     assert "warning" not in result.stdout
 
 
@@ -415,7 +415,7 @@ def test_list_names_the_schedule_that_waits_for_an_adapter_action(client: MagicM
     assert result.exit_code == 0, result.output
     stderr = " ".join(result.stderr.split())
     assert f"schedule: {SCHEDULE_ID} {NAME}" in stderr
-    assert "warning: this schedule waits for an install or an activation of its adapter" in stderr
+    assert "warning: this schedule waits for an install of its adapter" in stderr
     assert (
         "the runs of the configuration from-netbox are refused because they cannot load the adapter netbox 1.0.0"
         in (stderr)
@@ -448,7 +448,7 @@ def test_show_prints_a_refusal_that_no_adapter_action_repairs_without_naming_one
     assert stderr.endswith("hint: `infrahub-sync runs show run-11` gives the cause and the next action")
     assert "adapters install" not in stderr
     assert "adapters activate" not in stderr
-    assert "waits for an install or an activation" not in stderr
+    assert "waits for an install" not in stderr
 
 
 def test_show_names_configs_version_and_schedules_change_for_a_version_that_is_not_validated(
@@ -470,7 +470,7 @@ def test_show_names_configs_version_and_schedules_change_for_a_version_that_is_n
         "`infrahub-sync schedules change`"
     ) in stderr
     assert "adapters install" not in stderr
-    assert "waits for an install or an activation" not in stderr
+    assert "waits for an install" not in stderr
 
 
 def test_show_prints_no_adapter_action_field_when_the_schedule_does_not_wait(client: MagicMock) -> None:

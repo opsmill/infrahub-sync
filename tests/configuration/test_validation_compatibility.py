@@ -271,11 +271,8 @@ def test_a_legacy_defect_keeps_its_shipped_message_when_warnings_are_also_declar
     )
 
 
-def test_the_adapter_projects_are_the_nine_maintained_source_adapters_outside_the_sync_package() -> None:
-    """`PROJECT_ADAPTER_NAMES` is read from `adapters/`; the tests that loop over it must not loop over nothing.
-
-    The generic REST API adapter is part of the Sync package (FR-076), so it has no project.
-    """
+def test_the_checkout_has_nine_source_adapter_projects() -> None:
+    """`PROJECT_ADAPTER_NAMES` is read from `adapters/`; the tests that loop over it must not loop over nothing."""
     assert PROJECT_ADAPTER_NAMES == (
         "aci",
         "ipfabricsync",

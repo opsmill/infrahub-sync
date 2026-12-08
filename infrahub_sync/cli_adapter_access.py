@@ -49,7 +49,7 @@ _SOURCE_ADDRESS_HELP = (
 sources_app = typer.Typer(
     help=(
         "List, view, create and delete the adapter sources, and change their token. An adapter source is a Git "
-        "repository that a build reads: a name, an https:// address and an optional access token. Needs an "
+        "repository that an install reads: a name, an https:// address and an optional access token. Needs an "
         "administrator. No command prints a token."
     )
 )
@@ -271,8 +271,8 @@ def sources_delete(
 ) -> None:
     """Delete an adapter source and its token. Needs an administrator.
 
-    The Sync API refuses the deletion while a build job of the adapter source is waiting or
-    building. The build jobs and the history keep its name and its address.
+    An adapter version installed from the adapter source keeps running from its stored source. The
+    adapter list and the history keep its name and its address.
     """
     support = _support()
     with support.client_errors():

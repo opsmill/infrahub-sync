@@ -704,7 +704,7 @@ def v3_plan(project: Path, env: dict[str, str], context: dict[str, str]) -> tupl
     }
     cli = ("uv", "run", "--no-sync", "infrahub-sync")
     # The NetBox adapter left the Sync package (spec 031): `configs convert` reads its declaration
-    # from the Sync API in `env`, whose bootstrap registered the NetBox adapter file of the image.
+    # from the Sync API in `env`, which must have the NetBox adapter installed from its Git repository.
     # That is the version the next step registers the package against.
     # `--live-schema` maps the IP namespace v2 never mapped to `default`, where v2 wrote it.
     run(*cli, "configs", "convert", str(project / "config.yml"), "--live-schema", "--yes", env=convert_env)

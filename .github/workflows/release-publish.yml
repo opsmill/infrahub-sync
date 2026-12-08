@@ -198,9 +198,7 @@ jobs:
       # The release publishes the list of the libraries that Sync provides and
       # their versions (spec 031, FR-006): `infrahub_sync/provided_libraries.json`
       # is attached to it. The release pull request wrote that file for this
-      # version; a file that states another version is refused. workflow-publish.yml
-      # adds the adapter versions of the image to the notes once the image exists
-      # (decision K).
+      # version; a file that states another version is refused.
       - name: Create the tag and the GitHub Release
         if: steps.decide.outputs.publish == 'true'
         env:

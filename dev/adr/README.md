@@ -184,7 +184,7 @@ sequence and a lowercase kebab-case title, no `adr-` prefix, for example `0001-u
   versions are refused, and the limits of the execution check and of the receipt check.
   Supersedes 0039; partly supersedes 0026 and 0040.
 - [0058 — A maintained source adapter is a registered file, built from its own project](0058-a-maintained-adapter-is-a-registered-file.md)
-  — the amendment of constitution principle III to version 2.0.0: why a maintained source adapter
+  — **superseded by 0067 and 0069** — the amendment of constitution principle III to version 2.0.0: why a maintained source adapter
   lives in its own project under `adapters/<name>/`, why the Infrahub adapter stays in the Sync
   package, and the migration plan for the adapters that are not moved yet.
 - [0059 — The Compose file defaults its internal credentials](0059-the-compose-file-defaults-its-internal-credentials.md)
@@ -196,30 +196,46 @@ sequence and a lowercase kebab-case title, no `adr-` prefix, for example `0001-u
   configuration version, why Sync records each validation, what a move validated, and why no adapter
   version was chosen for a configuration registered before the change.
 - [0061 — Only registered code runs in a run](0061-only-registered-code-runs-in-a-run.md)
-  — why a run loads only the registered adapter version of its configuration and no installed code,
+  — **partly superseded by 0067, 0068, 0069 and 0070** — why a run loads only the registered adapter version of its configuration and no installed code,
   what the worker verifies before any read and any credential, and why a kept unpacked copy is compared
   with the file before each use.
 - [0062 — An adapter has one active version, with history and activation of kept versions](0062-an-adapter-has-one-active-version-with-history-and-activation.md)
-  — **amended by 0066** — why every configuration of an adapter runs its active version, what an install validates and why it
+  — **partly superseded by 0067, 0068 and 0069; amended by 0066** — why every configuration of an adapter runs its active version, what an install validates and why it
   warns instead of waiting, why an activation of a kept version needs no build, which files are kept, and
   when a start activates the version of the image. Supersedes 0060.
 - [0063 — A worker builds an adapter from its source, and no code of the project runs during the build](0063-a-worker-builds-an-adapter-from-source-and-no-project-code-runs.md)
-  — **amended by 0066** — why the Sync API stores a source and a worker builds it, why the build runs no build backend,
+  — **partly superseded by 0067; amended by 0066** — why the Sync API stores a source and a worker builds it, why the build runs no build backend,
   where the libraries come from, which steps reach the network, and why the token of a
   repository is stored with its address and not as a stored credential.
 - [0064 — The Sync API releases the access values of a build to its worker, and `genericrestapi` is part of the Sync package](0064-the-sync-api-releases-the-access-values-of-a-build-to-its-worker.md)
   — the amendment of constitution principles VI and III to version 2.2.0: why the Sync API stores the token of
   an adapter source and the passwords of the package index setting and releases them only to the worker of a
   build job, for the address stored with each, and why `genericrestapi` may be part of the Sync package.
-  **Partly superseded by 0065.**
+  **Partly superseded by 0065, 0067 and 0069.**
 - [0065 — The deployment sets the build network of a worker](0065-the-deployment-sets-the-build-network-of-a-worker.md)
-  — why the deployment configures the build worker’s package indexes, credentials, proxy and trust settings,
+  — **superseded by 0067** — why the deployment configures the build worker’s package indexes, credentials, proxy and trust settings,
   while the Sync API still releases the adapter source token to the worker that claimed the build.
 - [0066 — Built-in roles grant the operations of an account](0066-built-in-roles-grant-the-operations-of-an-account.md)
   — why every account views everything that is not a secret value and runs syncs, why four management roles
   are the whole catalog, the operations that stay with administrators, delegation by Account Managers, why the
   upgrade needs no migration, and why a queued write, a resume and a schedule start check that the account is
   still active. Amends 0049, 0054, 0062 and 0063.
+- [0067 — Adapters are installed from Git and stored in the product store, with no build worker and no adapter file](0067-adapters-are-installed-from-git-and-stored-in-the-product-store.md)
+  — the amendment of constitution principle VI, with record 0069 to version 3.0.0: why the Sync API fetches a
+  source once and stores it in PostgreSQL, why the token of an adapter source never leaves the Sync API, why
+  sync workers read the package index settings, and why a deployment needs network access. Supersedes 0058 and
+  0065; partly supersedes 0061, 0063 and 0064.
+- [0068 — Only the last installed version is active, and a Sync release migrates the maintained adapters it pins](0068-the-last-installed-version-is-active-and-a-release-migrates-its-pinned-adapters.md)
+  — why the version installed most recently is active, why one name and version keeps one checksum, how the
+  list of a release pins each maintained adapter by commit, which adapters a start replaces, and the order of a
+  Sync release. Partly supersedes 0061 and 0062.
+- [0069 — The Infrahub adapter and the Generic REST adapter leave the Sync package](0069-the-infrahub-and-generic-rest-adapters-leave-the-sync-package.md)
+  — the amendment of constitution principle III, with record 0067 to version 3.0.0: why bootstrap installs the
+  Infrahub adapter from Git, why verify, apply and resume use the version that the plan recorded, and why
+  `genericrestapi` becomes a workspace member. Partly supersedes 0061, 0062 and 0064.
+- [0070 — Sync workers pre-heat on a PostgreSQL notification, and check their installed directories against a local manifest](0070-sync-workers-pre-heat-on-a-notification-and-check-a-local-manifest.md)
+  — why workers install every active version before a run needs it, why a notification replaces a poll, where
+  installed directories live, and what the manifest check finds and does not find. Partly supersedes 0061.
 
 ## Related
 

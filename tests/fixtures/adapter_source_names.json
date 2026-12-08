@@ -12,9 +12,9 @@
       "name": "acme-sync-adapters"
     },
     {
-      "address": "https://github.com/opsmill/infrahub-sync",
+      "address": "https://github.com/opsmill/infrahub-sync-adapters",
       "taken": [],
-      "name": "opsmill-infrahub-sync"
+      "name": "opsmill-infrahub-sync-adapters"
     },
     {
       "address": "https://git.example.com/42net/Adapters_Repo.git",

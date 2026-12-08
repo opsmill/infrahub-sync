@@ -176,6 +176,8 @@ archive used least recently is removed first.
 
 ## R6. Where the file and its record are stored
 
+*Superseded on 2026-12-07 by R27.*
+
 **Decision**: the file is stored in the existing bucket under
 `<prefix>/adapters/<name>/<version>/<sha256>/file`, written with `put(if_absent=True)`. Its record is a new
 table `adapter_versions`. Three more new tables record the use: `configuration_adapters`, `configuration_version_adapters` and
@@ -251,6 +253,9 @@ constraint and the SQLite triggers at `store.py:408-441`), a new event family `a
 resource kind (`infrahub_sync/product_store/models.py:755-757`).
 
 ## R10. Where a run loads its adapter
+
+*Superseded on 2026-12-07 by R28 for the steps that read, check and unpack an adapter file. The place of the
+loading step in the run stays.*
 
 **Decision**: in `_worker_execution_context` (`infrahub_sync/service/flow.py:1015`), after the package
 checksum check (`:1069`) and before the stored credentials are requested (`:1077-1080`), so that a run
@@ -510,6 +515,8 @@ differ in bytes, and a registered version never changes (FR-014), so a release i
 bytes that the adapter release published.
 
 ## R16. Layout of the repository
+
+*Superseded on 2026-12-07 by R32.*
 
 **Decision**: `adapters/<name>/` holds one standalone project for each maintained adapter: its
 `pyproject.toml`, its own `uv.lock`, its package `infrahub_sync_<name>`, its declaration, its tests and
@@ -993,6 +1000,8 @@ Three points are open after the spike. None is a condition of T005, and each cha
 
 ## R24. A verified unpacked copy of each adapter file on the worker (T109)
 
+*Superseded on 2026-12-07 by R28 and R30.*
+
 Established on 2026-11-26 from the code of this branch, `Dockerfile`, `docker-compose.yml` and Prefect
 3.8.6. T106 measured the unpack at about 85% of the load time of `msgraphsync` (0.974 s of 1.15 s,
 `quickstart-results.md`, section L).
@@ -1405,7 +1414,6 @@ holds.
   no longer states `installer-arguments`. A deployment runs the version of the image with PyPI alone, and adds the
   index only to build `ipfabricsync` from source. This closes the last open point of the fourth section.
 
-
 ### What the implementation found (2026-12-01)
 
 Tasks T153, T155 and T162 answered the points that this section left to the plan. Where this list and the text
@@ -1521,3 +1529,393 @@ reviewed. The summary below is what each source says; a point that the source do
   password reaches only the host of its index.
 - A site with no network installs prebuilt files, as Grafana installs a plugin `.zip`; prebuilt-only mode refuses
   the rest (FR-068a).
+
+## R27. The source of a version is stored in PostgreSQL, not in S3 (2026-12-07)
+
+Added on 2026-12-07. File references are to the head of `feat/git-only-adapter-alpha` on that day.
+
+**Decision**: the Sync API fetches the source of a version from Git during the install request, once for each
+version, and stores it in PostgreSQL. Each version has one row, written in the same transaction as the version row and
+the history entry ([spec.md](./spec.md), session 2026-12-07, answers to questions 2 and 3; FR-062, FR-091). The row
+holds:
+
+- the adapter directory;
+- the root `pyproject.toml` and `uv.lock` of the workspace;
+- the workspace members that the adapter uses.
+
+It holds no wheel. Sync records its SHA-256. A size limit refuses an install whose source is too large. No adapter
+object is written to S3. A sync worker reads the row from the product store and checks its SHA-256 before it installs
+the version (FR-030c).
+
+**Reasons that the sources give**:
+
+- The source row, the version row and the history entry are written in one transaction (spec.md, answer to
+  question 3). Record 0067 states that no other reason is recorded for PostgreSQL over S3.
+- The product owner compared the stored source to the local copy of a repository that Infrahub keeps (spec.md,
+  session 2026-12-05, decision 3).
+- The fetch happens once for each version, so runs and the pre-heat never contact Git, and the token of the adapter
+  source never leaves the Sync API (answer to question 2).
+
+**Facts from the code**:
+
+- The earlier model stored a source archive in S3 under `adapter-sources/<sha256>/archive`
+  (`put_source_archive`, `infrahub_sync/product_store/store.py:9738`; `source_archive_key`, line 10889). The handoff
+  found no delete for it ("Cleanup").
+- A sync worker already has the settings of the product store (`<<: *sync-storage`, `docker-compose.yml:345`), so
+  it can read the stored source with no request to the Sync API.
+- The alpha commit `43e1c591e` stored no source. A worker that lacked a directory asked the Sync API to fetch the
+  tree from Git again for its run (`read_run_git_source`, `infrahub_sync/service/credential_client.py:299`; the
+  route at `infrahub_sync/service/credential_routes.py:197`).
+- The alpha has a size limit for a source archive, `INFRAHUB_SYNC_ADAPTER_SOURCE_MAX_BYTES`, with a default of
+  16 MiB (`infrahub_sync/adapter_files/source_archive.py:99`).
+
+**Rejected**:
+
+- Store the source in S3 (handoff, question 3). The product owner chose PostgreSQL.
+- Store no source, and fetch from Git again when a worker lacks a directory (the alpha commit). The product owner
+  chose the decisions of 2026-12-05 over the alpha (spec.md, session 2026-12-07, first answer).
+- A sync worker fetches from Git as a job (handoff, question 2). It keeps the Sync API with no outbound access. The
+  product owner chose the Sync API.
+
+**Not known**: the name and the default of the size limit; where a deployment with a SQLite product store keeps the
+stored source (spec.md, Open Questions).
+
+## R28. A worker checks its installed directory against a local manifest, not a digest in PostgreSQL (2026-12-07)
+
+Added on 2026-12-07.
+
+**Decision**: each sync worker builds the directory of a version in a scratch location from verified inputs:
+
+- the stored source, checked against its SHA-256 in PostgreSQL;
+- each wheel, checked by `uv --require-hashes` against the lock.
+
+The worker then computes the digest of the directory, writes it to a manifest next to the directory, and publishes
+both by atomic rename. Each run computes the digest again and compares it with the manifest before the import
+([spec.md](./spec.md), answer to question 4; FR-027, FR-030c; record 0070).
+
+**Reason**: the directory differs between processor types, so one digest for every worker cannot match.
+
+- `prepare_directory` (`infrahub_sync/adapter_files/git_runtime.py:87`) installs the wheels that the lock records for
+  the target of the machine that runs it, copies the files of the adapter, and writes a declaration that holds the
+  `python_tag` and `platform` derived from those wheels (lines 130-136). It then computes one digest over every file
+  of the directory (`directory_digest`, line 53).
+- `linux/amd64` and `linux/arm64` install different wheels for an adapter that carries compiled libraries, such as
+  `ipfabricsync` and `msgraphsync` (the comment of `sync-worker`, `docker-compose.yml:373-376`). The files, the
+  declaration and the digest then differ.
+- In the alpha, the build worker ran `prepare_directory` (`infrahub_sync/service/adapter_build_flow.py:679`) and
+  its digest became the checksum of the version row. A run compares the digest of its directory with that checksum
+  (`infrahub_sync/adapter_files/loading.py:537`). On a worker of the other processor type, the directory it
+  prepares fails that comparison, and `acquire_git_directory` refuses it with "the recovered Git adapter differs
+  from its registered digest" (`infrahub_sync/adapter_files/unpacked_copies.py:247-249`). This follows from
+  reading the code; it was not run on a worker of the other processor type.
+
+A manifest that each worker writes for its own directory works on any processor type. The inputs are still bound to
+PostgreSQL: the stored source by its SHA-256, and the wheels by the SHA-256 values of the lock.
+
+**What the check does not do**: it finds a partial, stopped or damaged directory. It does not protect against an
+installed adapter that rewrites both the directory and the manifest. Such an adapter already holds the credentials of
+the worker (record 0070). Record 0061 compared each copy with an adapter file that the run had just verified against
+the database, so the protection is narrower than before.
+
+**Rejected**:
+
+- One digest of the directory in PostgreSQL (the alpha commit). It fails across processor types.
+- Keep the wheel files and check each one against the hash of the lock before each install (handoff, "Risks"). The
+  product owner chose the manifest; record 0070 states that no other reason is recorded.
+- Compare the directory with a verified adapter file before each use (research R24). There is no adapter file in the
+  new model (decision 2 of 2026-12-05).
+
+**Not known**: what a run does after it finds a directory that does not match its manifest (FR-030c). The time of the
+digest on each run for the largest adapter is not measured (plan.md, "Technical Context").
+
+## R29. Workers learn of a new active version through `LISTEN` and `NOTIFY` (2026-12-07)
+
+Added on 2026-12-07.
+
+**Decision**: the install transaction sends a PostgreSQL notification (`NOTIFY`). Each sync worker keeps one
+connection that listens (`LISTEN`) and pre-heats when a notification arrives. At its start and after each
+reconnection, the worker reads all active versions, so a notification sent while it was disconnected is not lost.
+With a SQLite product store, the worker reads the active versions at its start only ([spec.md](./spec.md), answer to
+question 16; FR-094; record 0070).
+
+**Reasons that the sources give**:
+
+- The product owner said: "the api should send a message to the worker rather than having the worker polling all
+  the time".
+- Several Sync API replicas work, and no new service is needed (spec.md, answer to question 16).
+- A Prefect flow run goes to one worker of the pool, so the Sync API cannot reach every worker through a flow run
+  (handoff, "Pre-heat").
+
+**Facts from the code**:
+
+- `psycopg` is already a dependency of the service (`infrahub_sync/service/apply_guard.py:33`,
+  `infrahub_sync/service/health.py:35`), and a sync worker has the settings of the product store
+  (`docker-compose.yml:345`).
+- The worker process runs the alive-file writer beside the Prefect polling loop (`run_with_alive_file`,
+  `infrahub_sync/service/worker.py:626`). An install runs `uv` through `run_in_process_group`
+  (`infrahub_sync/adapter_files/process_group.py:68`), which waits without giving control back. The pre-heat
+  therefore cannot run on the event loop of the worker; the handoff proposed a thread or a child process.
+- The child command of the worker admits only the fixed service command and trusts no data of the Prefect server
+  (FR-029).
+
+**Rejected**:
+
+- Each worker polls the product store at an interval (handoff, "Pre-heat", and question 16). The product owner
+  rejected it in the words above.
+- A long-poll request from each worker to the Sync API, and Prefect events: no source records these options or a
+  reason about them.
+
+**Not known**: what the notification carries. The plan proposes that it carries nothing that the worker trusts, and
+that the worker reads the active versions from the product store; the sources do not decide it.
+
+## R30. Installed directories live on a disk volume, not on a tmpfs (2026-12-07)
+
+Added on 2026-12-07.
+
+**Decision**: the installed directories and the `uv` cache of a sync worker are kept on one disk volume that allows
+the execution of compiled libraries: a named volume in Compose, and an `emptyDir` or a persistent volume in
+Kubernetes. They replace the tmpfs of 512 MiB ([spec.md](./spec.md), answer to question 13; FR-030a; record 0070).
+
+**Reasons that the sources give** (spec.md, answer to question 13):
+
+- Time to the first run after a restart: a restart that keeps the volume finds its versions ready, so the first run
+  does not wait for a download.
+- The page cache: runs read files that are used often from the page cache of the kernel.
+- Hard links: because the directories and the cache share one file system, `uv` links files instead of copying them.
+
+**Facts from the code**:
+
+- At the head of the branch, the directories of the worker are on a tmpfs of 512 MiB that allows execution
+  (`docker-compose.yml:385`). Its comment sizes it for two adapter files at the unpacked limit of 256 MiB, and
+  states that `msgraphsync` unpacks to about 142 MiB (lines 376-379).
+- The `uv` cache of the alpha is `/var/lib/infrahub-sync/adapters/uv` (`DEFAULT_CACHE_DIRECTORY`,
+  `infrahub_sync/adapter_files/loading.py:165`; `infrahub_sync/service/git_adapter_runtime.py:63`). That path is on
+  the scratch tmpfs `/var/lib/infrahub-sync` (`docker-compose.yml:382`), another mount than the directories. The
+  handoff states that a cache on another mount means copies instead of hard links, which doubles the memory a tmpfs
+  uses ("Pre-heat").
+- T106 measured the unpack of `msgraphsync` at about 0.974 s of a load of 1.15 s (research R24). There is no unpack
+  in the new model; the time of an install by a run is the open spike of plan.md.
+
+**Not verified**: that the pinned `uv` 0.9.7 links files from its cache into a `--target` directory on the same file
+system. Nothing on this branch measures it.
+
+**Rejected**:
+
+- Keep the tmpfs. The handoff asked whether every active version fits in it (question 13). Record 0070 states that
+  no size measurement is recorded.
+- A persistent volume for the cache only (handoff, "Pre-heat", proposed). The cache would be on another mount than
+  the directories, so `uv` copies.
+
+**Not known**: whether the setting keeps the name `INFRAHUB_SYNC_ADAPTER_UNPACK_DIR`, and whether a limit on the size
+of the volume stays (FR-030a, FR-030c).
+
+## R31. The run check compares version ranges, so a Sync release and its adapters need no circular order (2026-12-07)
+
+Added on 2026-12-07.
+
+**Decision**: the check of a run, of an install and of the release CI compares ranges, not exact versions. It refuses
+a version in three cases ([spec.md](./spec.md), answer to question 21; FR-015, FR-027, FR-098; record 0068):
+
+- the running Sync is outside the version's `sync_versions` range;
+- a library that the adapter carries requires a library that Sync provides, at a version that the running Sync does
+  not satisfy;
+- the adapter carries a library that Sync now provides.
+
+A Sync release follows four steps: fix `infrahub_sync/provided_libraries.json`; lock and tag the adapters in
+`opsmill/infrahub-sync-adapters`; update the release list and check it with `version_causes` in CI; publish Sync and
+build the image.
+
+**Reason**: the handoff (question 21) found the order undefined. Each adapter lock of `opsmill/infrahub-sync-adapters`
+resolves `infrahub-sync` from PyPI (`adapters/netbox/uv.lock:281` in that repository at `8d4c6f3`), and the list of a
+release must name adapter tags that already exist. If
+an adapter needed the new Sync on PyPI before its lock, and Sync needed the new tags before its release, neither could
+go first. With a range check:
+
+- An adapter does not need the new Sync on PyPI. Its `sync_versions` range admits the new release, and Sync is never
+  installed from an adapter lock (spec.md, answer to question 21).
+- The lock walk leaves out `infrahub-sync` and every provided library (`_walk`,
+  `infrahub_sync/adapter_files/lock.py:380-381`), so the version of Sync in a lock is never installed or compared.
+- The adapters are locked against the versions of `provided_libraries.json` on the release branch, as
+  `invoke adapters.lock` does today with `--upgrade-package` (`provided_library_pins` and `lock_command`,
+  `tasks/adapters.py:200-215`).
+
+**Facts from the code**:
+
+- `version_causes` (`infrahub_sync/service/adapter_health.py:87`) refuses a version outside its `sync_versions` range
+  (`adapter-sync-version-unsupported`) and adds the library causes of `check_stored_libraries`.
+- `_requirement_findings` (`infrahub_sync/adapter_files/libraries.py:510`) compares with
+  `requirement.specifier.contains` (`_satisfies`, line 505), which is a range. It gives:
+    - `adapter-library-provided` when a carried library is a provided library (lines 528-533);
+    - `adapter-library-version` when a requirement of a carried library is not met by the provided version or by
+      the carried version (lines 546-561);
+    - `adapter-library-missing` when a requirement names a library that Sync does not provide and the adapter does
+      not carry (lines 562-567).
+- The ranges come from the stored libraries of the version, which `stored_libraries` (`libraries.py:408`) builds
+  from the `Requires-Dist` of the installed wheels. `uv.lock` records the names of the dependencies of a library from
+  an index, without their ranges (for example `pynetbox`, `adapters/netbox/uv.lock:665-668`).
+
+**Rejected**: a CI check that the lock of each listed adapter agrees with `provided-libraries.json`. It was the text
+of the release order in [spec.md](./spec.md) before commit `42574805b`, which replaced it with the `version_causes`
+check.
+
+**Not known**:
+
+- Where an install takes the ranges of the carried libraries, now that the Sync API stores no wheel. *Decided on
+  2026-12-07: see R33.*
+- Whether `adapter-library-missing` stays. The sessions name three cases, and the code gives a fourth. *Decided on
+  2026-12-07: it stays; see R33.*
+
+## R32. A trial of one workspace lock for ten adapters (2026-12-07)
+
+Added on 2026-12-07. The facts are from [brief-adapters-workspace.md](./brief-adapters-workspace.md), "Facts checked
+on 2026-12-07": a trial in a scratch clone of `opsmill/infrahub-sync-adapters` at `c1d2b95`. Nothing was pushed.
+
+**Decision**: `opsmill/infrahub-sync-adapters` becomes one uv workspace with one root `pyproject.toml` and one root
+`uv.lock` ([spec.md](./spec.md), session 2026-12-05, decision 6). The product owner said it is "to solve the
+duplicate and path issue", for example `peeringmanager`, which uses `genericrestapi`, and that it is not meant for
+isolation. The design of the workspace is in the brief and outside this specification.
+
+**What the trial found**:
+
+- One root `pyproject.toml` with `members = ["adapters/*"]` and `package = false` gave one `uv.lock` for the ten
+  projects. `uv lock` resolved 111 packages in under a second.
+- `ipfabricsync` takes `urllib3-future` from its own index through `[tool.uv.sources]` and `[[tool.uv.index]]` in its
+  own `pyproject.toml`. In the workspace lock, `urllib3-future` stayed at `2.25.909+isolation` from
+  `https://jawah.github.io/urllib3.future/isolation/simple/`.
+- The members appear in the root lock with `editable` sources, for example
+  `infrahub-sync-genericrestapi 1.0.0 {editable = "adapters/genericrestapi"}`. `lock.py` refuses such sources today
+  (`_LOCAL_SOURCES`, `infrahub_sync/adapter_files/lock.py:71`; `check_sources`, lines 419-438).
+- The lock records `pynetbox` twice, split by Python version (`python_full_version >= '3.12'` and `< '3.12'`). The
+  walk of `lock.py` evaluates markers for the target (`libraries`, lines 406-417), so it takes one entry for the
+  Python of the image; this is not tested on the workspace lock.
+- The trial did not hold the provided libraries at the versions of `provided_libraries.json`, as
+  `invoke adapters.lock` does for each project.
+
+**What it means for this specification**:
+
+- R16 kept one lock for each project because the `ipfabric` and `slurpit` clients conflict with the service profile.
+  The trial did not hold the versions of the service profile, so it does not show that this reason is gone. Whether
+  one workspace resolution fits those versions for every adapter is not known.
+- The stored source of FR-091 holds the workspace members that an adapter uses. That needs the member rule of
+  `lock.py`, which the brief describes. Until the workspace exists, this specification is tested with one lock for
+  each project (spec.md, Dependencies).
+- How a sync worker reads the index of `urllib3-future` is not known (FR-066, FR-082).
+
+**Rejected**:
+
+- One lock for each project, with no workspace (R16; the repository at `8d4c6f3`). The product owner chose the
+  workspace.
+- A copy of the Generic REST code in `peeringmanager` and in `webex` (handoff, "Facts about
+  `opsmill/infrahub-sync-adapters`"). The copies are removed; both depend on `genericrestapi` as a member.
+
+## R33. The Sync API reads the metadata of each locked wheel during the install (2026-12-07)
+
+Added on 2026-12-07. Decided by the product owner on 2026-12-07, after plan.md raised the point.
+
+**Decision**: during the install request, the Sync API reads the metadata of each locked wheel from the package
+index. It uses the PEP 658 metadata file, and checks it against the hash that the index gives for that file. It
+downloads the wheel when a mirror does not serve that file, and checks the wheel against the hash of the lock. It
+stores the requirements of each library with its version, and keeps no wheel.
+
+A worker checks the stored requirements against the installed wheels (decided by the product owner on 2026-12-07).
+When a worker installs the version, it reads the `METADATA` of the installed wheels, which match the hashes of the
+lock, and compares their requirements with the stored requirements. A difference refuses the version on that worker
+and is reported as a pre-heat error is (FR-095).
+
+**Reason**: the checks of an install (FR-015) and of a run (FR-027, `version_causes`) compare the ranges that each
+carried library requires with the libraries that Sync provides (R31).
+
+- `stored_libraries` (`infrahub_sync/adapter_files/libraries.py:408`) builds those ranges from the `Requires-Dist`
+  of installed wheels. In the earlier model, the build worker had the wheels.
+- `uv.lock` records the names of the dependencies of a library from an index, without their ranges (for example
+  `pynetbox`, `adapters/netbox/uv.lock:665-668`).
+- The Sync API stores no wheel (FR-091), so it must read the ranges from the index.
+
+**Consequences**:
+
+- The install checks that every locked file exists for both processor types. A missing file is found at install,
+  not by the pre-heat or the first run (the handoff's risk "Errors found by `uv` instead of the install").
+- An install needs the package index to be reachable from the Sync API, in addition to Git. The Sync API reads the
+  package index settings of FR-068 from step 26 of plan.md.
+- No code of a library runs: the Sync API reads metadata files and wheel archives as data (FR-064).
+- The stored requirements serve four causes of refusal. Besides the three cases of FR-015, `adapter-library-missing`
+  stays a cause of refusal (decided by the product owner on 2026-12-07): a carried library requires a library that
+  Sync does not provide and the adapter does not carry (`_requirement_findings`, `libraries.py:562-567`).
+
+**Rejected**:
+
+- The first worker that installs the version reports the requirements after its install. The ranges would not be
+  known when the install checks and makes the version active.
+- Read exact versions from the lock and compare them with the provided libraries. That brings back the loop between
+  the release of Sync and the releases of its adapters that the range check removes (R31).
+- Always download the wheels at install, so that each metadata file is checked against the hash of the lock.
+- Trust the metadata file that the index serves, with no further check.
+
+**Why a worker checks**: the lock records the SHA-256 of each wheel, not of its PEP 658 metadata file, so the hash
+that the index gives binds the metadata file to the index only. The `METADATA` of an installed wheel is bound to the
+lock by `uv --require-hashes`, so the check on the worker binds the stored requirements to the lock.
+
+## R34. Time of a first install of `msgraphsync` (2026-12-07)
+
+Added on 2026-12-07 by task T213. It answers the point "Spike still open" of [plan.md](./plan.md) and the matching
+Open Question of [spec.md](./spec.md). No product code changed.
+
+**How it was measured**:
+
+- A throw-away script, kept outside the repository, called `prepare_directory`
+  (`infrahub_sync/adapter_files/git_runtime.py:87`) with the inputs that `recover_git_directory`
+  (`infrahub_sync/service/git_adapter_runtime.py`) builds:
+    - the files of `adapters/msgraphsync` at commit `9f4028fd6`, read with `project_files` and checked with
+      `check_source`;
+    - the target from `target_of(packaged_provided_libraries(), platform.machine())`;
+    - the default package index setting (`https://pypi.org/simple/`), the default archive limits and the default build
+      time limit.
+- The code of the worktree ran from a read-only mount that came first on `PYTHONPATH`; the script printed the path
+  of the imported `infrahub_sync` to show it.
+- `uv` reached the public Python Package Index through a local HTTP proxy that accepts `CONNECT`, the one of
+  `tests/adapter_files/connect_proxy.py`, started in the same container and named in `HTTPS_PROXY` and `HTTP_PROXY`.
+  Each first install opened 48 tunnels, to `pypi.org:443` and `files.pythonhosted.org:443`.
+- The work directory and the `uv` cache were on one Docker named volume (a disk, as R30 sets), never on a macOS
+  folder mount.
+- Each first install used a `uv` cache directory that did not exist yet, as on a new worker. The second install
+  used a new work directory and kept the cache of the last first install.
+- `prepare_directory` computes `directory_digest` once at its end, so each install time includes one digest. The
+  digest was then timed 5 more times over the installed directory, first with the page cache warm, then after the
+  script cleared the page cache of the Docker virtual machine (`/proc/sys/vm/drop_caches`) before each run.
+- Host: Apple M5 Pro, macOS, OrbStack 7.2.9 (Docker 29.8.2) with 9 processors and 21.5 GiB of memory for its virtual
+  machine. `uv` 0.9.7, Python 3.13.15, glibc 2.36. The network was the network of the measuring computer, not a
+  data centre network.
+
+**Results**:
+
+| Measurement | `linux/arm64`, native | `linux/amd64`, emulated |
+| --- | --- | --- |
+| Image | `infrahub-sync:git-runtime-a8-local` (local build) | `registry.opsmill.io/opsmill/infrahub-sync:3.0.0a7` with `uv` 0.9.7 for amd64 mounted (the image has no `uv`) |
+| First install, empty `uv` cache (3 runs) | 5.65 s, 6.07 s, 6.14 s | 16.88 s, 18.91 s, 14.83 s |
+| Second install, `uv` cache kept | 2.51 s, no connection to the index | 10.50 s, no connection to the index |
+| Locked libraries installed | 24 | 24 |
+| Installed directory | 141.7 MiB (148,590,782 bytes), 17,511 files, 28,114 entries with the directories; 180 MiB on disk | 140.6 MiB (147,404,057 bytes), 17,511 files, 28,114 entries; 179 MiB on disk |
+| `uv` cache after the installs | 195 MiB on disk | 194 MiB on disk |
+| `directory_digest`, page cache warm (5 runs: min, median, max) | 0.59 s, 0.60 s, 0.67 s | 1.71 s, 2.70 s, 3.48 s |
+| `directory_digest`, page cache cleared before each run (5 runs) | 0.80 s, 0.96 s, 1.30 s | 2.67 s, 2.95 s, 3.65 s |
+
+Every install on one processor type gave the same digest.
+
+**What it means for this specification**:
+
+- A run that installs `msgraphsync` itself on `linux/arm64` adds about 6 seconds on this network, and about
+  2.5 seconds when the `uv` cache of the worker still holds the wheels.
+- The digest that a run computes before each import (FR-027) takes about 0.6 seconds on `linux/arm64` with a warm
+  page cache and up to 1.3 seconds with a cleared one. SC-008 sets 1 second for loading a version that the pre-heat
+  installed. For `msgraphsync`, the digest alone uses most of that second with a warm cache. With a cleared cache,
+  the median was 0.96 s and the slowest run took 1.30 s, over the limit. The import of the adapter comes on top of
+  the digest, so loading `msgraphsync` within 1 second is not shown.
+- The `linux/amd64` times are from emulation by the arm64 host and are not representative of a native amd64
+  computer. The size of the directory and the set of wheels are valid for amd64. A native `linux/amd64` measurement
+  was not made; no amd64 computer was available.
+
+**Not measured**:
+
+- An install through a proxy on a data centre network, or through a package index mirror.
+- The time of the import of the adapter after the digest.
+- A native `linux/amd64` computer.

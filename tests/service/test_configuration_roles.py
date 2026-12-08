@@ -132,7 +132,7 @@ def test_revocation_precedes_validation_and_idempotent_replay(
 @pytest.mark.parametrize(
     ("method", "path", "body"),
     [
-        ("POST", "/adapters/install/file", {}),
+        ("POST", "/adapters/install/adapter-source", {}),
         ("PUT", "/credentials/netbox-read/value", {"token": "unused"}),
     ],
 )

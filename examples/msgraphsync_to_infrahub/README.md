@@ -12,13 +12,13 @@ has: the source block names a stored credential and states no secret. The exampl
 yet, for two reasons:
 
 - The Sync package holds no declaration of the `msgraphsync` adapter. The Sync service accepts a
-  package that names `msgraphsync` only after the adapter file of
-  [`adapters/msgraphsync/`](../../adapters/msgraphsync/README.md) is registered.
-- The tests of this repository validate every `examples/*/package.yml` with the declarations of the
-  Sync package.
+  package that names `msgraphsync` only after a version of
+  [`adapters/msgraphsync/`](https://github.com/opsmill/infrahub-sync-adapters/tree/001-adapters-workspace/adapters/msgraphsync) of `opsmill/infrahub-sync-adapters` is installed from Git.
+- The tests of this repository validate every `examples/*/package.yml` with the copies of the adapter
+  declarations in `tests/fixtures/maintained_adapters/`.
 
-The test `tests/adapters_parity/test_msgraphsync_project.py` validates `config.yml` as the
-`configuration` of a package, with the declaration of the adapter project.
+No test of this repository validates `config.yml`. The parity tests that did were removed with the
+adapter projects; spec 031 (T279) moves them to `opsmill/infrahub-sync-adapters`, and when is not known.
 
 ## What the configuration needs
 

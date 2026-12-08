@@ -376,12 +376,11 @@ def adapter_refusal(
 
     Returns the facts of the refusal while the latest run was refused for its adapter
     (``adapter_unavailable``) and the version that the run could not load is still the active
-    version of the adapter of the configuration (``summary.adapter``). After an install or an
-    activation, another version is active, and ``None`` is returned, although the latest run is
-    still the refused one until the next start. A schedule
-    that is paused, stopped or deleted does not run, so ``None`` is returned: an install or an
-    activation does not start it again (FR-041a). `adapter_action_fields` splits the result by
-    whether an install or an activation repairs the cause.
+    version of the adapter of the configuration (``summary.adapter``). After an install, another
+    version is active, and ``None`` is returned, although the latest run is still the refused one
+    until the next start. A schedule that is paused, stopped or deleted does not run, so ``None`` is
+    returned: an install does not start it again (FR-041a). `adapter_action_fields` splits the
+    result by whether an install repairs the cause.
     """
     if schedule.state != "active" or latest_run is None:
         return None
@@ -408,7 +407,7 @@ def adapter_refusal(
 def adapter_action_fields(refusal: dict[str, Any] | None) -> dict[str, dict[str, Any] | None]:
     """Return ``waiting_for_adapter_action`` and ``refused_for_adapter`` of the schedule resource.
 
-    A refusal whose cause an install or an activation repairs
+    A refusal whose cause an install repairs
     (``ADAPTER_CAUSES_AN_ADAPTER_ACTION_REPAIRS``) is ``waiting_for_adapter_action``; any other
     cause, ``adapter-version-not-validated`` included, or a refusal with no cause code, is
     ``refused_for_adapter`` (FR-026c). At most one of the two is set.
@@ -627,7 +626,7 @@ class ScheduleService:  # pylint: disable=too-many-instance-attributes
                 f"({error.schedule_id}); a configuration has one schedule",
             ) from None
         except ScheduleVersionNotValidForAdapterError as error:
-            # An install or an activation committed after the check above: the transaction of the
+            # An install committed after the check above: the transaction of the
             # insert validated the version with the version that is active now.
             self._projection.release_mutation(reserved.receipt_id, secrets=self._secrets)
             raise self._not_valid_for_adapter(context, request.registry_version, error.validation) from None
@@ -1330,7 +1329,7 @@ class ScheduleService:  # pylint: disable=too-many-instance-attributes
         package.
 
         The transaction that writes the schedule checks again, under the lock of the active
-        version (``ScheduleVersionNotValidForAdapterError``), because an install or an activation
+        version (``ScheduleVersionNotValidForAdapterError``), because an install
         can commit between this check and that write.
 
         Raises:

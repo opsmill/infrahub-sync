@@ -10,7 +10,6 @@ pytest.importorskip("fastapi")
 pytest.importorskip("prefect")
 
 from infrahub_sync.account_roles import Role
-from tests.adapter_files.archives import adapter_members, zip_bytes
 from tests.configuration.validation_packages import credential_package_data
 from tests.helpers.stored_credentials import TEST_ENCRYPTION_KEY, create_stored_credential_names
 from tests.product_store.test_contract import _projection_profile
@@ -49,7 +48,7 @@ def test_manager_creates_rotates_describes_and_deletes_without_receiving_values(
         assert metadata.status_code == 200
         assert marker not in metadata.text
     assert api.client.get(path, headers=session).json()["revision"] == 2
-    for route in ("/worker/runs/known/credentials", "/worker/adapter-builds/known/credentials"):
+    for route in ("/worker/runs/known/credentials",):
         refused = api.client.post(route, headers=session, json={})
         assert refused.status_code == 403
         assert marker not in refused.text
@@ -76,44 +75,33 @@ def test_manager_creates_rotates_describes_and_deletes_without_receiving_values(
     assert marker not in str(api.events())
 
 
-def test_independent_grants_allow_install_upgrade_and_activation_and_reject_stale_replay(api: AccountApi) -> None:
+def test_independent_grants_allow_install_and_keep_removal_and_adapter_sources_for_administrators(
+    api: AccountApi,
+) -> None:
     actor = api.identifier("alice")
     token = api.token_headers("alice")
-    install = "/adapters/install/file"
+    install = "/adapters/install/adapter-source"
     key = {**token, "Idempotency-Key": "install"}
-    first = zip_bytes(adapter_members())
+    body = {"adapter_source": "acme", "reference": "v1.0.0", "directory": "adapters/acme", "reason": "new"}
     api.store.set_account_role(actor, Role.CREDENTIAL_MANAGER, granted=True)
-    assert api.client.post(install, headers=key, params={"reason": "new"}, content=first).status_code == 403
+    refused = api.client.post(install, headers=key, json=body)
+    assert refused.status_code == 403
+    assert refused.json()["error"]["details"] == {"permission": "manage-adapters"}
     api.store.set_account_role(actor, Role.CREDENTIAL_MANAGER, granted=False)
     api.store.set_account_role(actor, Role.ADAPTER_MANAGER, granted=True)
-    installed = api.client.post(install, headers=key, params={"reason": "new"}, content=first)
-    assert installed.status_code == 201
-    assert installed.json()["adapter"]["version"] == "1.0.0"
+    # The permission check passes; the install then names an adapter source that does not exist.
+    passed = api.client.post(install, headers=key, json=body)
+    assert (passed.status_code, passed.json()["error"]["code"]) == (404, "adapter-source-not-found")
     cred = {"name": "selected", "token": "test-field-value"}
     assert api.client.post("/credentials", headers=key, json=cred).status_code == 403
     assert api.client.post("/configs", headers=key, json={}).status_code == 403
+    # Adapter sources hold repository tokens: their routes stay with administrators.
     assert api.client.get("/adapter-sources", headers=token).status_code == 403
     assert api.client.post("/adapter-sources", headers=key, json={}).status_code == 403
+    removal = api.client.delete("/adapters/sample/versions/1.0.0", headers=key, params={"reason": "remove"})
+    assert removal.status_code == 403
+    assert removal.json()["error"]["details"] == {"permission": "delete-adapter-versions"}
     api.store.set_account_role(actor, Role.CREDENTIAL_MANAGER, granted=True)
     assert api.client.post("/credentials", headers={**token, "Idempotency-Key": "cred"}, json=cred).status_code == 201
-    upgrade = api.client.post(
-        install,
-        headers={**token, "Idempotency-Key": "upgrade"},
-        params={"reason": "update"},
-        content=zip_bytes(adapter_members(version="1.1.0")),
-    )
-    assert upgrade.status_code == 201
-    assert upgrade.json()["previous_version"] == "1.0.0"
-    assert (
-        api.client.delete("/adapters/sample/versions/1.0.0", headers=key, params={"reason": "remove"}).status_code
-        == 403
-    )
-    activated = api.client.post(
-        "/adapters/sample/activate",
-        headers={**token, "Idempotency-Key": "activate"},
-        json={"version": "1.0.0", "reason": "restore"},
-    )
-    assert activated.status_code == 200
-    assert activated.json()["previous_version"] == "1.1.0"
     api.store.set_account_role(actor, Role.ADAPTER_MANAGER, granted=False)
-    assert api.client.post(install, headers=key, params={"reason": "new"}, content=first).status_code == 403
+    assert api.client.post(install, headers={**token, "Idempotency-Key": "again"}, json=body).status_code == 403

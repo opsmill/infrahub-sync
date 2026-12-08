@@ -18,7 +18,6 @@ pytest.importorskip("fastapi")
 pytest.importorskip("cryptography")
 
 from infrahub_sync.execution import redaction_scope
-from infrahub_sync.product_store import NewBuildJob
 from infrahub_sync.service.adapter_access_actions import (
     AccessValueUndecryptableError,
     encrypt_value,
@@ -27,6 +26,7 @@ from infrahub_sync.service.adapter_access_actions import (
 )
 from infrahub_sync.service.credential_crypto import CredentialCipher
 from tests.helpers.stored_credentials import TEST_ENCRYPTION_KEY
+from tests.product_store.sample_adapters import SAMPLE_GIT_SOURCE, new_sample_version, sample_stored_source
 from tests.service.adapter_access_api import Cli, admin_headers, build_access_api, store_dump
 
 if TYPE_CHECKING:
@@ -49,7 +49,6 @@ _CREATED = "infrahub_sync.adapter.source_created"
 _TOKEN_CHANGED = "infrahub_sync.adapter.source_token_changed"  # noqa: S105 - an event type.
 _DELETED = "infrahub_sync.adapter.source_deleted"
 _REFUSED = "infrahub_sync.adapter.source_refused"
-_WORKER = "6d1f6f7e-0000-4000-8000-000000000001"
 
 
 @pytest.fixture
@@ -79,20 +78,6 @@ def _holds_a_marker(text: str) -> bool:
 
 def _events(api: AccountApi, event_type: str) -> list[Any]:
     return [event for event in api.events() if event.event_type == event_type]
-
-
-def _job(api: AccountApi, build_job_id: str, name: str = "private") -> None:
-    api.store.create_build_job(
-        NewBuildJob(
-            build_job_id=build_job_id,
-            source_kind="adapter-source",
-            reason="build from the adapter source",
-            requested_by=api.identifier("admin"),
-            adapter_source_name=name,
-            adapter_source_address=PRIVATE,
-            git_reference="v1.0.0",
-        )
-    )
 
 
 def test_an_adapter_source_is_created_listed_and_viewed_with_whether_a_token_is_set(api: AccountApi) -> None:
@@ -216,33 +201,34 @@ def test_each_change_writes_one_event_with_the_name_and_no_token(api: AccountApi
         assert event.details is None
 
 
-@pytest.mark.parametrize("state", ["waiting", "building"])
-def test_a_deletion_is_refused_while_a_build_job_of_the_adapter_source_is_in_progress(
-    api: AccountApi, state: str
-) -> None:
-    assert _create(api, {"name": "private", "address": PRIVATE, "token": TOKEN}).status_code == 201
-    _job(api, "build-1")
-    if state == "building":
-        api.store.take_build_job("build-1", worker_identity=_WORKER, time_limit_seconds=600)
+def test_a_deletion_is_not_refused_while_a_registered_version_uses_the_adapter_source(api: AccountApi) -> None:
+    """FR-072, decision of T270: a version runs from its stored source, so the deletion is accepted.
 
-    refused = _delete(api, "private")
+    The version row keeps the name and the address of the adapter source. That the version still loads
+    on a worker is tested in `test_adapter_install_adapter_source.py`.
+    """
+    assert _create(api, {"name": "acme", "address": PRIVATE, "token": TOKEN}).status_code == 201
+    api.store.install_adapter_version(
+        new_sample_version("1.0.0"),
+        stored_source=sample_stored_source("1.0.0"),
+        actor=api.identifier("admin"),
+        reason="install 1.0.0",
+        source=SAMPLE_GIT_SOURCE,
+    )
 
-    assert (refused.status_code, _error(refused)) == (409, "adapter-source-in-use")
-    assert refused.json()["error"]["details"] == {"build_jobs": ["build-1"]}
-    assert api.store.read_adapter_source("private") is not None
-    (event,) = _events(api, _REFUSED)
-    assert (event.outcome, event.details.cause if event.details else None) == ("rejected", "adapter-source-in-use")
-    assert not _events(api, _DELETED)
+    deleted = _delete(api, "acme")
 
-    # Once the job ended, the same key deletes: the refusal released its receipt.
-    if state == "waiting":
-        api.store.end_waiting_build_job("build-1")
-    else:
-        api.store.end_build_job("build-1", worker_identity=_WORKER, state="failed", cause="adapter-build-failed")
-    deleted = _delete(api, "private")
-    assert deleted.status_code == 204
-    assert api.store.read_adapter_source("private") is None
-    assert api.store.read_build_job("build-1") is not None
+    assert deleted.status_code == 204, deleted.text
+    assert api.store.read_adapter_source("acme") is None
+    assert not _events(api, _REFUSED)
+    assert len(_events(api, _DELETED)) == 1
+    version = api.store.read_adapter_version("sample", "1.0.0")
+    assert version is not None
+    assert version.state == "registered"
+    assert (version.adapter_source_name, version.adapter_source_address) == (
+        "acme",
+        "https://git.example.com/acme/adapters.git",
+    )
 
 
 def test_a_deletion_of_an_unknown_name_is_refused_and_a_repeat_answers_204(api: AccountApi) -> None:

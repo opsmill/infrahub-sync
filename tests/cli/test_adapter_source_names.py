@@ -25,7 +25,7 @@ URL = "http://127.0.0.1:8001"
 SESSION_TOKEN = "ifs_session_canary"  # noqa: S105 - a canary that must never be printed.
 RUNNER = CliRunner()
 EXAMPLES = json.loads((Path(__file__).parents[1] / "fixtures" / "adapter_source_names.json").read_text())["examples"]
-OPSMILL = "https://github.com/opsmill/infrahub-sync"
+OPSMILL = "https://github.com/opsmill/infrahub-sync-adapters"
 
 
 def _source(name: str, address: str) -> dict[str, object]:
@@ -64,7 +64,7 @@ def test_the_shared_examples_hold_the_four_of_the_decision_and_a_taken_name() ->
     assert {
         ("https://github.com/Acme/repo-x.git", "acme-repo-x"),
         ("https://gitlab.com/acme/network/sync-adapters/", "acme-sync-adapters"),
-        (OPSMILL, "opsmill-infrahub-sync"),
+        (OPSMILL, "opsmill-infrahub-sync-adapters"),
         ("https://git.example.com/42net/Adapters_Repo.git", "repo-42net-adapters-repo"),
         ("https://github.com/Acme/repo-x.git", "acme-repo-x-2"),
     } <= pairs

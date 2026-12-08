@@ -666,7 +666,8 @@ in full, so a delete-bearing plan is the **ordinary** case, not an exception. Se
 ### A note on logging
 
 Sync modules on this path create their loggers with `structlog.get_logger(__name__)`. The Microsoft
-Graph adapter in `adapters/msgraphsync/infrahub_sync_msgraphsync/adapter.py` wraps a standard
+Graph adapter in `adapters/msgraphsync/infrahub_sync_msgraphsync/adapter.py` of
+`opsmill/infrahub-sync-adapters` wraps a standard
 `logging` logger with `structlog.wrap_logger`.
 `infrahub_sync/log.py` delivers each event through the standard
 library's `logging`, so the warning levels described above are `logging` levels, and a handler or

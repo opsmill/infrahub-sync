@@ -1,8 +1,9 @@
 """The history of an adapter (spec 031, T136, FR-057, FR-059; contracts/http-api.md).
 
-``GET /adapters/{name}/history`` lists each install, activation and activation by a start of one
-adapter, newest first, for every signed-in account. An entry stays after the file of its version
-was removed, with ``file_kept`` false. The actor is shown by the name of the account.
+``GET /adapters/{name}/history`` lists each install and each install by a start of one adapter,
+newest first, for every signed-in account. No entry has the action ``activate`` (FR-056 removed). An
+entry stays after the file of its version was removed, with ``file_kept`` false. The actor is shown
+by the name of the account.
 """
 
 from __future__ import annotations
@@ -21,6 +22,7 @@ from infrahub_sync.adapter_files.archive import DEFAULT_ARCHIVE_LIMITS, read_arc
 from infrahub_sync.adapter_files.declaration import parse_declaration
 from infrahub_sync.adapter_files.libraries import stored_libraries
 from infrahub_sync.product_store import InstallSource, NewAdapterVersion
+from infrahub_sync.product_store.adapter_sources_stored import pack_source
 from tests.adapter_files.archives import adapter_members, zip_bytes
 from tests.product_store.sample_adapters import ADMIN, install_adapter_file
 from tests.service.account_api import AccountApi, build_account_api
@@ -42,18 +44,20 @@ def _history(api: AccountApi, name: str = "sample", **params: Any) -> Response: 
     return api.client.get(f"/adapters/{name}/history", headers=api.token_headers("alice"), params=params)
 
 
-def _install(api: AccountApi, version: str, hour: int, reason: str = "a test install") -> None:
+def _install(api: AccountApi, version: str, hour: int, reason: str = "a test install", actor: str = ADMIN) -> None:
     install_adapter_file(
-        api.store, zip_bytes(adapter_members(version=version)), now=T0 + timedelta(hours=hour), reason=reason
+        api.store,
+        zip_bytes(adapter_members(version=version)),
+        now=T0 + timedelta(hours=hour),
+        reason=reason,
+        actor=actor,
     )
 
 
 def test_any_account_views_the_history_newest_first(api: AccountApi) -> None:
     _install(api, "1.0.0", 0, reason="first install")
     _install(api, "1.1.0", 1, reason="NetBox adapter fix")
-    api.store.activate_adapter_version(
-        "sample", "1.0.0", actor=api.identifier("root"), reason="1.1.0 breaks a run", now=T0 + timedelta(hours=2)
-    )
+    _install(api, "1.0.0", 2, reason="1.1.0 breaks a run", actor=api.identifier("root"))
 
     response = _history(api)
 
@@ -61,34 +65,31 @@ def test_any_account_views_the_history_newest_first(api: AccountApi) -> None:
     body = response.json()
     assert body["next_cursor"] is None
     assert [(item["action"], item["version"], item["previous_version"], item["reason"]) for item in body["items"]] == [
-        ("activate", "1.0.0", "1.1.0", "1.1.0 breaks a run"),
+        ("install", "1.0.0", "1.1.0", "1.1.0 breaks a run"),
         ("install", "1.1.0", "1.0.0", "NetBox adapter fix"),
         ("install", "1.0.0", None, "first install"),
     ]
-    activation = body["items"][0]
-    assert activation["actor"] == "root"
-    assert activation["source"] == {
-        "kind": "file",
-        "sha256": None,
-        "adapter_source": None,
-        "address": None,
-        "reference": None,
+    again = body["items"][0]
+    assert again["actor"] == "root"
+    assert again["source"] == {
+        "kind": "adapter-source",
+        "adapter_source": "acme",
+        "address": "https://git.example.com/acme/adapters.git",
+        "reference": "v1.0.0",
         "directory": None,
-        "commit": None,
+        "commit": "d" * 40,
     }
-    assert (activation["file_kept"], activation["invalid_configurations"], activation["build_job_id"]) == (
-        True,
-        0,
-        None,
-    )
+    assert (again["file_kept"], again["invalid_configurations"]) == (True, 0)
+    # The build job of an install is removed with the build worker (T247).
+    assert "build_job_id" not in again
     # The identifier of an account is shown as its name.
     assert api.identifier("root") not in response.text
 
 
 def test_an_entry_stays_after_the_file_of_its_version_was_removed(api: AccountApi) -> None:
+    """FR-044, FR-096: the install of 1.1.0 removes the stored source of 1.0.0, and its entry stays."""
     _install(api, "1.0.0", 0)
     _install(api, "1.1.0", 1)
-    api.store.remove_adapter_version("sample", "1.0.0", actor=api.identifier("root"))
 
     items = _history(api).json()["items"]
 
@@ -122,7 +123,7 @@ def test_an_adapter_source_names_the_repository_and_the_commit_and_no_token(api:
     data = zip_bytes(adapter_members())
     view = read_archive(data, DEFAULT_ARCHIVE_LIMITS)
     declaration = parse_declaration(view.declaration)
-    checksum = api.store.put_adapter_file(declaration.name, declaration.version, data)
+    stored = pack_source({"adapter-file.zip": data})
     source = InstallSource(
         kind="adapter-source",
         details={
@@ -132,23 +133,26 @@ def test_an_adapter_source_names_the_repository_and_the_commit_and_no_token(api:
             "directory": "adapters/sample",
             "commit": "d" * 40,
         },
-        build_job_id="b-0001",
     )
     api.store.install_adapter_version(
         NewAdapterVersion.model_validate(
             {
                 "adapter_name": declaration.name,
                 "adapter_version": declaration.version,
-                "sha256": checksum,
-                "size_bytes": len(data),
-                "python_tag": declaration.python_tag,
-                "platform": declaration.platform,
+                "sha256": stored.sha256,
                 "declaration": json.loads(view.declaration or b"{}"),
                 "sync_versions": declaration.sync_versions,
                 "libraries": stored_libraries(view),
                 "origin": "api",
+                "adapter_source_name": source.details["adapter_source"],
+                "adapter_source_address": source.details["address"],
+                "git_reference": source.details["reference"],
+                "directory": source.details["directory"],
+                "git_commit": source.details["commit"],
+                "lock_sha256": stored.sha256,
             }
         ),
+        stored_source=stored,
         actor=ADMIN,
         reason="from the OpsMill repository",
         source=source,
@@ -157,9 +161,9 @@ def test_an_adapter_source_names_the_repository_and_the_commit_and_no_token(api:
     (item,) = _history(api).json()["items"]
     listed = api.client.get("/adapters", headers=api.token_headers("alice")).json()["items"][0]
 
-    expected = {"kind": "adapter-source", "sha256": None, **source.details}
+    expected = {"kind": "adapter-source", **source.details}
     assert item["source"] == expected
-    assert item["build_job_id"] == "b-0001"
+    assert "build_job_id" not in item
     assert listed["active"]["source"] == expected
 
 

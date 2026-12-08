@@ -24,7 +24,7 @@ the top navigation; every page on this line describes V3 only.
 | Adapter code | A generation step emitted Python adapter and model code beside the configuration before a run. | No generation step. The worker loads installed adapter classes for the registered package version. | [V2](/v2/running-a-sync#generating-sync-adapters-and-models) · [V3](./reference/config.mdx) |
 | Registration and validation | There was no registry. Each command re-read the files on disk, addressed by project name and directory. | Registration returns an immutable configuration identity, version, and package checksum, and the registry is append-only. A registered version can be re-validated later against the adapter declarations installed at that moment, and mutations accept an idempotency key. | [V2](/v2/reference/cli) · [V3](./reference/sync-http-api.mdx#routes) |
 | Planning and apply | `diff` wrote a Parquet plan into a local cache directory and logged a run identifier. `apply` replayed that cached plan from disk and refused it when the destination schema shape had drifted. | `plan` admits a service plan run. The saved plan is reviewed through the service, which issues its checksum, and `apply` is bound to that checksum. `sync` submits a confirmed run. A plan records deletes, and apply never executes them. | [V2](/v2/running-a-sync#reviewing-and-applying-a-cached-plan) · [V3](./reference/cache-layout.mdx#saved-plan-review) |
-| Adapters | The loader accepted built-in names, dotted paths, filesystem paths, and entry points. | A registered package resolves its source adapter against the declaration of a registered adapter version; each adapter file carries its declaration. Filesystem targets are refused in a registered package. Loading a local filesystem plugin remains development-only behavior. | [V2](/v2/adapters/local-adapters#adapter-resolution-paths) · [V3](./development/guides/adding-an-adapter.md) |
+| Adapters | The loader accepted built-in names, dotted paths, filesystem paths, and entry points. | A registered package resolves its source adapter against the declaration of a registered adapter version; each version carries its declaration. Filesystem targets are refused in a registered package. Loading a local filesystem plugin remains development-only behavior. | [V2](/v2/adapters/local-adapters#adapter-resolution-paths) · [V3](./development/guides/adding-an-adapter.md) |
 | Operations | There was no service to operate. A run was whatever the operator started locally, and there were no durable run records. | The deployment has documented status, log, stop, restart, reset, and replacement procedures, a reconciliation procedure for a write whose outcome is unknown, and durable run records the client reads back. | [V2](/v2/reference/cache-layout) · [V3](./operations/compose-troubleshooting.mdx) |
 | Contributor workflow | Install the development dependencies, format, lint, type-check, and run the tests. | The same loop, plus the extras the service and orchestration imports need, a local development stack that builds the API and worker from the checkout, and named test tiers that state what each one requires. | [V2](/v2/contributing#development-workflow) · [V3](./development/knowledge/quality-gates.md) |
 
@@ -72,29 +72,20 @@ that V2 generated, and it never reads or prints a credential value.
 ### Where the command reads the source adapter's declaration
 
 The declaration of an adapter states the settings the adapter accepts and the credential it
-needs. In V3 the source adapter is a registered adapter file, so the command reads its
-declaration from one of two places:
+needs. In V3 the source adapter is an installed adapter, so the command reads its declaration
+from the Sync API. The command uses the address and the token of every other command
+(`INFRAHUB_SYNC_API_URL` or `--api-url`, and `INFRAHUB_SYNC_API_TOKEN` or a saved session). It
+reads the declaration of the active version of the adapter. That is the version that registration
+validates the package with when you register it as a new configuration.
 
-- From the Sync API, by default. The command uses the address and the token of every other
-  command (`INFRAHUB_SYNC_API_URL` or `--api-url`, and `INFRAHUB_SYNC_API_TOKEN` or a saved
-  session). It reads the declaration of the newest registered version of the adapter that
-  supports the version of the Sync API. That is the version that registration chooses when you
-  register the package as a new configuration.
-- From an adapter file, with `--adapter-file FILE`. The command reads the declaration from the
-  archive, runs no code of the file, and opens no connection to the Sync API. Use it on a
-  computer that cannot reach the Sync API. When you pass `--adapter-file`, the command does not
-  ask the Sync API, even when an address is set. The file must declare the adapter that
-  `source.name` names; otherwise the command exits with status 2.
-
-A configuration whose source is `infrahub` needs neither: the Infrahub adapter is part of
+A configuration whose source is `infrahub` needs no Sync API: the Infrahub adapter is part of
 Infrahub Sync. An adapter that the Sync API has not registered, and that Infrahub Sync still
 includes, is read from Infrahub Sync, as registration does.
 
-Without `--adapter-file`, the command stops before it converts anything when the Sync API address
-is not set, when the Sync API cannot be reached, or when it refuses the request. The error names
-both ways to give the declaration. When the Sync API has registered versions of the adapter and
-none supports its version, the command exits with status 1: an administrator registers a version
-that supports it, or you pass an adapter file.
+The command stops before it converts anything when the Sync API address is not set, when the Sync
+API cannot be reached, or when it refuses the request. When the active version of the adapter does
+not support the version of the Sync API, the command exits with status 1: an Adapter Manager or an administrator installs
+a version that supports it.
 
 The command opens no other network connection, unless you pass `--live-schema`.
 
@@ -137,13 +128,6 @@ hand in the same way.
 
    ```bash
    infrahub-sync configs convert config.yml
-   ```
-
-   On a computer that cannot reach the Sync API, give the adapter file of the source adapter
-   instead:
-
-   ```bash
-   infrahub-sync configs convert config.yml --adapter-file netbox-1.0.0-py3-any.adapter.zip
    ```
 
    The package is written to `package.yml` next to `config.yml`. To write it somewhere else,

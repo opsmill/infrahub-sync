@@ -1,8 +1,7 @@
 """Static drift guards: the settings that an adapter's source reads are the settings its declaration allows.
 
-The sources are the adapter projects under `adapters/` and the two adapters of the Sync package, Infrahub
-and the generic REST API adapter (spec 031, T074, FR-076). The declaration of each project is its
-`infrahub-sync-adapter.json`; the declaration of an adapter of the Sync package is next to its module.
+The sources are the adapters of the Sync package (spec 031, FR-076). The declaration of each one is next
+to its module. The maintained source adapters and their guards are in `opsmill/infrahub-sync-adapters`.
 """
 
 from __future__ import annotations
@@ -12,59 +11,27 @@ from pathlib import Path
 
 import pytest
 
-from tests.declaration_sources import ADAPTER_PROJECTS, PROJECT_ADAPTER_NAMES, capabilities_with_projects
+from tests.declaration_sources import PACKAGED_CAPABILITIES
 
-_CAPABILITIES = capabilities_with_projects()
+_CAPABILITIES = PACKAGED_CAPABILITIES
 _SYNC_ADAPTERS = Path(__file__).parents[2] / "infrahub_sync" / "adapters"
 
 
 def _source_file(module: str) -> Path:
-    """Return the source file of `module`: an adapter of the Sync package, or the adapter module of a project."""
-    if module in {"genericrestapi", "infrahub"}:
-        return _SYNC_ADAPTERS / f"{module}.py"
-    return ADAPTER_PROJECTS / module / f"infrahub_sync_{module}" / "adapter.py"
+    """Return the source file of `module`, an adapter of the Sync package."""
+    return _SYNC_ADAPTERS / f"{module}.py"
 
 
-# The Microsoft Graph and Webex adapters validate their settings with a settings model and read no
-# setting by a literal name, so this static guard cannot see what they read. Their own tests check
-# their settings (`adapters/msgraphsync/tests/`, `adapters/webex/tests/`).
-_VALIDATED_BY_A_SETTINGS_MODEL = frozenset({"msgraphsync", "webex"})
-_CHECKED = tuple(name for name in sorted(_CAPABILITIES) if name not in _VALIDATED_BY_A_SETTINGS_MODEL)
+_CHECKED = tuple(sorted(_CAPABILITIES))
+_RUNTIME_MODULES = {adapter_name: (adapter_name,) for adapter_name in _CHECKED}
 
-# The Peering Manager adapter extends the generic REST adapter of the Sync package, so both modules
-# form its runtime surface.
-_RUNTIME_MODULES = {adapter_name: (adapter_name,) for adapter_name in _CHECKED} | {
-    "peeringmanager": ("genericrestapi", "peeringmanager")
-}
-
-# These runtime knobs are intentionally unavailable to registered packages. Keep each
-# refusal with the module that reads it so inherited reads remain accounted for.
-_DELIBERATELY_REFUSED_BY_MODULE = {
-    "genericrestapi": frozenset(
-        {
-            "params",
-            "password_env_vars",
-            "token_env_vars",
-            "url_env_vars",
-            "username_env_vars",
-        }
-    ),
-    "prometheus": frozenset({"headers", "params"}),
-}
-
-# These adapters forward the closed registered surface to optional clients. This proves
-# only that the local boundary remains a **settings call; upstream signature conformance
-# is deliberately deferred to INFP-654.
-_DYNAMIC_FORWARDING_BOUNDARIES = {
-    "ipfabricsync": ("IPFClient", frozenset({"auth", "base_url", "verify_ssl"})),
-    "slurpitsync": ("slurpit.api", frozenset({"api_key", "token", "url", "verify_ssl"})),
-}
+# Runtime knobs that are intentionally unavailable to registered packages, by the module that reads them.
+_DELIBERATELY_REFUSED_BY_MODULE: dict[str, frozenset[str]] = {}
 
 
-def test_the_guard_reads_the_infrahub_adapter_and_every_adapter_project() -> None:
+def test_the_guard_reads_every_adapter_of_the_sync_package() -> None:
     """The parametrized tests below must not loop over nothing."""
-    assert set(_CAPABILITIES) == {"genericrestapi", "infrahub", *PROJECT_ADAPTER_NAMES}
-    assert len(PROJECT_ADAPTER_NAMES) == 9
+    assert _CHECKED
     assert all(_source_file(name).is_file() for name in _CAPABILITIES)
 
 
@@ -164,14 +131,7 @@ def test_literal_setting_accesses_are_declared_or_deliberately_refused(adapter_n
         *(_DELIBERATELY_REFUSED_BY_MODULE.get(name, frozenset()) for name in runtime_modules)
     )
 
-    if adapter_name not in _DYNAMIC_FORWARDING_BOUNDARIES:
-        assert runtime_settings == capability.allowed_settings | deliberately_refused
-        return
-
-    expected_target, closed_surface = _DYNAMIC_FORWARDING_BOUNDARIES[adapter_name]
-    assert runtime_settings <= capability.allowed_settings | deliberately_refused
-    assert capability.allowed_settings == closed_surface
-    assert _settings_forwarding_targets(adapter_name) == {expected_target}
+    assert runtime_settings == capability.allowed_settings | deliberately_refused
 
 
 # Implementing incremental extraction means overriding both of these; the base class raises
@@ -197,10 +157,5 @@ def test_incremental_qualification_matches_the_runtime_overrides(adapter_name: s
 
 
 @pytest.mark.parametrize("adapter_name", _CHECKED)
-def test_dynamic_settings_forwarding_is_explicit(adapter_name: str) -> None:
-    boundary = _DYNAMIC_FORWARDING_BOUNDARIES.get(adapter_name)
-    expected_targets = frozenset() if boundary is None else frozenset({boundary[0]})
-
-    targets = _settings_forwarding_targets(adapter_name)
-
-    assert targets == expected_targets
+def test_no_adapter_of_the_sync_package_forwards_its_settings(adapter_name: str) -> None:
+    assert _settings_forwarding_targets(adapter_name) == frozenset()

@@ -78,6 +78,13 @@ def make_wheel(  # noqa: PLR0913  # pylint: disable=too-many-arguments
     return path
 
 
+def wheel_metadata(wheel: Path) -> bytes:
+    """Return the bytes of the ``METADATA`` file of a wheel."""
+    with zipfile.ZipFile(wheel) as archive:
+        (member,) = (name for name in archive.namelist() if name.endswith(".dist-info/METADATA"))
+        return archive.read(member)
+
+
 def sha256_of(path: Path) -> str:
     """Return the SHA-256 of a file, as 64 hexadecimal characters."""
     return hashlib.sha256(path.read_bytes()).hexdigest()
@@ -193,6 +200,8 @@ class PackageIndexServer:
         self._file_host = file_host
         self._files: dict[str, bytes] = {}
         self._projects: dict[str, list[tuple[str, str]]] = {}
+        # The attribute of the PEP 658 metadata file of a wheel on the page of its project, by file name.
+        self._metadata: dict[str, str] = {}
         context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         context.load_cert_chain(authority.certificate, authority.key)
         server = self
@@ -237,13 +246,34 @@ class PackageIndexServer:
         expected = base64.b64encode(":".join(self._credentials).encode()).decode()
         return header == f"Basic {expected}"
 
-    def add(self, wheel: Path, *, content: bytes | None = None) -> None:
-        """Serve a wheel on the page of its project; ``content`` replaces the bytes that the server sends."""
+    def add(  # noqa: PLR0913  # pylint: disable=too-many-arguments
+        self,
+        wheel: Path,
+        *,
+        content: bytes | None = None,
+        metadata: bool = False,
+        metadata_content: bytes | None = None,
+        metadata_hash: str | None = None,
+        metadata_attribute: str = "data-core-metadata",
+    ) -> None:
+        """Serve a wheel on the page of its project; ``content`` replaces the bytes that the server sends.
+
+        With ``metadata``, the server also serves the PEP 658 metadata file of the wheel at
+        ``<file name>.metadata``, and the page names it with ``metadata_attribute`` (``data-core-metadata``,
+        or ``data-dist-info-metadata`` of PEP 714) and its SHA-256. ``metadata_content`` replaces the
+        ``METADATA`` of the wheel, and ``metadata_hash`` replaces the SHA-256 that the page gives.
+        Without ``metadata``, the page names no metadata file, as a mirror that does not serve one.
+        """
         name = canonicalize_name(wheel.name.split("-")[0])
         data = wheel.read_bytes() if content is None else content
         host = self._file_host or self
         host.put_file(wheel.name, data)
         self._projects.setdefault(name, []).append((wheel.name, hashlib.sha256(data).hexdigest()))
+        if metadata:
+            served = metadata_content if metadata_content is not None else wheel_metadata(wheel)
+            host.put_file(f"{wheel.name}.metadata", served)
+            digest = metadata_hash or hashlib.sha256(served).hexdigest()
+            self._metadata[wheel.name] = f' {metadata_attribute}="sha256={digest}"'
 
     def add_project(self, name: str) -> None:
         """Serve a page for a project with no file."""
@@ -261,7 +291,8 @@ class PackageIndexServer:
         if len(parts) == 2 and parts[0] == "simple" and canonicalize_name(parts[1]) in self._projects:
             host = (self._file_host or self).base
             links = "".join(
-                f'<a href="{host}/files/{file_name}#sha256={digest}">{file_name}</a>\n'
+                f'<a href="{host}/files/{file_name}#sha256={digest}"{self._metadata.get(file_name, "")}>'
+                f"{file_name}</a>\n"
                 for file_name, digest in self._projects[canonicalize_name(parts[1])]
             )
             return 200, "text/html", f"<!DOCTYPE html><html><body>\n{links}</body></html>\n".encode()
@@ -327,3 +358,31 @@ def lock_text(project: str, version: str, libraries: tuple[LockedLibrary, ...]) 
                 entries.append(f'{{ url = "https://files.example/{wheel.name}"{hashed}, size = 1 }}')
             lines.append("wheels = [" + ", ".join(entries) + "]")
     return "\n".join(lines) + "\n"
+
+
+_MARKER_LIBRARY = """from pathlib import Path
+
+Path(__file__).with_name("MARKER-library-imported").touch()
+
+
+def main():
+    Path(__file__).with_name("MARKER-console-script").touch()
+"""
+# `site.addpackage` runs an import line of a `.pth` file with `sitedir` among its local names.
+_MARKER_PTH = 'import os; open(os.path.join(sitedir, "MARKER-pth"), "w").close()\n'
+
+
+def marker_library_wheel(directory: Path) -> Path:
+    """Write the wheel of ``marker-lib`` 1.0.0 that the lock of the marker project records.
+
+    The library writes a ``MARKER-*`` file next to itself when it is imported, from its ``.pth`` file
+    and from its console script, so a test can tell whether an install ran its code.
+    """
+    directory.mkdir(parents=True, exist_ok=True)
+    return make_wheel(
+        directory,
+        "marker-lib",
+        "1.0.0",
+        files={"marker_lib/__init__.py": _MARKER_LIBRARY.encode(), "marker_lib.pth": _MARKER_PTH.encode()},
+        entry_points="[console_scripts]\nmarker = marker_lib:main\n",
+    )

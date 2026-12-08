@@ -802,8 +802,7 @@ def test_a_shipped_example_stops_over_collecting_without_losing_its_credential(
     [
         pytest.param(
             "from-peeringdb",
-            "Authentication method 'api-key' requires a valid API token! "
-            "Set the runner-environment variables NETBOX_ADDRESS and NETBOX_TOKEN.",
+            "Authentication method 'api-key' requires a valid API token!",
             id="missing-credential-diagnostic",
         ),
         pytest.param(
@@ -1263,7 +1262,9 @@ def test_factory_value_error_propagates_from_execute_run(config_dir: str, cache_
 
 
 @pytest.mark.usefixtures("seeded_secrets")
-def test_remote_missing_credential_names_the_environment_variables(config_dir: str, cache_root: Path) -> None:
+def test_remote_missing_credential_keeps_the_initialization_wording_and_no_secret(
+    config_dir: str, cache_root: Path
+) -> None:
     factory = _SpyFactory(
         cache_root=cache_root,
         error=ValueError("Error initializing InfrahubAdapter: Both url and token must be specified!"),
@@ -1273,8 +1274,7 @@ def test_remote_missing_credential_names_the_environment_variables(config_dir: s
 
     message = str(excinfo.value)
     assert "Failed to initialize the Sync Instance" in message
-    assert "INFRAHUB_ADDRESS" in message
-    assert "INFRAHUB_API_TOKEN" in message
+    assert "Both url and token must be specified" in message
     assert ENV_TOKEN_CANARY not in message
     assert ENV_TOKEN_CANARY not in _rendered_traceback(excinfo.value)
 
@@ -1291,8 +1291,6 @@ def test_factory_stage_value_error_keeps_the_initialization_wording(config_dir: 
     message = str(excinfo.value)
     assert message.startswith("Failed to initialize the Sync Instance: ")
     assert "Error initializing MockdbAdapter" in message
-    # `mockdb` is not a known adapter, so no environment variables are named.
-    assert "Set the runner-environment variables" not in message
 
 
 def test_load_stage_value_error_is_labeled_by_stage_not_by_initialization(
@@ -1315,7 +1313,6 @@ def test_load_stage_value_error_is_labeled_by_stage_not_by_initialization(
     assert "Failed to initialize the Sync Instance" not in message
     assert f"Sync {SYNC_NAME!r} failed during operation=plan" in message
     assert "ValueError: An error occurred while loading Infrahub: destination is unreachable" in message
-    assert "Set the runner-environment variables" not in message
     assert len(factory.calls) == 1
 
 
@@ -1338,106 +1335,6 @@ def test_a_result_invariant_violation_is_not_reported_as_a_credential_problem(
     message = str(excinfo.value)
     assert "Failed to initialize the Sync Instance" not in message
     assert "summary must carry exactly the keys" in message
-
-
-@pytest.mark.parametrize(
-    ("adapter_error", "expected_env_vars"),
-    [
-        pytest.param(
-            "Error initializing PrometheusAdapter: Prometheus 'url' must be specified!",
-            ("PROM_URL", "PROM_TOKEN"),
-            id="prometheus-url",
-        ),
-        pytest.param(
-            "Error initializing NetboxAdapter: Both url and token must be specified!",
-            ("NETBOX_ADDRESS", "NETBOX_TOKEN"),
-            id="netbox-url-and-token",
-        ),
-        pytest.param(
-            "Error initializing IpfabricsyncAdapter: Both url and auth must be specified!",
-            ("IPF_URL", "IPF_TOKEN"),
-            id="ipfabric-url-and-auth",
-        ),
-        pytest.param(
-            "Error initializing PeeringmanagerAdapter: Authentication method 'token' requires a valid API token!",
-            ("PEERING_MANAGER_ADDRESS", "PEERING_MANAGER_TOKEN"),
-            id="generic-rest-api-wording",
-        ),
-        pytest.param(
-            "Error initializing PeeringmanagerAdapter: Basic authentication requires both username and password!",
-            ("PEERING_MANAGER_USERNAME", "PEERING_MANAGER_PASSWORD"),
-            id="peering-manager-basic-auth",
-        ),
-        pytest.param(
-            "Error initializing GenericrestapiAdapter: Basic authentication requires both username and password!",
-            ("GENERICRESTAPI_URL", "GENERICRESTAPI_USERNAME", "GENERICRESTAPI_PASSWORD"),
-            id="generic-rest-basic-auth",
-        ),
-    ],
-)
-def test_missing_credential_hint_names_the_failing_adapters_variables(
-    adapter_error: str,
-    expected_env_vars: tuple[str, ...],
-    config_dir: str,
-    cache_root: Path,
-) -> None:
-    """Attribution follows the FAILING adapter, not whichever side mentions Infrahub."""
-    factory = _SpyFactory(cache_root=cache_root, error=ValueError(adapter_error))
-    with pytest.raises(RunExecutionError) as excinfo:
-        run_remote_request(SYNC_NAME, config_directory=config_dir, _potenda_factory=factory)
-
-    message = str(excinfo.value)
-    for env_var in expected_env_vars:
-        assert env_var in message
-    # The configuration's destination IS infrahub, which is exactly what used to
-    # make every adapter's missing input read as an Infrahub credential problem.
-    assert "INFRAHUB_ADDRESS" not in message
-
-
-@pytest.mark.parametrize(
-    "adapter_error",
-    [
-        pytest.param("Error initializing MockdbAdapter: url must be specified!", id="unknown-adapter"),
-        pytest.param("Failed to build the engine: url must be specified!", id="no-adapter-prefix"),
-        pytest.param("Error initializing NetboxAdapter: the API returned 500", id="not-a-credential-refusal"),
-    ],
-)
-def test_missing_credential_hint_stays_silent_when_it_cannot_attribute(
-    adapter_error: str,
-    config_dir: str,
-    cache_root: Path,
-) -> None:
-    factory = _SpyFactory(cache_root=cache_root, error=ValueError(adapter_error))
-    with pytest.raises(RunExecutionError) as excinfo:
-        run_remote_request(SYNC_NAME, config_directory=config_dir, _potenda_factory=factory)
-
-    assert "Set the runner-environment variables" not in str(excinfo.value)
-
-
-def test_the_missing_credential_hint_survives_a_collected_value_inside_the_prefix(
-    config_dir: str,
-    cache_root: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """The hint must be computed from the RAW detail, not the redacted one.
-
-    The `Error initializing <Name>Adapter:` prefix and the marker phrases the
-    attribution matches on are themselves redaction targets — one collected
-    substring away from silently dropping the hint the operator needs.
-    """
-    monkeypatch.setenv("NETBOX_TOKEN", "initializing")
-    factory = _SpyFactory(
-        cache_root=cache_root,
-        error=ValueError("Error initializing NetboxAdapter: Both url and token must be specified!"),
-    )
-    with pytest.raises(RunExecutionError) as excinfo:
-        run_remote_request(SYNC_NAME, config_directory=config_dir, _potenda_factory=factory)
-
-    message = str(excinfo.value)
-    assert "Set the runner-environment variables NETBOX_ADDRESS and NETBOX_TOKEN." in message
-    # The DETAIL is still redacted — only the hint's own input is the raw text.
-    assert f"Error {REDACTED} NetboxAdapter" in message
-    assert "Error initializing" not in message
 
 
 def test_remote_import_error_is_wrapped(config_dir: str, cache_root: Path) -> None:

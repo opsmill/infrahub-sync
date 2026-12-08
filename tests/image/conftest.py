@@ -50,7 +50,6 @@ READ_ONLY_ROOTS = (
     "/opt/infrahub-sync",
     "/opt/infrahub-sync/venv",
     "/opt/infrahub-sync/venv/bin",
-    "/opt/infrahub-sync/adapters",
     "/opt/infrahub-sync/web",
     "/usr/local/lib",
 )

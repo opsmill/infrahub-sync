@@ -1,10 +1,9 @@
 """The read of the ``uv.lock`` of an adapter project and the walk of its requirements (spec 031, T152).
 
-The cases are the locks of the maintained projects under ``adapters/``, and small locks that each
-show one rule: markers, two versions of one library, provided libraries and their extras, the
-groups and extras of the project, the sources of the lock and the agreement with ``pyproject.toml``.
-The expectations of the maintained projects are invariants and names, not versions, so that a new
-lock of a project does not change them.
+The cases are small locks that each show one rule: markers, two versions of one library, provided
+libraries and their extras, the groups and extras of the project, the sources of the lock and the
+agreement with ``pyproject.toml``. The locks of the maintained projects are tested in
+``opsmill/infrahub-sync-adapters`` (T284).
 """
 
 from __future__ import annotations
@@ -12,119 +11,21 @@ from __future__ import annotations
 import importlib.util
 import sys
 from dataclasses import replace
-from pathlib import Path
-from typing import Any
 
 import pytest
 
 from infrahub_sync.adapter_files import lock as lock_module
-from infrahub_sync.adapter_files.libraries import SYNC_DISTRIBUTION_NAME, Target, packaged_provided_libraries, target_of
-from infrahub_sync.adapter_files.lock import LOCK_FILE_NAME, LockError, ProjectLock, read_lock
+from infrahub_sync.adapter_files.libraries import Target, packaged_provided_libraries, target_of
+from infrahub_sync.adapter_files.lock import LockError, ProjectLock, read_lock
 
 pytestmark = pytest.mark.skipif(
     sys.version_info < (3, 11) and importlib.util.find_spec("tomli") is None,
     reason="reading a lock needs tomllib (Python 3.11) or tomli",
 )
 
-_ADAPTERS = Path(__file__).resolve().parents[2] / "adapters"
-_PROJECTS = sorted(path.name for path in _ADAPTERS.iterdir() if (path / LOCK_FILE_NAME).is_file())
-_MACHINES = ("x86_64", "aarch64")
-# A name of each maintained project that the walk must find, when the project still exists.
-_EXPECTED_LIBRARIES: dict[str, frozenset[str]] = {
-    "netbox": frozenset({"pynetbox"}),
-    "nautobot": frozenset({"pynautobot"}),
-    "slurpitsync": frozenset({"slurpit-sdk"}),
-    "ipfabricsync": frozenset({"ipfabric", "urllib3-future"}),
-    "msgraphsync": frozenset({"msgraph-sdk"}),
-}
-_ISOLATION_INDEX = "https://jawah.github.io/urllib3.future/isolation/simple/"
 _PYPI = "https://pypi.org/simple"
 _PROVIDED = packaged_provided_libraries()
 _TARGET = target_of(_PROVIDED, "x86_64")
-
-
-def _toml():
-    return lock_module._toml_reader()
-
-
-def _project_table(name: str) -> dict[str, Any]:
-    return _toml().loads((_ADAPTERS / name / "pyproject.toml").read_text(encoding="utf-8"))["project"]
-
-
-def _maintained(name: str) -> ProjectLock:
-    return read_lock((_ADAPTERS / name / LOCK_FILE_NAME).read_bytes(), _project_table(name)["name"])
-
-
-# --- The locks of the maintained projects ---------------------------------------------------------
-
-
-@pytest.mark.parametrize("project", _PROJECTS)
-def test_the_lock_of_a_maintained_project_agrees_with_its_pyproject(project: str) -> None:
-    table = _project_table(project)
-
-    _maintained(project).check_agreement(version=table["version"], dependencies=table["dependencies"])
-
-
-@pytest.mark.parametrize("machine", _MACHINES)
-@pytest.mark.parametrize("project", _PROJECTS)
-def test_the_walk_of_a_maintained_project_carries_no_provided_library(project: str, machine: str) -> None:
-    lock = _maintained(project)
-    target = target_of(_PROVIDED, machine)
-
-    carried = lock.libraries(_PROVIDED.versions, target)
-
-    names = [package.name for package in carried]
-    assert len(names) == len(set(names)), "one package of each name for one target"
-    assert SYNC_DISTRIBUTION_NAME not in names
-    assert lock.project.name not in names
-    assert not set(names) & set(_PROVIDED.versions)
-    assert _EXPECTED_LIBRARIES.get(project, frozenset()) <= set(names)
-    for package in carried:
-        if package.index is None:
-            continue
-        wheels = package.wheels_for(target)
-        assert wheels, f"{package.name} {package.version} has no wheel for {machine}"
-        assert all(wheel.sha256 is not None for wheel in wheels)
-
-
-@pytest.mark.parametrize("project", _PROJECTS)
-def test_the_sources_of_a_maintained_project_are_package_indexes(project: str) -> None:
-    """Every carried library comes from a package index (FR-075).
-
-    Since T147, `webex` and `peeringmanager` take the generic REST API adapter from the Sync package and
-    no longer from the local path `../genericrestapi`, so no maintained project names a local path.
-    """
-    lock = _maintained(project)
-    local = [package.name for package in lock.libraries(_PROVIDED.versions, None) if package.index is None]
-
-    assert local == []
-    lock.check_sources(_PROVIDED.versions)
-
-
-def test_the_lock_names_the_index_of_each_library() -> None:
-    if "ipfabricsync" not in _PROJECTS:
-        pytest.skip("the project ipfabricsync is not in this repository")
-
-    indexes = {
-        package.name: package.index for package in _maintained("ipfabricsync").libraries(_PROVIDED.versions, _TARGET)
-    }
-
-    assert indexes["urllib3-future"] == _ISOLATION_INDEX
-    assert indexes["ipfabric"] == _PYPI
-
-
-def test_the_walk_of_the_netbox_project_takes_one_of_the_two_locked_versions() -> None:
-    if "netbox" not in _PROJECTS:
-        pytest.skip("the project netbox is not in this repository")
-    lock = _maintained("netbox")
-    versions = {package.version for package in lock.packages if package.name == "pynetbox"}
-
-    carried = [package.version for package in lock.libraries(_PROVIDED.versions, _TARGET) if package.name == "pynetbox"]
-    every = [package.version for package in lock.libraries(_PROVIDED.versions, None) if package.name == "pynetbox"]
-
-    assert len(carried) == 1
-    assert carried[0] in versions
-    assert sorted(every) == sorted(versions)
 
 
 # --- Small locks, one rule each -------------------------------------------------------------------

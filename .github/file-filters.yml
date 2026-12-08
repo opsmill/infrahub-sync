@@ -28,10 +28,6 @@ development_files: &development_files
 # can break the unit or base-install jobs without touching `infrahub_sync/**`.
 examples_files: &examples_files
   - "examples/**"
-# The adapter projects. The parity tests of the unit tier read them, and the
-# `adapters` job of `workflow-tests.yml` installs, tests and builds each one.
-adapter_projects: &adapter_projects
-  - "adapters/**"
 # Inputs to tests/test_release_label_contract.py, so a change to the label
 # gate or the configuration it asserts still runs the unit tests. This file is
 # listed too, so a change to the routing itself runs them.
@@ -77,7 +73,6 @@ sync_all:
   - *uv_files
   - *contract_declarations
   - *examples_files
-  - *adapter_projects
 
 documentation_all:
   - *doc_files
@@ -86,8 +81,7 @@ documentation_all:
 # What the image gate (`ci-docker-image.yml`) rebuilds for: every build-context
 # input the Dockerfile copies (README.md and LICENSE.txt go into the wheel's
 # metadata; the NetBox demo's schema and package go into the wheel itself;
-# `adapters/**` holds the adapter projects that the build stage builds into the
-# adapter files of the image; `frontend/**` covers the web interface and its submodule, whose
+# `frontend/**` covers the web interface and its submodule, whose
 # address `.gitmodules` sets), the dependency set it installs, the root Compose file, and the smoke
 # suite with the helper that names its image. The last three entries are the
 # gate's own declarations, so re-aiming it faces the gate it aims.
@@ -100,7 +94,6 @@ image_inputs:
   - "LICENSE.txt"
   - "infrahub_sync/**"
   - "opsmill_prefect_extras/**"
-  - "adapters/**"
   - "examples/netbox_to_infrahub/package.yml"
   - "tests/data/nightly_schema/traditional-infrastructure-sot/**"
   - "frontend/**"

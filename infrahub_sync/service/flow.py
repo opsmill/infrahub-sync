@@ -32,10 +32,8 @@ from prefect.runtime import flow_run as current_flow_run
 from prefect.states import AwaitingRetry, Completed, Failed, State
 from pydantic_core import to_json
 
-from infrahub_sync.adapter_files.archive import ArchiveLimits
 from infrahub_sync.adapter_files.declaration import AdapterDeclaration, AdapterDeclarationError
 from infrahub_sync.adapter_files.loading import (
-    DEFAULT_CACHE_DIRECTORY,
     AdapterLoadError,
     AdapterLoadSettings,
     load_registered_adapter,
@@ -138,7 +136,6 @@ from infrahub_sync.runtime_schema.errors import RuntimeSchemaError
 from infrahub_sync.utils import PlanApplier
 
 from . import branch_review as review_ops
-from .adapter_build_flow import BUILD_JOB_PARAMETER, run_worker_build_job
 from .apply_guard import (
     HOLDER_LOOKUP_TIMEOUT_SECONDS,
     MAX_DEADLINE_SECONDS,
@@ -180,7 +177,7 @@ from .failure_cause import (
 )
 from .liveness import LivenessPolicy
 from .models import PlanResource
-from .orchestration import BUILD_RUN_NAME, SERVICE_FLOW_NAME, run_name
+from .orchestration import SERVICE_FLOW_NAME, run_name
 from .plan_step import StorePlanStepObserver
 from .read_progress import StoreSideReadObserver, record_waiting
 from .resume_view import uncertain_positions
@@ -190,14 +187,10 @@ from .scratch import StageScratch, stage_scratch
 from .service import PLAN_ARTIFACT_ID, PLAN_REPORT_KEY
 from .settings import (
     CredentialSettingsError,
-    adapter_cache_max_bytes,
-    adapter_file_max_bytes,
-    adapter_max_members,
-    adapter_unpack_dir,
-    adapter_unpacked_max_bytes,
     approval_required,
 )
 from .storage import service_guard_secrets, service_guard_session, service_product_projection
+from .worker_install import adapter_load_settings, with_stored_source_install
 
 logger = structlog.get_logger(__name__)
 _REGISTERED_VERSION_UNAVAILABLE = "registered configuration version is unavailable"
@@ -244,8 +237,6 @@ _WORKER_EXECUTION_REFUSED_GUIDANCE = (
 _RUN_ID_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}")
 _UNNAMED_RUN_ID = "<run-id>"
 _WORKER_EXECUTION_ID_INVALID = "service worker execution identity is invalid"
-# The title of the flow run of a build job (spec 031).
-_BUILD_RUN_NAME = BUILD_RUN_NAME
 _WORKER_EXECUTION_IDENTITY_UNAVAILABLE = "service worker execution identity is unavailable"
 _WORKER_EXECUTION_WRITEBACK_REFUSED = "service worker execution writeback was refused"
 _WORKER_PAGE_SIZE = 200
@@ -1057,11 +1048,6 @@ def _earlier_proposed_changes_reader(
     return read
 
 
-# Where this worker keeps the adapter files that its runs read (spec 031, research R10). A cache
-# that cannot be written does not refuse a run.
-_ADAPTER_CACHE_DIRECTORY: Path | None = DEFAULT_CACHE_DIRECTORY
-
-
 @contextmanager
 def _loaded_adapters_released() -> Iterator[None]:
     """Release what the loading step of the stage left in this process, however the stage ends."""
@@ -1077,16 +1063,25 @@ def _adapter_load_settings() -> AdapterLoadSettings:
     Raises:
         AdapterSettingsError: a variable holds a value that is not accepted.
     """
-    return AdapterLoadSettings(
-        limits=ArchiveLimits(
-            max_file_bytes=adapter_file_max_bytes(),
-            max_unpacked_bytes=adapter_unpacked_max_bytes(),
-            max_members=adapter_max_members(),
-        ),
-        cache_directory=_ADAPTER_CACHE_DIRECTORY,
-        cache_max_bytes=adapter_cache_max_bytes(),
-        unpack_directory=adapter_unpack_dir(),
-    )
+    return adapter_load_settings()
+
+
+def _settings_for_run(run_id: str, credentials: _RunCredentials | None) -> AdapterLoadSettings:
+    """Return the loading settings of a stage, with the install of a version from its stored source (T241).
+
+    A worker installs a version that it does not hold from the stored source in the product store
+    and from its own package indexes (``INFRAHUB_SYNC_RUNTIME_INDEX_URL``, T239); no run reaches Git
+    (FR-030). A stage with no claimed execution installs nothing.
+
+    The package index settings are read when a run installs a version: a setting that is not
+    accepted fails that install (``AdapterSettingsError``, an ordinary failure), and a run whose
+    version is ready reads none.
+    """
+    del run_id
+    settings = _adapter_load_settings()
+    if credentials is None:
+        return settings
+    return with_stored_source_install(settings)
 
 
 def _declarations_of_run(projection: ProductProjection, source_name: str, run_id: str) -> RegistryDeclarationSource:
@@ -1203,7 +1198,7 @@ def _worker_execution_context(
             registry_version=registry_version,
             package=package,
             scratch=scratch if scratch is not None else Path(gettempdir()),
-            settings=_adapter_load_settings(),
+            settings=_settings_for_run(run_id, credentials),
             declarations=_DECLARATIONS,
         )
     # The declaration of the adapter version that the run recorded (spec 031, research R12).
@@ -2337,8 +2332,6 @@ def _failure_exit(  # pylint: disable=too-many-arguments,too-many-positional-arg
 def _service_run_name() -> str:
     """The run's title, set by Prefect when the run starts."""
     parameters = current_flow_run.parameters
-    if parameters.get(BUILD_JOB_PARAMETER) is not None:
-        return _BUILD_RUN_NAME
     return run_name(parameters.get("stage"), parameters.get("configuration_name"))
 
 
@@ -2355,9 +2348,8 @@ def service_sync_run(  # pylint: disable=too-many-positional-arguments,too-many-
     configuration_name: str | None = None,
     confirm_left_out: bool = False,
     schedule_id: str | None = None,
-    build_job_id: str | None = None,
 ) -> dict[str, Any] | State[Any]:
-    """Execute one API-reserved stage, one scheduled start, or one build job, and publish its durable product data.
+    """Execute one API-reserved stage or one scheduled start, and publish its durable product data.
 
     `configuration_name` is the configuration's readable name, used only for the run's
     title; the configuration is identified by `config_id`. `confirm_left_out` is the apply
@@ -2368,11 +2360,6 @@ def service_sync_run(  # pylint: disable=too-many-positional-arguments,too-many-
     `schedule_id` and the stage `sync` instead: the worker admits its start first and, when
     the start runs, executes the `sync` stage of the run that the admission created
     (spec 021, research R2). A start that creates no run ends the flow run as completed.
-
-    A flow run of a build job carries `build_job_id` and nothing else: the worker takes the job,
-    builds the adapter file of its source and installs it (spec 031,
-    `infrahub_sync/service/adapter_build_flow.py`). The admission rule of the worker reads no
-    parameter, so this needs no change to it (research R25).
 
     A refused execution claim, and a failure whose recorded evidence has a cause, end the flow
     run with a returned `Failed` state, so no traceback passes through Prefect's engine; any
@@ -2385,10 +2372,6 @@ def service_sync_run(  # pylint: disable=too-many-positional-arguments,too-many-
     """
     del configuration_name
     with redaction_scope() as secrets:
-        if build_job_id is not None:
-            return _service_build_run(
-                build_job_id, refused=run_id is not None or schedule_id is not None, secrets=secrets
-            )
         return _service_sync_run(
             run_id,
             stage,
@@ -2402,36 +2385,6 @@ def service_sync_run(  # pylint: disable=too-many-positional-arguments,too-many-
             schedule_id=schedule_id,
             secrets=secrets,
         )
-
-
-def _service_build_run(build_job_id: str, *, refused: bool, secrets: list[str]) -> dict[str, Any] | State[Any]:
-    """Run the flow run of one build job with the redaction registry `secrets` (spec 031).
-
-    `refused` is true when the flow run also carries `run_id` or `schedule_id`.
-    """
-    run_logger, prefect_context = _run_logger()
-    lines = SyncFlowLines(run_logger, secrets)
-    if refused:
-        return _refused_flow_run(lines, "a flow run of a build job carries no run_id and no schedule_id")
-    with _remote_log_bridge(run_logger, prefect_context=prefect_context, secrets=secrets):
-        return _run_build_job(build_job_id, lines, secrets)
-
-
-def _run_build_job(build_job_id: str, lines: SyncFlowLines, secrets: list[str]) -> dict[str, Any] | State[Any]:
-    """Run one build job as the worker of this flow run, after the check of its identity (spec 031)."""
-    worker_id = _canonical_uuid(os.environ.get("PREFECT__WORKER_ID"))
-    if worker_id is None:
-        return _refused_flow_run(lines, _WORKER_EXECUTION_ID_INVALID)
-    try:
-        _require_current_worker_identity(_prefect_flow_run_id(), worker_id)
-    except RuntimeError as error:
-        return _refused_flow_run(lines, str(error))
-    with stage_scratch("build") as scratch:
-        job = run_worker_build_job(build_job_id, _runtime(), worker_id, scratch.root, secrets=secrets)
-    if job is None:
-        return _refused_flow_run(lines, f"the build job {build_job_id} is not waiting, so this worker did not take it")
-    lines.info("build job %s ended %s%s", build_job_id, job.state, f" ({job.cause})" if job.cause else "")
-    return {"build_job_id": build_job_id, "state": job.state, "cause": job.cause}
 
 
 @worker_claim_scope()
