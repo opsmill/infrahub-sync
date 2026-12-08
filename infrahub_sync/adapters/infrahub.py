@@ -528,7 +528,8 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):
 
         On the destination, the read fetches only the fields the sync reads: the model's
         identifiers and attributes, and every mapped attribute and relationship that
-        `infrahub_node_to_diffsync` converts. Any other read keeps the additive `include`.
+        `infrahub_node_to_diffsync` converts, with the peers of those relationships. Any
+        other read keeps the additive `include`.
         """
         schema = self.schema.get(model_name)
         if self.target == "destination" and schema is not None:
@@ -545,7 +546,10 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):
             )
             selection = _field_selection(schema, fields)
             if "only" in selection:
-                return selection
+                # `include` brings the peers of the relationships it names into the SDK store;
+                # with `only`, the SDK does so only when asked to prefetch them. Without them,
+                # the conversion would fetch each peer missing from the store with one request.
+                return {**selection, "prefetch_relationships": True}
         return {"include": list(model._attributes)}
 
     def _resolve_peer_unique_id(

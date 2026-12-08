@@ -12,13 +12,13 @@ from typing import Any, ClassVar
 from unittest.mock import MagicMock
 
 import pytest
-from diffsync import DiffSyncModel
+from diffsync import Adapter, DiffSyncModel
 from infrahub_sdk import Config, InfrahubClientSync
 from infrahub_sdk.node import InfrahubNodeSync
 
 # The SDK sets this marker on nodes a query with `only` returns; no public API builds one offline.
 from infrahub_sdk.node._only import OnlyMarker  # noqa: PLC2701
-from infrahub_sdk.schema import GenericSchemaAPI, NodeSchemaAPI
+from infrahub_sdk.schema import BranchSchema, GenericSchemaAPI, NodeSchemaAPI
 
 from infrahub_sync import SchemaMappingField, SchemaMappingModel, SyncAdapter, SyncConfig
 from infrahub_sync.adapters import infrahub as infrahub_adapter
@@ -151,7 +151,9 @@ def test_destination_model_loader_selects_identifiers_attributes_and_mapped_fiel
 
     adapter.model_loader("InfraDevice", InfraDevice)
 
-    client.all.assert_called_once_with(kind="InfraDevice", populate_store=True, only=["name", "serial", "site"])
+    client.all.assert_called_once_with(
+        kind="InfraDevice", populate_store=True, only=["name", "serial", "site"], prefetch_relationships=True
+    )
 
 
 def test_source_model_loader_keeps_the_additive_include() -> None:
@@ -217,3 +219,63 @@ def test_conversion_reads_a_peer_loaded_with_only_without_a_second_request() -> 
 
     assert data == {"local_id": "device-1", "name": "leaf1", "serial": "SN1", "site": "paris"}
     fetch.assert_not_called()
+
+
+@pytest.mark.parametrize("sdk_supports_only", [True, False], ids=["only", "include"])
+def test_destination_read_stores_peers_so_conversion_sends_no_other_request(
+    monkeypatch: pytest.MonkeyPatch,
+    sdk_supports_only: bool,  # noqa: FBT001
+) -> None:
+    """Devices are read before their sites, so the SDK store holds no site yet.
+
+    The read must bring the peers of the selected relationships into the store, as the
+    additive `include` does; otherwise each distinct site costs one more request.
+    """
+    monkeypatch.setattr(infrahub_adapter, "_SDK_SUPPORTS_ONLY", sdk_supports_only)
+    client = InfrahubClientSync(config=Config(address="http://infrahub.invalid", default_branch="main"))
+    client.schema.set_cache(
+        BranchSchema(hash="test", nodes={"InfraSite": SITE_SCHEMA, "InfraDevice": DEVICE_SCHEMA}), branch="main"
+    )
+
+    def site(site_id: str, name: str) -> dict[str, Any]:
+        return {
+            "node": {
+                "id": site_id,
+                "__typename": "InfraSite",
+                "display_label": name,
+                "name": {"value": name},
+                "description": {"value": f"{name} site"},
+            }
+        }
+
+    def device(device_id: str, name: str, site_id: str, site_name: str) -> dict[str, Any]:
+        return {
+            "node": {
+                "id": device_id,
+                "__typename": "InfraDevice",
+                "display_label": name,
+                "name": {"value": name},
+                "serial": {"value": None},
+                "site": site(site_id, site_name),
+            }
+        }
+
+    response = {
+        "InfraDevice": {
+            "count": 2,
+            "edges": [device("device-1", "leaf1", "site-1", "paris"), device("device-2", "leaf2", "site-2", "lyon")],
+        }
+    }
+    execute = MagicMock(return_value=response)
+    client.execute_graphql = execute  # ty: ignore[invalid-assignment]
+    fetch = MagicMock(side_effect=AssertionError("unexpected request to Infrahub"))
+    client.get = fetch  # ty: ignore[invalid-assignment]
+    adapter = _adapter("destination", client)
+    Adapter.__init__(adapter)  # noqa: PLC2801  # pylint: disable=non-parent-init-called
+
+    adapter.model_loader("InfraDevice", InfraDevice)
+
+    assert execute.call_count == 1
+    fetch.assert_not_called()
+    sites = {item.get_unique_id(): item.get_attrs()["site"] for item in adapter.get_all("InfraDevice")}
+    assert sites == {"leaf1": "paris", "leaf2": "lyon"}
