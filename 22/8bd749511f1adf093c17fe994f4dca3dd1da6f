@@ -1,0 +1,41 @@
+tests/test_potenda_check_plan.py
+  s_f029e0e96f516c::t_11dbdfccaa8cc4 189
+tests/cache/test_apply_plan.py
+  s_f029e0e96f516c::t_11dbdfccaa8cc4 251-252,266-267,270-271,283,285,291-292
+infrahub_sync/plan/review.py
+  s_f029e0e96f516c::t_551964d787bd99 52,278-279,293-294,312-313,316,322,327,332,338,347,349,351-352,357-358,361,363,365-366,370-371
+infrahub_sync/configuration/stored_package.py
+  s_f029e0e96f516c::t_7bfc98f26ce772 35
+infrahub_sync/plan/errors.py
+  s_f029e0e96f516c::t_7bfc98f26ce772 211-212,455
+infrahub_sync/service/flow.py
+  s_f029e0e96f516c::t_16672063fcba82 225,461-463,1552,1557,1623
+tests/plan/test_format_5.py
+  s_f029e0e96f516c::t_11dbdfccaa8cc4 10
+infrahub_sync/plan/reader.py
+  s_f029e0e96f516c::t_7bfc98f26ce772 371
+infrahub_sync/plan/writer.py
+  s_f029e0e96f516c::t_7bfc98f26ce772 13,119
+infrahub_sync/utils.py
+  s_f029e0e96f516c::t_7bfc98f26ce772 389
+infrahub_sync/potenda/__init__.py
+  s_f029e0e96f516c::t_7bfc98f26ce772 1086-1087,1114,1117,1174-1175,1376,1415-1418
+dev/specs/035-remove-plan-approval/tasks.md
+  s_f029e0e96f516c::t_a1ac4d7661d64e 51-52
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "228bd749511f1adf093c17fe994f4dca3dd1da6f",
+  "prompts": {},
+  "sessions": {
+    "s_f029e0e96f516c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f5607306-e3e7-4a52-bd7f-4f555dc38226",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
