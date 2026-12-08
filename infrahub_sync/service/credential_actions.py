@@ -542,7 +542,7 @@ class CredentialActions:
         """Return the destination credential of a destination check job to the worker execution that claimed it.
 
         Constitution 4.1.0, Principle VI: the value goes only to a sync worker that holds an active
-        claim of a check job that an account allowed to manage configurations started, bound to the
+        claim of a check job that an account holding manage-configurations started, bound to the
         proof of that claim, and only the credential that the destination of the checked package
         names (``credential_name`` of the job, read when the check was queued). The caller is the
         ``worker`` account: the route checks it. Every check passes before a value is decrypted, and

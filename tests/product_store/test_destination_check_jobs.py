@@ -5,6 +5,8 @@ Each test runs on SQLite and on the PostgreSQL dialect (emulated, as the other s
 
 from __future__ import annotations
 
+import hashlib
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING
 
@@ -53,7 +55,10 @@ def _manager(projection: ProductProjection, name: str = "manager") -> str:
     return account.account_id
 
 
-def _job(actor: str, check_id: str = "chk-1", *, created_at: datetime = _NOW) -> DestinationCheckJob:
+def _job(
+    actor: str, check_id: str = "chk-1", *, created_at: datetime = _NOW, checksum: str | None = None
+) -> DestinationCheckJob:
+    """Return a queued check of a package; each check identifier checks its own package unless ``checksum`` is given."""
     return DestinationCheckJob(
         check_id=check_id,
         actor=actor,
@@ -61,7 +66,7 @@ def _job(actor: str, check_id: str = "chk-1", *, created_at: datetime = _NOW) ->
         config_id=None,
         registry_version=None,
         package={"configuration": {"name": "edge"}},
-        package_checksum="a" * 64,
+        package_checksum=checksum or hashlib.sha256(check_id.encode()).hexdigest(),
         destination_name="infrahub",
         credential_name="infrahub-token",
         branch="review",
@@ -259,6 +264,92 @@ def test_old_ended_checks_are_removed_when_a_check_is_written(projection: Produc
     projection.create_destination_check(_job(actor, "chk-new"), now=_NOW)
 
     assert projection.read_destination_check("chk-old") is None
-    # A check that has not ended is kept, however old.
-    assert projection.read_destination_check("chk-queued") is not None
+    # A check that no worker claimed is removed after the same time (decided on 2026-12-08).
+    assert projection.read_destination_check("chk-queued") is None
     assert projection.read_destination_check("chk-new") is not None
+
+
+def test_a_check_that_no_worker_claimed_is_removed_after_the_retention(projection: ProductProjection) -> None:
+    """Decided 2026-12-08: an unclaimed job is removed after seven days, like an ended one, with its package."""
+    actor = _manager(projection)
+    long_ago = _NOW - timedelta(seconds=CHECK_RETENTION_SECONDS + 60)
+    recent = _NOW - timedelta(seconds=CHECK_RETENTION_SECONDS - 60)
+    projection.create_destination_check(_job(actor, "chk-unclaimed", created_at=long_ago), now=long_ago)
+    projection.create_destination_check(_job(actor, "chk-recent", created_at=recent), now=recent)
+
+    projection.create_destination_check(_job(_manager(projection, "other"), "chk-new"), now=_NOW)
+
+    assert projection.read_destination_check("chk-unclaimed") is None
+    assert projection.read_destination_check("chk-recent") is not None
+
+
+def _version_job(actor: str, check_id: str, registry_version: int = 1) -> DestinationCheckJob:
+    return replace(
+        _job(actor, check_id),
+        kind="version",
+        config_id="cfg-1",
+        registry_version=registry_version,
+        package=None,
+    )
+
+
+def test_a_new_check_replaces_the_earlier_open_check_of_the_same_person_and_version(
+    projection: ProductProjection,
+) -> None:
+    actor = _manager(projection)
+    other = _manager(projection, "other")
+    projection.create_destination_check(_version_job(actor, "chk-queued"), now=_NOW)
+    projection.create_destination_check(_version_job(actor, "chk-running"), now=_NOW)
+    _claimed(projection, "chk-running")
+    projection.create_destination_check(_version_job(actor, "chk-done"), now=_NOW)
+    claimed_and_done = projection.claim_destination_check(
+        "chk-done", worker_id=_WORKER, flow_run_id="flow-done", proof=SecretStr("done-proof"), claimed_at=_NOW
+    )
+    assert claimed_and_done
+    assert projection.finish_destination_check(
+        "chk-done", worker_id=_WORKER, flow_run_id="flow-done", proof=SecretStr("done-proof"), result={"findings": []}
+    )
+    projection.create_destination_check(_version_job(actor, "chk-other-version", registry_version=2), now=_NOW)
+    projection.create_destination_check(_version_job(other, "chk-other-person"), now=_NOW)
+
+    projection.create_destination_check(_version_job(actor, "chk-latest"), now=_NOW)
+
+    def state(check_id: str) -> tuple[str, str | None]:
+        job = projection.read_destination_check(check_id)
+        assert job is not None
+        return job.state, job.failure
+
+    assert state("chk-queued") == ("failed", "replaced")
+    assert state("chk-running") == ("failed", "replaced")
+    assert state("chk-done") == ("done", None)
+    assert state("chk-other-version") == ("queued", None)
+    assert state("chk-other-person") == ("queued", None)
+    assert state("chk-latest") == ("queued", None)
+    # The replaced running job receives no credential, cannot finish, and a queued one cannot be claimed.
+    assert (
+        projection.authorize_destination_check_release(
+            "chk-running", worker_id=_WORKER, flow_run_id=_FLOW_RUN, proof=_PROOF, now=_NOW
+        )
+        is None
+    )
+    assert not projection.finish_destination_check(
+        "chk-running", worker_id=_WORKER, flow_run_id=_FLOW_RUN, proof=_PROOF, result={"findings": []}
+    )
+    assert not projection.claim_destination_check(
+        "chk-queued", worker_id=_WORKER, flow_run_id="flow-late", proof=SecretStr("late"), claimed_at=_NOW
+    )
+
+
+def test_a_new_check_of_a_package_replaces_the_earlier_check_of_the_same_package(projection: ProductProjection) -> None:
+    actor = _manager(projection)
+    projection.create_destination_check(_job(actor, "chk-first", checksum="a" * 64), now=_NOW)
+    projection.create_destination_check(_job(actor, "chk-other", checksum="b" * 64), now=_NOW)
+
+    projection.create_destination_check(_job(actor, "chk-second", checksum="a" * 64), now=_NOW)
+
+    first = projection.read_destination_check("chk-first")
+    other = projection.read_destination_check("chk-other")
+    assert first is not None
+    assert other is not None
+    assert (first.state, first.failure, first.package) == ("failed", "replaced", None)
+    assert other.state == "queued"

@@ -2560,7 +2560,7 @@ export interface components {
             /** Ended At */
             ended_at?: string | null;
             /** Failure */
-            failure?: ("adapter_unavailable" | "credential_unavailable" | "check_expired" | "orchestration_unavailable" | "internal_error") | null;
+            failure?: ("replaced" | "adapter_unavailable" | "credential_unavailable" | "check_expired" | "orchestration_unavailable" | "internal_error") | null;
             /** Message */
             message?: string | null;
             package_check?: components["schemas"]["PackageCheckResource"] | null;

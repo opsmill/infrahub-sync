@@ -2206,6 +2206,7 @@ class PackageCheckResource(_ResourceModel):
 
 DestinationCheckState = Literal["queued", "running", "done", "failed"]
 DestinationCheckFailure = Literal[
+    "replaced",
     "adapter_unavailable",
     "credential_unavailable",
     "check_expired",

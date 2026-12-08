@@ -12,8 +12,10 @@ checks that package; a check of a registered version holds the configuration and
 result holds the findings of the check, which the Sync API redacts again when it pages them. No row holds a
 credential value, a response body or the text of an exception.
 
-A row that ended more than :data:`CHECK_RETENTION_SECONDS` ago is removed when a new row is written. The
-product store removes no run record, so the check jobs have their own retention.
+A row that ended, or that no worker claimed, more than :data:`CHECK_RETENTION_SECONDS` ago is removed with its
+package when a new row is written. The product store removes no run record, so the check jobs have their own
+retention. A new check replaces the open check of the same account for the same configuration version or package:
+that check ends with the failure ``replaced``.
 
 ``store.py`` holds the transactions; this module holds what they execute with their cursor, as
 ``pending_installs.py`` does.
@@ -53,6 +55,7 @@ CHECK_RETENTION_SECONDS: Final = 7 * 24 * 3600
 CheckKind = Literal["package", "version"]
 CheckState = Literal["queued", "running", "done", "failed"]
 CheckFailure = Literal[
+    "replaced",
     "adapter_unavailable",
     "credential_unavailable",
     "check_expired",
@@ -60,6 +63,7 @@ CheckFailure = Literal[
     "internal_error",
 ]
 CHECK_FAILURES: Final[tuple[str, ...]] = (
+    "replaced",
     "adapter_unavailable",
     "credential_unavailable",
     "check_expired",
@@ -94,7 +98,17 @@ _FIELDS: Final = (
 )
 _SELECT: Final = f"SELECT {', '.join(_FIELDS)} FROM {TABLE} WHERE check_id = ?"  # noqa: S608 - module constants only.
 _INSERT: Final = f"INSERT INTO {TABLE} ({', '.join(_FIELDS)}) VALUES ({', '.join('?' for _ in _FIELDS)})"  # noqa: S608 - module constants only.
-_DELETE_ENDED: Final = f"DELETE FROM {TABLE} WHERE ended_at IS NOT NULL AND ended_at < ?"  # noqa: S608 - module constants only.
+_DELETE_OLD: Final = (
+    f"DELETE FROM {TABLE} WHERE (ended_at IS NOT NULL AND ended_at < ?) "  # noqa: S608 - module constants only.
+    "OR (state = 'queued' AND created_at < ?)"
+)
+# The open checks of the same person for the same configuration version, or the same package, that a new check
+# replaces (decided by the product owner on 2026-12-08).
+_REPLACE: Final = (
+    f"UPDATE {TABLE} SET state = 'failed', failure = 'replaced', ended_at = ?, package = NULL "  # noqa: S608 - module constants only.
+    "WHERE actor = ? AND state IN ('queued', 'running') AND check_id <> ? AND ("
+    "(kind = 'version' AND config_id = ? AND registry_version = ?) OR (kind = 'package' AND package_checksum = ?))"
+)
 _CLAIM: Final = (
     f"UPDATE {TABLE} SET state = 'running', claimed_at = ?, claim_expires_at = ?, "  # noqa: S608 - module constants only.
     "claiming_worker_id = ?, flow_run_id = ?, verifier = ? WHERE check_id = ? AND state = 'queued'"
@@ -223,8 +237,26 @@ def holds_claim(
 
 
 def create_check(cursor: _Cursor, sql: Sql, job: DestinationCheckJob, *, remove_ended_before: datetime) -> None:
-    """Write a new queued row, and remove the rows that ended before ``remove_ended_before``."""
-    cursor.execute(sql(_DELETE_ENDED), (stored_time(remove_ended_before),))
+    """Write a new queued row, replace the open checks it supersedes, and remove the old rows.
+
+    A row that ended, or that no worker claimed, before ``remove_ended_before`` is removed with its
+    package. An earlier queued or running check of the same account for the same configuration
+    version (or, for an unregistered package, the same package checksum) ends as ``failed`` with the
+    failure ``replaced``: a worker can no longer claim it, receive its credential or record its result.
+    """
+    cutoff = stored_time(remove_ended_before)
+    cursor.execute(sql(_DELETE_OLD), (cutoff, cutoff))
+    cursor.execute(
+        sql(_REPLACE),
+        (
+            stored_time(job.created_at),
+            job.actor,
+            job.check_id,
+            job.config_id,
+            job.registry_version,
+            job.package_checksum,
+        ),
+    )
     cursor.execute(
         sql(_INSERT),
         (

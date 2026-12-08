@@ -868,3 +868,61 @@ def test_the_service_flow_refuses_a_destination_check_without_its_identifier(flo
     state = flow_worker.service_sync_run(stage="destination-check", return_state=True)
 
     assert state.is_failed()
+
+
+def test_a_new_check_replaces_the_earlier_check_and_its_worker_gets_no_credential(checks: Checks) -> None:
+    """Decided 2026-12-08: a new check of the same person for the same version replaces the open one."""
+    first = checks.validate_version({"branch": "main"}).json()["check_id"]
+    proof = SecretStr("first-check-proof")
+    checks.claim(first, proof)
+    unclaimed = checks.validate_version({"branch": "main"}).json()["check_id"]
+
+    latest = checks.validate_version({"branch": "review"}).json()["check_id"]
+
+    for replaced in (first, unclaimed):
+        body = checks.read(replaced).json()
+        assert (body["state"], body["failure"]) == ("failed", "replaced")
+        assert body["message"]
+    assert checks.read(latest).json()["state"] == "queued"
+    refused = checks.release(first, proof)
+    assert refused.status_code == 403
+    assert refused.json()["error"]["code"] == "claim-proof-refused"
+    leaked = DESTINATION_TOKEN in refused.text
+    assert not leaked
+    assert not checks.api.store.claim_destination_check(
+        unclaimed, worker_id=WORKER_ID, flow_run_id="flow-late", proof=SecretStr("late-proof")
+    )
+
+
+def test_a_replaced_check_stops_at_its_credential_and_records_nothing(checks: Checks, reads: Reads) -> None:
+    first = checks.validate_version({"branch": "main"}).json()["check_id"]
+    proof = SecretStr("stopping-proof")
+    checks.claim(first, proof)
+    job = checks.api.store.read_destination_check(first)
+    assert job is not None
+    checks.validate_version({"branch": "main"})
+
+    def release(released: str, flow_run_id: str) -> dict[str, ReleasedBlock]:
+        del flow_run_id
+        response = checks.release(released, proof)
+        raise CredentialUnavailableError(_RELEASE_REFUSED, code=response.json()["error"]["code"])
+
+    with pytest.raises(DestinationCheckFailedError) as failed:
+        run_destination_check(
+            checks.api.store,
+            job,
+            flow_run_id=FLOW_RUN_ID,
+            scratch=Path("/nonexistent"),
+            settings=cast("Any", None),
+            secrets=[],
+            release=release,
+        )
+
+    assert failed.value.failure == "credential_unavailable"
+    assert reads.calls == []
+    assert not checks.api.store.finish_destination_check(
+        first, worker_id=WORKER_ID, flow_run_id=FLOW_RUN_ID, proof=proof, failure="credential_unavailable"
+    )
+    stored = checks.api.store.read_destination_check(first)
+    assert stored is not None
+    assert (stored.state, stored.failure) == ("failed", "replaced")

@@ -118,6 +118,7 @@ _MAX_VALIDATION_FINDINGS_PAGE = 256
 DESTINATION_CHECK_STAGE = "destination-check"
 # The message of each failure of a destination check job. None holds text of the destination.
 CHECK_FAILURE_MESSAGES: dict[str, str] = {
+    "replaced": "a newer destination check of the same configuration version replaced this one; read the newer check",
     "adapter_unavailable": "the sync worker could not load the destination adapter of the configuration",
     "credential_unavailable": "the sync worker could not get the stored credential of the destination",
     "check_expired": "the sync worker that took the check did not finish it in time; start the check again",

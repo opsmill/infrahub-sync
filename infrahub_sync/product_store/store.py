@@ -7435,7 +7435,7 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
 
         The claim is held when the check runs for this worker and flow run, ``digest`` is the
         verifier of its proof and the claim has not expired at ``now``. The account that started
-        the check must still be active and allowed to manage configurations (constitution 4.1.0,
+        the check must still be active and hold manage-configurations (constitution 4.1.0,
         Principle VI). ``None`` otherwise, and nothing is written.
         """
         with self._transaction() as cursor:
