@@ -73,27 +73,22 @@ The `code-review` skill reviewed the `infrahub_sync/` code in `6f4840351..8ef719
 | 9 | nit | `infrahub_sync/potenda/__init__.py` | The apply failure message named the operation twice. | Fixed in `edd965d6f`. Test: `tests/cli/test_failure_output.py`. |
 | 10 | nit | `infrahub_sync/service/flow.py` | `_failure_destination` caught the broad `except Exception`. | Fixed in `230a4a00e`. It now catches `LookupError`, `ConfigurationPackageParseError` and the store read errors. The other `except Exception` clauses in `flow.py` were there before this run. |
 
-Evidence after the fixes, at head `f01c18a32`:
+Evidence after the rebase onto `origin/feat/adapter-runtime-and-browser-session` (`55c8cbd90`) and the follow-ups,
+at head `8bcd64c9d`, on 2026-12-08 (UTC). It replaces the evidence at `f01c18a32`, which ran before the rebase.
 
-- `uv run invoke lint` exited with 0 at 2026-12-08T20:08:32Z. `ty` printed 40 warnings and no error.
-- `env -u FORCE_COLOR uv run invoke tests.tests-unit` printed `15975 passed, 5 skipped, 6 xfailed, 168 warnings in 145.93s` at 2026-12-08T20:11:56Z.
-- The targeted tests of the fixes, together with T001, printed `2190 passed, 1 warning in 5.48s` at 2026-12-08T20:12:03Z. The command was `env -u FORCE_COLOR uv run pytest <files> -q -p no:randomly`, on these files:
-  - `tests/runtime_schema/test_infrahub_fingerprint_unchanged.py`
-  - `tests/service/test_schedules_adapter_validation.py`
-  - `tests/service/test_declarations_of_run.py`
-  - `tests/service/test_failure_declarations.py`
-  - `tests/runtime_schema/test_registered_destination.py`
-  - `tests/cache/test_apply_plan.py`
-  - `tests/cli/test_failure_output.py`
-  - `tests/configuration/test_conversion.py`
-  - `tests/plan/test_external_destination_apply.py`
-  - `tests/service/test_failure_cause.py`
-- `uv run invoke docs.docusaurus` exited with 0 at 2026-12-08T20:15:47Z and printed `[SUCCESS] Generated static files in "build".`
+- `uv run invoke lint` exited with 0. `rumdl` found no issue in 211 files, Ruff printed `All checks passed!`, and
+  `ty` printed 38 warnings and no error.
+- `env -u FORCE_COLOR uv run invoke tests.tests-unit` printed
+  `16024 passed, 5 skipped, 6 xfailed, 168 warnings in 140.56s`.
+- `env -u FORCE_COLOR uv run pytest tests/runtime_schema/test_infrahub_fingerprint_unchanged.py -q` printed
+  `6 passed`. The six pinned values were not changed.
+- `uv run invoke docs.generate` exited with 0 and changed no generated file.
+- [quickstart-results.md](./quickstart-results.md) records the same runs.
 
 Limits of this review:
 
 - The seven fix commits, `541dc7696` to `f01c18a32`, were not reviewed again.
-- Step 6 of `plan.md` still names `requests.RequestException` and `httpx.HTTPError`. This run left the plan as it was written. spec.md (FR-018a) and the contract hold the narrowed classes.
+- Step 6 of `plan.md` named `requests.RequestException` and `httpx.HTTPError` until commit `8bcd64c9d`, which aligns it with spec.md (FR-018a) and the contract.
 
 ## Autonomous decisions
 
