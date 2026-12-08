@@ -1,1 +1,1 @@
-When Infrahub is the destination, a sync reads from Infrahub only the identifiers, attributes and relationships that its schema mapping uses, instead of every attribute of each node.
+When Infrahub is the destination, a sync reads each mapped kind that is not a generic with only the identifiers, attributes and relationships its schema mapping uses, instead of every attribute of each node. Generic kinds, and kinds whose schema lacks a mapped field, are read as before.
