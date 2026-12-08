@@ -46,7 +46,7 @@ from infrahub_sync.service.models import ApplyRunRequest, ResumeRunRequest, Veri
 from infrahub_sync.service.orchestration import Observation, PoolStatus, PoolWorker
 from infrahub_sync.service.resume_view import automatic_resume_count, automatic_resume_view
 from infrahub_sync.service.service import RunService, ServiceAPIError
-from infrahub_sync.service.settings import AUTOMATIC_RESUME_ENV, REQUIRE_APPROVAL_ENV
+from infrahub_sync.service.settings import AUTOMATIC_RESUME_ENV
 from tests.configuration.validation_packages import DESTINATION_CREDENTIAL, SOURCE_CREDENTIAL
 from tests.helpers.stored_credentials import create_stored_credential_names
 from tests.service.accounts import seed_accounts
@@ -76,7 +76,6 @@ _DIGEST = "b" * 64
 @pytest.fixture(autouse=True)
 def _automatic_resume_on(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv(AUTOMATIC_RESUME_ENV, "true")
-    monkeypatch.delenv(REQUIRE_APPROVAL_ENV, raising=False)
 
 
 def _marker(position: int) -> ApplyProgress:
@@ -219,7 +218,7 @@ def test_a_run_that_runs_resume_refuses_is_not_resumable(run: ProductRun, branch
 
 def test_automatic_resume_when_old_setting_is_set(monkeypatch: pytest.MonkeyPatch) -> None:
     """The removed approval setting no longer holds a run back: the record waits for the check."""
-    monkeypatch.setenv(REQUIRE_APPROVAL_ENV, "true")
+    monkeypatch.setenv("INFRAHUB_SYNC_REQUIRE_APPROVAL", "true")
 
     assert _reason(_decide(_run(_link()))) is None
 

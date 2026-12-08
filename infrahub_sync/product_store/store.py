@@ -87,7 +87,6 @@ from infrahub_sync.product_store.models import (
     DEFAULT_LIMIT,
     MAX_CONSECUTIVE_FAILURES,
     RUN_ALREADY_CANCELLED_MESSAGE,
-    RUN_CANCELLED_MESSAGE,
     SCHEDULE_START_OPERATION,
     SCHEDULE_STOPPED_EVENT_TYPE,
     SHA256_PATTERN,
@@ -129,7 +128,6 @@ from infrahub_sync.product_store.models import (
     ProductRun,
     RelatedResource,
     ResolvedCredential,
-    RunApproval,
     RunFilters,
     RunPage,
     RunReference,
@@ -146,10 +144,7 @@ from infrahub_sync.product_store.models import (
     StoredCredential,
     StoredCredentialPage,
     StoredCredentialRevision,
-    already_approved_body,
-    approval_error_body,
     normalized_adapter_version,
-    not_approvable_message,
     sync_adapter_refusal,
 )
 
@@ -187,7 +182,6 @@ CREATE TABLE IF NOT EXISTS product_runs (
     phase TEXT NOT NULL, outcome TEXT, summary TEXT NOT NULL, results TEXT NOT NULL,
     reconciliation_required BOOLEAN NOT NULL DEFAULT FALSE,
     config_id TEXT, registry_version INTEGER, package_checksum TEXT, destination_branch TEXT,
-    approved_by TEXT, approved_at TEXT, approved_checksum TEXT, approval_reason TEXT,
     trigger_type TEXT NOT NULL DEFAULT 'manual', schedule_id TEXT, scheduled_start_at TEXT
 );
 CREATE TABLE IF NOT EXISTS artifact_refs (
@@ -536,6 +530,7 @@ _COLUMNS_ADDED_SINCE_AN_EARLIER_BUILD: dict[str, tuple[str, ...]] = {
 # so start-up refuses the database before it writes anything.
 _COLUMNS_REMOVED_SINCE_AN_EARLIER_BUILD: dict[str, tuple[str, ...]] = {
     "adapter_versions": ("signature_state", "signature_key_id"),
+    "product_runs": ("approved_by", "approved_at", "approved_checksum", "approval_reason"),
 }
 _SELECT_SQLITE_TABLE_COLUMNS = "SELECT name FROM pragma_table_info(?)"
 _SELECT_POSTGRESQL_TABLE_COLUMNS = (
@@ -759,7 +754,7 @@ _POSTGRESQL_SCHEMA_INITIALIZATION_RETRY_CODES = _POSTGRESQL_SCHEMA_CONFLICT_CODE
 # reserves through `reserve_resume`, and its unresolved receipt blocks every other stage.
 _ARBITRATED_OPERATIONS = ("plan", "verify", "apply", "sync", "resume")
 # Another unresolved receipt of an arbitrated stage on the run. Built from the tuple above, so
-# an operation the service answers itself, such as ``approve``, is outside it without a second list.
+# an operation the service answers itself, such as ``cancel``, is outside it without a second list.
 _SELECT_UNRESOLVED_ARBITRATED_RECEIPT = (
     "SELECT 1 FROM mutation_receipts WHERE run_id = ? AND receipt_id <> ? AND state <> 'accepted' "  # noqa: S608 - placeholders only.
     f"AND operation IN ({', '.join('?' for _ in _ARBITRATED_OPERATIONS)})"
@@ -935,13 +930,11 @@ _SELECT_NEXT_CONFIGURATION_VERSION = (
 
 _INSERT_PRODUCT_RUN = """INSERT INTO product_runs (run_id, operation, configuration_reference, config_id,
 registry_version, package_checksum, actor, audit_links, started_at, finished_at, phase, outcome, summary, results,
-reconciliation_required, destination_branch, approved_by, approved_at, approved_checksum, approval_reason,
-trigger_type, schedule_id, scheduled_start_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"""
+reconciliation_required, destination_branch, trigger_type, schedule_id, scheduled_start_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"""
 _PRODUCT_RUN_COLUMNS = """run_id, operation, configuration_reference, actor, audit_links, started_at,
 finished_at, phase, outcome, summary, results, config_id, registry_version, package_checksum, reconciliation_required,
-destination_branch, approved_by, approved_at, approved_checksum, approval_reason, trigger_type, schedule_id,
-scheduled_start_at"""
+destination_branch, trigger_type, schedule_id, scheduled_start_at"""
 _SELECT_PRODUCT_RUN = "SELECT " + _PRODUCT_RUN_COLUMNS + " FROM product_runs WHERE run_id = ?"  # noqa: S608 - module constants only.
 # The run list is assembled from these fixed fragments only; every value is a bound parameter.
 # The keyset predicate is the row comparison ``(started_at, run_id) < (?, ?)`` written out as an
@@ -1544,17 +1537,6 @@ class _RunStore(Protocol):  # pylint: disable=too-many-public-methods
     def reserve_resume(self, run_id: str, receipt: MutationReceipt) -> tuple[MutationReceipt, bool]: ...
 
     def lookup_mutation(self, actor: str, key_digest: str) -> LookupResult[MutationReceipt]: ...
-
-    def record_approval(
-        self,
-        run_id: str,
-        approval: RunApproval,
-        receipt: MutationReceipt,
-        response: Mapping[str, Any],
-        *,
-        updated_at: datetime,
-        events: Sequence[AuditEvent] = (),
-    ) -> bool: ...
 
     def cancel_planned_run(  # pylint: disable=too-many-arguments
         self,
@@ -2489,7 +2471,6 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
                 _json(run.results),
                 run.reconciliation_required,
                 run.destination_branch,
-                *_approval_columns(run.approval),
                 run.trigger_type,
                 run.schedule_id,
                 # Stored as UTC: the unique index compares text, so one instant written
@@ -4033,9 +4014,7 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
         if row is not None and row[0] == "cancelled":
             return True
         # Every stage a run arbitrates is every run mutation except cancellation, which
-        # targets the execution a write already owns rather than reserving a stage, and
-        # approval, which submits no execution: the approval columns decide what an apply
-        # may do, and an approve receipt left reserved by a crash must not block every write.
+        # targets the execution a write already owns rather than reserving a stage.
         if self._other_receipt_unresolved(cursor, run_id, receipt_id):
             return True
         cursor.execute(
@@ -4047,8 +4026,7 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
     def _other_receipt_unresolved(self, cursor: _Cursor, run_id: str, receipt_id: str) -> bool:
         """Whether another stage receipt of the run is still unresolved.
 
-        Cancellation and approval are left out: a cancellation targets the execution a stage
-        already owns, and an approval submits no execution.
+        Cancellation is left out: a cancellation targets the execution a stage already owns.
         """
         cursor.execute(
             self._sql(_SELECT_UNRESOLVED_ARBITRATED_RECEIPT),
@@ -4203,66 +4181,6 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
             return LookupResult(value=None, reason="mutation-receipt-not-found")
         return LookupResult(value=_receipt_from_row(row))
 
-    def record_approval(
-        self,
-        run_id: str,
-        approval: RunApproval,
-        receipt: MutationReceipt,
-        response: Mapping[str, Any],
-        *,
-        updated_at: datetime,
-        events: Sequence[AuditEvent] = (),
-    ) -> bool:
-        """Store a run's one approval and complete its request's receipt in one transaction.
-
-        The run's row is locked first, with the write-first pattern a write admission and a
-        withdrawal take, so the execution check and the update below see one state. The
-        conditional update stores the approval only on a run that has none and no unfinished
-        execution, and that is in phase ``planned`` or is resumable: its write stopped part-way,
-        so it requires reconciliation, and it is not cancelled (spec 016 FR-019). Of two
-        concurrent approvals exactly one stores, and no
-        approval is stored while an execution such as an ``apply`` is running. A write admitted
-        but not yet submitted does not block the approval: once approval is required, retrying
-        that ``apply`` needs this approval. The loser's receipt is completed with a stored
-        refusal instead: ``already-approved`` with the approval that won, ``run-cancelled`` for
-        a withdrawn run, or ``run-not-approvable`` when an execution is unfinished or the run is
-        neither planned nor resumable. Either way a retry with the same key replays what this
-        transaction stored. ``events`` are written only with a stored approval, in the same
-        transaction (spec 012, FR-014).
-
-        Returns:
-            Whether this call stored the approval.
-
-        Raises:
-            ValueError: The receipt is not awaiting completion; nothing is stored.
-        """
-        with self._transaction() as cursor:
-            cursor.execute(self._sql("UPDATE product_runs SET run_id = run_id WHERE run_id = ?"), (run_id,))
-            active_stage = self._unfinished_execution_purpose(cursor, run_id)
-            stored = False
-            if active_stage is None:
-                cursor.execute(
-                    self._sql(
-                        "UPDATE product_runs SET approved_by = ?, approved_at = ?, approved_checksum = ?, "
-                        "approval_reason = ? WHERE run_id = ? AND approved_by IS NULL "
-                        "AND (phase = 'planned' OR (reconciliation_required AND phase <> 'cancelled'))"
-                    ),
-                    (*_approval_columns(approval), run_id),
-                )
-                stored = cursor.rowcount == 1
-            if stored:
-                for event in events:
-                    self._insert_event(cursor, event)
-            status, body = (
-                (200, response)
-                if stored
-                else self._approval_refusal(cursor, run_id, receipt.receipt_id, active_stage=active_stage)
-            )
-            self._answer_receipt_row(
-                cursor, receipt.receipt_id, response_status=status, response_body=body, updated_at=updated_at
-            )
-        return stored
-
     def cancel_planned_run(  # pylint: disable=too-many-arguments
         self,
         run_id: str,
@@ -4276,9 +4194,8 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
         """Withdraw a finished plan: set phase ``cancelled`` and complete the cancel receipt, in one transaction.
 
         The run's row is locked with the write-first pattern before anything is read, the same
-        lock a write admission and an approval take, so a cancel and an ``apply`` or ``approve``
-        of the run never both succeed. The run is withdrawn only while it is in phase
-        ``planned`` with no admitted write, no unresolved receipt other than a cancel, and no
+        lock a write admission takes, so a cancel and an ``apply`` of the run never both succeed.
+        The run is withdrawn only while it is in phase ``planned`` with no admitted write, no unresolved receipt other than a cancel, and no
         unfinished execution. Otherwise the run is left unchanged and the receipt is completed
         with the matching refusal: ``run-execution-conflict`` when other work holds the run,
         ``run-already-cancelled`` for a cancelled run, ``execution-terminal`` for any other phase.
@@ -4320,11 +4237,11 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
     ) -> tuple[int, dict[str, Any]] | None:
         """Return the refusal a withdrawal stores, or None when the locked run may be withdrawn."""
         if phase is None:
-            return 404, approval_error_body(
+            return 404, _run_refusal_body(
                 404, "run-not-found", "the requested Sync run does not exist", run_id=run_id, mutation_id=receipt_id
             )
         if phase == "cancelled":
-            return 409, approval_error_body(
+            return 409, _run_refusal_body(
                 409, "run-already-cancelled", RUN_ALREADY_CANCELLED_MESSAGE, run_id=run_id, mutation_id=receipt_id
             )
         if phase != "planned":
@@ -4365,41 +4282,6 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
         )
         row = cursor.fetchone()
         return None if row is None else str(row[0])
-
-    def _approval_refusal(
-        self, cursor: _Cursor, run_id: str, receipt_id: str, *, active_stage: str | None = None
-    ) -> tuple[int, dict[str, Any]]:
-        """Return the status and refusal a losing approval stores, read in the losing transaction.
-
-        ``active_stage`` names the unfinished execution that refused the approval, if any; it is
-        reported before an existing approval, in the order the service checks the two.
-        """
-        cursor.execute(
-            self._sql(
-                "SELECT phase, approved_by, approved_at, approved_checksum, approval_reason "
-                "FROM product_runs WHERE run_id = ?"
-            ),
-            (run_id,),
-        )
-        row = cursor.fetchone()
-        if row is None:
-            return 404, approval_error_body(
-                404, "run-not-found", "the requested Sync run does not exist", run_id=run_id, mutation_id=receipt_id
-            )
-        if row[0] == "cancelled":
-            return 409, approval_error_body(
-                409, "run-cancelled", RUN_CANCELLED_MESSAGE, run_id=run_id, mutation_id=receipt_id
-            )
-        existing = RunApproval.from_columns(row[1], row[2], row[3], row[4])
-        if existing is not None and active_stage is None:
-            return 409, already_approved_body(existing, run_id=run_id, mutation_id=receipt_id)
-        return 409, approval_error_body(
-            409,
-            "run-not-approvable",
-            not_approvable_message(str(row[0]), active_stage),
-            run_id=run_id,
-            mutation_id=receipt_id,
-        )
 
     def complete_mutation(
         self,
@@ -8599,40 +8481,6 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
         """Look up the durable receipt for an actor and hashed client key."""
         return self._records.lookup_mutation(actor, key_digest)
 
-    def record_approval(
-        self,
-        run_id: str,
-        approval: RunApproval,
-        receipt: MutationReceipt,
-        response: Mapping[str, Any],
-        *,
-        events: Sequence[AuditEvent] = (),
-        secrets: Sequence[str] = (),
-    ) -> bool:
-        """Store a run's one approval with its request's secret-safe response and events, or the stored refusal.
-
-        Returns:
-            Whether this call stored the approval; when it did not, the receipt holds the refusal
-            and no event of ``events`` is written.
-        """
-        # Only the caller's text is redacted. The checksum and the time are written by the service,
-        # and a secret that occurs inside either would corrupt the values the approval is checked by.
-        sanitized_approval = approval.model_copy(
-            update={
-                "approved_by": redact(approval.approved_by, secrets),
-                "reason": None if approval.reason is None else redact(approval.reason, secrets),
-            }
-        )
-        sanitized = cast("Mapping[str, Any]", _redact_value(_normalize_mapping(response), secrets))
-        return self._records.record_approval(
-            run_id,
-            sanitized_approval,
-            receipt,
-            sanitized,
-            updated_at=datetime.now(timezone.utc),
-            events=tuple(_redact_event(event, secrets) for event in events),
-        )
-
     def cancel_planned_run(
         self,
         run_id: str,
@@ -9268,7 +9116,7 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
 
         The name, the key and the password hash are emptied, the tokens, the sessions and the
         failed sign-ins of the name are deleted, and the identifier and the short identifier stay.
-        No run, approval, receipt, audit event or configuration version changes. Return the account
+        No run, receipt, audit event or configuration version changes. Return the account
         as it was before the deletion, or nothing when no account that is not deleted has the
         identifier.
         """
@@ -10818,13 +10666,6 @@ def _is_canonical_uuid(value: str) -> bool:
         return False
 
 
-def _approval_columns(approval: RunApproval | None) -> tuple[str | None, str | None, str | None, str | None]:
-    """Return the four stored ``product_runs`` approval columns for ``approval``."""
-    if approval is None:
-        return None, None, None, None
-    return approval.approved_by, _utc_iso(approval.approved_at), approval.plan_checksum, approval.reason
-
-
 def _stored_apply_progress(value: str | None, *, run_id: str) -> ApplyProgress | None:
     """Parse the stored progress marker; a value that does not parse reads as ``None``.
 
@@ -10915,10 +10756,9 @@ def _run_from_rows(
             # SQLite stores a BOOLEAN column as 0/1; PostgreSQL returns a bool.
             "reconciliation_required": bool(row[14]),
             "destination_branch": row[15],
-            "approval": RunApproval.from_columns(row[16], row[17], row[18], row[19]),
-            "trigger_type": row[20],
-            "schedule_id": row[21],
-            "scheduled_start_at": row[22],
+            "trigger_type": row[16],
+            "schedule_id": row[17],
+            "scheduled_start_at": row[18],
             "artifact_refs": [_reference_from_row(item).model_dump() for item in references],
             "prefect_executions": [
                 {
@@ -11237,6 +11077,11 @@ def _removed_own_branch(writeback: ExecutionFinishWriteback, terminal_state: str
         and isinstance(entry, Mapping)
         and entry.get("branch_state") == "removed"
     )
+
+
+def _run_refusal_body(status: int, code: str, message: str, *, run_id: str, mutation_id: str | None) -> dict[str, Any]:
+    """Return the error envelope of a refused run request, as the Sync API sends and a receipt stores it."""
+    return {"error": {"code": code, "message": message, "status": status, "run_id": run_id, "mutation_id": mutation_id}}
 
 
 def _run_execution_conflict_response(run_id: str, receipt_id: str) -> dict[str, Any]:

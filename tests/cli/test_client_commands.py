@@ -55,7 +55,6 @@ from infrahub_sync.client import (
     RegisteredVersionResource,
     ResultsResource,
     RunAdapterResource,
-    RunApprovalResource,
     RunLogLine,
     RunLogPage,
     RunPage,
@@ -2523,7 +2522,7 @@ def test_runs_cancel_prompts_when_interactive(
 def test_runs_cancel_help_says_a_finished_plan_is_withdrawn() -> None:
     text = " ".join(_help_text("runs", "cancel").split())
     assert (
-        "Cancel a run. Cancelling a finished plan withdraws it so it cannot be approved or applied; "
+        "Cancel a run. Cancelling a finished plan withdraws it so it cannot be applied; "
         "cancelling a write can leave its outcome ambiguous." in text
     )
 
@@ -2551,14 +2550,11 @@ def test_runs_cancel_prints_phase_cancelled_after_a_withdrawal(client: MagicMock
     assert "phase: cancelled" in result.output
 
 
-@pytest.mark.parametrize(("approval_required", "rendered"), [(True, "true"), (False, "false")])
 @pytest.mark.parametrize(("source_builds", "builds_rendered"), [(True, "true"), (False, "false")])
-def test_whoami_prints_actor_administrator_approval_required_and_source_builds(
-    client: MagicMock, *, approval_required: bool, rendered: str, source_builds: bool, builds_rendered: str
+def test_whoami_prints_actor_administrator_and_source_builds(
+    client: MagicMock, *, source_builds: bool, builds_rendered: str
 ) -> None:
-    client.me.return_value = PrincipalResource(
-        actor="operator", administrator=False, approval_required=approval_required, source_builds=source_builds
-    )
+    client.me.return_value = PrincipalResource(actor="operator", administrator=False, source_builds=source_builds)
 
     result = _invoke(client, "whoami")
 
@@ -2569,9 +2565,18 @@ def test_whoami_prints_actor_administrator_approval_required_and_source_builds(
         "administrator: false",
         "roles: none",
         "permissions: none",
-        f"approval_required: {rendered}",
         f"source_builds: {builds_rendered}",
     ]
+
+
+def test_whoami_prints_no_approval_line(client: MagicMock) -> None:
+    """Spec 035: the Sync API reports no approval setting, so `whoami` prints no approval line."""
+    client.me.return_value = PrincipalResource(actor="operator", administrator=False)
+
+    result = _invoke(client, "whoami")
+
+    assert result.exit_code == 0, result.output
+    assert "approval" not in result.output
 
 
 def test_a_sync_api_that_predates_the_setting_builds_from_source() -> None:
@@ -2836,18 +2841,6 @@ def test_configuration_lookup_errors_other_than_not_found_are_reported(client: M
     client.iter_configs.assert_not_called()
 
 
-_APPROVAL = RunApprovalResource(
-    approved_by="alice",
-    approved_at=datetime(2026, 11, 10, 14, 3, 11, tzinfo=timezone.utc),
-    plan_checksum=CHECKSUM,
-    reason="reviewed by the network team",
-)
-
-
-def _approved(resource: RunResource) -> RunResource:
-    return resource.model_copy(update={"run": resource.run.model_copy(update={"approval": _APPROVAL})})
-
-
 def test_approve_command_is_gone() -> None:
     """Spec 035: the apply checksum is the review, so there is no command to approve a plan."""
     result = RUNNER.invoke(app, ["approve", "run-1"], env={"NO_COLOR": "1", "COLUMNS": "200", "TERM": "dumb"})
@@ -2856,19 +2849,7 @@ def test_approve_command_is_gone() -> None:
     assert "No such command" in result.output
 
 
-def test_runs_show_prints_the_approval_lines_when_the_run_is_approved(client: MagicMock) -> None:
-    client.get_run.return_value = _approved(_run(phase="planned"))
-
-    result = _invoke(client, "runs", "show", "service-run-1")
-
-    assert result.exit_code == 0, result.output
-    lines = result.output.splitlines()
-    assert "approved_by: alice" in lines
-    assert "approved_at: 2026-11-10T14:03:11+00:00" in lines
-    assert f"approved_checksum: {CHECKSUM}" in lines
-
-
-def test_runs_show_prints_no_approval_lines_for_an_unapproved_run(client: MagicMock) -> None:
+def test_runs_show_prints_no_approval_lines(client: MagicMock) -> None:
     client.get_run.return_value = _run(phase="planned")
 
     result = _invoke(client, "runs", "show", "service-run-1")

@@ -76,13 +76,12 @@ _FREE_TEXT_COLUMNS = frozenset(
     {
         ("audit_events", "reason"),
         ("mutation_receipts", "reason"),
-        ("product_runs", "approval_reason"),
         ("configuration_versions", "registration_reason"),
     }
 )
 # In a stored answer (`mutation_receipts.response_body`), the keys whose value is the reason a
-# person typed: an answer repeats the reason of the request and of the approval.
-_FREE_TEXT_KEYS = frozenset({"reason", "approval_reason", "registration_reason"})
+# person typed: an answer repeats the reason of the request.
+_FREE_TEXT_KEYS = frozenset({"reason", "registration_reason"})
 # The tables of an account and of its credentials, which the deletion changes. Every other table
 # keeps each of its rows; the deletion adds its own event to the two audit tables.
 _ACCOUNT_TABLES = frozenset({"accounts", "account_tokens", "account_sessions", "sign_in_attempts"})

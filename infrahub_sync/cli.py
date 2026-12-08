@@ -1372,15 +1372,6 @@ def _echo_run(resource: RunResource) -> None:
     adapter = resource.adapter or run.adapter
     if adapter is not None:
         _echo_fields((("adapter", f"{adapter.name} {adapter.version} sha256={adapter.sha256}"),))
-    # Printed only for an approved run: an unapproved run has no approval lines at all.
-    if run.approval is not None:
-        _echo_fields(
-            (
-                ("approved_by", run.approval.approved_by),
-                ("approved_at", run.approval.approved_at.isoformat()),
-                ("approved_checksum", run.approval.plan_checksum),
-            )
-        )
 
 
 def _echo_reads(resource: RunResource) -> None:
@@ -1714,7 +1705,7 @@ def _operation_detail(operation: PlanOperationResource, last_changes: Sequence[P
     identity = _operation_identity_text(operation.identity)
     typer.echo(_display(f"{operation.operation_id} {operation.action} {operation.kind} {identity}{marker}"))
     # Only an update carries one, and it is what the apply will key that write by, so a
-    # reviewer sees which destination object the operation names before approving it.
+    # reviewer sees which destination object the operation names before applying the plan.
     if operation.destination_id is not None:
         typer.echo(f"  destination id: {_display(operation.destination_id)}")
     payload = operation.payload
@@ -2378,8 +2369,8 @@ def _echo_verification_operations(verification: dict[str, Any]) -> None:
 def whoami_cmd(ctx: typer.Context) -> None:
     """Show the account of the API token or the saved session, and the settings of the Sync API that it reads.
 
-    The command prints the account, whether it is an administrator, whether approval is required, and
-    whether the Sync API builds adapters from source (`source_builds`).
+    The command prints the account, whether it is an administrator, and whether the Sync API builds
+    adapters from source (`source_builds`).
     """
     with _client_errors():
         principal = _client(ctx).me()
@@ -2390,7 +2381,6 @@ def whoami_cmd(ctx: typer.Context) -> None:
                 ("roles", ", ".join(role.value for role in principal.roles) or "none"),
                 ("permissions", ", ".join(permission.value for permission in principal.permissions) or "none"),
                 *cli_accounts.handoff_fields(principal.handoff_required_for),
-                ("approval_required", principal.approval_required),
                 ("source_builds", principal.source_builds),
             )
         )
@@ -2518,7 +2508,7 @@ def runs_cancel(
     idempotency_key: str | None = typer.Option(None, "--idempotency-key", help="Retry key."),
     yes: bool = typer.Option(False, "--yes", help="Cancel without asking for confirmation."),  # noqa: FBT003
 ) -> None:
-    """Cancel a run. Cancelling a finished plan withdraws it so it cannot be approved or applied;
+    """Cancel a run. Cancelling a finished plan withdraws it so it cannot be applied;
     cancelling a write can leave its outcome ambiguous.
     """
     with _client_errors():

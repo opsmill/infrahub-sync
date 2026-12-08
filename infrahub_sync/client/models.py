@@ -451,22 +451,6 @@ class PublicExecutionLink(_ResourceModel):
         return _timezone(value, "execution timestamps must include a timezone")
 
 
-class RunApprovalResource(_ResourceModel):
-    """The one recorded approval of a run's saved plan: who approved which checksum, and when."""
-
-    approved_by: str = Field(min_length=1)
-    approved_at: datetime
-    plan_checksum: str = Field(pattern=r"^[0-9a-f]{64}$")
-    reason: str | None = None
-
-    @field_validator("approved_at")
-    @classmethod
-    def _require_timezone(cls, value: datetime) -> datetime:
-        checked = _timezone(value, "approval timestamps must include a timezone")
-        assert checked is not None
-        return checked
-
-
 class RunAdapterResource(_ResourceModel):
     """The adapter version that a run loaded for its source, with the checksum that the run verified (spec 031).
 
@@ -502,9 +486,6 @@ class PublicRunResource(_ResourceModel):
     # The effective Infrahub branch the run writes to; ``None`` for runs created before
     # the store recorded it.
     destination_branch: str | None = None
-    # The run's one approval of its saved plan; ``None`` when the plan was never approved.
-    # Approval is not a phase: an approved run stays in phase ``planned``.
-    approval: RunApprovalResource | None = None
     # What started the run. A Sync API that predates schedules returns none of the three
     # fields, and the run then reads as a manual run.
     trigger_type: TriggerType = "manual"
@@ -858,10 +839,9 @@ class HealthResource(_ResourceModel):
 
 
 class PrincipalResource(_ResourceModel):
-    """Name the authenticated caller, whether it is an administrator, whether the site requires approval, and whether it builds from source.
+    """Name the authenticated caller, whether it is an administrator, and whether the site builds from source.
 
-    ``approval_required`` defaults to ``False`` for a Sync API that predates the setting, since such a
-    service never requires approval. ``source_builds`` is the value of ``INFRAHUB_SYNC_SOURCE_BUILDS``
+    ``source_builds`` is the value of ``INFRAHUB_SYNC_SOURCE_BUILDS``
     that the Sync API read when it started (spec 031, FR-068b); it defaults to ``True`` for a Sync API
     that predates the setting, since such a service has no prebuilt-only mode.
     """
@@ -871,7 +851,6 @@ class PrincipalResource(_ResourceModel):
     handoff_required_for: tuple[str, ...] = ()
     roles: tuple[Role, ...] = ()
     permissions: tuple[Permission, ...] = ()
-    approval_required: bool = False
     source_builds: bool = True
     prebuilt_installs: bool = True
 
@@ -1342,7 +1321,7 @@ class PlanOperationResource(_ResourceModel):
     relationships: tuple[dict[str, Any], ...] | None = None
     # The destination object an update will be keyed by, recorded at plan time. `None` on a
     # create or a delete, and on every operation of a format-2 plan. A reviewer reads it to
-    # see which destination object each update names before approving the apply.
+    # see which destination object each update names before applying the plan.
     destination_id: str | None = None
 
 
@@ -2239,7 +2218,7 @@ class ErrorDetail(_ResourceModel):
     status: int
     run_id: str | None = None
     mutation_id: str | None = None
-    # Structured context of a refusal, such as the existing approval of ``already-approved``.
+    # Structured context of a refusal.
     # Absent from most errors.
     details: dict[str, Any] | None = None
     # The count of records the plan leaves out, on a `left-out-confirmation-required` refusal

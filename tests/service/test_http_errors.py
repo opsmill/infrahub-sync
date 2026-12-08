@@ -22,8 +22,7 @@ if TYPE_CHECKING:
 
 
 @pytest.fixture
-def client(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> TestClient:
-    monkeypatch.delenv("INFRAHUB_SYNC_REQUIRE_APPROVAL", raising=False)
+def client(tmp_path: Path) -> TestClient:
     projection = local_product_projection(tmp_path.resolve())
     resolver = seed_accounts(projection, {"owner": {"token": "http-errors-owner-token"}}).resolver
     # No route these tests call reaches the orchestration.

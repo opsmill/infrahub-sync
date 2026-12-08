@@ -82,7 +82,7 @@ from .presentation import RESERVED_ACTORS, AccountNameMiddleware, AccountReader
 from .schedule_routes import schedule_router
 from .schedules import ScheduleService
 from .service import MAX_EVENT_OFFSET, RunService, ServiceAPIError, parse_event_time, require_permission
-from .settings import approval_required, prebuilt_installs_enabled, source_builds_enabled, validate_settings
+from .settings import prebuilt_installs_enabled, source_builds_enabled, validate_settings
 
 logger = structlog.get_logger(__name__)
 
@@ -752,7 +752,7 @@ def create_app(
 
     @application.get("/me", responses=ERROR_RESPONSES)
     def get_me(principal: Annotated[Principal, Depends(authenticate)]) -> PrincipalResource:
-        """Return the caller's actor name, administrator flag, the approval setting and whether source builds are on; performs no other action."""
+        """Return the caller's actor name, administrator flag and whether source builds are on; performs no other action."""
         return PrincipalResource(
             # A principal of the product store carries its account name; the identifier in
             # `actor` is never shown.
@@ -763,7 +763,6 @@ def create_app(
             if principal.delegated_credentials
             else (),
             permissions=tuple(sorted(principal.permissions)),
-            approval_required=approval_required(),
             source_builds=source_builds,
             prebuilt_installs=prebuilt_installs,
         )

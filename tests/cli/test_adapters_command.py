@@ -1076,7 +1076,7 @@ def test_package_index_is_an_unknown_command(sync_api: FakeSyncAPI) -> None:
 
 def _source_builds(sync_api: FakeSyncAPI, *, enabled: bool) -> None:
     sync_api.answers[ME_ROUTE] = httpx.Response(
-        200, json={"actor": "admin", "administrator": True, "approval_required": False, "source_builds": enabled}
+        200, json={"actor": "admin", "administrator": True, "source_builds": enabled}
     )
 
 

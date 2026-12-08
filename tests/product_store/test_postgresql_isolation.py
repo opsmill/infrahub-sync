@@ -396,89 +396,6 @@ def test_postgresql_receipt_check_accepts_only_a_schedule_receipt_without_a_run(
 
 
 @pytest.mark.integration
-def test_postgresql_concurrent_approvals_of_one_run_store_exactly_one() -> None:
-    """Two transactions approve the same run at once: the conditional update lets one store."""
-    schema = postgresql_isolation.isolated_schema(
-        postgresql_isolation.dsn_or_skip("the concurrent run-approval PostgreSQL case")
-    )
-    # pylint: disable-next=import-outside-toplevel,import-error
-    import psycopg  # ty: ignore[unresolved-import] - TODO: optional service dependency
-
-    # pylint: disable-next=import-outside-toplevel
-    from infrahub_sync.product_store import MutationReceipt, ProductRun
-
-    # pylint: disable-next=import-outside-toplevel
-    from infrahub_sync.product_store.models import RunApproval
-
-    # pylint: disable-next=import-outside-toplevel
-    from infrahub_sync.product_store.store import PostgreSQLRunStore
-
-    # pylint: disable-next=import-outside-toplevel
-    from infrahub_sync.service.storage import PsycopgConnectionFactory
-
-    def connect() -> Any:  # noqa: ANN401 - the provider's own connection wrapper.
-        return PsycopgConnectionFactory(psycopg.connect)(schema.dsn)
-
-    now = datetime.now(timezone.utc)
-
-    def receipt(ordinal: int) -> MutationReceipt:
-        return MutationReceipt(
-            receipt_id=f"m-approve-{ordinal}",
-            actor=f"reviewer-{ordinal}",
-            key_digest=sha256(f"approve-key-{ordinal}".encode()).hexdigest(),
-            operation="approve",
-            target_run_id="run-approve",
-            request_fingerprint=sha256(f"approve-body-{ordinal}".encode()).hexdigest(),
-            reason=None,
-            resource_id="run-approve",
-            run_id="run-approve",
-            prefect_key=sha256(f"prefect:approve-{ordinal}".encode()).hexdigest(),
-            created_at=now,
-            updated_at=now,
-        )
-
-    schema.create()
-    try:
-        setup = PostgreSQLRunStore(connect)
-        setup.create(
-            ProductRun(
-                run_id="run-approve",
-                operation="plan",
-                configuration_reference="sha256:configuration",
-                actor="operator",
-                started_at=now,
-                phase="planned",
-            )
-        )
-        receipts = [setup.reserve_mutation(receipt(ordinal), None)[0] for ordinal in (1, 2)]
-        stores = [PostgreSQLRunStore(connect), PostgreSQLRunStore(connect)]
-        barrier = Barrier(2)
-
-        def approve(index: int) -> bool:
-            approval = RunApproval(approved_by=f"reviewer-{index + 1}", approved_at=now, plan_checksum="a" * 64)
-            barrier.wait()
-            return stores[index].record_approval(
-                "run-approve", approval, receipts[index], {"run": {"run_id": "run-approve"}}, updated_at=now
-            )
-
-        with ThreadPoolExecutor(max_workers=2) as executor:
-            outcomes = list(executor.map(approve, (0, 1)))
-
-        assert sorted(outcomes) == [False, True]
-        winner = outcomes.index(True)
-        stored = setup.lookup("run-approve").value
-        assert stored is not None
-        assert stored.approval is not None
-        assert stored.approval.approved_by == f"reviewer-{winner + 1}"
-        statuses = sorted(
-            (setup.lookup_mutation(item.actor, item.key_digest).value or item).response_status or 0 for item in receipts
-        )
-        assert statuses == [200, 409]
-    finally:
-        schema.drop()
-
-
-@pytest.mark.integration
 def test_postgresql_two_reconcilers_moving_one_automatic_resume_record_move_it_once() -> None:
     """Two connections compare-and-set the same automatic resume record at once: one moves it (FR-014)."""
     schema = postgresql_isolation.isolated_schema(
@@ -587,7 +504,7 @@ def _withdraw_race_receipt(run_id: str, operation: str) -> Any:  # noqa: ANN401 
 
 
 def _race_against_withdrawal(competitor: str) -> list[dict[str, Any]]:
-    """Race ``cancel_planned_run`` against an apply or an approval of the same run, several rounds.
+    """Race ``cancel_planned_run`` against a competing request of the same run, several rounds.
 
     The competitor reserves its receipt inside the race, as the service does, so either side
     can reach the run's row first. Returns one record per round: whether the withdrawal and
@@ -601,9 +518,6 @@ def _race_against_withdrawal(competitor: str) -> list[dict[str, Any]]:
 
     # pylint: disable-next=import-outside-toplevel
     from infrahub_sync.product_store import ProductRun
-
-    # pylint: disable-next=import-outside-toplevel
-    from infrahub_sync.product_store.models import RunApproval
 
     # pylint: disable-next=import-outside-toplevel
     from infrahub_sync.product_store.store import PostgreSQLRunStore
@@ -652,15 +566,10 @@ def _race_against_withdrawal(competitor: str) -> list[dict[str, Any]]:
                 barrier: Barrier = barrier,
             ) -> Any:  # noqa: ANN401
                 barrier.wait()
-                admit_write = competitor == "apply"
                 reserved, _created = stores[1].reserve_mutation(
-                    _withdraw_race_receipt(run_id, competitor), None, admit_write=admit_write
+                    _withdraw_race_receipt(run_id, competitor), None, admit_write=True
                 )
-                if admit_write:
-                    return reserved
-                approval = RunApproval(approved_by="reviewer", approved_at=now, plan_checksum="a" * 64)
-                stores[1].record_approval(run_id, approval, reserved, {"run": {"run_id": run_id}}, updated_at=now)
-                return stores[1].lookup_mutation(reserved.actor, reserved.key_digest).value
+                return reserved
 
             with ThreadPoolExecutor(max_workers=2) as executor:
                 withdrawn = executor.submit(withdraw)
@@ -676,7 +585,6 @@ def _race_against_withdrawal(competitor: str) -> list[dict[str, Any]]:
                     "competitor": succeeded,
                     "competitor_code": None if succeeded else body.get("error", {}).get("code"),
                     "phase": stored.phase,
-                    "approved": stored.approval is not None,
                 }
             )
     finally:
@@ -695,23 +603,3 @@ def test_postgresql_a_concurrent_withdrawal_and_apply_never_both_succeed() -> No
         assert (record["phase"] == "cancelled") is record["withdrawn"], rounds
         if not record["competitor"]:
             assert record["competitor_code"] == "run-execution-conflict", rounds
-
-
-@pytest.mark.integration
-def test_postgresql_a_concurrent_withdrawal_and_approval_never_store_an_approval_on_a_cancelled_run() -> None:
-    """A withdrawal and an approval serialize on the run's row.
-
-    If the withdrawal commits first, the approval is refused with ``run-cancelled``. If the
-    approval's receipt is unresolved when the withdrawal reads the run, the withdrawal is
-    refused. If the approval commits first, the withdrawal then withdraws the approved plan,
-    which User Story 4 allows; the run keeps its approval as a record.
-    """
-    rounds = _race_against_withdrawal("approve")
-
-    assert len(rounds) == _WITHDRAW_RACE_ROUNDS
-    for record in rounds:
-        assert record["withdrawn"] or record["competitor"], rounds
-        assert (record["phase"] == "cancelled") is record["withdrawn"], rounds
-        assert record["approved"] is record["competitor"], rounds
-        if not record["competitor"]:
-            assert record["competitor_code"] == "run-cancelled", rounds

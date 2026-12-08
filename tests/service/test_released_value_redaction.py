@@ -235,8 +235,7 @@ class _Api:
 
 
 @pytest.fixture
-def api(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> _Api:
-    monkeypatch.delenv("INFRAHUB_SYNC_REQUIRE_APPROVAL", raising=False)
+def api(tmp_path: Path) -> _Api:
     return _Api(tmp_path)
 
 

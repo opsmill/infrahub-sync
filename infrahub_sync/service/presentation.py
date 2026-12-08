@@ -34,7 +34,6 @@ ACCOUNT_FIELDS = frozenset(
     {
         "actor",
         "activated_by",
-        "approved_by",
         "registered_by",
         "requested_by",
         "owner",

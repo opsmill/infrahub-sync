@@ -1,6 +1,6 @@
 """Prebuilt-only mode of the Sync API (spec 031, T191; FR-055, FR-068a, FR-068b, FR-069, SC-019).
 
-``INFRAHUB_SYNC_SOURCE_BUILDS`` takes the words of ``INFRAHUB_SYNC_REQUIRE_APPROVAL``, but unset
+``INFRAHUB_SYNC_SOURCE_BUILDS`` takes the words of ``INFRAHUB_SYNC_AUTOMATIC_RESUME``, but unset
 means ``true``. With ``false``, the two install routes from a source are refused, a check included,
 before anything is stored; the release route of a build job refuses every job, so the worker ends a
 job created before the change ``failed`` before any download; ``GET /api/me`` tells every account;

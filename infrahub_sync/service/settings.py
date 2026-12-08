@@ -1,8 +1,7 @@
 """Service-wide settings of the Sync API that admission reads per request.
 
-``INFRAHUB_SYNC_REQUIRE_APPROVAL`` is no longer validated when the application is created, and no
-value of it stops the service: ``apply``, ``sync`` and ``runs resume`` need no approved plan (spec 035).
-Schedule admission still reads it until a later change of spec 035 removes it.
+``INFRAHUB_SYNC_REQUIRE_APPROVAL`` is no longer read: ``apply``, ``sync``, ``runs resume`` and
+schedules need no approved plan, and no value of it stops the service (spec 035).
 
 ``INFRAHUB_SYNC_WEB_DIRECTORY`` names the directory of the built web interface. It is read once,
 when the service application is built, and never stops the service: a value that names no usable
@@ -76,7 +75,6 @@ from .credentials import TOKEN_PREFIXES, is_encodable
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
-REQUIRE_APPROVAL_ENV = "INFRAHUB_SYNC_REQUIRE_APPROVAL"
 AUTOMATIC_RESUME_ENV = "INFRAHUB_SYNC_AUTOMATIC_RESUME"
 WEB_DIRECTORY_ENV = "INFRAHUB_SYNC_WEB_DIRECTORY"
 ADMIN_ACCOUNT_PASSWORD_ENV = "INFRAHUB_SYNC_ADMIN_ACCOUNT_PASSWORD"
@@ -168,15 +166,6 @@ def _parse_flag(name: str, value: str | None) -> bool:
     raise ValueError(msg)
 
 
-def approval_required() -> bool:
-    """Return whether this site requires an approved plan before ``apply`` and refuses ``sync``.
-
-    Raises:
-        ValueError: ``INFRAHUB_SYNC_REQUIRE_APPROVAL`` holds a value that is not accepted.
-    """
-    return _parse_flag(REQUIRE_APPROVAL_ENV, os.environ.get(REQUIRE_APPROVAL_ENV))
-
-
 def automatic_resume_enabled() -> bool:
     """Return whether this site resumes an interrupted ``apply`` without a person.
 
@@ -195,7 +184,7 @@ def prebuilt_installs_enabled() -> bool:
 def source_builds_enabled(environ: Mapping[str, str] | None = None) -> bool:
     """Return whether the Sync API accepts an install from a source archive or an adapter source (FR-068a).
 
-    ``INFRAHUB_SYNC_SOURCE_BUILDS`` takes the words of ``INFRAHUB_SYNC_REQUIRE_APPROVAL``, but unset
+    ``INFRAHUB_SYNC_SOURCE_BUILDS`` takes the words of ``INFRAHUB_SYNC_AUTOMATIC_RESUME``, but unset
     means ``true``, unlike the other flags of this module. ``false`` is prebuilt-only mode.
 
     Raises:

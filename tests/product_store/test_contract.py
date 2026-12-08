@@ -6144,3 +6144,36 @@ def test_the_refusal_of_an_earlier_database_is_not_a_provider_failure() -> None:
 
     assert isinstance(error, RuntimeError)
     assert not isinstance(error, product_store.ProductStoreProviderError)
+
+
+# --- The removed plan approval columns of product_runs ----------------------------------------
+
+_REMOVED_APPROVAL_COLUMN_NAMES = ("approved_by", "approved_at", "approved_checksum", "approval_reason")
+
+
+def test_product_runs_has_no_approval_columns(tmp_path: Path) -> None:
+    database = tmp_path / "records.sqlite3"
+    SQLiteRunStore(database)
+
+    with sqlite3.connect(database) as connection:
+        columns = {row[1] for row in connection.execute("PRAGMA table_info(product_runs)")}
+
+    assert not set(_REMOVED_APPROVAL_COLUMN_NAMES) & columns
+
+
+def test_earlier_database_with_approval_columns_is_refused(tmp_path: Path) -> None:
+    """A database whose ``product_runs`` holds the plan approval columns is refused, not read."""
+    database = tmp_path / "approval-columns.sqlite3"
+    SQLiteRunStore(database)
+    with sqlite3.connect(database) as connection:
+        for column in _REMOVED_APPROVAL_COLUMN_NAMES:
+            connection.execute(f"ALTER TABLE product_runs ADD COLUMN {column} TEXT")
+
+    with pytest.raises(EarlierProductDatabaseError) as refusal:
+        SQLiteRunStore(database)
+
+    message = str(refusal.value)
+    assert refusal.value.removed == {"product_runs": _REMOVED_APPROVAL_COLUMN_NAMES}
+    assert refusal.value.missing == {}
+    assert f"table 'product_runs' holds the removed {', '.join(_REMOVED_APPROVAL_COLUMN_NAMES)}" in message
+    assert "Replace it with a new, empty database" in message

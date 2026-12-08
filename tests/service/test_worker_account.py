@@ -76,7 +76,6 @@ def projection(request: pytest.FixtureRequest, tmp_path: Path) -> Iterator[Produ
 def _environment(monkeypatch: pytest.MonkeyPatch) -> None:
     for name in (ADMIN_ACCOUNT_PASSWORD_ENV, ADMIN_ACCOUNT_TOKEN_ENV, WORKER_TOKEN_ENV, ENCRYPTION_KEY_ENV):
         monkeypatch.delenv(name, raising=False)
-    monkeypatch.delenv("INFRAHUB_SYNC_REQUIRE_APPROVAL", raising=False)
 
 
 def _rows(projection: ProductProjection, statement: str, parameters: Sequence[Any] = ()) -> list[tuple[Any, ...]]:

@@ -33,7 +33,6 @@ from infrahub_sync.product_store import (
     ProductRun,
     local_product_projection,
 )
-from infrahub_sync.product_store.models import RunApproval
 from infrahub_sync.product_store.store import ProductStoreProviderError
 from infrahub_sync.service import models as service_models
 from infrahub_sync.service import service as service_module
@@ -115,12 +114,12 @@ class _Reader:
     ("body", "expected"),
     [
         pytest.param({"actor": _ID_A}, {"actor": "Alice"}, id="actor"),
-        pytest.param({"approved_by": _ID_A}, {"approved_by": "Alice"}, id="approved-by"),
+        pytest.param({"requested_by": _ID_A}, {"requested_by": "Alice"}, id="requested-by"),
         pytest.param({"registered_by": _ID_A}, {"registered_by": "Alice"}, id="registered-by"),
         pytest.param({"actor": _ID_B}, {"actor": "Deleted account 1234abcd"}, id="deleted-account"),
         pytest.param(
-            {"run": {"approval": {"approved_by": _ID_A, "reason": "ok"}, "actor": _ID_B}},
-            {"run": {"approval": {"approved_by": "Alice", "reason": "ok"}, "actor": "Deleted account 1234abcd"}},
+            {"run": {"schedule": {"owner": _ID_A, "reason": "ok"}, "actor": _ID_B}},
+            {"run": {"schedule": {"owner": "Alice", "reason": "ok"}, "actor": "Deleted account 1234abcd"}},
             id="nested",
         ),
         pytest.param(
@@ -176,7 +175,7 @@ def test_present_accounts_replaces_identifiers_and_nothing_else(body: object, ex
 @pytest.mark.parametrize(
     "body",
     [
-        pytest.param({"actor": "alice", "approved_by": "unknown", "registered_by": None}, id="plain-names"),
+        pytest.param({"actor": "alice", "owner": "unknown", "registered_by": None}, id="plain-names"),
         pytest.param({"actor": "unauthenticated", "related": [{"kind": "account", "id": "alice"}]}, id="sentinel"),
         pytest.param({"reason": _ID_A, "items": [], "count": 3}, id="identifier-under-another-key"),
         pytest.param("text", id="not-a-collection"),
@@ -193,7 +192,7 @@ def test_present_accounts_makes_no_read_for_a_body_without_an_identifier(body: o
 def test_present_accounts_reads_every_identifier_of_a_body_with_one_call() -> None:
     reader = _Reader()
     body = {
-        "items": [{"actor": _ID_A, "approval": {"approved_by": _ID_B}}, {"actor": _ID_A}],
+        "items": [{"actor": _ID_A, "schedule": {"owner": _ID_B}}, {"actor": _ID_A}],
         "related": [{"kind": "account", "id": _ID_UNKNOWN}],
     }
 
@@ -277,12 +276,8 @@ def _register(api: _Api, *, key: str = "register-1") -> Response:
     )
 
 
-def _planned_run(api: _Api, *, actor: str | None = None, run_id: str = _RUN_ID, approved_by: str | None = None) -> str:
-    """Register a configuration and store a planned run of it with a saved plan; return the configuration.
-
-    ``approved_by`` stores the run with an approval of that account, as a database of an earlier
-    build holds one: the run resource still shows it until the stored approval is removed.
-    """
+def _planned_run(api: _Api, *, actor: str | None = None, run_id: str = _RUN_ID) -> str:
+    """Register a configuration and store a planned run of it with a saved plan; return the configuration."""
     config_id = _register(api, key=f"register-{run_id}").json()["configuration"]["config_id"]
     version = api.store.lookup_configuration_version(config_id, 1).value
     assert version is not None
@@ -297,9 +292,6 @@ def _planned_run(api: _Api, *, actor: str | None = None, run_id: str = _RUN_ID, 
             actor=api.owner.account_id if actor is None else actor,
             started_at=_T0,
             phase="planned",
-            approval=None
-            if approved_by is None
-            else RunApproval(approved_by=approved_by, approved_at=_T0, plan_checksum=_CHECKSUM),
         )
     )
     plan = PlanResource(
@@ -376,14 +368,6 @@ def _values(body: object, key: str) -> list[Any]:
 
 def _run_answers(api: _Api) -> list[Response]:
     _planned_run(api)
-    return [
-        api.client.get(f"/runs/{_RUN_ID}", headers=api.owner_headers),
-        api.client.get("/runs", headers=api.owner_headers),
-    ]
-
-
-def _approval_answers(api: _Api) -> list[Response]:
-    _planned_run(api, approved_by=api.administrator.account_id)
     return [
         api.client.get(f"/runs/{_RUN_ID}", headers=api.owner_headers),
         api.client.get("/runs", headers=api.owner_headers),
@@ -555,7 +539,6 @@ _ANSWERS: dict[str, Callable[[_Api], list[Response]]] = {
     # The copies of `PublicRunResource` that the service emits for a run and for a run list.
     "EmittedRunResource.actor": _run_answers,
     "_EmittedRunPageItem.actor": _run_answers,
-    "RunApprovalResource.approved_by": _approval_answers,
     "PrincipalResource.actor": _me_answers,
     "ResumeResource.actor": _resume_answers,
     "EventResource.actor": _event_answers,
@@ -633,12 +616,27 @@ def test_a_run_and_the_run_list_show_the_name_of_the_initiating_account(api: _Ap
 
 
 def test_an_answer_reads_its_accounts_with_one_store_call(api: _Api) -> None:
-    _planned_run(api, approved_by=api.administrator.account_id)
+    config_id = _planned_run(api)
+    version = api.store.lookup_configuration_version(config_id, 1).value
+    assert version is not None
+    api.store.create_run(
+        ProductRun(
+            run_id="run-presentation-002",
+            operation="plan",
+            configuration_reference=f"{config_id}@1",
+            config_id=config_id,
+            registry_version=1,
+            package_checksum=version.package_checksum,
+            actor=api.administrator.account_id,
+            started_at=_T0,
+            phase="planned",
+        )
+    )
     api.reads.clear()
 
-    answer = api.client.get(f"/runs/{_RUN_ID}", headers=api.owner_headers)
+    answer = api.client.get("/runs", headers=api.owner_headers)
 
-    assert answer.json()["run"]["approval"]["approved_by"] == _ADMINISTRATOR
+    assert sorted(item["actor"] for item in answer.json()["items"]) == sorted([_OWNER, _ADMINISTRATOR])
     assert api.reads == [sorted([api.owner.account_id, api.administrator.account_id])]
 
 
@@ -738,7 +736,7 @@ def test_an_identifier_with_no_account_is_shown_as_stored(api: _Api) -> None:
 
 
 def test_a_deleted_account_is_shown_as_its_placeholder_also_in_a_replayed_answer(api: _Api) -> None:
-    _planned_run(api, approved_by=api.administrator.account_id)
+    _planned_run(api)
     _verify(api)
     _mark_deleted(api, api.owner)
     placeholder = f"Deleted account {api.owner.short_id}"
@@ -747,7 +745,6 @@ def test_a_deleted_account_is_shown_as_its_placeholder_also_in_a_replayed_answer
     replayed = _verify(api)
 
     assert run.json()["run"]["actor"] == placeholder
-    assert run.json()["run"]["approval"]["approved_by"] == _ADMINISTRATOR
     assert replayed.json()["run"]["actor"] == placeholder
     assert _OWNER not in run.text
     assert _MARK not in run.text + replayed.text
@@ -795,7 +792,7 @@ def test_an_unreachable_store_during_the_account_read_answers_503(api: _Api, mon
 
 def test_an_artifact_is_downloaded_byte_for_byte_with_no_account_read(api: _Api) -> None:
     _planned_run(api)
-    data = json.dumps({"actor": api.owner.account_id, "approved_by": api.owner.account_id}).encode()
+    data = json.dumps({"actor": api.owner.account_id, "owner": api.owner.account_id}).encode()
     api.store.publish_artifact(
         _RUN_ID, artifact_id="account-shaped", kind="run-report", media_type="application/json", data=data
     )
