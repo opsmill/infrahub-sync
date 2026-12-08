@@ -32,9 +32,10 @@ covered by rule 2 (R6).
   projection), `infrahub_sync/service/adapter_removal.py`, `adapter_actions.py`,
   `adapter_access_actions.py`, `credential_actions.py`, `config_routes.py`, `configs.py`,
   `schedules.py`, `service.py`.
-- Tests: `tests/product_store/` and `tests/service/`. A stop is simulated by raising
-  `KeyboardInterrupt` (not an `Exception`, so no `except Exception` releases the receipt) at the
-  point after the change.
+- Tests: `tests/product_store/` and `tests/service/`. A stop is simulated by raising a test-only
+  `ProcessStop(BaseException)` (not an `Exception`, so no `except Exception` releases the
+  receipt; not `KeyboardInterrupt`, which stops pytest). The stop points are in
+  [quickstart.md](quickstart.md).
 - No new dependency, no migration, no new setting, no API change.
 
 ## Constitution check
@@ -57,12 +58,19 @@ commit with explicit paths. Commits end with `Co-Authored-By: Claude Opus 5.5
 <noreply@anthropic.com>` and carry no `Claude-Session` trailer. Nothing is pushed and no pull
 request is opened without the user asking.
 
+0. **Rebase** on the head of `feat/adapter-runtime-and-browser-session` (it has moved past
+   `82cd69d55`).
 1. **Store: claim time, reclaim and fence.** `claim_mutation` returns the claim time, claims
    `reserved` or a `processing` receipt older than the reclaim age (store parameter, default 15
-   minutes). Add `ReceiptAnswer` to `product_store/models.py` and a record-store helper that, in
-   a caller's open transaction, locks the receipt row and checks `processing` with the claim time
-   (start), then writes `accepted` with the answer and events (end). The projection redacts it.
-   Update every caller of `claim_mutation` for the new return type, with no behaviour change yet.
+   minutes), and logs `mutation receipt reclaimed` for a reclaim. The claim time is written with
+   `isoformat(timespec="microseconds")` in UTC. `release_mutation` takes the claim time and
+   releases only that claim. Add `ReceiptAnswer` to `product_store/models.py` and a record-store
+   helper that, in a caller's open transaction, locks the receipt row and checks `processing`
+   with the claim time (start), raising `ReceiptClaimLostError` otherwise, then writes `accepted`
+   with the answer and events (end). The projection redacts it. Update every caller of
+   `claim_mutation` and `release_mutation` for the new signatures, with no behaviour change yet.
+   Each service maps `ReceiptClaimLostError` to `409 idempotency-in-progress` with the
+   `mutation_id`.
 2. **Adapter removal.** `remove_adapter_version` takes `answer: ReceiptAnswer | None`.
    `AdapterRemoval.remove` passes it and no longer calls `complete_mutation`. Release on every
    error.
@@ -87,15 +95,19 @@ request is opened without the user asking.
    submission and the cancel refusal); remove any parameter no caller passes.
 10. **Documentation and changelog.** The knowledge page that describes receipts
     (`docs/docs/development/knowledge/`, found by searching for `idempotency-in-progress`)
-    describes the three rules. One news fragment `changelog/469.fixed.md`.
+    describes the three rules. The user documentation of `idempotency-in-progress` says that a
+    request interrupted by a stop can be sent again with the same key after 15 minutes. One news
+    fragment `changelog/469.fixed.md`.
 11. **Gates.** `invoke format`, `invoke lint`, `ruff check .`, `invoke tests.tests-unit`,
     `invoke tests.check-310`, and the acceptance guide.
 
 ## Risks
 
 - **The PR #463 branch moves.** Steps 2–7 touch files that PR #463 and the session building
-  spec 031 T281 also change (`install_adapter_version`). Rebase before step 3 and before the
-  pull request.
+  spec 031 T281 (branch `031-t281-load-destination-adapter`) also change: that session changes
+  `install_adapter_version` as little as it can and may add a migration to `run_adapter_uses`.
+  Rebase before step 1, before step 3 and before the pull request, and agree the merge order
+  with that session.
 - **A reclaimed live install.** A live install longer than 15 minutes is reclaimed; the fence
   rolls back its late commit, and the operator gets an error on the first attempt. The fetch
   limit (600 seconds) makes this unlikely.

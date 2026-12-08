@@ -16,7 +16,8 @@ No table, column or index is added or removed. The meaning of two existing parts
 ```text
 reserved --claim--> processing(claimed at T)
 processing(T) --change and answer, one transaction, check T--> accepted
-processing(T) --error in a live process--> reserved          (release)
+processing(T) --error in a live process, release with T--> reserved
+processing(T2) --release with T--> unchanged (the claim belongs to the newer attempt)
 processing(T), T older than the reclaim age --claim--> processing(T2)
 processing(T2) and a late commit that checks T --> the commit fails, its change is rolled back
 ```

@@ -15,7 +15,9 @@ header). The Sync API records the request as a receipt, makes the change, then s
 on the receipt in a separate step. When the Sync API process stops between the change and the
 stored answer, the change is saved but the receipt stays `processing`. A retry with the same key
 then answers `409 idempotency-in-progress`, on every later attempt, and the operator never gets
-the answer of the change that succeeded.
+the answer of the change that succeeded. Sending the request again with a new key does not help
+either: for example, a credential create then answers `credential-exists` for the credential
+that the first attempt created.
 
 What is needed: after such a stop, a retry with the same key returns the stored answer, or runs
 the request again with the same result as the first attempt. The behaviour is the same for every

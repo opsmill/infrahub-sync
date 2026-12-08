@@ -15,14 +15,21 @@ uv run pytest tests/service -k "interrupted" -q
 Expected: one test per request of [the contract](contracts/retry-after-interruption.md), for
 each of these cases, all passing on SQLite:
 
-- The process stops after the change and before the answer, which the test simulates by
-  raising an error that is not an `Exception` (such as `KeyboardInterrupt`) at that point. The
-  retry with the same key returns the answer of an uninterrupted request. The test counts one
-  change and one acceptance event.
-- The process stops after the claim and before the change. Once the claim is older than the
-  reclaim age (a short age in the test), the retry runs the request as a first attempt.
-- A live first attempt is reclaimed and then reaches its transaction. Its commit fails, and the
-  test counts one change (the fence of research R3).
+A test simulates a stop by raising a test-only `ProcessStop(BaseException)` from a patched call.
+It is not an `Exception`, so no `except Exception` releases the receipt, as with a real stop.
+`KeyboardInterrupt` is not used, because pytest treats it as a user interrupt and stops the
+session.
+
+- **Stop after the commit, before the HTTP answer.** The retry with the same key returns the
+  stored answer, the same as an uninterrupted request. The test counts one change and one
+  acceptance event.
+- **Stop inside the transaction, after the change.** The change rolls back and the receipt stays
+  `processing`. Once the claim is older than the reclaim age (a short age in the test), the retry
+  runs the request as a first attempt.
+- **Stop after the claim, before the change.** Same result as the previous case.
+- **Late commit after a reclaim.** A first attempt is reclaimed, then reaches its transaction.
+  Its commit fails with `ReceiptClaimLostError`, it answers `409 idempotency-in-progress`, its
+  release leaves the second attempt's claim in place, and the test counts one change.
 
 ## 2. The live request keeps its protection (FR-006, SC-003)
 

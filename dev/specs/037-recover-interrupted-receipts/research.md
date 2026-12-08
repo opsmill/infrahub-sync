@@ -77,6 +77,22 @@ attempt saves a change (FR-004). The check locks the receipt row first, as
 `cancel_planned_run` locks the run row, so a reclaim and a commit never both succeed. The claim
 time is the existing `updated_at` column, so no column is added (FR-006, SC-003).
 
+**Details from the critique.**
+
+- `release_mutation` also takes the claim time and releases only a `processing` receipt with
+  that claim time. Without this, a first attempt that lost its claim would release the claim of
+  the attempt that reclaimed it (critique E1).
+- A commit that fails the check raises `ReceiptClaimLostError`. The service answers
+  `409 idempotency-in-progress` with the receipt's `mutation_id`, because a newer attempt holds
+  the key (E2).
+- The claim time is written with `isoformat(timespec="microseconds")` in UTC, so every value has
+  the same length and text comparison in SQL orders it correctly (E5).
+- Each reclaim is logged as `mutation receipt reclaimed`, with the receipt, the operation and
+  the age of the claim, and no secret (E8).
+- Several Sync API processes compare a claim time written by one clock with a cutoff computed by
+  another. Clock differences of seconds are small against 15 minutes, and the check, not the age,
+  prevents a double change (E3).
+
 **Alternatives considered.** A new column for an owner or a claim token: no gain over
 `updated_at`, which the claim already sets, and a column would need a schema change on stores
 that exist. A setting for the age: no operator need is known; a constant keeps the surface small.
@@ -108,6 +124,11 @@ changes the replay tests (SC-004).
 **Decision.** No new code path: the reclaim of R3 covers a stop between the claim and the intent
 write. A stop after the intent write keeps today's recovery by the cancellation deadline, which
 completes the receipt. The test of FR-011 covers both stops.
+
+Cancel completes its receipt without the check of R2 (`_complete_receipt_row`,
+`complete_mutation`), so after a reclaim two cancel attempts can both run. This is accepted:
+`request_execution_cancellation` reuses the first request time and a Prefect cancel of a flow run
+that is already cancelling changes nothing. A test runs two attempts (critique E4).
 
 ## R7. Other requests on a run (FR-008)
 
