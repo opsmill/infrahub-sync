@@ -1,0 +1,67 @@
+tests/service/test_config_routes.py
+  s_715001323f65d5::t_f3550d58904291 7,472,474-480,483,489-493,537-540,544-545,577,583-585,588,637-643
+  s_715001323f65d5::t_32ebed38e2bb2b 167,290
+tests/product_store/test_configs_service.py
+  s_715001323f65d5::t_32ebed38e2bb2b 529
+infrahub_sync/product_store/configs.py
+  s_715001323f65d5::t_e4621ee81e0ea4 920-921,923-924
+  s_715001323f65d5::t_339fb8fb811eaa 813-814
+  s_715001323f65d5::t_c26203f1fc045e 896-898,901
+  s_715001323f65d5::t_f2a01053187956 881-882
+  s_715001323f65d5::t_6c60d5070e1f5e 831-836,850-851,853-854
+  s_a92f64a5701aea::t_34fbc7b6258dd9 83,91,96,209-218
+dev/specs/037-recover-interrupted-receipts/tasks.md
+  s_715001323f65d5::t_c959179891b0df 71
+infrahub_sync/service/config_routes.py
+  s_715001323f65d5::t_1b51e03bc3e836 649-650,654-662,665,671-678,680-686,690-693,697-702
+  s_715001323f65d5::t_78292c91d498c6 367-368,373-374,385-386
+  s_715001323f65d5::t_dc0e2c82f8fc03 299-303
+  s_715001323f65d5::t_ee9e99d03fc55f 163,165,167,175,308,325,537,540,605
+  s_715001323f65d5::t_a858ec93c7d928 1
+  s_715001323f65d5::t_cb6f9dde424194 398-399,406-407,421-422
+  s_715001323f65d5::t_5144b0d2bb2ab8 38-40,44,812-861
+  s_715001323f65d5::t_9f90ecb3527d25 102-103
+  s_715001323f65d5::t_4eec01b11d259c 862-863
+tests/service/test_interrupted_configurations.py
+  s_715001323f65d5::t_e4c21129c46f0b 142
+  s_715001323f65d5::t_4c4fab5c486500 1-141,143-334
+infrahub_sync/product_store/store.py
+  s_715001323f65d5::t_cc52ef3d714d6b 4942-4950
+  s_715001323f65d5::t_5456cc90e9e49f 4841-4842,4851-4852
+  s_715001323f65d5::t_794815a6635d59 4585-4588
+  s_715001323f65d5::t_ce31d2fcf131a5 4808,4818-4819,4823-4826
+  s_715001323f65d5::t_1e12fc820d0d6d 8531-8532,8539-8541
+  s_715001323f65d5::t_1554b6bd1349d1 1593-1594,1607-1608
+  s_715001323f65d5::t_83780ae6e8569f 8555-8556,8572-8573
+  s_715001323f65d5::t_985df0c4a59f1a 4562-4563
+  s_715001323f65d5::t_c45410cb14e347 4896-4898
+  s_715001323f65d5::t_c13dba5e961468 8643-8644
+  s_715001323f65d5::t_371e8af1f9c9d9 4516,4525-4526,4537-4541,4546-4547
+  s_715001323f65d5::t_c0de32d9e476ac 8614-8615,8623-8625
+  s_715001323f65d5::t_54270c67ebd841 8664-8665
+  s_a92f64a5701aea::t_711959b4c9582e 4827,8542,8626
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "9f7134b46c5eb2852c74d096d8df22893d5723fc",
+  "prompts": {},
+  "sessions": {
+    "s_715001323f65d5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fc38f036-0db8-4300-b189-9084bca2efa4",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    },
+    "s_a92f64a5701aea": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b6646cdc-761f-49ae-8ecb-fd1a240d5946",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
