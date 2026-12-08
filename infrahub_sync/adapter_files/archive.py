@@ -263,7 +263,21 @@ def _open_checked(file: bytes | Path, limits: ArchiveLimits) -> Iterator[tuple[z
 def carried_distribution(
     distribution: PathDistribution, directory: str, present: frozenset[str]
 ) -> CarriedDistribution:
-    """Read the text files of one ``*.dist-info`` directory. This parses text and imports nothing."""
+    """Read the text files of one ``*.dist-info`` directory. This parses text and imports nothing.
+
+    Raises:
+        AdapterFileError: with the code ``adapter-file-unreadable``, when a metadata file is not
+            text or the metadata reader cannot parse it.
+    """
+    try:
+        return _read_distribution(distribution, directory, present)
+    except (ValueError, csv.Error):
+        msg = "a metadata file of a carried library cannot be read"
+        raise _unreadable(msg) from None
+
+
+def _read_distribution(distribution: PathDistribution, directory: str, present: frozenset[str]) -> CarriedDistribution:
+    """Read the text files of one ``*.dist-info`` directory, letting a decode or parse error through."""
     name: str | None = None
     version: str | None = None
     requires: tuple[str, ...] = ()
@@ -315,15 +329,10 @@ def read_archive(file: bytes | Path, limits: ArchiveLimits) -> ArchiveView:
                 if "/" in name and name.split("/", 1)[0].endswith(DIST_INFO_SUFFIX)
             }
         )
-        try:
-            distributions = tuple(
-                carried_distribution(PathDistribution(zipfile.Path(archive, f"{directory}/")), directory, present)
-                for directory in directories
-            )
-        except (ValueError, csv.Error):
-            # A metadata file that is not text, or that the metadata reader cannot parse.
-            msg = "a metadata file of a carried library in the adapter file cannot be read"
-            raise _unreadable(msg) from None
+        distributions = tuple(
+            carried_distribution(PathDistribution(zipfile.Path(archive, f"{directory}/")), directory, present)
+            for directory in directories
+        )
         return ArchiveView(
             members=names,
             declaration=declaration,
