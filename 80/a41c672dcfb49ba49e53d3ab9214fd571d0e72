@@ -1,0 +1,19 @@
+infrahub_sync/configuration/conversion_declarations.py
+  s_a92f64a5701aea::t_5e1275fa5086d3 65-66,103-104,115
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "80a41c672dcfb49ba49e53d3ab9214fd571d0e72",
+  "prompts": {},
+  "sessions": {
+    "s_a92f64a5701aea": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b6646cdc-761f-49ae-8ecb-fd1a240d5946",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
