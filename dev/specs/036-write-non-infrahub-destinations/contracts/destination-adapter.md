@@ -1,0 +1,45 @@
+# Contract: what a destination adapter outside Sync implements
+
+This is the contract between Sync and a destination adapter that lives in `opsmill/infrahub-sync-adapters` (design,
+"The contract between Sync and a destination adapter"). The Peering Manager adapter of the adapters specification
+implements it.
+
+## Declaration (`infrahub-sync-adapter.json`)
+
+```json
+{
+  "roles": ["source", "destination"],
+  "destination_write_operations": ["create", "update"],
+  "destination_schema_read": true
+}
+```
+
+The other fields are unchanged. See [declaration.md](./declaration.md) for the install checks.
+
+## Adapter class
+
+| Member | Kind | Signature | Called by |
+| --- | --- | --- | --- |
+| `read_destination_schema` | class method | `(package: ConfigurationPackage, branch: str \| None) -> Mapping[str, Any]` | a plan or sync run, the scheduled-start check, the destination check job |
+| `new_peer_resolver` | method | `() -> PeerResolver` | apply and resume, once per apply |
+| `apply_planned_operation` | method | `(*, operation: PlannedOperation, peers: PeerResolver) -> str` | apply and resume, once per operation; returns the node id |
+| `DestinationNodeReader` methods | methods | as in `infrahub_sync/plan/destination_check.py:77` | `verify` and resume |
+
+Rules:
+
+- `read_destination_schema` returns the snapshot shape documented at
+  `infrahub_sync/configuration/capabilities.py:35-41`, and raises `DestinationSchemaReadError` and nothing else for a
+  read that fails. It reads the token from `destination_token`. It performs I/O only when called.
+- `branch` is `None` for a destination without branches. Only Infrahub has branches.
+- `PeerResolver` is the Protocol of `infrahub_sync/plan/peer_resolver.py`.
+- The adapter builds its `DestinationBindingRecord` with `branch=None` when it has no branches.
+- A failed HTTP write raises an exception whose cause chain holds a `requests.HTTPError` or an
+  `httpx.HTTPStatusError` with its response, so that Sync can classify it ([failure-types.md](./failure-types.md)).
+
+## What Sync guarantees
+
+- Sync imports the adapter only in a run, the scheduled-start check and the destination check job, through the loader
+  of `infrahub_sync/adapter_files/loading.py` (spec 031 T281 for a destination).
+- Sync never calls `read_destination_schema` for an adapter whose declaration does not state
+  `destination_schema_read: true`.
+- Sync refuses a run whose destination class has no `read_destination_schema`, before any read.

@@ -1,0 +1,113 @@
+# Research: Sync writes to destinations other than Infrahub (Sync side)
+
+Each entry gives the decision, why, and what else was considered. The design leaves these points to the builder
+("Left to the builder") or the code check of 2026-12-08 found them.
+
+## R1. Declaration fields and their names
+
+- **Decision**: `destination_schema_read: bool` (default `false`) and `destination_write_operations` (default empty)
+  on every declaration. An installed declaration may state `["source"]`, `["destination"]` or
+  `["source", "destination"]`. `format_version` stays 1.
+- **Why**: the design asks for a yes/no field that registration reads without code (decision 7). Both fields are
+  optional with defaults, so every declaration installed today parses to the same facts. A declaration refuses
+  unknown fields (`infrahub_sync/adapter_files/declaration.py:175`), so an older Sync refuses an adapter that sets
+  the new fields; the adapter's `sync_versions` handles that, as it does for any new fact.
+- **Alternatives**: `format_version: 2` (rejected: no field changes meaning, and every installed declaration would
+  need a migration); naming the field `destination_schema` as in the design's example (rejected: it reads as a
+  schema, not as a yes/no fact).
+
+## R2. Name of the schema-read method
+
+- **Decision**: a class method `read_destination_schema(package, branch)` returning the JSON-native snapshot of
+  `DestinationSchemaAccessor` (`infrahub_sync/configuration/capabilities.py:35-42`).
+- **Why**: it has the signature of the accessor that Sync already calls, so the run calls the bound class method in
+  place of the table entry. A class method needs no adapter instance; the token comes from `destination_token`.
+- **Alternatives**: an instance method (rejected: the read happens before the adapter is built); a function named in
+  the declaration (rejected by the user, decision 7).
+
+## R3. The destination declaration at registration, and its recorded version
+
+- **Decision**: `RegistryDeclarationSource` reads the active version of the destination adapter as it does for the
+  source. Registration does not yet record the destination version in `configuration_version_adapters`.
+- **Why**: without the declaration, validation reports `missing-adapter` for every installed destination
+  (`infrahub_sync/product_store/adapter_versions.py:571-578`). Recording the destination version is spec 031 T278,
+  not decided yet; the plan pins the version at run time (decision 9).
+- **Alternatives**: keep the destination declaration packaged (rejected: the Sync package holds no adapter after
+  spec 031 FR-076).
+
+## R4. The capabilities invariant
+
+- **Decision**: `destination_schema_validation = destination_schema_read or accessor is not None`; an accessor
+  implies validation, but validation does not imply an accessor.
+- **Why**: in the Sync API process no adapter code is loaded, so no accessor exists for an installed destination
+  (design, "The capabilities invariant"). The Infrahub declaration in the Sync package cannot change in this work, so
+  its fact keeps coming from the `ADAPTER_CODE` entry.
+- **Alternatives**: add `destination_schema_read: true` to `infrahub.adapter.json` (rejected: decision 6 forbids
+  edits to `infrahub_sync/adapters/`; the Infrahub move adds it).
+
+## R5. How Sync knows a destination has no branches
+
+- **Decision**: only the Infrahub destination has branches, by adapter name. `destination_branch` returns `None` for
+  any other destination.
+- **Why**: branches, branch review and proposed changes exist only in Infrahub, and the non-goals exclude them
+  elsewhere. Sync already passes a branch only to an Infrahub destination (`infrahub_sync/utils.py:191`, `:334`).
+  Constitution VII asks for no abstraction without two real callers.
+- **Alternatives**: a declaration field `destination_branches` (rejected for now: a single destination would set it,
+  and the packaged Infrahub declaration cannot change here). If a second tool with branches becomes a destination,
+  the field can be added then.
+
+## R6. Classes of HTTP write failures
+
+- **Decision**: 400, 409 and 422 as `destination_rejected_write`; 401 and 403 unchanged; 404 as
+  `destination_peer_missing`; 5xx as a new type `destination_server_error`; timeouts and connection failures
+  unchanged. Only when the explicit chain holds `OperationApplyFailedError`, so a read failure keeps its class.
+- **Why**: the design lists these classes and leaves the exact status codes to the builder. 409 is the answer of a
+  Django REST Framework uniqueness conflict, which is a rejected payload. No existing type describes a server
+  error; `system_unreachable` would tell the operator to check the network. `FailureType` is client contract
+  (`infrahub_sync/client/models.py:1478`), so the new type is documented in
+  [contracts/failure-types.md](./contracts/failure-types.md).
+- **Alternatives**: map 5xx to `system_unreachable` (rejected: not true); map 404 to `destination_rejected_write`
+  (rejected: the design names a missing peer).
+
+## R7. The converter
+
+- **Decision**: the converter reads the destination declaration from the Sync API as it reads the source one, and
+  refuses a destination only when that declaration does not state the role `destination`. It fills IP namespaces
+  from the live schema only for an Infrahub destination.
+- **Why**: decision 12. Removing only the refusal at `conversion.py:503` is not enough: the next branch would refuse
+  the destination as not registered, because the converter reads only the source declaration
+  (`conversion.py:499-507`, `conversion_declarations.py:109-135`).
+
+## R8. Mechanism of the worker-job schema check
+
+- **Decision**: a new table of destination check jobs in the product store, and a new stage `destination-check` of
+  the existing service flow, submitted to the existing work pool. The job has its own claim proof, which the worker
+  credential route accepts like the proof of a run execution claim. The two `/validate` routes answer `202` with the
+  job when destination checks are requested; `GET /configs/checks/{check_id}` returns the state and the result.
+- **Why**: the Sync API cannot import adapter code (decision 8). The service flow and the work pool already carry
+  every worker task, with liveness and cancellation. Spec 032 FR-004 binds credential release to the proof of a
+  claim, so the job needs one.
+- **Alternatives**: a run record per check (rejected: it would appear in the run list and history); a LISTEN/NOTIFY
+  channel claimed by workers, as for pre-heat (rejected: pre-heat has no result to return and no credential); keep
+  Infrahub synchronous and queue only the others (rejected: the design applies the job to every destination).
+
+## R9. Passing the destination classes to a run before T281
+
+- **Decision**: a `registered_destination` parameter of `build_runtime_model_plan`, the twin of
+  `registered_source` (`infrahub_sync/runtime_schema/worker.py:88`).
+- **Why**: the design says 036 tests with the destination classes passed in directly. The parameter is the seam
+  that T281 fills, so 036 does not build the loading.
+
+## R10. The plan fingerprint of an Infrahub destination
+
+- **Decision**: no change to `canonical_consumed_schema_projection` (`infrahub_sync/runtime_schema/projection.py`) or
+  to the binding of an Infrahub plan. A test records the current values first (plan step 0).
+- **Why**: anti-goal. The destination version is pinned outside the checksummed content (assumption on T278).
+
+## R11. Constitution Principle I for a destination without branches
+
+- **Decision**: no amendment in this work. A schedule for a destination without branches can use only the write
+  target `default-branch`, which writes to the destination directly; creating the schedule is the approval, as for
+  Infrahub's default branch.
+- **Why**: project 1 is amending Principle I at the same time; a second amendment would collide. The note is raised
+  for the product owner after the rebase on 035.
