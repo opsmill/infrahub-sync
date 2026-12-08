@@ -181,7 +181,7 @@ The run through the installed adapter version is T029, blocked on T281.
 
 Independent test: T001, plus the payload check.
 
-- [ ] T018 [P] [US2] Test that the payload field check before dispatch still runs for Infrahub and is skipped for the
+- [X] T018 [P] [US2] Test that the payload field check before dispatch still runs for Infrahub and is skipped for the
   T002 destination (FR-017) in `tests/test_potenda_check_plan.py`. No code change in
   `infrahub_sync/potenda/__init__.py:261-285`.
 - [ ] T019 [US2] Run T001 and the full unit tier after Phases 3 and 4, and record the result in
