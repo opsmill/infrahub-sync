@@ -646,7 +646,11 @@ class RunService:  # pylint: disable=too-many-public-methods  # the routes and t
             stored_fields,
             blocks=STAGE_CREDENTIAL_BLOCKS.get(stage, CREDENTIAL_BLOCKS),
             declarations=declarations_of_configuration(
-                self._projection, package.configuration.source.name, run_id=run_id, fallback=_DECLARATIONS
+                self._projection,
+                package.configuration.source.name,
+                destination_name=package.configuration.destination.name,
+                run_id=run_id,
+                fallback=_DECLARATIONS,
             ),
         )
         return findings[0] if findings else None

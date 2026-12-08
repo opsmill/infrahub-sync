@@ -1,0 +1,175 @@
+"""The declaration of an installed destination adapter at registration (spec 036, T008, FR-010, FR-011, SC-003).
+
+Registration and the configuration check read the declaration of the active version of the
+destination adapter, as they do for the source adapter. A destination with no active version is
+`missing-adapter`. The registration records the validation with the source version only: rows for
+the destination version wait for spec 031 T278 (research R3). No module of an adapter is imported.
+
+The source is the test adapter `sample`, installed; the destination is `peeringmanager`. The tests
+keep the rules of a deployment (`registered_declarations_only`), so no declaration comes from the
+copies of the adapter projects that `tests/conftest.py` otherwise adds.
+"""
+
+from __future__ import annotations
+
+import sys
+from datetime import datetime, timezone
+from typing import TYPE_CHECKING, Any
+
+import pytest
+
+from infrahub_sync.configuration import schema_validation
+from infrahub_sync.configuration.schema_validation import DestinationSchemaOptions
+from infrahub_sync.product_store import RunAdapterUse
+from infrahub_sync.product_store import configs as configs_service
+from infrahub_sync.product_store.adapter_versions import ValidatedAdapter, declarations_of_configuration
+from infrahub_sync.product_store.store import local_product_projection
+from tests.helpers.installed_destination import (
+    PEERINGMANAGER,
+    PEERINGMANAGER_MODULE,
+    install_peeringmanager,
+    source_only_declaration,
+)
+from tests.product_store.sample_adapters import SAMPLE, install_samples, sample_package_data
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
+    from pathlib import Path
+
+    from infrahub_sync.product_store import ActiveVersion, AdapterVersion, ProductProjection
+
+pytestmark = pytest.mark.registered_declarations_only
+
+_ADAPTER_MODULES = (PEERINGMANAGER_MODULE, "infrahub_sync_sample")
+
+
+def _adapter_modules() -> set[str]:
+    return {name for name in sys.modules if any(name == top or name.startswith(f"{top}.") for top in _ADAPTER_MODULES)}
+
+
+@pytest.fixture
+def projection(tmp_path: Path) -> Iterator[ProductProjection]:
+    """A local store with the test source adapter installed; each case adds what it needs of `peeringmanager`."""
+    before = _adapter_modules()
+    store = local_product_projection(tmp_path.resolve())
+    install_samples(store, "1.1.0")
+    yield store
+    # FR-011: neither the registration nor the check imported the code of an adapter.
+    assert _adapter_modules() == before
+
+
+def _package(**destination_settings: Any) -> dict[str, Any]:  # noqa: ANN401
+    data = sample_package_data("to-peering-manager")
+    data["configuration"]["destination"] = {
+        "name": PEERINGMANAGER,
+        "settings": {"url": "https://peering-manager.example", "auth_method": "none", **destination_settings},
+    }
+    return data
+
+
+def _refusal(projection: ProductProjection, data: dict[str, Any]) -> list[tuple[str, str]]:
+    with pytest.raises(configs_service.ConfigsValidationError) as refused:
+        configs_service.register(package=data, projection=projection)
+    return [(finding.code, finding.location) for finding in refused.value.findings if finding.severity == "error"]
+
+
+def test_a_destination_that_declares_the_role_registers_without_an_error_finding(
+    projection: ProductProjection,
+) -> None:
+    install_peeringmanager(projection)
+
+    registered = configs_service.register(package=_package(), projection=projection)
+    check = configs_service.check_package(
+        package=_package(), projection=projection, destination_schema=DestinationSchemaOptions()
+    )
+
+    assert [finding for finding in check.findings if finding.severity == "error"] == []
+    # The destination declares the schema read; this process holds no schema read for it.
+    assert check.destination_read == configs_service.DESTINATION_READ_NOT_READ
+    assert [(ref.name, ref.version) for ref in registered.version.validated_with] == [(SAMPLE, "1.1.0")]
+
+
+def test_the_declarations_of_a_package_validate_with_the_source_version_only(projection: ProductProjection) -> None:
+    install_peeringmanager(projection)
+
+    declarations = projection.new_configuration_declarations(SAMPLE, destination_name=PEERINGMANAGER)
+
+    destination = declarations.get(PEERINGMANAGER)
+    assert destination is not None
+    assert "destination" in destination.roles
+    assert declarations.validated == ValidatedAdapter(SAMPLE, "1.1.0")
+
+
+class _RunThatLoaded:
+    """The registry of ``projection``, with a run that recorded the source version 1.0.0 when it loaded it."""
+
+    def __init__(self, projection: ProductProjection) -> None:
+        self._projection = projection
+
+    def read_adapter_version(self, adapter_name: str, adapter_version: str) -> AdapterVersion | None:
+        return self._projection.read_adapter_version(adapter_name, adapter_version)
+
+    def read_active_version(self, adapter_name: str) -> ActiveVersion | None:
+        return self._projection.read_active_version(adapter_name)
+
+    @staticmethod
+    def read_run_adapter_use(run_id: str) -> RunAdapterUse | None:
+        return RunAdapterUse(
+            run_id=run_id,
+            role="source",
+            adapter_name=SAMPLE,
+            adapter_version="1.0.0",
+            sha256="0" * 64,
+            recorded_at=datetime(2026, 12, 8, tzinfo=timezone.utc),
+        )
+
+
+def test_a_run_reads_the_source_version_it_loaded_and_the_active_destination_version(
+    projection: ProductProjection,
+) -> None:
+    install_samples(projection, "1.0.0", "1.1.0")
+    install_peeringmanager(projection)
+
+    declarations = declarations_of_configuration(
+        _RunThatLoaded(projection), SAMPLE, destination_name=PEERINGMANAGER, run_id="run-1"
+    )
+
+    assert declarations.validated == ValidatedAdapter(SAMPLE, "1.0.0")
+    destination = declarations.get(PEERINGMANAGER)
+    assert destination is not None
+    assert "destination" in destination.roles
+
+
+def test_a_destination_with_no_active_version_is_a_missing_adapter(projection: ProductProjection) -> None:
+    assert _refusal(projection, _package()) == [("missing-adapter", "/configuration/destination")]
+
+
+def test_a_destination_whose_declaration_has_the_source_role_only_is_refused_for_the_role(
+    projection: ProductProjection,
+) -> None:
+    install_peeringmanager(projection, source_only_declaration())
+
+    assert _refusal(projection, _package()) == [("adapter-role-mismatch", "/configuration/destination")]
+
+
+def test_a_requested_delete_is_an_unsupported_destination_write(
+    projection: ProductProjection, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Under the supported live-sync profile no configuration requests `delete` (SKIP_UNMATCHED_DST is
+    # invariant, SYNC-78), so the requested operations are replaced to state it.
+    monkeypatch.setattr(
+        schema_validation,
+        "requested_destination_write_operations",
+        lambda _flags: frozenset({"create", "update", "delete"}),
+    )
+    install_peeringmanager(projection)
+
+    check = configs_service.check_package(
+        package=_package(), projection=projection, destination_schema=DestinationSchemaOptions()
+    )
+
+    assert [(finding.code, finding.location) for finding in check.findings if finding.severity == "error"] == [
+        ("unsupported-destination-write", "/configuration/destination")
+    ]
+    (unsupported,) = (finding for finding in check.findings if finding.code == "unsupported-destination-write")
+    assert unsupported.message.endswith(": delete")

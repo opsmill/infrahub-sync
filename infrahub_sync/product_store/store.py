@@ -8722,7 +8722,11 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
         source = (
             declarations
             if isinstance(declarations, RegistryDeclarationSource)
-            else self.new_configuration_declarations(package.configuration.source.name, fallback=declarations)
+            else self.new_configuration_declarations(
+                package.configuration.source.name,
+                destination_name=package.configuration.destination.name,
+                fallback=declarations,
+            )
         )
         validate_package_credentials(package, declarations=source)
         actor, reason = _redacted_registration(registered_by, registration_reason, secrets)
@@ -8738,31 +8742,46 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
         )
 
     def new_configuration_declarations(
-        self, source_name: str, *, fallback: DeclarationSource | None = None
+        self,
+        source_name: str,
+        *,
+        destination_name: str | None = None,
+        fallback: DeclarationSource | None = None,
     ) -> RegistryDeclarationSource:
         """Return the declarations that a package of a new configuration is validated with.
 
-        The adapter that ``source_name`` names gets its active version. ``fallback`` gives every
-        other declaration; without it, the declarations stored in the Sync package are used.
+        The adapter that ``source_name`` names gets its active version, and so does the adapter
+        that ``destination_name`` names when it is not part of Sync (spec 036, FR-010).
+        ``fallback`` gives every other declaration; without it, the declarations stored in the
+        Sync package are used.
         """
         return RegistryDeclarationSource.for_package(
-            self, source_name, fallback=PACKAGED_DECLARATIONS if fallback is None else fallback
+            self,
+            source_name,
+            destination_name=destination_name,
+            fallback=PACKAGED_DECLARATIONS if fallback is None else fallback,
         )
 
     def configuration_declarations(
         self,
         source_name: str,
         *,
+        destination_name: str | None = None,
         fallback: DeclarationSource | None = None,
     ) -> RegistryDeclarationSource:
         """Return the declarations that a package of an existing configuration is validated with.
 
         The adapter that ``source_name`` names gets its active version, whatever adapter an
-        earlier version of the configuration named. ``fallback`` gives every other declaration;
-        without it, the declarations stored in the Sync package are used.
+        earlier version of the configuration named, and so does the adapter that
+        ``destination_name`` names when it is not part of Sync (spec 036, FR-010). ``fallback``
+        gives every other declaration; without it, the declarations stored in the Sync package
+        are used.
         """
         return RegistryDeclarationSource.for_package(
-            self, source_name, fallback=PACKAGED_DECLARATIONS if fallback is None else fallback
+            self,
+            source_name,
+            destination_name=destination_name,
+            fallback=PACKAGED_DECLARATIONS if fallback is None else fallback,
         )
 
     def add_configuration_version(
@@ -8812,7 +8831,11 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
         else:
             if not self._records.configuration_exists(config_id):
                 raise ConfigurationNotFoundError(_unavailable_configuration(config_id))
-            source = self.configuration_declarations(package.configuration.source.name, fallback=declarations)
+            source = self.configuration_declarations(
+                package.configuration.source.name,
+                destination_name=package.configuration.destination.name,
+                fallback=declarations,
+            )
         validate_package_credentials(package, declarations=source)
         if not self._records.configuration_exists(config_id):
             raise ConfigurationNotFoundError(_unavailable_configuration(config_id))

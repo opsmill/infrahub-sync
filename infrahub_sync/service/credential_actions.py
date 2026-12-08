@@ -659,7 +659,11 @@ class CredentialActions:
         """
         adapter = getattr(package.configuration, block)
         declarations = declarations_of_configuration(
-            self._access.projection, package.configuration.source.name, run_id=run_id, fallback=_DECLARATIONS
+            self._access.projection,
+            package.configuration.source.name,
+            destination_name=package.configuration.destination.name,
+            run_id=run_id,
+            fallback=_DECLARATIONS,
         )
         try:
             needed = credential_field_map(adapter.name, adapter.settings or {}, declarations=declarations).fields

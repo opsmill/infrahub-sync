@@ -91,14 +91,14 @@ each phase ends with `uv run invoke tests.tests-unit`. Each user-visible change 
 Placed first among the stories because every other story needs a registered configuration. Independent test: the
 acceptance scenarios of User Story 3 against stored declarations, with no adapter module imported.
 
-- [ ] T008 [P] [US3] Test the destination declaration at registration (FR-010, FR-011, SC-003) in
+- [X] T008 [P] [US3] Test the destination declaration at registration (FR-010, FR-011, SC-003) in
   `tests/product_store/test_destination_declaration_source.py`: with an active version of `peeringmanager` that
   declares the destination facts (T002 fixture), registration of a package whose destination is `peeringmanager`
   has no error finding; with no active version, the finding is `missing-adapter` at `/configuration/destination`;
   with a declaration of role `source` only, the existing role finding of `infrahub_sync/configuration/validation.py:464`;
   a requested `delete` gives the unsupported write finding; no module of the test adapter is in `sys.modules` after
   each case. `validated` still names the source version only (R3).
-- [ ] T009 [US3] Implement T008 in `infrahub_sync/product_store/adapter_versions.py` (`RegistryDeclarationSource`,
+- [X] T009 [US3] Implement T008 in `infrahub_sync/product_store/adapter_versions.py` (`RegistryDeclarationSource`,
   lines 530-590; step 3): read the active version of the destination adapter when the destination name is not in
   `SYNC_ADAPTER_NAMES` and differs from the source; `for_package` takes the destination name. Do the same in
   `declarations_of_configuration` (lines 597-623), which the credential release and the run use

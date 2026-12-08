@@ -841,7 +841,11 @@ def register(
     parsed = _parse(package)
     # Built once: the validation, the findings of a refusal and the transaction of the store
     # all read the same adapter version.
-    source = projection.new_configuration_declarations(parsed.configuration.source.name, fallback=declarations)
+    source = projection.new_configuration_declarations(
+        parsed.configuration.source.name,
+        destination_name=parsed.configuration.destination.name,
+        fallback=declarations,
+    )
     answered: list[ConfigurationSummary] = []
     if answer is not None:
         body_for = answer.body_for
@@ -921,7 +925,11 @@ def create_version(
     try:
         # Built once: the validation, the findings of a refusal and the transaction of the store
         # all read the same adapter version.
-        source = projection.configuration_declarations(parsed.configuration.source.name, fallback=declarations)
+        source = projection.configuration_declarations(
+            parsed.configuration.source.name,
+            destination_name=parsed.configuration.destination.name,
+            fallback=declarations,
+        )
         version, created = projection.add_configuration_version(
             config_id,
             parsed,
@@ -1167,7 +1175,11 @@ def validate(
         secrets=secrets,
         projection=projection,
         # The active version of the adapter that the stored version names.
-        declarations=projection.configuration_declarations(parsed.configuration.source.name, fallback=declarations),
+        declarations=projection.configuration_declarations(
+            parsed.configuration.source.name,
+            destination_name=parsed.configuration.destination.name,
+            fallback=declarations,
+        ),
     )
     return ValidationReport(
         config_id=stored.config_id,
@@ -1220,7 +1232,11 @@ def check_package(
     if destination_schema is not None:
         _require_argument_type(destination_schema, name="destination_schema", expected=DestinationSchemaOptions)
     parsed = _parse(package)
-    source = projection.new_configuration_declarations(parsed.configuration.source.name, fallback=declarations)
+    source = projection.new_configuration_declarations(
+        parsed.configuration.source.name,
+        destination_name=parsed.configuration.destination.name,
+        fallback=declarations,
+    )
     try:
         validate_package_credentials(parsed, declarations=source)
         # Registration refuses a package whose named stored credential cannot serve its block

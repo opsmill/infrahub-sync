@@ -544,16 +544,21 @@ class RegistryDeclarationSource:
 
     For the adapter that the source of the package names, the declaration is the one of its
     active version (FR-022). A source adapter with no active version has no
-    declaration, so validation reports ``missing-adapter`` (FR-025). Every other name, which is
-    the destination adapter, gets its declaration from ``fallback``: the Sync package unless the
-    caller gives another source. The Infrahub adapter is part of Sync and always comes from
-    ``fallback``, also as a source (FR-022b).
+    declaration, so validation reports ``missing-adapter`` (FR-025). The destination adapter
+    named by ``destination_name``, when it is not part of Sync and is not the source adapter,
+    gets the declaration of its active version too (spec 036, FR-010); with no active version it
+    has none, and validation reports ``missing-adapter``. Every other name gets its declaration
+    from ``fallback``: the Sync package unless the caller gives another source. The Infrahub
+    adapter is part of Sync and always comes from ``fallback``, as a source and as a destination
+    (FR-022b).
 
     Build one with :meth:`for_package`. The object reads
     the registry once, when it is built, so every reader of one request sees one adapter version.
-    ``validated`` is that version in the form that the store transaction takes: the transaction
-    refuses the registration when the active version is another one by then
-    (``ConfigurationAdapterChangedError``, ``409 config-adapter-changed``).
+    ``validated`` is the version of the source adapter in the form that the store transaction
+    takes: the transaction refuses the registration when the active version is another one by then
+    (``ConfigurationAdapterChangedError``, ``409 config-adapter-changed``). The version of the
+    destination adapter is not part of ``validated``: recording it waits for spec 031 T278
+    (spec 036, research R3).
     """
 
     def __init__(
@@ -561,12 +566,18 @@ class RegistryDeclarationSource:
         source_name: str,
         *,
         version: AdapterVersion | None = None,
+        destination_name: str | None = None,
+        destination_version: AdapterVersion | None = None,
         fallback: DeclarationSource = PACKAGED_DECLARATIONS,
     ) -> None:
         self._source_name = source_name
         self._version = version
         self._fallback = fallback
         self._declaration = None if version is None else declaration_of(version)
+        # The destination is read from the registry only when it is an installed adapter other
+        # than the source; otherwise `get` answers for it as for any other name.
+        self._destination_name = destination_name if _installed_destination(source_name, destination_name) else None
+        self._destination_declaration = None if destination_version is None else declaration_of(destination_version)
 
     @property
     def adapter_version(self) -> AdapterVersion | None:
@@ -583,12 +594,16 @@ class RegistryDeclarationSource:
     def get(self, name: str) -> AdapterDeclaration | None:
         """Return the declaration with exactly this name, or ``None``.
 
-        ``None`` for the source adapter means that the adapter has no active version: validation
-        then reports ``missing-adapter``.
+        ``None`` for the source adapter, or for an installed destination adapter, means that the
+        adapter has no active version: validation then reports ``missing-adapter``.
         """
-        if name != self._source_name or name in SYNC_ADAPTER_NAMES:
+        if name in SYNC_ADAPTER_NAMES:
             return self._fallback.get(name)
-        return self._declaration
+        if name == self._source_name:
+            return self._declaration
+        if name == self._destination_name:
+            return self._destination_declaration
+        return self._fallback.get(name)
 
     @classmethod
     def for_package(
@@ -596,20 +611,45 @@ class RegistryDeclarationSource:
         reader: AdapterRegistryReader,
         source_name: str,
         *,
+        destination_name: str | None,
         fallback: DeclarationSource = PACKAGED_DECLARATIONS,
     ) -> RegistryDeclarationSource:
         """Return the declarations for a package, of a new configuration or of an existing one.
 
         The source adapter gets its active version, whatever adapter an earlier version of the
-        configuration named (FR-022).
+        configuration named (FR-022). The destination adapter ``destination_name`` gets its active
+        version when it is not part of Sync and is not the source adapter (spec 036, FR-010).
         """
-        return cls(source_name, version=active_adapter_version(reader, source_name), fallback=fallback)
+        return cls(
+            source_name,
+            version=active_adapter_version(reader, source_name),
+            destination_name=destination_name,
+            destination_version=_active_destination_version(reader, source_name, destination_name),
+            fallback=fallback,
+        )
+
+
+def _installed_destination(source_name: str, destination_name: str | None) -> bool:
+    """Return whether the destination adapter is read from the registry: not part of Sync, not the source."""
+    return (
+        destination_name is not None and destination_name not in SYNC_ADAPTER_NAMES and destination_name != source_name
+    )
+
+
+def _active_destination_version(
+    reader: ActiveVersionReader, source_name: str, destination_name: str | None
+) -> AdapterVersion | None:
+    """Return the active version of an installed destination adapter, or ``None``."""
+    if destination_name is None or not _installed_destination(source_name, destination_name):
+        return None
+    return active_adapter_version(reader, destination_name)
 
 
 def declarations_of_configuration(
     reader: AdapterRegistryReader,
     source_name: str,
     *,
+    destination_name: str | None = None,
     run_id: str | None = None,
     fallback: DeclarationSource = PACKAGED_DECLARATIONS,
 ) -> RegistryDeclarationSource:
@@ -626,10 +666,22 @@ def declarations_of_configuration(
     - Otherwise: the declaration of the active version of the adapter, and the declarations of
       ``fallback`` for an adapter that has none. This is what a reader gets before the run
       starts its plan, for example when the run is created.
+
+    The destination adapter ``destination_name``, when it is not part of Sync and is not the source
+    adapter, gets the declaration of its active version in both cases: a run records the adapter
+    version of its source only (spec 036, research R3).
     """
     used = None if run_id is None else reader.read_run_adapter_use(run_id)
     if used is not None and used.adapter_name == source_name and source_name not in SYNC_ADAPTER_NAMES:
         loaded = reader.read_adapter_version(used.adapter_name, used.adapter_version)
         if loaded is not None:
-            return RegistryDeclarationSource(source_name, version=loaded, fallback=fallback)
-    return RegistryDeclarationSource.for_package(reader, source_name, fallback=fallback)
+            return RegistryDeclarationSource(
+                source_name,
+                version=loaded,
+                destination_name=destination_name,
+                destination_version=_active_destination_version(reader, source_name, destination_name),
+                fallback=fallback,
+            )
+    return RegistryDeclarationSource.for_package(
+        reader, source_name, destination_name=destination_name, fallback=fallback
+    )

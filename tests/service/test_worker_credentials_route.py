@@ -31,7 +31,9 @@ from infrahub_sync.service.auth import apply_worker_account
 from infrahub_sync.service.credential_crypto import CredentialCipher
 from infrahub_sync.service.orchestration import Submission
 from tests.configuration.validation_packages import package_data
+from tests.helpers.installed_destination import PEERINGMANAGER, install_peeringmanager
 from tests.helpers.stored_credentials import TEST_ENCRYPTION_KEY, create_stored_credential
+from tests.product_store.sample_adapters import install_samples, sample_package_data
 from tests.service import account_api
 from tests.service.account_api import ADMIN_TOKEN, AccountApi, bearer, build_account_api
 
@@ -85,13 +87,18 @@ class Released:
         create_stored_credential(self.api.store, SOURCE_CREDENTIAL, {"token": SOURCE_TOKEN})
         create_stored_credential(self.api.store, DESTINATION_CREDENTIAL, {"token": DESTINATION_TOKEN})
 
-    def run(self, *, stage: str = "plan", claimed: bool = True) -> tuple[str, str]:
-        """Create a plan run, and return its identifier and the identifier of its execution."""
+    def run(
+        self, *, stage: str = "plan", claimed: bool = True, package: dict[str, Any] | None = None
+    ) -> tuple[str, str]:
+        """Create a plan run, and return its identifier and the identifier of its execution.
+
+        The first call registers ``package``, by default the package of :func:`_package`.
+        """
         if self._version is None:
             registered = self.api.client.post(
                 "/configs",
                 headers={**bearer(ADMIN_TOKEN), "Idempotency-Key": "register-for-release"},
-                json={"package": _package(), "reason": "register"},
+                json={"package": _package() if package is None else package, "reason": "register"},
             )
             assert registered.status_code == 201, registered.json()["error"]["code"]
             self._version = registered.json()["version"]
@@ -473,6 +480,36 @@ def test_a_credential_name_that_equals_a_released_value_stays_intact(released: R
     ]
     (line,) = [line for line in logs if line["event"] == "credential.released"]
     assert [entry["name"] for entry in line["credentials"]] == [DESTINATION_CREDENTIAL, SOURCE_CREDENTIAL]
+
+
+@pytest.mark.registered_declarations_only
+def test_the_credential_of_an_installed_destination_is_released_with_the_fields_of_its_declaration(
+    released: Released,
+) -> None:
+    """Spec 036, T009: the fields come from the active version of `peeringmanager`, the destination adapter.
+
+    With `auth_method: basic`, its declaration needs `username` and `password`. Only the installed
+    version declares the adapter: the Sync package holds no declaration of `peeringmanager`.
+    """
+    store = released.api.store
+    install_samples(store, "1.1.0")
+    install_peeringmanager(store)
+    create_stored_credential(store, DESTINATION_CREDENTIAL, {"username": "sync", "password": DESTINATION_TOKEN})
+    data = sample_package_data("to-peering-manager")
+    data["configuration"]["destination"] = {
+        "name": PEERINGMANAGER,
+        "credential": DESTINATION_CREDENTIAL,
+        "settings": {"url": "https://peering-manager.example", "auth_method": "basic"},
+    }
+    run_id, flow_run_id = released.run(package=data)
+
+    response = released.release(run_id, flow_run_id)
+
+    assert response.status_code == 200, response.json()["error"]["code"]
+    blocks = response.json()["blocks"]
+    assert sorted(blocks) == ["destination"]
+    assert sorted(blocks["destination"]["fields"]) == ["password", "username"]
+    assert _digest(blocks["destination"]["fields"]["password"]) == _digest(DESTINATION_TOKEN)
 
 
 def test_a_missing_credential_is_refused_and_names_the_block(released: Released) -> None:
