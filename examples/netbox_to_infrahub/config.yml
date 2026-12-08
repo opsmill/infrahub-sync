@@ -43,7 +43,6 @@ destination:
   credential: infrahub-token
   settings:
     url: "http://localhost:8000"
-    parallel_read_kinds: [InterfacePhysical]
 
 # This file is the `configuration` body of package.yml, byte for byte. Each
 # block names a stored credential. The Sync API stores the value and releases
