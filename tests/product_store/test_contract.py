@@ -11,7 +11,7 @@ import subprocess  # noqa: S404 - fixed local interpreter probes restart durabil
 import sys
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta, timezone
 from hashlib import sha256
 from itertools import count
 from pathlib import Path
@@ -291,7 +291,7 @@ class _CursorAdapter:
 class _ConnectionAdapter:
     def __init__(self, path: Path) -> None:
         self._connection = sqlite3.connect(path)
-        self._connection.create_function("clock_timestamp", 0, lambda: datetime.now(timezone.utc).isoformat())
+        self._connection.create_function("clock_timestamp", 0, lambda: datetime.now(UTC).isoformat())
         # The install transaction notifies the workers on PostgreSQL (spec 031, T254); SQLite has no `pg_notify`.
         self._connection.create_function("pg_notify", 2, lambda _channel, _payload: None)
         self._connection.execute("PRAGMA foreign_keys = ON")
@@ -548,7 +548,7 @@ def _run(run_id: str = "run-001", *, links: tuple[PrefectExecutionLink, ...] = (
         configuration_reference="sha256:configuration",
         actor="operator@example.com",
         audit_links=("ticket:change-42",),
-        started_at=datetime(2026, 8, 8, 12, tzinfo=timezone.utc),
+        started_at=datetime(2026, 8, 8, 12, tzinfo=UTC),
         phase="planning",
         prefect_executions=links,
     )
@@ -556,7 +556,7 @@ def _run(run_id: str = "run-001", *, links: tuple[PrefectExecutionLink, ...] = (
 
 def test_registered_run_binding_is_all_or_none_and_survives_restart(tmp_path: Path) -> None:
     """A registered run retains its exact immutable package identity."""
-    started_at = datetime(2026, 8, 8, 12, tzinfo=timezone.utc)
+    started_at = datetime(2026, 8, 8, 12, tzinfo=UTC)
     bound = ProductRun(
         run_id="bound-run-001",
         operation="plan",
@@ -603,7 +603,7 @@ def _artifact_reference(
         size=len(data),
         object_key=f"{base}/{object_basename}",
         manifest_key=f"{base}{'/manifest' if separate_manifest_directory else ''}/{manifest_basename}",
-        created_at=datetime.now(timezone.utc),
+        created_at=datetime.now(UTC),
     )
 
 
@@ -616,7 +616,7 @@ def _receipt(  # noqa: PLR0913 - receipt factory exposes contract dimensions.
     operation: str = "plan",
     target_run_id: str | None = None,
 ) -> MutationReceipt:
-    now = datetime(2026, 8, 10, 12, tzinfo=timezone.utc)
+    now = datetime(2026, 8, 10, 12, tzinfo=UTC)
     return MutationReceipt(
         receipt_id=receipt_id,
         actor="operator@example.com",
@@ -958,7 +958,7 @@ def test_receipt_storage_allows_configuration_receipts_and_enforces_resource_ide
     assert after_restart.value.run_id == run_receipt.run_id
     assert after_restart.value.prefect_key == run_receipt.prefect_key
 
-    now = datetime(2026, 8, 10, 12, tzinfo=timezone.utc)
+    now = datetime(2026, 8, 10, 12, tzinfo=UTC)
     configuration_receipt = MutationReceipt(
         receipt_id="configuration-mutation-001",
         actor="operator@example.com",
@@ -1118,7 +1118,7 @@ def test_receipt_completion_and_audit_are_durable_and_secret_safe(provider: Prod
             operation="plan",
             reason=token,
             outcome="accepted",
-            created_at=datetime.now(timezone.utc),
+            created_at=datetime.now(UTC),
         ),
         secrets=(token,),
     )
@@ -1197,7 +1197,7 @@ def test_every_prefect_link_field_and_multiple_attempts_round_trip(provider: Pro
             purpose="plan",
             attempt=1,
             last_observed_state="Failed",
-            last_observed_at=datetime(2026, 8, 8, 12, 1, tzinfo=timezone.utc),
+            last_observed_at=datetime(2026, 8, 8, 12, 1, tzinfo=UTC),
         ),
         PrefectExecutionLink(
             flow_run_id="flow-plan-attempt-2",
@@ -1205,7 +1205,7 @@ def test_every_prefect_link_field_and_multiple_attempts_round_trip(provider: Pro
             purpose="plan-retry",
             attempt=2,
             last_observed_state="Completed",
-            last_observed_at=datetime(2026, 8, 8, 12, 2, tzinfo=timezone.utc),
+            last_observed_at=datetime(2026, 8, 8, 12, 2, tzinfo=UTC),
         ),
         PrefectExecutionLink(
             flow_run_id="flow-apply-attempt-1",
@@ -1229,7 +1229,7 @@ def test_every_prefect_link_field_and_multiple_attempts_round_trip(provider: Pro
 
 def test_execution_link_requires_complete_claim_and_terminal_verdicts() -> None:
     """Liveness fields have exact all-or-none boundaries before persistence."""
-    now = datetime(2026, 8, 29, tzinfo=timezone.utc)
+    now = datetime(2026, 8, 29, tzinfo=UTC)
     with pytest.raises(ValidationError, match="claim"):
         PrefectExecutionLink(flow_run_id="flow", purpose="plan", attempt=1, submitted_at=now, claimed_at=now)
     with pytest.raises(ValidationError, match="terminal"):
@@ -1252,7 +1252,7 @@ def test_execution_link_requires_complete_claim_and_terminal_verdicts() -> None:
 def test_execution_link_timestamp_admission_refuses_coercible_integers(field: str) -> None:
     """Every execution timestamp closes Pydantic's epoch-integer coercion path."""
     invalid_timestamp = 1_777_469_600
-    now = datetime(2026, 8, 29, tzinfo=timezone.utc)
+    now = datetime(2026, 8, 29, tzinfo=UTC)
     payload: dict[str, object] = {
         "flow_run_id": "flow",
         "purpose": "plan",
@@ -1291,15 +1291,15 @@ def test_execution_link_explicitly_hydrates_exact_persisted_iso_timestamps() -> 
         }
     )
 
-    assert link.last_observed_at == datetime(2026, 8, 29, 12, tzinfo=timezone.utc)
-    assert link.submitted_at == datetime(2026, 8, 29, 12, tzinfo=timezone.utc)
-    assert link.stalled_at == datetime(2026, 8, 29, 12, tzinfo=timezone.utc)
+    assert link.last_observed_at == datetime(2026, 8, 29, 12, tzinfo=UTC)
+    assert link.submitted_at == datetime(2026, 8, 29, 12, tzinfo=UTC)
+    assert link.stalled_at == datetime(2026, 8, 29, 12, tzinfo=UTC)
     assert all(type(value) is datetime for value in (link.last_observed_at, link.submitted_at, link.stalled_at))
 
 
 def test_execution_link_json_round_trip_hydrates_terminal_z_timestamps() -> None:
     """The Python 3.10 reader accepts the exact UTC form emitted by Pydantic."""
-    now = datetime(2026, 8, 29, 12, tzinfo=timezone.utc)
+    now = datetime(2026, 8, 29, 12, tzinfo=UTC)
     link = PrefectExecutionLink(
         flow_run_id="flow",
         purpose="plan",
@@ -1355,7 +1355,7 @@ def test_execution_link_refuses_every_illegal_terminal_verdict_pair(
     terminal_outcome: str,
 ) -> None:
     """The closed terminal vocabularies cannot be recombined into invented verdicts."""
-    now = datetime(2026, 8, 29, tzinfo=timezone.utc)
+    now = datetime(2026, 8, 29, tzinfo=UTC)
 
     with pytest.raises(ValidationError, match="terminal verdict"):
         PrefectExecutionLink.model_validate(
@@ -1372,7 +1372,7 @@ def test_execution_link_refuses_every_illegal_terminal_verdict_pair(
 
 
 def test_execution_link_accepts_canonical_builtin_worker_uuid() -> None:
-    now = datetime(2026, 8, 29, tzinfo=timezone.utc)
+    now = datetime(2026, 8, 29, tzinfo=UTC)
     worker_id = "8c1da53d-0e6b-4d3d-a0f1-97b6a9ccebf0"
 
     accepted = PrefectExecutionLink(
@@ -1388,7 +1388,7 @@ def test_execution_link_accepts_canonical_builtin_worker_uuid() -> None:
 
 def test_execution_link_refuses_noncanonical_worker_identity_with_fixed_error() -> None:
     worker_id = "8C1DA53D-0E6B-4D3D-A0F1-97B6A9CCEBF0"
-    now = datetime(2026, 8, 29, tzinfo=timezone.utc)
+    now = datetime(2026, 8, 29, tzinfo=UTC)
 
     with pytest.raises(ValidationError) as caught:
         PrefectExecutionLink.model_validate(
@@ -1436,7 +1436,7 @@ def test_every_product_admission_refuses_embedded_execution_without_submitted_at
 
 
 def test_release_verifier_tracks_the_claim_on_each_provider(listing_provider: ProductProjection) -> None:
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     worker = "8c1da53d-0e6b-4d3d-a0f1-97b6a9ccebf0"
     store = listing_provider
     store.create_run(_run())
@@ -1454,7 +1454,7 @@ def test_release_verifier_tracks_the_claim_on_each_provider(listing_provider: Pr
 
 def test_execution_claim_stall_and_terminal_cas_contract(provider: ProductProjection) -> None:
     """A stall is informational; claim and abandonment have mutually exclusive predicates."""
-    now = datetime(2026, 8, 29, tzinfo=timezone.utc)
+    now = datetime(2026, 8, 29, tzinfo=UTC)
     worker_id = "8c1da53d-0e6b-4d3d-a0f1-97b6a9ccebf0"
     provider.create_run(_run())
     _append_execution(
@@ -1488,7 +1488,7 @@ def test_execution_claim_respects_inclusive_admission_ttl(
     expected_outcome: str,
 ) -> None:
     """The persistence claim refuses a link at and beyond its admission deadline."""
-    claimed_at = datetime(2026, 8, 29, 12, tzinfo=timezone.utc)
+    claimed_at = datetime(2026, 8, 29, 12, tzinfo=UTC)
     worker_id = "8c1da53d-0e6b-4d3d-a0f1-97b6a9ccebf0"
     provider.create_run(_run())
     _append_execution(
@@ -1525,7 +1525,7 @@ def test_execution_liveness_mutations_refuse_naive_timestamps_without_writing(
     provider: ProductProjection,
     mutation: str,
 ) -> None:
-    now = datetime(2026, 8, 29, tzinfo=timezone.utc)
+    now = datetime(2026, 8, 29, tzinfo=UTC)
     naive = now.replace(tzinfo=None)
     worker_id = "8c1da53d-0e6b-4d3d-a0f1-97b6a9ccebf0"
     provider.create_run(_run())
@@ -1567,7 +1567,7 @@ def test_every_execution_terminal_transition_refuses_naive_timestamp_without_wri
     provider: ProductProjection,
     transition: str,
 ) -> None:
-    now = datetime(2026, 8, 29, tzinfo=timezone.utc)
+    now = datetime(2026, 8, 29, tzinfo=UTC)
     worker_id = "8c1da53d-0e6b-4d3d-a0f1-97b6a9ccebf0"
     provider.create_run(_run())
     _append_execution(
@@ -1608,7 +1608,7 @@ def test_every_execution_terminal_transition_refuses_naive_timestamp_without_wri
 @pytest.mark.parametrize("age_seconds", [299, 300], ids=["before-boundary", "exact-boundary"])
 def test_claim_and_abandon_race_has_one_winner(provider: ProductProjection, age_seconds: int) -> None:
     """Both provider profiles serialize claim against abandonment at the TTL boundary."""
-    now = datetime(2026, 8, 29, tzinfo=timezone.utc)
+    now = datetime(2026, 8, 29, tzinfo=UTC)
     worker_id = "8c1da53d-0e6b-4d3d-a0f1-97b6a9ccebf0"
     provider.create_run(_run())
     _append_execution(
@@ -1645,7 +1645,7 @@ def test_claim_and_abandon_race_has_one_winner(provider: ProductProjection, age_
 
 
 def test_execution_claim_refuses_invalid_worker_identity_without_mutation(provider: ProductProjection) -> None:
-    now = datetime(2026, 8, 29, tzinfo=timezone.utc)
+    now = datetime(2026, 8, 29, tzinfo=UTC)
     provider.create_run(_run())
     _append_execution(
         provider, "run-001", PrefectExecutionLink(flow_run_id="flow-001", purpose="plan", attempt=1, submitted_at=now)
@@ -1661,7 +1661,7 @@ def test_execution_claim_refuses_invalid_worker_identity_without_mutation(provid
 
 def test_claimed_finish_writeback_is_atomic_and_worker_bound(provider: ProductProjection) -> None:
     """The exact claiming worker commits the business result and link verdict together."""
-    now = datetime(2026, 8, 29, 12, tzinfo=timezone.utc)
+    now = datetime(2026, 8, 29, 12, tzinfo=UTC)
     worker_id = "8c1da53d-0e6b-4d3d-a0f1-97b6a9ccebf0"
     provider.create_run(_run())
     _append_execution(
@@ -1714,7 +1714,7 @@ def test_older_execution_terminalization_settles_only_its_link_and_receipt(
     older_transition: str,
 ) -> None:
     """Accepted position, not completion timing, decides which link owns product results."""
-    now = datetime(2026, 8, 29, 12, tzinfo=timezone.utc)
+    now = datetime(2026, 8, 29, 12, tzinfo=UTC)
     worker_id = "8c1da53d-0e6b-4d3d-a0f1-97b6a9ccebf0"
     provider.create_run(_run())
     _append_execution(
@@ -1840,7 +1840,7 @@ def test_older_execution_terminalization_settles_only_its_link_and_receipt(
 
 def test_cross_link_late_writer_cannot_overwrite_newer_execution_result(provider: ProductProjection) -> None:
     """Independent link writers retain the latest accepted execution's product result."""
-    now = datetime(2026, 8, 29, 12, tzinfo=timezone.utc)
+    now = datetime(2026, 8, 29, 12, tzinfo=UTC)
     worker_id = "8c1da53d-0e6b-4d3d-a0f1-97b6a9ccebf0"
     provider.create_run(_run())
     for attempt, flow_run_id in enumerate(("flow-older", "flow-latest"), start=1):
@@ -1908,7 +1908,7 @@ def test_cross_link_late_writer_cannot_overwrite_newer_execution_result(provider
 
 def test_cancellation_saga_persists_intent_acknowledgement_and_clean_terminal(provider: ProductProjection) -> None:
     """Cancellation proof and its accepted receipt share provider transactions."""
-    now = datetime(2026, 8, 29, 12, tzinfo=timezone.utc)
+    now = datetime(2026, 8, 29, 12, tzinfo=UTC)
     receipt = _receipt(operation="cancel", target_run_id="run-001")
     provider.create_run(_run())
     _append_execution(
@@ -1958,7 +1958,7 @@ def test_execution_append_and_cancellation_intent_serialize_in_both_orders(
     winner: str,
 ) -> None:
     """The first durable operation fences the reciprocal execution-order race."""
-    now = datetime(2026, 8, 29, 12, tzinfo=timezone.utc)
+    now = datetime(2026, 8, 29, 12, tzinfo=UTC)
     receipt = _receipt(operation="cancel", target_run_id="run-001")
     provider.create_run(_run())
     _append_execution(
@@ -2009,7 +2009,7 @@ def test_execution_append_and_cancellation_intent_serialize_in_both_orders(
 
 def test_execution_append_and_cancellation_intent_race_has_one_winner(provider: ProductProjection) -> None:
     """Run-row serialization gives SQLite and PostgreSQL one reciprocal winner."""
-    now = datetime(2026, 8, 29, 12, tzinfo=timezone.utc)
+    now = datetime(2026, 8, 29, 12, tzinfo=UTC)
     receipt = _receipt(operation="cancel", target_run_id="run-001")
     provider.create_run(_run())
     _append_execution(
@@ -2058,7 +2058,7 @@ def test_cancellation_intent_admission_revalidates_only_its_exact_receipt_owner(
     provider: ProductProjection,
 ) -> None:
     """A retry reuses one intent while a different receipt cannot claim that link."""
-    now = datetime(2026, 8, 29, 12, tzinfo=timezone.utc)
+    now = datetime(2026, 8, 29, 12, tzinfo=UTC)
     owner = _receipt(operation="cancel", target_run_id="run-001")
     competitor = _receipt(
         "mutation-competitor",
@@ -2094,7 +2094,7 @@ def test_cancellation_intent_admission_revalidates_only_its_exact_receipt_owner(
 
 
 def test_cancellation_intent_rejects_naive_time_without_partial_state(provider: ProductProjection) -> None:
-    now = datetime(2026, 8, 29, 12, tzinfo=timezone.utc)
+    now = datetime(2026, 8, 29, 12, tzinfo=UTC)
     receipt = _receipt(operation="cancel", target_run_id="run-001")
     provider.create_run(_run())
     _append_execution(
@@ -2124,7 +2124,7 @@ def test_cancellation_intent_requires_the_policy_owned_recovery_deadline(
     provider: ProductProjection, offset: int
 ) -> None:
     """The persistence CAS cannot accept a caller-chosen cancellation fence."""
-    now = datetime(2026, 8, 29, 12, tzinfo=timezone.utc)
+    now = datetime(2026, 8, 29, 12, tzinfo=UTC)
     receipt = _receipt(operation="cancel", target_run_id="run-001")
     provider.create_run(_run())
     _append_execution(
@@ -2165,7 +2165,7 @@ def test_cancellation_expiry_is_inclusive_bounded_and_receipt_stable(
     provider: ProductProjection, claim_state: str, ack_state: str
 ) -> None:
     """Recovery fences normal liveness only through one fixed inclusive deadline."""
-    now = datetime(2026, 8, 29, 12, tzinfo=timezone.utc)
+    now = datetime(2026, 8, 29, 12, tzinfo=UTC)
     worker_id = "8c1da53d-0e6b-4d3d-a0f1-97b6a9ccebf0"
     receipt = _receipt(operation="cancel", target_run_id="run-001")
     provider.create_run(_run())
@@ -2226,7 +2226,7 @@ def test_cancellation_acknowledgement_at_or_after_deadline_atomically_expires(
     acknowledged_offset: int,
 ) -> None:
     """A late remote acknowledgement cannot cross the inclusive recovery fence."""
-    now = datetime(2026, 8, 29, 12, tzinfo=timezone.utc)
+    now = datetime(2026, 8, 29, 12, tzinfo=UTC)
     deadline = now + timedelta(seconds=30)
     receipt = _receipt(operation="cancel", target_run_id="run-001")
     provider.create_run(_run())
@@ -2269,7 +2269,7 @@ def test_cancellation_acknowledgement_and_expiry_race_converges_at_deadline(
     provider: ProductProjection,
 ) -> None:
     """Concurrent acknowledgement cannot revive or overwrite the inclusive expiry verdict."""
-    now = datetime(2026, 8, 29, 12, tzinfo=timezone.utc)
+    now = datetime(2026, 8, 29, 12, tzinfo=UTC)
     deadline = now + timedelta(seconds=30)
     receipt = _receipt(operation="cancel", target_run_id="run-001")
     provider.create_run(_run())
@@ -2318,7 +2318,7 @@ def test_cancellation_acknowledgement_and_expiry_race_converges_at_deadline(
 
 def test_business_commit_wins_unacknowledged_cancellation_and_settles_receipt(provider: ProductProjection) -> None:
     """A known worker result is authoritative and makes cancellation replay too late."""
-    now = datetime(2026, 8, 29, 12, tzinfo=timezone.utc)
+    now = datetime(2026, 8, 29, 12, tzinfo=UTC)
     worker_id = "8c1da53d-0e6b-4d3d-a0f1-97b6a9ccebf0"
     receipt = _receipt(operation="cancel", target_run_id="run-001")
     provider.create_run(_run())
@@ -2361,7 +2361,7 @@ def test_business_commit_wins_unacknowledged_cancellation_and_settles_receipt(pr
 
 def test_external_cancelled_observation_without_acknowledgement_is_not_clean(provider: ProductProjection) -> None:
     """External cancellation never fabricates acknowledgement or a clean cancelled verdict."""
-    now = datetime(2026, 8, 29, 12, tzinfo=timezone.utc)
+    now = datetime(2026, 8, 29, 12, tzinfo=UTC)
     receipt = _receipt(operation="cancel", target_run_id="run-001")
     provider.create_run(_run())
     _append_execution(
@@ -2390,7 +2390,7 @@ def test_external_cancelled_observation_without_acknowledgement_is_not_clean(pro
 
 def test_terminal_cancelled_observation_serializes_before_expiry(provider: ProductProjection) -> None:
     """At equality, durable acknowledged cancelled evidence makes expiry ineligible."""
-    now = datetime(2026, 8, 29, 12, tzinfo=timezone.utc)
+    now = datetime(2026, 8, 29, 12, tzinfo=UTC)
     receipt = _receipt(operation="cancel", target_run_id="run-001")
     provider.create_run(_run())
     _append_execution(
@@ -2437,7 +2437,7 @@ def test_terminal_cancelled_observation_serializes_before_expiry(provider: Produ
 
 def test_claimed_success_and_failure_writebacks_have_one_consistent_winner(provider: ProductProjection) -> None:
     """Competing known worker verdicts cannot split link and product state."""
-    now = datetime(2026, 8, 29, 12, tzinfo=timezone.utc)
+    now = datetime(2026, 8, 29, 12, tzinfo=UTC)
     worker_id = "8c1da53d-0e6b-4d3d-a0f1-97b6a9ccebf0"
     provider.create_run(_run())
     _append_execution(
@@ -2604,7 +2604,7 @@ def test_stable_sync_run_id_lookup_and_duplicate_rejection(provider: ProductProj
 
 
 def test_completed_records_cannot_bypass_artifact_verification(provider: ProductProjection) -> None:
-    completed = _run().model_copy(update={"finished_at": datetime.now(timezone.utc), "outcome": "succeeded"})
+    completed = _run().model_copy(update={"finished_at": datetime.now(UTC), "outcome": "succeeded"})
 
     with pytest.raises(ValueError, match="must be unfinished"):
         provider.create_run(completed)
@@ -2919,7 +2919,7 @@ def test_s3_conditional_manifest_conflict_is_a_duplicate_artifact_error() -> Non
         size=len(data),
         object_key=f"runs/run-001/artifacts/plan/{digest}/data",
         manifest_key=f"runs/run-001/artifacts/plan/{digest}/manifest.json",
-        created_at=datetime.now(timezone.utc),
+        created_at=datetime.now(UTC),
     )
 
     with pytest.raises(DuplicateArtifactError):
@@ -3063,8 +3063,8 @@ def test_expired_reference_is_explicit_and_run_remains_readable(provider: Produc
         size=2,
         object_key=f"runs/run-001/artifacts/expired-plan/{digest}/data",
         manifest_key=f"runs/run-001/artifacts/expired-plan/{digest}/manifest.json",
-        created_at=datetime(2026, 8, 8, tzinfo=timezone.utc),
-        expires_at=datetime.now(timezone.utc) - timedelta(seconds=1),
+        created_at=datetime(2026, 8, 8, tzinfo=UTC),
+        expires_at=datetime.now(UTC) - timedelta(seconds=1),
     )
     provider.create_run(_run())
     provider._records.reserve_artifact(expired)
@@ -3079,7 +3079,7 @@ def test_expired_reference_is_explicit_and_run_remains_readable(provider: Produc
     [
         (datetime(2026, 8, 8), None),  # noqa: DTZ001 - deliberate naive-value validation case.
         (
-            datetime(2026, 8, 8, tzinfo=timezone.utc),
+            datetime(2026, 8, 8, tzinfo=UTC),
             datetime(2026, 8, 9),  # noqa: DTZ001 - deliberate naive-value validation case.
         ),
     ],
@@ -3132,7 +3132,7 @@ def test_non_mapping_manifest_is_reported_as_invalid(manifest: bytes) -> None:
         size=len(data),
         object_key=f"runs/run-001/artifacts/plan/{digest}/data",
         manifest_key=f"runs/run-001/artifacts/plan/{digest}/manifest.json",
-        created_at=datetime.now(timezone.utc),
+        created_at=datetime.now(UTC),
     )
 
     assert product_store_store._validate_publication(reference, manifest, data).reason == "manifest-invalid"
@@ -3730,7 +3730,7 @@ def test_production_factories_share_exact_configuration_run_and_artifact_state(t
         registry_version=version.registry_version,
         package_checksum=version.package_checksum,
         actor="api",
-        started_at=datetime(2026, 8, 29, 12, tzinfo=timezone.utc),
+        started_at=datetime(2026, 8, 29, 12, tzinfo=UTC),
         phase="accepted",
     )
     api_projection.create_run(expected_run)
@@ -3786,7 +3786,7 @@ def test_configuration_version_rejects_a_non_positive_registry_version(registry_
             registry_version=registry_version,
             package_checksum="a" * 64,
             declared_content={},
-            created_at=datetime.now(timezone.utc),
+            created_at=datetime.now(UTC),
         )
 
 
@@ -3796,7 +3796,7 @@ def test_configuration_version_is_frozen() -> None:
         registry_version=1,
         package_checksum="a" * 64,
         declared_content={},
-        created_at=datetime.now(timezone.utc),
+        created_at=datetime.now(UTC),
     )
 
     with pytest.raises(ValidationError, match="frozen"):
@@ -3897,7 +3897,7 @@ def test_insert_configuration_version_row_rejects_a_checksum_content_mismatch(tm
         registry_version=2,
         package_checksum="a" * 64,
         declared_content={"does": "not-match-the-checksum-above"},
-        created_at=datetime.now(timezone.utc),
+        created_at=datetime.now(UTC),
     )
 
     connection = store._connect()
@@ -3947,9 +3947,9 @@ def test_list_configurations_orders_by_created_at_then_config_id_on_sqlite_and_e
     """
     assert provider.list_configurations() == ()
     registrations = (
-        ("config-b", datetime(2026, 8, 8, 12, 30, tzinfo=timezone.utc)),
-        ("config-a", datetime(2026, 8, 8, 12, 30, tzinfo=timezone.utc)),
-        ("config-z", datetime(2026, 8, 8, 12, 0, tzinfo=timezone.utc)),
+        ("config-b", datetime(2026, 8, 8, 12, 30, tzinfo=UTC)),
+        ("config-a", datetime(2026, 8, 8, 12, 30, tzinfo=UTC)),
+        ("config-z", datetime(2026, 8, 8, 12, 0, tzinfo=UTC)),
     )
     ids = iter([config_id for config_id, _ in registrations])
     clock = iter([created_at for _, created_at in registrations])
@@ -3963,19 +3963,19 @@ def test_list_configurations_orders_by_created_at_then_config_id_on_sqlite_and_e
     assert listed == (
         ConfigurationSummary(
             config_id="config-z",
-            created_at=datetime(2026, 8, 8, 12, 0, tzinfo=timezone.utc),
+            created_at=datetime(2026, 8, 8, 12, 0, tzinfo=UTC),
             name="config-z",
             latest_version=1,
         ),
         ConfigurationSummary(
             config_id="config-a",
-            created_at=datetime(2026, 8, 8, 12, 30, tzinfo=timezone.utc),
+            created_at=datetime(2026, 8, 8, 12, 30, tzinfo=UTC),
             name="config-a",
             latest_version=1,
         ),
         ConfigurationSummary(
             config_id="config-b",
-            created_at=datetime(2026, 8, 8, 12, 30, tzinfo=timezone.utc),
+            created_at=datetime(2026, 8, 8, 12, 30, tzinfo=UTC),
             name="config-b",
             latest_version=1,
         ),
@@ -4547,7 +4547,7 @@ def test_non_utc_started_at_is_stored_and_ordered_as_its_utc_instant(tmp_path: P
     # local-time text sorts after it.
     plus_two = timezone(timedelta(hours=2))
     earlier = _run("run-earlier").model_copy(update={"started_at": datetime(2026, 1, 1, 1, tzinfo=plus_two)})
-    later = _run("run-later").model_copy(update={"started_at": datetime(2025, 12, 31, 23, 30, tzinfo=timezone.utc)})
+    later = _run("run-later").model_copy(update={"started_at": datetime(2025, 12, 31, 23, 30, tzinfo=UTC)})
     store.create(earlier)
     store.create(later)
 
@@ -4955,7 +4955,7 @@ def _assert_real_postgresql_refuses_partial_configuration_binding(dsn: str) -> N
                     "sha256:raw",
                     None,
                     "[]",
-                    datetime.now(timezone.utc).isoformat(),
+                    datetime.now(UTC).isoformat(),
                     None,
                     "planning",
                     None,
@@ -5029,7 +5029,7 @@ def _raw_insert_product_run(
             "sha256:raw",
             None,
             "[]",
-            datetime.now(timezone.utc).isoformat(),
+            datetime.now(UTC).isoformat(),
             None,
             "planning",
             None,
@@ -5232,7 +5232,7 @@ def _audit_event(event_id: str, *, reason: str | None) -> AuditEvent:
         operation="plan",
         reason=reason,
         outcome="accepted",
-        created_at=datetime(2026, 8, 10, 12, tzinfo=timezone.utc),
+        created_at=datetime(2026, 8, 10, 12, tzinfo=UTC),
     )
 
 
@@ -5277,7 +5277,7 @@ def test_a_missing_reason_is_refused(build: Callable[[], BaseModel]) -> None:
 
 
 # The run list (US1): one store query over the binding columns, newest first, keyset paged.
-_LIST_T0 = datetime(2026, 11, 4, 9, tzinfo=timezone.utc)
+_LIST_T0 = datetime(2026, 11, 4, 9, tzinfo=UTC)
 
 
 def _listed_run(
@@ -5529,9 +5529,9 @@ def test_configuration_page_is_newest_first_filters_by_name_and_continues_after_
     listing_provider: ProductProjection, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     registrations = (
-        ("config-a", datetime(2026, 8, 8, 12, 0, tzinfo=timezone.utc)),
-        ("config-c", datetime(2026, 8, 8, 12, 30, tzinfo=timezone.utc)),
-        ("config-b", datetime(2026, 8, 8, 12, 30, tzinfo=timezone.utc)),
+        ("config-a", datetime(2026, 8, 8, 12, 0, tzinfo=UTC)),
+        ("config-c", datetime(2026, 8, 8, 12, 30, tzinfo=UTC)),
+        ("config-b", datetime(2026, 8, 8, 12, 30, tzinfo=UTC)),
     )
     ids = iter([config_id for config_id, _ in registrations])
     clock = iter([created_at for _, created_at in registrations])
@@ -5559,7 +5559,7 @@ def test_configuration_page_is_newest_first_filters_by_name_and_continues_after_
 
 _SCHEDULE_ID = "s-" + "0" * 31 + "1"
 _OTHER_SCHEDULE_ID = "s-" + "0" * 31 + "2"
-_SCHEDULED_START = datetime(2026, 11, 18, 2, tzinfo=timezone.utc)
+_SCHEDULED_START = datetime(2026, 11, 18, 2, tzinfo=UTC)
 _TRIGGER_COLUMN_NAMES = ("trigger_type", "schedule_id", "scheduled_start_at")
 _SCHEDULE_TABLE_COLUMNS = {
     "schedules": frozenset(
@@ -5911,7 +5911,7 @@ def _schedule_event(**overrides: object) -> AuditEvent:
         "operation": "schedule-start",
         "reason": None,
         "outcome": "skipped-run-in-progress",
-        "created_at": datetime(2026, 11, 18, 2, 0, 5, tzinfo=timezone.utc),
+        "created_at": datetime(2026, 11, 18, 2, 0, 5, tzinfo=UTC),
         "event_type": "infrahub_sync.schedule.start_skipped",
         "config_id": "20260101T0000-aaaaaaaa",
         "registry_version": 1,

@@ -11,7 +11,7 @@ import functools
 import sqlite3
 import threading
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, cast
 
@@ -55,7 +55,7 @@ if TYPE_CHECKING:
 _PASSWORD = "correct-horse-battery"  # noqa: S105 - a test value, not a secret.
 _WRONG_PASSWORD = "wrong-horse-battery"  # noqa: S105 - a test value, not a secret.
 _ADMIN_PASSWORD = "first-admin-password"  # noqa: S105 - a test value, not a secret.
-_T0 = datetime(2026, 11, 17, 9, 0, tzinfo=timezone.utc)
+_T0 = datetime(2026, 11, 17, 9, 0, tzinfo=UTC)
 _SECOND = timedelta(seconds=1)
 _IDLE_SECONDS = 600
 _NOT_ADMITTED = "the text gate did not check the password"

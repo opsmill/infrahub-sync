@@ -33,7 +33,7 @@ read any package source to follow it.
 
 ## Prerequisites
 
-1. **Python 3.10–3.13.**
+1. **Python 3.11–3.13.**
 2. **This repository checked out.** The commands and request fixtures must come from the
    same checkout.
 3. **Working directory: the repository root.** Every command below — and the serve

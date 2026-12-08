@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
 import httpx
@@ -25,7 +25,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
 TOKEN = "x"  # noqa: S105 - one-character boundary canary.
-NOW = datetime(2026, 11, 18, 9, tzinfo=timezone.utc).isoformat()
+NOW = datetime(2026, 11, 18, 9, tzinfo=UTC).isoformat()
 SCHEDULE_ID = "s-0123456789abcdef"
 
 
@@ -380,7 +380,7 @@ def test_create_schedule_sends_queue_and_the_late_start_duration_and_reads_the_u
     assert (body["overlap_policy"], body["start_late_by_at_most_seconds"]) == ("queue", 1800)
     assert (schedule.overlap_policy, schedule.start_late_by_at_most_seconds) == ("queue", 1800)
     assert schedule.newer_version == 4
-    assert schedule.waiting_start_at == datetime(2026, 11, 18, 9, tzinfo=timezone.utc)
+    assert schedule.waiting_start_at == datetime(2026, 11, 18, 9, tzinfo=UTC)
 
 
 def test_resume_of_a_stopped_schedule_whose_reason_holds_is_a_typed_api_error() -> None:

@@ -9,7 +9,7 @@ store keeps the run nonterminal (plan.md, "Stage exits").
 from __future__ import annotations
 
 import logging
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Literal, cast
 from uuid import NAMESPACE_URL, uuid5
 
@@ -107,7 +107,7 @@ def _claimed_run(tmp_path: Path, run_id: str, operation: Literal["plan", "apply"
             registry_version=1,
             package_checksum="a" * 64,
             actor="owner",
-            started_at=datetime.now(timezone.utc),
+            started_at=datetime.now(UTC),
             phase="accepted",
             summary={"sync_name": "inventory"},
         )
@@ -290,7 +290,7 @@ def test_commit_success_still_commits_when_the_receipt_lookup_fails(
             writeback=service_flow.ExecutionFinishWriteback(
                 phase="planned",
                 outcome="succeeded",
-                finished_at=datetime.now(timezone.utc),
+                finished_at=datetime.now(UTC),
                 summary={},
                 results={},
             ),
@@ -512,7 +512,7 @@ class _StoredRun:
             config_id="config-001",
             registry_version=1,
             package_checksum="a" * 64,
-            started_at=datetime.now(timezone.utc),
+            started_at=datetime.now(UTC),
             phase="accepted",
             summary={"by_kind": {_REDACTION_PROBE: 1}},
         )
@@ -780,7 +780,7 @@ def _interrupted_run(
             registry_version=1,
             package_checksum="a" * 64,
             actor="owner",
-            started_at=datetime.now(timezone.utc),
+            started_at=datetime.now(UTC),
             phase="apply-interrupted",
             reconciliation_required=True,
             summary={"sync_name": "inventory"},

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 import re
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Literal
 from unittest.mock import MagicMock
 
@@ -35,7 +35,7 @@ from infrahub_sync.client import (
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
-NOW = datetime(2026, 11, 18, 9, tzinfo=timezone.utc)
+NOW = datetime(2026, 11, 18, 9, tzinfo=UTC)
 SCHEDULE_ID = "s-0123456789abcdef"
 NAME = "from-netbox-nightly"
 RUNNER = CliRunner()

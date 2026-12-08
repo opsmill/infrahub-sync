@@ -154,9 +154,9 @@ Security is enforced at the boundary, and secrets never leak.
   record.
 - Package indexes: the Sync API does not store the user names and passwords of package indexes. The
   deployment gives the package index settings to the sync workers, and the same settings to the Sync API,
-  which installs the Infrahub adapter: the index address, the additional indexes, the optional netrc file and
+  which installs the Infrahub adapter: the index address, the additional indexes, the optional `.netrc` file and
   the proxy variables (decided by the product owner on 2026-12-07). The documented default is a public index, or a mirror or proxy that authenticates by
-  network. A password MAY be given in a netrc secret; the documentation MUST state that any installed
+  network. A password MAY be given in a `.netrc` secret; the documentation MUST state that any installed
   adapter can read it. See
   [ADR 0067](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/dev/adr/0067-adapters-are-installed-from-git-and-stored-in-the-product-store.md).
 - Never print or guess secrets; tracebacks and structured logs MUST NOT contain credentials.

@@ -13,7 +13,7 @@ rendered copy is redacted.
 from __future__ import annotations
 
 import json
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Literal
 
 import pytest
@@ -45,7 +45,7 @@ if TYPE_CHECKING:
 # `PrefectExecutionLink` spells its verdict domains inline, so they are named here.
 TerminalState = Literal["completed", "failed", "cancelled", "abandoned", "interrupted"]
 TerminalOutcome = Literal["succeeded", "failed", "cancelled", "abandoned", "ambiguous"]
-NOW = datetime(2026, 9, 3, 12, tzinfo=timezone.utc)
+NOW = datetime(2026, 9, 3, 12, tzinfo=UTC)
 AUTH = {"Authorization": "Bearer status-budget-token"}
 CANARY = "canary-secret-0001"
 ADMISSION_TTL_SECONDS = 300

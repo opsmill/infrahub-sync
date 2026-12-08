@@ -8,7 +8,7 @@ written out here, so the tests keep describing the earlier database after the st
 from __future__ import annotations
 
 import sqlite3
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -21,7 +21,7 @@ from tests.product_store.postgresql_isolation import dsn_or_skip, isolated_schem
 if TYPE_CHECKING:
     from pathlib import Path
 
-_T0 = datetime(2026, 11, 25, 9, 0, tzinfo=timezone.utc)
+_T0 = datetime(2026, 11, 25, 9, 0, tzinfo=UTC)
 _ADMIN = "acct_" + "a" * 32
 _REFUSAL = "mutation receipt resource identity is inconsistent"
 # The check of the build that added ``credential`` (spec 027), which refuses ``adapter_version``.

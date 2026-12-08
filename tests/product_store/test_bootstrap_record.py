@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import sqlite3
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, cast
 
 import pytest
@@ -28,8 +28,8 @@ if TYPE_CHECKING:
     from collections.abc import Callable
     from pathlib import Path
 
-_FIRST = datetime(2026, 11, 16, 9, tzinfo=timezone.utc)
-_SECOND = datetime(2026, 11, 16, 10, tzinfo=timezone.utc)
+_FIRST = datetime(2026, 11, 16, 9, tzinfo=UTC)
+_SECOND = datetime(2026, 11, 16, 10, tzinfo=UTC)
 
 _postgresql_schema = postgresql_schema_fixture("the bootstrap record PostgreSQL parameter")
 

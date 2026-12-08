@@ -15,7 +15,7 @@ import contextvars
 import json
 import logging
 import threading
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 from uuid import NAMESPACE_URL, uuid5
 
@@ -445,7 +445,7 @@ def _claimed_run(tmp_path: Path, run_id: str) -> tuple[ProductProjection, str]:
             registry_version=1,
             package_checksum="a" * 64,
             actor="owner",
-            started_at=datetime.now(timezone.utc),
+            started_at=datetime.now(UTC),
             phase="accepted",
             summary={"sync_name": "inventory"},
         )

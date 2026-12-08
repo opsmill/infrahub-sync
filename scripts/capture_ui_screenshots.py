@@ -14,7 +14,7 @@ import subprocess  # noqa: S404 - launches the checked-in Vite executable withou
 import sys
 import tempfile
 import time
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, BinaryIO
 from urllib.error import URLError
@@ -34,7 +34,7 @@ ROOT = Path(__file__).resolve().parents[1]
 FRONTEND = ROOT / "frontend"
 OUTPUT = ROOT / "docs/docs/media/web-interface"
 FIXTURES = ROOT / "scripts/ui_screenshot_fixtures.json"
-FROZEN_TIME = datetime(2026, 11, 28, 21, 15, tzinfo=timezone.utc)
+FROZEN_TIME = datetime(2026, 11, 28, 21, 15, tzinfo=UTC)
 SCREENSHOT_STYLE = 'button[aria-label="Open TanStack Devtools"] { display: none !important; }'
 DETAIL_PARTS = 3
 NESTED_PARTS = 4

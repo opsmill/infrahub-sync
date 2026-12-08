@@ -119,13 +119,18 @@ def test_the_project_cannot_resolve_a_pyarrow_release_without_its_fix(excluded: 
     assert excluded not in declared_requirement("pyarrow").specifier, f"pyarrow {excluded} still resolves"
 
 
-@pytest.mark.parametrize("series", ["3.10", "3.11", "3.12", "3.13"])
+@pytest.mark.parametrize("series", ["3.11", "3.12", "3.13"])
 def test_the_project_still_supports_every_python_it_claims(series: str) -> None:
     """Raising a dependency floor must not quietly narrow the interpreters supported."""
     text = PYPROJECT.read_text(encoding="utf-8")
 
-    assert 'requires-python = ">=3.10,<3.14"' in text
+    assert 'requires-python = ">=3.11,<3.14"' in text
     assert f'"Programming Language :: Python :: {series}"' in text
+
+
+def test_the_project_no_longer_claims_python_310() -> None:
+    """Python 3.10 support ended with 3.0; the classifiers must not claim it."""
+    assert '"Programming Language :: Python :: 3.10"' not in PYPROJECT.read_text(encoding="utf-8")
 
 
 def runtime_stage() -> str:

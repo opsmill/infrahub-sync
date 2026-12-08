@@ -14,7 +14,7 @@ from __future__ import annotations
 import json
 from contextlib import contextmanager, suppress
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Literal, cast
 
 import pytest
@@ -179,16 +179,14 @@ def _harness(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, purpose: str = 
             registry_version=binding[1],
             package_checksum=binding[2],
             actor="owner",
-            started_at=datetime.now(timezone.utc),
+            started_at=datetime.now(UTC),
             phase="planned",
         )
     )
     append_execution(
         projection,
         RUN_ID,
-        PrefectExecutionLink(
-            flow_run_id=FLOW_RUN_ID, purpose=purpose, attempt=1, submitted_at=datetime.now(timezone.utc)
-        ),
+        PrefectExecutionLink(flow_run_id=FLOW_RUN_ID, purpose=purpose, attempt=1, submitted_at=datetime.now(UTC)),
     )
     stored = projection.lookup_configuration_version(binding[0], binding[1]).value
     assert stored is not None

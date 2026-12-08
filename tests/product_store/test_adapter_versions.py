@@ -16,7 +16,7 @@ import hashlib
 import json
 import sqlite3
 import threading
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from operator import itemgetter
 from typing import TYPE_CHECKING, Any
 
@@ -57,7 +57,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
     from pathlib import Path
 
-_T0 = datetime(2026, 11, 25, 9, 0, tzinfo=timezone.utc)
+_T0 = datetime(2026, 11, 25, 9, 0, tzinfo=UTC)
 _ADMIN = "acct_" + "a" * 32
 _OTHER_ADMIN = "acct_" + "b" * 32
 _SYNC_VERSION = "3.0.0a6"
@@ -845,7 +845,8 @@ def test_a_postgresql_database_created_before_adapter_versions_opens_and_gains_t
                         .replace(":origin", "%(origin)s")
                         .replace(":state", "%(state)s")
                         .replace(":removed_by", "%(removed_by)s")
-                        .replace(":removed_at", "%(removed_at)s"),
+                        .replace(":removed_at", "%(removed_at)s")
+                        .replace(":lock_sha256", "%(lock_sha256)s"),
                         {**_ROW, **change},
                     )
                 admin.rollback()
@@ -945,7 +946,7 @@ def test_a_run_records_the_commit_and_the_lock_of_the_adapter_that_it_loaded(pro
             operation="plan",
             configuration_reference="sha256:configuration",
             actor="acct_" + "a" * 32,
-            started_at=datetime(2026, 12, 7, 9, 0, tzinfo=timezone.utc),
+            started_at=datetime(2026, 12, 7, 9, 0, tzinfo=UTC),
             phase="submitted",
         )
     )

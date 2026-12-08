@@ -22,7 +22,7 @@ connection and the transaction. ``store.py`` imports this module, never the reve
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Literal
 
 from infrahub_sync.product_store.adapter_access_value import (
@@ -107,7 +107,7 @@ def _utc_iso(value: datetime) -> str:
     if value.utcoffset() is None:
         msg = "the times of an adapter source must include a timezone"
         raise ValueError(msg)
-    return value.astimezone(timezone.utc).isoformat()
+    return value.astimezone(UTC).isoformat()
 
 
 def _time(value: Any) -> datetime | None:

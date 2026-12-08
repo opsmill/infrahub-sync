@@ -7,7 +7,7 @@ import logging
 import re
 import sys
 import unicodedata
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, cast
 from unittest.mock import MagicMock
@@ -77,7 +77,7 @@ if TYPE_CHECKING:
 
     from infrahub_sync.client.models import TerminalOutcome, TerminalState
 
-NOW = datetime(2026, 8, 30, 12, tzinfo=timezone.utc)
+NOW = datetime(2026, 8, 30, 12, tzinfo=UTC)
 CHECKSUM = "a" * 64
 RUNNER = CliRunner()
 
@@ -1081,7 +1081,7 @@ def test_runs_show_prints_no_prefect_flow_run_link_when_the_response_omits_it(cl
     assert lines[lines.index("flow_run_id: flow-service-1") + 1] == "prefect_flow_run_url: <none>"
 
 
-READ_STARTED = datetime(2026, 11, 9, 10, 0, 1, tzinfo=timezone.utc)
+READ_STARTED = datetime(2026, 11, 9, 10, 0, 1, tzinfo=UTC)
 
 
 def _with_reads(resource: RunResource, reads: StageReads | None) -> RunResource:

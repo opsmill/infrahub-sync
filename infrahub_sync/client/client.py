@@ -9,13 +9,12 @@ from datetime import datetime
 from hashlib import sha256
 from math import isfinite
 from time import monotonic, sleep
-from typing import TYPE_CHECKING, Any, Literal, TypeVar, cast
+from typing import TYPE_CHECKING, Any, Literal, Self, TypeVar, cast
 from urllib.parse import quote
 from uuid import uuid4
 
 import httpx
 from pydantic import BaseModel, ConfigDict, ValidationError, field_validator
-from typing_extensions import Self
 
 from infrahub_sync.account_roles import Permission
 

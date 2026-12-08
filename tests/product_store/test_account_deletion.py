@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import json
 import re
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from typing import TYPE_CHECKING, Any, cast
 from uuid import uuid4
@@ -32,7 +32,7 @@ if TYPE_CHECKING:
 
     from infrahub_sync.product_store import Account
 
-_T0 = datetime(2026, 11, 18, 9, 0, tzinfo=timezone.utc)
+_T0 = datetime(2026, 11, 18, 9, 0, tzinfo=UTC)
 _T1 = _T0 + timedelta(hours=1)
 # The store reads no password, so any text stands for a hash here.
 _HASH = "scrypt$32768$8$3$c2FsdA$a2V5"

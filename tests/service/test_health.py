@@ -3,12 +3,11 @@
 from __future__ import annotations
 
 import asyncio
-import builtins
 import socket
 import threading
 import time
 from concurrent.futures import Future, ThreadPoolExecutor
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING
 
 import httpx
@@ -44,12 +43,11 @@ from infrahub_sync.service.worker import service_worker_name
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
-
-    from typing_extensions import Self
+    from typing import Self
 
     CheckFactory = Callable[..., Callable[[], Awaitable[None]]]
 
-NOW = datetime(2026, 11, 23, 10, 15, 9, tzinfo=timezone.utc)
+NOW = datetime(2026, 11, 23, 10, 15, 9, tzinfo=UTC)
 CONNECTION_TEXT = "postgresql://sync:hunter2@db.internal:5432/sync"
 
 
@@ -143,10 +141,7 @@ def test_classify_error_finds_a_known_error_in_the_context() -> None:
 
 
 def test_classify_error_finds_a_known_error_inside_an_exception_group() -> None:
-    # ty checks against Python 3.10; the Sync service and these tests run on Python 3.11 or later.
-    group = builtins.ExceptionGroup(  # ty: ignore[unresolved-attribute]
-        "several", [RuntimeError("other"), ConnectionResetError(54, "reset")]
-    )
+    group = ExceptionGroup("several", [RuntimeError("other"), ConnectionResetError(54, "reset")])
 
     assert classify_error(_chained(RuntimeError("wrapper"), group)) is ErrorCategory.CONNECTION_CLOSED
 

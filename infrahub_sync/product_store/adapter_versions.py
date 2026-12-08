@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from functools import lru_cache
 from importlib import metadata
 from typing import TYPE_CHECKING, Any, Final, Literal, Protocol
@@ -153,7 +153,7 @@ def _utc_iso(value: datetime) -> str:
     if value.utcoffset() is None:
         msg = "adapter version timestamps must include a timezone"
         raise ValueError(msg)
-    return value.astimezone(timezone.utc).isoformat()
+    return value.astimezone(UTC).isoformat()
 
 
 def _version_from_row(row: Sequence[Any]) -> AdapterVersion:

@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import os
 import threading
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any, cast
 
 import pytest
@@ -47,7 +47,7 @@ _OTHER_TOKEN = "environment-token-0002"  # noqa: S105 - a test value, not a secr
 # The store reads no password, so any text stands for the hash of another account.
 _STORED_TEXT = "scrypt$16$1$1$c2FsdA$a2V5"
 _SETTINGS = AdminAccountSettings(password=_PASSWORD, token=_TOKEN)
-_T0 = datetime(2026, 11, 17, 9, 0, tzinfo=timezone.utc)
+_T0 = datetime(2026, 11, 17, 9, 0, tzinfo=UTC)
 # Every column of the three tables that a start can write. The digest is compared, never printed.
 _SNAPSHOT_STATEMENTS = (
     "SELECT account_id, short_id, name, name_key, password_hash, administrator, disabled, environment_managed, "

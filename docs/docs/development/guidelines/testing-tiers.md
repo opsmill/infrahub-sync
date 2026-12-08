@@ -13,7 +13,7 @@ settings and skip behavior below were read at that revision from
 [`tasks/__init__.py`](https://github.com/opsmill/infrahub-sync/blob/d9ef147c569a42ec4471bba78ec270c343cdfa28/tasks/__init__.py),
 the modules under [`tests/integration/`](https://github.com/opsmill/infrahub-sync/tree/d9ef147c569a42ec4471bba78ec270c343cdfa28/tests/integration) and the
 `[tool.pytest.ini_options]` markers in [`pyproject.toml`](https://github.com/opsmill/infrahub-sync/blob/d9ef147c569a42ec4471bba78ec270c343cdfa28/pyproject.toml). The unit tier
-and the Python 3.10 check (now `tests.check-310`) were run at that revision. The integration sequence below was not replayed
+and the Python 3.10 check were run at that revision; Python 3.10 is no longer supported. The integration sequence below was not replayed
 live for this revision; the nightly workflow runs a similar sequence.
 
 The Redis rows and steps were removed afterward, because V3 refuses configured sync stores; that part of the guide describes the later test classification, not this revision. The preview stack was removed afterward too: the live sequences below use the development stack (`development/docker-compose.yml`), and the smoke suite moved to `tests/dev_stack/smoke/` under the `smoke` marker.
@@ -32,8 +32,8 @@ everything — the offline default needs the `docker compose` CLI (see
 
 Where a suite does skip, **a green result only proves what actually ran**. Before claiming a
 tier passed, confirm it was collected and executed, not skipped. The two places this matters
-most are the smoke suite, where every test skips when the stack is unreachable, and
-`uv run invoke tests.check-310`, which skips all three of its legs at once.
+most are the smoke suite, where every test skips when the stack is unreachable, and an
+environment without the `service` extra, where the task does not collect the tests of the Sync service.
 
 ### The offline default
 
@@ -60,7 +60,8 @@ uv run invoke tests.tests-unit --workers 0
 the repository's Compose files. That command resolves the files and starts no service. Install
 Docker Desktop, or the Compose plugin, before treating a red offline run as a real regression.
 
-Below Python 3.11 the task adds two ignores, because the Sync service is unavailable there:
+When a library of the `service` extra cannot be imported, as in the base install, the task adds
+two ignores, because the tests of the Sync service import those libraries:
 
 ```text
 --ignore=tests/service --ignore=tests/runtime_schema/test_worker_path.py
@@ -70,7 +71,7 @@ A bare `pytest` selects the same tests: `addopts` in `pyproject.toml` holds the 
 expression. A `-m` on the command line replaces that expression, so `pytest -m integration` or
 `pytest -m smoke` selects the live tests against whatever environment your shell happens to name.
 Prefer the task over a hand-written `pytest` invocation: it adds the parallel workers and the
-Python 3.10 ignores.
+ignores of the base install.
 
 ### The tiers
 
@@ -764,27 +765,6 @@ The Infrahub version comes from `infrahub-testcontainers`: by default it is the 
 the installed `infrahub-testcontainers` package. The `testcontainers` extra requires
 `infrahub-testcontainers` 1.11.9 or later, and `uv.lock` pins 1.11.9, so the fixture runs
 Infrahub 1.11.9. Set `INFRAHUB_TESTING_IMAGE_VER` to run another Infrahub version.
-
-### `tests.check-310`
-
-```bash
-uv run invoke tests.check-310
-```
-
-This reproduces the three CI legs your active environment cannot reach:
-
-1. `ty` with the Python 3.10 exclusions — `--exclude infrahub_sync/service --exclude tests/service
-   --exclude infrahub_sync/testcontainers --exclude tests/testcontainers`;
-2. the unit tests on Python 3.10 with the `dev` and `prefect` extras;
-3. the unit tests on Python 3.10 with the `dev` extra alone, which is the base install that
-   has no service dependencies.
-
-It builds its environments under `.dev/check-310-venv` and leaves your active `.venv`
-alone, and it stops at the first failing leg.
-
-**When Python 3.10 is not installed, the task checks nothing and exits zero.** Its output
-says that it skipped and names each leg it did not check. Install an interpreter with
-`uv python install 3.10` and re-run before treating the task as evidence.
 
 ### Related
 

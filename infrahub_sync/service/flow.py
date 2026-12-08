@@ -13,7 +13,7 @@ import re
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, contextmanager, suppress
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from tempfile import gettempdir
 from typing import Any, Literal, NoReturn
@@ -635,7 +635,7 @@ def _claim_current_execution(projection: ProductProjection, run_id: str, stage: 
 
 def _now() -> datetime:
     """Return the current time in UTC; the one clock of a scheduled start, which tests replace (research R14)."""
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 @dataclass(frozen=True)
@@ -816,7 +816,7 @@ def _admit_scheduled_flow_run(
             f"flow run {flow_run_id} names schedule {schedule_id} but no Prefect schedule created it; "
             "a scheduled run starts only from its schedule",
         )
-    start = facts.expected_start_time.astimezone(timezone.utc)
+    start = facts.expected_start_time.astimezone(UTC)
     now = _now()
     try:
         admission = admit_scheduled_start(
@@ -1478,7 +1478,7 @@ def _execute_stage(  # pylint: disable=too-many-arguments,too-many-positional-ar
         writeback: ExecutionWriteback = ExecutionFinishWriteback(
             phase="planned",
             outcome=outcome,
-            finished_at=datetime.now(timezone.utc),
+            finished_at=datetime.now(UTC),
             summary={"sync_name": sync_name, **summary.model_dump(mode="json")},
             results=result,
         )
@@ -1592,7 +1592,7 @@ def _execute_stage(  # pylint: disable=too-many-arguments,too-many-positional-ar
         writeback = ExecutionFinishWriteback(
             phase="applied",
             outcome=outcome,
-            finished_at=datetime.now(timezone.utc),
+            finished_at=datetime.now(UTC),
             summary={"sync_name": sync_name, **{key: applied.summary[key] for key in ACTION_KEYS}},
             results=result,
             baseline=_baseline_writeback(manifest),
@@ -1689,7 +1689,7 @@ def _execute_stage(  # pylint: disable=too-many-arguments,too-many-positional-ar
         writeback = ExecutionFinishWriteback(
             phase="applied",
             outcome=applied.status,
-            finished_at=datetime.now(timezone.utc),
+            finished_at=datetime.now(UTC),
             summary={"sync_name": sync_name, **{key: applied.summary[key] for key in ACTION_KEYS}},
             results=result,
             baseline=_baseline_writeback(verified.manifest),
@@ -1772,7 +1772,7 @@ def _branch_review_stop(
     writeback = ExecutionFinishWriteback(
         phase="applied",
         outcome="no-change",
-        finished_at=datetime.now(timezone.utc),
+        finished_at=datetime.now(UTC),
         summary={"sync_name": sync_name, **dict.fromkeys(ACTION_KEYS, 0)},
         results=result,
     )
@@ -1819,7 +1819,7 @@ def _left_out_stop(
     writeback = ExecutionFinishWriteback(
         phase="planned",
         outcome=LEFT_OUT_STOP_OUTCOME,
-        finished_at=datetime.now(timezone.utc),
+        finished_at=datetime.now(UTC),
         summary={"sync_name": sync_name, **summary_data},
         results=result,
         release_write_admission=True,
@@ -2054,7 +2054,7 @@ def _wait_started_at(exc: ApplyGuardContentionError) -> datetime:
     """
     if exc.wait_started_at is not None:
         return exc.wait_started_at
-    return datetime.now(timezone.utc) - timedelta(seconds=MAX_DEADLINE_SECONDS + HOLDER_LOOKUP_TIMEOUT_SECONDS)
+    return datetime.now(UTC) - timedelta(seconds=MAX_DEADLINE_SECONDS + HOLDER_LOOKUP_TIMEOUT_SECONDS)
 
 
 @dataclass(frozen=True)
@@ -2182,7 +2182,7 @@ def _record_failure(  # pylint: disable=too-many-arguments,too-many-positional-a
             writeback = ExecutionFinishWriteback(
                 phase=f"{stage}-interrupted" if ambiguous else f"{stage}-failed",
                 outcome=terminal_outcome,
-                finished_at=datetime.now(timezone.utc),
+                finished_at=datetime.now(UTC),
                 summary={**stored.summary, "failed_stage": stage, **partial},
                 results={**stored.results, **results},
             )
@@ -2193,7 +2193,7 @@ def _record_failure(  # pylint: disable=too-many-arguments,too-many-positional-a
             run_id,
             flow_run_id,
             worker_id=worker_id,
-            terminal_at=datetime.now(timezone.utc),
+            terminal_at=datetime.now(UTC),
             terminal_state=terminal_state,
             terminal_outcome=terminal_outcome,
             writeback=writeback,
@@ -2536,7 +2536,7 @@ def _service_sync_run(  # pylint: disable=too-many-positional-arguments,too-many
 
 def proposed_change_title(schedule_name: str, start: datetime) -> str:
     """The title of the proposed change of a scheduled run (contracts/branch-review.md)."""
-    return f"Scheduled sync {schedule_name} {start.astimezone(timezone.utc):%Y-%m-%d %H:%M} UTC"
+    return f"Scheduled sync {schedule_name} {start.astimezone(UTC):%Y-%m-%d %H:%M} UTC"
 
 
 def proposed_change_description(run_id: str, review: _BranchReview) -> str:
@@ -2822,7 +2822,7 @@ def _commit_success(  # pylint: disable=too-many-arguments
             run_id,
             flow_run_id,
             worker_id=worker_id,
-            terminal_at=datetime.now(timezone.utc),
+            terminal_at=datetime.now(UTC),
             terminal_state="completed",
             terminal_outcome="succeeded",
             writeback=writeback,

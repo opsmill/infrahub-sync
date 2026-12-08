@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, cast
 
 import httpx
@@ -29,7 +29,7 @@ URL = "http://127.0.0.1:8001"
 SESSION_TOKEN = "ifs_session_canary"  # noqa: S105 - a canary that must never be printed.
 MARKER = "marker-7f3a9c51-credential-value"  # the value of a credential: no output may hold it.
 MARKER_DIGEST = hashlib.sha256(MARKER.encode()).hexdigest()
-NOW = datetime(2026, 11, 20, 10, tzinfo=timezone.utc)
+NOW = datetime(2026, 11, 20, 10, tzinfo=UTC)
 NOW_JSON = "2026-11-20T10:00:00Z"
 RUNNER = CliRunner()
 _ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")

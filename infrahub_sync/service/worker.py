@@ -15,7 +15,7 @@ import signal
 import sys
 from contextlib import contextmanager
 from contextvars import ContextVar
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from shutil import rmtree
 from tempfile import mkdtemp
@@ -356,7 +356,7 @@ class ServiceProcessWorker(ProcessWorker):  # pylint: disable=abstract-method
         generation = self._submission_generation()
         if generation is None:
             self._logger.debug("Service worker identity is unavailable; skipping flow run submission.")
-            self._last_polled_time = datetime.now(timezone.utc)
+            self._last_polled_time = datetime.now(UTC)
             return []
         token = _SUBMISSION_IDENTITY.set((True, generation))
         try:
@@ -510,8 +510,7 @@ async def run_until_terminated(start: Callable[[], Awaitable[object]]) -> None:
         # The cancellation this handler requested ends here. asyncio asks a task that
         # suppresses one to withdraw it, so a later `TaskGroup` or `timeout` in this task
         # does not count it as a cancellation still pending.
-        if sys.version_info >= (3, 11):
-            task.uncancel()
+        task.uncancel()
     finally:
         loop.remove_signal_handler(signal.SIGTERM)
 

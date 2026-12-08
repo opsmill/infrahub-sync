@@ -523,7 +523,7 @@ def test_the_adapter_file_option_is_removed(config_file: Path, tmp_path: Path, s
     code, _, stderr = _convert(str(config_file), "--adapter-file", str(tmp_path / "netbox.adapter.zip"), "--yes")
 
     assert code == 2
-    assert "No such option: --adapter-file" in stderr
+    assert "No such option: --adapter-file" in _ANSI.sub("", stderr)
     assert sync_api.routes == []
     assert not (config_file.parent / "package.yml").exists()
 

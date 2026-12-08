@@ -11,12 +11,11 @@ import tempfile
 import threading
 import time
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Self
 
 from invoke import Context
 from invoke.exceptions import CommandTimedOut, UnexpectedExit
 from invoke.runners import Local
-from typing_extensions import Self
 
 if TYPE_CHECKING:
     from collections.abc import Callable

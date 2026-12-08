@@ -29,7 +29,7 @@ import json
 import os
 import subprocess  # noqa: S404 - the worker processes run a fixed interpreter and script.
 import sys
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from hashlib import sha256
 from importlib import import_module
 from pathlib import Path
@@ -222,7 +222,7 @@ def _create_run(
             registry_version=binding[1],
             package_checksum=binding[2],
             actor="qualification",
-            started_at=datetime.now(timezone.utc),
+            started_at=datetime.now(UTC),
             phase=phase,
         )
     )
@@ -240,7 +240,7 @@ def _admit(projection: ProductProjection, run_id: str, purpose: str) -> str:
     """
     ordinal = uuid4().hex
     receipt_id = f"m-qualification-{ordinal}"
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     reserved, _created = projection.reserve_mutation(
         MutationReceipt(
             receipt_id=receipt_id,

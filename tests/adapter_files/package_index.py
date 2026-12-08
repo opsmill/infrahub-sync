@@ -33,8 +33,7 @@ from packaging.utils import canonicalize_name
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
-
-    from typing_extensions import Self
+    from typing import Self
 
 
 def _record_line(path: str, content: bytes) -> list[str]:
@@ -103,7 +102,7 @@ class TestAuthority:
 
     def __post_init__(self) -> None:
         """Make the authority and the server certificate, and write them into ``directory``."""
-        now = datetime.datetime.now(datetime.timezone.utc)
+        now = datetime.datetime.now(datetime.UTC)
         ca_key = ec.generate_private_key(ec.SECP256R1())
         ca_name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "infrahub-sync test authority")])
         ca = (

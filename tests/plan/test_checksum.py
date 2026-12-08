@@ -17,7 +17,7 @@ with the key set to `null`. That is what is asserted below.
 from __future__ import annotations
 
 import hashlib
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
 import pyarrow.parquet as pq
@@ -206,7 +206,7 @@ def test_empty_operations_bytes_still_produce_a_checksum() -> None:
 # Source_snapshot_digest / source_snapshot_records
 # ======================================================================================
 
-_TS_ONE = datetime(2026, 7, 26, 18, 4, 11, tzinfo=timezone.utc)
+_TS_ONE = datetime(2026, 7, 26, 18, 4, 11, tzinfo=UTC)
 _TS_TWO = _TS_ONE + timedelta(days=3, seconds=17)
 
 ROWS: list[dict[str, object]] = [

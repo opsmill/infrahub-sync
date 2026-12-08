@@ -18,7 +18,7 @@ value (FR-021, docs/docs/development/guidelines/secret-redaction.md).
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, cast
 
 import structlog
@@ -43,7 +43,7 @@ _ENDED_PREFECT_STATES = frozenset({"failed", "crashed", "cancelled"})
 
 
 def _utc_now() -> datetime:
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 class StorePlanStepObserver:

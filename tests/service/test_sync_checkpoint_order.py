@@ -11,7 +11,7 @@ from __future__ import annotations
 import json
 import zipfile
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from io import BytesIO
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -152,16 +152,14 @@ def stage(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> _SyncStage:
             registry_version=binding[1],
             package_checksum=binding[2],
             actor="owner",
-            started_at=datetime.now(timezone.utc),
+            started_at=datetime.now(UTC),
             phase="accepted",
         )
     )
     append_execution(
         inner,
         RUN_ID,
-        PrefectExecutionLink(
-            flow_run_id=FLOW_RUN_ID, purpose="sync", attempt=1, submitted_at=datetime.now(timezone.utc)
-        ),
+        PrefectExecutionLink(flow_run_id=FLOW_RUN_ID, purpose="sync", attempt=1, submitted_at=datetime.now(UTC)),
     )
     events: list[str] = []
     sidecars: list[dict[str, Any]] = []

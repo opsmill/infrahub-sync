@@ -16,7 +16,7 @@ from __future__ import annotations
 import re
 import threading
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any, cast
 
 from fastapi.testclient import TestClient
@@ -49,7 +49,7 @@ NEW_PASSWORD = "another-horse-battery"  # noqa: S105 - a test value, not a secre
 WRONG_PASSWORD = "wrong-horse-battery"  # noqa: S105 - a test value, not a secret.
 ADMIN_PASSWORD = "first-admin-password"  # noqa: S105 - a test value, not a secret.
 ADMIN_TOKEN = "admin-token-canary-0022"  # noqa: S105 - a test value, not a secret.
-T0 = datetime(2026, 11, 18, 9, 0, tzinfo=timezone.utc)
+T0 = datetime(2026, 11, 18, 9, 0, tzinfo=UTC)
 SECOND = timedelta(seconds=1)
 IDLE_SECONDS = 600
 TEXT_HASH_PREFIX = "text-hash-of:"

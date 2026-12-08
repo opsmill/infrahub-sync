@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import secrets
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from itertools import groupby
 from operator import itemgetter
 from typing import TYPE_CHECKING, Any, Literal
@@ -252,7 +252,7 @@ def _utc_iso(value: datetime) -> str:
     if value.utcoffset() is None:
         msg = "account timestamps must include a timezone"
         raise ValueError(msg)
-    return value.astimezone(timezone.utc).isoformat()
+    return value.astimezone(UTC).isoformat()
 
 
 def _optional_utc_iso(value: datetime | None) -> str | None:

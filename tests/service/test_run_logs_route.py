@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING
 
 import pytest
@@ -36,7 +36,7 @@ if TYPE_CHECKING:
 
 OWNER_TOKEN = "logs-owner-token-canary-0001"  # noqa: S105 - deliberate non-secret boundary canary.
 READ = {"Authorization": f"Bearer {OWNER_TOKEN}"}
-T0 = datetime(2026, 11, 6, 10, tzinfo=timezone.utc)
+T0 = datetime(2026, 11, 6, 10, tzinfo=UTC)
 PLAN_RUN = "11111111-1111-4111-8111-111111111111"
 VERIFY_RUN = "22222222-2222-4222-8222-222222222222"
 RUN_ID = "run-logs"

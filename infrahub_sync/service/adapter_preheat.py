@@ -34,7 +34,7 @@ import functools
 import socket
 import threading
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Final, Protocol
 
 import psycopg
@@ -119,7 +119,7 @@ class Notifications(Protocol):
 
 
 def _utc_now() -> datetime:
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 def _error_code(error: BaseException) -> str:

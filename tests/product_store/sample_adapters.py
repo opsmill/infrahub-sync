@@ -12,7 +12,7 @@ from __future__ import annotations
 import hashlib
 import json
 import tempfile
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
@@ -35,7 +35,7 @@ if TYPE_CHECKING:
 
 SAMPLE = "sample"
 ADMIN = "acct_" + "a" * 32
-T0 = datetime(2026, 11, 25, 9, 0, tzinfo=timezone.utc)
+T0 = datetime(2026, 11, 25, 9, 0, tzinfo=UTC)
 # The source of an install of a test: an adapter source, the only source of an install by an account
 # since the install of a prebuilt file and of an uploaded source archive were removed (T217).
 SAMPLE_SOURCE = InstallSource(

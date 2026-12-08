@@ -20,8 +20,7 @@ from tasks import dev
 
 if TYPE_CHECKING:
     from types import TracebackType
-
-    from typing_extensions import Self
+    from typing import Self
 
 
 def digest(value: str) -> str:

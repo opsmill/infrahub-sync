@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import ast
 import logging
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
@@ -92,7 +92,7 @@ class _PrefectLogClient:
             SimpleNamespace(
                 id=f"log-{index}",
                 flow_run_id=flow_run_id,
-                timestamp=datetime.fromtimestamp(record.created, tz=timezone.utc),
+                timestamp=datetime.fromtimestamp(record.created, tz=UTC),
                 level=record.levelno,
                 message=record.getMessage(),
             )
@@ -131,7 +131,7 @@ def _failed_run(
             registry_version=1,
             package_checksum="a" * 64,
             actor="owner",
-            started_at=datetime.now(timezone.utc),
+            started_at=datetime.now(UTC),
             phase="accepted",
             summary={"sync_name": "inventory"},
         )

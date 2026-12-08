@@ -8,7 +8,7 @@ reports a newer registered version and still runs its own (FR-007, FR-026).
 from __future__ import annotations
 
 import logging
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
@@ -53,7 +53,7 @@ def _restart_without_owner(api: ScheduleApi) -> ScheduleApi:
 def _succeeded(run_id: str, stage: str, *_args: object, **_kwargs: object) -> tuple[dict[str, Any], Any]:
     result = {"run_id": run_id, "stage": stage, "outcome": "applied"}
     return result, ExecutionFinishWriteback(
-        phase="applied", outcome="applied", finished_at=datetime.now(timezone.utc), summary={}, results=result
+        phase="applied", outcome="applied", finished_at=datetime.now(UTC), summary={}, results=result
     )
 
 

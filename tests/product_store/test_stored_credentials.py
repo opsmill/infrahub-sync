@@ -14,7 +14,7 @@ from __future__ import annotations
 import hashlib
 import re
 import sqlite3
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any, cast
 
 import pytest
@@ -43,7 +43,7 @@ if TYPE_CHECKING:
     from collections.abc import Iterator
     from pathlib import Path
 
-_T0 = datetime(2026, 11, 20, 9, 0, tzinfo=timezone.utc)
+_T0 = datetime(2026, 11, 20, 9, 0, tzinfo=UTC)
 _ADMIN = "acct_" + "a" * 32
 _OTHER_ADMIN = "acct_" + "b" * 32
 _KEY_ID = "0123456789abcdef"

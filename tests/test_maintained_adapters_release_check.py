@@ -14,13 +14,10 @@ cut-over of the adapters; until then the unit tier runs this file.
 from __future__ import annotations
 
 import json
-import sys
 from typing import TYPE_CHECKING
 
 import pytest
 
-if sys.version_info < (3, 11):
-    pytest.skip("the Sync service supports Python 3.11 to 3.13 only", allow_module_level=True)
 pytest.importorskip("fastapi")
 pytest.importorskip("prefect")
 pytest.importorskip("cryptography")

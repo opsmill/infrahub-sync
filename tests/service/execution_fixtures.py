@@ -11,7 +11,7 @@ Not a test module: no assertions live here.
 from __future__ import annotations
 
 import json
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from hashlib import sha256
 from itertools import count
 from pathlib import Path
@@ -53,7 +53,7 @@ def append_execution(
     """Reserve the receipt that owns this append, then append `link` through it."""
     ordinal = next(_ORDINAL)
     receipt_id = f"m-fixture-{ordinal}"
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     reserved, _created = projection.reserve_mutation(
         MutationReceipt(
             receipt_id=receipt_id,

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import UTC
 from pathlib import Path
 
 import pyarrow as pa
@@ -53,7 +54,7 @@ def test_plan_roundtrip(tmp_path: Path) -> None:
 
 
 def test_write_resource_side_injects_metadata_columns(tmp_path: Path) -> None:
-    from datetime import datetime, timezone
+    from datetime import datetime
 
     from infrahub_sync.cache.parquet_io import (
         read_table,
@@ -64,7 +65,7 @@ def test_write_resource_side_injects_metadata_columns(tmp_path: Path) -> None:
         {"name": "prod", "description": None},
         {"name": "dev", "description": "dev tag"},
     ]
-    extract_ts = datetime(2026, 5, 12, 15, 30, tzinfo=timezone.utc)
+    extract_ts = datetime(2026, 5, 12, 15, 30, tzinfo=UTC)
     write_resource_side(
         run_dir=tmp_path,
         side="A",

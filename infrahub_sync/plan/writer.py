@@ -24,7 +24,7 @@ import contextlib
 import hashlib
 import os
 import tempfile
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -316,7 +316,7 @@ def write_plan_artifact(
     body: dict[str, Any] = {
         "format_version": PLAN_FORMAT_VERSION,
         "run_id": run_id,
-        "created_at": datetime.now(timezone.utc).isoformat(),
+        "created_at": datetime.now(UTC).isoformat(),
         "config_version": config_version,
         "source_snapshot": [record.model_dump() for record in source_snapshot],
         "operations_count": len(ordered),

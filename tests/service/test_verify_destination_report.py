@@ -16,7 +16,7 @@ import dataclasses
 import json
 import logging
 from contextlib import suppress
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
@@ -48,7 +48,7 @@ if TYPE_CHECKING:
     from tests.service.test_verify_destination import _Harness
 
 KIND = "BuiltinTag"
-SAVED_AT = datetime(2026, 11, 12, 10, 15, tzinfo=timezone.utc)
+SAVED_AT = datetime(2026, 11, 12, 10, 15, tzinfo=UTC)
 CANARY = "verify-report-canary-value"
 # An address with user information, as a transport error's text can carry one.
 LEAKED_ADDRESS = "https://user:canary@destination.invalid"

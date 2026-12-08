@@ -37,7 +37,7 @@ from collections.abc import Mapping, Sequence
 from contextlib import AbstractContextManager, ExitStack, contextmanager, nullcontext
 from contextvars import ContextVar
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
 from types import MappingProxyType
@@ -911,7 +911,7 @@ def _save_run_transition(
     run_file.status = status
     if record is not None:
         run_file.summary.update(record.as_summary_keys())
-    run_file.finished_at = None if status == "running" else datetime.now(timezone.utc).isoformat()
+    run_file.finished_at = None if status == "running" else datetime.now(UTC).isoformat()
     run_file.save()
 
 
@@ -1364,7 +1364,7 @@ def execute_run(
                     base_directory=base_directory,
                 )
 
-            run_file.finished_at = datetime.now(timezone.utc).isoformat()
+            run_file.finished_at = datetime.now(UTC).isoformat()
             run_file.save()
         except BaseException:
             # Preserved CLI pattern (cli.py:156-159 / 285-288), verbatim: mark

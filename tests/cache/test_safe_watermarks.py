@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, ClassVar
@@ -34,7 +34,7 @@ class _Empty(_Device):
 
 # The source rounds timestamps to seconds. Even a change after the first query
 # can therefore equal the truncated source clock at extraction start.
-SOURCE_START = datetime(2026, 1, 1, 0, 0, 1, 999999, tzinfo=timezone.utc)
+SOURCE_START = datetime(2026, 1, 1, 0, 0, 1, 999999, tzinfo=UTC)
 CHANGE_TIME = SOURCE_START.replace(microsecond=0)
 SAFE_BOUND = CHANGE_TIME - timedelta(seconds=1)
 
@@ -123,7 +123,7 @@ def test_in_flight_change_is_read_next_run(
     first_source = _TimestampSource(rows, safe=safe, exclusive=exclusive, mutate=True)
     first = _engine(tmp_path, "run-1", first_source, side)
     load_first = first.source_load if side == "A" else first.destination_load
-    before_load = datetime.now(timezone.utc)
+    before_load = datetime.now(UTC)
     load_first()
     assert first_source.get("Device", "device").description == "old"  # ty: ignore[unresolved-attribute]
     first.persist_cursors_for_run(side=side)

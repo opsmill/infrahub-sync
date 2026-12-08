@@ -16,7 +16,7 @@ FR-010, FR-011 and FR-026, contracts/sync-api.md "Apply request" and research R1
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -286,7 +286,7 @@ def _stopped_sync(api: _API) -> str:
     stop = ExecutionFinishWriteback(
         phase="planned",
         outcome="left-out-review-required",
-        finished_at=datetime.now(timezone.utc),
+        finished_at=datetime.now(UTC),
         summary={"sync_name": "registered-inventory", "left_out": 12},
         results={"stage": "sync", "outcome": "left-out-review-required"},
         release_write_admission=True,
@@ -299,7 +299,7 @@ def _stopped_sync(api: _API) -> str:
         run_id,
         link.flow_run_id,
         worker_id=_PLAN_WORKER_ID,
-        terminal_at=datetime.now(timezone.utc),
+        terminal_at=datetime.now(UTC),
         terminal_state="completed",
         terminal_outcome="succeeded",
         writeback=stop,

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import pytest
 from pydantic import ValidationError
@@ -14,7 +14,7 @@ from infrahub_sync.service import events
 
 _ADMIN = "acct_" + "a" * 32
 _SHA256 = "c" * 64
-_AT = datetime(2026, 11, 25, 9, 0, tzinfo=timezone.utc)
+_AT = datetime(2026, 11, 25, 9, 0, tzinfo=UTC)
 _TYPES = {
     "ADAPTER_REGISTERED": "infrahub_sync.adapter.registered",
     "ADAPTER_REMOVED": "infrahub_sync.adapter.removed",

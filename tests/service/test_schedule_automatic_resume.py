@@ -10,7 +10,7 @@ submitted executions as a worker does.
 from __future__ import annotations
 
 import asyncio
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING
 from uuid import uuid4
 
@@ -97,7 +97,7 @@ def _scheduled_sync(api: _StepAPI, *, branch_review: bool = False) -> tuple[str,
     version = client.app.state.run_binding
     owner = projection.lookup_account_by_name("owner")
     assert owner is not None
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     start = now.replace(minute=0, second=0, microsecond=0)
     schedule_id = f"s-{uuid4().hex}"
     projection.create_schedule(
@@ -168,7 +168,7 @@ def _failures(projection: ProductProjection, schedule_id: str) -> int:
 
 def _end(projection: ProductProjection, run_id: str, flow_run_id: str, *, applied: bool) -> None:
     """End the claimed automatic resume as its worker does: applied, or with a failure it reports."""
-    at = datetime.now(timezone.utc)
+    at = datetime.now(UTC)
     assert projection.commit_claimed_execution(
         run_id,
         flow_run_id,
@@ -343,7 +343,7 @@ def test_an_automatic_resume_interrupted_before_the_move_waits_for_the_next_reco
         operation_id=f"op_{position:016x}",
         total=_STEP_TOTAL,
         start_after=_STEP_MARKER,
-        saved_at=datetime.now(timezone.utc),
+        saved_at=datetime.now(UTC),
     )
     assert projection.record_apply_progress(run_id, first, marker) == "saved"
     _rule_8(api)

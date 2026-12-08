@@ -48,7 +48,6 @@ jobs:
     strategy:
       matrix:
         python-version:
-          - "3.10"
           - "3.11"
           - "3.12"
           - "3.13"
@@ -64,14 +63,7 @@ jobs:
       - name: "Set up Python ${{ matrix.python-version }}"
         run: uv python install ${{ matrix.python-version }}
 
-      - name: "Install direct Prefect dependencies on Python 3.10"
-        if: matrix.python-version == '3.10'
-        run: uv sync --python 3.10 --frozen --extra dev --extra prefect
-
-      # The Sync HTTP service is Python 3.11+; the separate 3.10 leg still proves
-      # the direct Prefect orchestration profile.
-      - name: "Install service dependencies on Python 3.11+"
-        if: matrix.python-version != '3.10'
+      - name: "Install service dependencies"
         run: uv sync --python ${{ matrix.python-version }} --frozen --extra dev --extra prefect --extra service
 
       # Runs only `-m "not integration"`. Integration tests need a live
@@ -131,7 +123,7 @@ jobs:
     # the base package neither imports nor needs Prefect; only an install where
     # Prefect is genuinely absent proves the base install still imports and the CLI
     # still runs. The flow suite skips here, by design.
-    name: "Unit Tests (base install, Python 3.10, no service runtimes)"
+    name: "Unit Tests (base install, Python 3.11, no service runtimes)"
     needs: ["files-changed"]
     if: needs.files-changed.outputs.sync == 'true'
     runs-on: "ubuntu-22.04"
@@ -145,14 +137,22 @@ jobs:
         with:
           version: "latest"
 
-      - name: "Set up Python 3.10"
-        run: uv python install 3.10
+      - name: "Set up Python 3.11"
+        run: uv python install 3.11
 
+      # The `dev` extra holds `infrahub-testcontainers`, which brings `prefect-client`,
+      # FastAPI and Uvicorn. They are left out, so that this leg stays a base install.
       - name: "Install dependencies"
-        run: uv sync --python 3.10 --frozen --extra dev
+        run: >-
+          uv sync --python 3.11 --frozen --extra dev
+          --no-install-package infrahub-testcontainers
+          --no-install-package testcontainers
+          --no-install-package prefect-client
+          --no-install-package fastapi
+          --no-install-package uvicorn
 
-      - name: "Assert Python 3.10 is active"
-        run: uv run --no-sync python -c "import sys; assert sys.version_info[:2] == (3, 10), sys.version"
+      - name: "Assert Python 3.11 is active"
+        run: uv run --no-sync python -c "import sys; assert sys.version_info[:2] == (3, 11), sys.version"
 
       # opsmill_prefect_extras is vendored first-party code shipped with the package,
       # so it is present on disk in every install; the base-package guarantee that

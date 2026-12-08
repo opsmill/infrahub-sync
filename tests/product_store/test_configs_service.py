@@ -11,7 +11,7 @@ import inspect
 import json
 import sqlite3
 from collections.abc import Iterator, Mapping
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from decimal import Decimal
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, cast
@@ -266,9 +266,9 @@ def test_the_error_vocabulary_is_one_closed_family_set() -> None:
 # ``config_id`` tiebreak separates them) and a third row is registered last with the earliest
 # timestamp (only ordering by ``created_at`` puts it first).
 _OUT_OF_ORDER_REGISTRATIONS: tuple[tuple[str, datetime], ...] = (
-    ("config-b", datetime(2026, 8, 8, 12, 30, tzinfo=timezone.utc)),
-    ("config-a", datetime(2026, 8, 8, 12, 30, tzinfo=timezone.utc)),
-    ("config-z", datetime(2026, 8, 8, 12, 0, tzinfo=timezone.utc)),
+    ("config-b", datetime(2026, 8, 8, 12, 30, tzinfo=UTC)),
+    ("config-a", datetime(2026, 8, 8, 12, 30, tzinfo=UTC)),
+    ("config-z", datetime(2026, 8, 8, 12, 0, tzinfo=UTC)),
 )
 
 
@@ -292,9 +292,9 @@ def test_list_configs_returns_every_configuration_newest_first_with_a_config_id_
     listed = configs_service.list_configs(projection=projection)
 
     assert [(summary.config_id, summary.created_at) for summary in listed.items] == [
-        ("config-b", datetime(2026, 8, 8, 12, 30, tzinfo=timezone.utc)),
-        ("config-a", datetime(2026, 8, 8, 12, 30, tzinfo=timezone.utc)),
-        ("config-z", datetime(2026, 8, 8, 12, 0, tzinfo=timezone.utc)),
+        ("config-b", datetime(2026, 8, 8, 12, 30, tzinfo=UTC)),
+        ("config-a", datetime(2026, 8, 8, 12, 30, tzinfo=UTC)),
+        ("config-z", datetime(2026, 8, 8, 12, 0, tzinfo=UTC)),
     ]
     assert listed.has_more is False
     # Order determinism: a re-read of the same store returns the identical sequence.

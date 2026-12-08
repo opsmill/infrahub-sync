@@ -15,7 +15,7 @@ No test puts a credential value in an assertion message.
 from __future__ import annotations
 
 import sqlite3
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
@@ -36,7 +36,7 @@ if TYPE_CHECKING:
     from infrahub_sync.configuration import ValidationFinding
     from tests.service.account_api import AccountApi
 
-_T0 = datetime(2026, 11, 20, 9, 0, tzinfo=timezone.utc)
+_T0 = datetime(2026, 11, 20, 9, 0, tzinfo=UTC)
 _ADMIN = "acct_" + "a" * 32
 SOURCE_CREDENTIAL = "netbox-lab"
 DESTINATION_CREDENTIAL = "infrahub-main"
@@ -309,13 +309,13 @@ class Admission:
             run_id,
             flow_run_id,
             worker_id=worker_id,
-            terminal_at=datetime.now(timezone.utc),
+            terminal_at=datetime.now(UTC),
             terminal_state="completed",
             terminal_outcome="succeeded",
             writeback=ExecutionFinishWriteback(
                 phase="planned",
                 outcome="planned",
-                finished_at=datetime.now(timezone.utc),
+                finished_at=datetime.now(UTC),
                 summary={"sync_name": "from-netbox"},
                 results={"plan": {"outcome": "planned"}},
             ),

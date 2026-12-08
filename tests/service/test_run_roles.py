@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from threading import Barrier
 from typing import TYPE_CHECKING
 
@@ -181,7 +181,7 @@ def test_claimed_write_keeps_its_writer_after_the_account_is_disabled(role_api: 
         run_id,
         flow_id,
         worker_id=_WORKER,
-        terminal_at=datetime.now(timezone.utc),
+        terminal_at=datetime.now(UTC),
         terminal_state="completed",
         terminal_outcome="succeeded",
         writeback=ExecutionMergeWriteback(results={"apply": {"outcome": "applied"}}),

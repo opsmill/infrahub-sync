@@ -54,8 +54,8 @@ behavior.
   Every command is a client of the Sync API.
 - `infrahub_sync/cli_session.py` — the session file that `login` writes: `sessions.json` in the
   directory that `typer.get_app_dir("infrahub-sync")` returns, mode `0600`, one session token and
-  account name for each normalized Sync API address. It needs no `service` extra, so it works on
-  Python 3.10. The lookup is
+  account name for each normalized Sync API address. It needs no `service` extra, so it works in
+  the base install. The lookup is
   in the CLI, not in `SyncClient`, so a script that uses the client as a library reads no file.
 
 The command surface is `configs` (including the local `configs convert`), `runs`, `plan`,
@@ -614,7 +614,7 @@ records the upstream commit and the local additions.
 |---|---|
 | `__init__.py` | The `format` and `lint` aggregates, the only top-level tasks |
 | `linter.py`, `docs.py` | The individual lint and documentation legs |
-| `tests.py` | `tests.tests-unit`, `tests.tests-integration`, `tests.all` and `tests.check-310` |
+| `tests.py` | `tests.tests-unit`, `tests.tests-integration` and `tests.all` |
 | `dev.py` | The local development stack: the `dev` namespace (`dev.start` and its presets `dev.infrahub`, `dev.preview` and `dev.demo`, `dev.deps`, `dev.api`, `dev.worker`, `dev.restart`, `dev.smoke` and the rest) |
 | `smoke_dataset.py` | The smoke dataset that `dev.seed` and `dev.smoke` load; no task of its own |
 | `netbox.py` | The local NetBox for adapter work: the `netbox` namespace (`netbox.start`, `netbox.seed`, `netbox.destroy`, and dataset dump, restore and change tasks) |

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import os
 import secrets
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path, PurePath
 
 
@@ -66,7 +66,7 @@ def generate_run_id() -> str:
     Format: `YYYYMMDDTHHMM-<8 hex>`. Sortable by time (the prefix), unique
     across processes (the suffix is 32 bits of randomness).
     """
-    now = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M")
+    now = datetime.now(UTC).strftime("%Y%m%dT%H%M")
     return f"{now}-{secrets.token_hex(4)}"
 
 

@@ -4,7 +4,7 @@ import ipaddress
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from functools import lru_cache
 from inspect import signature
 from typing import TYPE_CHECKING, Any, TypeAlias
@@ -932,7 +932,7 @@ def _edge_last_change(edge: RelatedNodeSync) -> LastChange:
 _FRACTIONAL_SECONDS = re.compile(r"(?<=:\d\d)\.(\d+)")
 
 # The key of a missing or unparsable `updated_at`: before every recorded change.
-_EARLIEST = (datetime.min.replace(tzinfo=timezone.utc), 0)
+_EARLIEST = (datetime.min.replace(tzinfo=UTC), 0)
 
 
 def _change_time(change: LastChange) -> tuple[datetime, int]:
@@ -954,7 +954,7 @@ def _change_time(change: LastChange) -> tuple[datetime, int]:
         parsed = datetime.fromisoformat(text)
     except ValueError:
         return _EARLIEST
-    return (parsed if parsed.tzinfo is not None else parsed.replace(tzinfo=timezone.utc), int(fraction[6:9]))
+    return (parsed if parsed.tzinfo is not None else parsed.replace(tzinfo=UTC), int(fraction[6:9]))
 
 
 def _latest_change(changes: Iterable[LastChange]) -> LastChange:

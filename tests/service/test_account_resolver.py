@@ -6,7 +6,7 @@ PostgreSQL store class over SQLite, and a real PostgreSQL server (``integration`
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any, cast
 
 import pytest
@@ -27,7 +27,7 @@ if TYPE_CHECKING:
     from collections.abc import Iterator
     from pathlib import Path
 
-_T0 = datetime(2026, 11, 17, 9, 0, tzinfo=timezone.utc)
+_T0 = datetime(2026, 11, 17, 9, 0, tzinfo=UTC)
 _IDLE_SECONDS = 600
 _ENVIRONMENT_TOKEN = "environment-token-0001"  # noqa: S105 - a test value, not a secret.
 # The store reads no password, so any text stands for a hash here.

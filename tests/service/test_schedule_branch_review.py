@@ -13,7 +13,7 @@ from __future__ import annotations
 import logging
 import re
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta, timezone
 from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
@@ -53,7 +53,7 @@ if TYPE_CHECKING:
 # NetBox is only the example source here; the loading step is not under test (tests/conftest.py).
 pytestmark = pytest.mark.usefixtures("netbox_runs_without_adapter_row")
 
-T0 = datetime(2026, 3, 2, 2, tzinfo=timezone.utc)
+T0 = datetime(2026, 3, 2, 2, tzinfo=UTC)
 SCHEDULE_ID = "s-0123456789abcdef0123456789abcdef"
 CHECKSUM = "a" * 64
 # The fields that the Sync API releases for each block of the registered package.

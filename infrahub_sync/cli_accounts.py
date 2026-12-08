@@ -17,7 +17,7 @@ import os
 import re
 import sys
 from dataclasses import dataclass
-from datetime import date, datetime, time, timezone
+from datetime import UTC, date, datetime, time
 from enum import Enum
 from typing import TYPE_CHECKING, Literal, NoReturn
 
@@ -243,7 +243,7 @@ def parse_expiry(value: str) -> datetime:
     text = value.strip()
     try:
         if _DATE_ONLY.fullmatch(text):
-            return datetime.combine(date.fromisoformat(text), _END_OF_DAY, tzinfo=timezone.utc)
+            return datetime.combine(date.fromisoformat(text), _END_OF_DAY, tzinfo=UTC)
         # Python 3.10 does not read the `Z` suffix.
         moment = datetime.fromisoformat(text[:-1] + "+00:00" if text[-1:] in {"Z", "z"} else text)
     except ValueError:

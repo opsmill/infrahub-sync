@@ -19,7 +19,7 @@ the same doubles as `tests/service/test_managed_write_guard.py`.
 from __future__ import annotations
 
 import logging
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -129,7 +129,7 @@ class _Harness:
         self.projection.add_prefect_execution(
             _RUN_ID,
             PrefectExecutionLink(
-                flow_run_id=_APPLY_FLOW_RUN_ID, purpose="apply", attempt=1, submitted_at=datetime.now(timezone.utc)
+                flow_run_id=_APPLY_FLOW_RUN_ID, purpose="apply", attempt=1, submitted_at=datetime.now(UTC)
             ),
             receipt_id=receipt.receipt_id,
         )
@@ -157,7 +157,7 @@ def _harness(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, report: PlanRep
             registry_version=binding[1],
             package_checksum=binding[2],
             actor="owner",
-            started_at=datetime.now(timezone.utc),
+            started_at=datetime.now(UTC),
             phase="accepted",
             summary={"sync_name": "stop"},
         ),
@@ -165,9 +165,7 @@ def _harness(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, report: PlanRep
     )
     projection.add_prefect_execution(
         _RUN_ID,
-        PrefectExecutionLink(
-            flow_run_id=_SYNC_FLOW_RUN_ID, purpose="sync", attempt=1, submitted_at=datetime.now(timezone.utc)
-        ),
+        PrefectExecutionLink(flow_run_id=_SYNC_FLOW_RUN_ID, purpose="sync", attempt=1, submitted_at=datetime.now(UTC)),
         receipt_id=created.receipt_id,
     )
     projection.complete_mutation(

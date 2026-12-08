@@ -16,7 +16,7 @@ import re
 import sys
 import types
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
@@ -500,7 +500,7 @@ def test_the_classes_of_a_registered_adapter_file_reach_engine_assembly(
             operation="plan",
             configuration_reference=f"{version.config_id}@1",
             actor=ADMIN,
-            started_at=datetime(2026, 11, 25, 9, 0, tzinfo=timezone.utc),
+            started_at=datetime(2026, 11, 25, 9, 0, tzinfo=UTC),
             phase="accepted",
         )
     )

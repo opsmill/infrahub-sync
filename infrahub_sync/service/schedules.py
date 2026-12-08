@@ -13,7 +13,7 @@ from __future__ import annotations
 import asyncio
 import re
 from dataclasses import dataclass, replace
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from typing import TYPE_CHECKING, Any, Final, Literal, get_args
 from uuid import uuid4
@@ -429,7 +429,7 @@ class ScheduleService:  # pylint: disable=too-many-instance-attributes
         *,
         delivered_write_targets: Collection[str],
         secrets: tuple[str, ...] = (),
-        clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
+        clock: Callable[[], datetime] = lambda: datetime.now(UTC),
     ) -> None:
         self._projection = projection
         self._orchestration = orchestration

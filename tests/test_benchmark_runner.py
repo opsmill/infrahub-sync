@@ -13,15 +13,14 @@ import sys
 import time
 from collections.abc import Iterator
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any, Literal, NoReturn, cast
+from typing import Any, Literal, NoReturn, Self, cast
 
 import pytest
 import yaml
 from invoke import Context
-from typing_extensions import Self
 
 from development.bench.records import (
     ResultRecord,
@@ -294,7 +293,7 @@ def test_docker_memory_matches_stats_for_both_cgroups(cache, expected) -> None:
 
 
 def test_recorded_stage_durations() -> None:
-    start = datetime.now(timezone.utc)
+    start = datetime.now(UTC)
     assert stage_seconds(start, start + timedelta(seconds=2), start + timedelta(seconds=5)) == (2, 3)
 
 
@@ -327,17 +326,6 @@ def test_invalid_cell_options_fail_before_stack_mutation(line, scenario, variant
         bench.cell_options(line, "S", scenario, variant, 1, "")
 
 
-@pytest.mark.parametrize("entrypoint", ["v2_environment", "run_cell"])
-def test_benchmark_rejects_unsupported_python_before_setup(monkeypatch, entrypoint) -> None:
-    monkeypatch.setattr(bench.sys, "version_info", (3, 10, 0))
-    if entrypoint == "v2_environment":
-        with pytest.raises(BenchmarkError, match=r"requires Python 3\.11 to 3\.13"):
-            bench.v2_environment("2.0.1")
-    else:
-        with pytest.raises(BenchmarkError, match=r"requires Python 3\.11 to 3\.13"):
-            bench.run_cell.body(Context())
-
-
 def test_medians_exclude_invalid_samples(tmp_path) -> None:
     target = tmp_path / "results.jsonl"
     for status, seconds in [("ok", 2), ("ok", 4), ("failed", 100)]:
@@ -351,7 +339,6 @@ def test_medians_exclude_invalid_samples(tmp_path) -> None:
 @pytest.mark.parametrize("line", ["v2", "v3"])
 @pytest.mark.parametrize("scenario", ["cold", "warm", "changed"])
 @pytest.mark.parametrize("delete_evidence", ["exact", "missing", "extra"])
-@pytest.mark.skipif(sys.version_info < (3, 11), reason="benchmark cells require Python 3.11 to 3.13")
 def test_runner_repeats_from_fresh_state_and_cleans_up(  # noqa: PLR0913, PLR0917, PLR0915 -- complete runner protocol
     monkeypatch, tmp_path, mapping, scenario, line, delete_evidence
 ) -> None:
@@ -688,7 +675,7 @@ def test_record_writes_the_plan_step_fields_and_clears_them_unless_ok(tmp_path, 
 
 
 def test_plan_parts_hold_each_part_and_both_reads_in_seconds() -> None:
-    start = datetime(2026, 11, 16, tzinfo=timezone.utc)
+    start = datetime(2026, 11, 16, tzinfo=UTC)
     assert bench.plan_parts(cast("OrchestrationSummary", sync_entry(start))) == {
         "waiting": 0.5,
         "preparing": 0.5,
@@ -701,7 +688,7 @@ def test_plan_parts_hold_each_part_and_both_reads_in_seconds() -> None:
 
 
 def test_plan_parts_leave_out_a_part_without_both_times() -> None:
-    start = datetime(2026, 11, 16, tzinfo=timezone.utc)
+    start = datetime(2026, 11, 16, tzinfo=UTC)
     entry = sync_entry(start, saving_ended=False)
     entry.plan_step.parts["saving"] = PlanStepPart(started_at=start, stopped_at=start + timedelta(seconds=1))
     entry.reads = StageReads(source=SideRead(state="not_started"), destination=None)
@@ -711,7 +698,7 @@ def test_plan_parts_leave_out_a_part_without_both_times() -> None:
 
 
 def test_v3_record_holds_the_plan_step_fields(monkeypatch) -> None:
-    start = datetime.now(timezone.utc)
+    start = datetime.now(UTC)
     operations = (plan_operation("update", "InterfaceVirtual", "test"), plan_operation("delete", "IpamVLAN", "10"))
     client = FakeSyncClient(
         run=sync_run(start),
@@ -734,7 +721,7 @@ def test_v3_record_holds_the_plan_step_fields(monkeypatch) -> None:
     "operation", [("create", "IpamVLAN"), ("update", "InterfaceVirtual"), ("delete", "IpamNamespace")]
 )
 def test_v3_warm_fails_on_any_planned_operation_deletes_included(monkeypatch, operation) -> None:
-    start = datetime.now(timezone.utc)
+    start = datetime.now(UTC)
     action, kind = operation
     client = FakeSyncClient(
         run=sync_run(start),
@@ -750,7 +737,7 @@ def test_v3_warm_fails_on_any_planned_operation_deletes_included(monkeypatch, op
 
 
 def test_v3_warm_passes_on_an_empty_plan(monkeypatch) -> None:
-    start = datetime.now(timezone.utc)
+    start = datetime.now(UTC)
     client = FakeSyncClient(
         run=sync_run(start),
         entry=sync_entry(start),
@@ -768,7 +755,7 @@ def test_warm_check_counts_a_planned_delete_as_an_operation(mapping) -> None:
 
 
 def test_v3_plan_that_leaves_records_out_records_the_report_counts_without_an_apply(monkeypatch) -> None:
-    start = datetime.now(timezone.utc)
+    start = datetime.now(UTC)
     operations = (plan_operation("create", "IpamVLAN", "10"), plan_operation("delete", "IpamNamespace", "x"))
     client = FakeSyncClient(
         run=sync_run(start, phase="planned", outcome="left-out-review-required"),
@@ -793,7 +780,7 @@ def test_v3_plan_that_leaves_records_out_is_not_a_stop_when_the_run_did_not_comp
     monkeypatch, phase: str, outcome: str
 ) -> None:
     """Only a completed stop for records left out is recorded; a failed or cancelled sync is an error."""
-    start = datetime.now(timezone.utc)
+    start = datetime.now(UTC)
     client = FakeSyncClient(
         run=sync_run(start, phase=phase, outcome=outcome),
         entry=sync_entry(start),
@@ -807,7 +794,7 @@ def test_v3_plan_that_leaves_records_out_is_not_a_stop_when_the_run_did_not_comp
 
 
 def test_v3_plan_that_leaves_records_out_compares_the_apply_summary_when_an_apply_ran(monkeypatch) -> None:
-    start = datetime.now(timezone.utc)
+    start = datetime.now(UTC)
     client = FakeSyncClient(
         run=sync_run(start),
         entry=sync_entry(start),
@@ -823,7 +810,7 @@ def test_v3_plan_that_leaves_records_out_compares_the_apply_summary_when_an_appl
 
 
 def test_v3_sync_that_stops_before_its_apply_without_records_left_out_fails(monkeypatch) -> None:
-    start = datetime.now(timezone.utc)
+    start = datetime.now(UTC)
     client = FakeSyncClient(
         run=sync_run(start, phase="planned", outcome="planned"),
         entry=sync_entry(start),
@@ -836,7 +823,7 @@ def test_v3_sync_that_stops_before_its_apply_without_records_left_out_fails(monk
 @pytest.mark.parametrize("applied_updates", [0, 1])
 @pytest.mark.parametrize("namespace", ["default", "seed-vrf"])
 def test_v3_uses_api_plan_and_apply_evidence(monkeypatch, applied_updates, namespace) -> None:
-    start = datetime.now(timezone.utc)
+    start = datetime.now(UTC)
     plan_time = start + timedelta(seconds=2)
     digest = "a" * 64
     run = PublicRunResource(
@@ -1005,7 +992,6 @@ def test_a_destination_without_an_infrahub_publication_is_refused(resolved_desti
         bench.CellStack()
 
 
-@pytest.mark.skipif(sys.version_info < (3, 11), reason="benchmark cells require Python 3.11 to 3.13")
 def test_the_run_task_passes_its_infrahub_url_to_the_stack(monkeypatch, tmp_path) -> None:
     received = []
 
@@ -1229,7 +1215,6 @@ def test_destination_identity_checks_server_and_records_image(monkeypatch, versi
 
 @pytest.mark.parametrize("timeout", ["setup", "command", "deadline"])
 @pytest.mark.parametrize("cleanup_fails", [False, True])
-@pytest.mark.skipif(sys.version_info < (3, 11), reason="benchmark cells require Python 3.11 to 3.13")
 def test_runner_distinguishes_setup_timeout_from_cell_deadline(monkeypatch, tmp_path, timeout, cleanup_fails) -> None:
     from development.bench.runtime import QuietContext
 
@@ -1385,7 +1370,6 @@ def test_sync_cleanup_only_owns_created_containers_and_pins_compose(monkeypatch,
 
 
 @pytest.mark.parametrize("interrupted", [False, True])
-@pytest.mark.skipif(sys.version_info < (3, 11), reason="benchmark cells require Python 3.11 to 3.13")
 def test_runner_lock_excludes_other_checkouts_before_reset_and_releases(monkeypatch, tmp_path, interrupted) -> None:
     import fcntl
 
@@ -1436,7 +1420,6 @@ def test_runner_lock_excludes_other_checkouts_before_reset_and_releases(monkeypa
         fcntl.flock(contender, fcntl.LOCK_EX | fcntl.LOCK_NB)
 
 
-@pytest.mark.skipif(sys.version_info < (3, 11), reason="benchmark cells require Python 3.11 to 3.13")
 def test_runner_lock_without_write_access_reports_the_unusable_lock(monkeypatch, tmp_path) -> None:
     """A lock file that this user cannot open for writing is reported by path."""
     (tmp_path / "pyproject.toml").write_text('[project]\nversion = "3"\n', encoding="utf-8")
@@ -1461,7 +1444,6 @@ def process_running(pid: int) -> bool:
         return False
 
 
-@pytest.mark.skipif(sys.version_info < (3, 11), reason="benchmark cells require Python 3.11 to 3.13")
 def test_runner_lock_refuses_a_symbolic_link_and_keeps_the_target_mode(monkeypatch, tmp_path) -> None:
     """A link at the lock path is refused and the file it points to is not changed."""
     target = tmp_path / "victim"
@@ -1477,7 +1459,6 @@ def test_runner_lock_refuses_a_symbolic_link_and_keeps_the_target_mode(monkeypat
     assert target.stat().st_mode & 0o777 == 0o600
 
 
-@pytest.mark.skipif(sys.version_info < (3, 11), reason="benchmark cells require Python 3.11 to 3.13")
 @pytest.mark.skipif(os.geteuid() == 0, reason="root ignores file modes")
 def test_runner_lock_owned_by_another_user_gives_a_clear_error(monkeypatch, tmp_path) -> None:
     """A lock file without write access for this user names the lock path."""
@@ -1589,7 +1570,6 @@ def test_real_invoke_deadline_kills_grandchild_in_command_group(monkeypatch, tmp
 
 
 @pytest.mark.parametrize("cleanup_fails", [False, True])
-@pytest.mark.skipif(sys.version_info < (3, 11), reason="benchmark cells require Python 3.11 to 3.13")
 def test_runner_records_keyboard_interrupt_before_propagating(monkeypatch, tmp_path, cleanup_fails) -> None:
     events = []
 
@@ -1621,7 +1601,6 @@ def test_runner_records_keyboard_interrupt_before_propagating(monkeypatch, tmp_p
 
 @pytest.mark.parametrize("line", ["v2", "v3"])
 @pytest.mark.parametrize("container", ["running-worker", "stopped-worker", "api", "database"])
-@pytest.mark.skipif(sys.version_info < (3, 11), reason="benchmark cells require Python 3.11 to 3.13")
 def test_runner_rejects_existing_development_container_before_mutation(monkeypatch, tmp_path, line, container) -> None:
     monkeypatch.setattr(bench, "STATE", tmp_path / "bench")
     monkeypatch.setattr(bench, "RESULTS", tmp_path / "results.jsonl")
@@ -1803,7 +1782,6 @@ def test_source_counts_reject_missing_or_extra_foundation_and_skip_rows(kind, de
 
 @pytest.mark.usefixtures("default_sigint_handler")
 @pytest.mark.parametrize("ignore_sigint", [False, True])
-@pytest.mark.skipif(sys.version_info < (3, 11), reason="benchmark cells require Python 3.11 to 3.13")
 def test_setup_interrupt_stops_sleeping_grandchild_and_records_reason(monkeypatch, tmp_path, ignore_sigint) -> None:
     from development.bench import runtime
 

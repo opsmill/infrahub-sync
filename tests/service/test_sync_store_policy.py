@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Literal
 
 import pytest
@@ -56,7 +56,7 @@ def test_worker_refuses_a_previously_registered_store_before_external_reads(
             registry_version=version.registry_version,
             package_checksum=version.package_checksum,
             actor="test",
-            started_at=datetime.now(timezone.utc),
+            started_at=datetime.now(UTC),
             phase="accepted",
         )
     )
@@ -131,7 +131,7 @@ def test_http_refusal_returns_the_store_message(
                 config_id=version.config_id,
                 registry_version=version.registry_version,
                 package_checksum=version.package_checksum,
-                started_at=datetime.now(timezone.utc),
+                started_at=datetime.now(UTC),
                 phase="planned",
             )
         )
@@ -204,7 +204,7 @@ def test_legacy_store_receipts_replay_only_completed_responses(
         config_id=version.config_id,
         registry_version=version.registry_version,
         package_checksum=version.package_checksum,
-        started_at=datetime.now(timezone.utc),
+        started_at=datetime.now(UTC),
         phase="planned",
     )
     if operation in {"plan", "sync"}:
@@ -235,7 +235,7 @@ def test_legacy_store_receipts_replay_only_completed_responses(
         run_id=run.run_id,
         body=body,
         reason=request.reason,
-        now=datetime.now(timezone.utc),
+        now=datetime.now(UTC),
     )
     projection.reserve_mutation(
         receipt, run=run if target is None else None, admit_write=operation in {"apply", "sync"}

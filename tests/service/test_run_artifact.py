@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import logging
 import re
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, cast
 
 import pytest
@@ -24,7 +24,7 @@ if TYPE_CHECKING:
     from infrahub_sync.product_store import ProductProjection
 
 _RUN_ID = "20261105T1514-f62dfb83"
-_NOW = datetime(2026, 11, 5, 15, 14, tzinfo=timezone.utc)
+_NOW = datetime(2026, 11, 5, 15, 14, tzinfo=UTC)
 
 
 def _run(

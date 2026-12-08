@@ -8,7 +8,8 @@ move (T138), of `activate` (T214, FR-056), of `build-status` (T248) and of `buil
 from __future__ import annotations
 
 import json
-from datetime import datetime, timezone
+import re
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -27,7 +28,7 @@ if TYPE_CHECKING:
 
 URL = "http://127.0.0.1:8001"
 SESSION_TOKEN = "ifs_session_canary"  # noqa: S105 - a canary that must never be printed.
-NOW = datetime(2026, 11, 24, 10, tzinfo=timezone.utc)
+NOW = datetime(2026, 11, 24, 10, tzinfo=UTC)
 CHECKSUM = "ab" * 32
 FILE_BYTES = b"the bytes of an adapter file"
 RUNNER = CliRunner()
@@ -115,6 +116,11 @@ def _signed_in(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("INFRAHUB_SYNC_API_URL", URL)
     monkeypatch.delenv("INFRAHUB_SYNC_API_TOKEN", raising=False)
     write_session(URL, SavedSession(account="root", token=SESSION_TOKEN))
+
+
+# Typer forces a color terminal when GITHUB_ACTIONS is set, so a usage error
+# reaches stderr with escape sequences in CI and without them on a workstation.
+_ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 
 
 def _invoke(*args: str) -> Result:
@@ -420,7 +426,7 @@ def test_install_refuses_a_file_a_directory_and_the_option_of_a_reserved_name_be
     result = _invoke(*_INSTALL, *given, "--yes")
 
     assert result.exit_code == 2, result.output
-    assert message in result.stderr
+    assert message in _ANSI.sub("", result.stderr)
     assert sync_api.requests == []
 
 
@@ -464,7 +470,7 @@ def test_install_has_no_option_to_leave_before_the_install_ends(sync_api: FakeSy
     result = _invoke(*_INSTALL, *_FROM_ACME, "--yes", "--no-wait")
 
     assert result.exit_code == 2
-    assert "No such option: --no-wait" in result.stderr
+    assert "No such option: --no-wait" in _ANSI.sub("", result.stderr)
     assert sync_api.requests == []
 
 
@@ -473,7 +479,7 @@ def test_install_needs_the_directory_of_the_project(sync_api: FakeSyncAPI) -> No
     result = _invoke(*_INSTALL, "--source", "acme", "--ref", "v1.0.0", "--yes")
 
     assert result.exit_code == 2
-    assert "Missing option '--directory'" in result.stderr
+    assert "Missing option '--directory'" in _ANSI.sub("", result.stderr)
     assert sync_api.requests == []
 
 

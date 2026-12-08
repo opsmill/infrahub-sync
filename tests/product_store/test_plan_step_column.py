@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 import sqlite3
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
 import pytest
@@ -131,7 +131,7 @@ def test_the_document_leaves_the_read_columns_unchanged(tmp_path: Path, profile:
 def test_a_write_after_the_verdict_changes_nothing(tmp_path: Path, profile: str) -> None:
     projection, _database = _projection_with_execution(tmp_path, profile)
     assert projection.record_plan_step("run-001", _FLOW_RUN_ID, _COMPARING) is True
-    assert projection.abandon_execution("run-001", _FLOW_RUN_ID, terminal_at=datetime.now(timezone.utc))
+    assert projection.abandon_execution("run-001", _FLOW_RUN_ID, terminal_at=datetime.now(UTC))
 
     assert projection.record_plan_step("run-001", _FLOW_RUN_ID, _SAVED) is False
 

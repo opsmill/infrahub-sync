@@ -24,7 +24,7 @@ from __future__ import annotations
 import base64
 import hashlib
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Final
 
 from infrahub_sync.adapter_files.source_archive import SOURCE_ARCHIVE_MAX_BYTES
@@ -207,7 +207,7 @@ def _utc_iso(value: datetime) -> str:
     if value.utcoffset() is None:
         msg = "the time of a stored source must include a timezone"
         raise ValueError(msg)
-    return value.astimezone(timezone.utc).isoformat()
+    return value.astimezone(UTC).isoformat()
 
 
 def store_source(

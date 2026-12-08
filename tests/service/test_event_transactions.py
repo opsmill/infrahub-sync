@@ -8,7 +8,7 @@ a valid event, both are saved.
 from __future__ import annotations
 
 import sqlite3
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING
 
 import pytest
@@ -34,7 +34,7 @@ from tests.product_store.test_contract import _append_execution, _connect, _rece
 if TYPE_CHECKING:
     from pathlib import Path
 
-_NOW = datetime(2026, 11, 6, 12, tzinfo=timezone.utc)
+_NOW = datetime(2026, 11, 6, 12, tzinfo=UTC)
 _WORKER_ID = "8c1da53d-0e6b-4d3d-a0f1-97b6a9ccebf0"
 _SECRET = "s3cr3t-token-value"  # noqa: S105 - a fake secret the redaction must remove.
 

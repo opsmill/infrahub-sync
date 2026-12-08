@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, get_args
 from uuid import uuid4
 
@@ -67,7 +67,7 @@ from tests.service.test_resume_run import _headers, _latest_flow_run_id, _publis
 if TYPE_CHECKING:
     from infrahub_sync.product_store import ProductProjection
 
-NOW = datetime(2026, 11, 23, 12, tzinfo=timezone.utc)
+NOW = datetime(2026, 11, 23, 12, tzinfo=UTC)
 RUN_ID = "run-automatic-resume"
 FLOW_RUN_ID = "flow-interrupted"
 _DIGEST = "b" * 64
@@ -486,7 +486,7 @@ def _interrupted_with_record(api: _StepAPI, *, left_out: int = 0, writer_token: 
         position=_STEP_MARKER, operation_id=f"op_{_STEP_MARKER:016x}", total=_STEP_TOTAL, saved_at=NOW
     )
     assert projection.record_apply_progress(run_id, flow_run_id, marker) == "saved"
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     record = AutomaticResume(
         run_id=run_id,
         interrupted_flow_run_id=flow_run_id,
@@ -524,7 +524,7 @@ def _finish(
         run_id,
         flow_run_id,
         worker_id=_STEP_WORKER_ID,
-        terminal_at=datetime.now(timezone.utc),
+        terminal_at=datetime.now(UTC),
         terminal_state="failed" if failed else "completed",
         terminal_outcome="failed" if failed else "succeeded",
         writeback=ExecutionMergeWriteback(results=results or {}),
@@ -1048,7 +1048,7 @@ def _apply_whose_worker_stopped(api: _StepAPI) -> tuple[str, str]:
     assert projection.record_apply_progress(run_id, flow_run_id, marker) == "saved"
     # The worker stops sending heartbeats: past the grace period, rule 8 ends the apply.
     orchestration.pool = "offline"
-    later = datetime.now(timezone.utc) + timedelta(minutes=2)
+    later = datetime.now(UTC) + timedelta(minutes=2)
     reconciler = RunLivenessReconciler(
         projection, orchestration, LivenessPolicy(300, 30, 5), "pool", clock=lambda: later, submitter=service
     )
@@ -1060,7 +1060,7 @@ def _complete_applied(projection: ProductProjection, run_id: str, flow_run_id: s
     """End a submitted resume as a worker that applied the rest of the plan does."""
     assert flow_run_id is not None
     assert projection.claim_execution(run_id, flow_run_id, worker_id=_STEP_WORKER_ID)
-    finished_at = datetime.now(timezone.utc)
+    finished_at = datetime.now(UTC)
     assert projection.commit_claimed_execution(
         run_id,
         flow_run_id,
@@ -1239,7 +1239,7 @@ def _rule_8(api: _StepAPI) -> None:
     """The claiming worker stops sending heartbeats: past the grace period, rule 8 ends its execution."""
     _client, projection, orchestration, service = api
     orchestration.pool = "offline"
-    later = datetime.now(timezone.utc) + timedelta(minutes=2)
+    later = datetime.now(UTC) + timedelta(minutes=2)
     reconciler = RunLivenessReconciler(
         projection, orchestration, LivenessPolicy(300, 30, 5), "pool", clock=lambda: later, submitter=service
     )
@@ -1565,7 +1565,7 @@ def test_a_take_over_by_another_process_during_the_submission_is_logged(
             to_state="ended",
             decision="no-resume",
             reason="person-took-over",
-            updated_at=datetime.now(timezone.utc),
+            updated_at=datetime.now(UTC),
         )
         return outcome
 

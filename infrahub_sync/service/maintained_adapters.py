@@ -19,7 +19,7 @@ from __future__ import annotations
 import json
 import re
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from importlib import resources
 from typing import TYPE_CHECKING, Any, Final
 from urllib.parse import urlsplit
@@ -240,7 +240,7 @@ def listed_version_causes(
             lock_sha256=fetched.lock_sha256,
             state="registered",
             registered_by=_RELEASE_CHECK_ACTOR,
-            registered_at=datetime.now(timezone.utc),
+            registered_at=datetime.now(UTC),
         )
         found = tuple(
             dict.fromkeys(

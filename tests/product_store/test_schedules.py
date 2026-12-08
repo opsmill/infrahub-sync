@@ -14,7 +14,7 @@ schema, because the schedule list reads every schedule of the database.
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta, timezone
 from hashlib import sha256
 from threading import Barrier
 from typing import TYPE_CHECKING, Any
@@ -70,8 +70,8 @@ if TYPE_CHECKING:
 
 _OWNER_NAME = "operator"
 _WORKER_ID = "3d6c1f2a-8b4e-4c7d-9e0f-1a2b3c4d5e6f"
-_CREATED_AT = datetime(2026, 11, 17, 9, tzinfo=timezone.utc)
-_FIRST_START = datetime(2026, 11, 18, 2, tzinfo=timezone.utc)
+_CREATED_AT = datetime(2026, 11, 17, 9, tzinfo=UTC)
+_FIRST_START = datetime(2026, 11, 18, 2, tzinfo=UTC)
 _DAY = timedelta(days=1)
 
 
@@ -1493,7 +1493,7 @@ def _run_with_automatic_resumes(projection: ProductProjection, schedule: Schedul
     run = _scheduled_run(projection, schedule, _RESUMED_START)
     sync = f"flow-{run.run_id}"
     # A worker claims only an execution submitted recently, so the links are submitted now.
-    submitted_at = datetime.now(timezone.utc)
+    submitted_at = datetime.now(UTC)
     links = (
         PrefectExecutionLink(flow_run_id=sync, purpose="sync", attempt=1, submitted_at=submitted_at),
         *(

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING
 from uuid import NAMESPACE_URL, uuid5
@@ -46,7 +46,7 @@ if TYPE_CHECKING:
 
 OWNER_TOKEN = "events-owner-token-canary-0001"  # noqa: S105 - deliberate non-secret boundary canary.
 READ = {"Authorization": f"Bearer {OWNER_TOKEN}"}
-T0 = datetime(2026, 11, 6, 10, tzinfo=timezone.utc)
+T0 = datetime(2026, 11, 6, 10, tzinfo=UTC)
 _WORKER_ID = "0f4b8a8e-5d0c-4f0e-9b6a-3c1d2e4f5a6b"
 
 
@@ -294,7 +294,7 @@ def test_order_desc_with_a_schedule_and_until_pages_without_overlap(
     every = [item["event_id"] for item in newest.json()["items"]]
     assert [item["reason"] for item in newest.json()["items"]] == ["fourth", "third", "second", "first", None]
     # ``until`` is exclusive: the time of the first read keeps every event recorded after it out.
-    until = datetime.now(timezone.utc).isoformat()
+    until = datetime.now(UTC).isoformat()
     assert api.post(schedule_id, "pause", reason="after the first read").status_code == 200
 
     pages = [
@@ -417,7 +417,7 @@ def _finish_open_execution(projection: ProductProjection, run_id: str, stage: st
         ExecutionMergeWriteback(results={"plan": {"outcome": "planned"}})
         if stage == "plan"
         else ExecutionFinishWriteback(
-            phase="applied", outcome="applied", finished_at=datetime.now(timezone.utc), summary={}, results={}
+            phase="applied", outcome="applied", finished_at=datetime.now(UTC), summary={}, results={}
         )
     )
     service_flow._commit_success(

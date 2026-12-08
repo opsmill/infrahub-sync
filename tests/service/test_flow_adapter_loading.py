@@ -15,7 +15,7 @@ import logging
 import shutil
 import sys
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, cast, get_args
 from uuid import NAMESPACE_URL, uuid5
 
@@ -147,7 +147,7 @@ class Site:
                 registry_version=version.registry_version,
                 package_checksum=version.package_checksum,
                 actor=ADMIN,
-                started_at=datetime.now(timezone.utc),
+                started_at=datetime.now(UTC),
                 phase="accepted",
                 summary={"sync_name": "sample-prod"},
             )
@@ -517,7 +517,7 @@ def test_the_declaration_of_a_run_is_the_one_of_the_adapter_version_that_the_run
     # The run uses 1.0.0, so the expiry task keeps its stored source until the run is finished (FR-096).
     assert expire_versions(site.projection, SAMPLE, keep="1.1.0") == ()
     # The plan of the run is interrupted: a plan is planned again, never resumed, so the run is finished.
-    assert site.projection.interrupt_execution("run-declaration", flow_run_id, terminal_at=datetime.now(timezone.utc))
+    assert site.projection.interrupt_execution("run-declaration", flow_run_id, terminal_at=datetime.now(UTC))
     (removed,) = expire_versions(site.projection, SAMPLE, keep="1.1.0")
     assert removed.version.adapter_version == "1.0.0"
     kept = declarations_of_configuration(site.projection, SAMPLE, run_id="run-declaration")
@@ -723,7 +723,7 @@ class _StoredVersion:
                 registry_version=self.binding[1],
                 package_checksum=self.binding[2],
                 actor="owner",
-                started_at=datetime.now(timezone.utc),
+                started_at=datetime.now(UTC),
                 phase="reserved",
             )
         )
@@ -735,7 +735,7 @@ class _StoredVersion:
                 registry_version=registry_version,
                 package_checksum=self.binding[2],
                 declared_content=self.package.model_dump(mode="json"),
-                created_at=datetime.now(timezone.utc),
+                created_at=datetime.now(UTC),
             )
         )
 

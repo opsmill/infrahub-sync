@@ -19,7 +19,7 @@ database's records. See ``tests/product_store/postgresql_isolation``.
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta, timezone
 from hashlib import sha256
 from threading import Barrier
 from typing import TYPE_CHECKING, Any
@@ -48,7 +48,7 @@ if TYPE_CHECKING:
 _SESSION = uuid4().hex[:10]
 _CONFLICT_CODE = "run-execution-conflict"
 _WORKER_ID = "5f2d3a0e-2f2c-4a55-9d3f-9a2a1c6f4b71"
-_STARTED_AT = datetime(2026, 9, 3, 9, tzinfo=timezone.utc)
+_STARTED_AT = datetime(2026, 9, 3, 9, tzinfo=UTC)
 
 
 _postgresql_schema = postgresql_schema_fixture("the admission contract's PostgreSQL parameter")
@@ -119,7 +119,7 @@ def _link(flow_run_id: str, *, purpose: str) -> PrefectExecutionLink:
         flow_run_id=flow_run_id,
         purpose=purpose,
         attempt=1,
-        submitted_at=datetime.now(timezone.utc),
+        submitted_at=datetime.now(UTC),
     )
 
 
@@ -238,7 +238,7 @@ def test_an_apply_wins_once_the_verify_is_resolved_and_terminal(projection: Prod
         _rid("apply-after-verify"),
         "flow-verify",
         worker_id=_WORKER_ID,
-        terminal_at=datetime.now(timezone.utc),
+        terminal_at=datetime.now(UTC),
         terminal_state="completed",
         terminal_outcome="succeeded",
         writeback=ExecutionMergeWriteback(results={"verification": {"outcome": "verified"}}),
@@ -290,13 +290,13 @@ def test_a_terminal_write_still_refuses_a_later_reservation(projection: ProductP
         _rid("terminal-write"),
         "flow-apply",
         worker_id=_WORKER_ID,
-        terminal_at=datetime.now(timezone.utc),
+        terminal_at=datetime.now(UTC),
         terminal_state="completed",
         terminal_outcome="succeeded",
         writeback=ExecutionFinishWriteback(
             phase="applied",
             outcome="succeeded",
-            finished_at=datetime.now(timezone.utc),
+            finished_at=datetime.now(UTC),
             summary={},
             results={},
         ),
@@ -536,13 +536,13 @@ def test_the_worker_commits_ambiguity_and_its_evidence_together(projection: Prod
         _rid("worker-ambiguous"),
         flow_run_id,
         worker_id=_WORKER_ID,
-        terminal_at=datetime.now(timezone.utc),
+        terminal_at=datetime.now(UTC),
         terminal_state="interrupted",
         terminal_outcome="ambiguous",
         writeback=ExecutionFinishWriteback(
             phase="apply-interrupted",
             outcome="ambiguous",
-            finished_at=datetime.now(timezone.utc),
+            finished_at=datetime.now(UTC),
             summary={"failed_stage": "apply", "applied_operations": ["op-1"]},
             results={"apply_failure": {"stage": "apply", "outcome": "ambiguous"}},
         ),
@@ -580,7 +580,7 @@ def test_a_new_run_starts_without_reconciliation_evidence(projection: ProductPro
 
 def _cancellation_intent(projection: ProductProjection, run_id: str, flow_run_id: str, *, receipt_id: str) -> datetime:
     """Record first cancellation intent on one claimed execution and return its deadline."""
-    requested_at = datetime.now(timezone.utc)
+    requested_at = datetime.now(UTC)
     recovery_deadline_at = requested_at + timedelta(seconds=30)
     assert projection.request_execution_cancellation(
         run_id,
@@ -611,7 +611,7 @@ def test_cancelling_a_claimed_write_is_conservative_ambiguity(projection: Produc
     acknowledged = projection.acknowledge_execution_cancellation(
         run_id,
         flow_run_id,
-        acknowledged_at=datetime.now(timezone.utc),
+        acknowledged_at=datetime.now(UTC),
         response_status=202,
         response_body={"accepted": True},
     )
@@ -646,7 +646,7 @@ def test_cancelling_a_claimed_read_stage_is_still_a_clean_acknowledgement(projec
     acknowledged = projection.acknowledge_execution_cancellation(
         run_id,
         "flow-verify",
-        acknowledged_at=datetime.now(timezone.utc),
+        acknowledged_at=datetime.now(UTC),
         response_status=202,
         response_body={"accepted": True},
     )
@@ -676,7 +676,7 @@ def test_an_expired_cancellation_of_a_claimed_write_records_reconciliation(proje
 # Withdrawing a finished plan (spec 014, User Story 4): ``cancel_planned_run`` takes the same
 # write-first row lock as a write admission, so a cancel and an apply never both succeed.
 
-_CANCELLED_AT = datetime(2026, 11, 10, 15, tzinfo=timezone.utc)
+_CANCELLED_AT = datetime(2026, 11, 10, 15, tzinfo=UTC)
 _WITHDRAWN_BODY = {"run": {"phase": "cancelled"}, "orchestration": []}
 
 
@@ -694,7 +694,7 @@ def _planned_run(projection: ProductProjection, run_id: str) -> None:
         run_id,
         flow_run_id,
         worker_id=_WORKER_ID,
-        terminal_at=datetime.now(timezone.utc),
+        terminal_at=datetime.now(UTC),
         terminal_state="completed",
         terminal_outcome="succeeded",
         writeback=ExecutionMergeWriteback(results={"plan": {"outcome": "planned"}}),
@@ -871,7 +871,7 @@ def test_write_holder_state_reports_when_the_run_last_ended_a_claimed_write(
     assert state is not None
     assert state.writing is False
     ended_at = state.write_ended_at
-    assert ended_at == datetime(2026, 11, 23, 10, 30, tzinfo=timezone.utc)
+    assert ended_at == datetime(2026, 11, 23, 10, 30, tzinfo=UTC)
     assert ended_at is not None
     assert ended_at.utcoffset() == timedelta(0)
     assert projection.write_holder_state(still_open, config_id) == HolderState(writing=True, write_ended_at=None)
@@ -902,7 +902,7 @@ def test_write_holder_state_ignores_reads_ended_writes_and_other_configurations(
         ended_run,
         ended,
         worker_id=_WORKER_ID,
-        terminal_at=datetime.now(timezone.utc),
+        terminal_at=datetime.now(UTC),
         terminal_state="failed",
         terminal_outcome="failed",
         writeback=ExecutionMergeWriteback(results={}),

@@ -13,7 +13,7 @@
 
 ## Setup
 
-Use Python 3.11–3.13 for the full development profile. The former private
+Use Python 3.11–3.13. Python 3.10 is not supported. The former private
 `opsmill/prefect-extras` Git dependency is vendored at `opsmill_prefect_extras/`
 (frozen; see its `VENDORED.md`), so no special repository access is required:
 
@@ -21,16 +21,9 @@ Use Python 3.11–3.13 for the full development profile. The former private
 uv sync --extra dev --extra prefect --extra service
 ```
 
-On Python 3.10, install the direct Prefect profile instead. The Sync service supports
-Python 3.11–3.13 only:
-
-```bash
-uv sync --python 3.10 --extra dev --extra prefect
-```
-
 ## Required Development Workflow
 
-Run the setup command for your Python profile, then run these commands in order before
+Run the setup command, then run these commands in order before
 committing:
 
 ```bash
@@ -45,12 +38,10 @@ documented in [`development/knowledge/quality-gates.md`](docs/docs/development/k
 
 The `prefect` extra is not optional for development: without it `ty` cannot resolve
 `infrahub_sync/orchestration/`'s imports and `tests/orchestration/test_flow.py` skips
-itself whole. On Python 3.11–3.13, the `service` extra is required too; otherwise `ty`
-cannot resolve the Sync service's FastAPI and Prefect imports. On Python 3.10,
-`invoke linter.lint-ty` and `invoke linter.lint-pylint` exclude `infrahub_sync/service` and
-`infrahub_sync/testcontainers` (ty also excludes `tests/service` and `tests/testcontainers`),
-matching CI's direct Prefect gate. CI also runs a base-install job that keeps the Prefect-free
-guarantee honest.
+itself whole. The `service` extra is required too; otherwise `ty` cannot resolve the Sync
+service's FastAPI and Prefect imports. CI also runs a base-install job on Python 3.11 that keeps
+the Prefect-free guarantee honest; without the service runtimes, `invoke tests.tests-unit` does
+not collect `tests/service`.
 
 **CLI sanity after changes:**
 
@@ -74,7 +65,7 @@ uv run invoke docs.docusaurus
 **Policy:**
 
 - New or changed code is Ruff-clean and typed where touched (docstrings, specific exceptions).
-- The codebase is clean under ty with no `[[tool.ty.overrides]]` blocks in `pyproject.toml`. Don't reintroduce overrides to mask type errors — fix the underlying issue, or use a targeted `# ty: ignore[<rule>]` with a short TODO at the call site. Run `uv run ty check .` in the full Python 3.11–3.13 profile (the frozen vendored upstream tests are excluded via `[tool.ty.src]` in `pyproject.toml`; the vendored package itself stays checked). On Python 3.10, run `uv run ty check --exclude infrahub_sync/service --exclude tests/service --exclude infrahub_sync/testcontainers --exclude tests/testcontainers .`.
+- The codebase is clean under ty with no `[[tool.ty.overrides]]` blocks in `pyproject.toml`. Don't reintroduce overrides to mask type errors — fix the underlying issue, or use a targeted `# ty: ignore[<rule>]` with a short TODO at the call site. Run `uv run ty check .` (the frozen vendored upstream tests are excluded via `[tool.ty.src]` in `pyproject.toml`; the vendored package itself stays checked).
 - If you add tests, run `uv run invoke tests.tests-unit`.
 
 ## Repository Structure
@@ -140,7 +131,7 @@ Available adapters:
 
 ## Code Standards
 
-### Python (3.10–3.13)
+### Python (3.11–3.13)
 
 - Prefer explicit types on new or changed code; public functions and classes get concise docstrings.
 - Ruff: formatted and lint-clean. Honor `pyproject.toml`.
@@ -236,7 +227,7 @@ The container image is published to `registry.opsmill.io/opsmill/infrahub-sync` 
 - `format` / `lint` — run all formatters / linters.
 - `linter.format-ruff`, `linter.lint-ruff`, `linter.lint-pylint`, `linter.lint-yaml`, `linter.lint-ty`.
 - `docs.generate`, `docs.docusaurus`, `docs.rumdl`, `docs.format-rumdl`, `docs.format`, `docs.lint`.
-- `tests.tests-unit`, `tests.tests-integration`, `tests.all`, `tests.check-310` (the Python 3.10 legs).
+- `tests.tests-unit`, `tests.tests-integration`, `tests.all`.
 - `dev.start` (presets `sync`, `infrahub`, `preview`, `demo`; shortcuts `dev.infrahub`, `dev.preview` and `dev.demo`, which also prepares the NetBox demo), `dev.restart`, `dev.smoke`, `dev.destroy` and the rest of the `dev` namespace — the local development stack (`development/docker-compose.yml`).
 - `netbox.start`, `netbox.seed`, `netbox.destroy` — the disposable local NetBox.
 - `adapters.provided-libraries` — write `infrahub_sync/provided_libraries.json` from `uv.lock`; run it after a change of `uv.lock` or of the version in `pyproject.toml`. An install checks the locked libraries of an adapter project against the libraries that Sync provides.
@@ -259,7 +250,7 @@ The container image is published to `registry.opsmill.io/opsmill/infrahub-sync` 
 **Approval checklist:**
 
 - [ ] Format and lint clean on changed areas.
-- [ ] The type-check command for the active Python profile exits 0; new code typed.
+- [ ] `uv run ty check .` exits 0; new code typed.
 - [ ] CLI behaviors validated (`--help`, `configs --help`, `runs --help`).
 - [ ] Docs updated if flags or config changed.
 - [ ] News fragment added under `changelog/`, or `ci/skip-changelog` applied.

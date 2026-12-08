@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import ast
 import json
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from pathlib import Path
 from threading import Event, Thread
@@ -1316,7 +1316,7 @@ def test_configuration_mutation_without_a_reason_replays_by_reason(
 
 # Discoverable configurations (US2): paged lists with names, versions and their latest runs.
 
-_DISCOVERY_T0 = datetime(2026, 11, 4, 9, tzinfo=timezone.utc)
+_DISCOVERY_T0 = datetime(2026, 11, 4, 9, tzinfo=UTC)
 
 
 def _discovery_client(tmp_path: Path) -> tuple[TestClient, ProductProjection]:
@@ -1528,9 +1528,7 @@ def test_a_cursor_is_refused_by_another_filter_configuration_or_list(tmp_path: P
 
     # A name is unique, so a name filter returns one page; the cursor is the one it would issue.
     alpha_created = client.get(f"/configs/{alpha}").json()["created_at"]
-    name_cursor = timestamp_cursor(
-        datetime.fromisoformat(alpha_created.replace("Z", "+00:00")), alpha, {"list": "configs", "name": "alpha"}
-    )
+    name_cursor = timestamp_cursor(datetime.fromisoformat(alpha_created), alpha, {"list": "configs", "name": "alpha"})
     version_cursor = client.get(f"/configs/{alpha}/versions", params={"limit": 1}).json()["next_cursor"]
     configs_cursor = client.get("/configs", params={"limit": 1}).json()["next_cursor"]
     runs_cursor = client.get("/runs", params={"limit": 1}).json()["next_cursor"]

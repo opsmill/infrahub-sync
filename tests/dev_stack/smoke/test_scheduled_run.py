@@ -262,7 +262,7 @@ START_DELAY_LIMIT = timedelta(minutes=1)
 
 
 def _time(value: str) -> datetime:
-    return datetime.fromisoformat(value.replace("Z", "+00:00"))
+    return datetime.fromisoformat(value)
 
 
 def _wait_for_first_run(client: httpx.Client, schedule_id: str) -> dict[str, Any]:

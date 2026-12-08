@@ -22,7 +22,7 @@ from __future__ import annotations
 import base64
 import re
 import secrets
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Literal
 
 from infrahub_sync.product_store.models import (
@@ -196,7 +196,7 @@ def _utc_iso(value: datetime) -> str:
     if value.utcoffset() is None:
         msg = "stored credential timestamps must include a timezone"
         raise ValueError(msg)
-    return value.astimezone(timezone.utc).isoformat()
+    return value.astimezone(UTC).isoformat()
 
 
 def check_name(name: str) -> None:

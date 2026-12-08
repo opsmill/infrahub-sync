@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -72,7 +72,7 @@ class _Reader:
             sync_versions=">=3.0.0a1,<4",
             supports_this_sync_version=True,
             registered_by="root",
-            registered_at=datetime(2026, 11, 24, tzinfo=timezone.utc),
+            registered_at=datetime(2026, 11, 24, tzinfo=UTC),
             declaration=document,
         )
 

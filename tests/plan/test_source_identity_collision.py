@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, ClassVar
 
@@ -237,7 +237,7 @@ def test_warm_incremental_population_includes_unchanged_collision(tmp_path: Path
         resource="TestRack",
         rows=[{"name": "same", "site": "site-a", "description": "desired"}],
         source_ids=["same__site-a"],
-        extract_ts=datetime(2026, 9, 29, tzinfo=timezone.utc),
+        extract_ts=datetime(2026, 9, 29, tzinfo=UTC),
     )
     potenda = engine(source, destination)
     potenda._prev_run_resolved = True
@@ -300,7 +300,7 @@ def test_unchanged_missing_identity_peer_warns_and_writes_plan(
             resource="InterfacePhysical",
             rows=[{"name": ghost.name, "device": ghost.device, "description": ghost.description}],
             source_ids=[ghost.get_unique_id()],
-            extract_ts=datetime(2026, 9, 29, tzinfo=timezone.utc),
+            extract_ts=datetime(2026, 9, 29, tzinfo=UTC),
         )
         potenda._prev_run_resolved = True
         potenda._prev_run_cached = previous

@@ -14,7 +14,7 @@ import inspect
 import json
 from collections.abc import Mapping
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -189,16 +189,14 @@ def _harness(
             registry_version=binding[1],
             package_checksum=binding[2],
             actor="owner",
-            started_at=datetime.now(timezone.utc),
+            started_at=datetime.now(UTC),
             phase="planned",
         )
     )
     append_execution(
         projection,
         RUN_ID,
-        PrefectExecutionLink(
-            flow_run_id=FLOW_RUN_ID, purpose="apply", attempt=1, submitted_at=datetime.now(timezone.utc)
-        ),
+        PrefectExecutionLink(flow_run_id=FLOW_RUN_ID, purpose="apply", attempt=1, submitted_at=datetime.now(UTC)),
     )
 
     instance = resolve_runtime_instance(

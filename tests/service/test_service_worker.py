@@ -4,16 +4,15 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, Self, cast
 from unittest.mock import AsyncMock
 from uuid import UUID
 
 import pytest
 from pydantic import ValidationError
-from typing_extensions import Self
 
 pytest.importorskip("prefect")
 
@@ -414,7 +413,7 @@ async def test_child_refuses_stale_identity_after_start_before_claim(
 ) -> None:
     """Force child start, server W1→W2, then the production service-flow claim."""
     run_id = "run-child-identity-race"
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     projection = local_product_projection(tmp_path / "product")
     projection.create_run(
         ProductRun(

@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import json
 import re
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
 import httpx
@@ -38,7 +38,7 @@ if TYPE_CHECKING:
 
 URL = "https://sync.example.test"
 BEARER = "bearer-value-1"
-NOW = datetime(2026, 11, 24, 10, tzinfo=timezone.utc)
+NOW = datetime(2026, 11, 24, 10, tzinfo=UTC)
 VERSION = {"server_version": "3.0.0", "api_versions": ["v3-unstable"], "stability": "unstable"}
 CHECKSUM = "ab" * 32
 REASON = "NetBox adapter fix"

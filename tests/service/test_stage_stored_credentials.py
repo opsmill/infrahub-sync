@@ -15,7 +15,7 @@ value.
 from __future__ import annotations
 
 import hashlib
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, cast
 
@@ -98,7 +98,7 @@ class _Projection:
                 registry_version=self.binding[1],
                 package_checksum=self.binding[2],
                 actor="owner",
-                started_at=datetime.now(timezone.utc),
+                started_at=datetime.now(UTC),
                 phase="reserved",
             )
         )
@@ -127,7 +127,7 @@ class _Projection:
                 registry_version=registry_version,
                 package_checksum=self.binding[2],
                 declared_content=self.package.model_dump(mode="json"),
-                created_at=datetime.now(timezone.utc),
+                created_at=datetime.now(UTC),
             )
         )
 
@@ -259,7 +259,7 @@ def test_a_stage_of_a_version_stored_in_the_removed_format_fails_with_that_cause
                 registry_version=registry_version,
                 package_checksum=projection.binding[2],
                 declared_content=removed,
-                created_at=datetime.now(timezone.utc),
+                created_at=datetime.now(UTC),
             )
         ),
     )
@@ -293,7 +293,7 @@ def test_a_stage_of_a_version_stored_with_an_empty_credentials_block_runs_with_t
                 registry_version=registry_version,
                 package_checksum=projection.binding[2],
                 declared_content=earlier_build_content(declared),
-                created_at=datetime.now(timezone.utc),
+                created_at=datetime.now(UTC),
             )
         ),
     )
@@ -452,7 +452,7 @@ def test_the_destination_of_a_scheduled_start_is_read_without_a_token(
 
     monkeypatch.setattr(worker_module, "read_destination_schema_snapshot", read)
     projection = _Projection(_package())
-    start = datetime(2026, 11, 20, 2, 0, tzinfo=timezone.utc)
+    start = datetime(2026, 11, 20, 2, 0, tzinfo=UTC)
 
     not_ready = service_flow._destination_not_ready(
         cast("ProductProjection", projection), _schedule(projection), start, start + timedelta(seconds=5)
