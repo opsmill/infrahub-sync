@@ -2242,12 +2242,6 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
                     for statement in _SCHEMA.split(";"):
                         if statement.strip():
                             cursor.execute(statement)
-                    column_query = (
-                        _SELECT_SQLITE_TABLE_COLUMNS if self._dialect == "sqlite" else _SELECT_POSTGRESQL_TABLE_COLUMNS
-                    )
-                    cursor.execute(self._sql(column_query), ("schedules",))
-                    if "operation" not in {row[0] for row in cursor.fetchall()}:
-                        cursor.execute("ALTER TABLE schedules ADD COLUMN operation TEXT NOT NULL DEFAULT 'sync'")
                     self._ensure_run_listing_indexes(cursor)
                     self._ensure_mutation_receipt_resource_constraint(cursor)
                     self._ensure_configuration_binding_constraint(cursor)

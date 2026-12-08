@@ -1,4 +1,4 @@
-"""Role storage and the upgrade of a store from before roles, on both supported database engines."""
+"""Role storage on both supported database engines."""
 
 from __future__ import annotations
 
@@ -11,14 +11,14 @@ from uuid import uuid4
 
 import pytest
 
-from infrahub_sync.product_store import MutationReceipt, ScheduleFilters
+from infrahub_sync.product_store import MutationReceipt
 from infrahub_sync.product_store.accounts import AccountAuthority, AccountNotActiveError, RoleDecisionError
 from infrahub_sync.service.events import ACCOUNT_ROLE_CHANGED, account_event
 from infrahub_sync.service.permissions import Role
 from tests.product_store.test_contract import _PROFILES_WITH_POSTGRESQL, _projection_profile
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator
+    from collections.abc import Iterator
     from pathlib import Path
 
     from infrahub_sync.product_store import ProductProjection
@@ -27,34 +27,6 @@ if TYPE_CHECKING:
 @pytest.fixture(params=_PROFILES_WITH_POSTGRESQL)
 def projection(request: pytest.FixtureRequest, tmp_path: Path) -> Iterator[ProductProjection]:
     yield from _projection_profile(request.param, tmp_path, "delegated account roles")
-
-
-def test_upgrade_assigns_no_role(old_account_store: Callable[[], ProductProjection]) -> None:
-    for _ in range(2):
-        store = old_account_store()
-        accounts = {account.name: account for account in store.list_accounts()}
-        assert {name: account.roles for name, account in accounts.items()} == {
-            "admin": (),
-            "root": (),
-            "worker": (),
-            "ordinary": (),
-            "disabled": (),
-        }
-        tombstone = store.lookup_account("acct_00000000000000000000000000000006")
-        assert tombstone is not None
-        assert tombstone.roles == ()
-        assert accounts["admin"].administrator
-        assert accounts["root"].administrator
-        assert accounts["worker"].environment_managed
-        assert not accounts["worker"].administrator
-
-
-def test_pre_role_schedules_keep_both_sync_targets(old_account_store: Callable[[], ProductProjection]) -> None:
-    for _ in range(2):
-        store = old_account_store()
-        assert {
-            (item.operation, item.state, item.write_target) for item in store.list_schedules(ScheduleFilters()).items
-        } == {("sync", "active", "branch-review"), ("sync", "paused", "default-branch")}
 
 
 def test_fresh_accounts_start_empty_and_store_custody_and_assignments(projection: ProductProjection) -> None:
