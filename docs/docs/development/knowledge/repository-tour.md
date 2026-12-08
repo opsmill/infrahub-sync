@@ -494,7 +494,7 @@ The Sync API and the worker side, in `infrahub_sync/service/`:
 | `adapter_routes.py` | The routes under `/adapters`: list and view for every signed-in account; the install from an adapter source, run in a thread pool, and the removal of a version that is not active, for an administrator |
 | `adapter_source_install.py` | `fetch_and_check`: the fetch of a project from Git during an install, with a time limit of 600 seconds, its checks, and the stored source |
 | `adapter_actions.py` | The action of each route, the validation of the configurations, and the event of the removal of stored sources |
-| `adapter_checks.py` | `check_sync_adapter_name`, which refuses `infrahub` with `adapter-name-reserved`, and `check_adapter_view`, the checks of an install |
+| `adapter_checks.py` | `check_sync_adapter_name`, which refuses `infrahub` with `adapter-name-reserved` in the checks of an install from an adapter source |
 | `adapter_models.py` | The answer models of the routes |
 | `adapter_removal.py` | The removal of an adapter version that is not active by an administrator: it removes the stored source and records the account and the reason |
 | `adapter_access_routes.py`, `adapter_access_actions.py`, `adapter_access_models.py` | The adapter sources: their routes, actions and models |

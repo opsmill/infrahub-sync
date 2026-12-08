@@ -92,7 +92,7 @@ def credential_router(
     idempotency_key: Callable[..., str],
     authenticate_worker: Callable[..., Principal],
 ) -> APIRouter:
-    """Return the routes of the stored credentials: the routes for accounts and the three worker routes.
+    """Return the routes of the stored credentials: the routes for accounts and the two worker routes.
 
     ``authenticate_worker`` is ``app.require_worker``: it lets the ``worker`` account through and
     answers ``403 forbidden`` to every other account.

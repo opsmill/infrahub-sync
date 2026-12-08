@@ -359,7 +359,8 @@ def check_source(
 
     ``files`` maps each path, relative to the root of the project, to its bytes. ``provided`` holds
     the names of the libraries that Sync provides. ``reserved`` refuses a name with the name and the
-    version of the declaration: the build job passes ``check_sync_adapter_name`` of
+    version of the declaration: the install from an adapter source
+    (``infrahub_sync/service/adapter_source_install.py``) passes ``check_sync_adapter_name`` of
     ``infrahub_sync/service/adapter_checks.py``, which raises its own error.
 
     Raises:

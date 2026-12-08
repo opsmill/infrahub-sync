@@ -142,8 +142,8 @@ enforcement to hold, so the existence check requires both before it skips recrea
 Every adapter that a package names needs a declaration: one JSON document that Sync reads as
 data, without importing or running code of the adapter. It names the adapter's roles, its closed
 set of allowed settings, its credential setting paths, the stored fields that fill them, whether it
-extracts incrementally, the rules that Sync applies to a package, the entry of its classes, the
-environment variables that a message names, and the module prefixes of its request errors.
+extracts incrementally, the rules that Sync applies to a package, the entry of its classes, and
+the module prefixes of its request errors.
 Credential paths must be inside the allowed setting set. It never contains clients, connections,
 credentials, or orchestration objects. `infrahub_sync/adapter_files/declaration.py` reads it with
 two models, and the contract is `dev/specs/031-registered-adapters/contracts/adapter-file.md`:

@@ -30,7 +30,9 @@ Idempotency: the request takes ``Idempotency-Key``. Its receipt stores the answe
 the same key returns that answer. A refusal releases the receipt, so the same key can be sent again.
 
 Audit: an accepted removal writes ``adapter.removed`` with the account and the reason, or no reason, in the
-transaction of the row. Each refusal writes ``adapter.removal_refused`` with its code. No event,
+transaction of the row. A refusal of the permission, of the reason or of the adapter version writes
+``adapter.removal_refused`` with its code. A refusal of the key (``409 idempotency-conflict``,
+``409 idempotency-in-progress``) writes no event. No event,
 answer or log line holds a value of a setting or a byte of the stored source.
 """
 
@@ -112,8 +114,8 @@ class AdapterRemovals:
 
         Raises:
             ServiceAPIError: ``422 secret-parameter-refused``, ``404 adapter-version-not-found``,
-                ``409 adapter-version-active``, or a refusal of the key. Nothing changed, and the
-                refusal is recorded.
+                ``409 adapter-version-active``, which are recorded, or a refusal of the key, which is
+                not recorded. Nothing changed.
         """
         request = _Request(principal=principal, name=name, version=version, reason=reason)
         if reason is not None and not is_free_text(reason, self._secrets):

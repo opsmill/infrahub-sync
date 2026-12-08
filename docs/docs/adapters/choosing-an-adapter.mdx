@@ -2,7 +2,7 @@
 title: Choose an adapter
 ---
 
-Infrahub Sync includes adapters for common infrastructure systems and a Generic REST API adapter for sources with supported REST/JSON patterns. Name one of them in a [configuration package](../configuration-package.mdx), then follow [Run a sync](../running-a-sync.mdx). For other data access needs, a registered package can use a [custom adapter](./local-adapters.mdx) once an administrator installs it.
+OpsMill maintains adapters for common infrastructure systems and a Generic REST API adapter for sources with supported REST/JSON patterns, in the `opsmill/infrahub-sync-adapters` repository. Infrahub Sync includes only the Infrahub adapter: an administrator [installs](./managing-adapters.mdx) each other adapter, the Generic REST API adapter (`genericrestapi`) included, before a package names it. Name the adapters in a [configuration package](../configuration-package.mdx), then follow [Run a sync](../running-a-sync.mdx). For other data access needs, a registered package can use a [custom adapter](./local-adapters.mdx) once an administrator installs it.
 
 ## How to choose
 
@@ -41,7 +41,7 @@ For per-adapter details — connection parameters, supported models, known limit
 
 A package holds no token and no password. Each source or destination block names a stored credential with `credential: <name>`, and an administrator creates that credential in the Sync API with `infrahub-sync credentials create <name>`. The worker gets the values from the Sync API for each run, so it needs no credential variable in its environment, on a Compose deployment and on the development stack alike. [Manage stored credentials](../guides/credentials.mdx) lists the fields that each adapter needs.
 
-The default Sync image includes Infrahub. Install external sources, including IP Fabric and Slurp’it, before using their configurations. [Manage adapters](./managing-adapters.mdx).
+The default Sync image includes only the Infrahub adapter. Install every source adapter from `opsmill/infrahub-sync-adapters`, including `genericrestapi`, IP Fabric and Slurp’it, before using their configurations. [Manage adapters](./managing-adapters.mdx).
 
 ## When to use the Generic REST API adapter
 

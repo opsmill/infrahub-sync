@@ -362,17 +362,14 @@ The image build stage and the CI job `adapters` call the same code. The earlier 
 - A workflow of `opsmill/infrahub-sync-adapters` writes the lock of the maintained adapters (FR-048a, FR-098), in
   place of `invoke adapters.lock`. The sources do not say whether `invoke adapters.lock` stays in this repository.
 - What the development stack needs to install adapters from Git is not known (FR-083). *Recorded on 2026-12-08
-  (chunk 12, T285 and T287):* the `preview` and `demo` presets start the service `git-server` (Compose profile
-  `git-server`), which runs `development/git_server.py` with the Python and `git` of the Sync image and serves
-  `development/git-server/repositories/infrahub-sync.git` read-only over HTTPS, at
-  `https://git-server:8443/infrahub-sync.git` on the network of the stack and on `127.0.0.1:${GIT_SERVER_PORT:-8443}`.
-  Before the containers start, `tasks/git_server.py` writes that bare repository, whose branch `main` holds one commit
-  of the `adapters/` tree of the checkout with a fixed author and date, and the certificate of `git-server` and
-  `localhost`, signed by the development certificate authority; the tasks set `INFRAHUB_SYNC_CA_CERTIFICATES` to
-  `development/git-server/ca-certificates/`. `invoke dev.demo` creates the adapter source `development-stack` with no
-  token when it does not exist, installs `adapters/netbox` at that commit, then runs `infrahub-sync demo prepare
-  netbox`, which installs nothing. The `package-index` and `package-index-server` services are removed;
-  `invoke adapters.publish-local` stays until T284. Nothing was run against a Docker daemon.
+  (chunk 12, T285 and T287), changed later on 2026-12-08:* the development stack runs no Git server. `invoke dev.demo`
+  creates the adapter source `opsmill`, which names `https://github.com/opsmill/infrahub-sync-adapters.git`, when it
+  does not exist, with the token of `INFRAHUB_SYNC_DEV_ADAPTER_SOURCE_TOKEN` while that repository is private. It
+  installs `adapters/netbox` at the commit that `DEMO_ADAPTER_COMMIT` of `tasks/dev.py` pins until the repository
+  has release tags, then runs `infrahub-sync demo prepare netbox`, which installs nothing. An install of the version
+  that is active already changes nothing. When the adapter source `opsmill` names another repository, the task stops
+  and prints the command that deletes it. The `package-index` and `package-index-server` services and
+  `invoke adapters.publish-local` are removed.
 
 The text below describes the development tasks before 2026-12-07.
 

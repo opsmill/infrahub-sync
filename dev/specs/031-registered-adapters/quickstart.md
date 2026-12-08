@@ -15,8 +15,8 @@ step depends on blocked work (the cut-over of plan step 32, T276 to T284), the s
 - The development profile: `uv sync --extra dev --extra prefect --extra service`.
 - The development stack (`development/docker-compose.yml`), started with `uv run invoke dev.demo` from an image
   built from this branch, on an empty database, with no other stack of this repository running on the computer.
-  The stack runs the `git-server` service, which serves the `adapters/` tree of the checkout at
-  `https://git-server:8443/infrahub-sync.git`, and the Sync API and the worker trust its certificate.
+  The Sync API reaches `https://github.com/opsmill/infrahub-sync-adapters.git`; while that repository is private,
+  `INFRAHUB_SYNC_DEV_ADAPTER_SOURCE_TOKEN` holds a token that reads it.
 - A PostgreSQL product store for scenario 4, which uses the notification of an install.
 - The test projects `tests/fixtures/adapter_projects/sample` (two versions) and `tests/fixtures/adapter_projects/marker`
   (whose build backend and modules write a marker file when they run), committed in a test repository that the stack
@@ -159,21 +159,23 @@ with the cut-over (T274, T284). Until then:
    Expected: the check of the list passes with the shipped empty list, and refuses a list of the test whose entry
    cannot run under this release.
 
-## 9. The Git server of the development stack (FR-083, T285, T287)
+## 9. The NetBox adapter of the development stack (FR-083, T285, T287)
+
+`invoke dev.demo` installs the NetBox adapter from `opsmill/infrahub-sync-adapters` at the commit that
+`DEMO_ADAPTER_COMMIT` of `tasks/dev.py` pins, until that repository has release tags. The development stack runs no
+Git server.
 
 1. `uv run invoke dev.demo`.
-   Expected: the `git-server` service runs; the task prints the commit of the `adapters/` tree; `adapters sources show
-   development-stack` prints `https://git-server:8443/infrahub-sync.git`; `adapters show netbox` prints the active
-   version with that commit; the task registers the `from-netbox` configuration and prints the commands of a first
-   plan.
+   Expected: the task creates the adapter source `opsmill`, which names
+   `https://github.com/opsmill/infrahub-sync-adapters.git`, with the token of `INFRAHUB_SYNC_DEV_ADAPTER_SOURCE_TOKEN`
+   when it is set; it prints the pinned commit, installs `adapters/netbox` at that commit and prints the active
+   version; it registers the `from-netbox` configuration and prints the commands of a first plan.
 2. Run `uv run invoke dev.demo` again.
-   Expected: the same commit; the install answers `200` and changes nothing; no second adapter source.
-3. Change a file under `adapters/netbox/`, then run `uv run invoke dev.demo` again.
-   Expected: a new commit; the install is refused with `409 adapter-version-exists`, and the task stops before
-   `demo prepare` and names the two files of the version. Raise the version in both files and run it again: a new
-   install of the new commit.
-4. `uv run invoke dev.destroy`.
-   Expected: the `git-server` service is removed with the other services; `development/git-server/` stays.
+   Expected: the install of the active version answers `200` and changes nothing; no second adapter source.
+3. Delete the adapter source `opsmill`, create it again with the address of another repository, then run
+   `uv run invoke dev.demo` again.
+   Expected: the task stops before the install, names both addresses and prints the command that deletes the
+   adapter source.
 
 ## Worker credential and isolation tests
 
