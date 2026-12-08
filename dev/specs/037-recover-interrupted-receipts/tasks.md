@@ -79,7 +79,7 @@ starts with tests that fail.
 
 **Goal**: FR-006, SC-003. **Independent test**: `uv run pytest tests/service/test_receipt_in_progress.py -q`.
 
-- [ ] T018 [US3] Tests in `tests/service/test_receipt_in_progress.py`: an adapter install whose fetch is held (patch the fetch to wait on an event) answers a second request with the same key `409 idempotency-in-progress` while the claim is younger than the default reclaim age (move the clock, do not sleep); once the claim is older, the second request runs, the first one's late commit fails with `409 idempotency-in-progress`, and the test counts one saved install. Also find whether the checks of the locked libraries against the package indexes (`read_locked_libraries` in `infrahub_sync/service/adapter_source_install.py`) run under the same `FETCH_TIME_LIMIT_SECONDS` deadline as the fetch, and record the answer in `opsmill-implement-report.md`.
+- [X] T018 [US3] Tests in `tests/service/test_receipt_in_progress.py`: an adapter install whose fetch is held (patch the fetch to wait on an event) answers a second request with the same key `409 idempotency-in-progress` while the claim is younger than the default reclaim age (move the clock, do not sleep); once the claim is older, the second request runs, the first one's late commit fails with `409 idempotency-in-progress`, and the test counts one saved install. Also find whether the checks of the locked libraries against the package indexes (`read_locked_libraries` in `infrahub_sync/service/adapter_source_install.py`) run under the same `FETCH_TIME_LIMIT_SECONDS` deadline as the fetch, and record the answer in `opsmill-implement-report.md`.
 
 ## Phase 6: User Story 4 — other requests on a run are not blocked (P2)
 
