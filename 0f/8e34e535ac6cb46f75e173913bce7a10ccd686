@@ -1,0 +1,21 @@
+changelog/+credentials-used-system-column.changed.md
+  s_32844f5646f05c::t_a8417a4e38320f 1
+frontend/src/features/runs/CredentialsUsed.tsx
+  s_32844f5646f05c::t_d2ba5802904959 94
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "0f8e34e535ac6cb46f75e173913bce7a10ccd686",
+  "prompts": {},
+  "sessions": {
+    "s_32844f5646f05c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "67f88b86-215a-491d-87ed-c2775d1cc7ff",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
