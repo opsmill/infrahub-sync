@@ -2505,6 +2505,26 @@ def test_duplicate_prefect_execution_is_rejected_when_appended(provider: Product
         _append_execution(provider, "run-001", link)
 
 
+def test_same_receipt_appending_its_own_flow_run_again_is_a_duplicate(provider: ProductProjection) -> None:
+    """A submission retried after its append gets the same flow run back: a duplicate, not a refusal (spec 037)."""
+    link = PrefectExecutionLink(flow_run_id="flow-001", purpose="plan", attempt=1)
+    provider.create_run(_run())
+    receipt = _receipt("m-retried-append", run_id="run-001", client_key="retried-append-key", operation="plan")
+    provider.reserve_mutation(receipt)
+    provider.add_prefect_execution("run-001", link, receipt_id=receipt.receipt_id, allocate_attempt=True)
+
+    with pytest.raises(DuplicatePrefectExecutionError, match="already linked"):
+        provider.add_prefect_execution("run-001", link, receipt_id=receipt.receipt_id, allocate_attempt=True)
+
+    other = PrefectExecutionLink(flow_run_id="flow-002", purpose="plan", attempt=1)
+    with pytest.raises(ValueError, match="already appended its one execution") as refused:
+        provider.add_prefect_execution("run-001", other, receipt_id=receipt.receipt_id, allocate_attempt=True)
+    assert not isinstance(refused.value, DuplicatePrefectExecutionError)
+    stored = provider.lookup_run("run-001").value
+    assert stored is not None
+    assert [execution.flow_run_id for execution in stored.prefect_executions] == ["flow-001"]
+
+
 def test_prefect_position_conflict_retries_without_misreporting_a_duplicate(tmp_path: Path) -> None:
     records = _PositionConflictOnceSQLiteStore(tmp_path / "records.sqlite3")
     projection = ProductProjection(records, FileArtifactStore(tmp_path / "objects"))

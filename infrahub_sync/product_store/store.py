@@ -2543,7 +2543,9 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
                     )
                     if cursor.fetchone() is not None:
                         _raise_active_cancellation_conflict(run_id)
-                    self._require_append_owner(cursor, run_id, receipt_id, purpose=link.purpose)
+                    self._require_append_owner(
+                        cursor, run_id, receipt_id, purpose=link.purpose, flow_run_id=link.flow_run_id
+                    )
                     cursor.execute(
                         self._sql("SELECT COALESCE(MAX(position) + 1, 0) FROM prefect_executions WHERE run_id = ?"),
                         (run_id,),
@@ -2589,7 +2591,9 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
         msg = "Prefect execution allocation loop exited unexpectedly"
         raise AssertionError(msg)
 
-    def _require_append_owner(self, cursor: _Cursor, run_id: str, receipt_id: str, *, purpose: str) -> None:
+    def _require_append_owner(
+        self, cursor: _Cursor, run_id: str, receipt_id: str, *, purpose: str, flow_run_id: str
+    ) -> None:
         """Refuse an execution append that no unresolved receipt of this run owns.
 
         A receipt is unresolved until it carries a stored response, refusals included, so
@@ -2600,6 +2604,10 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
         ``verify`` a resumable run admitted (spec 016, research R5): its receipt must be a
         ``verify`` receipt, and the run must still be resumable under the lock the caller holds.
         A ``resume`` append requires a ``resume_admissions`` row naming this exact receipt.
+
+        A receipt whose one execution is already this exact flow run raises
+        `DuplicatePrefectExecutionError`: a submission stopped after its append and retried
+        with the same Prefect key gets the same flow run back (spec 037, FR-004).
         """
         cursor.execute(
             self._sql("SELECT 1 FROM mutation_receipts WHERE receipt_id = ? AND run_id = ? AND state <> 'accepted'"),
@@ -2608,10 +2616,14 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
         if cursor.fetchone() is None:
             raise ValueError(_UNRESOLVED_APPEND_REFUSED)
         cursor.execute(
-            self._sql("SELECT 1 FROM prefect_executions WHERE mutation_receipt_id = ?"),
+            self._sql("SELECT run_id, flow_run_id FROM prefect_executions WHERE mutation_receipt_id = ?"),
             (receipt_id,),
         )
-        if cursor.fetchone() is not None:
+        appended = cursor.fetchone()
+        if appended is not None:
+            if (str(appended[0]), str(appended[1])) == (run_id, flow_run_id):
+                msg = f"Prefect flow-run ID {flow_run_id!r} is already linked to Sync run {run_id!r}"
+                raise DuplicatePrefectExecutionError(msg)
             raise ValueError(_REPEATED_APPEND_REFUSED)
         if purpose == "resume":
             cursor.execute(

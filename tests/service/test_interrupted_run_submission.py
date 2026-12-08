@@ -8,9 +8,8 @@ until the answer is stored (research R1, last row).
 These tests check that behaviour (FR-011): the process stops after ``add_prefect_execution`` and before
 ``complete_mutation``. The receipt stays ``reserved``. The retry with the same key is expected to submit
 again with the same Prefect key, get back the same flow run, record no second execution and answer
-``202`` with one accepted event. It does not today: the store refuses a second execution for the
-receipt with a ``ValueError`` before its duplicate check, so the retry answers ``503``. That test is
-marked ``xfail(strict=True)`` until the store is fixed.
+``202`` with one accepted event: the store treats the receipt's own flow run, appended again, as a
+duplicate, so the service observes the recorded execution and stores its answer.
 
 A stop is a ``ProcessStop`` raised from a patched call: it passes every ``except Exception`` of the
 service, as the end of the process does. The stopped request is sent inside ``killed_process``, because
@@ -159,16 +158,6 @@ def test_interrupted_submission_leaves_the_receipt_reserved_with_one_execution(
     assert _accepted_events(projection, stopped.run_id, operation) == 0
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason=(
-        "The retry answers 503 service-unavailable: add_prefect_execution refuses a second append for the "
-        "receipt with ValueError('this mutation receipt has already appended its one execution') before it "
-        "can raise DuplicatePrefectExecutionError, so _submit never reaches complete_mutation (research R1 "
-        "assumes otherwise)."
-    ),
-)
 @pytest.mark.parametrize("operation", _OPERATIONS)
 def test_interrupted_submission_retry_reuses_the_prefect_key_and_answers_once(
     service_api: _API, monkeypatch: pytest.MonkeyPatch, operation: str
