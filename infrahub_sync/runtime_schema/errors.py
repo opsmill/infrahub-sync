@@ -107,14 +107,13 @@ class ExternalDestinationSchemaUnavailableError(DestinationSchemaUnavailableErro
 
     Such a destination has no branch (FR-012), so the message names the destination adapter and
     the accessor's short reason, and no branch and no Infrahub. ``branch`` is the empty string.
-    For a refused token or a missing permission, the message ends with the accessor's ``detail``.
+    The accessor's ``detail`` is text of an adapter outside Sync, so it is dropped: neither the
+    message nor ``detail`` holds it, and it reaches no failure record and no finding.
     """
 
-    def __init__(self, *, adapter: str, reason: str, detail: str | None = None) -> None:
-        super().__init__(reason=reason, branch="", detail=detail)
+    def __init__(self, *, adapter: str, reason: str) -> None:
+        super().__init__(reason=reason, branch="")
         message = _EXTERNAL_REASON_CAUSE.format(adapter=adapter, reason=reason)
-        if detail:
-            message = f"{message} The adapter reports {detail}."
         self.adapter = adapter
         self.message = message
         self.next_action = _EXTERNAL_NEXT_ACTION

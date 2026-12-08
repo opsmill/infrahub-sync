@@ -213,7 +213,9 @@ def test_a_failed_read_is_a_schema_unavailable_error_without_a_branch(tmp_path: 
 
 
 @pytest.mark.usefixtures("no_infrahub_resolution")
-def test_a_refused_token_names_what_the_destination_adapter_reports(tmp_path: Path) -> None:
+def test_a_refused_token_names_the_reason_and_not_what_the_destination_adapter_reports(tmp_path: Path) -> None:
+    """The text of an adapter outside Sync reaches neither the message nor the failure record of the run."""
+
     class _RefusingDestination(PeeringmanagerAdapter):
         @classmethod
         def read_destination_schema(cls, package: ConfigurationPackage, branch: str | None) -> Mapping[str, Any]:
@@ -225,9 +227,10 @@ def test_a_refused_token_names_what_the_destination_adapter_reports(tmp_path: Pa
         _plan(tmp_path, _RefusingDestination)
 
     assert refused.value.message == (
-        "The destination adapter `peeringmanager` could not provide the destination schema (unauthorized). "
-        "The adapter reports the token has expired."
+        "The destination adapter `peeringmanager` could not provide the destination schema (unauthorized)."
     )
+    assert refused.value.detail is None
+    assert "expired" not in str(refused.value)
 
 
 def _plan_with_declaration(tmp_path: Path, declaration: AdapterDeclaration) -> RuntimeModelPlan:
@@ -299,3 +302,26 @@ def test_without_the_parameter_an_infrahub_run_reads_through_the_accessor_with_i
     assert plan.branch == "main"
     assert plan.destination.adapter_class is InfrahubAdapter
     assert plan.registered_destination_snapshot is None
+
+
+def test_the_schema_read_of_a_destination_outside_sync_drops_what_the_adapter_reports() -> None:
+    """The destination check job reads through the same function: its finding holds the reason only."""
+
+    class _RefusingDestination(PeeringmanagerAdapter):
+        @classmethod
+        def read_destination_schema(cls, package: ConfigurationPackage, branch: str | None) -> Mapping[str, Any]:
+            del package, branch
+            msg = "the token of alice expired"
+            raise DestinationSchemaReadError(msg, reason="unauthorized", detail="the token of alice expired")
+
+    package = peeringmanager_package()
+    read = worker_module.registered_destination_schema_read(
+        package.configuration.destination, registered_destination(_RefusingDestination)
+    )
+
+    with pytest.raises(DestinationSchemaReadError) as refused:
+        read(package, None)
+
+    assert (refused.value.reason, refused.value.detail) == ("unauthorized", None)
+    assert refused.value.describe() == "unauthorized"
+    assert "alice" not in str(refused.value)

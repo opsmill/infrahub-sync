@@ -280,10 +280,16 @@ def _destination_classes(
     return registered.adapter_class, registered.model_base
 
 
+_EXTERNAL_READ_FAILED: Final = "the destination adapter could not read the destination schema"
+
+
 def registered_destination_schema_read(
     adapter: SyncAdapter, registered: RegisteredDestinationClasses
 ) -> Callable[[ConfigurationPackage, str | None], Mapping[str, Any]]:
     """Return the schema read of a destination outside Sync, refusing one the run cannot read.
+
+    A failed read that the returned function raises carries the reason of the adapter and no
+    ``detail``: that text comes from an adapter outside Sync.
 
     Raises:
         UnsupportedDestinationProfileError: the declaration is not the destination's, does not
@@ -310,7 +316,18 @@ def registered_destination_schema_read(
             f"{registered.adapter_class.__qualname__!r} has no class method {DESTINATION_SCHEMA_READ_METHOD}"
         )
         raise UnsupportedDestinationProfileError(msg)
-    return read
+
+    def read_without_detail(package: ConfigurationPackage, branch: str | None) -> Mapping[str, Any]:
+        # The `detail` of a failed read is text of an adapter outside Sync: only its short reason
+        # reaches a finding or the failure record of a run.
+        try:
+            return read(package, branch)
+        except DestinationSchemaReadError as exc:
+            if exc.detail is None:
+                raise
+            raise DestinationSchemaReadError(_EXTERNAL_READ_FAILED, reason=exc.reason) from None
+
+    return read_without_detail
 
 
 def _source_classes_of_sync(adapter: SyncAdapter) -> tuple[type[Any], type[Any]]:
@@ -420,7 +437,7 @@ def build_runtime_model_plan(  # pylint: disable=too-many-arguments,too-many-loc
         if registered_destination is not None:
             # A destination outside Sync has no branch (FR-012): the message names the adapter.
             raise ExternalDestinationSchemaUnavailableError(
-                adapter=instance.destination.name, reason=exc.reason, detail=exc.detail
+                adapter=instance.destination.name, reason=exc.reason
             ) from None
         if exc.reason == "nobranch" and branch is not None:
             raise DestinationBranchNotFoundError(branch=branch) from None

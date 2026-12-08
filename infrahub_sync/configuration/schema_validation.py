@@ -412,6 +412,11 @@ def _stored_destination_token(
     return token
 
 
+def _branch_phrase(branch: str | None) -> str:
+    """Return the words that name the branch of a finding, or nothing for a destination without branches."""
+    return "" if branch is None else f" for branch {branch!r}"
+
+
 def collect_destination_schema_findings(
     package: ConfigurationPackage,
     options: DestinationSchemaOptions | None = None,
@@ -484,7 +489,7 @@ def collect_destination_schema_findings(
                 _finding(
                     code=_CODE_DESTINATION_SCHEMA_READ_FAILED,
                     location=_DESTINATION_LOCATION,
-                    message=f"destination schema for branch {branch!r} could not be read: {exc.describe()}",
+                    message=f"destination schema{_branch_phrase(branch)} could not be read: {exc.describe()}",
                 )
             )
         else:
@@ -504,7 +509,7 @@ def collect_destination_schema_findings(
                         code=_CODE_DESTINATION_SCHEMA_UNSUPPORTED_SEMANTICS,
                         location=_DESTINATION_LOCATION,
                         message=(
-                            f"destination schema for branch {branch!r} declares semantics outside the "
+                            f"destination schema{_branch_phrase(branch)} declares semantics outside the "
                             "supported schema domain"
                         ),
                     )
