@@ -268,6 +268,10 @@ def _node_schema(kind: str, rows: list[_Row], rel_schemas: list[FakeRelSchema]) 
 class StrictClient:
     """Client stand-in whose ``all`` honours ``include`` strictly."""
 
+    # The SDK settings a full read sets for the length of the call.
+    pagination_size = 50
+    max_concurrent_execution = 1
+
     def __init__(self, rows: dict[str, list[_Row]], rel_schemas: dict[str, list[FakeRelSchema]] | None = None) -> None:
         self.store = FakeSdkStore()
         self._rows = rows

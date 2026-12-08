@@ -28,6 +28,9 @@ _RUNTIME_MODULES = {adapter_name: (adapter_name,) for adapter_name in _CHECKED}
 # Runtime knobs that are intentionally unavailable to registered packages, by the module that reads them.
 _DELIBERATELY_REFUSED_BY_MODULE: dict[str, frozenset[str]] = {}
 
+# Deprecated settings that registration still accepts and the runtime ignores, by the module that ignores them.
+_ACCEPTED_WITHOUT_EFFECT_BY_MODULE: dict[str, frozenset[str]] = {"infrahub": frozenset({"parallel_read_kinds"})}
+
 
 def test_the_guard_reads_every_adapter_of_the_sync_package() -> None:
     """The parametrized tests below must not loop over nothing."""
@@ -131,7 +134,12 @@ def test_literal_setting_accesses_are_declared_or_deliberately_refused(adapter_n
         *(_DELIBERATELY_REFUSED_BY_MODULE.get(name, frozenset()) for name in runtime_modules)
     )
 
-    assert runtime_settings == capability.allowed_settings | deliberately_refused
+    ignored = frozenset().union(
+        *(_ACCEPTED_WITHOUT_EFFECT_BY_MODULE.get(name, frozenset()) for name in runtime_modules)
+    )
+
+    assert runtime_settings | ignored == capability.allowed_settings | deliberately_refused
+    assert not runtime_settings & ignored
 
 
 # Implementing incremental extraction means overriding both of these; the base class raises

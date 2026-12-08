@@ -139,6 +139,10 @@ class _SchemaEndpoint:
 class _InfrahubClient:
     """The Infrahub SDK surface the destination adapter uses, and nothing else."""
 
+    # The SDK settings a full read sets for the length of the call.
+    pagination_size = 50
+    max_concurrent_execution = 1
+
     def __init__(self, address: str, config: object) -> None:
         self.address = address
         self.config = config

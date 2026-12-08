@@ -27,9 +27,7 @@ from infrahub_sync.runtime_schema.worker import bind_runtime_models
 DATASET = Path(__file__).resolve().parents[2] / "development/bench/datasets/peer-rescue"
 
 
-def _adapter(
-    *, parallel_kinds: tuple[str, ...] = (), limit: int = 5, member_component: bool = False
-) -> InfrahubAdapter:
+def _adapter(*, limit: int = 5, member_component: bool = False) -> InfrahubAdapter:
     schemas = [
         NodeSchemaAPI.model_validate(row) for row in yaml.safe_load((DATASET / "schema.yml").read_text())["nodes"]
     ]
@@ -44,7 +42,9 @@ def _adapter(
         source=SyncAdapter(name="netbox"),
         destination=SyncAdapter(
             name="infrahub",
-            settings={"url": "http://localhost", "token": "unused", "parallel_read_kinds": list(parallel_kinds)},
+            # The stand-in GraphQL answers no count query, which a parallel read sends first;
+            # `test_infrahub_full_reads.py` covers parallel reads.
+            settings={"url": "http://localhost", "token": "unused", "parallel_reads": False},
         ),
         schema_mapping=[
             SchemaMappingModel(
@@ -74,18 +74,6 @@ def _adapter(
 
 def _peer(kind: str, node_id: str) -> dict:
     return {"node": {"id": node_id, "__typename": kind, "display_label": node_id}}
-
-
-@pytest.mark.skipif("only" not in signature(InfrahubClientSync.all).parameters, reason="SDK predates projected nodes")
-@pytest.mark.parametrize(
-    ("kind", "limit", "parallel"), [("BenchMember", 8, True), ("BenchBundle", 4, False), ("BenchMember", 1, False)]
-)
-def test_only_selected_full_reads_use_parallel_pages(kind: str, limit: int, *, parallel: bool) -> None:
-    adapter = _adapter(parallel_kinds=("BenchMember",), limit=limit)
-    assert adapter.client.max_concurrent_execution == min(limit, 4)
-    with patch.object(adapter.client, "all", return_value=[]) as fetch:
-        adapter.model_loader(kind, getattr(adapter, kind))
-    assert fetch.call_args.kwargs.get("parallel", False) is parallel
 
 
 @pytest.mark.skipif("only" not in signature(InfrahubClientSync.all).parameters, reason="SDK predates projected nodes")
