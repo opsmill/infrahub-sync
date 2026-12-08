@@ -1590,6 +1590,8 @@ class _RunStore(Protocol):  # pylint: disable=too-many-public-methods
         registered_without_validation: bool = False,
         declarations: DeclarationSource,
         validated: ValidatedAdapter | None = None,
+        event_for: Callable[[ConfigurationVersion], AuditEvent] | None = None,
+        answer: ReceiptAnswer[tuple[ConfigurationVersion, ConfigurationSummary]] | None = None,
     ) -> ConfigurationVersion: ...
 
     def add_configuration_version(
@@ -1602,6 +1604,8 @@ class _RunStore(Protocol):  # pylint: disable=too-many-public-methods
         registered_without_validation: bool = False,
         declarations: DeclarationSource,
         validated: ValidatedAdapter | None = None,
+        event_for: Callable[[tuple[ConfigurationVersion, bool]], AuditEvent] | None = None,
+        answer: ReceiptAnswer[tuple[ConfigurationVersion, bool]] | None = None,
     ) -> tuple[ConfigurationVersion, bool]: ...
 
     def lookup_configuration(self, config_id: str) -> LookupResult[ConfigurationSummary]: ...
@@ -4509,7 +4513,7 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
             cursor.execute(self._sql(_SELECT_CONFIGURATION), (config_id,))
             return cursor.fetchone() is not None
 
-    def create_configuration(
+    def create_configuration(  # pylint: disable=too-many-arguments
         self,
         package: ConfigurationPackage,
         *,
@@ -4518,6 +4522,8 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
         registered_without_validation: bool = False,
         declarations: DeclarationSource,
         validated: ValidatedAdapter | None = None,
+        event_for: Callable[[ConfigurationVersion], AuditEvent] | None = None,
+        answer: ReceiptAnswer[tuple[ConfigurationVersion, ConfigurationSummary]] | None = None,
     ) -> ConfigurationVersion:
         """Durably register a brand-new configuration and its first version.
 
@@ -4528,10 +4534,17 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
         transaction requires that it is still the active version (``_require_active_adapter``),
         and records the validation (spec 031, FR-022, FR-022a).
 
+        The event that ``event_for`` builds from the new version is written in the same
+        transaction. With ``answer``, the transaction first locks the claimed receipt and checks
+        its claim time, and at its end stores the answer, built from the new version and the
+        configuration summary that this transaction reads, on the receipt (spec 037).
+
         Raises:
             ConfigurationNameInUseError: Another configuration has the name of the package.
             ConfigurationAdapterChangedError: ``validated`` is not the active version now, or it
                 is ``None`` and the adapter of the source has an active version now.
+            ReceiptClaimLostError: ``answer`` is set and the receipt no longer holds its claim
+                time. Nothing was written.
         """
         config_id = _generate_config_id()
         version = ConfigurationVersion(
@@ -4546,6 +4559,8 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
         try:
             cursor = connection.cursor()
             try:
+                if answer is not None:
+                    self._lock_claimed_receipt(cursor, answer)
                 self._require_active_adapter(cursor, None, package, validated)
                 self._require_valid_package(cursor, package, declarations, validated)
                 cursor.execute(self._sql(_INSERT_CONFIGURATION), (config_id, version.created_at.isoformat()))
@@ -4567,6 +4582,10 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
                         now=version.created_at,
                     )
                     version = version.model_copy(update={"validated_with": (validated.ref,)})
+                if event_for is not None:
+                    self._insert_event(cursor, event_for(version))
+                if answer is not None:
+                    self._answered(cursor, answer, (version, self._configuration_summary_in(cursor, config_id)))
                 connection.commit()
             except Exception as exc:  # pylint: disable=broad-exception-caught
                 # DB-API drivers do not share an integrity-error base class;
@@ -4786,7 +4805,7 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
         with self._reading() as cursor:
             self._refuse_configuration_name_in_use(cursor, name, config_id)
 
-    def add_configuration_version(
+    def add_configuration_version(  # pylint: disable=too-many-arguments
         self,
         config_id: str,
         package: ConfigurationPackage,
@@ -4796,8 +4815,15 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
         registered_without_validation: bool = False,
         declarations: DeclarationSource,
         validated: ValidatedAdapter | None = None,
+        event_for: Callable[[tuple[ConfigurationVersion, bool]], AuditEvent] | None = None,
+        answer: ReceiptAnswer[tuple[ConfigurationVersion, bool]] | None = None,
     ) -> tuple[ConfigurationVersion, bool]:
         """Atomically allocate the next version, or return the existing one for a known checksum.
+
+        The event that ``event_for`` builds from the version and whether this transaction created
+        it is written in the same transaction. With ``answer``, each attempt's transaction first
+        locks the claimed receipt and checks its claim time, and at its end stores the answer,
+        built from the same pair, on the receipt (spec 037).
 
         An existing version is returned unchanged: its actor, reason and
         ``registered_without_validation`` mark stay those of the request that created it.
@@ -4812,6 +4838,8 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
         Raises:
             ConfigurationAdapterChangedError: the active version of the adapter is not the one
                 that the caller validated with. Nothing was written.
+            ReceiptClaimLostError: ``answer`` is set and the receipt no longer holds its claim
+                time. Nothing was written.
         """
         checksum = package.checksum()
         last_conflict: BaseException | None = None
@@ -4820,6 +4848,8 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
             try:
                 cursor = connection.cursor()
                 try:
+                    if answer is not None:
+                        self._lock_claimed_receipt(cursor, answer)
                     self._require_active_adapter(cursor, config_id, package, validated)
                     self._require_valid_package(cursor, package, declarations, validated)
                     now = datetime.now(UTC)
@@ -4863,6 +4893,9 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
                         cursor, self._sql, config_id, version.registry_version
                     )
                     version = version.model_copy(update={"validated_with": recorded.get(version.registry_version, ())})
+                    if event_for is not None:
+                        self._insert_event(cursor, event_for((version, created)))
+                    self._answered(cursor, answer, (version, created))
                     connection.commit()
                 except Exception as exc:  # pylint: disable=broad-exception-caught
                     # DB-API drivers do not share an integrity-error base class;
@@ -4905,6 +4938,15 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
         if row is None:
             return LookupResult(value=None, reason="configuration-not-found")
         return LookupResult(value=_configuration_summary_from_row(row))
+
+    def _configuration_summary_in(self, cursor: _Cursor, config_id: str) -> ConfigurationSummary:
+        """Read the summary of a configuration that the transaction of ``cursor`` wrote, for its answer."""
+        cursor.execute(self._sql(_SELECT_CONFIGURATION), (config_id,))
+        row = cursor.fetchone()
+        if row is None:
+            msg = f"configuration {config_id!r} is not in the transaction that registered it"
+            raise AssertionError(msg)
+        return _configuration_summary_from_row(row)
 
     def lookup_configuration_version(self, config_id: str, registry_version: int) -> LookupResult[ConfigurationVersion]:
         with self._reading() as cursor:
@@ -8486,11 +8528,17 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
         registered_without_validation: bool = False,
         secrets: Sequence[str] = (),
         declarations: DeclarationSource | None = None,
+        event_for: Callable[[ConfigurationVersion], AuditEvent] | None = None,
+        answer: ReceiptAnswer[tuple[ConfigurationVersion, ConfigurationSummary]] | None = None,
     ) -> ConfigurationVersion:
         """Validate, then durably register a brand-new configuration's first version.
 
         ``registered_by`` and ``registration_reason`` are recorded on the version with every
         value in ``secrets`` redacted, and ``registered_without_validation`` marks it.
+
+        The event that ``event_for`` builds and, with ``answer``, the answer of the request are
+        stored in the transaction of the registration, redacted with ``secrets`` (spec 037). The
+        builders run inside the open transaction and must make no store call.
 
         The source of the package is validated with the active version of its adapter, and the
         validation is recorded (spec 031, FR-022, FR-022a). A source whose adapter has no active
@@ -8504,6 +8552,8 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
             ConfigurationNameInUseError: Another configuration has the name of the package.
             ConfigurationAdapterChangedError: the active version of the adapter changed between
                 the validation and the registration. Nothing was written.
+            ReceiptClaimLostError: ``answer`` is set and a newer attempt claimed the receipt.
+                Nothing was written.
         """
         source = (
             declarations
@@ -8519,6 +8569,8 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
             registered_without_validation=registered_without_validation,
             declarations=source,
             validated=source.validated,
+            event_for=_redacted_event_for(event_for, secrets),
+            answer=_redacted_receipt_answer(answer, secrets),
         )
 
     def new_configuration_declarations(
@@ -8559,12 +8611,18 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
         registered_without_validation: bool = False,
         secrets: Sequence[str] = (),
         declarations: DeclarationSource | None = None,
+        event_for: Callable[[tuple[ConfigurationVersion, bool]], AuditEvent] | None = None,
+        answer: ReceiptAnswer[tuple[ConfigurationVersion, bool]] | None = None,
     ) -> tuple[ConfigurationVersion, bool]:
         """Validate, then atomically add a version to an existing configuration.
 
         ``registered_by`` and ``registration_reason`` are recorded on a created version with
         every value in ``secrets`` redacted, and ``registered_without_validation`` marks it;
         an identical existing version keeps its own values.
+
+        The event that ``event_for`` builds and, with ``answer``, the answer of the request are
+        stored in the transaction that adds or finds the version, redacted with ``secrets`` (spec
+        037). The builders run inside the open transaction and must make no store call.
 
         The source of the package is validated with the active version of the adapter that it
         names, which may be another adapter than the one of an earlier version, and the
@@ -8582,6 +8640,8 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
                 package whose checksum the configuration already has returns that version.
             ConfigurationAdapterChangedError: the active version of the adapter changed between
                 the validation and the registration. Nothing was written.
+            ReceiptClaimLostError: ``answer`` is set and a newer attempt claimed the receipt.
+                Nothing was written.
         """
         if isinstance(declarations, RegistryDeclarationSource):
             source = declarations
@@ -8601,6 +8661,8 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
             registered_without_validation=registered_without_validation,
             declarations=source,
             validated=source.validated,
+            event_for=_redacted_event_for(event_for, secrets),
+            answer=_redacted_receipt_answer(answer, secrets),
         )
 
     def lookup_configuration(self, config_id: str) -> LookupResult[ConfigurationSummary]:
