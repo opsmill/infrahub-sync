@@ -9,6 +9,7 @@ two records are equal.
 from __future__ import annotations
 
 import copy
+import logging
 from typing import Any
 from unittest.mock import MagicMock
 
@@ -22,6 +23,7 @@ from infrahub_sync import (
     SyncAdapter,
     SyncConfig,
 )
+from infrahub_sync.adapters import infrahub as infrahub_adapter
 from infrahub_sync.adapters.infrahub import InfrahubAdapter, InfrahubModel
 
 
@@ -208,3 +210,52 @@ def test_records_whose_local_id_cannot_be_hashed_are_matched_by_content(
     assert [(key, node.label) for key, node in _stored(adapter)] == list(
         zip(expected_names, expected_nodes, strict=True)
     )
+
+
+class InfraSiteBytesLocalId(InfraSiteAnyLocalId):
+    """A site model whose transform step gives equal records a `bytes` and a `bytearray` `local_id`."""
+
+    _modelname = "InfraSite"
+
+    @classmethod
+    def transform_records(cls, records: list[dict], schema_mapping: SchemaMappingModel) -> list[dict]:
+        """Set equal `local_id` values of two types and the same name on every record."""
+        del schema_mapping
+        for index, record in enumerate(records):
+            record["local_id"] = b"same" if index == 0 else bytearray(b"same")
+            record["name"] = "merged"
+        return records
+
+
+def test_equal_records_with_a_bytes_and_a_bytearray_local_id_are_both_stored_with_the_first_node() -> None:
+    """`b"same" == bytearray(b"same")`, but only the `bytes` value can be hashed."""
+    first = _site("first", "id-1", "paris")
+    second = _site("second", "id-2", "lyon")
+    adapter = _adapter("source", [first, second])
+    adapter.InfraSite = InfraSiteBytesLocalId
+
+    adapter.model_loader("InfraSite", InfraSiteBytesLocalId)
+
+    assert [(key, node.label) for key, node in _stored(adapter)] == [("merged", "first"), ("merged", "first")]
+
+
+def test_continue_on_error_skips_a_record_whose_local_id_transform_names_an_undefined_variable(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """The transform leaves a Jinja `StrictUndefined` in `local_id`; building the model then fails and is skipped.
+
+    The skip warning cannot format a `StrictUndefined`, and pytest's log handler re-raises that
+    error, so the test keeps the adapter's logger above the warning level.
+    """
+    caplog.set_level(logging.ERROR, logger=infrahub_adapter.__name__)
+    adapter = _adapter(
+        "source",
+        [_site("only", "id-1", "paris")],
+        [SchemaMappingTransform(field="local_id", expression="{{ missing }}")],
+    )
+    adapter.continue_on_error = True
+
+    adapter.model_loader("InfraSite", InfraSite)
+
+    assert _stored(adapter) == []
+    assert adapter.get_all("InfraSite") == []

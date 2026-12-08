@@ -47,11 +47,13 @@ _SDK_SUPPORTS_PARALLEL = "parallel" in signature(InfrahubClientSync.all).paramet
 DEFAULT_PAGINATION_SIZE = 500
 
 if TYPE_CHECKING:
-    from collections.abc import Hashable, Iterable, Iterator, Mapping, MutableMapping
+    from collections.abc import Iterable, Iterator, Mapping, MutableMapping
 
     from infrahub_sdk.node import InfrahubNodeSync, RelatedNodeSync, RelationshipManagerSync
     from infrahub_sdk.schema import MainSchemaTypesAPI
     from infrahub_sdk.store import NodeStoreSync
+
+    _NodeRecordPair = tuple[InfrahubNodeSync, dict[str, Any]]
 
 
 def _node_has_complete_attributes(node: InfrahubNodeSync, node_schema: MainSchemaTypesAPI) -> bool:
@@ -126,37 +128,48 @@ def _page_read_config(settings: Mapping[str, Any]) -> dict[str, int]:
     return config
 
 
-# Key of the records whose `local_id` cannot be hashed; they share one bucket.
-_UNHASHABLE_LOCAL_ID = object()
+def _is_plain_local_id(value: object) -> bool:
+    """Return whether `value` is a `str` (not a subclass) or None.
+
+    Only such values are grouped: their equality and hash agree, and hashing them cannot raise.
+    """
+    # A `str` subclass can redefine equality and hashing, so `isinstance` would not be enough.
+    return value is None or type(value) is str  # pylint: disable=unidiomatic-typecheck
 
 
-def _local_id_key(record: Mapping[str, Any]) -> Hashable:
-    """Return the bucket key of `record`: its `local_id`, or one shared key when it cannot be hashed.
+def _pairs_by_local_id(node_dict_pairs: list[_NodeRecordPair]) -> dict[str | None, list[_NodeRecordPair]] | None:
+    """Group (node, record) pairs by the record's `local_id`, keeping read order in each group.
 
-    Two equal records have equal `local_id` values, so they always get the same key.
+    Return None when a record has a `local_id` that is not a plain string or None, for
+    example a value a transform produced. Equal values of other types can hash differently
+    (`bytes` and `bytearray`) or raise when hashed (a Jinja `StrictUndefined`), so the
+    caller then searches every pair, in read order.
+    """
+    groups: dict[str | None, list[_NodeRecordPair]] = {}
+    for node, record in node_dict_pairs:
+        local_id = record.get("local_id")
+        if not _is_plain_local_id(local_id):
+            return None
+        groups.setdefault(local_id, []).append((node, record))
+    return groups
+
+
+def _find_loaded_node(
+    record: dict[str, Any],
+    node_dict_pairs: list[_NodeRecordPair],
+    pairs_by_local_id: dict[str | None, list[_NodeRecordPair]] | None,
+) -> InfrahubNodeSync:
+    """Return the node of the first pair, in read order, whose record is equal to `record`.
+
+    When every record has a plain `local_id`, an equal record has the same `local_id`, so
+    only that group is searched; a group usually holds one pair, so finding the node of
+    every record does not grow with the square of the node count. Otherwise every pair
+    is searched. Raises StopIteration when no record is equal, as the full search does.
     """
     local_id = record.get("local_id")
-    try:
-        hash(local_id)
-    except TypeError:
-        return _UNHASHABLE_LOCAL_ID
-    return local_id
-
-
-def _pairs_by_local_id(
-    node_dict_pairs: Iterable[tuple[InfrahubNodeSync, dict[str, Any]]],
-) -> dict[Hashable, list[tuple[InfrahubNodeSync, dict[str, Any]]]]:
-    """Group (node, record) pairs by `_local_id_key` of the record, keeping read order in each group.
-
-    Searching a record's group for the first equal record finds the same node as searching
-    every pair, because an equal record always falls in the same group. A group usually
-    holds one pair, so finding the node of every record no longer grows with the square of
-    the node count.
-    """
-    groups: dict[Hashable, list[tuple[InfrahubNodeSync, dict[str, Any]]]] = {}
-    for node, record in node_dict_pairs:
-        groups.setdefault(_local_id_key(record), []).append((node, record))
-    return groups
+    if pairs_by_local_id is None or not _is_plain_local_id(local_id):
+        return next(node for node, obj in node_dict_pairs if obj == record)
+    return next(node for node, obj in pairs_by_local_id.get(local_id, []) if obj == record)
 
 
 def _peers_in_store(
@@ -608,11 +621,7 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):
             # Create model instances after filtering and transforming
             pairs_by_local_id = _pairs_by_local_id(node_dict_pairs)
             for transformed_obj in transformed_objs:
-                original_node: InfrahubNodeSync = next(
-                    node
-                    for node, obj in pairs_by_local_id.get(_local_id_key(transformed_obj), ())
-                    if obj == transformed_obj
-                )
+                original_node = _find_loaded_node(transformed_obj, node_dict_pairs, pairs_by_local_id)
                 try:
                     item = model(**transformed_obj)
                 except ValidationError as exc:
@@ -767,7 +776,14 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):
         identifiers = tuple(peer_model._identifiers)
         # Only the identifiers are converted: converting every relationship of the peer would
         # follow loops such as device > primary IP address > interface > device without end.
-        peer_data = self.infrahub_node_to_diffsync(peer_node, fields=identifiers)
+        try:
+            peer_data = self.infrahub_node_to_diffsync(peer_node, fields=identifiers)
+        except FieldNotLoadedError:
+            # A peer prefetched through a relationship to a generic is built from the generic's
+            # fields and lacks those only its concrete kind defines. The additive `include`
+            # left them empty and the peer was fetched again; do the same here.
+            peer_node = self.client.get(id=peer_node.id, kind=peer_kind, populate_store=True)
+            peer_data = self.infrahub_node_to_diffsync(peer_node, fields=identifiers)
         missing = tuple(k for k in identifiers if k not in peer_data)
         if missing:
             # The other fields of the peer are read from its schema, not converted, for the
