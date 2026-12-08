@@ -18,6 +18,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import sys
+import time
 from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -280,6 +281,34 @@ def test_a_deadline_that_passed_refuses_the_reads_before_any_request(tmp_path: P
     assert refused.value.code == "adapter-package-index-unavailable"
     assert "time limit" in str(refused.value)
     assert index.seen == []
+
+
+def test_an_index_that_sends_its_answer_slowly_is_refused_at_the_deadline(
+    tmp_path: Path, authority: TestAuthority
+) -> None:
+    """The time limit of one request bounds each read of the socket; the deadline bounds the whole answer."""
+    wheel = make_wheel(tmp_path, "alpha-lib", "1.0.0")
+    lock = _lock(LockedLibrary("alpha-lib", "1.0.0", wheels=((wheel, sha256_of(wheel)),)))
+
+    with PackageIndexServer(authority) as index:
+        index.add(wheel, metadata=True)
+        index.drip = 0.05
+        started = time.monotonic()
+        with pytest.raises(WheelMetadataError) as refused:
+            read_locked_libraries(
+                lock,
+                provided=_PROVIDED.versions,
+                targets=image_targets(_PROVIDED),
+                setting=PackageIndexSetting(PackageIndex(index.address)),
+                ca_bundle=authority.bundle(tmp_path / "bundle.pem"),
+                timeout=10,
+                deadline=Deadline.after(1),
+            )
+        elapsed = time.monotonic() - started
+
+    assert refused.value.code == "adapter-package-index-unavailable"
+    assert "time limit" in str(refused.value)
+    assert elapsed < 5
 
 
 def test_no_user_name_and_no_password_of_an_index_is_in_a_refusal(tmp_path: Path, authority: TestAuthority) -> None:
