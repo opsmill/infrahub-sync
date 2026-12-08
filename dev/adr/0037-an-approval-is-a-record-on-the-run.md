@@ -1,6 +1,6 @@
 # 37. An approval is a record on the run that the Sync API stores, and one service setting makes it required
 
-**Status**: Accepted
+**Status**: Superseded by [ADR 0071](0071-plan-approval-is-removed.md)
 **Date**: 2026-11-14, amended 2026-11-18 (see [Amendment, 2026-11-18](#amendment-2026-11-18-scheduled-runs))
 **Source**: `dev/specs/archive/014-plan-approval/research.md` (R6, R7, R8, R9)
 

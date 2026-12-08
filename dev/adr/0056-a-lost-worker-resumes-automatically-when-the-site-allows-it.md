@@ -1,6 +1,6 @@
 # 56. A write whose worker disappeared resumes automatically when the site allows it
 
-**Status**: Accepted
+**Status**: Accepted; amended by [ADR 0071](0071-plan-approval-is-removed.md) — the reason `approval-missing` and the approval condition of the resume no longer hold. The body below is unchanged.
 **Date**: 2026-11-24
 **Source**: `dev/specs/030-automatic-resume/spec.md` (FR-002, FR-004, FR-008 to FR-020),
 `dev/specs/030-automatic-resume/research.md` (R1 to R5, R8 to R12, R15)

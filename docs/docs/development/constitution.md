@@ -21,7 +21,10 @@ The non-mutating path is the default path, and applying changes is always a deli
   at any time, against any environment, without approval.
 - `sync` and `apply` mutate a destination system and MUST require explicit user instruction,
   confirmed target servers, and human approval. They MUST NOT run as an implicit side
-  effect of another command.
+  effect of another command. When a person starts the write, the human approval is:
+    - For `apply` and `runs resume`, the checksum of the plan that the person reviewed, which
+      they give with `--expected-checksum`. The write applies only the plan with that checksum.
+    - For a `sync`, the interactive confirmation, or `--yes`.
 - A schedule is the first of two cases in which a write runs with no person present: the
   schedule starts `sync`. Creating the schedule
   is the explicit user instruction, and its configuration version names the target servers. The
@@ -30,8 +33,7 @@ The non-mutating path is the default path, and applying changes is always a deli
       writes to a review branch that `infrahub-sync` created for it. Nothing reaches the default
       branch before that merge.
     - The creation of the schedule, when the schedule writes to the default branch. That write
-      target MUST be an explicit choice in the request, and MUST be refused while the Sync API
-      requires an approved plan.
+      target MUST be an explicit choice in the request (`--write-to-default-branch`).
 - Automatic resume is the second case in which a write runs with no person present: after the
   worker of an `apply`, a `sync` or a resume disappeared, the Sync API resumes that run's saved
   plan by itself. It applies only to an execution that Prefect reports as crashed, or whose
@@ -43,14 +45,17 @@ The non-mutating path is the default path, and applying changes is always a deli
       schedule started, together with the site's setting, which an operator turned on.
     - The target servers are those of the run's saved plan. A resume never reads the source and
       never creates a new plan.
-    - The human approval is the approval of the interrupted run. When the Sync API requires an
-      approved plan, a run without a recorded approval is not resumed automatically.
+    - The human approval is the interrupted run's own write, which a person or a schedule
+      started with the approval that this principle requires for it.
 - A `plan` SHOULD precede a `sync`: surface what would change before changing it.
 - New mutating behavior MUST ship behind explicit flags, never as implicit defaults.
 
 **Rationale:** A sync writes to infrastructure systems of record. Making the safe path the
 default path — and every destructive action a reviewed choice — is what prevents an accidental
-command from rewriting production data.
+command from rewriting production data. Infrahub Sync keeps no approval record of its own: the
+checksum of the reviewed plan, the confirmation of a `sync`, the creation of a schedule and the
+merge of a proposed change in Infrahub are the human approvals
+([ADR 0071](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/dev/adr/0071-plan-approval-is-removed.md)).
 
 #### II. Sync idempotency and safety
 
@@ -192,8 +197,8 @@ reversible.
   a run; no secrets in code, logs, tracebacks, or example configurations. The exceptions are the
   internal-credential defaults of the root `docker-compose.yml` and the access tokens of adapter sources,
   released only through the worker route of a build job, that Principle VI allows.
-- Default to read-only; the mutating `sync` and `apply` commands require explicit approval and
-  confirmed targets.
+- Default to read-only; the mutating `sync` and `apply` commands require the human approval that
+  Principle I defines, and confirmed targets.
 - Handle authentication failures (401/403) and authorization boundaries explicitly.
 
 #### Performance and reliability standards
@@ -251,7 +256,7 @@ This constitution is the authoritative reference for development standards in th
 
 - **Compliance:** All pull requests and reviews MUST verify adherence to these principles.
   Reviewers SHOULD reference principle numbers when flagging an issue (for example, "Principle I
-  violation — `sync` runs without approval").
+  violation — `apply` runs without the checksum of the reviewed plan").
 - **Amendments:** Changes require (1) a written proposal with rationale, (2) maintainer
   review and approval, (3) a migration plan when existing code or configuration is affected, and
   (4) a version increment per the scheme below.
@@ -265,4 +270,4 @@ This constitution is the authoritative reference for development standards in th
   sets the principles those documents
   implement. Where they appear to conflict, the constitution governs.
 
-**Version**: 2.3.0 | **Ratified**: 2026-06-22 | **Last Amended**: 2026-12-02
+**Version**: 3.0.0 | **Ratified**: 2026-06-22 | **Last Amended**: 2026-12-08

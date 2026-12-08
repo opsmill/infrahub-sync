@@ -1,6 +1,6 @@
 # 52. A scheduled write to a branch that Infrahub Sync creates for the run needs no Sync approval
 
-**Status**: Accepted
+**Status**: Accepted; amended by [ADR 0071](0071-plan-approval-is-removed.md) — its approval parts no longer hold: no setting refuses a schedule that writes to the default branch, and no start is skipped for approval. The body below is unchanged.
 **Date**: 2026-11-18
 **Source**: `dev/specs/archive/021-scheduled-runs/research.md` (R6, R11, R15),
 `dev/specs/archive/021-scheduled-runs/spec.md` (FR-002, FR-003, FR-020, FR-021, FR-031)

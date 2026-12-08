@@ -110,8 +110,9 @@ sequence and a lowercase kebab-case title, no `adr-` prefix, for example `0001-u
   — why `verify` contacts the destination, why `apply` and `verify` call `Potenda.check_plan`,
   and which named checks a `verify` reports.
 - [0037 — An approval is a record on the run that the Sync API stores, and one service setting makes it required](0037-an-approval-is-a-record-on-the-run.md)
-  — **amended by 0052** — why an approval is four columns of the run and not a phase, why the
-  Sync API answers `approve` without a flow run, and what `INFRAHUB_SYNC_REQUIRE_APPROVAL` refuses.
+  — **superseded by 0071** — why an approval was four columns of the run and not a phase, why the
+  Sync API answered `approve` without a flow run, and what `INFRAHUB_SYNC_REQUIRE_APPROVAL` refused.
+  Amended by 0052.
 - [0038 — Cancelling a finished plan withdraws it, and a cancelled run is never applied](0038-cancelling-a-finished-plan-withdraws-it.md)
   — why `runs cancel` withdraws a plan that has nothing running, and why `apply`, `approve` and
   `resume` refuse a run in phase `cancelled`.
@@ -153,7 +154,7 @@ sequence and a lowercase kebab-case title, no `adr-` prefix, for example `0001-u
   — why each Sync schedule is a Prefect schedule matched by slug, why the worker writes the run of
   a scheduled start, how one run for each start is guaranteed, and which starts get no flow run.
 - [0052 — A scheduled write to a branch that Infrahub Sync creates for the run needs no Sync approval](0052-a-scheduled-write-to-a-branch-that-sync-creates-needs-no-approval.md)
-  — why branch review replaces the Sync approval with the merge of a proposed change, why a
+  — **amended by 0071** — why branch review replaces the Sync approval with the merge of a proposed change, why a
   schedule that writes to the default branch is refused while approval is required, and why the
   worker checks the setting too. Amends 0037.
 - [0053 — A scheduled start that waits stores its Prefect state and ends its flow run with the `Pause` signal](0053-a-waiting-scheduled-start-ends-its-flow-run-with-the-pause-signal.md)
@@ -174,7 +175,7 @@ sequence and a lowercase kebab-case title, no `adr-` prefix, for example `0001-u
   stale record never fails it, why the database check reads only, and why the worker container
   healthcheck reads a file that the worker's own timer writes.
 - [0056 — A write whose worker disappeared resumes automatically when the site allows it](0056-a-lost-worker-resumes-automatically-when-the-site-allows-it.md)
-  — why the liveness reconciler resumes a write after rule 6 (`crashed`) or rule 8 only when
+  — **amended by 0071** — why the liveness reconciler resumes a write after rule 6 (`crashed`) or rule 8 only when
   `INFRAHUB_SYNC_AUTOMATIC_RESUME` is on, why a `verify` runs first, why a run is not resumed
   after 3 automatic resumes or after one that saved no progress, and how fixed idempotency keys
   submit each step once. Amends 0027.
@@ -220,6 +221,10 @@ sequence and a lowercase kebab-case title, no `adr-` prefix, for example `0001-u
   are the whole catalog, the operations that stay with administrators, delegation by Account Managers, why the
   upgrade needs no migration, and why a queued write, a resume and a schedule start check that the account is
   still active. Amends 0049, 0054, 0062 and 0063.
+- [0071 — Plan approval is removed, and the checksum of the reviewed plan is the approval of a write](0071-plan-approval-is-removed.md)
+  — the amendment of constitution principle I to version 3.0.0: why Infrahub Sync keeps no approval record, what
+  human approval means for `apply`, `runs resume`, `sync`, schedules and automatic resume, and why a database
+  that an earlier build created is created again. Supersedes 0037; amends 0052 and 0056.
 
 ## Related
 
