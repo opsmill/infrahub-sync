@@ -1,0 +1,42 @@
+dev/specs/037-recover-interrupted-receipts/plan.md
+  s_715001323f65d5::t_9359ac122ea37a 61-62
+  s_715001323f65d5::t_57a8718a408bfc 114-118
+  s_715001323f65d5::t_a587383934badb 109
+dev/specs/037-recover-interrupted-receipts/alignment-check.md
+  s_715001323f65d5::t_df1edf98522a54 25
+dev/specs/037-recover-interrupted-receipts/contracts/retry-after-interruption.md
+  s_715001323f65d5::t_115ca85c12a077 25-30
+dev/specs/037-recover-interrupted-receipts/research.md
+  s_715001323f65d5::t_ba6df1f06b870a 41-67
+  s_715001323f65d5::t_d9c73198b4a593 98-110
+dev/specs/037-recover-interrupted-receipts/spec.md
+  s_715001323f65d5::t_b1fe44238a4597 117
+  s_715001323f65d5::t_f07e5e4fbf20f6 113
+  s_715001323f65d5::t_4871a9247f3bbf 64-66
+  s_715001323f65d5::t_c290510ef78de8 74-79
+  s_715001323f65d5::t_2f35b9506f1dbd 141-144
+dev/specs/037-recover-interrupted-receipts/tasks.md
+  s_715001323f65d5::t_0da47cb86902bd 68
+  s_715001323f65d5::t_fe0466f07040d5 72
+  s_715001323f65d5::t_837e613a734270 47-49
+  s_715001323f65d5::t_f77781236a5e5b 71
+  s_715001323f65d5::t_1b4fef3ebfd6f8 60
+  s_715001323f65d5::t_af3a99cf1bc354 82
+  s_715001323f65d5::t_6e7338729640da 92
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "8fd27881a255c91b0efb4fe65463bea58be91d24",
+  "prompts": {},
+  "sessions": {
+    "s_715001323f65d5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fc38f036-0db8-4300-b189-9084bca2efa4",
+        "model": "unknown"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
