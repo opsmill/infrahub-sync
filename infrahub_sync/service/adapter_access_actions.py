@@ -20,6 +20,11 @@ administrator sets it again (critique E8).
 Idempotency: every change takes ``Idempotency-Key``. Its receipt stores the answer, which holds no
 value, and a keyed fingerprint of the request (``CredentialCipher.request_fingerprint``): an unkeyed
 digest of a short password could be reversed by trying candidates. A refusal releases the receipt.
+The transaction of the change also stores the answer on the receipt (spec 037), so a repeat with the
+same key returns that answer, also after the process stopped before it answered. A process that stops
+before the commit leaves the receipt claimed: once the claim is older than the reclaim age, a repeat
+claims it again and makes the change. A first attempt that reaches its transaction after such a
+reclaim writes nothing and answers ``409 idempotency-in-progress``.
 
 Audit: each accepted change writes one event in the transaction of the change; each refusal writes
 ``adapter.source_refused`` with its code in ``cause``.
@@ -43,6 +48,8 @@ from infrahub_sync.product_store import (
     AdapterSourceNotFoundError,
     EncryptedValue,
     MutationReceipt,
+    ReceiptAnswer,
+    ReceiptClaimLostError,
 )
 
 from .adapter_access_models import (
@@ -61,7 +68,7 @@ from .service import ServiceAPIError
 from .settings import ENCRYPTION_KEY_ENV
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Sequence
+    from collections.abc import Callable, Mapping, Sequence
     from datetime import datetime
 
     from infrahub_sync.product_store import AdapterSource, AuditEvent
@@ -339,9 +346,9 @@ class AdapterAccessActions:
             {"name": name, "address": address, "token": request.token},
         )
 
-        def act(now: datetime) -> dict[str, Any]:
+        def act(now: datetime, answer: ReceiptAnswer[AdapterSource]) -> None:
             try:
-                source = self._access.projection.create_adapter_source(
+                self._access.projection.create_adapter_source(
                     name=name,
                     address=address,
                     token=token,
@@ -350,6 +357,7 @@ class AdapterAccessActions:
                     event_for=lambda created: self._source_event(
                         ADAPTER_SOURCE_CREATED, principal, operation, created, now
                     ),
+                    answer=answer,
                     secrets=self._secrets,
                 )
             except AdapterSourceExistsError:
@@ -357,9 +365,8 @@ class AdapterAccessActions:
                     principal, operation, name, 409, "adapter-source-exists", _SOURCE_EXISTS_MESSAGE.format(name=name)
                 ) from None
             logger.info("adapter source created", adapter_source=name, address=address, token_set=token is not None)
-            return adapter_source_item(source).model_dump(mode="json")
 
-        return self._mutate(cipher, mutation, 201, act)
+        return self._mutate(cipher, mutation, 201, _source_body, act)
 
     def set_source_token(
         self, principal: Principal, name: str, request: AdapterSourceTokenRequest, idempotency_key: str
@@ -383,7 +390,7 @@ class AdapterAccessActions:
             principal, idempotency_key, operation, _SOURCE_RESOURCE_KIND, name, {"token": request.token}
         )
 
-        def act(now: datetime) -> dict[str, Any]:
+        def act(now: datetime, answer: ReceiptAnswer[AdapterSource]) -> None:
             projection = self._access.projection
             not_found = self._source_refusal_builder(principal, operation, name)
             current = projection.read_adapter_source(name)
@@ -404,15 +411,15 @@ class AdapterAccessActions:
                     event_for=lambda changed: self._source_event(
                         ADAPTER_SOURCE_TOKEN_CHANGED, principal, operation, changed, now
                     ),
+                    answer=answer,
                     secrets=self._secrets,
                 )
             except AdapterSourceNotFoundError:
                 # Deleted, or deleted and created again with another address, since the read above.
                 raise not_found() from None
             logger.info("adapter source token changed", adapter_source=name, token_set=source.token is not None)
-            return adapter_source_item(source).model_dump(mode="json")
 
-        return self._mutate(cipher, mutation, 200, act)
+        return self._mutate(cipher, mutation, 200, _source_body, act)
 
     def delete_source(self, principal: Principal, name: str, idempotency_key: str) -> tuple[int, dict[str, Any]]:
         """Delete an adapter source and its token (``DELETE /adapter-sources/{name}``); answer ``204``.
@@ -429,13 +436,14 @@ class AdapterAccessActions:
         operation = DELETE_SOURCE_OPERATION
         mutation = _Mutation(principal, idempotency_key, operation, _SOURCE_RESOURCE_KIND, name, {})
 
-        def act(now: datetime) -> dict[str, Any]:
+        def act(now: datetime, answer: ReceiptAnswer[AdapterSource]) -> None:
             try:
                 self._access.projection.delete_adapter_source(
                     name=name,
                     event_for=lambda deleted: self._source_event(
                         ADAPTER_SOURCE_DELETED, principal, operation, deleted, now
                     ),
+                    answer=answer,
                     secrets=self._secrets,
                 )
             except AdapterSourceNotFoundError:
@@ -448,10 +456,8 @@ class AdapterAccessActions:
                     _SOURCE_NOT_FOUND_MESSAGE.format(name=name),
                 ) from None
             logger.info("adapter source deleted", adapter_source=name)
-            # `204` has no body, so the receipt holds an empty one.
-            return {}
 
-        return self._mutate(cipher, mutation, 204, act)
+        return self._mutate(cipher, mutation, 204, _empty_body, act)
 
     def _source_refusal(  # pylint: disable=too-many-arguments,too-many-positional-arguments
         self,
@@ -514,17 +520,21 @@ class AdapterAccessActions:
         )
         self._access.projection.record_audit(event, secrets=self._secrets)
 
-    def _mutate(
+    def _mutate(  # pylint: disable=too-many-arguments,too-many-positional-arguments
         self,
         cipher: CredentialCipher,
         mutation: _Mutation,
         status: int,
-        act: Callable[[datetime], dict[str, Any]],
+        body_for: Callable[[AdapterSource], Mapping[str, Any]],
+        act: Callable[[datetime, ReceiptAnswer[AdapterSource]], None],
     ) -> tuple[int, dict[str, Any]]:
         """Run one change under its idempotency key and return its answer, or the stored answer of a repeat.
 
-        ``act`` returns the answer, which holds no value. A refusal that ``act`` raises releases the
-        receipt, so the same key can be sent again.
+        ``act`` passes the answer to the store write, whose transaction stores it on the receipt
+        (spec 037). ``body_for`` builds the body, which holds no value, from the written source; it
+        runs inside that transaction and makes no store call. A refusal that ``act`` raises releases
+        the receipt, so the same key can be sent again. A first attempt whose claim a newer attempt
+        took answers ``409 idempotency-in-progress``.
         """
         projection = self._access.projection
         secrets = self._secrets
@@ -560,17 +570,39 @@ class AdapterAccessActions:
         )
         if claimed_at is None:
             raise ServiceAPIError(409, "idempotency-in-progress", _IN_PROGRESS_MESSAGE, mutation_id=stored.receipt_id)
+        answer = ReceiptAnswer(receipt_id=stored.receipt_id, claimed_at=claimed_at, status=status, body_for=body_for)
         try:
-            answer = act(now)
+            act(now, answer)
+        except ReceiptClaimLostError:
+            # A newer attempt holds the receipt: the release leaves its claim in place.
+            projection.release_mutation(stored.receipt_id, claimed_at=claimed_at, secrets=secrets)
+            logger.warning(
+                "adapter source claim lost",
+                operation=mutation.operation,
+                adapter_source=mutation.resource_id,
+                mutation_id=stored.receipt_id,
+            )
+            raise ServiceAPIError(
+                409, "idempotency-in-progress", _IN_PROGRESS_MESSAGE, mutation_id=stored.receipt_id
+            ) from None
         except Exception:
             projection.release_mutation(stored.receipt_id, claimed_at=claimed_at, secrets=secrets)
             raise
-        completed = projection.complete_mutation(
-            stored.receipt_id, response_status=status, response_body=answer, flow_run_id=None, secrets=secrets
-        )
+        completed = projection.lookup_mutation(stored.actor, stored.key_digest).value
+        assert completed is not None
         assert completed.response_status is not None
         assert completed.response_body is not None
         return completed.response_status, completed.response_body
+
+
+def _source_body(source: AdapterSource) -> dict[str, Any]:
+    """Return the answer body of a created or changed adapter source, with no token; no store call."""
+    return adapter_source_item(source).model_dump(mode="json")
+
+
+def _empty_body(_source: AdapterSource) -> dict[str, Any]:
+    """Return the answer body of a deletion: `204` has no body, so the receipt holds an empty one."""
+    return {}
 
 
 def _require_matching(stored: MutationReceipt, requested: MutationReceipt) -> None:

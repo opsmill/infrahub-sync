@@ -2063,6 +2063,7 @@ class _RunStore(Protocol):  # pylint: disable=too-many-public-methods
         actor: str,
         now: datetime | None = None,
         event_for: Callable[[AdapterSource], AuditEvent] | None = None,
+        answer: ReceiptAnswer[AdapterSource] | None = None,
     ) -> AdapterSource: ...
 
     def set_adapter_source_token(
@@ -2074,10 +2075,15 @@ class _RunStore(Protocol):  # pylint: disable=too-many-public-methods
         actor: str,
         now: datetime | None = None,
         event_for: Callable[[AdapterSource], AuditEvent] | None = None,
+        answer: ReceiptAnswer[AdapterSource] | None = None,
     ) -> AdapterSource: ...
 
     def delete_adapter_source(
-        self, *, name: str, event_for: Callable[[AdapterSource], AuditEvent] | None = None
+        self,
+        *,
+        name: str,
+        event_for: Callable[[AdapterSource], AuditEvent] | None = None,
+        answer: ReceiptAnswer[AdapterSource] | None = None,
     ) -> AdapterSource: ...
 
     def record_results(self, run_id: str, results: Mapping[str, Any]) -> None: ...
@@ -7484,7 +7490,7 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
         with self._reading() as cursor:
             return source_statements.list_adapter_sources(cursor, self._sql, dialect=self._dialect)
 
-    def create_adapter_source(
+    def create_adapter_source(  # pylint: disable=too-many-arguments
         self,
         *,
         name: str,
@@ -7493,16 +7499,28 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
         actor: str,
         now: datetime | None = None,
         event_for: Callable[[AdapterSource], AuditEvent] | None = None,
+        answer: ReceiptAnswer[AdapterSource] | None = None,
     ) -> AdapterSource:
-        """Create an adapter source, and write the event that ``event_for`` builds, in one transaction."""
+        """Create an adapter source, and write the event that ``event_for`` builds, in one transaction.
+
+        With ``answer``, the transaction first locks the claimed receipt and checks its claim time,
+        and at its end stores the answer, built from the created source, on the receipt (spec 037).
+
+        Raises:
+            AdapterSourceExistsError: an adapter source already has this name.
+            ReceiptClaimLostError: ``answer`` is set and the receipt no longer holds its claim
+                time. Nothing was written.
+        """
         try:
             with self._transaction() as cursor:
+                if answer is not None:
+                    self._lock_claimed_receipt(cursor, answer)
                 source = source_statements.create_adapter_source(
                     cursor, self._sql, name=name, address=address, token=token, actor=actor, now=_now(now)
                 )
                 if event_for is not None:
                     self._insert_event(cursor, event_for(source))
-                return source
+                return self._answered(cursor, answer, source)
         except source_statements.AdapterSourceExistsError:
             raise
         except Exception as exc:  # pylint: disable=broad-exception-caught
@@ -7512,7 +7530,7 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
                 raise
         raise source_statements.AdapterSourceExistsError(name)
 
-    def set_adapter_source_token(
+    def set_adapter_source_token(  # pylint: disable=too-many-arguments
         self,
         *,
         name: str,
@@ -7521,25 +7539,52 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
         actor: str,
         now: datetime | None = None,
         event_for: Callable[[AdapterSource], AuditEvent] | None = None,
+        answer: ReceiptAnswer[AdapterSource] | None = None,
     ) -> AdapterSource:
-        """Replace or remove the token of an adapter source, and write the event, in one transaction."""
+        """Replace or remove the token of an adapter source, and write the event, in one transaction.
+
+        With ``answer``, the transaction first locks the claimed receipt and checks its claim time,
+        and at its end stores the answer, built from the changed source, on the receipt (spec 037).
+
+        Raises:
+            AdapterSourceNotFoundError: no adapter source has this name and this address.
+            ReceiptClaimLostError: ``answer`` is set and the receipt no longer holds its claim
+                time. Nothing was written.
+        """
         with self._transaction() as cursor:
+            if answer is not None:
+                self._lock_claimed_receipt(cursor, answer)
             source = source_statements.set_adapter_source_token(
                 cursor, self._sql, name=name, address=address, token=token, actor=actor, now=_now(now)
             )
             if event_for is not None:
                 self._insert_event(cursor, event_for(source))
-            return source
+            return self._answered(cursor, answer, source)
 
     def delete_adapter_source(
-        self, *, name: str, event_for: Callable[[AdapterSource], AuditEvent] | None = None
+        self,
+        *,
+        name: str,
+        event_for: Callable[[AdapterSource], AuditEvent] | None = None,
+        answer: ReceiptAnswer[AdapterSource] | None = None,
     ) -> AdapterSource:
-        """Delete an adapter source that no build job in progress names, with the event, in one transaction."""
+        """Delete an adapter source that no build job in progress names, with the event, in one transaction.
+
+        With ``answer``, the transaction first locks the claimed receipt and checks its claim time,
+        and at its end stores the answer, built from the deleted source, on the receipt (spec 037).
+
+        Raises:
+            AdapterSourceNotFoundError: no adapter source has this name.
+            ReceiptClaimLostError: ``answer`` is set and the receipt no longer holds its claim
+                time. Nothing was written.
+        """
         with self._transaction() as cursor:
+            if answer is not None:
+                self._lock_claimed_receipt(cursor, answer)
             source = source_statements.delete_adapter_source(cursor, self._sql, name)
             if event_for is not None:
                 self._insert_event(cursor, event_for(source))
-            return source
+            return self._answered(cursor, answer, source)
 
     def record_results(self, run_id: str, results: Mapping[str, Any]) -> None:
         with self._transaction() as cursor:
@@ -9691,12 +9736,19 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
         actor: str,
         now: datetime | None = None,
         event_for: Callable[[AdapterSource], AuditEvent] | None = None,
+        answer: ReceiptAnswer[AdapterSource] | None = None,
         secrets: Sequence[str] = (),
     ) -> AdapterSource:
         """Create an adapter source with its encrypted token, and the secret-safe event, in one transaction.
 
+        With ``answer``, the answer of the request is stored on its claimed receipt in the same
+        transaction, redacted with ``secrets`` (spec 037). Its ``body_for`` runs inside the open
+        transaction and must make no store call.
+
         Raises:
             AdapterSourceExistsError: an adapter source already has this name.
+            ReceiptClaimLostError: ``answer`` is set and a newer attempt claimed the receipt.
+                Nothing was written.
         """
         return self._records.create_adapter_source(
             name=name,
@@ -9705,6 +9757,7 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
             actor=actor,
             now=now,
             event_for=_redacted_event_for(event_for, secrets),
+            answer=_redacted_receipt_answer(answer, secrets),
         )
 
     def set_adapter_source_token(  # pylint: disable=too-many-arguments
@@ -9716,14 +9769,21 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
         actor: str,
         now: datetime | None = None,
         event_for: Callable[[AdapterSource], AuditEvent] | None = None,
+        answer: ReceiptAnswer[AdapterSource] | None = None,
         secrets: Sequence[str] = (),
     ) -> AdapterSource:
         """Replace the token of an adapter source, or remove it with ``token`` ``None``.
 
         ``address`` is the address the token was encrypted for; the row must still hold it.
 
+        With ``answer``, the answer of the request is stored on its claimed receipt in the same
+        transaction, redacted with ``secrets`` (spec 037). Its ``body_for`` runs inside the open
+        transaction and must make no store call.
+
         Raises:
             AdapterSourceNotFoundError: no adapter source has this name and this address.
+            ReceiptClaimLostError: ``answer`` is set and a newer attempt claimed the receipt.
+                Nothing was written.
         """
         return self._records.set_adapter_source_token(
             name=name,
@@ -9732,6 +9792,7 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
             actor=actor,
             now=now,
             event_for=_redacted_event_for(event_for, secrets),
+            answer=_redacted_receipt_answer(answer, secrets),
         )
 
     def delete_adapter_source(
@@ -9739,14 +9800,25 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
         *,
         name: str,
         event_for: Callable[[AdapterSource], AuditEvent] | None = None,
+        answer: ReceiptAnswer[AdapterSource] | None = None,
         secrets: Sequence[str] = (),
     ) -> AdapterSource:
         """Delete an adapter source (FR-072). It is not refused while a version was installed from it (T270).
 
+        With ``answer``, the answer of the request is stored on its claimed receipt in the same
+        transaction, redacted with ``secrets`` (spec 037). Its ``body_for`` runs inside the open
+        transaction and must make no store call.
+
         Raises:
             AdapterSourceNotFoundError: no adapter source has this name.
+            ReceiptClaimLostError: ``answer`` is set and a newer attempt claimed the receipt.
+                Nothing was written.
         """
-        return self._records.delete_adapter_source(name=name, event_for=_redacted_event_for(event_for, secrets))
+        return self._records.delete_adapter_source(
+            name=name,
+            event_for=_redacted_event_for(event_for, secrets),
+            answer=_redacted_receipt_answer(answer, secrets),
+        )
 
     def record_results(
         self,
