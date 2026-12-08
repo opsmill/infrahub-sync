@@ -299,8 +299,15 @@ class ConfigurationRoutes:
             # A test double of the service may not define the refusals of the adapter version,
             # nor the lost claim of a receipt.
             if error_type is getattr(self._service, "ConfigsClaimLostError", None):
-                # A newer attempt with the same key claimed the receipt; nothing was stored.
-                raise ServiceAPIError(409, "idempotency-in-progress", _IN_PROGRESS_MESSAGE) from None
+                # A newer attempt with the same key claimed the receipt; nothing was stored. The
+                # answer names the receipt, as the other services do (spec 037 contract).
+                answer = kwargs.get("answer")
+                raise ServiceAPIError(
+                    409,
+                    "idempotency-in-progress",
+                    _IN_PROGRESS_MESSAGE,
+                    mutation_id=None if answer is None else answer.receipt_id,
+                ) from None
             if error_type is getattr(self._service, "ConfigsAdapterVersionError", None):
                 # Nothing was stored. The message is redacted as every public message is.
                 raise ServiceAPIError(409, error.code, str(error), secrets=self._secrets) from None
@@ -646,7 +653,7 @@ class ConfigurationRoutes:
         claimed_at = projection.claim_mutation(stored.receipt_id, secrets=self._secrets)
         if claimed_at is None:
             self._audit(actor, operation, reason, "refused-idempotency-in-progress", *_configuration_of(receipt, None))
-            raise ServiceAPIError(409, "idempotency-in-progress", _IN_PROGRESS_MESSAGE)
+            raise ServiceAPIError(409, "idempotency-in-progress", _IN_PROGRESS_MESSAGE, mutation_id=stored.receipt_id)
         accepted = _AcceptedEvents(actor, operation, reason)
         answered = False
         try:

@@ -258,17 +258,22 @@ def test_interrupted_configuration_request_in_progress_is_refused_before_the_rec
     """With the default reclaim age, a retry right after a stop finds the request in progress."""
     api = _api(tmp_path, monkeypatch, reclaim_age=None)
     config_id = operation.prepare(api)
+    receipts = _Receipts(api, monkeypatch)
     write = getattr(api.store, operation.method)
 
     monkeypatch.setattr(api.store, operation.method, _stop)
     with killed_process(api.store), pytest.raises(ProcessStop):
         operation.send(api, config_id)
     monkeypatch.setattr(api.store, operation.method, write)
+    assert receipts.reserved is not None
+    first = receipts.reserved.receipt_id
 
     retry = operation.send(api, config_id)
 
     assert retry.status_code == 409, retry.text
-    assert retry.json()["error"]["code"] == "idempotency-in-progress"
+    error = retry.json()["error"]
+    assert error["code"] == "idempotency-in-progress"
+    assert error["mutation_id"] == first
     assert not operation.made(api)
 
 
@@ -292,7 +297,10 @@ def test_interrupted_configuration_request_with_a_late_commit_after_a_reclaim_is
     late = operation.send(api, config_id)
 
     assert late.status_code == 409, late.text
-    assert late.json()["error"]["code"] == "idempotency-in-progress"
+    error = late.json()["error"]
+    assert error["code"] == "idempotency-in-progress"
+    assert receipts.reserved is not None
+    assert error["mutation_id"] == receipts.reserved.receipt_id
     (second_claim,) = second_claims
     assert second_claim is not None
     current = receipts.current()
