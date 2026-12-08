@@ -948,7 +948,8 @@ def _sync_api_reachable(address: str) -> bool:
     import httpx  # noqa: PLC0415 -- lazy so importing the tasks package never requires the service extras
 
     try:
-        httpx.get(f"{address}/api/health", timeout=5)
+        # A proxy of the host must not answer for the Sync API of this stack.
+        httpx.get(f"{address}/api/health", timeout=5, trust_env=False)
     except httpx.HTTPError:
         return False
     return True
