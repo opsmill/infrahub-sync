@@ -2161,7 +2161,12 @@ class RunService:  # pylint: disable=too-many-public-methods  # the routes and t
             )
             return self._stored_response(receipt)
         assert receipt.run_id is not None
-        self._require_supported_run_configuration(self._required_run(receipt.run_id), receipt.operation)
+        run = self._required_run(receipt.run_id)
+        self._require_supported_run_configuration(run, receipt.operation)
+        if receipt.operation in {"verify", "apply", "resume"}:
+            # A retry of a receipt whose submission failed reaches this point without the checks
+            # of a new request, so a version removed since then refuses it here (spec 031).
+            self._refuse_removed_adapter_version(run, principal, receipt.operation, reason)
         return await self._submit(receipt, parameters, principal, reason)
 
     @staticmethod

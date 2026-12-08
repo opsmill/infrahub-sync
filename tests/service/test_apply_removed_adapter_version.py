@@ -92,6 +92,26 @@ def test_an_apply_of_a_plan_whose_adapter_version_was_removed_is_refused_before_
     assert _outcomes(projection, run_id, "apply") == ["refused-adapter-version-removed"]
 
 
+def test_a_retried_apply_whose_submission_failed_is_refused_after_its_adapter_version_was_removed(
+    service_api: _API,  # noqa: F811 - the imported fixture.
+    sample_adapter_files: dict[str, Path],
+) -> None:
+    """A retry with the same key of an apply whose receipt was reserved but not accepted is refused."""
+    client, projection, orchestration = service_api
+    run_id = _planned_run(service_api, left_out=0)
+    orchestration.fail_after_accept_once = True
+    uncertain = _apply(client, run_id, "apply-retry-removed")
+    assert uncertain.status_code == 503, uncertain.text
+    _run_uses_a_removed_version(projection, run_id, sample_adapter_files)
+
+    refused = _apply(client, run_id, "apply-retry-removed")
+
+    assert refused.status_code == 409, refused.text
+    _assert_removed_refusal(refused.json())
+    assert _stages(orchestration) == ["plan", "apply"], "The retry submitted nothing to the worker."
+    assert _outcomes(projection, run_id, "apply")[-1] == "refused-adapter-version-removed"
+
+
 def test_an_apply_of_a_plan_whose_adapter_version_is_kept_is_admitted(
     service_api: _API,  # noqa: F811 - the imported fixture.
     sample_adapter_files: dict[str, Path],
