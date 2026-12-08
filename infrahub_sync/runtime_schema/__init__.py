@@ -13,6 +13,7 @@ from .domain import (
 from .errors import (
     DestinationBranchNotFoundError,
     DestinationSchemaUnavailableError,
+    ExternalDestinationSchemaUnavailableError,
     MissingMappedKindError,
     RuntimeModelScopeError,
     RuntimeSchemaError,
@@ -45,6 +46,7 @@ __all__ = [
     "DestinationBranchNotFoundError",
     "DestinationSchemaSnapshot",
     "DestinationSchemaUnavailableError",
+    "ExternalDestinationSchemaUnavailableError",
     "MissingMappedKindError",
     "NormalizedAttribute",
     "NormalizedKind",

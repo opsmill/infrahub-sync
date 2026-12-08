@@ -21,13 +21,15 @@ from infrahub_sync.configuration.runtime import resolve_runtime_instance
 from infrahub_sync.runtime_schema import (
     DestinationBranchNotFoundError,
     DestinationSchemaUnavailableError,
+    ExternalDestinationSchemaUnavailableError,
     UnsupportedDestinationProfileError,
     build_runtime_model_plan,
 )
 from infrahub_sync.runtime_schema import worker as worker_module
-from infrahub_sync.runtime_schema.worker import RegisteredSourceClasses
+from infrahub_sync.runtime_schema.worker import RegisteredDestinationClasses, RegisteredSourceClasses
 from tests.configuration.validation_packages import package_data
 from tests.helpers.external_destination import SCHEMA_SNAPSHOT, PeeringmanagerAdapter
+from tests.helpers.installed_destination import parsed_destination_declaration
 from tests.helpers.registered_destination import (
     SCHEMA_MAPPING,
     PeeringmanagerModel,
@@ -41,6 +43,7 @@ if TYPE_CHECKING:
     from collections.abc import Mapping
     from pathlib import Path
 
+    from infrahub_sync.adapter_files.declaration import AdapterDeclaration
     from infrahub_sync.configuration import ConfigurationPackage
     from infrahub_sync.runtime_schema import RuntimeModelPlan, RuntimeModelScope
 
@@ -194,7 +197,77 @@ def test_a_failed_read_is_a_schema_unavailable_error_without_a_branch(tmp_path: 
         _plan(tmp_path, _FailingDestination)
 
     assert not isinstance(refused.value, DestinationBranchNotFoundError)
+    assert isinstance(refused.value, ExternalDestinationSchemaUnavailableError)
     assert refused.value.reason == reason
+    assert refused.value.message == (
+        f"The destination adapter `peeringmanager` could not provide the destination schema ({reason})."
+    )
+    assert str(refused.value) == refused.value.message
+    assert refused.value.next_action == (
+        "Check the destination settings, its stored credential and that the destination is reachable, "
+        "then start the run again."
+    )
+    for text in (refused.value.message, refused.value.next_action):
+        assert "Infrahub" not in text
+        assert "branch `" not in text
+
+
+@pytest.mark.usefixtures("no_infrahub_resolution")
+def test_a_refused_token_names_what_the_destination_adapter_reports(tmp_path: Path) -> None:
+    class _RefusingDestination(PeeringmanagerAdapter):
+        @classmethod
+        def read_destination_schema(cls, package: ConfigurationPackage, branch: str | None) -> Mapping[str, Any]:
+            del package, branch
+            msg = "the destination schema could not be read"
+            raise DestinationSchemaReadError(msg, reason="unauthorized", detail="the token has expired")
+
+    with pytest.raises(ExternalDestinationSchemaUnavailableError) as refused:
+        _plan(tmp_path, _RefusingDestination)
+
+    assert refused.value.message == (
+        "The destination adapter `peeringmanager` could not provide the destination schema (unauthorized). "
+        "The adapter reports the token has expired."
+    )
+
+
+def _plan_with_declaration(tmp_path: Path, declaration: AdapterDeclaration) -> RuntimeModelPlan:
+    package = peeringmanager_package()
+    return build_runtime_model_plan(
+        package=package,
+        instance=peeringmanager_instance(package, tmp_path),
+        run_branch=None,
+        scope="destination",
+        declarations=peeringmanager_declarations(),
+        registered_destination=RegisteredDestinationClasses(
+            adapter_class=_RecordingDestination, model_base=PeeringmanagerModel, declaration=declaration
+        ),
+    )
+
+
+@pytest.mark.usefixtures("no_infrahub_resolution")
+def test_the_declaration_of_another_adapter_is_refused_with_its_name(tmp_path: Path) -> None:
+    declaration = parsed_destination_declaration().model_copy(update={"name": "netbox"})
+
+    with pytest.raises(UnsupportedDestinationProfileError) as refused:
+        _plan_with_declaration(tmp_path, declaration)
+
+    assert str(refused.value) == (
+        "destination adapter 'peeringmanager' is outside the supported runtime-model profile: "
+        "the run was given the declaration of the adapter 'netbox' for it"
+    )
+
+
+@pytest.mark.usefixtures("no_infrahub_resolution")
+def test_a_declaration_without_the_schema_read_is_refused_for_it(tmp_path: Path) -> None:
+    declaration = parsed_destination_declaration().model_copy(update={"destination_schema_read": False})
+
+    with pytest.raises(UnsupportedDestinationProfileError) as refused:
+        _plan_with_declaration(tmp_path, declaration)
+
+    assert str(refused.value) == (
+        "destination adapter 'peeringmanager' is outside the supported runtime-model profile: "
+        "its declaration does not state destination_schema_read"
+    )
 
 
 def test_without_the_parameter_an_infrahub_run_reads_through_the_accessor_with_its_branch(

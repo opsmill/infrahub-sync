@@ -123,11 +123,12 @@ def operator_cause(
     - A lineage refusal (`LINEAGE_REFUSALS`) records its `message` as `cause` and its
       `next_action`. This repository writes those messages, and they
       name settings, kinds, node names, account names and ids only.
-    - A destination schema read failure (`DestinationSchemaUnavailableError`, and its subclass
-      `DestinationBranchNotFoundError` for a missing branch) records its `message` as `cause`
-      and its `next_action` the same way. Both come from one fixed template per reason, filled
-      with the branch and, for a refused token or a missing permission, the cause
-      `InfrahubErrorClassification.describe` returns.
+    - A destination schema read failure (`DestinationSchemaUnavailableError`, and its subclasses
+      `DestinationBranchNotFoundError` for a missing branch and
+      `ExternalDestinationSchemaUnavailableError` for a destination adapter outside Sync) records
+      its `message` as `cause` and its `next_action` the same way. Both come from one fixed
+      template per reason, filled with the branch or the destination adapter name and, for a
+      refused token or a missing permission, the cause the accessor states.
     - Otherwise, the first link that carries a non-empty `next_action` this repository writes
       (a `PlanArtifactError`) records that
       `next_action`, and never its message.

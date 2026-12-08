@@ -35,6 +35,7 @@ from .domain import normalize_destination_schema
 from .errors import (
     DestinationBranchNotFoundError,
     DestinationSchemaUnavailableError,
+    ExternalDestinationSchemaUnavailableError,
     MissingMappedKindError,
     UnsupportedDestinationProfileError,
     UnsupportedSourceAdapterError,
@@ -290,10 +291,16 @@ def _registered_destination_schema_read(
             class method (spec 036, FR-008).
     """
     declaration = registered.declaration
-    if declaration.name != adapter.name or not declaration.destination_schema_read:
+    if declaration.name != adapter.name:
         msg = (
             f"destination adapter {adapter.name!r} is outside the supported runtime-model profile: "
-            f"the declaration {declaration.name!r} given for it does not state destination_schema_read"
+            f"the run was given the declaration of the adapter {declaration.name!r} for it"
+        )
+        raise UnsupportedDestinationProfileError(msg)
+    if not declaration.destination_schema_read:
+        msg = (
+            f"destination adapter {adapter.name!r} is outside the supported runtime-model profile: "
+            "its declaration does not state destination_schema_read"
         )
         raise UnsupportedDestinationProfileError(msg)
     read = getattr(registered.adapter_class, DESTINATION_SCHEMA_READ_METHOD, None)
@@ -365,7 +372,9 @@ def build_runtime_model_plan(  # pylint: disable=too-many-arguments,too-many-loc
             (accessor reason "nobranch").
         DestinationSchemaUnavailableError: the declared accessor could not deliver a
             snapshot. Carries the accessor's short reason and, for a refused token or a
-            missing permission, the cause Infrahub states.
+            missing permission, the cause Infrahub states. For a ``registered_destination``,
+            the subclass ``ExternalDestinationSchemaUnavailableError``, which names the
+            destination adapter and no branch, whatever the reason.
         UnsupportedSchemaSemanticsError: the snapshot, or a mapped attribute's kind, is
             outside the closed schema domain.
         MissingMappedKindError: a plan or sync schema declares no kind for a configured
@@ -408,9 +417,13 @@ def build_runtime_model_plan(  # pylint: disable=too-many-arguments,too-many-loc
             with destination_token(released if isinstance(released, str) else None):
                 raw = read_schema()
     except DestinationSchemaReadError as exc:
+        if registered_destination is not None:
+            # A destination outside Sync has no branch (FR-012): the message names the adapter.
+            raise ExternalDestinationSchemaUnavailableError(
+                adapter=instance.destination.name, reason=exc.reason, detail=exc.detail
+            ) from None
         if exc.reason == "nobranch" and branch is not None:
             raise DestinationBranchNotFoundError(branch=branch) from None
-        # A destination without branches has no branch to name in the message.
         raise DestinationSchemaUnavailableError(reason=exc.reason, branch=branch or "", detail=exc.detail) from None
     snapshot = normalize_destination_schema(raw)
     schema_fingerprint = compute_consumed_schema_fingerprint(configuration=instance, snapshot=snapshot)

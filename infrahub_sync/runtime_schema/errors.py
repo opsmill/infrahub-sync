@@ -95,6 +95,32 @@ class DestinationBranchNotFoundError(DestinationSchemaUnavailableError):
         self.args = (self.message,)
 
 
+_EXTERNAL_REASON_CAUSE = "The destination adapter `{adapter}` could not provide the destination schema ({reason})."
+_EXTERNAL_NEXT_ACTION = (
+    "Check the destination settings, its stored credential and that the destination is reachable, "
+    "then start the run again."
+)
+
+
+class ExternalDestinationSchemaUnavailableError(DestinationSchemaUnavailableError):
+    """The schema read of a destination adapter outside Sync failed (spec 036).
+
+    Such a destination has no branch (FR-012), so the message names the destination adapter and
+    the accessor's short reason, and no branch and no Infrahub. ``branch`` is the empty string.
+    For a refused token or a missing permission, the message ends with the accessor's ``detail``.
+    """
+
+    def __init__(self, *, adapter: str, reason: str, detail: str | None = None) -> None:
+        super().__init__(reason=reason, branch="", detail=detail)
+        message = _EXTERNAL_REASON_CAUSE.format(adapter=adapter, reason=reason)
+        if detail:
+            message = f"{message} The adapter reports {detail}."
+        self.adapter = adapter
+        self.message = message
+        self.next_action = _EXTERNAL_NEXT_ACTION
+        self.args = (message,)
+
+
 class UnsupportedSchemaSemanticsError(RuntimeSchemaError):
     """The snapshot carries a value outside the closed normalized schema domain."""
 
