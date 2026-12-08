@@ -28,6 +28,7 @@ from .projection import (
 )
 from .worker import (
     STAGE_RUNTIME_MODEL_SCOPE,
+    RegisteredDestinationClasses,
     RegisteredSourceClasses,
     RuntimeModelPlan,
     RuntimeModelScope,
@@ -48,6 +49,7 @@ __all__ = [
     "NormalizedAttribute",
     "NormalizedKind",
     "NormalizedRelationship",
+    "RegisteredDestinationClasses",
     "RegisteredSourceClasses",
     "RuntimeModelPlan",
     "RuntimeModelScope",

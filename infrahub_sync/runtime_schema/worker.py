@@ -8,8 +8,9 @@ disagree with the first, and no generated Python on the path.
 The admitted profile is an Infrahub destination — it owns both V3 seams, schema
 discovery and saved-plan writes. A package outside it refuses here, before any schema
 I/O. The source is the adapter that the run loaded from its registered adapter file, or the
-Infrahub adapter of the Sync package. No class of a run is resolved through the plugin loader
-(spec 031, T073).
+Infrahub adapter of the Sync package. The destination is the Infrahub adapter of the Sync package,
+or the destination adapter version that the run loaded (spec 031, T281). No class of a run is
+resolved through the plugin loader (spec 031, T073).
 """
 
 from __future__ import annotations
@@ -48,6 +49,7 @@ if TYPE_CHECKING:
     from diffsync import DiffSyncModel
 
     from infrahub_sync import SyncAdapter, SyncConfig, SyncInstance
+    from infrahub_sync.adapter_files.declaration import AdapterDeclaration
     from infrahub_sync.configuration.capabilities import DeclarationSource
     from infrahub_sync.configuration.models import ConfigurationPackage
 
@@ -95,6 +97,22 @@ class RegisteredSourceClasses:
 
     adapter_class: type[Any]
     model_base: type[Any]
+
+
+@dataclass(frozen=True, slots=True)
+class RegisteredDestinationClasses:
+    """The classes and the declaration of a destination adapter outside the Sync package.
+
+    ``adapter_class`` and ``model_base`` are the classes that the field ``entry`` of
+    ``declaration`` names. The process of the run imported them from the directory of the
+    destination adapter version that it loaded (``infrahub_sync.adapter_files.loading``, spec 031
+    T281). The name and the fields are the ones of spec 036, which reads the destination schema
+    through the adapter class.
+    """
+
+    adapter_class: type[Any]
+    model_base: type[Any]
+    declaration: AdapterDeclaration
 
 
 @dataclass(frozen=True, slots=True)
@@ -206,21 +224,38 @@ def _infrahub_classes() -> tuple[type[Any], type[Any]]:
     return getattr(module, _REGISTERED_DESTINATION_ADAPTER), getattr(module, _REGISTERED_DESTINATION_MODEL)
 
 
-def _registered_destination_classes(adapter: SyncAdapter) -> tuple[type[Any], type[Any]]:
-    """Return the classes of the destination: the Infrahub adapter of the Sync package.
+def _destination_classes(
+    adapter: SyncAdapter, registered: RegisteredDestinationClasses | None
+) -> tuple[type[Any], type[Any]]:
+    """Return the classes of the destination.
+
+    For ``infrahub``, the Infrahub adapter of the Sync package, which a run never loads. For any
+    other destination, the classes of the destination adapter version that the run loaded
+    (``registered``).
 
     Raises:
-        UnsupportedDestinationProfileError: the destination is not the Infrahub adapter, or the
-            package sets ``destination.adapter``.
+        UnsupportedDestinationProfileError: the package sets ``destination.adapter``; the
+            destination is ``infrahub`` and the run was given loaded classes; or the destination
+            is another adapter and the run loaded no version of it.
     """
-    if adapter.name != REGISTERED_DESTINATION_NAME or adapter.adapter:
+    if adapter.adapter:
         msg = (
             f"destination adapter {adapter.name!r} is outside the supported runtime-model profile: "
-            "a run writes through the Infrahub adapter of Sync, "
-            "and the package must not set destination.adapter"
+            "the package must not set destination.adapter"
         )
         raise UnsupportedDestinationProfileError(msg)
-    return _infrahub_classes()
+    if adapter.name == REGISTERED_DESTINATION_NAME:
+        if registered is not None:
+            msg = "the destination infrahub is part of Sync: a run writes through the Infrahub adapter of Sync"
+            raise UnsupportedDestinationProfileError(msg)
+        return _infrahub_classes()
+    if registered is None or registered.declaration.name != adapter.name:
+        msg = (
+            f"destination adapter {adapter.name!r} is outside the supported runtime-model profile: "
+            "the run loaded no installed version of it"
+        )
+        raise UnsupportedDestinationProfileError(msg)
+    return registered.adapter_class, registered.model_base
 
 
 def _source_classes_of_sync(adapter: SyncAdapter) -> tuple[type[Any], type[Any]]:
@@ -252,6 +287,7 @@ def build_runtime_model_plan(  # pylint: disable=too-many-arguments,too-many-loc
     scope: RuntimeModelScope,
     declarations: DeclarationSource,
     registered_source: RegisteredSourceClasses | None = None,
+    registered_destination: RegisteredDestinationClasses | None = None,
 ) -> RuntimeModelPlan:
     """Build one registered run's adapter classes, model classes, and schema fingerprint.
 
@@ -261,10 +297,15 @@ def build_runtime_model_plan(  # pylint: disable=too-many-arguments,too-many-loc
     declaration of the destination adapter.
 
     ``registered_source`` holds the classes that the run loaded from the registered adapter file
-    of its source. Without it, the source must be the Infrahub adapter of the Sync package. The
-    destination is the Infrahub adapter of the Sync package. Both Infrahub classes are imported
-    by their module and class names, never through an entry point or the plugin loader (spec 031,
-    research R10).
+    of its source. Without it, the source must be the Infrahub adapter of the Sync package.
+    ``registered_destination`` holds the classes that the run loaded for a destination adapter
+    outside the Sync package (spec 031, T281). Without it, the destination must be the Infrahub
+    adapter of the Sync package. Both Infrahub classes are imported by their module and class
+    names, never through an entry point or the plugin loader (spec 031, research R10).
+
+    The schema is read through ``read_destination_schema_snapshot``, which admits only a
+    destination that declares a schema accessor. The read of a destination outside Sync through
+    its adapter class is spec 036.
 
     Raises:
         UnsupportedDestinationProfileError: the destination is outside the admitted
@@ -283,7 +324,7 @@ def build_runtime_model_plan(  # pylint: disable=too-many-arguments,too-many-loc
             source is not the Infrahub adapter; raised before any schema I/O.
     """
     _require_admitted_destination(instance, declarations)
-    destination_class, destination_base = _registered_destination_classes(instance.destination)
+    destination_class, destination_base = _destination_classes(instance.destination, registered_destination)
     source_classes: tuple[type[Any], type[Any]] | None = None
     if scope == "both":
         source_classes = (
