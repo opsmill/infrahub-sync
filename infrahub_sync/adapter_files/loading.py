@@ -202,7 +202,8 @@ class AdapterLoadError(Exception):
     ``adapter-version-not-validated``; it never holds a message. ``error_type`` is the class
     name of the exception that an import raised, for ``adapter-load-failed``, or of the disk
     error, for ``adapter-unpack-dir-error``. ``pending_cause`` is the cause code of the pending
-    install of the adapter by a start, for ``adapter-not-installed`` (FR-097, T267).
+    install of the adapter by a start, for ``adapter-not-installed`` (FR-097, T267). ``role`` is
+    ``source``, or ``destination`` for a refusal of :func:`load_destination_adapter` (T281).
     """
 
     def __init__(
@@ -221,6 +222,7 @@ class AdapterLoadError(Exception):
         self.findings: tuple[tuple[str, str], ...] = tuple(findings)
         self.error_type = error_type
         self.pending_cause = pending_cause
+        self.role: str = SOURCE_ROLE
         version = "" if adapter_version is None else f" {adapter_version}"
         addition = _MESSAGE_ADDITIONS.get(code, "")
         super().__init__(f"the adapter {adapter_name}{version} cannot be loaded for the run: {code}{addition}")
@@ -567,6 +569,8 @@ def load_destination_adapter(  # pylint: disable=too-many-arguments
             store, version, run_id=run_id, scratch=scratch, settings=settings, times=times, role=DESTINATION_ROLE
         )
     except AdapterLoadError as error:
+        # The failure record of the run names the destination as the system that failed.
+        error.role = DESTINATION_ROLE
         times.adapter, times.adapter_version = error.adapter_name, error.adapter_version
         times.log(cause=error.code, error_type=error.error_type)
         raise

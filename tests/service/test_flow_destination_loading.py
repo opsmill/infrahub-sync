@@ -21,6 +21,7 @@ import pytest
 
 pytest.importorskip("prefect")
 
+from infrahub_sync.adapter_files import loading as loading_module
 from infrahub_sync.adapter_files.loading import AdapterLoadError, release_loaded_adapters
 from infrahub_sync.configuration import ConfigurationPackage
 from infrahub_sync.configuration.capabilities import PACKAGED_DECLARATIONS
@@ -28,7 +29,8 @@ from infrahub_sync.product_store.run_adapter_uses import DESTINATION_ROLE
 from infrahub_sync.service import flow as service_flow
 from tests.adapter_files.destination_adapters import TARGET, TARGET_MODULE, destination_adapter_file
 from tests.product_store.sample_adapters import ADMIN, SAMPLE, install_adapter_file
-from tests.service.test_flow_adapter_loading import Site, _CountedCredentials
+from tests.service.test_flow_adapter_loading import Site, _CountedCredentials, _flow
+from tests.service.test_flow_adapter_loading import prefect_harness as prefect_harness  # noqa: PLC0414 - the fixture
 from tests.service.test_flow_adapter_loading import site as site  # noqa: PLC0414 - the fixture of the flow tests
 
 if TYPE_CHECKING:
@@ -222,4 +224,32 @@ def test_an_infrahub_destination_loads_nothing_and_records_no_destination_row(
 
     (call,) = built
     assert call["registered_destination"] is None
+    assert site.projection.read_run_adapter_use(RUN_ID, role=DESTINATION_ROLE) is None
+
+
+# --- The failure record of a run whose destination adapter cannot be loaded -----------------------
+
+
+@pytest.mark.usefixtures("prefect_harness")
+def test_a_run_whose_destination_adapter_version_cannot_load_records_the_destination_as_the_system(
+    destination_site: Site, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    site = destination_site
+    _install_target(site, "1.0.0")
+    version = _configuration(site)
+    # The active version stops supporting this Sync version, as after an upgrade of Sync.
+    monkeypatch.setattr(loading_module, "installed_sync_version", lambda: "4.0.0")
+    monkeypatch.setattr(service_flow, "load_registered_adapter", lambda *_args, **_kwargs: None)
+    _CountedCredentials.requests = 0
+
+    state = _flow(site, monkeypatch, version, RUN_ID)
+
+    assert state.is_failed()
+    failure = site.failure(RUN_ID)
+    assert (failure["failure_type"], failure["reason"]) == ("adapter_unavailable", "adapter-sync-version-unsupported")
+    assert failure["adapter"] == {"name": TARGET, "version": "1.0.0"}
+    assert failure["system"] == {"role": "destination", "adapter": TARGET}
+    assert TARGET in failure["cause"]
+    assert failure["next_action"]
+    assert _CountedCredentials.requests == 0
     assert site.projection.read_run_adapter_use(RUN_ID, role=DESTINATION_ROLE) is None

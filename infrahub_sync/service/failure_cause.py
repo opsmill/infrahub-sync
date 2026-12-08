@@ -401,7 +401,7 @@ def _system(exc: BaseException, failure_type: FailureType, *, destination_adapte
     """The role and adapter of the one system involved, or `None` when no one system is.
 
     A side read names its side (`SideLoadError`), and a run that could not load its registered
-    adapter names the source (`AdapterLoadError`). Otherwise the destination is the system when
+    adapter names the side of that adapter (`AdapterLoadError.role`, the source or the destination). Otherwise the destination is the system when
     the failure type is one of the destination's, when an apply operation failed, or when the
     chain holds an infrahub-sdk error: only the destination is read through the SDK outside a
     side read (the lineage resolution, the schema read, an apply).
@@ -414,7 +414,7 @@ def _system(exc: BaseException, failure_type: FailureType, *, destination_adapte
     refused = next((link for link in explicit if isinstance(link, AdapterLoadError)), None)
     if refused is not None:
         adapter = _name(refused.adapter_name)
-        return {"role": "source", "adapter": adapter} if adapter else None
+        return {"role": refused.role, "adapter": adapter} if adapter else None
     if (
         failure_type in _DESTINATION_TYPES
         or any(isinstance(link, OperationApplyFailedError) for link in explicit)
