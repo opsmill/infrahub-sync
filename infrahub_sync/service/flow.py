@@ -2023,17 +2023,31 @@ def _failure_declarations(
         and destination not in SYNC_ADAPTER_NAMES
         and destination not in {declaration.name for declaration in loaded}
     ):
-        try:
-            active = active_adapter_version(projection, destination)
-            if active is not None:
-                loaded.append(declaration_of(active))
-        except AdapterDeclarationError:
-            pass
-        except _STORE_READ_ERRORS as unexpected:
-            logger.warning(
-                "the destination adapter version of the failed run could not be read (%s)", type(unexpected).__name__
-            )
+        declaration = _active_destination_declaration(projection, destination)
+        if declaration is not None:
+            loaded.append(declaration)
     return _DeclarationsWithLoadedAdapter(*loaded) if loaded else _DECLARATIONS
+
+
+def _active_destination_declaration(projection: ProductProjection, destination: str) -> AdapterDeclaration | None:
+    """Return the declaration of the active version of an installed destination adapter, else `None`.
+
+    A best-effort read for `_failure_declarations`: no active version, a stored document that is not
+    a declaration, and a read of the product store that fails give `None`.
+    """
+    try:
+        active = active_adapter_version(projection, destination)
+        return None if active is None else declaration_of(active)
+    except (ValueError, TypeError):
+        # `AdapterDeclarationError` is a `ValueError`; a stored document that is not a mapping
+        # gives a `TypeError` or a `ValueError`.
+        return None
+    except (RuntimeError, sqlite3.Error) as unexpected:
+        # `ProductStoreProviderError` is a `RuntimeError`, as is an active version that has no row.
+        logger.warning(
+            "the destination adapter version of the failed run could not be read (%s)", type(unexpected).__name__
+        )
+        return None
 
 
 def _failure_destination(projection: ProductProjection, run: ProductRun) -> str | None:

@@ -146,6 +146,48 @@ def test_without_the_destination_adapter_the_refused_write_has_no_status(
     assert failure_class(_refused_write(), declarations=declarations) == "internal_error"
 
 
+class _RecordedSourceAndDestination(_Projection):
+    """The adapter version that the run recorded for `netbox`, and an active version of `peeringmanager`.
+
+    `destination` is the stored document of the destination version, or the error that the read of
+    its active version raises.
+    """
+
+    def __init__(self, destination: object) -> None:
+        super().__init__("netbox", recorded=True)
+        self._destination = destination
+
+    def read_active_version(self, adapter_name: str) -> object:
+        if isinstance(self._destination, Exception):
+            raise self._destination
+        return SimpleNamespace(adapter_name=adapter_name, adapter_version="2.0.0")
+
+    def read_adapter_version(self, adapter_name: str, adapter_version: str) -> object:
+        if adapter_name == PEERINGMANAGER:
+            return SimpleNamespace(declaration=self._destination)
+        return super().read_adapter_version(adapter_name, adapter_version)
+
+
+@pytest.mark.parametrize(
+    "destination",
+    [
+        pytest.param("not a mapping", id="document-not-a-mapping"),
+        pytest.param({"format_version": 1}, id="document-not-a-declaration"),
+        pytest.param(RuntimeError("the active version of an adapter has no row"), id="missing-row"),
+        pytest.param(ProductStoreProviderError(sqlstate="08006"), id="provider-error"),
+        pytest.param(sqlite3.OperationalError("database is locked"), id="local-store-error"),
+    ],
+)
+def test_an_unreadable_destination_keeps_the_declaration_of_the_source(destination: object) -> None:
+    declarations = service_flow._failure_declarations(
+        cast("Any", _RecordedSourceAndDestination(destination)), "run-to-peering", PEERINGMANAGER
+    )
+
+    assert "netbox" in declarations.names()
+    assert PEERINGMANAGER not in declarations.names()
+    assert failure_class(_netbox_status(401, "refused"), declarations=declarations) == "token_rejected"
+
+
 class _FailingLookup:
     """A store whose read of a configuration version raises `error`."""
 
