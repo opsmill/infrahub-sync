@@ -463,8 +463,8 @@ A failed HTTP write raises a `requests.RequestException` or an `httpx.HTTPError`
 `PlanArtifactError` whose cause chain holds one. Sync records it as a failed operation, so the run
 can be resumed, and classifies it by status code
 ([Sync HTTP API](../../reference/sync-http-api.mdx) lists the failure types). Any other exception
-propagates as a defect. The adapter waits and retries a 429 answer as its `Retry-After` header
-says; Sync does not retry a write.
+propagates as a defect. Make the adapter wait and retry a 429 answer as its `Retry-After` header
+says: Sync does not retry a write.
 
 The Sync API, the registration and the install never import the adapter. The configuration check
 of a destination that states `destination_schema_read: true` therefore reads no destination schema

@@ -44,7 +44,8 @@ When it is available, the writes follow the saved plan, as for Infrahub: `plan`,
 
 - The package declares no `destination.settings.branch`. Registration reports it with `destination-branch-unsupported`.
 - A run request that names a branch, and a schedule with the write target `branch-review`, are refused with `destination-has-no-branches`. There is no branch review and no proposed change review outside Infrahub.
-- `infrahub-sync configs convert` converts a v2 configuration whose destination is `peeringmanager` when the active version declares the role `destination`. See [Move a V2 configuration to V3](../v2-to-v3.mdx#move-a-v2-configuration-to-v3).
+
+`infrahub-sync configs convert` converts a v2 configuration whose destination is `peeringmanager` when the active version declares the role `destination`. See [Move a V2 configuration to V3](../v2-to-v3.mdx#move-a-v2-configuration-to-v3).
 
 When Peering Manager answers a write with an HTTP error status, the run records a failed operation and a failure type from the status code, as [Run a sync](../running-a-sync.mdx) describes.
 

@@ -33,7 +33,8 @@ codes and the tests that compare the error text fail. This branch did not cause 
 
 ## T039: final check after the documents of Phase 10
 
-- Date and time: 2026-12-08T18:14:50Z (start) to 2026-12-08T18:18:31Z (end), UTC.
+- Date and time: 2026-12-08T18:14:50Z (start of lint) to 2026-12-08T18:18:23Z (start of the
+  T001 run, which took 8.10 seconds), UTC.
 - Branch: `036-write-non-infrahub-destinations`, head `48781d1da9080760d0a51fd9910b267d74f78de4`.
 - Machine: macOS (Darwin 25.6.0), run on the developer workstation.
 
