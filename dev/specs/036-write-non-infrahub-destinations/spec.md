@@ -403,9 +403,13 @@ the page. Check that the Sync API process imports no adapter code.
 
 #### Failures of HTTP writes
 
-- **FR-018a**: Sync MUST record a `requests.RequestException` or an `httpx.HTTPError` raised by
-  `apply_planned_operation` as a failed operation, with its partial apply record and next action, as it records an
-  Infrahub SDK error today (`OPERATIONAL_APPLY_FAILURES`), so that the run can be resumed and classified.
+- **FR-018a**: For a destination other than Infrahub, Sync MUST record a `requests.HTTPError`,
+  `requests.ConnectionError`, `requests.Timeout`, `httpx.HTTPStatusError`, `httpx.NetworkError` or
+  `httpx.TimeoutException` raised by `apply_planned_operation` as a failed operation, with its partial apply record
+  and next action, as it records an Infrahub SDK error today (`OPERATIONAL_APPLY_FAILURES`), so that the run can be
+  resumed and classified. For the Infrahub destination these errors stay defects, and any other error of `requests`
+  or `httpx` is a defect for every destination. The review of 2026-12-08 narrowed this requirement from
+  `requests.RequestException` and `httpx.HTTPError`.
 - **FR-019**: A failed write of a planned operation whose cause chain carries an HTTP status code MUST be classified:
   - 401 and 403 as `token_rejected` and `permission_missing`, as today;
   - 404 as `destination_peer_missing`, with the next action "plan again";

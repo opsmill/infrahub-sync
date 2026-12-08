@@ -32,7 +32,7 @@ destination name, and the text names it.
 
 ## Message
 
-The operator message names the destination adapter, the HTTP status code, the exception type and the planned
-operation, for example: `peeringmanager answered HTTP 422 (HTTPError) for operation op-0007`. It never contains the
-response body, a request header, a token, or `str()` of an exception whose module is not part of Sync
-(constitution VI).
+The operator message names the planned operation, the destination adapter, the HTTP status code and the exception
+type, for example: `Applying operation 'op-0007' of run 'r1' to the destination failed with peeringmanager answered
+HTTP 422 (HTTPError).` It never contains the response body, a request header, a token, or `str()` of an exception
+that a destination other than Infrahub raises, even when Sync defines its class (constitution VI).

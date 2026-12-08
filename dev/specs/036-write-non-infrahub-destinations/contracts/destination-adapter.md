@@ -34,9 +34,10 @@ Rules:
 - `branch` is `None` for a destination without branches. Only Infrahub has branches.
 - `PeerResolver` is the Protocol of `infrahub_sync/plan/peer_resolver.py`.
 - Sync refuses a run whose destination gives no `destination_binding`, before the plan is saved.
-- A failed HTTP write raises a `requests.RequestException` or an `httpx.HTTPError` (an `HTTPError` or
-  `HTTPStatusError` carries its response), or a subclass of `PlanArtifactError` whose cause chain holds one. Sync
-  records these as a failed operation (`OPERATIONAL_APPLY_FAILURES`) and classifies them
+- A failed HTTP write raises a `requests.HTTPError`, `requests.ConnectionError`, `requests.Timeout`,
+  `httpx.HTTPStatusError`, `httpx.NetworkError` or `httpx.TimeoutException` (an `HTTPError` or `HTTPStatusError`
+  carries its response), or a subclass of `PlanArtifactError` whose cause chain holds one. Sync records these as a
+  failed operation (`OPERATIONAL_APPLY_FAILURES` and `EXTERNAL_DESTINATION_HTTP_FAILURES`) and classifies them
   ([failure-types.md](./failure-types.md)). Any other exception propagates as a defect.
 - The peer resolver raises `PeerNotFoundError` or `PeerAmbiguousError` from `infrahub_sync/plan/errors.py` for a peer
   that cannot be resolved.

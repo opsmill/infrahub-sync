@@ -18,8 +18,8 @@ A test that needs a failed write sets the HTTP status code the next writes answe
 Each write then raises `requests.HTTPError` carrying a `requests.Response` with that status code, as
 the HTTP client of a real adapter does, and leaves the store unchanged. `client="httpx"` raises
 `httpx.HTTPStatusError` instead, and `wrapped=True` raises the adapter's own exception
-(`PeeringmanagerWriteError` or `PeeringmanagerHTTPXWriteError`) from that HTTP error, as an adapter
-that wraps the errors of its HTTP client does. `write_error` builds the same exceptions without an
+(`PeeringmanagerWriteError` or `PeeringmanagerHTTPXWriteError`, both subclasses of `PlanArtifactError`)
+from that HTTP error, as an adapter that wraps the errors of its HTTP client does. `write_error` builds the same exceptions without an
 adapter instance.
 
 The declaration document of this adapter is `tests/fixtures/declarations/peeringmanager-destination.json`.
@@ -37,7 +37,7 @@ import requests
 
 from infrahub_sync.plan.canonical import canonical_json_bytes
 from infrahub_sync.plan.destination_check import DestinationNode, PlannedNodeRead
-from infrahub_sync.plan.errors import PeerAmbiguousError, PeerNotFoundError, SkippedDeleteOperation
+from infrahub_sync.plan.errors import PeerAmbiguousError, PeerNotFoundError, PlanArtifactError, SkippedDeleteOperation
 from infrahub_sync.plan.models import DestinationBindingRecord
 
 if TYPE_CHECKING:
@@ -109,12 +109,20 @@ def httpx_error(status_code: int) -> httpx.HTTPStatusError:
     return httpx.HTTPStatusError(f"{status_code} Error for url: {request.url}", request=request, response=response)
 
 
-class PeeringmanagerWriteError(requests.RequestException):
-    """The adapter's own exception for a failed write, raised from the `requests` error it wraps."""
+class PeeringmanagerWriteError(PlanArtifactError):
+    """The adapter's own exception for a failed write, raised from the `requests` error it wraps.
+
+    A subclass of `PlanArtifactError` whose cause chain holds the HTTP error, as the destination
+    adapter contract allows (spec 036, FR-018a).
+    """
+
+    next_action = "Check the destination, then plan again."
 
 
-class PeeringmanagerHTTPXWriteError(httpx.HTTPError):
+class PeeringmanagerHTTPXWriteError(PlanArtifactError):
     """The adapter's own exception for a failed write, raised from the `httpx` error it wraps."""
+
+    next_action = "Check the destination, then plan again."
 
 
 HTTPClient = Literal["requests", "httpx"]

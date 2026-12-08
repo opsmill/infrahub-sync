@@ -20,7 +20,7 @@ import pytest
 import requests
 
 from infrahub_sync.client import ResultsResource
-from infrahub_sync.plan.errors import OperationApplyFailedError, PlanArtifactError
+from infrahub_sync.plan.errors import OperationApplyFailedError, PeerNotFoundError, PlanArtifactError
 from infrahub_sync.plan.reader import load_plan_artifact
 from tests.cli.test_client_commands import (
     CHECKSUM,
@@ -301,7 +301,9 @@ def test_a_failed_http_write_names_the_destination_the_status_the_type_and_the_o
         tmp_path, lambda: write_error(422, wrapped=True, text=f"token={_ADAPTER_CANARY} body={_RESPONSE_BODY}")
     )
 
-    assert f"peeringmanager answered HTTP 422 (PeeringmanagerWriteError) for operation {operation}" in message
+    assert f"Applying operation {operation!r} of run" in message
+    assert "peeringmanager answered HTTP 422 (PeeringmanagerWriteError)." in message
+    assert message.count(operation) == 1
     assert _ADAPTER_CANARY not in message
     assert _RESPONSE_BODY not in message
     assert "already exists" not in message
@@ -314,9 +316,22 @@ def test_a_failed_httpx_write_names_the_destination_and_not_the_address_of_the_r
     """A 401 or 403 of `peeringmanager` is not described as Infrahub's refusal."""
     message, operation = _failed_apply(tmp_path, lambda: write_error(status, client="httpx"))
 
-    assert f"peeringmanager answered HTTP {status} (HTTPStatusError) for operation {operation}" in message
+    assert f"Applying operation {operation!r} of run" in message
+    assert f"peeringmanager answered HTTP {status} (HTTPStatusError)." in message
+    assert message.count(operation) == 1
     assert "Infrahub" not in message
     assert "peering-manager.invalid" not in message
+
+
+def test_a_sync_error_raised_by_a_destination_outside_sync_renders_only_its_type_name(tmp_path: Path) -> None:
+    """A `PlanArtifactError` of Sync with no HTTP status in its cause chain: its text can hold what the destination answered."""
+    message, _operation = _failed_apply(
+        tmp_path, lambda: PeerNotFoundError(f"no peer for token={_ADAPTER_CANARY} body={_RESPONSE_BODY}")
+    )
+
+    assert "a destination failure (PeerNotFoundError)" in message
+    assert _ADAPTER_CANARY not in message
+    assert _RESPONSE_BODY not in message
 
 
 @pytest.mark.parametrize(

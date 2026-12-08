@@ -14,7 +14,7 @@ import requests
 import structlog
 
 # The costly module-level imports: apply's exception boundary must name the SDK's errors, and the
-# errors of `requests` and `httpx` above (`OPERATIONAL_APPLY_FAILURES`).
+# errors of `requests` and `httpx` above (`EXTERNAL_DESTINATION_HTTP_FAILURES`).
 from infrahub_sdk.exceptions import Error as InfrahubSDKError
 from infrahub_sdk.exceptions import GraphQLError, ServerNotResponsiveError
 
@@ -76,23 +76,58 @@ logger = structlog.get_logger(__name__)
 #     than a defect when some other caller provokes it.
 #   * `InfrahubSDKError` — the destination library's own base, and therefore its transport,
 #     authentication, GraphQL and object-validation rejections.
-#   * `requests.RequestException` and `httpx.HTTPError` — the HTTP client errors of a destination
-#     outside Sync (spec 036, FR-018a): a refused write, a timeout or a connection failure. The
-#     adapter contract allows only these, or a `PlanArtifactError` whose cause chain holds one.
 #
 # Everything else — `TypeError`, `AttributeError`, `KeyError` after an SDK shape change, a bare
 # `AssertionError` — is a **defect**, and a defect wrapped in this taxonomy advises an operator
 # to repair a destination that is working while hiding the traceback that would diagnose it. So
-# it escapes unchanged, carrying the partial record. Mislabelling a defect as a refusal is the
-# worse failure. The text of an HTTP client error can hold the address, the request or the
-# response body, so `_operational_failure_summary` renders only its type name and status code.
+# it escapes unchanged, carrying the partial record. Deliberately narrow: an `httpx` error the
+# SDK failed to translate escapes as a defect rather than being wrapped on suspicion — the run
+# still records what was written, and mislabelling a defect as a refusal is the worse failure.
 OPERATIONAL_APPLY_FAILURES: tuple[type[Exception], ...] = (
     PlanArtifactError,
     SkippedDeleteOperation,
     InfrahubSDKError,
-    requests.RequestException,
-    httpx.HTTPError,
 )
+
+# The HTTP client errors that a destination outside Sync raises for a failed write (spec 036,
+# FR-018a): the destination refused the write (`requests.HTTPError`, `httpx.HTTPStatusError`), the
+# connection failed (`requests.ConnectionError`, `httpx.NetworkError`), or the destination did not
+# answer in time (`requests.Timeout`, `httpx.TimeoutException`). They are operational for such a
+# destination only, added to `OPERATIONAL_APPLY_FAILURES` by `_operational_apply_failures`; for the
+# Infrahub destination they stay defects, as above. An error of a request that Sync could not send
+# (an invalid address, a missing scheme, an invalid header, a body that is not JSON) is a defect of
+# the adapter or of the configuration, and escapes for every destination. The text of an HTTP client
+# error can hold the address, the request or the response body, so `_operational_failure_summary`
+# renders only its type name and status code.
+EXTERNAL_DESTINATION_HTTP_FAILURES: tuple[type[Exception], ...] = (
+    requests.HTTPError,
+    requests.ConnectionError,
+    requests.Timeout,
+    httpx.HTTPStatusError,
+    httpx.NetworkError,
+    httpx.TimeoutException,
+)
+
+# The destination adapter name of Infrahub, whose refusals `classify_infrahub_error` describes.
+_INFRAHUB_DESTINATION = "infrahub"
+
+
+def _writes_to_infrahub(destination: str | None) -> bool:
+    """Whether the configured destination adapter is Infrahub; no configured name counts as Infrahub."""
+    return destination is None or destination == _INFRAHUB_DESTINATION
+
+
+def _operational_apply_failures(destination: str | None) -> tuple[type[Exception], ...]:
+    """The exceptions of a write that the apply loop records as a failed operation for `destination`."""
+    if _writes_to_infrahub(destination):
+        return OPERATIONAL_APPLY_FAILURES
+    return (*OPERATIONAL_APPLY_FAILURES, *EXTERNAL_DESTINATION_HTTP_FAILURES)
+
+
+def _configured_destination(config: SyncInstance | None) -> str | None:
+    """The destination adapter name that the sync configuration declares, else `None`."""
+    name = getattr(getattr(config, "destination", None), "name", None)
+    return name if isinstance(name, str) and name else None
 
 
 class SideLoadError(ValueError):
@@ -346,10 +381,6 @@ def _report_progress(progress: ApplyProgressObserver | None, report: Callable[[A
         return False
 
 
-# The destination adapter name of Infrahub, whose refusals `classify_infrahub_error` describes.
-_INFRAHUB_DESTINATION = "infrahub"
-
-
 def _http_status_in_chain(exc: BaseException) -> int | None:
     """The first HTTP status code that a `requests` or `httpx` error of the cause chain carries, else `None`.
 
@@ -370,9 +401,7 @@ def _defined_in_sync(exc: BaseException) -> bool:
     return module == "infrahub_sync" or module.startswith("infrahub_sync.")
 
 
-def _operational_failure_summary(
-    exc: Exception, *, destination: str | None = None, operation_id: str | None = None
-) -> str:
+def _operational_failure_summary(exc: Exception, *, destination: str | None = None) -> str:
     """Return stable operator context without rendering untrusted SDK/server text.
 
     SDK exceptions can embed a complete GraphQL request or response body in
@@ -380,15 +409,15 @@ def _operational_failure_summary(
     developer traceback, while normal CLI output receives only its category, or for a refused
     token or a missing permission the classification, which quotes only the permission (FR-008).
 
-    A failed write whose cause chain holds an HTTP status code renders the destination adapter
-    `destination`, the status code, the type name of `exc` and the operation `operation_id`
-    (spec 036, FR-020). Any other exception whose class is not defined in Sync renders its type
-    name only: its text can hold the response body, a request header or a token. The Infrahub
-    classification applies to an Infrahub SDK error, and to a plain `httpx` error only when
-    `destination` is Infrahub or not given: an `httpx` 401 of another destination is not
-    Infrahub's refusal.
+    `destination` is the destination adapter name that the configuration declares; `None` is
+    Infrahub (`_writes_to_infrahub`). For a destination other than Infrahub, a failed write whose
+    cause chain holds an HTTP status code renders the destination adapter, the status code and the
+    type name of `exc` (spec 036, FR-020), and any other exception renders its type name only: its
+    text can hold the response body, a request header or a token. The Infrahub classification
+    applies to an Infrahub SDK error, and to a plain `httpx` error only when the destination is
+    Infrahub: an `httpx` 401 of another destination is not Infrahub's refusal.
     """
-    infrahub = destination is None or destination == _INFRAHUB_DESTINATION or isinstance(exc, InfrahubSDKError)
+    infrahub = _writes_to_infrahub(destination) or isinstance(exc, InfrahubSDKError)
     if infrahub and (classification := classify_infrahub_error(exc)) is not None:
         return classification.describe()  # Every `AuthenticationError` is classified here.
     if isinstance(exc, ServerNotResponsiveError):
@@ -397,20 +426,30 @@ def _operational_failure_summary(
         return _uniqueness_refusal_summary(exc) or "a destination GraphQL rejection (GraphQLError)"
     if isinstance(exc, InfrahubSDKError):
         return f"a destination SDK failure ({type(exc).__name__})"
-    return _foreign_failure_summary(exc, destination=destination, operation_id=operation_id)
+    if _writes_to_infrahub(destination):
+        return _infrahub_failure_summary(exc)
+    return _foreign_failure_summary(exc, destination=destination)
 
 
-def _foreign_failure_summary(exc: Exception, *, destination: str | None, operation_id: str | None) -> str:
-    """The summary of a failure that is not an Infrahub SDK error (`_operational_failure_summary`)."""
-    if (status := _http_status_in_chain(exc)) is not None:
-        summary = f"{destination or 'the destination'} answered HTTP {status} ({type(exc).__name__})"
-        return f"{summary} for operation {operation_id}" if operation_id else summary
+def _infrahub_failure_summary(exc: Exception) -> str:
+    """The summary of a failure of the Infrahub destination that is not an Infrahub SDK error."""
     if not _defined_in_sync(exc):
         return f"a destination failure ({type(exc).__name__})"
     # PlanArtifactError and SkippedDeleteOperation are in-tree, purpose-built
     # operator errors. Their detail identifies the affected peer or plan field
     # and is not SDK/server response text.
     return str(exc)
+
+
+def _foreign_failure_summary(exc: Exception, *, destination: str | None) -> str:
+    """The summary of a failed write to a destination other than Infrahub (`_operational_failure_summary`).
+
+    The text of the exception is never rendered, even for an exception class that Sync defines: a
+    destination adapter outside Sync raises it, and can fill it with what the destination answered.
+    """
+    if (status := _http_status_in_chain(exc)) is not None:
+        return f"{destination or 'the destination'} answered HTTP {status} ({type(exc).__name__})"
+    return f"a destination failure ({type(exc).__name__})"
 
 
 def _nodes_by_kind(adapter: Adapter) -> dict[str, int]:
@@ -1217,7 +1256,8 @@ class Potenda:
             ApplyProgressLostError: `progress.should_stop()` returned true before a dispatch,
                 carrying the partial record; the operation it stopped at was not written.
             OperationApplyFailedError: an operation failed inside the operational boundary
-                (`OPERATIONAL_APPLY_FAILURES`), carrying the partial record.
+                (`OPERATIONAL_APPLY_FAILURES`, and `EXTERNAL_DESTINATION_HTTP_FAILURES` for a
+                destination other than Infrahub), carrying the partial record.
             ApplyRecordInvariantError: a completed apply's record does not account for every
                 operation in the plan (AD062). Carries the record it is complaining about.
             BaseException: anything outside that boundary — an interrupt, or a defect such as
@@ -1252,6 +1292,8 @@ class Potenda:
         # The gate evaluated the write-surface check, so passing it proves the surface is
         # present — the cast narrows for the type checker; it is not a second gate.
         destination = cast("PlannedWriteDestination", self.destination)
+        # The configured destination adapter decides which write errors are a failed operation.
+        destination_name = _configured_destination(self.config)
 
         # The person's confirmation of the records the plan leaves out. Checked after
         # `check_plan`, not inside it: `verify` takes no confirmation, so it does not run this
@@ -1357,7 +1399,7 @@ class Potenda:
                     # Never `committed`: the call raised, so this operation is not known to be
                     # written, and a saved position must not claim it (FR-002).
                     _report_progress(progress, methodcaller("stopped", index))
-                    if not isinstance(exc, OPERATIONAL_APPLY_FAILURES):
+                    if not isinstance(exc, _operational_apply_failures(destination_name)):
                         # An interrupt or a defect: it propagates as itself, with its own
                         # traceback, carrying the record so what was written stays readable from
                         # the run (AD062). See `OPERATIONAL_APPLY_FAILURES` for the boundary.
@@ -1366,11 +1408,7 @@ class Potenda:
                         exc.apply_record = partial  # ty: ignore[unresolved-attribute]
                         raise
                     reach, next_action = _failure_reach_and_remedy(exc, record=partial)
-                    summary = _operational_failure_summary(
-                        exc,
-                        destination=_side_adapter_name(self.config, "destination", self.destination),
-                        operation_id=operation.operation_id,
-                    )
+                    summary = _operational_failure_summary(exc, destination=destination_name)
                     msg = (
                         f"Applying operation {operation.operation_id!r} of run {run_id!r} to the destination "
                         f"failed with {summary}. The {len(applied)} operation(s) "

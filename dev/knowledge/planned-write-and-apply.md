@@ -488,6 +488,14 @@ identity component, a create that cannot be proven keyed, a stale recorded id),
 — the destination library's own base, and therefore its transport, authentication, GraphQL and
 object-validation rejections.
 
+For a destination other than Infrahub, `_operational_apply_failures` adds
+`EXTERNAL_DESTINATION_HTTP_FAILURES`: the errors of a write that the destination refused
+(`requests.HTTPError`, `httpx.HTTPStatusError`), of a connection that failed
+(`requests.ConnectionError`, `httpx.NetworkError`) and of a destination that did not answer in time
+(`requests.Timeout`, `httpx.TimeoutException`). An error of a request that could not be sent, such
+as an invalid address, a missing scheme, an invalid header or a body that is not JSON, is a defect
+for every destination. A run with no configured destination name writes to Infrahub.
+
 Anything else is a **defect**: a `TypeError` from the adapter's own schema-type guard, an
 `AttributeError` or `KeyError` after an SDK shape change, a stray `AssertionError`. Wrapping one in
 `OperationApplyFailedError` tells the operator to repair a destination that is working and re-plan a
@@ -497,8 +505,8 @@ generic arm persists that record, logs one line saying this is a defect rather t
 re-raises so the traceback still reaches the operator. Its interrupt arm records the same way and
 logs nothing: an interrupt is neither a defect nor a refusal.
 
-The boundary is deliberately narrow rather than generous. An `httpx` error the SDK failed to
-translate escapes as a defect instead of being wrapped on suspicion, because a defect labelled as a
+The boundary is deliberately narrow rather than generous. For the Infrahub destination, an `httpx`
+error the SDK failed to translate escapes as a defect instead of being wrapped on suspicion, because a defect labelled as a
 destination refusal is the more expensive mistake — the run records what was written either way.
 
 ### The progress marker and resume

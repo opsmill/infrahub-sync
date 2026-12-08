@@ -39,7 +39,7 @@ from infrahub_sync.plan.errors import (
 )
 from infrahub_sync.plan.identity import operation_id
 from infrahub_sync.plan.models import ApplyRecord, PlannedOperation
-from infrahub_sync.potenda import SideLoadError
+from infrahub_sync.potenda import EXTERNAL_DESTINATION_HTTP_FAILURES, OPERATIONAL_APPLY_FAILURES, SideLoadError
 from infrahub_sync.runtime_schema.errors import DestinationSchemaUnavailableError
 from infrahub_sync.service.apply_guard import ApplyGuardContentionError
 from tests.adapters.test_infrahub_planned_write import SITE_KIND, RecordingClient, make_adapter, server_operation
@@ -266,7 +266,8 @@ def failed_http_write(status: int, *, client: HTTPClient = "requests", wrapped: 
     operation = HTTP_WRITE_OPERATION
     try:
         destination.apply_planned_operation(operation=operation, peers=destination.new_peer_resolver())
-    except (requests.RequestException, httpx.HTTPError) as raised:
+    # The errors that the apply records as a failed operation for a destination other than Infrahub.
+    except (*OPERATIONAL_APPLY_FAILURES, *EXTERNAL_DESTINATION_HTTP_FAILURES) as raised:
         record = ApplyRecord(
             applied_operations=(APPLIED_OPERATION,),
             failed_operation=operation.operation_id,

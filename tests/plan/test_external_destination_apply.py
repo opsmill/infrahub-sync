@@ -22,7 +22,7 @@ The scenarios, by number in spec.md:
 
 And FR-004: a destination class without `destination_binding` is refused before the plan is saved.
 And FR-018a: a failed HTTP write is a failed operation with its partial apply record, and the run
-resumes after it.
+resumes after it. An HTTP request that could not be sent escapes as a defect.
 """
 
 from __future__ import annotations
@@ -30,6 +30,7 @@ from __future__ import annotations
 import copy
 from typing import TYPE_CHECKING, Any, ClassVar
 
+import httpx
 import pytest
 import requests
 
@@ -416,6 +417,11 @@ def test_an_apply_stopped_after_two_operations_resumes_without_writing_them_agai
         pytest.param(lambda: write_error(422), id="requests-http-error"),
         pytest.param(lambda: requests.ReadTimeout("the write timed out"), id="requests-timeout"),
         pytest.param(lambda: write_error(503, client="httpx"), id="httpx-http-status-error"),
+        pytest.param(lambda: requests.ConnectionError("connection refused"), id="requests-connection-error"),
+        pytest.param(lambda: httpx.ConnectError("connection refused"), id="httpx-connect-error"),
+        pytest.param(lambda: httpx.ReadError("connection reset"), id="httpx-read-error"),
+        pytest.param(lambda: httpx.ReadTimeout("the write timed out"), id="httpx-timeout"),
+        pytest.param(lambda: write_error(409, wrapped=True), id="adapter-error-from-an-http-error"),
     ],
 )
 def test_a_failed_http_write_is_a_failed_operation_with_its_partial_record_and_the_run_resumes(
@@ -450,6 +456,35 @@ def test_a_failed_http_write_is_a_failed_operation_with_its_partial_record_and_t
     assert isinstance(resumed_destination, _PlannedPeeringmanager)
     assert resumed_destination.written == [operation.operation_id for operation in operations[2:]]
     assert set(_verify(destination_class, run_dir).values()) == {"matches"}
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        pytest.param(requests.exceptions.InvalidURL("invalid address"), id="requests-invalid-url"),
+        pytest.param(requests.exceptions.MissingSchema("no scheme"), id="requests-missing-schema"),
+        pytest.param(requests.exceptions.InvalidHeader("invalid header"), id="requests-invalid-header"),
+        pytest.param(httpx.UnsupportedProtocol("no scheme"), id="httpx-unsupported-protocol"),
+        pytest.param(httpx.RemoteProtocolError("malformed answer"), id="httpx-protocol-error"),
+    ],
+)
+def test_an_http_request_that_could_not_be_sent_escapes_as_a_defect_with_its_partial_record(
+    tmp_path: Path, destination_class: type[_PlannedPeeringmanager], error: Exception
+) -> None:
+    instance, run_dir = _plan(tmp_path, destination_class)
+    loaded = load_plan_artifact(run_dir)
+    destination_class.write_failure = lambda: error
+    destination_class.fail_after = 1
+
+    with pytest.raises(type(error)) as escaped:
+        _applier(instance, tmp_path).apply_plan(
+            ownership=granted_ownership(), expected_checksum=loaded.manifest.plan_checksum
+        )
+
+    assert escaped.value is error
+    carried = getattr(escaped.value, "apply_record", None)
+    assert carried is not None
+    assert carried.failed_operation == loaded.operations[1].operation_id
 
 
 # --- Scenario 6: schema drift -----------------------------------------------------------------------

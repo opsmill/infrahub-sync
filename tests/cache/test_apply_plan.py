@@ -20,9 +20,12 @@ from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 from unittest.mock import patch
 
+import httpx
 import pytest
+import requests
 from infrahub_sdk.exceptions import AuthenticationError, GraphQLError, ServerNotResponsiveError
 
+from infrahub_sync import potenda as potenda_module
 from infrahub_sync.plan.errors import (
     ApplyRecordInvariantError,
     OperationApplyFailedError,
@@ -633,6 +636,45 @@ def test_a_code_defect_escapes_the_apply_unchanged_and_still_carries_the_partial
     assert carried.applied_operations == (str(records[0]["operation_id"]),)
     assert carried.failed_operation == str(records[1]["operation_id"])
     assert carried.may_have_partially_written is True
+
+
+# An HTTP client error that reaches the apply of the Infrahub destination is one that the Infrahub SDK
+# did not translate: a defect, not a refusal. The HTTP client errors are a failed operation for a
+# destination other than Infrahub only (spec 036, FR-018a; `tests/plan/test_external_destination_apply.py`).
+UNTRANSLATED_HTTP_ERRORS = (
+    pytest.param(httpx.ConnectError("connection refused"), id="httpx-connect-error"),
+    pytest.param(httpx.ReadTimeout("timed out"), id="httpx-timeout"),
+    pytest.param(requests.HTTPError("500 Server Error"), id="requests-http-error"),
+)
+
+
+@pytest.mark.parametrize("error", UNTRANSLATED_HTTP_ERRORS)
+def test_an_http_client_error_escapes_the_apply_of_the_infrahub_destination(tmp_path: Path, error: Exception) -> None:
+    """A Potenda with no configuration writes to Infrahub."""
+    directory = _run_dir(tmp_path)
+    records = [operation_record(identity={"name": "first"}), operation_record(identity={"name": "second"})]
+    write_artifact(directory, records, run_id=RUN_ID, source_snapshot=[])
+
+    with pytest.raises(type(error)) as caught:
+        _potenda(directory, DefectiveDestination(error)).apply_plan(
+            ownership=granted_ownership(), config_version=CONFIG_VERSION
+        )
+
+    assert caught.value is error
+    carried = getattr(caught.value, "apply_record", None)
+    assert carried is not None
+    assert carried.failed_operation == str(records[1]["operation_id"])
+
+
+@pytest.mark.parametrize("destination", [None, "infrahub"])
+def test_the_operational_failures_of_the_infrahub_destination_hold_no_http_client_error(
+    destination: str | None,
+) -> None:
+    assert potenda_module._operational_apply_failures(destination) == potenda_module.OPERATIONAL_APPLY_FAILURES
+    assert potenda_module._operational_apply_failures("peeringmanager") == (
+        *potenda_module.OPERATIONAL_APPLY_FAILURES,
+        *potenda_module.EXTERNAL_DESTINATION_HTTP_FAILURES,
+    )
 
 
 class InterruptingDestination(RecordingDestination):

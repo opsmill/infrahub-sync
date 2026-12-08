@@ -459,9 +459,15 @@ destination, refuses a run request that names a branch and a schedule with the w
 `branch-review` with `destination-has-no-branches`, and reports a declared
 `destination.settings.branch` with the finding `destination-branch-unsupported`.
 
-A failed HTTP write raises a `requests.RequestException` or an `httpx.HTTPError`, or a subclass of
-`PlanArtifactError` whose cause chain holds one. Sync records it as a failed operation, so the run
-can be resumed, and classifies it by status code
+A failed HTTP write raises one of these errors, or a subclass of `PlanArtifactError` whose cause
+chain holds one:
+
+- the destination refused the write: `requests.HTTPError` or `httpx.HTTPStatusError`, which carry
+  the response;
+- the connection failed: `requests.ConnectionError` or `httpx.NetworkError`;
+- the destination did not answer in time: `requests.Timeout` or `httpx.TimeoutException`.
+
+Sync records it as a failed operation, so the run can be resumed, and classifies it by status code
 ([Sync HTTP API](../../reference/sync-http-api.mdx) lists the failure types). Any other exception
 propagates as a defect. Make the adapter wait and retry a 429 answer as its `Retry-After` header
 says: Sync does not retry a write.
