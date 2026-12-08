@@ -1,0 +1,22 @@
+dev/specs/036-write-non-infrahub-destinations/opsmill-implement-report.md
+  s_0d23ea8744f689::t_d05c89bf45f6b1 1-2,4-6,9-56,79-81,84-97
+  s_0d23ea8744f689::t_890ba36ef5bfd0 57-78
+  s_0d23ea8744f689::t_5401200d1b9871 3,7-8
+  s_0d23ea8744f689::t_b284c8b9dff4d8 82-83
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "9b5557f372c50ec4b9331f545417628f64ab3c04",
+  "prompts": {},
+  "sessions": {
+    "s_0d23ea8744f689": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5e430f5b-a0de-4ff1-8af8-4f2a92870eaa",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}

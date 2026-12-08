@@ -1,0 +1,35 @@
+infrahub_sync/service/failure_cause.py
+  s_0d23ea8744f689::t_d1f68f9b5699d0 126-131
+infrahub_sync/runtime_schema/__init__.py
+  s_715001323f65d5::t_171117dacb1c23 16,49
+infrahub_sync/runtime_schema/errors.py
+  s_715001323f65d5::t_deab37d41959cc 98-123
+infrahub_sync/runtime_schema/worker.py
+  s_715001323f65d5::t_bd909b30184e0d 38,294,297-303,375-377,420-424
+tests/runtime_schema/test_registered_destination.py
+  s_715001323f65d5::t_3f4899b7969a72 24,29,32,46,200,202-270
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "c3f2d57f3eb078c2ece22e0b1f36127aa9267bab",
+  "prompts": {},
+  "sessions": {
+    "s_0d23ea8744f689": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5e430f5b-a0de-4ff1-8af8-4f2a92870eaa",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    },
+    "s_715001323f65d5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fc38f036-0db8-4300-b189-9084bca2efa4",
+        "model": "unknown"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
