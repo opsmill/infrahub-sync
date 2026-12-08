@@ -280,7 +280,7 @@ def _destination_classes(
     return registered.adapter_class, registered.model_base
 
 
-def _registered_destination_schema_read(
+def registered_destination_schema_read(
     adapter: SyncAdapter, registered: RegisteredDestinationClasses
 ) -> Callable[[ConfigurationPackage, str | None], Mapping[str, Any]]:
     """Return the schema read of a destination outside Sync, refusing one the run cannot read.
@@ -393,7 +393,7 @@ def build_runtime_model_plan(  # pylint: disable=too-many-arguments,too-many-loc
         def read_schema() -> Mapping[str, Any]:
             return read_destination_schema_snapshot(package, infrahub_branch, declarations=declarations)
     else:
-        schema_read = _registered_destination_schema_read(instance.destination, registered_destination)
+        schema_read = registered_destination_schema_read(instance.destination, registered_destination)
         destination_class, destination_base = _destination_classes(instance.destination, registered_destination)
         branch = destination_branch(instance.destination.settings, instance.destination.name, run_branch)
 

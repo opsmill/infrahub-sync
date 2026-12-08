@@ -37,6 +37,7 @@ from infrahub_sync.adapter_files.declaration import SYNC_ADAPTER_NAMES, AdapterD
 from infrahub_sync.adapter_files.loading import (
     AdapterLoadError,
     AdapterLoadSettings,
+    AdapterLoadStepError,
     LoadedAdapter,
     load_destination_adapter,
     load_registered_adapter,
@@ -63,7 +64,11 @@ from infrahub_sync.configuration.credential_admission import (
 )
 from infrahub_sync.configuration.credentials import CredentialConfigurationError
 from infrahub_sync.configuration.removed_credential_format import CREDENTIAL_FORMAT_REMOVED_REASON
-from infrahub_sync.configuration.runtime import effective_destination_branch, resolve_runtime_instance
+from infrahub_sync.configuration.runtime import (
+    destination_branch,
+    effective_destination_branch,
+    resolve_runtime_instance,
+)
 from infrahub_sync.configuration.storage import (
     UNSUPPORTED_STORE_MESSAGE,
     UNSUPPORTED_STORE_REASON,
@@ -921,17 +926,21 @@ def _destination_not_ready(
     wait. The start waits only while it can still run one recheck later, within its late-start
     duration; after that the start runs, and its run records the destination failure. A schedule
     that is not active, and any other failure, wait for nothing: the admission decides.
+
+    A destination adapter outside Sync is read through the active version of the installed adapter,
+    which the check loads with no run recorded (spec 036, FR-018; spec 031, T281). See
+    `_installed_destination_not_ready`.
     """
-    if schedule.state != "active":
-        return None
     last_wait = start + timedelta(seconds=schedule.start_late_by_at_most_seconds - DESTINATION_RECHECK_SECONDS)
-    if now > last_wait:
+    if schedule.state != "active" or now > last_wait:
         return None
     stored = projection.lookup_configuration_version(schedule.config_id, schedule.registry_version).value
     if stored is None:
         return None
     try:
         package = parse_stored_configuration_package(stored.declared_content).package
+        if package.configuration.destination.name not in SYNC_ADAPTER_NAMES:
+            return _installed_destination_not_ready(projection, package)
         branch = effective_destination_branch(package.configuration.destination.settings, None)
         if package.configuration.destination.credential is None:
             runtime_schema_worker.read_destination_schema_snapshot(package, branch, declarations=_DECLARATIONS)
@@ -945,6 +954,50 @@ def _destination_not_ready(
         return exc.reason if exc.reason in _NOT_READY_REASONS else None
     except (ConfigurationPackageParseError, RuntimeSchemaError):
         return None
+    return None
+
+
+def _installed_destination_not_ready(projection: ProductProjection, package: ConfigurationPackage) -> str | None:
+    """Return why an installed destination adapter does not answer yet, or `None` (spec 036, FR-018).
+
+    The check loads the active version of the destination adapter with no run, so nothing is
+    recorded and no configuration version is validated (spec 031, T281), and reads the schema
+    through the class method `read_destination_schema` of its adapter class, with the branch of
+    `destination_branch` (`None` for a destination without branches) and no token: no run exists
+    yet, so the Sync API releases no value. With no claimed execution, the check installs nothing
+    (T241): a worker that does not hold the directory of the version yet does not read the
+    destination, and the start waits for nothing. A destination that cannot be loaded or read for
+    any other reason waits for nothing either: its run records the failure. What the check loaded
+    leaves the process before it returns.
+    """
+    destination = package.configuration.destination
+    with _loaded_adapters_released():
+        try:
+            loaded = load_destination_adapter(
+                projection,
+                run_id=None,
+                package=package,
+                scratch=Path(gettempdir()),
+                settings=_adapter_load_settings(),
+            )
+            if loaded is None:
+                return None
+            read = runtime_schema_worker.registered_destination_schema_read(
+                destination,
+                RegisteredDestinationClasses(
+                    adapter_class=loaded.adapter_class,
+                    model_base=loaded.model_base,
+                    declaration=loaded.declaration,
+                ),
+            )
+            with destination_token(None):
+                read(package, destination_branch(destination.settings, destination.name, None))
+        except DestinationSchemaReadError as exc:
+            return exc.reason if exc.reason in _NOT_READY_REASONS else None
+        except (AdapterLoadError, AdapterLoadStepError, ValueError, RuntimeSchemaError):
+            # `AdapterSettingsError` is a `ValueError`; `UnsupportedDestinationProfileError` is a
+            # `RuntimeSchemaError`. The run meets the same failure and records it.
+            return None
     return None
 
 

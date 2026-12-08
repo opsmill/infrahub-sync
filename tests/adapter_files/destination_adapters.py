@@ -5,11 +5,15 @@ returns its adapter file, which :func:`tests.product_store.sample_adapters.insta
 installs as a Git install records it. The project has one module with an adapter class and a model
 base, and no library.
 
-The declaration states the role ``source``: an adapter file of this Sync version accepts no other
-role. Spec 036 step 1 lets a declaration state the role ``destination``. The loading step does not
-read the roles. The validation of a configuration version with the destination adapter version
-does: :func:`declare_destination_role` gives the stored declaration of the test adapter the role
-``destination`` too, in place of spec 036 step 1.
+By default the declaration states the role ``source`` only, as these tests were written before
+spec 036 step 1 let a declaration state the role ``destination``. The loading step does not read
+the roles. The validation of a configuration version with the destination adapter version does:
+:func:`declare_destination_role` gives the stored declaration of the test adapter the role
+``destination`` too. With ``schema_read``, the declaration states the role ``destination`` itself,
+with ``destination_schema_read``, and the adapter class reads its schema with the class method
+``read_destination_schema`` (spec 036, FR-003): the method appends the branch it was given to the
+file that the variable ``TARGET_SCHEMA_READ_LOG`` names, and fails with the reason that the variable
+``TARGET_SCHEMA_READ_REASON`` holds, when it is set.
 
 The name is not the name of a maintained adapter (``tests.declaration_sources.PROJECT_ADAPTER_NAMES``),
 so no declaration of the Sync package answers for it.
@@ -59,19 +63,46 @@ class {prefix}Model(DiffSyncModelMixin, DiffSyncModel):
     """The model base of the destination adapter."""
 '''
 
+SCHEMA_READ_LOG = "TARGET_SCHEMA_READ_LOG"
+"""The variable that names the file where `read_destination_schema` appends each branch it was given."""
+SCHEMA_READ_REASON = "TARGET_SCHEMA_READ_REASON"
+"""The variable that holds the reason `read_destination_schema` fails with, when it is set."""
 
-def destination_adapter_file(
+_SCHEMA_READ_METHOD = '''
+    @classmethod
+    def read_destination_schema(cls, package: object, branch: str | None) -> dict[str, object]:
+        """Record the branch and answer with an empty schema, or fail with the reason of the test."""
+        import os
+        from pathlib import Path
+
+        from infrahub_sync.configuration.capabilities import DestinationSchemaReadError
+
+        del package
+        log = os.environ.get("TARGET_SCHEMA_READ_LOG")
+        if log:
+            with Path(log).open("a", encoding="utf-8") as recorded:
+                recorded.write(f"{branch!r}\\n")
+        reason = os.environ.get("TARGET_SCHEMA_READ_REASON")
+        if reason:
+            raise DestinationSchemaReadError("the destination schema read failed", reason=reason)
+        return {}
+'''
+
+
+def destination_adapter_file(  # noqa: PLR0913 - the project, its name and version, and what it declares
     root: Path,
     *,
     name: str = TARGET,
     version: str = "1.0.0",
     module: str | None = None,
     allowed_settings: tuple[str, ...] = DESTINATION_SETTINGS,
+    schema_read: bool = False,
 ) -> bytes:
     """Write the project of a destination adapter below ``root`` and return its adapter file.
 
     ``module`` is the name of its top-level package, ``infrahub_sync_<name>`` by default. Two
-    projects with the same ``module`` stand for two adapters whose import paths clash.
+    projects with the same ``module`` stand for two adapters whose import paths clash. With
+    ``schema_read``, the declaration states the role ``destination`` and the class reads its schema.
     """
     package = module or f"infrahub_sync_{name}"
     prefix = name.title().replace("_", "")
@@ -86,11 +117,22 @@ def destination_adapter_file(
             "entry": {"adapter": f"{package}.adapter:{prefix}Adapter", "model": f"{package}.adapter:{prefix}Model"},
         }
     )
+    if schema_read:
+        declaration.update(
+            {
+                "roles": ["source", "destination"],
+                "destination_schema_read": True,
+                "destination_write_operations": ["create", "update"],
+            }
+        )
     (project / "infrahub-sync-adapter.json").write_text(json.dumps(declaration, indent=2), encoding="utf-8")
     (project / package / "__init__.py").write_text(f'"""The test adapter {name}."""\n', encoding="utf-8")
-    (project / package / "adapter.py").write_text(
-        _ADAPTER_MODULE.format(version=version, prefix=prefix), encoding="utf-8"
-    )
+    module_text = _ADAPTER_MODULE.format(version=version, prefix=prefix)
+    if schema_read:
+        # The method belongs to the adapter class, which the model base follows in the module.
+        adapter_end = module_text.index(f"\n\nclass {prefix}Model")
+        module_text = module_text[:adapter_end] + _SCHEMA_READ_METHOD.rstrip("\n") + "\n" + module_text[adapter_end:]
+    (project / package / "adapter.py").write_text(module_text, encoding="utf-8")
     return project_adapter_file(project)
 
 

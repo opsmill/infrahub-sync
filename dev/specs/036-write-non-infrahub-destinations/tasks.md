@@ -288,10 +288,16 @@ the acceptance scenarios of User Story 6.
   role `destination`, or else of the active version (`_destination_declaration`), so an apply after a newer install
   is classified with the request errors of the version that it loaded. Test in
   `tests/service/test_failure_declarations.py`.
-- [ ] T030 [US1] [#465] Load the destination in the check that delays a scheduled start (FR-018): in
+- [X] T030 [US1] [#465] Load the destination in the check that delays a scheduled start (FR-018): in
   `_destination_not_ready` (`infrahub_sync/service/flow.py:899-938`), load the destination adapter version through
   the loader of T281 with no run recorded, and call its `read_destination_schema` with `destination_branch` and no
   token. Test in `tests/service/test_flow_and_prefect.py` with an installed test destination.
+  Done 2026-12-08 in `_installed_destination_not_ready`: the check loads the active version with `run_id=None`,
+  checks the class with `registered_destination_schema_read` (the worker function, now public) and reads with
+  `destination_branch` under `destination_token(None)`; what it loaded is released before it returns. With no
+  claimed execution the check installs nothing (T241), so a worker that does not hold the version waits for
+  nothing. The tests are in `tests/service/test_flow_destination_loading.py`, beside the installed test destination
+  of T281, and not in `tests/service/test_flow_and_prefect.py`.
 - [ ] T031 [US1] Run the live quickstart against the Peering Manager demo ([quickstart.md](./quickstart.md), steps 1
   to 7), after the adapters specification delivers the Peering Manager adapter, and record each step with its time
   in `quickstart-results.md` (SC-001).

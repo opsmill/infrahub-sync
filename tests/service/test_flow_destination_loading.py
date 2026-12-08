@@ -7,14 +7,20 @@ that version was removed or does not run on this Sync version. An Infrahub desti
 nothing.
 
 The source is the test adapter ``sample`` and the destination a test adapter that the test writes
-(``tests.adapter_files.destination_adapters``). The Sync package of this branch admits no schema read
-of a destination outside Sync (spec 036), so these tests stop where the stage builds its runtime
-model plan: ``build_runtime_model_plan`` is replaced by a stand-in that records what it was given.
+(``tests.adapter_files.destination_adapters``). The stage tests stop where the stage builds its
+runtime model plan: ``build_runtime_model_plan`` is replaced by a stand-in that records what it was
+given. The read of a destination schema through ``read_destination_schema`` is tested in
+``tests/runtime_schema/test_registered_destination.py`` (spec 036).
+
+The check that delays a scheduled start loads the active destination version with no run and reads
+its schema through the adapter class (spec 036, T030).
 """
 
 from __future__ import annotations
 
 import sys
+from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, cast
 
 import pytest
@@ -28,6 +34,8 @@ from infrahub_sync.product_store.models import AdapterVersionRef
 from infrahub_sync.product_store.run_adapter_uses import DESTINATION_ROLE
 from infrahub_sync.service import flow as service_flow
 from tests.adapter_files.destination_adapters import (
+    SCHEMA_READ_LOG,
+    SCHEMA_READ_REASON,
     TARGET,
     TARGET_MODULE,
     RegistrationDeclarations,
@@ -41,8 +49,9 @@ from tests.service.test_flow_adapter_loading import site as site  # noqa: PLC041
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
+    from pathlib import Path
 
-    from infrahub_sync.product_store import ConfigurationVersion
+    from infrahub_sync.product_store import ConfigurationVersion, ScheduleRecord
 
 RUN_ID = "run-destination-flow"
 _SAMPLE_MODULE = "infrahub_sync_sample"
@@ -280,3 +289,104 @@ def test_a_plan_validates_its_configuration_version_with_the_destination_version
     assert rows is not None
     # The source rows that a configuration version shows are unchanged.
     assert [ref.name for ref in rows.validated_with] == [SAMPLE]
+
+
+# --- The check that delays a scheduled start loads the destination (spec 036, T030, FR-018) ---------
+
+
+def _schedule(version: ConfigurationVersion) -> ScheduleRecord:
+    """An active schedule of ``version`` whose start can still wait one recheck."""
+    record = SimpleNamespace(
+        schedule_id="schedule-to-target",
+        config_id=version.config_id,
+        registry_version=version.registry_version,
+        state="active",
+        write_target="default-branch",
+        start_late_by_at_most_seconds=3600,
+    )
+    return cast("ScheduleRecord", record)
+
+
+def _held_destination(site: Site, monkeypatch: pytest.MonkeyPatch) -> ConfigurationVersion:
+    """Install a destination version that reads its schema, and let the worker install it with a plan.
+
+    The check of a scheduled start has no claimed execution, so it installs nothing (T241): it
+    loads a version that the worker already holds, as after an earlier run, in the directory of
+    the deployment (``INFRAHUB_SYNC_ADAPTER_UNPACK_DIR``).
+    """
+    monkeypatch.setenv("INFRAHUB_SYNC_ADAPTER_UNPACK_DIR", str(site.root / "adapters"))
+    install_adapter_file(
+        site.projection, destination_adapter_file(site.root / "projects" / "1.0.0", version="1.0.0", schema_read=True)
+    )
+    version = _configuration(site)
+    site.run(version, RUN_ID)
+    site.context(version, RUN_ID, "plan", build_models=False)
+    release_loaded_adapters()
+    return version
+
+
+def _not_ready(site: Site, version: ConfigurationVersion) -> str | None:
+    start = datetime(2026, 12, 8, 2, 0, tzinfo=UTC)
+    return service_flow._destination_not_ready(site.projection, _schedule(version), start, start + timedelta(seconds=5))
+
+
+@pytest.mark.parametrize(
+    ("reason", "waits_for"),
+    [
+        pytest.param("unreachable", "unreachable", id="does-not-answer"),
+        pytest.param("timeout", "timeout", id="does-not-answer-in-time"),
+        pytest.param("unauthorized", None, id="refuses-the-missing-token"),
+        pytest.param(None, None, id="answers"),
+    ],
+)
+def test_the_check_of_a_scheduled_start_reads_an_installed_destination_through_its_class_with_no_branch(
+    destination_site: Site, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, reason: str | None, waits_for: str | None
+) -> None:
+    """The check loads the active destination version with no run, and reads its schema with no branch.
+
+    Only a destination that does not answer, or not in time, makes the start wait. Nothing that the
+    check loaded stays in the process, and no run records an adapter version.
+    """
+    site = destination_site
+    version = _held_destination(site, monkeypatch)
+    reads = tmp_path / "schema-reads.txt"
+    monkeypatch.setenv(SCHEMA_READ_LOG, str(reads))
+    if reason is None:
+        monkeypatch.delenv(SCHEMA_READ_REASON, raising=False)
+    else:
+        monkeypatch.setenv(SCHEMA_READ_REASON, reason)
+
+    assert _not_ready(site, version) == waits_for
+    assert reads.read_text(encoding="utf-8").splitlines() == ["None"]
+    assert not [name for name in sys.modules if name.split(".")[0] == TARGET_MODULE]
+
+
+def test_the_check_of_a_scheduled_start_does_not_wait_for_a_destination_that_cannot_be_loaded(
+    destination_site: Site, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """A destination version that this Sync version does not run fails the run, which records it; the start waits for nothing."""
+    site = destination_site
+    version = _held_destination(site, monkeypatch)
+    reads = tmp_path / "schema-reads.txt"
+    monkeypatch.setenv(SCHEMA_READ_LOG, str(reads))
+    monkeypatch.setenv(SCHEMA_READ_REASON, "unreachable")
+    monkeypatch.setattr(loading_module, "installed_sync_version", lambda: "4.0.0")
+
+    assert _not_ready(site, version) is None
+    assert not reads.exists()
+
+
+def test_the_check_of_a_scheduled_start_installs_nothing_and_does_not_wait_for_a_version_the_worker_lacks(
+    destination_site: Site, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    site = destination_site
+    install_adapter_file(
+        site.projection, destination_adapter_file(site.root / "projects" / "1.0.0", version="1.0.0", schema_read=True)
+    )
+    version = _configuration(site)
+    reads = tmp_path / "schema-reads.txt"
+    monkeypatch.setenv(SCHEMA_READ_LOG, str(reads))
+    monkeypatch.setenv(SCHEMA_READ_REASON, "unreachable")
+
+    assert _not_ready(site, version) is None
+    assert not reads.exists()
