@@ -160,7 +160,7 @@ The run through the installed adapter version is T029, blocked on T281.
   `infrahub_sync/plan/problems.py` (line 783): when the run has a `registered_destination`, read
   `human_friendly_id` from the runtime snapshot; otherwise keep reading the adapter's `schema` attribute. Test in
   `tests/plan/test_destination_only_peer.py` with the T002 destination; T001 passes unchanged.
-- [ ] T017 [US1] [#465] Add the peer resolver Protocol (FR-005, step 8): create `infrahub_sync/plan/peer_resolver.py`
+- [x] T017 [US1] [#465] Add the peer resolver Protocol (FR-005, step 8): create `infrahub_sync/plan/peer_resolver.py`
   with `PeerResolver` (`remember(kind, identity, node_id) -> None`, `resolve(*, peer_kind, identity,
   referring_operation_id) -> str`), and change only the import at `infrahub_sync/plan/write_surface.py:23` to use
   it. Add `tests/plan/test_peer_resolver_protocol.py`, which checks with `ty` and at runtime that
@@ -172,6 +172,9 @@ The run through the installed adapter version is T029, blocked on T281.
   `peers` of `apply_planned_operation` with its own resolver class, which is narrower than the Protocol. The
   fix is that annotation in `infrahub_sync/adapters/infrahub.py`, which this specification does not change; the
   import change waits for it (PR #465, or the move of the Infrahub module).
+  Done 2026-12-08: the product owner allowed this one edit under `infrahub_sync/adapters/`. In
+  `infrahub_sync/adapters/infrahub.py`, the `peers` parameter of `apply_planned_operation` is typed with the
+  `PeerResolver` Protocol, and `infrahub_sync/plan/write_surface.py` imports the Protocol. `ty` reports no error.
 
 **Checkpoint**: the P1 path works with a destination passed in directly; T001 passes.
 

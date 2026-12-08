@@ -20,9 +20,9 @@ from infrahub_sync.plan.last_changes import LastChangeCollector
 from infrahub_sync.plan.models import PlanLineageRecord
 
 if TYPE_CHECKING:
-    from infrahub_sync.adapters.infrahub import PeerResolver
     from infrahub_sync.plan.last_changes import LastChange
     from infrahub_sync.plan.models import PlanManifest, PlannedOperation
+    from infrahub_sync.plan.peer_resolver import PeerResolver
 
 
 @runtime_checkable
