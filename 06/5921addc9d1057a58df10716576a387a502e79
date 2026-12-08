@@ -1,0 +1,19 @@
+dev/specs/031-registered-adapters/opsmill-implement-report-phase-14.md
+  s_a92f64a5701aea::t_5eafe58f55cbd9 1-123
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "065921addc9d1057a58df10716576a387a502e79",
+  "prompts": {},
+  "sessions": {
+    "s_a92f64a5701aea": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b6646cdc-761f-49ae-8ecb-fd1a240d5946",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
