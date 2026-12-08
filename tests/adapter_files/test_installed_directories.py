@@ -11,6 +11,7 @@ no longer active and that no stage leases, and never an active version (FR-030c,
 
 from __future__ import annotations
 
+import fcntl
 import os
 from typing import TYPE_CHECKING
 
@@ -221,6 +222,34 @@ def test_the_removal_keeps_a_directory_that_a_stage_leases(tmp_path: Path) -> No
     unpacked_copies.remove_inactive_directories(root, set())
 
     assert _present(root) == set()
+
+
+def test_the_removal_keeps_a_directory_while_its_install_turns_its_lock_into_a_shared_one(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """On Linux, `flock` releases an exclusive lock before it takes the shared one.
+
+    A pre-heat that removes directories in that moment finds `<sha256>.use` free. It must still
+    keep the directory, because the install holds `<sha256>.make` until the lease is shared.
+    """
+    installed: list[str] = []
+    root = tmp_path / "installed"
+    real_share = unpacked_copies.share
+
+    def share_with_a_removal_between(descriptor: int) -> None:
+        fcntl.flock(descriptor, fcntl.LOCK_UN)
+        unpacked_copies.remove_inactive_directories(root, set())
+        real_share(descriptor)
+
+    monkeypatch.setattr(unpacked_copies, "share", share_with_a_removal_between)
+
+    acquired = _acquire(root, "a", installed)
+    try:
+        assert acquired.installed
+        assert _present(root) == {_sha("a")}
+        assert manifest.matches(acquired.path, DEFAULT_ARCHIVE_LIMITS)
+    finally:
+        os.close(acquired.lease)
 
 
 def test_the_removal_removes_what_a_stopped_install_left_unless_its_maker_still_works(tmp_path: Path) -> None:
