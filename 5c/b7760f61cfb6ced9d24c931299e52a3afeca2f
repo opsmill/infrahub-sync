@@ -1,0 +1,101 @@
+docs/docs/readme.mdx
+  s_f029e0e96f516c::t_b3da2d8f9001bf 139
+docs/docs/configuration-package.mdx
+  s_f029e0e96f516c::t_06849ad1922c0d 87
+docs/docs/development/knowledge/sync-architecture.md
+  s_f029e0e96f516c::t_03531b1d2adf22 9,65-66,121,123,126-127,130,145-147,157,159,162
+AGENTS.md
+  s_f029e0e96f516c::t_d6da5539457557 109,113,129-130,168
+tasks/dev.py
+  s_f029e0e96f516c::t_6b47be4f5fd207 1744
+docs/docs/reference/cli.mdx
+  s_f029e0e96f516c::t_5c0cf386a942ef 211-212,576
+  s_f029e0e96f516c::t_6e7214316d5619 774,792,865,1019,1406-1407
+docs/docs/v2-to-v3.mdx
+  s_f029e0e96f516c::t_27eaf3bef36506 259
+infrahub_sync/demo/prepare.py
+  s_f029e0e96f516c::t_6b47be4f5fd207 6
+docs/docs/quickstart-compose.mdx
+  s_f029e0e96f516c::t_b3da2d8f9001bf 176
+docs/docs/tutorials/netbox-to-existing-infrahub.mdx
+  s_f029e0e96f516c::t_27eaf3bef36506 359-360
+docs/docs/reference/sync-http-api.mdx
+  s_f029e0e96f516c::t_c04d71b2da9e99 2520,2580-2581,2637-2639,2745,2787,2796
+  s_f029e0e96f516c::t_58218dfc357216 2020,2039,2043,2209,2276,2303,2433,2476,2505,2511
+  s_f029e0e96f516c::t_554c690491753d 248,251-252,254-255,493,1651,1783,1813,1822
+infrahub_sync/demo/__init__.py
+  s_f029e0e96f516c::t_6b47be4f5fd207 6
+docs/docs/development/knowledge/apply-guard.md
+  s_f029e0e96f516c::t_3ed50e52491c6d 30
+tests/dev_stack/test_compose_valid.py
+  s_f029e0e96f516c::t_d9fe7118c67201 140-141,144-145
+docs/docs/development/knowledge/plan-artifact.md
+  s_f029e0e96f516c::t_3ed50e52491c6d 18
+docs/docs/guides/accounts.mdx
+  s_f029e0e96f516c::t_cb2e2eb32875c2 8,28,78,278-279,491,551,554,557-558
+dev/specs/035-remove-plan-approval/tasks.md
+  s_f029e0e96f516c::t_9f60c86c307a6a 93-97
+docs/docs/development/knowledge/execution-surface.md
+  s_f029e0e96f516c::t_3ed50e52491c6d 177
+docs/docs/reference/durable-product-records.mdx
+  s_f029e0e96f516c::t_5617dfc14c122c 84,214-218,376,379
+  s_f029e0e96f516c::t_6e7214316d5619 315
+docs/docs/development/knowledge/orchestration-prefect.md
+  s_f029e0e96f516c::t_3ed50e52491c6d 117
+docs/docs/compose-deployment.mdx
+  s_f029e0e96f516c::t_27eaf3bef36506 1648-1672
+  s_f029e0e96f516c::t_06849ad1922c0d 293,431-432,868-869,873
+  s_f029e0e96f516c::t_2071bbeaa4afb1 181
+docs/docs/development/knowledge/repository-tour.md
+  s_f029e0e96f516c::t_3ed50e52491c6d 24,63
+docs/docs/development/guides/adding-an-adapter.md
+  s_f029e0e96f516c::t_3ed50e52491c6d 449
+docs/docs/operations/supported-platforms-and-limits.mdx
+  s_f029e0e96f516c::t_b3da2d8f9001bf 57
+docs/docs/tutorials/nautobot-to-existing-infrahub.mdx
+  s_f029e0e96f516c::t_27eaf3bef36506 365-366
+infrahub_sync/cli_accounts.py
+  s_f029e0e96f516c::t_6e7214316d5619 656-657
+docs/docs/development/guidelines/accounts.md
+  s_f029e0e96f516c::t_a3bf9cdcffef91 31-32
+  s_f029e0e96f516c::t_3ed50e52491c6d 19
+changelog/+remove-plan-approval.removed.md
+  s_f029e0e96f516c::t_e945ecf46e6bdb 1
+docs/docs/development/knowledge/planned-write-and-apply.md
+  s_f029e0e96f516c::t_3ed50e52491c6d 564-565
+docs/docs/use-with-an-ai-agent.mdx
+  s_f029e0e96f516c::t_27eaf3bef36506 184
+docs/docs/operations/day-2-operations.mdx
+  s_f029e0e96f516c::t_b3da2d8f9001bf 280-281
+docs/docs/orchestration.mdx
+  s_f029e0e96f516c::t_426d943a5b0548 84-85,257,275,287,382
+  s_f029e0e96f516c::t_0ef98c4fcf94c3 274,276
+docs/docs/development/knowledge/local-accounts.md
+  s_f029e0e96f516c::t_a3bf9cdcffef91 209,278
+docs/docs/kubernetes-deployment.mdx
+  s_f029e0e96f516c::t_4251977bc8d709 287,378-380
+docs/docs/running-a-sync.mdx
+  s_f029e0e96f516c::t_62955286eddfd4 16,18-22,422,425-426,428,464,466-467,540,546-548,843,1019,1026
+infrahub_sync/cli.py
+  s_f029e0e96f516c::t_6e7214316d5619 165,169,3228,3568
+docs/docs/guides/credentials.mdx
+  s_f029e0e96f516c::t_4251977bc8d709 372,377,387
+docs/docs/development/knowledge/configuration-foundation.md
+  s_f029e0e96f516c::t_3ed50e52491c6d 75-76
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "5cb7760f61cfb6ced9d24c931299e52a3afeca2f",
+  "prompts": {},
+  "sessions": {
+    "s_f029e0e96f516c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f5607306-e3e7-4a52-bd7f-4f555dc38226",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
