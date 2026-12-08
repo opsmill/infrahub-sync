@@ -2,7 +2,9 @@
 
 The 12 examples that read from a declared adapter and write to Infrahub convert, and each
 package parses and has no error finding, so it registers with no edit. ``custom_adapter`` and
-``infrahub_to_peering-manager`` are refused with their reasons.
+``infrahub_to_peering-manager`` are refused with their reasons: the declaration of the Peering Manager
+project that the tests hold states the role ``source`` only. With a version that declares the role
+``destination``, ``infrahub_to_peering-manager`` converts (spec 036, FR-021).
 
 Two inputs need help from the person converting them, as a customer would give it:
 
@@ -26,8 +28,10 @@ import yaml
 
 from infrahub_sync.configuration.capabilities import PACKAGED_DECLARATIONS
 from infrahub_sync.configuration.conversion import ConversionResult, convert_v2_configuration
+from infrahub_sync.configuration.conversion_declarations import ConversionDeclarations
 from infrahub_sync.configuration.models import parse_configuration_package
 from infrahub_sync.configuration.validation import collect_findings
+from tests.helpers.installed_destination import PEERINGMANAGER, parsed_destination_declaration
 
 _EXAMPLES = Path(__file__).resolve().parents[1] / "data" / "v2_examples"
 
@@ -59,7 +63,7 @@ REFUSED: dict[str, list[tuple[str, str]]] = {
         ("source.adapter", "custom adapters are not available in this release (INFP-654, planned for 3.0)"),
     ],
     "infrahub_to_peering-manager": [
-        ("destination.name", "V3 does not write to peeringmanager yet; this release writes only to Infrahub"),
+        ("destination.name", "the peeringmanager adapter does not declare the role destination"),
     ],
 }
 
@@ -173,3 +177,21 @@ def test_placeholder_address_without_the_flag_is_refused_as_not_absolute(example
     assert result.package is None
     assert [refusal.location for refusal in result.refusals] == ["/configuration/source/settings/url"]
     assert result.refusals[0].reason.startswith("endpoint-not-absolute: ")
+
+
+def test_the_peering_manager_destination_example_converts_with_a_destination_declaration() -> None:
+    """An active Peering Manager version that declares the role `destination` keeps the destination (SC-005)."""
+    declarations = ConversionDeclarations(destination=parsed_destination_declaration())
+
+    result = convert_v2_configuration(_load("infrahub_to_peering-manager"), {}, declarations=declarations)
+
+    assert result.refusals == ()
+    assert result.package is not None
+    destination = result.package["configuration"]["destination"]
+    assert destination["name"] == PEERINGMANAGER
+    assert destination["credential"] == "peeringmanager-token"
+    assert "token" not in destination["settings"]
+    package = parse_configuration_package(copy.deepcopy(dict(result.package)))
+    assert [
+        finding for finding in collect_findings(package, declarations=declarations) if finding.severity == "error"
+    ] == []

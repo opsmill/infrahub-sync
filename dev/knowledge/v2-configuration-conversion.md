@@ -24,18 +24,25 @@ and
 | `infrahub_sync/configuration/conversion_declarations.py` | Source declarations from the Sync package or the Sync API |
 | `infrahub_sync/cli.py` (`configs convert`) | Reading the file, the visible variables, the declarations, the confirmation and the write |
 
-### Where the source adapter's declaration comes from
+### Where the declarations of the adapters come from
 
 The conversion and `with_live_schema` share a `ConversionDeclarations` instance.
 It uses the declaration of `infrahub` from the Sync package. For that built-in adapter,
 conversion needs no Sync API. The generic REST API adapter left the Sync package (spec 031, T282).
 
-For any other source, the declaration comes from the Sync API. `declarations_from_api` lists the adapters with
-`iter_adapters` and looks for the active version of the named source. If that version supports
-the Sync API version, it reads the declaration with `get_adapter_version`. An unsupported active
+For any other source, and for any destination other than `infrahub` (spec 036, FR-021), the
+declaration comes from the Sync API. `declarations_from_api` lists the adapters with
+`iter_adapters` and looks for the active version of the named source and destination. If that
+version supports the Sync API version, it reads the declaration with `get_adapter_version`; one
+adapter that is both the source and the destination is read once. An unsupported active
 version stops the command with status 1, even if a kept version would be compatible. Without an
-active version the conversion refuses the source as an unregistered adapter and lists the known
-names. Registration also requires an active version for these sources.
+active version the conversion refuses the adapter as an unregistered adapter and lists the known
+names. Registration also requires an active version for these adapters.
+
+The conversion refuses a destination whose declaration does not state the role `destination`.
+It reads no destination schema for another destination: `configs convert` calls
+`with_live_schema` only for an Infrahub destination, and the first plan checks the schema of
+the other destinations.
 
 When a declaration requires an API lookup, a missing address, an unreachable Sync API or a
 refused request produces a client error with a hint that names the Sync API.

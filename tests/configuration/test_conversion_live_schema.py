@@ -10,6 +10,7 @@ import pytest
 from infrahub_sync.configuration import conversion_live_schema
 from infrahub_sync.configuration.capabilities import PACKAGED_DECLARATIONS, DestinationSchemaReadError
 from infrahub_sync.configuration.conversion import ConversionResult
+from infrahub_sync.configuration.conversion_declarations import ConversionDeclarations
 from infrahub_sync.configuration.conversion_live_schema import (
     fill_default_ip_namespaces,
     read_live_destination_schema,
@@ -17,6 +18,7 @@ from infrahub_sync.configuration.conversion_live_schema import (
 )
 from infrahub_sync.runtime_schema.domain import normalize_destination_schema
 from tests.declaration_sources import use_adapter_code
+from tests.helpers.installed_destination import PEERINGMANAGER, parsed_destination_declaration
 
 if TYPE_CHECKING:
     from infrahub_sync.configuration.models import ConfigurationPackage
@@ -190,6 +192,21 @@ def test_schema_read_sends_no_token_and_names_no_credential(monkeypatch: pytest.
     assert seen["branch"] == "main"
     assert original.package is not None
     assert original.package["configuration"]["destination"]["credential"] == "infrahub-token"
+
+
+def test_a_destination_with_no_schema_read_in_sync_is_not_read() -> None:
+    """`configs convert` fills only for Infrahub; Sync holds no schema read of an installed destination (FR-021)."""
+    package = _result().package or {}
+    package["configuration"]["destination"] = {
+        "name": PEERINGMANAGER,
+        "settings": {"url": "https://peering.example.com", "auth_method": "none"},
+    }
+    declarations = ConversionDeclarations(destination=parsed_destination_declaration())
+
+    with pytest.raises(DestinationSchemaReadError) as caught:
+        read_live_destination_schema(package, declarations=declarations)
+
+    assert caught.value.reason == "unconfigured"
 
 
 @pytest.mark.parametrize(("declared", "expected"), [("feature-x", "feature-x"), (5, "main"), ("", "main")])

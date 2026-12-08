@@ -228,12 +228,12 @@ Independent test: the acceptance scenarios of User Story 4 with the T002 destina
 
 Independent test: the acceptance scenarios of User Story 5 with a fake Sync API reader.
 
-- [ ] T025 [P] [US5] Test the converter (FR-021, SC-005) in `tests/configuration/test_conversion.py` and
+- [X] T025 [P] [US5] Test the converter (FR-021, SC-005) in `tests/configuration/test_conversion.py` and
   `tests/configuration/test_conversion_declarations.py`: with an active `peeringmanager` version that declares the
   destination facts, a v2 configuration with a Peering Manager destination converts, reads no destination schema,
   and registers with no error finding; with a role `source` declaration, the refusal says that the adapter does not
   declare the role `destination`; an Infrahub destination still gets the live-schema fill.
-- [ ] T026 [US5] Implement T025 (step 7): `declarations_from_api`
+- [X] T026 [US5] Implement T025 (step 7): `declarations_from_api`
   (`infrahub_sync/configuration/conversion_declarations.py:109-135`) reads the active versions of the source and
   the destination; `ConversionDeclarations.get` returns the destination declaration; in
   `infrahub_sync/configuration/conversion.py` remove `_ONLY_DESTINATION` (line 321) and the refusal at line 503,

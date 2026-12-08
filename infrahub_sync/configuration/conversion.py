@@ -300,25 +300,8 @@ _ENV_VARS_SUFFIX = "_env_vars"
 # The v2 adapters that read ``<setting>_env_vars`` from the file: the generic REST adapter
 # and Peering Manager, which is built on it and only changes the default names.
 _ENV_VARS_ADAPTERS = frozenset({"genericrestapi", "peeringmanager"})
-# The source adapters that the v2 Sync package bundled. A v2 configuration names them, so the
-# conversion knows each of them as an adapter even when its declaration is not available here.
-_V2_BUNDLED_ADAPTERS = frozenset(
-    {
-        "aci",
-        "genericrestapi",
-        "ipfabricsync",
-        "msgraphsync",
-        "nautobot",
-        "netbox",
-        "peeringmanager",
-        "prometheus",
-        "slurpitsync",
-        "webex",
-    }
-)
 _ADAPTER_BLOCK_KEYS = frozenset({"name", "adapter", "settings"})
 _CREDENTIAL_KEY = "credential"
-_ONLY_DESTINATION = "infrahub"
 _CUSTOM_ADAPTER_REASON = "custom adapters are not available in this release (INFP-654, planned for 3.0)"
 _PLACEHOLDER_REASON = (
     "v2 did not read this setting from the environment and used the placeholder text as its value; "
@@ -447,6 +430,19 @@ def v2_source_name(data: object) -> str:
     return cast("str", cast("Mapping[str, Any]", data)["source"]["name"])
 
 
+def v2_destination_name(data: object) -> str:
+    """Return the destination adapter name of a parsed v1 or v2 ``config.yml``.
+
+    The command reads the declaration of this adapter before the conversion when it is not
+    Infrahub (spec 036, FR-021).
+
+    Raises:
+        ConversionInputError: ``data`` is a V3 package or not a v1 or v2 configuration.
+    """
+    _check_shape(cast("Mapping[str, Any]", data))
+    return cast("str", cast("Mapping[str, Any]", data)["destination"]["name"])
+
+
 def _check_shape(data: Mapping[str, Any]) -> None:
     """Refuse input that is not a v1 or v2 configuration, naming the first location that fails."""
     if not isinstance(data, dict):
@@ -496,15 +492,14 @@ def _convert_adapter(
     name: str = block["name"]
     converted: dict[str, Any] = {"name": name}
     capabilities = find_adapter_capabilities(name, declarations=report.declarations)
-    # The conversion reads the declaration of the source adapter only (research R18). A maintained
-    # adapter that left the Sync package has no declaration here as a destination, and is refused for
-    # its role, as it was while the Sync package held it.
-    known = capabilities is not None or name in _V2_BUNDLED_ADAPTERS
-    if role == "destination" and name != _ONLY_DESTINATION and known:
-        report.refusals.append(RefusalEntry(f"{role}.name", _destination_reason(name), name))
-    elif capabilities is None:
+    # The declarations hold the declaration of the active version of the source adapter and of a
+    # destination adapter other than Infrahub (spec 036, FR-021). A destination is refused only when
+    # its declaration does not state the role ``destination``; its schema is checked at the first plan.
+    if capabilities is None:
         reason = _not_registered_reason(name, report.declarations.names())
         report.refusals.append(RefusalEntry(f"{role}.name", reason, name))
+    elif role == "destination" and "destination" not in capabilities.roles:
+        report.refusals.append(RefusalEntry(f"{role}.name", _destination_reason(name), name))
     adapter = block.get("adapter")
     if adapter is not None:
         if capabilities is not None and _is_bundled_module(adapter, name):
@@ -550,7 +545,7 @@ def _not_registered_reason(name: str, known: Iterable[str]) -> str:
 
 
 def _destination_reason(name: str) -> str:
-    return f"V3 does not write to {name} yet; this release writes only to Infrahub"
+    return f"the {name} adapter does not declare the role destination"
 
 
 def _printable(value: object) -> str | None:

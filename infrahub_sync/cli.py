@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import logging
 import os
@@ -30,7 +31,7 @@ from pydantic import ValidationError
 
 from infrahub_sync import cli_accounts, cli_adapters, cli_credentials, cli_session
 from infrahub_sync.account_roles import permission_requirement
-from infrahub_sync.adapter_files.declaration import AdapterDeclarationError
+from infrahub_sync.adapter_files.declaration import INFRAHUB_ADAPTER_NAME, AdapterDeclarationError
 from infrahub_sync.client import (
     APIError,
     ApplyRunRequest,
@@ -82,7 +83,9 @@ from infrahub_sync.client.models import (
 from infrahub_sync.configuration.conversion import (
     ConversionInputError,
     ConversionResult,
+    NoteEntry,
     convert_v2_configuration,
+    v2_destination_name,
     v2_source_name,
     visible_v2_variables,
 )
@@ -1094,28 +1097,47 @@ def _with_live_schema(
     return filled, filled.package
 
 
-def _v2_source(path: Path, data: object) -> str:
-    """Return the source adapter name of a v1 or v2 configuration; other input exits 2."""
+def _live_schema_result(
+    path: Path, result: ConversionResult, declarations: ConversionDeclarations, destination_name: str
+) -> tuple[ConversionResult, Mapping[str, Any]]:
+    """Apply --live-schema: fill IP namespaces for an Infrahub destination, or note that it does nothing.
+
+    The schema of a destination other than Infrahub is checked at the first plan (spec 036, FR-021).
+    """
+    if destination_name == INFRAHUB_ADAPTER_NAME:
+        return _with_live_schema(path, result, declarations)
+    note = NoteEntry(
+        f"--live-schema reads only the schema of an Infrahub destination; "
+        f"the {destination_name} schema is checked at the first plan"
+    )
+    noted = dataclasses.replace(result, notes=(*result.notes, note))
+    return noted, cast("Mapping[str, Any]", noted.package)
+
+
+def _v2_adapters(path: Path, data: object) -> tuple[str, str]:
+    """Return the source and destination adapter names of a v1 or v2 configuration; other input exits 2."""
     try:
-        return v2_source_name(data)
+        return v2_source_name(data), v2_destination_name(data)
     except ConversionInputError as error:
         _convert_fail(f"error: {path.name} cannot be converted: {error}", 2)
 
 
-def _conversion_declarations(ctx: typer.Context, source_name: str) -> ConversionDeclarations:
-    """Return the declarations that the conversion reads (spec 031, research R18).
+def _conversion_declarations(ctx: typer.Context, source_name: str, destination_name: str) -> ConversionDeclarations:
+    """Return the declarations that the conversion reads (spec 031, research R18; spec 036, FR-021).
 
-    The declaration of the source adapter comes from the Sync API, except for the adapters that are
-    part of Sync: their declarations always come from the Sync package (FR-022b). The option
-    ``--adapter-file`` is removed with the adapter file (T220, T222).
+    The declarations of the source adapter and of the destination adapter come from the Sync API,
+    except for the adapters that are part of Sync: their declarations always come from the Sync
+    package (FR-022b). A configuration with no other adapter needs no Sync API.
     """
-    if not needs_declaration(source_name):
+    read = [name for name in dict.fromkeys((source_name, destination_name)) if needs_declaration(name)]
+    if not read:
         return ConversionDeclarations()
-    hint = f"configs convert reads the declaration of the {source_name} adapter from the Sync API"
+    adapters = f"{read[0]} adapter" if len(read) == 1 else f"{read[0]} and {read[1]} adapters"
+    hint = f"configs convert reads the declaration of the {adapters} from the Sync API"
     with _client_errors(hint=lambda _: hint):
         client = _client(ctx)
         try:
-            return declarations_from_api(client, source_name)
+            return declarations_from_api(client, source_name, destination=destination_name)
         except AdapterDeclarationError:
             raise ProtocolError(_GET_ADAPTER_VERSION) from None
         except NoSupportedAdapterVersionError as error:
@@ -1184,32 +1206,37 @@ def configs_convert(  # pylint: disable=too-many-arguments
         None, "--source-url", help="The source address. Overrides the file and the v2 variables."
     ),
     destination_url: str | None = typer.Option(
-        None, "--destination-url", help="The Infrahub address. Overrides the file and the v2 variables."
+        None, "--destination-url", help="The destination address. Overrides the file and the v2 variables."
     ),
     live_schema: bool = typer.Option(
         False,  # noqa: FBT003
         "--live-schema",
-        help="Read the Infrahub schema, without a token, and map an unmapped IP namespace to 'default'.",
+        help=(
+            "Read the Infrahub schema, without a token, and map an unmapped IP namespace to 'default'. "
+            "Only for an Infrahub destination."
+        ),
     ),
 ) -> None:
     """Convert a v1 or v2 config.yml into a V3 configuration package.
 
     \b
-    The command reads the declaration of the source adapter, which states the
-    settings the adapter accepts and its credentials: the declaration of the
-    active version of the adapter in the Sync API, read with the address and
-    the token of every other command. The Infrahub adapter is part of Sync: a
-    configuration whose source is Infrahub needs no Sync API. A source adapter
-    that has no active version in the Sync API is refused. An Adapter Manager
-    can install it with `infrahub-sync adapters install`.
+    The command reads the declarations of the source adapter and of the
+    destination adapter, which state the settings each adapter accepts and its
+    credentials: the declaration of the active version of each adapter in the
+    Sync API, read with the address and the token of every other command. The
+    Infrahub adapter is part of Sync: a configuration whose source and
+    destination are Infrahub needs no Sync API. An adapter that has no active
+    version in the Sync API is refused. An Adapter Manager can install it with
+    `infrahub-sync adapters install`.
 
     \b
     The command never prints or reads a credential value. With --live-schema
-    it also reads the Infrahub schema without a token and maps each IP
-    namespace that a uniqueness constraint needs and config.yml does not map
-    to the 'default' namespace, where v2 wrote it. It prints a report, asks
-    before it writes, and writes nothing without a terminal unless --yes is
-    given.
+    and an Infrahub destination, it also reads the Infrahub schema without a
+    token and maps each IP namespace that a uniqueness constraint needs and
+    config.yml does not map to the 'default' namespace, where v2 wrote it. The
+    schema of another destination is not read: the first plan checks it. It
+    prints a report, asks before it writes, and writes nothing without a
+    terminal unless --yes is given.
 
     \b
     The package names one stored credential in each block that uses
@@ -1227,7 +1254,7 @@ def configs_convert(  # pylint: disable=too-many-arguments
     Exit status 1, nothing written, when the configuration has any of:
     - a source or destination name that is not a registered adapter
     - a custom adapter (INFP-654, planned for 3.0)
-    - a destination other than Infrahub
+    - a destination adapter whose declaration does not state the role destination
     - a setting the registered adapter does not accept
     - an `auth_method` value v2 did not accept
     - a placeholder v2 did not read
@@ -1243,8 +1270,8 @@ def configs_convert(  # pylint: disable=too-many-arguments
     - there is no terminal and --yes is not given
     - the package cannot be written
     - the Sync API cannot be reached or refuses the request
-    - no registered version of the source adapter supports the version of the
-      Sync API
+    - the active version of the source or destination adapter does not
+      support the version of the Sync API
 
     \b
     Exit status 2 when:
@@ -1255,7 +1282,7 @@ def configs_convert(  # pylint: disable=too-many-arguments
     - the Sync API address or token is missing or invalid
     """
     data = _read_v2_configuration(path)
-    source_name = _v2_source(path, data)
+    source_name, destination_name = _v2_adapters(path, data)
     target = output if output is not None else path.parent / "package.yml"
     if not target.parent.is_dir():
         _convert_fail(f"error: the directory of {target} does not exist", 2)
@@ -1265,7 +1292,7 @@ def configs_convert(  # pylint: disable=too-many-arguments
         _convert_fail(f"error: --output {target} is the input file {path}; choose another path", 1)
     if target.exists() and not force:
         _convert_fail(f"{target} exists; pass --force to replace it", 1)
-    declarations = _conversion_declarations(ctx, source_name)
+    declarations = _conversion_declarations(ctx, source_name, destination_name)
     try:
         result = convert_v2_configuration(
             cast("Mapping[str, Any]", data),
@@ -1281,7 +1308,7 @@ def configs_convert(  # pylint: disable=too-many-arguments
         raise typer.Exit(1)
     package = result.package
     if live_schema:
-        result, package = _with_live_schema(path, result, declarations)
+        result, package = _live_schema_result(path, result, declarations, destination_name)
     _echo_lines([*report_lines(path.name, cast("dict[str, Any]", data)["name"], result), ""])
     if not yes:
         if not _stdin_is_terminal():
