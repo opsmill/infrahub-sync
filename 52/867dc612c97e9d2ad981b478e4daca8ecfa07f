@@ -1,0 +1,47 @@
+tests/adapter_files/test_wheel_metadata.py
+  s_a92f64a5701aea::t_f61086abfe5b6b 32,262-282
+  s_a92f64a5701aea::t_bf91cfac6b12c5 283-284
+docs/docs/adapters/git-runtime.md
+  s_a92f64a5701aea::t_49cf01d292d37d 43-44
+docs/docs/adapters/managing-adapters.mdx
+  s_a92f64a5701aea::t_49cf01d292d37d 182-183
+docs/docs/kubernetes-deployment.mdx
+  s_a92f64a5701aea::t_49cf01d292d37d 458-459
+  s_a92f64a5701aea::t_4643adbf106301 456
+infrahub_sync/adapter_files/wheel_metadata.py
+  s_a92f64a5701aea::t_7bb6d9dcbe3675 181-184,186-190,192-199,203-204,223-228,230,417,424-425,431,448-450
+  s_a92f64a5701aea::t_b145eb6b3855cb 53
+infrahub_sync/client/client.py
+  s_a92f64a5701aea::t_49cf01d292d37d 131-132
+docs/docs/development/knowledge/repository-tour.md
+  s_a92f64a5701aea::t_49cf01d292d37d 495
+docs/docs/compose-deployment.mdx
+  s_a92f64a5701aea::t_49cf01d292d37d 677-678
+docs/docs/reference/sync-http-api.mdx
+  s_a92f64a5701aea::t_49cf01d292d37d 783-784,865
+tests/service/test_adapter_install_adapter_source.py
+  s_a92f64a5701aea::t_f61086abfe5b6b 20,32,37,698-725
+  s_a92f64a5701aea::t_21c24ba2810a4a 726-727
+docs/docs/adapters/authoring-adapters.mdx
+  s_a92f64a5701aea::t_49cf01d292d37d 187
+infrahub_sync/service/adapter_source_install.py
+  s_a92f64a5701aea::t_b145eb6b3855cb 55-56,159,199-200,205,214,239,268-269,271-275,284
+AGENTS.md
+  s_a92f64a5701aea::t_49cf01d292d37d 111
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "52867dc612c97e9d2ad981b478e4daca8ecfa07f",
+  "prompts": {},
+  "sessions": {
+    "s_a92f64a5701aea": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b6646cdc-761f-49ae-8ecb-fd1a240d5946",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
