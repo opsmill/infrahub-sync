@@ -47,6 +47,7 @@ import { PackageDropArea } from "./PackageDropArea";
 import {
   blockCredentials,
   blockingNamesake,
+  checkedAgainst,
   checkedCredential,
   declaredContent,
   defaultBranch,
@@ -402,6 +403,8 @@ export function PackageReview({
 
   const name = config.data?.name ?? configId;
   const configuration = content?.configuration;
+  /** Only the destination adapter named `infrahub` has branches (spec 036, FR-012). */
+  const hasBranches = (configuration?.destination?.name ?? "infrahub") === "infrahub";
   const rename = isNew ? undefined : renameText(config.data?.name, configuration?.name);
   const title = isNew
     ? NEW_CONFIGURATION_TITLE
@@ -537,7 +540,9 @@ export function PackageReview({
                   : !comparisonReady
                     ? "Register is available once the newest version is read."
                     : refusal
-                      ? "Change the validation branch to validate again."
+                      ? hasBranches
+                        ? "Change the validation branch to validate again."
+                        : "Fix the package, then drop it again."
                       : ((result && readFailureHint(result.destination_read)) ??
                         "Fix the findings, then drop the package again.")
       }
@@ -610,32 +615,34 @@ export function PackageReview({
             )}
           </section>
 
-          <Field
-            id="review-branch"
-            label="Validation branch"
-            hint="The destination schema on this branch is checked. Leave empty to use main."
-          >
-            <input
+          {hasBranches && (
+            <Field
               id="review-branch"
-              className={cn(INPUT, "font-mono")}
-              value={branch}
-              // Register reads the branch's check and the reason when it is pressed, so neither
-              // changes while the configuration is read again.
-              readOnly={sent !== undefined || checkedBranch === null || preparing}
-              onChange={(e) => setBranch(e.target.value)}
-              autoComplete="off"
-              autoCapitalize="none"
-              autoCorrect="off"
-              spellCheck={false}
-              aria-describedby="review-branch-hint"
-            />
-          </Field>
+              label="Validation branch"
+              hint="The destination schema on this branch is checked. Leave empty to use main."
+            >
+              <input
+                id="review-branch"
+                className={cn(INPUT, "font-mono")}
+                value={branch}
+                // Register reads the branch's check and the reason when it is pressed, so neither
+                // changes while the configuration is read again.
+                readOnly={sent !== undefined || checkedBranch === null || preparing}
+                onChange={(e) => setBranch(e.target.value)}
+                autoComplete="off"
+                autoCapitalize="none"
+                autoCorrect="off"
+                spellCheck={false}
+                aria-describedby="review-branch-hint"
+              />
+            </Field>
+          )}
 
           <ValidationResult
             check={result}
             content={content}
             kind={kind}
-            branch={effectiveBranch}
+            branch={hasBranches ? effectiveBranch : undefined}
             validating={validating}
             pendingText={queued && result === undefined ? pendingCheckText(jobData) : undefined}
             failedText={jobData?.state === "failed" ? (jobData.message ?? undefined) : undefined}
@@ -765,7 +772,8 @@ export function ValidationResult({
   /** The package of the check, which gives the name of the stored credential of a finding. */
   content?: DeclaredContent;
   kind?: ReturnType<typeof resultKind>;
-  branch: string;
+  /** The Infrahub branch of the check; `undefined` for a destination without branches (spec 036, FR-012). */
+  branch?: string;
   validating: boolean;
   /** What a destination check job that has not ended shows instead of the validating text (spec 036). */
   pendingText?: string;
@@ -808,7 +816,7 @@ export function ValidationResult({
           <Notice
             tone="warning"
             role="status"
-            title={`${plural(warnings.length, "warning", "warnings")} against branch ${branch}`}
+            title={`${plural(warnings.length, "warning", "warnings")} against ${checkedAgainst(branch)}`}
           >
             <FindingList findings={warnings} />
           </Notice>
@@ -825,7 +833,7 @@ export function ValidationResult({
     <Notice
       tone="danger"
       role="status"
-      title={`${plural(check.total_findings, "finding", "findings")} against branch ${branch}`}
+      title={`${plural(check.total_findings, "finding", "findings")} against ${checkedAgainst(branch)}`}
       action={
         aboutCredentials && !locked ? (
           <Button size="xs" variant="ghost" className="-my-1" onPress={onRetry}>

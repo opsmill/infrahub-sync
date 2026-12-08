@@ -299,7 +299,11 @@ export function blockingNamesake(options: {
   return otherNamesake(options.namesakes, options.ownConfigId);
 }
 
-export const validatingText = (branch: string) => `Validating against branch ${branch}…`;
+/** What a check is judged against: an Infrahub branch, or the destination when it has no branches (spec 036, FR-012). */
+export const checkedAgainst = (branch?: string) =>
+  branch === undefined ? "the destination" : `branch ${branch}`;
+
+export const validatingText = (branch?: string) => `Validating against ${checkedAgainst(branch)}…`;
 
 /** Whether a check answered with a destination check job rather than with its findings (spec 036). */
 export const isQueuedCheck = (
@@ -315,7 +319,7 @@ export function pendingCheckText(job: DestinationCheck | undefined): string {
   return "Waiting for a sync worker…";
 }
 
-export const validText = (branch: string) => `Valid against branch ${branch}`;
+export const validText = (branch?: string) => `Valid against ${checkedAgainst(branch)}`;
 
 export const unchangedText = (version: number) =>
   `This package is the same as version ${version}. No new version was registered.`;

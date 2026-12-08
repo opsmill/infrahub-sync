@@ -536,5 +536,50 @@ describe("PackageRegistration with a destination without branches", () => {
     expect(await screen.findByText("Waiting for a sync worker…")).toBeTruthy();
     expect(checks[1].get("destination")).toBe("true");
     expect(checks[1].has("branch")).toBe(false);
+    // Spec 036, FR-012: a destination without branches has no branch to type.
+    expect(screen.queryByLabelText("Validation branch")).toBeNull();
+    expect(screen.queryByText(/branch/i)).toBeNull();
+  });
+});
+
+describe("ValidationResult of a destination without branches", () => {
+  it("names the destination and no branch while it validates", () => {
+    render(<ValidationResult validating failed={false} locked={false} onRetry={vi.fn()} />);
+
+    expect(screen.getByText("Validating against the destination…")).toBeTruthy();
+  });
+
+  it("names the destination and no branch for a valid package", () => {
+    render(
+      <ValidationResult
+        check={{ ...check, total_findings: 0, findings: [] }}
+        content={content}
+        kind="valid"
+        validating={false}
+        failed={false}
+        locked={false}
+        onRetry={vi.fn()}
+      />
+    );
+
+    expect(screen.getByText("Valid against the destination")).toBeTruthy();
+  });
+
+  it("names the destination and no branch above the findings", async () => {
+    await show(
+      <ValidationResult
+        check={check}
+        content={content}
+        kind="findings"
+        validating={false}
+        failed={false}
+        locked={false}
+        onRetry={vi.fn()}
+      />,
+      { canManageCredentials: false }
+    );
+
+    expect(screen.getByText("2 findings against the destination")).toBeTruthy();
+    expect(screen.queryByText(/branch/)).toBeNull();
   });
 });
