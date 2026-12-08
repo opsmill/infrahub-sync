@@ -1788,7 +1788,6 @@ def test_confirmation_schema_errors_and_openapi_contract(
         "/runs/{run_id}/verify",
         "/runs/{run_id}/apply",
         "/runs/{run_id}/resume",
-        "/runs/{run_id}/approve",
         "/runs/{run_id}/cancel",
         "/health",
         "/version",
@@ -1813,6 +1812,36 @@ def test_confirmation_schema_errors_and_openapi_contract(
     }
     assert {"200", "201", "403", "409", "413", "503"} <= set(paths["/adapters/install/file"]["post"]["responses"])
     assert "post" not in paths["/adapters"]
+
+
+def test_approve_route_is_gone(
+    service_api: tuple[TestClient, ProductProjection, _FakeOrchestration],
+) -> None:
+    """Spec 035: the plan approval route is removed, so the Sync API answers it as an unknown route."""
+    client, projection, orchestration = service_api
+    run_id = _create(client).json()["run"]["run_id"]
+    plan = _publish_plan(projection, run_id)
+    _settle_open_executions(projection, run_id)
+
+    response = client.post(
+        f"/runs/{run_id}/approve",
+        headers={**AUTH, "Idempotency-Key": "approve-removed"},
+        json={"expected_checksum": plan.checksum},
+    )
+
+    assert response.status_code == 404
+    assert [parameters["stage"] for parameters, _ in orchestration.submissions] == ["plan"]
+
+
+def test_the_openapi_document_has_no_approve_route_under_runs(
+    service_api: tuple[TestClient, ProductProjection, _FakeOrchestration],
+) -> None:
+    """Spec 035: no route under ``/runs`` ends with ``/approve``."""
+    client, _, _ = service_api
+
+    paths = client.get("/openapi.json").json()["paths"]
+
+    assert [path for path in paths if path.startswith("/runs") and path.endswith("/approve")] == []
 
 
 def test_version_is_unauthenticated_and_declares_the_unstable_api_and_sdk(

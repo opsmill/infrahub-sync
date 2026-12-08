@@ -289,59 +289,6 @@ def test_a_format_4_plan_is_still_verified(tmp_path: Path) -> None:
     assert failures == []
 
 
-def test_a_format_4_plan_is_still_approved_by_checksum(tmp_path: Path) -> None:
-    """The Sync API approves a format 4 plan by the checksum of its saved plan (FR-012)."""
-    pytest.importorskip("prefect")
-    pytest.importorskip("fastapi")
-    # The Sync service's apply guard imports psycopg, which the Python 3.10 profile does not install.
-    pytest.importorskip("psycopg")
-    from fastapi.testclient import TestClient
-
-    from infrahub_sync.product_store import local_product_projection
-    from infrahub_sync.service import flow as service_flow
-    from infrahub_sync.service.app import create_app
-    from infrahub_sync.service.service import PLAN_ARTIFACT_ID, RunService
-    from tests.configuration.validation_packages import DESTINATION_CREDENTIAL, SOURCE_CREDENTIAL
-    from tests.helpers.stored_credentials import create_stored_credential_names
-    from tests.service import test_approval
-    from tests.service.accounts import seed_accounts
-
-    _format_4_plan(tmp_path)
-    saved = read_saved_plan(sync_name=SYNC_NAME, run_id=RUN_ID, base_directory=tmp_path)
-    assert saved.manifest.format_version == 4
-    assert saved.checksum_ok is True
-    checksum = saved.manifest.plan_checksum
-
-    projection = local_product_projection((tmp_path / "service").resolve())
-    resolver = seed_accounts(projection, {"owner": {"token": test_approval.OWNER_TOKEN}}).resolver
-    # The package of the approval tests names two stored credentials.
-    create_stored_credential_names(projection, SOURCE_CREDENTIAL, DESTINATION_CREDENTIAL)
-    version = projection.create_configuration(test_approval._registered_package())
-    test_approval._stored_run(projection, version, publish=False)
-    projection.publish_artifact(
-        test_approval.RUN_ID,
-        artifact_id=PLAN_ARTIFACT_ID,
-        kind="saved-plan-review",
-        media_type="application/json",
-        data=service_flow._review_document(test_approval.RUN_ID, saved).model_dump_json().encode(),
-    )
-    service = RunService(projection, test_approval._RecordingOrchestration(), secrets=resolver.secret_values)
-    client = TestClient(create_app(service, resolver))
-
-    response = client.post(
-        f"/runs/{test_approval.RUN_ID}/approve",
-        headers={"Authorization": f"Bearer {test_approval.OWNER_TOKEN}", "Idempotency-Key": "approve-format-4"},
-        json={"expected_checksum": checksum, "reason": "reviewed format 4 plan"},
-    )
-
-    assert response.status_code == 200, response.text
-    assert response.json()["run"]["approval"]["plan_checksum"] == checksum
-    stored = projection.lookup_run(test_approval.RUN_ID).value
-    assert stored is not None
-    assert stored.approval is not None
-    assert stored.approval.plan_checksum == checksum
-
-
 @pytest.mark.parametrize("start_after", [None, 0], ids=["apply", "resume"])
 def test_a_format_4_plan_is_still_applied_and_resumed(tmp_path: Path, start_after: int | None) -> None:
     directory = _format_4_plan(tmp_path)

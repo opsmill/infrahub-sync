@@ -240,27 +240,6 @@ def _planned_run(phase: str = "planned") -> ProductRun:
     return _run().model_copy(update={"finished_at": None, "outcome": None, "phase": phase})
 
 
-def test_record_approval_stores_the_approval_and_completes_the_receipt_once(backend: _Backend) -> None:
-    store = backend.make_store()
-    store.create(_planned_run())
-    receipt = _reserved(store, 1)
-    approval = _approval()
-
-    stored = store.record_approval(
-        "run-001", approval, receipt, _APPROVED_RESPONSE, updated_at=datetime.now(timezone.utc)
-    )
-
-    assert stored is True
-    loaded = store.lookup("run-001").value
-    assert loaded is not None
-    assert loaded.approval == approval
-    completed = _stored_receipt(store, receipt)
-    assert completed.state == "accepted"
-    assert completed.response_status == 200
-    assert completed.response_body == _APPROVED_RESPONSE
-    assert completed.flow_run_id is None
-
-
 def test_a_second_record_approval_reports_already_approved_and_keeps_the_first(backend: _Backend) -> None:
     store = backend.make_store()
     store.create(_planned_run())
@@ -409,24 +388,6 @@ def _interrupted_run(store: SQLiteRunStore | PostgreSQLRunStore, phase: str) -> 
     """``run-001`` after its admitted write stopped part-way: it requires reconciliation and nothing runs."""
     store.create(_planned_run(phase).model_copy(update={"reconciliation_required": True}))
     _admit_apply(store, submitted=False)
-
-
-@pytest.mark.parametrize("phase", ["interrupted", "failed"])
-def test_record_approval_stores_the_approval_of_a_resumable_run(backend: _Backend, phase: str) -> None:
-    """Spec 016 FR-019: a run whose write stopped part-way can be approved, so it can be resumed."""
-    store = backend.make_store()
-    _interrupted_run(store, phase)
-    receipt = _reserved(store, 1)
-
-    stored = store.record_approval(
-        "run-001", _approval(), receipt, _APPROVED_RESPONSE, updated_at=datetime.now(timezone.utc)
-    )
-
-    assert stored is True
-    loaded = store.lookup("run-001").value
-    assert loaded is not None
-    assert loaded.approval == _approval()
-    assert _stored_receipt(store, receipt).response_status == 200
 
 
 def test_record_approval_refuses_a_cancelled_run_that_requires_reconciliation(backend: _Backend) -> None:

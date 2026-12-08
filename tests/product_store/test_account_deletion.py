@@ -231,7 +231,7 @@ def test_the_name_of_a_deleted_account_can_be_given_to_a_new_account(projection:
 def _seed_records_of_the_account(projection: ProductProjection) -> tuple[Any, dict[str, str]]:
     """Seed, through the routes of the Sync API, every kind of record that the account can make.
 
-    The account registers a configuration, starts a run, replays the same request, and approves a
+    The account registers a configuration, starts a run, replays the same request, and verifies a
     planned run; one reason holds its name. Return the HTTP client and the header of an
     administrator who is not the account.
     """
@@ -319,12 +319,12 @@ def _seed_records_of_the_account(projection: ProductProjection) -> tuple[Any, di
         media_type="application/json",
         data=plan.model_dump_json().encode(),
     )
-    approved = client.post(
-        "/runs/run-planned-001/approve",
-        headers={**zelda, "Idempotency-Key": "approve-1"},
-        json={"expected_checksum": "c" * 64, "reason": f"checked by {_NAME}"},
+    verified = client.post(
+        "/runs/run-planned-001/verify",
+        headers={**zelda, "Idempotency-Key": "verify-1"},
+        json={"reason": f"checked by {_NAME}"},
     )
-    assert approved.status_code == 200, approved.text
+    assert verified.status_code == 202, verified.text
     projection.create_account_session(zelda_id.account_id, digest=_digest("session"), now=_T0)
     projection.record_sign_in_failure(_NAME, now=_T0)
     return client, root
@@ -374,9 +374,10 @@ def test_after_a_deletion_the_name_is_stored_only_in_typed_text_and_no_other_rec
     assert found - {in_answers} <= _FREE_TEXT_COLUMNS, found
     assert all(path and path[-1] in _FREE_TEXT_KEYS for path in answer_paths), answer_paths
     # The exception is real: the reasons typed with the name keep it.
-    assert ("product_runs", "approval_reason") in found
+    assert ("mutation_receipts", "reason") in found
     assert ("configuration_versions", "registration_reason") in found
-    assert answer_paths == {("run", "approval", "reason")}
+    # A stored answer of a run stage does not repeat the reason of the request.
+    assert answer_paths == set()
 
 
 def test_the_search_reads_every_table_and_every_column_that_the_schema_declares() -> None:

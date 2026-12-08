@@ -27,7 +27,6 @@ from infrahub_sync.service.settings import (
     ADMIN_ACCOUNT_PASSWORD_ENV,
     ADMIN_ACCOUNT_TOKEN_ENV,
     PASSWORD_MIN_LENGTH,
-    REQUIRE_APPROVAL_ENV,
 )
 from tests.configuration.validation_packages import package_data
 from tests.service.account_api import (
@@ -569,7 +568,6 @@ def _mutate(api: AccountApi, headers: dict[str, str], run_id: str, action: str, 
     ``AccountApi.call``.
     """
     bodies: dict[str, dict[str, Any]] = {
-        "approve": {"expected_checksum": _CHECKSUM, "reason": "reviewed"},
         "apply": {"expected_checksum": _CHECKSUM, "confirm_writes": True},
         "cancel": {"reason": "no longer needed"},
         "resume": {"expected_checksum": _CHECKSUM, "confirm_writes": True},
@@ -662,11 +660,10 @@ def test_delete_refuses_a_reason_that_holds_a_token_prefix(api: AccountApi, root
 
 
 def test_past_records_of_a_deleted_account_display_one_placeholder(api: AccountApi, root: dict[str, str]) -> None:
-    """Scenario 3 of User Story 3: runs, approvals, events and configuration versions."""
+    """Scenario 3 of User Story 3: runs, events and configuration versions."""
     alice_id = api.identifier("alice")
     alice = api.token_headers("alice")
     run_id = _planned_run(api, alice_id)
-    assert _mutate(api, alice, run_id, "approve", "approve-1").status_code == 200
     created = api.create_run(alice, reason=None)
     assert created.status_code == 202, created.text
     # A configuration version registered by the account, which needs the administrator level.
@@ -691,36 +688,15 @@ def test_past_records_of_a_deleted_account_display_one_placeholder(api: AccountA
     assert all("acct_" not in answer.text for answer in answers)
     assert all(answer.status_code == 200 for answer in answers), [answer.text for answer in answers]
     run = answers[0].json()["run"]
-    assert (run["actor"], run["approval"]["approved_by"]) == (placeholder, placeholder)
+    assert run["actor"] == placeholder
     assert {run["actor"] for run in answers[1].json()["items"]} == {placeholder}
     assert placeholder in {event["actor"] for event in answers[2].json()["items"]}
     assert {version["registered_by"] for version in answers[3].json()["items"]} == {placeholder}
-    fields = frozenset({"actor", "approved_by", "registered_by"})
+    fields = frozenset({"actor", "registered_by"})
     shown = {value for answer in answers for value in _values(answer.json(), fields)}
     assert placeholder in shown
     assert {value for value in shown if value.startswith("Deleted account")} == {placeholder}
     assert all("alice" not in answer.text for answer in answers)
-
-
-def test_an_approval_of_a_deleted_account_stays_valid_and_an_administrator_applies_the_plan(
-    api: AccountApi, root: dict[str, str], monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Scenario 2 of User Story 3, on a site that requires an approved plan."""
-    monkeypatch.setenv(REQUIRE_APPROVAL_ENV, "true")
-    run_id = _planned_run(api, api.identifier("alice"))
-    assert _mutate(api, api.token_headers("alice"), run_id, "approve", "approve-1").status_code == 200
-    approved = api.store.lookup_run(run_id).value
-    assert approved is not None
-    assert approved.approval is not None
-    assert approved.approval.approved_by == api.identifier("alice")
-
-    assert _delete(api, "alice", root).status_code == 200
-    applied = _mutate(api, root, run_id, "apply", "apply-1")
-
-    assert applied.status_code == 202, applied.text
-    after = api.store.lookup_run(run_id).value
-    assert after is not None
-    assert after.approval == approved.approval
 
 
 def test_a_write_made_with_a_principal_resolved_before_the_deletion_displays_the_placeholder(

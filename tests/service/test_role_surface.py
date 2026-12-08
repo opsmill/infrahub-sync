@@ -111,7 +111,6 @@ HTTP_OPERATIONS = {
         "POST /credentials",
         "POST /runs",
         "POST /runs/{run_id}/apply",
-        "POST /runs/{run_id}/approve",
         "POST /runs/{run_id}/cancel",
         "POST /runs/{run_id}/resume",
         "POST /runs/{run_id}/verify",

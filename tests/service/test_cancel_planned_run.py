@@ -1,6 +1,6 @@
-"""`POST /runs/{run_id}/cancel` withdraws a finished plan; a cancelled run cannot be approved or applied.
+"""`POST /runs/{run_id}/cancel` withdraws a finished plan; a cancelled run cannot be applied.
 
-The cases follow User Story 4 of spec 014 and the cancel, approve and apply sections of its HTTP
+The cases follow User Story 4 of spec 014 and the cancel and apply sections of its HTTP
 contract (``dev/specs/archive/014-plan-approval/contracts/http-api.md``).
 """
 
@@ -34,7 +34,6 @@ from infrahub_sync.service.events import RUN_CANCELLED
 from infrahub_sync.service.models import PlanOperationResource, PlanResource, PlanSummaryResource
 from infrahub_sync.service.orchestration import CancellationResult, Observation, PoolStatus, RunLogRead, Submission
 from infrahub_sync.service.service import PLAN_ARTIFACT_ID, RunService
-from infrahub_sync.service.settings import REQUIRE_APPROVAL_ENV
 from tests.configuration.validation_packages import DESTINATION_CREDENTIAL, SOURCE_CREDENTIAL
 from tests.helpers.stored_credentials import create_stored_credential_names
 from tests.service.accounts import account_identifier, seed_accounts
@@ -47,7 +46,6 @@ if TYPE_CHECKING:
     from httpx import Response
 
     from infrahub_sync.product_store import ConfigurationVersion
-    from infrahub_sync.product_store.models import RunApproval
 
 OWNER_TOKEN = "owner-token-withdraw-0001"  # noqa: S105 - deliberate non-secret boundary canary.
 OTHER_TOKEN = "other-token-withdraw-0002"  # noqa: S105 - deliberate non-secret boundary canary.
@@ -116,8 +114,7 @@ _Api = tuple[TestClient, ProductProjection, _RecordingOrchestration, "Configurat
 
 
 @pytest.fixture(name="api")
-def _api_fixture(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> _Api:
-    monkeypatch.delenv(REQUIRE_APPROVAL_ENV, raising=False)
+def _api_fixture(tmp_path: Path) -> _Api:
     projection = local_product_projection(tmp_path.resolve())
     resolver = seed_accounts(
         projection,
@@ -247,13 +244,9 @@ def _cancel(client: TestClient, *, key: str = "cancel-key-1", token: str = OWNER
     return _post(client, "cancel", {"reason": "the plan has a mistake"}, key=key, token=token)
 
 
-def _approve(client: TestClient, *, key: str = "approve-key-1") -> Response:
-    return _post(client, "approve", {"expected_checksum": CHECKSUM, "reason": "reviewed"}, key=key)
-
-
 def _apply(client: TestClient, *, key: str = "apply-key-1") -> Response:
     return _post(
-        client, "apply", {"expected_checksum": CHECKSUM, "reason": "approved", "confirm_writes": True}, key=key
+        client, "apply", {"expected_checksum": CHECKSUM, "reason": "reviewed", "confirm_writes": True}, key=key
     )
 
 
@@ -277,22 +270,18 @@ def _receipt_for(projection: ProductProjection, key: str) -> MutationReceipt | N
 # T035: the cancel endpoint.
 
 
-@pytest.mark.parametrize("approved", [False, True], ids=["unapproved", "approved"])
-def test_cancelling_a_planned_run_withdraws_it_without_calling_prefect(api: _Api, *, approved: bool) -> None:
+def test_cancelling_a_planned_run_withdraws_it_without_calling_prefect(api: _Api) -> None:
     client, projection, orchestration, version = api
     _stored_run(projection, version)
-    approval = _approve(client).json()["run"]["approval"] if approved else None
 
     response = _cancel(client)
 
     assert response.status_code == 200, response.text
     run = response.json()["run"]
     assert run["phase"] == "cancelled"
-    assert run["approval"] == approval
     stored = projection.lookup_run(RUN_ID).value
     assert stored is not None
     assert (stored.phase, stored.outcome) == ("cancelled", "cancelled")
-    assert (stored.approval is not None) is approved
     assert orchestration.submissions == []
     assert orchestration.cancelled == []
     assert _outcomes(projection, "cancel") == ["accepted-withdrawn"]
@@ -427,34 +416,13 @@ def test_an_administrator_may_withdraw_another_actors_run(api: _Api) -> None:
     assert response.json()["run"]["phase"] == "cancelled"
 
 
-# T036: a cancelled run cannot be approved or applied.
+# T036: a cancelled run cannot be applied.
 
 
-def test_approving_a_withdrawn_run_is_refused_before_a_receipt_is_reserved(api: _Api) -> None:
-    client, projection, _orchestration, version = api
-    _stored_run(projection, version)
-    assert _cancel(client).status_code == 200
-
-    response = _approve(client, key="approve-after-cancel")
-
-    assert response.status_code == 409
-    error = response.json()["error"]
-    assert error["code"] == "run-cancelled"
-    assert "cancelled" in error["message"]
-    assert _receipt_for(projection, "approve-after-cancel") is None
-    assert _outcomes(projection, "approve") == ["refused-cancelled"]
-
-
-@pytest.mark.parametrize("setting", [None, "true"], ids=["setting-off", "setting-on"])
-def test_an_approved_then_withdrawn_run_cannot_be_applied(
-    api: _Api, monkeypatch: pytest.MonkeyPatch, setting: str | None
-) -> None:
+def test_a_withdrawn_run_cannot_be_applied(api: _Api) -> None:
     client, projection, orchestration, version = api
     _stored_run(projection, version)
-    assert _approve(client).status_code == 200
     assert _cancel(client).status_code == 200
-    if setting is not None:
-        monkeypatch.setenv(REQUIRE_APPROVAL_ENV, setting)
 
     response = _apply(client, key="apply-after-cancel")
 
@@ -474,10 +442,8 @@ def test_a_run_whose_verify_execution_was_cancelled_cannot_be_applied(api: _Api)
     _finish_execution(projection, "verify")
 
     applied = _apply(client, key="apply-after-cancelled-verify")
-    approved = _approve(client, key="approve-after-cancelled-verify")
 
     assert (applied.status_code, applied.json()["error"]["code"]) == (409, "run-cancelled")
-    assert (approved.status_code, approved.json()["error"]["code"]) == (409, "run-cancelled")
     assert _receipt_for(projection, "apply-after-cancelled-verify") is None
     assert orchestration.submissions == []
 
@@ -487,7 +453,6 @@ def test_a_verify_that_ends_without_finishing_does_not_undo_a_withdrawal(api: _A
     """A verify of a withdrawn run is allowed; when it is abandoned or interrupted, the run stays cancelled."""
     client, projection, orchestration, version = api
     _stored_run(projection, version)
-    assert _approve(client).status_code == 200
     assert _cancel(client).status_code == 200
     flow_run_id = _start_execution(projection, "verify")
     if ending == "abandoned":
@@ -533,66 +498,10 @@ def _read_before_the_change(
 
 
 def _as_planned(projection: ProductProjection) -> ProductRun:
-    """The stored run as a request read it while it was still in phase ``planned`` and unapproved."""
+    """The stored run as a request read it while it was still in phase ``planned``."""
     stored = projection.lookup_run(RUN_ID).value
     assert stored is not None
-    return stored.model_copy(update={"phase": "planned", "approval": None})
-
-
-@pytest.mark.parametrize(
-    ("stored_phase", "approved_first", "code", "outcome"),
-    [
-        ("cancelled", False, "run-cancelled", "refused-cancelled"),
-        ("applied", False, "run-not-approvable", "refused-not-approvable"),
-        ("planned", True, "already-approved", "refused-already-approved"),
-    ],
-    ids=["withdrawn", "applied", "approved"],
-)
-def test_an_approval_the_store_refuses_is_audited_with_the_stored_refusal(  # noqa: PLR0913
-    api: _Api,
-    monkeypatch: pytest.MonkeyPatch,
-    stored_phase: str,
-    code: str,
-    outcome: str,
-    *,
-    approved_first: bool,
-) -> None:
-    client, projection, _orchestration, version = api
-    _stored_run(projection, version, phase=stored_phase)
-    snapshot = _as_planned(projection)
-    if approved_first:
-        assert _approve(client, key="approve-first").status_code == 200
-    _read_before_the_change(monkeypatch, projection, snapshot)
-
-    response = _approve(client, key="approve-late")
-
-    assert response.status_code == 409, response.text
-    assert response.json()["error"]["code"] == code
-    receipt = _receipt_for(projection, "approve-late")
-    assert receipt is not None
-    assert receipt.response_status == 409
-    assert _outcomes(projection, "approve")[-1] == outcome
-
-
-def test_an_approval_is_refused_when_an_execution_started_after_the_request_read_the_run(
-    api: _Api, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    client, projection, _orchestration, version = api
-    _stored_run(projection, version)
-    snapshot = _as_planned(projection)
-    _start_execution(projection, "verify")
-    _read_before_the_change(monkeypatch, projection, snapshot)
-
-    response = _approve(client)
-
-    assert response.status_code == 409, response.text
-    error = response.json()["error"]
-    assert error["code"] == "run-not-approvable"
-    assert "verify execution is in progress" in error["message"]
-    stored = projection.lookup_run(RUN_ID).value
-    assert stored is not None
-    assert stored.approval is None
-    assert _outcomes(projection, "approve") == ["refused-not-approvable"]
+    return stored.model_copy(update={"phase": "planned"})
 
 
 @pytest.mark.parametrize(
@@ -639,35 +548,6 @@ def test_a_withdrawal_refused_because_another_stage_is_reserved_is_audited_as_a_
 
 
 # Two requests with one key: the second finds the receipt already answered and replays that answer.
-
-
-def test_an_approval_whose_receipt_a_concurrent_retry_answered_first_replays_that_answer(
-    api: _Api, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    client, projection, _orchestration, version = api
-    _stored_run(projection, version)
-    record_approval = projection.record_approval
-
-    def answered_first(  # noqa: PLR0913 - mirrors the store method
-        run_id: str,
-        approval: RunApproval,
-        receipt: MutationReceipt,
-        response: Mapping[str, Any],
-        *,
-        events: Sequence[AuditEvent] = (),
-        secrets: Sequence[str] = (),
-    ) -> bool:
-        record_approval(run_id, approval, receipt, response, events=events, secrets=secrets)  # the concurrent retry
-        return record_approval(run_id, approval, receipt, response, events=events, secrets=secrets)
-
-    monkeypatch.setattr(projection, "record_approval", answered_first)
-
-    response = _approve(client)
-
-    assert response.status_code == 200, response.text
-    assert response.json()["run"]["approval"]["approved_by"] == "owner"
-    # The concurrent retry stored the approval and its event; this request replays it.
-    assert _outcomes(projection, "approve") == ["accepted", "replayed"]
 
 
 def test_a_withdrawal_whose_receipt_a_concurrent_retry_answered_first_replays_that_answer(

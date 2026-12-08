@@ -38,7 +38,6 @@ from infrahub_sync.product_store import (
     ProductRun,
     run_apply_progress,
 )
-from infrahub_sync.product_store.models import RunApproval
 from infrahub_sync.product_store.store import FileArtifactStore, PostgreSQLRunStore, SQLiteRunStore
 from tests.helpers.write_account import write_account
 from tests.product_store.postgresql_isolation import postgresql_schema_fixture
@@ -229,33 +228,6 @@ def test_every_other_stage_is_still_refused_on_a_resumable_run(projection: Produ
     run_id = _interrupted_run(projection, f"other-stage-{operation}")
 
     _assert_refused(_reserve(projection, run_id, f"m-later-{operation}", operation=operation))
-
-
-def test_approve_is_accepted_on_a_resumable_run(projection: ProductProjection) -> None:
-    """Spec 016 FR-019: a run whose write stopped part-way can be approved, so a site that requires approval can resume it."""
-    run_id = _interrupted_run(projection, "approve")
-    approve, _created = projection.reserve_mutation(
-        _receipt(projection, "m-approve", run_id=run_id, operation="approve")
-    )
-    approval = RunApproval.model_validate(
-        {
-            "approved_by": "reviewer@example.com",
-            "approved_at": datetime(2026, 11, 12, 10, tzinfo=timezone(timedelta(hours=1))),
-            "plan_checksum": "b" * 64,
-            "reason": "CHG-42 reviewed",
-        }
-    )
-
-    stored = projection.record_approval(run_id, approval, approve, {"run": {"run_id": run_id}})
-
-    assert stored is True
-    answered = projection.lookup_mutation(approve.actor, approve.key_digest).value
-    assert answered is not None
-    assert answered.response_status == 200
-    run = projection.lookup_run(run_id).value
-    assert run is not None
-    assert run.approval is not None
-    assert run.approval.plan_checksum == "b" * 64
 
 
 def test_verify_is_still_refused_on_an_applied_run(projection: ProductProjection) -> None:

@@ -824,19 +824,33 @@ def test_an_abandoned_resume_counts_as_an_automatic_resume_the_run_received(step
     assert events == [RUN_AUTOMATIC_RESUME_STARTED, RUN_AUTOMATIC_RESUME_NOT_STARTED]
 
 
+def _refuse_the_resume(service: RunService, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Make `resume_run` refuse, as it does when the destination credential was deleted after the check."""
+    supported = service._require_supported_run_configuration
+
+    def refuse_resume(run: ProductRun, operation: str) -> None:
+        if operation == "resume":
+            raise ServiceAPIError(
+                422, "credential-not-found", "the destination credential was deleted", run_id=run.run_id
+            )
+        supported(run, operation)
+
+    monkeypatch.setattr(service, "_require_supported_run_configuration", refuse_resume)
+
+
 def test_a_refused_resume_ends_the_record_with_the_refusal_code(
     step_api: _StepAPI, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The site requires approval after the record was written: `resume_run` refuses (research R8)."""
+    """A check passed, then `resume_run` refuses the resume (research R8)."""
     run_id = _interrupted_with_record(step_api)
     _passed_check(step_api, run_id)
-    monkeypatch.setenv(REQUIRE_APPROVAL_ENV, "true")
+    _refuse_the_resume(step_api[3], monkeypatch)
 
     _step(step_api)
 
     ended = _record(step_api, run_id)
     assert (ended.state, ended.decision, ended.reason) == ("ended", "no-resume", "refused")
-    assert ended.reason_detail == {"code": "approval-required"}
+    assert ended.reason_detail == {"code": "credential-not-found"}
     assert step_api[2].stage_submissions("resume") == []
 
 
@@ -1392,7 +1406,7 @@ def _not_picked_up(api: _StepAPI, _monkeypatch: pytest.MonkeyPatch) -> str:
 def _refused(api: _StepAPI, monkeypatch: pytest.MonkeyPatch) -> str:
     run_id = _interrupted_with_record(api)
     _passed_check(api, run_id)
-    monkeypatch.setenv(REQUIRE_APPROVAL_ENV, "true")
+    _refuse_the_resume(api[3], monkeypatch)
     _step(api)
     return run_id
 

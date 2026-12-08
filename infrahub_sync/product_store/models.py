@@ -37,10 +37,6 @@ MAX_REGISTRY_VERSION = 2**63 - 1
 # Equal to the Sync API's ``DEFAULT_LIMIT``; the store does not import the client package.
 DEFAULT_LIMIT = 50
 _INVALID_SERVICE_WORKER_ID = "service worker identity is invalid"
-# Run mutations the service answers in the request itself, without submitting a flow run:
-# their accepted receipt stores a success response with no flow-run ID. The receipt's
-# ``operation`` column is plain text, so this set is the only place an operation is named.
-SERVICE_ANSWERED_OPERATIONS = frozenset({"approve"})
 # The status of a ``cancel`` receipt that withdrew a finished plan (spec 014, User Story 4).
 WITHDRAWN_CANCEL_STATUS = 200
 _LEGAL_EXECUTION_VERDICTS = {
@@ -599,14 +595,11 @@ class MutationReceipt(BaseModel):
             msg = "an accepted mutation receipt requires its stored status and response"
             raise ValueError(msg)
         # A run receipt answered with a refusal never reached Prefect, so it has no
-        # flow-run ID to carry; only an accepted submission does. An operation the
-        # service answers itself, such as ``approve``, never submits a flow run.
+        # flow-run ID to carry; only an accepted submission does.
         # A ``cancel`` that withdraws a finished plan is answered ``200`` by the service, with no
         # execution to target; a ``cancel`` of an active execution is answered ``202`` and names it.
         withdrawal = self.operation == "cancel" and self.response_status == WITHDRAWN_CANCEL_STATUS
-        submits_flow_run = (
-            self.resource_kind == "run" and self.operation not in SERVICE_ANSWERED_OPERATIONS and not withdrawal
-        )
+        submits_flow_run = self.resource_kind == "run" and not withdrawal
         if (
             self.state == "accepted"
             and submits_flow_run

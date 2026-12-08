@@ -50,7 +50,6 @@ def role_api(request: pytest.FixtureRequest, tmp_path: Path) -> Iterator[_Api]:
 @pytest.mark.parametrize(
     ("operation", "status"),
     [
-        ("approve", 200),
         ("verify", 202),
         ("apply", 202),
         ("resume", 202),
@@ -94,10 +93,8 @@ def test_an_account_without_a_role_acts_on_the_run_of_another_account(
         plan = _publish_plan(store, run_id)
         if operation != "cancel-plan":
             _finish_planned(store, run_id)
-        if operation in {"approve", "apply"}:
-            body = {"expected_checksum": plan.checksum}
-            if operation == "apply":
-                body["confirm_writes"] = True
+        if operation == "apply":
+            body = {"expected_checksum": plan.checksum, "confirm_writes": True}
         if operation in {"cancel-apply", "cancel-verify"}:
             stage = operation.removeprefix("cancel-")
             supplied = {"confirm_writes": True, "expected_checksum": plan.checksum} if stage == "apply" else {}
@@ -113,17 +110,6 @@ def test_an_account_without_a_role_acts_on_the_run_of_another_account(
         store.observe_prefect_execution(run_id, flow_id, state="cancelled")
         assert store.cancel_execution(run_id, flow_id)
         assert client.post(url, headers=headers, json=body).json() == accepted.json()
-
-
-def test_an_account_approves_its_own_plan(role_api: _Api) -> None:
-    client, store, _orchestration = role_api
-    run_id = _create(client).json()["run"]["run_id"]
-    plan = _publish_plan(store, run_id)
-    _finish_planned(store, run_id)
-    url = f"/runs/{run_id}/approve"
-    body = {"expected_checksum": plan.checksum}
-    headers = {"Authorization": f"Bearer {OWNER_TOKEN}", "Idempotency-Key": "review"}
-    assert client.post(url, headers=headers, json=body).json()["run"]["approval"]["approved_by"] == "owner"
 
 
 def test_operator_reads_exclude_internal_artifacts(role_api: _Api) -> None:
