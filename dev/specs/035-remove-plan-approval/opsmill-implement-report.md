@@ -1,8 +1,8 @@
 # Implementation report: removal of plan approval
 
-- **Status**: INCOMPLETE. All 45 tasks are done, but one important review finding is open for the
-  user: the CLI `sync` command has no confirmation, which the new Principle I relies on (see
-  "Review findings"). It blocks a push or a pull request, not the end of this run.
+- **Status**: COMPLETE. All 45 tasks are done. The important review finding is fixed after the
+  review, in `31c62ff6f`: `infrahub-sync sync` now asks to confirm the destination branch, and
+  `--yes` skips the question (see "Decisions after the review"). The PostgreSQL legs have not run.
 - **Spec directory**: `dev/specs/035-remove-plan-approval`
 - **Branch**: `035-remove-plan-approval`, cut from `034-delegate-account-roles` (PR #466) at
   `d49639440`. Not pushed; no pull request.
@@ -63,9 +63,9 @@ Review mode: command (/code-review)
 
 | Severity | File | Summary | Handling |
 | --- | --- | --- | --- |
-| important | `docs/docs/development/constitution.md` (Principle I), ADR 0071, spec FR-11 | The new Principle I says a `sync` a person starts is approved by "the interactive confirmation, or `--yes`". The CLI `sync` command has neither: it sends `confirm_writes` by itself. Only the web interface asks for a confirmation. This was already so on `feature/v3-develop`; the design said "as today, nothing new is built". With approval gone, nothing gates a CLI `sync`. | **Open, for the user.** Either add a confirmation prompt and `--yes` to `infrahub-sync sync` (new scope), or correct the constitution and ADR 0071 to name what gates a CLI `sync`. The wording was approved by the product owner on a wrong premise, so it is their decision. |
+| important | `docs/docs/development/constitution.md` (Principle I), ADR 0071, spec FR-11 | The new Principle I says a `sync` a person starts is approved by "the interactive confirmation, or `--yes`". The CLI `sync` command has neither: it sends `confirm_writes` by itself. Only the web interface asks for a confirmation. This was already so on `feature/v3-develop`; the design said "as today, nothing new is built". With approval gone, nothing gates a CLI `sync`. | Fixed in `31c62ff6f`, after the user asked the advisor: `sync` reads the configuration version and asks to write to the branch the worker resolves; `--yes` skips the question, and without a terminal `sync` needs `--yes`. This is new scope beyond the design's "nothing new is built". |
 | nit | `infrahub_sync/service/settings.py` | No warning when `INFRAHUB_SYNC_REQUIRE_APPROVAL` is still set. | Not changed: the design forbids a warning (anti-goal). |
-| nit | `changelog/` | Unreleased fragments still announce approval: `+plan-approval.added.md`, `+web-interface-approve.added.md`, and approval sentences in `+resume-interrupted-apply.added.md`, `+scheduled-runs.added.md`, `+withdrawn-plan-stays-withdrawn.fixed.md`, `+web-sign-in.added.md`. | Deferred: editing other features' release-note fragments is a release decision. |
+| nit | `changelog/` | Unreleased fragments still announce approval: `+plan-approval.added.md`, `+web-interface-approve.added.md`, and approval sentences in `+resume-interrupted-apply.added.md`, `+scheduled-runs.added.md`, `+withdrawn-plan-stays-withdrawn.fixed.md`, `+web-sign-in.added.md`. | Fixed in `4416f7131`, on the user's request. |
 | nit | `infrahub_sync/product_store/store.py` | The comment of the removed-columns table named only spec 031. | Fixed in `8741cfad4`. |
 | nit | `frontend/src/features/accounts/RoleRequests.test.tsx`, `RoleDialog.test.tsx` | Fixtures still set `approval_required`. | Fixed in `8741cfad4`. |
 | nit | `infrahub_sync/service/schedules.py` | `_reason_holds` ignored its `reason` argument. | Fixed in `8741cfad4`: renamed `_owner_missing(schedule)`. |
@@ -97,11 +97,27 @@ Review mode: command (/code-review)
 - The design and the constitution wording were approved by the product owner as reported by
   another session; this session did not receive that approval directly.
 
+## Decisions after the review
+
+A second review (`/code-review xhigh --fix`) and the user's answers led to these commits:
+
+- `f193e21c9`: review fixes. It deletes the unused `_unfinished_execution_purpose`, corrects the
+  `cancel` comment, restores a paragraph break, and rewrites five deleted tests without approval.
+- `4416f7131`: on the user's request, removes the upgrade sections that kept an earlier alpha
+  database, the Kubernetes note on `settings.requireApproval`, and plan approval from the
+  unreleased changelog fragments. It also names the PostgreSQL race helper after its one competitor.
+- `a91bbfbff`: the user decided that no upgrade migration is needed, because no deployment is in
+  production. It removes the step that added `schedules.operation` and the tests of a database
+  from before account roles. The start-up refusal of an earlier database stays.
+- `31c62ff6f`: the confirmation prompt and `--yes` of `infrahub-sync sync`.
+
+Two tests deleted with approval are not rewritten, as the user decided: the automatic-resume failure
+count when the next record ends at once, and an apply of a version stored with an empty `credentials`
+block.
+
 ## Suggested next steps
 
-1. Decide the CLI `sync` confirmation finding (important review finding).
-2. Decide whether to delete or edit the unreleased changelog fragments that announce approval.
-3. Run the PostgreSQL legs (`tests/product_store/test_postgresql_isolation.py` and the
+1. Run the PostgreSQL legs (`tests/product_store/test_postgresql_isolation.py` and the
    PostgreSQL parametrisations) and the smoke tests once Docker answers.
 4. Open a follow-up in the Helm chart repository to remove `settings.requireApproval`.
 5. After PR #466 merges, rebase this branch onto `feature/v3-develop`, then open a pull request
