@@ -9,8 +9,8 @@ title: "Adding an adapter"
 The procedure for connecting a new source system to Sync. This is the canonical procedure;
 `AGENTS.md` links here. It was written from the code of specification 031 (registered adapters)
 on 2026-11-26 and revised on 2026-12-08 for the install from Git and the move of the adapter projects to
-`opsmill/infrahub-sync-adapters`. The flow from install to plan in a
-development deployment was not run for this page.
+`opsmill/infrahub-sync-adapters`, and on 2026-12-08 for the destination contract of spec 036. The
+flow from install to plan in a development deployment was not run for this page.
 
 A new source adapter is a project of its own under `adapters/<name>/` of the
 [`opsmill/infrahub-sync-adapters`](https://github.com/opsmill/infrahub-sync-adapters) repository. This
@@ -33,16 +33,20 @@ needs no installed version.
   installed next to Sync
   ([ADR 0061](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/dev/adr/0061-only-registered-code-runs-in-a-run.md)).
 - **A package names an adapter that has an active version.** Registration and validation of a
-  package whose source names an adapter with no active version give the finding
-  `missing-adapter`. The source adapter is chosen by `source.name` only: a package that sets
+  package whose source, or whose destination other than `infrahub`, names an adapter with no
+  active version give the finding `missing-adapter`. The source adapter is chosen by `source.name` only: a package that sets
   `source.adapter` is refused with the finding `adapter-override-not-supported`, and a package that
   sets `destination.adapter` is refused when it is read.
 - **A run loads the active version of its adapter.** A configuration names an adapter, not an adapter
   version. A run of a configuration whose adapter has no active version is refused before any read
   with `adapter-not-installed`.
-- **An installed adapter is a source adapter.** Its declaration states the role `source` only, and
-  Sync refuses an install that states `destination`. The Infrahub adapter is the only destination. It
-  is part of the Sync package, in `infrahub_sync/adapters/`, and has no adapter version.
+- **An installed adapter can declare the role `destination`.** Its declaration states the role
+  `source`, `destination`, or both. A destination adapter follows the contract of
+  [A destination adapter](#a-destination-adapter). Registration and the configuration check
+  accept a configuration whose destination is such an adapter. A run cannot write through it
+  yet: the worker writes only through the Infrahub adapter of Sync until the adapter loader of
+  spec 031 (task T281, PR #465) lands. The Infrahub adapter is part of the Sync package, in
+  `infrahub_sync/adapters/`, and has no adapter version.
 
 This guide is for an adapter that OpsMill maintains in `opsmill/infrahub-sync-adapters`. An author outside OpsMill
 follows the public guide [Write an adapter](../../docs/docs/adapters/authoring-adapters.mdx): the same project
@@ -206,11 +210,11 @@ has a complete version, including the single and list reference cases.
 
 #### Step 4: Keep model writes inherited
 
-Models inherit `create`, `update` and `delete` from DiffSync. V3 does not call these methods. An
-installed adapter is a source adapter, so it implements no write. The writes of a run go through the
-planned-write surface of the Infrahub destination (`PlannedWriteDestination` in
-`infrahub_sync/plan/write_surface.py`); [Planned writes and apply](../knowledge/planned-write-and-apply.md)
-describes it.
+Models inherit `create`, `update` and `delete` from DiffSync. V3 does not call these methods. A
+source adapter implements no write. The writes of a run go through the planned-write surface
+(`PlannedWriteDestination` in `infrahub_sync/plan/write_surface.py`);
+[Planned writes and apply](../knowledge/planned-write-and-apply.md) describes it. A destination
+adapter implements that surface, as [A destination adapter](#a-destination-adapter) describes.
 
 #### Step 5: Write the declaration
 
@@ -262,6 +266,21 @@ format version 1 is in `dev/specs/031-registered-adapters/contracts/adapter-file
   the vendor client.
 
 The parser refuses an unknown field and a declaration that breaks a rule, and names the field.
+
+A destination adapter states three more fields (spec 036,
+`dev/specs/036-write-non-infrahub-destinations/contracts/declaration.md`):
+
+- `roles` holds `destination`, alone or with `source`.
+- `destination_write_operations` lists the write operations the adapter supports: distinct items
+  of `create`, `update` and `delete`. The default is an empty list.
+- `destination_schema_read` is `true` when the adapter class provides `read_destination_schema`.
+  The default is `false`.
+
+An install refuses, with `adapter-declaration-invalid` and the name of the field:
+
+- the role `destination` without `destination_schema_read: true`;
+- `destination_schema_read: true` without the role `destination`;
+- `destination_write_operations` without the role `destination`.
 
 #### Step 6: Add incremental support (optional)
 
@@ -398,6 +417,59 @@ uv run rumdl check docs/docs/adapters/
 How `opsmill/infrahub-sync-adapters` records the changes of an adapter is not known: its `README.md`
 does not describe news fragments. Add one under `changelog/` of this repository only when Sync itself
 changes; see [Changelog](../../docs/docs/contributing.mdx).
+
+### A destination adapter
+
+A destination adapter receives the writes of a saved plan. The contract is
+`dev/specs/036-write-non-infrahub-destinations/contracts/destination-adapter.md`, and
+[ADR 0072](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/dev/adr/0072-destination-adapters-read-their-schema-through-a-class-method.md)
+records why it has this shape. The Peering Manager adapter of `opsmill/infrahub-sync-adapters`
+is the first adapter written to it, in a separate specification of that repository.
+
+A run through an installed destination adapter is not possible yet. The worker loads an installed
+destination adapter version only after the adapter loader of spec 031 (task T281, PR #465)
+lands. Until then, the tests of Sync pass a destination class to a run directly, through the
+parameter `registered_destination` of `build_runtime_model_plan`
+(`infrahub_sync/runtime_schema/worker.py`).
+
+The adapter class provides these members:
+
+- `read_destination_schema(package, branch)`, a class method. It returns the destination schema
+  snapshot in the shape that `DestinationSchemaAccessor` documents in
+  `infrahub_sync/configuration/capabilities.py`: kinds, attributes, relationships,
+  `human_friendly_id` and `uniqueness_constraints`. It performs I/O only when called, and raises
+  `DestinationSchemaReadError` and no other exception for a read that fails. A run refuses a
+  destination class that has no such method before any read. Sync calls it inside the context
+  manager `destination_token` of `infrahub_sync/configuration/capabilities.py`, which holds the
+  token of the destination's stored credential in a context variable. The Infrahub read takes the
+  token from that variable; Sync does not yet offer a public function that an adapter outside Sync
+  calls to read it.
+- `new_peer_resolver()`, which returns an object that satisfies the Protocol `PeerResolver` of
+  `infrahub_sync/plan/peer_resolver.py`. The resolver raises `PeerNotFoundError` or
+  `PeerAmbiguousError` from `infrahub_sync/plan/errors.py` for a peer that it cannot resolve.
+- `apply_planned_operation(*, operation, peers)`, which writes one planned operation and returns
+  the node id.
+- The `DestinationNodeReader` methods of `infrahub_sync/plan/destination_check.py`, which
+  `verify` and resume use.
+- `destination_binding`, a `DestinationBindingRecord` with the destination address and
+  `branch=None`. The plan records it and the plan checksum covers it.
+
+Only the destination named `infrahub` has branches. Sync passes `branch=None` to every other
+destination, refuses a run request that names a branch and a schedule with the write target
+`branch-review` with `destination-has-no-branches`, and reports a declared
+`destination.settings.branch` with the finding `destination-branch-unsupported`.
+
+A failed HTTP write raises a `requests.RequestException` or an `httpx.HTTPError`, or a subclass of
+`PlanArtifactError` whose cause chain holds one. Sync records it as a failed operation, so the run
+can be resumed, and classifies it by status code
+([Sync HTTP API](../../reference/sync-http-api.mdx) lists the failure types). Any other exception
+propagates as a defect. The adapter waits and retries a 429 answer as its `Retry-After` header
+says; Sync does not retry a write.
+
+The Sync API, the registration and the install never import the adapter. The configuration check
+of a destination that states `destination_schema_read: true` therefore reads no destination schema
+and answers `destination_read: not_read`. A check that runs in a sync worker and reads the schema
+is planned, and waits for a decision of the product owner on constitution principle VI.
 
 ### Run the adapter in a development deployment
 

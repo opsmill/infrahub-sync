@@ -5,6 +5,8 @@ title: Write an adapter
 This page is for an author who writes a source adapter outside OpsMill, or who extends an adapter
 that OpsMill maintains, and installs it in a Sync deployment. It describes the files of an adapter
 project, how an Adapter Manager or an administrator installs it from a Git repository, and what an install refuses.
+[A destination adapter](#a-destination-adapter) describes what an adapter that receives writes
+adds.
 
 A source adapter reaches a deployment from Git. You write an adapter project, commit it to a Git
 repository that the Sync API reaches over HTTPS, and an Adapter Manager or an administrator installs one version of it from
@@ -107,7 +109,8 @@ each configuration package that names the adapter against it.
   `infrahub-sync`.
 - Leave out `python_tag` and `platform`: each sync worker states both for the directory that it
   installs.
-- `roles` is `["source"]`. The Infrahub adapter is the only destination, and it is part of Sync.
+- `roles` is `["source"]` for a source adapter. A destination adapter states `["destination"]` or
+  `["source", "destination"]`, and the fields of [A destination adapter](#a-destination-adapter).
 - `allowed_settings` is the closed set of settings that a package may state, and
   `credential_setting_paths` the settings that hold a credential. `credential_fields` says which field
   of a stored credential (`token`, `username` or `password`) fills which setting.
@@ -130,6 +133,66 @@ settings declared in the configuration package. Only the destination adapter's c
 the values released from its stored credential. The source still receives its own credentials in
 `adapter.settings`. Both classes run in the worker stage's interpreter. See
 [What an adapter can access during a run](./managing-adapters.mdx#adapter-runtime-access).
+
+### A destination adapter
+
+A destination adapter receives the writes of a saved plan in a tool other than Infrahub. Peering
+Manager is the first tool for which OpsMill writes one, in `opsmill/infrahub-sync-adapters`.
+
+A run cannot write through an installed destination adapter yet. The Sync API registers and checks
+a configuration whose destination is such an adapter, and `infrahub-sync configs convert` converts a
+v2 configuration with such a destination. The sync worker loads an installed destination adapter
+version for a run only after the adapter loader of spec 031 lands (task T281, PR #465). Until then,
+the worker refuses the run before it reads the destination schema.
+
+The declaration states three facts:
+
+```json
+{
+  "roles": ["source", "destination"],
+  "destination_write_operations": ["create", "update"],
+  "destination_schema_read": true
+}
+```
+
+- `roles` holds `destination`, alone or with `source`.
+- `destination_write_operations` lists the operations the adapter writes: distinct items of `create`,
+  `update` and `delete`. The default is an empty list. A configuration that requests an operation
+  that the declaration does not list gets the finding for an unsupported write.
+- `destination_schema_read` is `true`. An adapter with the role `destination` must state it.
+
+The adapter class provides:
+
+- the class method `read_destination_schema(package, branch)`. It returns the destination schema
+  snapshot: kinds, attributes, relationships, `human_friendly_id` and `uniqueness_constraints`. It
+  raises `DestinationSchemaReadError` for a read that fails. `branch` is `None`, because only an
+  Infrahub destination has branches. Sync calls it without building an adapter instance, inside the
+  context manager `destination_token` of `infrahub_sync.configuration.capabilities`, which holds the
+  token of the destination's stored credential. Sync does not yet offer a public function that an
+  adapter outside Sync calls to read that token.
+- `new_peer_resolver()`, which returns an object with the methods of the Protocol `PeerResolver` of
+  `infrahub_sync.plan.peer_resolver`: `remember(kind, identity, node_id)` and
+  `resolve(*, peer_kind, identity, referring_operation_id)`. `resolve` raises `PeerNotFoundError` or
+  `PeerAmbiguousError` of `infrahub_sync.plan.errors` for a peer that it cannot resolve.
+- `apply_planned_operation(*, operation, peers)`, which writes one planned operation and returns the
+  node id.
+- the methods of `DestinationNodeReader` of `infrahub_sync.plan.destination_check`, which `verify` and
+  resume use to read nodes.
+- the attribute `destination_binding`, a `DestinationBindingRecord` with the destination address and
+  `branch=None`.
+
+A failed HTTP write raises an exception of `requests` or `httpx` that carries the response. Sync
+records the write as a failed operation and gives the run a failure type from the status code, as
+[Run a sync](../running-a-sync.mdx) describes. Retry a 429 answer in the adapter, as its
+`Retry-After` header says: Sync does not retry a write.
+
+Branch review and proposed change review exist only for Infrahub. For any other destination, the
+Sync API refuses a run request that names a branch and a schedule with the write target
+`branch-review` (`destination-has-no-branches`), and refuses a package that sets
+`destination.settings.branch` (`destination-branch-unsupported`).
+
+The developer guide [Adding an adapter](../development/guides/adding-an-adapter.md#a-destination-adapter)
+gives the full contract.
 
 ## The libraries that Sync provides, and the lock
 
@@ -251,6 +314,10 @@ An install refuses a project, stores nothing, and names the cause, when:
 - a wheel of the package index has another SHA-256 than the lock records, or its metadata cannot be
   read: `adapter-library-hash-mismatch` or `adapter-library-metadata-unreadable`.
 - the declaration names `infrahub`: `adapter-name-reserved`.
+- the declaration states the role `destination` without `destination_schema_read: true`, states
+  `destination_schema_read: true` without the role `destination`, or states
+  `destination_write_operations` without the role `destination`: `adapter-declaration-invalid`, and
+  the message names the field.
 
 [Manage adapter versions](./managing-adapters.mdx#install-an-adapter-version) lists every cause.
 

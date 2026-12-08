@@ -6,7 +6,7 @@ import ReferenceLink from "../../src/components/Card";
 
 ## Use this adapter
 
-In a [configuration package](../configuration-package.mdx), name `peeringmanager` as the source. Then register the package, create and review a plan, and apply the plan, as described in [Run a sync](../running-a-sync.mdx).
+In a [configuration package](../configuration-package.mdx), name `peeringmanager` as the source. [Peering Manager as a destination](#peering-manager-as-a-destination) describes what is available when you name it as the destination. Then register the package, create and review a plan, and apply the plan, as described in [Run a sync](../running-a-sync.mdx).
 
 The worker gets the values of the stored credential that the block names from the Sync API for each run. For a registered package, it reads no token, username or password from its environment, and address variables do not replace the declared URLs. The environment variables on this page apply only to direct adapter use. See [Credentials](./choosing-an-adapter.mdx#credentials).
 
@@ -20,15 +20,35 @@ Peering Manager manages and documents the peering sessions and interconnections 
 
 The `peeringmanager` adapter is an adapter project of its own, in [`adapters/peeringmanager/`](https://github.com/opsmill/infrahub-sync-adapters/tree/001-adapters-workspace/adapters/peeringmanager) of the `opsmill/infrahub-sync-adapters` repository. The adapter has no vendor client. It builds on the generic REST API adapter of the same repository; see [Shared REST code](./git-runtime.md#shared-rest-code). Sync provides `requests` and the shared REST client of the Sync package.
 
-A run loads the active version of the Peering Manager adapter. The Sync image carries no `peeringmanager` adapter: an Adapter Manager or an administrator installs a version from Git, as [Manage adapter versions](./managing-adapters.mdx#install-an-adapter-version) describes. `infrahub-sync adapters list` shows the active version. Without an active version, the Sync API refuses to register a configuration whose source names `peeringmanager`, with the finding `missing-adapter`.
+A run loads the active version of the Peering Manager adapter. The Sync image carries no `peeringmanager` adapter: an Adapter Manager or an administrator installs a version from Git, as [Manage adapter versions](./managing-adapters.mdx#install-an-adapter-version) describes. `infrahub-sync adapters list` shows the active version. Without an active version, the Sync API refuses to register a configuration whose source or destination names `peeringmanager`, with the finding `missing-adapter`.
 
 A run of a Peering Manager configuration loads the active version of the adapter. While the adapter has no active version, its runs are refused with `adapter-not-installed`.
 
 ## Sync directions supported
 
 - Peering Manager → Infrahub
+- Infrahub → Peering Manager: registration and conversion only. A run cannot write to Peering Manager yet.
 
-Peering Manager is a source only. Registration refuses a package that names `peeringmanager` as its destination, with the capability error. The repository still contains an `examples/infrahub_to_peering-manager/` mapping, which a registered run cannot use.
+### Peering Manager as a destination
+
+Registration reads the declaration of the active version of the `peeringmanager` adapter. What it does with a package that names `peeringmanager` as its destination depends on that declaration:
+
+- When the declaration states the role `destination`, `destination_write_operations` and `destination_schema_read: true`, the Sync API registers the package and checks it. The check reads no Peering Manager schema in the Sync API, and answers `destination_read: not_read` when you request the destination check with `--branch`.
+- When the declaration states the role `source` only, the Sync API refuses the package with the role finding of the destination.
+
+A version of the adapter that declares the role `destination` comes from a separate specification in `opsmill/infrahub-sync-adapters`. Whether a released version of the adapter declares it is not stated in this repository: run `infrahub-sync adapters show peeringmanager <version> --declaration` for the active version and read `roles` in the declaration it prints.
+
+A run that writes to Peering Manager is not available yet. The Sync worker loads an installed destination adapter version only after the adapter loader of spec 031 lands. Until then, the worker refuses the run before it reads the destination schema.
+
+When it is available, the writes follow the saved plan, as for Infrahub: `plan`, `apply`, `verify` and `runs resume`. Peering Manager has no branches, so these rules apply now:
+
+- The package declares no `destination.settings.branch`. Registration reports it with `destination-branch-unsupported`.
+- A run request that names a branch, and a schedule with the write target `branch-review`, are refused with `destination-has-no-branches`. There is no branch review and no proposed change review outside Infrahub.
+- `infrahub-sync configs convert` converts a v2 configuration whose destination is `peeringmanager` when the active version declares the role `destination`. See [Move a V2 configuration to V3](../v2-to-v3.mdx#move-a-v2-configuration-to-v3).
+
+When Peering Manager answers a write with an HTTP error status, the run records a failed operation and a failure type from the status code, as [Run a sync](../running-a-sync.mdx) describes.
+
+The repository contains the mapping `examples/infrahub_to_peering-manager/config.yml`. It is a `config.yml` file; convert it before you register it.
 
 ## Schema
 

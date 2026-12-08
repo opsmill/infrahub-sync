@@ -10,7 +10,7 @@ sequence and a lowercase kebab-case title, no `adr-` prefix, for example `0001-u
   identifiers, and recursive peer references.
 - [0002 — The destination planned-write surface is a Protocol](0002-planned-write-destination-protocol.md)
   — the typed boundary a saved-plan apply writes through, and the member-presence-only limit of
-  the runtime check.
+  the runtime check. Follow-up of 2026-12-08: the peer resolver Protocol that names no adapter.
 - [0003 — The replace-set flush is a targeted relationship write](0003-replace-set-flush-is-a-targeted-relationship-write.md)
   — **superseded by 0012** — why no whole-node re-render can flush a reconciled peer set, and the
   live test that pins the destination's replace semantics.
@@ -43,7 +43,8 @@ sequence and a lowercase kebab-case title, no `adr-` prefix, for example `0001-u
   — why the private-render gate was retired, how an update is keyed by an id recorded at plan
   time and a create by proving its own payload, and what plan format 3 carries. Closes AD067.
 - [0014 — V3 writes through saved-plan apply](0014-v3-writes-through-saved-plan-apply.md)
-  — why the direct DiffSync write path is removed from v3.
+  — why the direct DiffSync write path is removed from v3. Follow-up of 2026-12-08: writes to destinations
+  other than Infrahub, see 0072.
 - [0015 — Images publish to Harbor through one reusable workflow](0015-images-publish-to-harbor-through-one-reusable-workflow.md)
   — why the artifact handoff became a Harbor build-and-push workflow, how a tag waits for every
   platform's smoke test, and when `latest` moves.
@@ -245,6 +246,12 @@ sequence and a lowercase kebab-case title, no `adr-` prefix, for example `0001-u
   human approval means for `apply`, `runs resume`, `sync`, schedules and automatic resume, and why a database
   that an earlier build created is created again. Supersedes 0037; amends 0052 and 0056, and the
   approval parts of 0027, 0029, 0033, 0036, 0038, 0046, 0050, 0057 and 0066.
+- [0072 — Destination adapters read their schema through a class method](0072-destination-adapters-read-their-schema-through-a-class-method.md)
+  — why a destination adapter outside Sync reads its schema with the class method `read_destination_schema`, why
+  its declaration states the yes/no field `destination_schema_read`, why that field sets schema validation in the
+  Sync API without a schema-read function, and why the peer resolver is a Protocol that names no adapter. The
+  destination check as a worker job is proposed and waits for the product owner's decision on constitution
+  principle VI.
 - [0073 — An adapter lock may take another directory of the same repository as a `directory` source](0073-an-adapter-lock-may-take-another-directory-of-the-same-repository.md)
   — why an install accepts a `directory` source inside the fetched repository with no build step of its own,
   why every other local source stays refused, how the stored source and its checksum hold each directory, and

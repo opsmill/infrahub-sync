@@ -217,7 +217,7 @@ for each finding on the page. Findings have the format described in
 | --- | --- |
 | `not_requested` | The command ran without `--branch`. |
 | `read` | The Sync API read the schema of the branch. |
-| `not_read` | The destination adapter is unknown or does not read a destination schema, so the Sync API read nothing. With the current adapters, the command does not print this value: the Sync API refuses such a package before it checks it, with the refusal that registration gives. |
+| `not_read` | The Sync API read nothing. The destination is an installed adapter that declares `destination_schema_read: true`, such as a Peering Manager version that declares the role `destination`: the Sync API does not load adapter code, so it cannot read that schema, and it adds no finding. A check that reads this schema in a sync worker is planned and not available yet. A package whose destination adapter is unknown or does not read a destination schema is refused before the check, with the refusal that registration gives. |
 | `timeout`, `unreachable` | The Sync API could not reach the destination. |
 | `unauthorized`, `forbidden` | The destination refused the destination token. |
 | `nobranch` | The branch does not exist in the destination. |
