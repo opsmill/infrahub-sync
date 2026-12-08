@@ -1,0 +1,41 @@
+infrahub_sync/service/schedule_admission.py
+  s_f029e0e96f516c::t_ba013d5b60168e 262
+infrahub_sync/product_store/models.py
+  s_f029e0e96f516c::t_ba013d5b60168e 1364
+infrahub_sync/service/schedules.py
+  s_f029e0e96f516c::t_f7a479d621f015 132,567,638,726,742,778-779,793,796,811,818-819,839-840,1317
+tests/service/test_schedule_routes.py
+  s_f029e0e96f516c::t_e6365f9ea31c7d 885,888-889,891-894
+tests/service/test_schedule_automatic_resume.py
+  s_f029e0e96f516c::t_5c40f0e9110bc4 35
+tests/service/test_schedule_admission.py
+  s_f029e0e96f516c::t_e6365f9ea31c7d 655-656,658,665
+  s_f029e0e96f516c::t_d43c2a7325751b 660,662-664
+infrahub_sync/product_store/store.py
+  s_f029e0e96f516c::t_e608ad95630cb9 5813
+  s_f029e0e96f516c::t_ba013d5b60168e 5643,5805,5807-5808
+infrahub_sync/service/flow.py
+  s_f029e0e96f516c::t_ba013d5b60168e 920,922
+tests/product_store/test_schedules.py
+  s_f029e0e96f516c::t_78e09bca5f76d2 465,501,506,511,532,537
+tests/dev_stack/smoke/test_scheduled_run.py
+  s_f029e0e96f516c::t_edd9d7696c7645 17-22,278-279
+dev/specs/035-remove-plan-approval/tasks.md
+  s_f029e0e96f516c::t_1e34346c00d401 68-70
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "c5e3c254cadb1b08fbdb88ed67f022e0fe8ee1cd",
+  "prompts": {},
+  "sessions": {
+    "s_f029e0e96f516c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f5607306-e3e7-4a52-bd7f-4f555dc38226",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}

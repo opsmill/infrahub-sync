@@ -1,0 +1,72 @@
+tests/service/test_released_value_redaction.py
+  s_f029e0e96f516c::t_dee8d97f06dd4c 238
+tests/product_store/test_postgresql_isolation.py
+  s_f029e0e96f516c::t_ff7d03450aa9e4 507,570,572
+infrahub_sync/cli.py
+  s_f029e0e96f516c::t_780d0843f9a563 2372-2373
+  s_f029e0e96f516c::t_4cd54201f5d212 2511
+  s_f029e0e96f516c::t_378bf6bb7ac5ce 1708
+tests/client/test_models.py
+  s_f029e0e96f516c::t_eddf2c3a108d54 30,38,286-287,298-306
+tests/product_store/test_contract.py
+  s_f029e0e96f516c::t_acb30946ea865f 6147-6179
+tests/service/test_http_api.py
+  s_f029e0e96f516c::t_5f3390203cf2e3 2500-2501,2503,2505,2510-2524
+infrahub_sync/product_store/models.py
+  s_f029e0e96f516c::t_3c37d3aaab29ce 245
+infrahub_sync/product_store/store.py
+  s_f029e0e96f516c::t_93479e9a4e090a 757,4017,4029,9119
+  s_f029e0e96f516c::t_e2a1f5f95ec1ba 533,933-934,937,4240,4244,10759-10761,11082-11084
+  s_f029e0e96f516c::t_4ab137c10c9656 4197-4198
+  s_f029e0e96f516c::t_3f184349441a32 11085-11086
+infrahub_sync/client/models.py
+  s_f029e0e96f516c::t_297b426f9c515b 842,844,1324,2221
+tests/product_store/test_account_deletion.py
+  s_f029e0e96f516c::t_55a0bfa22e3356 83-84
+tests/service/test_adapter_source_builds_setting.py
+  s_f029e0e96f516c::t_817fe48ac3b680 3
+tests/cli/test_client_commands.py
+  s_f029e0e96f516c::t_cf88a824012c16 2525,2554-2555,2557,2572-2581,2852
+infrahub_sync/service/settings.py
+  s_f029e0e96f516c::t_259ae785bff83a 3-4,187
+tests/service/test_account_presentation.py
+  s_f029e0e96f516c::t_b2ce0f80716034 619-634
+  s_f029e0e96f516c::t_45125e2eb2f54a 117,121-122,178,195,279-280,637,639,739,795
+infrahub_sync/service/account_actions.py
+  s_f029e0e96f516c::t_3c37d3aaab29ce 949-950
+tests/service/test_admin_account.py
+  s_f029e0e96f516c::t_dee8d97f06dd4c 506
+tests/service/test_http_errors.py
+  s_f029e0e96f516c::t_dee8d97f06dd4c 25
+dev/specs/035-remove-plan-approval/tasks.md
+  s_f029e0e96f516c::t_000d7b2f3eefa5 77-82
+tests/product_store/test_write_admission.py
+  s_f029e0e96f516c::t_bdcd35e304a48e 715-716
+infrahub_sync/service/app.py
+  s_f029e0e96f516c::t_508d9dd32a0a08 85,755
+tests/service/test_web_site.py
+  s_f029e0e96f516c::t_dee8d97f06dd4c 423
+tests/service/test_automatic_resume.py
+  s_f029e0e96f516c::t_817fe48ac3b680 49,221
+tests/cli/test_adapters_command.py
+  s_f029e0e96f516c::t_bd8158f85bf07d 1079
+tests/cli/test_login_commands.py
+  s_f029e0e96f516c::t_3c37d3aaab29ce 268
+  s_f029e0e96f516c::t_bd8158f85bf07d 55
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "8773ff63c2b32cf82673aa1e3b94e0076f1f9d75",
+  "prompts": {},
+  "sessions": {
+    "s_f029e0e96f516c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f5607306-e3e7-4a52-bd7f-4f555dc38226",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
