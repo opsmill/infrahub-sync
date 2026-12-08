@@ -1,0 +1,19 @@
+dev/specs/037-recover-interrupted-receipts/tasks.md
+  s_715001323f65d5::t_0cbcbf2c5e379b 59-60
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "fee3ac899720753c0bf409accb5b3657cf00720d",
+  "prompts": {},
+  "sessions": {
+    "s_715001323f65d5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fc38f036-0db8-4300-b189-9084bca2efa4",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
