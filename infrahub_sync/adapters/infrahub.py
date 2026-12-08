@@ -85,6 +85,28 @@ def _field_selection(schema: MainSchemaTypesAPI | None, fields: list[str]) -> di
     return {"include": fields}
 
 
+def _peers_in_store(
+    relationships: Iterable[tuple[RelationshipSchemaAPI, MainSchemaTypesAPI]], kinds_read: set[str]
+) -> bool:
+    """Return whether the SDK store already holds every peer of `relationships`.
+
+    A peer kind is held when it was read in full, with `populate_store`, earlier in the
+    load. For a generic peer kind, `resolve_peer_node` looks the peer up under each kind
+    that implements it, so the generic itself or every implementing kind must have been read.
+    """
+    for rel_schema, peer_schema in relationships:
+        if rel_schema.peer in kinds_read:
+            continue
+        if (
+            isinstance(peer_schema, GenericSchemaAPI)
+            and peer_schema.used_by
+            and kinds_read.issuperset(peer_schema.used_by)
+        ):
+            continue
+        return False
+    return True
+
+
 def resolve_peer_node(
     key: str,
     rel_schema: RelationshipSchemaAPI,
@@ -485,6 +507,7 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):
             nodes = self.client.all(
                 kind=model_name, populate_store=True, **self._model_field_selection(model_name, model)
             )
+            self._kinds_read_in_full().add(model_name)
 
             # Transform the list of InfrahubNodeSync into a list of (node, dict) tuples
             node_dict_pairs = [(node, self.infrahub_node_to_diffsync(node=node)) for node in nodes]
@@ -532,6 +555,11 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):
         relationships. Filters and transforms read the converted record, not the node, so
         they need no other field. When `only` cannot be used, the read keeps the additive
         `include`.
+
+        With `only`, the read prefetches the peers of the selected relationships only when
+        the store does not hold them yet: a peer kind read in full earlier in the load is
+        resolved from the store, and prefetching it again would build a second full node
+        for each peer.
         """
         schema = self.schema.get(model_name)
         if schema is not None:
@@ -548,11 +576,25 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):
             )
             selection = _field_selection(schema, fields)
             if "only" in selection:
+                if _peers_in_store(relationships, self._kinds_read_in_full()):
+                    return selection
                 # `include` brings the peers of the relationships it names into the SDK store;
                 # with `only`, the SDK does so only when asked to prefetch them. Without them,
                 # the conversion would fetch each peer missing from the store with one request.
                 return {**selection, "prefetch_relationships": True}
         return {"include": list(model._attributes)}
+
+    def _kinds_read_in_full(self) -> set[str]:
+        """Return the kinds whose every node `model_loader` read into the SDK store.
+
+        An incremental read stores only the changed nodes of a kind, so it is not recorded.
+        The set is created on first use, per adapter instance.
+        """
+        kinds: set[str] | None = self.__dict__.get("_kinds_in_store")
+        if kinds is None:
+            kinds = set()
+            self.__dict__["_kinds_in_store"] = kinds
+        return kinds
 
     def _resolve_peer_unique_id(
         self,
