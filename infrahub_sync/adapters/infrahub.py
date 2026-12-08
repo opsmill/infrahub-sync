@@ -39,6 +39,13 @@ _TIMESTAMP_FILTER_KW = "node_metadata__updated_at__after"
 # SDK 1.24 added exact field selection (`only`). Older SDKs keep the additive `include`.
 _SDK_SUPPORTS_ONLY = "only" in signature(InfrahubClientSync.all).parameters
 
+# A parallel read fetches the pages of a kind at the same time, at most
+# `max_concurrent_execution` at once (the SDK default is 5).
+_SDK_SUPPORTS_PARALLEL = "parallel" in signature(InfrahubClientSync.all).parameters
+
+# Nodes per page of a read. The SDK default is 50; larger pages need fewer requests.
+DEFAULT_PAGINATION_SIZE = 500
+
 if TYPE_CHECKING:
     from collections.abc import Iterable, Iterator, Mapping, MutableMapping
 
@@ -83,6 +90,40 @@ def _field_selection(schema: MainSchemaTypesAPI | None, fields: list[str]) -> di
     ):
         return {"only": fields}
     return {"include": fields}
+
+
+def _positive_int_setting(settings: Mapping[str, Any], name: str) -> int | None:
+    """Return the integer setting `name`, or None when it is not set.
+
+    Raises:
+        ValueError: The setting is not an integer of at least 1.
+    """
+    value = settings.get(name)
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+        msg = f"Infrahub adapter setting '{name}' must be an integer of at least 1, got {value!r}"
+        raise ValueError(msg)
+    return value
+
+
+def _page_read_config(settings: Mapping[str, Any]) -> dict[str, int]:
+    """Return the SDK configuration of the page size and of the number of concurrent page reads.
+
+    A setting takes precedence over the SDK's environment variable, which takes precedence
+    over the adapter's default page size. The SDK reads INFRAHUB_MAX_CONCURRENT_EXECUTION
+    itself; its default is 5.
+    """
+    config: dict[str, int] = {}
+    pagination_size = _positive_int_setting(settings, "pagination_size")
+    if pagination_size is not None:
+        config["pagination_size"] = pagination_size
+    elif not os.environ.get("INFRAHUB_PAGINATION_SIZE"):
+        config["pagination_size"] = DEFAULT_PAGINATION_SIZE
+    max_concurrent_execution = _positive_int_setting(settings, "max_concurrent_execution")
+    if max_concurrent_execution is not None:
+        config["max_concurrent_execution"] = max_concurrent_execution
+    return config
 
 
 def resolve_peer_node(
@@ -345,6 +386,8 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):
     type = "Infrahub"
 
     continue_on_error: bool = False
+    # Whether a full read of a kind fetches its pages in parallel; set by the constructor.
+    parallel_reads: bool = False
 
     def __init__(
         self,
@@ -375,7 +418,11 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):
         if verify_ssl is not None:
             sdk_config["tls_insecure"] = not verify_ssl
 
+        sdk_config.update(_page_read_config(settings))
+
         self.client = InfrahubClientSync(address=infrahub_url, config=Config(**sdk_config))
+        # A concurrency of 1 reads the pages in sequence, as before parallel reads.
+        self.parallel_reads = _SDK_SUPPORTS_PARALLEL and self.client.max_concurrent_execution > 1
 
         # Resolve source and owner nodes for lineage tracking
         # Default: use CoreAccount matching config.source.name
@@ -463,7 +510,7 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):
         # treats as identifiers. Pulling just those keeps the GraphQL
         # response small.
         identifiers = list(getattr(model_cls, "_identifiers", ()) or ())
-        nodes = self.client.all(
+        nodes = self._read_all(
             kind=model_name,
             include=identifiers or None,
             populate_store=False,
@@ -482,7 +529,7 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):
         element = next((el for el in self.config.schema_mapping if el.name == model_name), None)
         if element:
             # Retrieve all nodes corresponding to model_name (list of InfrahubNodeSync)
-            nodes = self.client.all(
+            nodes = self._read_all(
                 kind=model_name, populate_store=True, **self._model_field_selection(model_name, model)
             )
 
@@ -522,6 +569,22 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):
                 unique_id = item.get_unique_id()
                 self.client.store.set(key=unique_id, node=original_node)
                 self.update_or_add_model_instance(item)
+
+    def _read_all(self, kind: str, **kwargs: Any) -> list[InfrahubNodeSync]:
+        """Read every node of `kind`, with its pages in parallel when `parallel_reads` is set.
+
+        A parallel read ignores `limit` and `offset` and fetches every page
+        (opsmill/infrahub-sdk-python#1583), so this method refuses them.
+
+        Raises:
+            ValueError: `limit` or `offset` was given for a parallel read.
+        """
+        if not self.parallel_reads:
+            return self.client.all(kind=kind, **kwargs)
+        if kwargs.get("limit") is not None or kwargs.get("offset") is not None:
+            msg = "A parallel read of Infrahub nodes cannot use limit or offset"
+            raise ValueError(msg)
+        return self.client.all(kind=kind, **kwargs, parallel=True)
 
     def _model_field_selection(self, model_name: str, model: type[InfrahubModel]) -> dict[str, Any]:
         """Return the field selection keyword for the read of every node of `model_name`.
