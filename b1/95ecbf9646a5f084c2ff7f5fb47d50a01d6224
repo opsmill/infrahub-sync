@@ -1,0 +1,42 @@
+tests/configuration/test_infrahub_parallel_reads.py
+  s_a92f64a5701aea::t_319ef74f411bd0 1,10,15,17-67
+tests/adapters/test_infrahub_full_reads.py
+  s_a92f64a5701aea::t_5c8171e9138d19 1-184
+  s_a92f64a5701aea::t_cb8ece7347c966 185-187
+infrahub_sync/adapters/infrahub.adapter.json
+  s_a92f64a5701aea::t_c460d386d64ccb 11,13
+infrahub_sync/adapters/infrahub.py
+  s_a92f64a5701aea::t_9770084d42a07e 31-35,1012-1015,1045-1047,1304,1354-1356,1362,1367-1392
+infrahub_sync/configuration/capabilities.py
+  s_a92f64a5701aea::t_e6beac3d0dc481 157-161,163,175-190,192-205,207-209,212-217
+tests/adapter_files/test_packaged_declarations.py
+  s_a92f64a5701aea::t_c83971dbbbb23b 96,98
+tests/adapters/test_infrahub_incremental.py
+  s_a92f64a5701aea::t_d85a191d6a3f82 33-35
+tests/adapters/test_infrahub_loader_fields.py
+  s_a92f64a5701aea::t_d65dc7bfafe839 271-274
+tests/adapters/test_infrahub_peer_dataset.py
+  s_a92f64a5701aea::t_9ecb4f26197a4a 30,45-47
+tests/configuration/test_adapter_setting_conformance.py
+  s_a92f64a5701aea::t_31bd10c37b24fb 31-33,137-142
+tests/plan/problem_plan.py
+  s_a92f64a5701aea::t_863061834f96ac 192-195
+tests/runtime_schema/test_registered_execution.py
+  s_a92f64a5701aea::t_23bda6eff238c4 142-145
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "b195ecbf9646a5f084c2ff7f5fb47d50a01d6224",
+  "prompts": {},
+  "sessions": {
+    "s_a92f64a5701aea": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "b6646cdc-761f-49ae-8ecb-fd1a240d5946",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
