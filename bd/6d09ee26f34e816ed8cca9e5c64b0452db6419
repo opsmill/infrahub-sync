@@ -1,0 +1,21 @@
+dev/specs/035-remove-plan-approval/critiques/critique-20261208.md
+  s_f029e0e96f516c::t_a16f49b3a3aa51 1-108
+dev/specs/035-remove-plan-approval/plan.md
+  s_f029e0e96f516c::t_f5f411ec93edfd 60-62,77-79
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "bd6d09ee26f34e816ed8cca9e5c64b0452db6419",
+  "prompts": {},
+  "sessions": {
+    "s_f029e0e96f516c": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "f5607306-e3e7-4a52-bd7f-4f555dc38226",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
