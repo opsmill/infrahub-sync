@@ -526,13 +526,15 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):
     def _model_field_selection(self, model_name: str, model: type[InfrahubModel]) -> dict[str, Any]:
         """Return the field selection keyword for the read of every node of `model_name`.
 
-        On the destination, the read fetches only the fields the sync reads: the model's
-        identifiers and attributes, and every mapped attribute and relationship that
-        `infrahub_node_to_diffsync` converts, with the peers of those relationships. Any
-        other read keeps the additive `include`.
+        On the source and on the destination, the read fetches only the fields the sync
+        reads: the model's identifiers and attributes, and every mapped attribute and
+        relationship that `infrahub_node_to_diffsync` converts, with the peers of those
+        relationships. Filters and transforms read the converted record, not the node, so
+        they need no other field. When `only` cannot be used, the read keeps the additive
+        `include`.
         """
         schema = self.schema.get(model_name)
-        if self.target == "destination" and schema is not None:
+        if schema is not None:
             attr_names, relationships = self._mapped_fields(model_name)
             fields = list(
                 dict.fromkeys(

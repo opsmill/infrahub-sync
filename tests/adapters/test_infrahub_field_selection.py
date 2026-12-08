@@ -12,7 +12,7 @@ from typing import Any, ClassVar
 from unittest.mock import MagicMock
 
 import pytest
-from diffsync import Adapter, DiffSyncModel
+from diffsync import Adapter
 from infrahub_sdk import Config, InfrahubClientSync
 from infrahub_sdk.node import InfrahubNodeSync
 
@@ -20,9 +20,16 @@ from infrahub_sdk.node import InfrahubNodeSync
 from infrahub_sdk.node._only import OnlyMarker  # noqa: PLC2701
 from infrahub_sdk.schema import BranchSchema, GenericSchemaAPI, NodeSchemaAPI
 
-from infrahub_sync import SchemaMappingField, SchemaMappingModel, SyncAdapter, SyncConfig
+from infrahub_sync import (
+    SchemaMappingField,
+    SchemaMappingFilter,
+    SchemaMappingModel,
+    SchemaMappingTransform,
+    SyncAdapter,
+    SyncConfig,
+)
 from infrahub_sync.adapters import infrahub as infrahub_adapter
-from infrahub_sync.adapters.infrahub import InfrahubAdapter, _field_selection  # noqa: PLC2701
+from infrahub_sync.adapters.infrahub import InfrahubAdapter, InfrahubModel, _field_selection  # noqa: PLC2701
 
 SITE_SCHEMA = NodeSchemaAPI.model_validate(
     {
@@ -57,7 +64,7 @@ GENERIC_SCHEMA = GenericSchemaAPI.model_validate(
 )
 
 
-class InfraSite(DiffSyncModel):
+class InfraSite(InfrahubModel):
     """DiffSync model of a site, keyed on its name."""
 
     _modelname = "InfraSite"
@@ -65,10 +72,9 @@ class InfraSite(DiffSyncModel):
     _attributes = ()
 
     name: str
-    local_id: str | None = None
 
 
-class InfraDevice(DiffSyncModel):
+class InfraDevice(InfrahubModel):
     """DiffSync model of a device, keyed on its name, with a serial number and a site."""
 
     _modelname = "InfraDevice"
@@ -78,14 +84,15 @@ class InfraDevice(DiffSyncModel):
     name: str
     serial: str | None = None
     site: str | None = None
-    local_id: str | None = None
 
 
-def _config() -> SyncConfig:
+def _config(target: str) -> SyncConfig:
+    """Map sites and devices, with Infrahub on the `target` side and NetBox on the other."""
+    infrahub, netbox = SyncAdapter(name="infrahub"), SyncAdapter(name="netbox")
     return SyncConfig(
         name="t",
-        source=SyncAdapter(name="netbox"),
-        destination=SyncAdapter(name="infrahub"),
+        source=infrahub if target == "source" else netbox,
+        destination=netbox if target == "source" else infrahub,
         schema_mapping=[
             SchemaMappingModel(
                 name="InfraSite",
@@ -111,7 +118,7 @@ def _adapter(target: str, client: Any) -> InfrahubAdapter:  # noqa: ANN401
     """Build an adapter without the constructor's requests to Infrahub."""
     adapter = InfrahubAdapter.__new__(InfrahubAdapter)
     adapter.target = target
-    adapter.config = _config()
+    adapter.config = _config(target)
     adapter.client = client
     adapter.schema = {"InfraSite": SITE_SCHEMA, "InfraDevice": DEVICE_SCHEMA, "InfraGenericDevice": GENERIC_SCHEMA}
     adapter.source_node = None
@@ -144,10 +151,14 @@ def test_field_selection_falls_back_to_include_when_the_sdk_lacks_only(monkeypat
     assert _field_selection(DEVICE_SCHEMA, ["name"]) == {"include": ["name"]}
 
 
-def test_destination_model_loader_selects_identifiers_attributes_and_mapped_fields() -> None:
+TARGETS = pytest.mark.parametrize("target", ["destination", "source"])
+
+
+@TARGETS
+def test_model_loader_selects_identifiers_attributes_and_mapped_fields(target: str) -> None:
     client = MagicMock()
     client.all.return_value = []
-    adapter = _adapter("destination", client)
+    adapter = _adapter(target, client)
 
     adapter.model_loader("InfraDevice", InfraDevice)
 
@@ -156,20 +167,25 @@ def test_destination_model_loader_selects_identifiers_attributes_and_mapped_fiel
     )
 
 
-def test_source_model_loader_keeps_the_additive_include() -> None:
+@TARGETS
+def test_model_loader_keeps_the_additive_include_when_the_sdk_lacks_only(
+    monkeypatch: pytest.MonkeyPatch, target: str
+) -> None:
+    monkeypatch.setattr(infrahub_adapter, "_SDK_SUPPORTS_ONLY", False)
     client = MagicMock()
     client.all.return_value = []
-    adapter = _adapter("source", client)
+    adapter = _adapter(target, client)
 
     adapter.model_loader("InfraDevice", InfraDevice)
 
     client.all.assert_called_once_with(kind="InfraDevice", populate_store=True, include=["serial", "site"])
 
 
-def test_destination_model_loader_keeps_include_for_a_generic() -> None:
+@TARGETS
+def test_model_loader_keeps_include_for_a_generic(target: str) -> None:
     client = MagicMock()
     client.all.return_value = []
-    adapter = _adapter("destination", client)
+    adapter = _adapter(target, client)
     adapter.config.schema_mapping.append(
         SchemaMappingModel(name="InfraGenericDevice", mapping="x", identifiers=["name"])
     )
@@ -221,10 +237,69 @@ def test_conversion_reads_a_peer_loaded_with_only_without_a_second_request() -> 
     fetch.assert_not_called()
 
 
+def _site_edge(site_id: str, name: str) -> dict[str, Any]:
+    return {
+        "node": {
+            "id": site_id,
+            "__typename": "InfraSite",
+            "display_label": name,
+            "name": {"value": name},
+            "description": {"value": f"{name} site"},
+        }
+    }
+
+
+def _device_edge(device_id: str, name: str, site_id: str, site_name: str) -> dict[str, Any]:
+    return {
+        "node": {
+            "id": device_id,
+            "__typename": "InfraDevice",
+            "display_label": name,
+            "name": {"value": name},
+            "serial": {"value": f"SN-{name}"},
+            "site": _site_edge(site_id, site_name),
+        }
+    }
+
+
+def _adapter_with_canned_devices(target: str) -> tuple[InfrahubAdapter, MagicMock, MagicMock]:
+    """Build an adapter on a real SDK client whose GraphQL answers return two devices and their sites.
+
+    The SDK store starts empty: the devices are read before their sites. Returns the adapter, the
+    GraphQL mock and a `client.get` mock that fails the test when called.
+    """
+    client = InfrahubClientSync(config=Config(address="http://infrahub.invalid", default_branch="main"))
+    client.schema.set_cache(
+        BranchSchema(hash="test", nodes={"InfraSite": SITE_SCHEMA, "InfraDevice": DEVICE_SCHEMA}), branch="main"
+    )
+    response = {
+        "InfraDevice": {
+            "count": 2,
+            "edges": [
+                _device_edge("device-1", "leaf1", "site-1", "paris"),
+                _device_edge("device-2", "leaf2", "site-2", "lyon"),
+            ],
+        }
+    }
+    execute = MagicMock(return_value=response)
+    client.execute_graphql = execute  # ty: ignore[invalid-assignment]
+    fetch = MagicMock(side_effect=AssertionError("unexpected request to Infrahub"))
+    client.get = fetch  # ty: ignore[invalid-assignment]
+    adapter = _adapter(target, client)
+    Adapter.__init__(adapter)  # noqa: PLC2801  # pylint: disable=non-parent-init-called
+    return adapter, execute, fetch
+
+
+def _query(execute: MagicMock) -> str:
+    return " ".join(execute.call_args.kwargs["query"].split())
+
+
+@TARGETS
 @pytest.mark.parametrize("sdk_supports_only", [True, False], ids=["only", "include"])
-def test_destination_read_stores_peers_so_conversion_sends_no_other_request(
+def test_read_stores_peers_so_conversion_sends_no_other_request(
     monkeypatch: pytest.MonkeyPatch,
     sdk_supports_only: bool,  # noqa: FBT001
+    target: str,
 ) -> None:
     """Devices are read before their sites, so the SDK store holds no site yet.
 
@@ -232,53 +307,29 @@ def test_destination_read_stores_peers_so_conversion_sends_no_other_request(
     additive `include` does; otherwise each distinct site costs one more request.
     """
     monkeypatch.setattr(infrahub_adapter, "_SDK_SUPPORTS_ONLY", sdk_supports_only)
-    client = InfrahubClientSync(config=Config(address="http://infrahub.invalid", default_branch="main"))
-    client.schema.set_cache(
-        BranchSchema(hash="test", nodes={"InfraSite": SITE_SCHEMA, "InfraDevice": DEVICE_SCHEMA}), branch="main"
-    )
-
-    def site(site_id: str, name: str) -> dict[str, Any]:
-        return {
-            "node": {
-                "id": site_id,
-                "__typename": "InfraSite",
-                "display_label": name,
-                "name": {"value": name},
-                "description": {"value": f"{name} site"},
-            }
-        }
-
-    def device(device_id: str, name: str, site_id: str, site_name: str) -> dict[str, Any]:
-        return {
-            "node": {
-                "id": device_id,
-                "__typename": "InfraDevice",
-                "display_label": name,
-                "name": {"value": name},
-                "serial": {"value": None},
-                "site": site(site_id, site_name),
-            }
-        }
-
-    response = {
-        "InfraDevice": {
-            "count": 2,
-            "edges": [device("device-1", "leaf1", "site-1", "paris"), device("device-2", "leaf2", "site-2", "lyon")],
-        }
-    }
-    execute = MagicMock(return_value=response)
-    client.execute_graphql = execute  # ty: ignore[invalid-assignment]
-    fetch = MagicMock(side_effect=AssertionError("unexpected request to Infrahub"))
-    client.get = fetch  # ty: ignore[invalid-assignment]
-    adapter = _adapter("destination", client)
-    Adapter.__init__(adapter)  # noqa: PLC2801  # pylint: disable=non-parent-init-called
+    adapter, execute, fetch = _adapter_with_canned_devices(target)
 
     adapter.model_loader("InfraDevice", InfraDevice)
 
     assert execute.call_count == 1
     # The canned response holds each site's attributes; the query must ask for them too.
-    query = " ".join(execute.call_args.kwargs["query"].split())
-    assert "site { node { id hfid display_label __typename name { value } description { value } } }" in query
+    assert "site { node { id hfid display_label __typename name { value } description { value } } }" in _query(execute)
     fetch.assert_not_called()
     sites = {item.get_unique_id(): item.get_attrs()["site"] for item in adapter.get_all("InfraDevice")}
     assert sites == {"leaf1": "paris", "leaf2": "lyon"}
+
+
+def test_source_read_with_only_feeds_filters_and_transforms_the_peer_data() -> None:
+    """A source mapping filters and transforms on fields read from the node and from its site peer."""
+    adapter, execute, fetch = _adapter_with_canned_devices("source")
+    device_mapping = next(item for item in adapter.config.schema_mapping if item.name == "InfraDevice")
+    device_mapping.filters = [SchemaMappingFilter(field="site", operation="==", value="paris")]
+    device_mapping.transforms = [SchemaMappingTransform(field="serial", expression="{{ serial }}@{{ site }}")]
+
+    adapter.model_loader("InfraDevice", InfraDevice)
+
+    # `role` is an attribute the mapping does not use: the read with `only` does not ask for it.
+    assert "role" not in _query(execute)
+    fetch.assert_not_called()
+    devices = {item.get_unique_id(): item.get_attrs() for item in adapter.get_all("InfraDevice")}
+    assert devices == {"leaf1": {"serial": "SN-leaf1@paris", "site": "paris"}}
