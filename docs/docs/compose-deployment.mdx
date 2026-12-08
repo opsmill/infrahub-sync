@@ -702,8 +702,10 @@ because the adapter code runs as the same user as the worker. Give the `netrc` f
 can only read the index, and keep the host file restricted.
 
 `HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY` and their lower-case forms reach `sync-api` and
-`sync-worker`. Set `NO_PROXY` to include directly reached hosts such as `sync-api`, the object store,
-Prefect, and any source or destination of a sync that bypasses the proxy. The healthcheck of
+`sync-worker`. Compose adds `sync-api`, `prefect-server`, `object-store`, `postgres`, `localhost`
+and `127.0.0.1` after your own `NO_PROXY` and `no_proxy` entries, so calls between the containers
+do not go through the proxy. Set `NO_PROXY` to the other hosts that bypass the proxy, such as a
+source or destination of a sync or an external object store. The healthcheck of
 `sync-api` ignores the proxy variables, so it always calls the Sync API on its loopback address. The
 Sync worker passes its own environment to a run. Recreate the services with `docker compose up -d --wait` after changing an
 index, `netrc` file, proxy or certificate directory; no image rebuild is needed.

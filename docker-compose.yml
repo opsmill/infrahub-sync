@@ -267,10 +267,13 @@ services:
       <<: *sync-storage
       HTTPS_PROXY: "${HTTPS_PROXY:-}"
       HTTP_PROXY: "${HTTP_PROXY:-}"
-      NO_PROXY: "${NO_PROXY:-}"
+      # The operator's entries, then the services reached inside the Compose network and loopback, so a
+      # host proxy never carries a call between containers. No comma is added when the operator sets none.
+      NO_PROXY: "${NO_PROXY:+${NO_PROXY},}sync-api,prefect-server,object-store,postgres,localhost,127.0.0.1"
       https_proxy: "${https_proxy:-${HTTPS_PROXY:-}}"
       http_proxy: "${http_proxy:-${HTTP_PROXY:-}}"
-      no_proxy: "${no_proxy:-${NO_PROXY:-}}"
+      no_proxy: "${no_proxy:-${NO_PROXY:+${NO_PROXY},}}${no_proxy:+,}\
+        sync-api,prefect-server,object-store,postgres,localhost,127.0.0.1"
       # The package indexes that installs read (spec 031, FR-066, FR-068): empty means the public
       # index. The additional indexes are separated by spaces. The optional netrc secret below holds
       # the user names and passwords of the indexes; any installed adapter can read it.
@@ -382,10 +385,13 @@ services:
       INFRAHUB_SYNC_RUNTIME_NETRC_FILE: "/run/secrets/runtime-netrc"
       HTTPS_PROXY: "${HTTPS_PROXY:-}"
       HTTP_PROXY: "${HTTP_PROXY:-}"
-      NO_PROXY: "${NO_PROXY:-}"
+      # The operator's entries, then the services reached inside the Compose network and loopback, so a
+      # host proxy never carries a call between containers. No comma is added when the operator sets none.
+      NO_PROXY: "${NO_PROXY:+${NO_PROXY},}sync-api,prefect-server,object-store,postgres,localhost,127.0.0.1"
       https_proxy: "${https_proxy:-${HTTPS_PROXY:-}}"
       http_proxy: "${http_proxy:-${HTTP_PROXY:-}}"
-      no_proxy: "${no_proxy:-${NO_PROXY:-}}"
+      no_proxy: "${no_proxy:-${NO_PROXY:+${NO_PROXY},}}${no_proxy:+,}\
+        sync-api,prefect-server,object-store,postgres,localhost,127.0.0.1"
       # The worker installs each adapter version here, below `installed/`, and keeps the cache of
       # `uv` beside it, in `uv/` (spec 031, FR-030a, T256). Each run compares the installed
       # directory with its manifest before the import.

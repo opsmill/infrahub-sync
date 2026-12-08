@@ -520,6 +520,49 @@ def test_the_sync_worker_and_the_sync_api_have_the_package_index_settings_and_th
     assert missing == [], f"{name} is not given {missing}"
 
 
+# The hosts that `sync-api` and `sync-worker` reach inside the Compose network, and loopback. Compose
+# appends them to the operator's own NO_PROXY, so a host proxy never carries a call between containers.
+INTERNAL_NO_PROXY = "sync-api,prefect-server,object-store,postgres,localhost,127.0.0.1"
+
+
+@pytest.mark.parametrize("path", SHIPPED_COMPOSE_FILES, ids=["operator", "development", "testcontainers"])
+@pytest.mark.parametrize(
+    ("operator_values", "expected"),
+    [
+        ({"NO_PROXY": "", "no_proxy": ""}, {"NO_PROXY": INTERNAL_NO_PROXY, "no_proxy": INTERNAL_NO_PROXY}),
+        (
+            {"NO_PROXY": "corp.example", "no_proxy": ""},
+            {"NO_PROXY": f"corp.example,{INTERNAL_NO_PROXY}", "no_proxy": f"corp.example,{INTERNAL_NO_PROXY}"},
+        ),
+        (
+            {"NO_PROXY": "corp.example", "no_proxy": "lower.example"},
+            {"NO_PROXY": f"corp.example,{INTERNAL_NO_PROXY}", "no_proxy": f"lower.example,{INTERNAL_NO_PROXY}"},
+        ),
+    ],
+    ids=["empty", "upper-case", "both-forms"],
+)
+def test_no_proxy_keeps_the_operator_entries_and_adds_the_internal_services(
+    compose_version: str,
+    path: Path,
+    operator_values: dict[str, str],
+    expected: dict[str, str],
+) -> None:
+    """The internal service names follow the operator's own entries, with no empty entry."""
+    del compose_version
+    # The development file puts its Sync services under the `sync` profile; the other files ignore it.
+    result = compose(
+        ["--profile", "sync", "config", "--format", "json"],
+        environment={**CONTRACT_ENVIRONMENT, **operator_values},
+        files=(path,),
+    )
+    assert result.returncode == 0, result.stderr
+    resolved = json.loads(result.stdout)
+
+    for name in ADAPTER_INSTALL_SERVICES:
+        environment = service(resolved, name).get("environment") or {}
+        assert {setting: environment.get(setting) for setting in expected} == expected, name
+
+
 def test_the_runtime_index_settings_are_read_from_their_own_variables() -> None:
     """T239: the runtime index is a setting of its own, no longer mapped onto the build settings."""
     for path in (COMPOSE_FILE, DEVELOPMENT_COMPOSE / "docker-compose.yml"):
