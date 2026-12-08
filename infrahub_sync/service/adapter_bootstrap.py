@@ -32,7 +32,7 @@ from typing import TYPE_CHECKING, Final, Protocol
 
 import structlog
 
-from infrahub_sync.adapter_files.declaration import INFRAHUB_ADAPTER_NAME
+from infrahub_sync.adapter_files.declaration import INFRAHUB_ADAPTER_NAME, SYNC_ADAPTER_NAMES
 from infrahub_sync.adapter_files.libraries import target_of
 from infrahub_sync.product_store.adapter_sources import AdapterSourceExistsError
 from infrahub_sync.product_store.pending_installs import PendingInstall, PendingKind
@@ -224,6 +224,16 @@ def _converge_one(  # pylint: disable=too-many-arguments
     now: Callable[[], datetime],
 ) -> PendingInstall | None:
     """Install one listed version when the start needs it. Return the pending install, or ``None``."""
+    if entry.name in SYNC_ADAPTER_NAMES:
+        # The install of an adapter that is part of Sync is refused with `adapter-name-reserved`, so
+        # a pending install would only be refused again every 300 seconds. The cut-over of the
+        # Infrahub adapter (T283) removes this guard.
+        logger.warning(
+            "listed adapter version skipped: its name is reserved for an adapter that is part of Sync",
+            adapter=entry.name,
+            version=entry.version,
+        )
+        return None
     kind: PendingKind | None = None
     try:
         kind = _needed(store, entry, provided, target)
