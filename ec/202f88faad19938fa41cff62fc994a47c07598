@@ -1,0 +1,62 @@
+infrahub_sync/runtime_schema/worker.py
+  s_0d23ea8744f689::t_09380a93d933b8 263-289
+  s_0d23ea8744f689::t_8331e9019850b7 334-339,342-343
+  s_0d23ea8744f689::t_6da98917de8477 361-362,365
+  s_0d23ea8744f689::t_d3a8fe35c5f5a2 149-151,153-160
+  s_0d23ea8744f689::t_8fb7a200d303f5 51
+  s_0d23ea8744f689::t_9cdb55e22f6041 30
+  s_0d23ea8744f689::t_838c2eee816dee 101-119
+  s_0d23ea8744f689::t_d2b422225e2634 357-360,363-364,366-374
+  s_0d23ea8744f689::t_479aeffb0b57a4 384,390,392,394-395
+  s_0d23ea8744f689::t_4f16c549ff45e7 433
+  s_0d23ea8744f689::t_056df3776c0f47 134-138,141
+  s_0d23ea8744f689::t_b75607659bb3d2 319
+  s_0d23ea8744f689::t_2729051433ae94 46
+  s_0d23ea8744f689::t_90cd971ca21500 152
+tests/plan/test_external_destination_apply.py
+  s_0d23ea8744f689::t_4b27852f89fe41 399,405,407,415
+  s_0d23ea8744f689::t_1738a72704262c 1-202,204-208,215-260,263-268,270-271,273-378,380-398,400-404,406,408-414,416-431
+  s_0d23ea8744f689::t_cd12216ff0ade6 203,209-214
+  s_0d23ea8744f689::t_f306e90b0d4b4c 261,272
+  s_0d23ea8744f689::t_bc5b4e49c54477 262,269
+  s_0d23ea8744f689::t_75f380b3bb52dd 379
+  s_0d23ea8744f689::t_d0dfc270402948 432-434
+  s_0d23ea8744f689::t_fe8a5b2f87585c 435-439
+tests/runtime_schema/test_registered_destination.py
+  s_0d23ea8744f689::t_c40d0f782154c3 1-17,19-189,192-214,216-228
+  s_0d23ea8744f689::t_961dd70dd03031 190-191
+  s_0d23ea8744f689::t_8bbf761ffa9228 18
+  s_0d23ea8744f689::t_74c9fae61ffaae 215
+infrahub_sync/plan/destination_only_peer.py
+  s_0d23ea8744f689::t_c8d9c4a3b5969f 59,62-65,70-79
+tests/helpers/registered_destination.py
+  s_0d23ea8744f689::t_6f60b895a891d6 1-104
+infrahub_sync/potenda/__init__.py
+  s_0d23ea8744f689::t_89c2c94f9b5bb7 1041
+  s_0d23ea8744f689::t_fbfeb45799f251 956
+  s_0d23ea8744f689::t_6d475248bb0092 1017-1030
+dev/specs/036-write-non-infrahub-destinations/tasks.md
+  s_0d23ea8744f689::t_12490d1b37ebe1 136,142,148,155,158
+infrahub_sync/plan/derive.py
+  s_0d23ea8744f689::t_45657f52d7937a 715,1041
+infrahub_sync/plan/problems.py
+  s_0d23ea8744f689::t_2f157e115e16c7 783
+tests/plan/test_destination_only_peer.py
+  s_0d23ea8744f689::t_f260ad674626f8 33,39,46-52,69,758-850
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "ec202f88faad19938fa41cff62fc994a47c07598",
+  "prompts": {},
+  "sessions": {
+    "s_0d23ea8744f689": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5e430f5b-a0de-4ff1-8af8-4f2a92870eaa",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
