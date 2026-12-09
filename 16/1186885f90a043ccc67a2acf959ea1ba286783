@@ -1,0 +1,35 @@
+frontend/src/features/runs/RunActions.test.tsx
+  s_0d23ea8744f689::t_6867adf4531059 1-222
+changelog/+branchless-apply-dialog.fixed.md
+  s_0d23ea8744f689::t_3faf77bc3e129f 1
+frontend/src/domain/systems.ts
+  s_04e3267254f76d::t_1fc4ac11c5184a 27-31,63
+frontend/src/features/runs/RunActions.tsx
+  s_04e3267254f76d::t_b71c56fe83d560 20,184-190,193,221-228,272-283,287,428-465,467-472,522,529-530,566-584,713,716,724,746,754-755,769-776,778,799-810,814,842-843
+frontend/src/features/runs/RunPage.tsx
+  s_04e3267254f76d::t_4ba780fc09c5e4 529-531,708,739-745
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "161186885f90a043ccc67a2acf959ea1ba286783",
+  "prompts": {},
+  "sessions": {
+    "s_04e3267254f76d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-async-live-findings-741739ddce75b174",
+        "model": "unknown"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    },
+    "s_0d23ea8744f689": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5e430f5b-a0de-4ff1-8af8-4f2a92870eaa",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
