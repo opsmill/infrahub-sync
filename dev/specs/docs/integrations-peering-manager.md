@@ -231,9 +231,9 @@ Not in the plan entry; added from the code.
   query string. Sources: `genericrestapi.py:101-113` (one request, no loop); `adapter.py:35`;
   `infrahub-sync-adapter.json:9-19`; `declaration.py:85-119`; the
   [Peering Manager REST API docs](https://docs.peering-manager.net/integrations/rest-api/), passage on
-  `PAGINATE_COUNT` and `MAX_PAGE_SIZE`. Version 1.1.0 on branch `001-adapters-workspace` has the same
-  declaration and the same single request (`adapters/genericrestapi/.../adapter.py` lines 101–107 on
-  that branch). ⚠ Whether this is intended for 3.0 is open question 1; the section is written
+  `PAGINATE_COUNT` and `MAX_PAGE_SIZE`. Version 1.1.0 at `origin/main` (`ed49176`) of `opsmill/infrahub-sync-adapters` has the same
+  declaration and the same single request (`adapters/genericrestapi/infrahub_sync_genericrestapi/adapter.py`
+  lines 101–113 at `ed49176`). ⚠ Whether this is intended for 3.0 is open question 1; the section is written
   after the answer.
 - Effect on a plan: a node in Infrahub whose source record is on a later page is not in the source
   read. ⚠ How the plan reports such a node is not verified; the plan says a 3.0 sync never applies
@@ -293,11 +293,12 @@ Comparable connector pages (Airbyte, dlt) put limits and troubleshooting at the 
 
 - Current page line 66: "it accepts the same settings as the Generic REST API adapter". The names
   are the same; the defaults of `api_endpoint` and `response_key_pattern` differ (`adapter.py:22-35`).
-- Current page line 21 and `git-runtime.md` lines 118–125: the adapter builds on the Generic REST API
-  adapter of the same repository. At `68f8c6c` of the local adapter repository, the adapter carries
-  its own copy of that code (`pyproject.toml` lines 6–10; `infrahub_sync_peeringmanager/genericrestapi.py`;
-  adapter repository commit `8d4c6f3`). ⚠ Conflicts with the branch `001-adapters-workspace` named on
-  the current page (open question 3).
+- Current page line 21: links a branch of `opsmill/infrahub-sync-adapters` as the install source. A
+  branch is never an install source (`managing-adapters.mdx` line 170). Corrected while drafting:
+  the page names the repository and a tag. At `origin/main` (`ed49176`) of
+  `opsmill/infrahub-sync-adapters`, the adapter is version 1.1.0 and depends on the
+  `genericrestapi` project of the same repository by path (`adapters/peeringmanager/pyproject.toml`
+  lines 1–12 and 25–26 at `ed49176`). The paragraph is dropped from the page.
 - Current page lines 9 and 66: "configuration package" becomes "sync configuration" (plan
   vocabulary decision, plan L366).
 - V2 page lines 111–115: `params` with `limit`. Refused in 3.0.
@@ -327,12 +328,9 @@ Comparable connector pages (Airbyte, dlt) put limits and troubleshooting at the 
    `spec.md` lines 14–22) ship in 3.0? If yes, the page needs what the adapter writes, the access the
    token needs ("write enabled") and how a plan works without branches. Raised by spec 031 lines 159
    and 2212 and plan open question 25 (plan L4166). Blocks the Direction section.
-3. Which repository and version does the page link to? The current page links
-   `opsmill/infrahub-sync-adapters`, branch `001-adapters-workspace` (line 21). On `main` of the local
-   clone the adapter is version 1.0.0 with its own copy of the REST code (`pyproject.toml` lines 1–10).
-   On `001-adapters-workspace` it is version 1.1.0 and depends on `../genericrestapi` by path, which
-   an install at `72e373027` refuses with `adapter-source-local-path` (`git-runtime.md` lines 118–125).
-   Both versions declare the same role and settings. Blocks "Before you start" and the corrections.
+3. Answered on 2026-12-09: the page describes `origin/main` of `opsmill/infrahub-sync-adapters`
+   (`ed49176`); a branch is never named as an install source; the tag is not published yet
+   (TODO comment on the page).
 4. Where does the schema sentence link while "Prepare the Infrahub schema" does not exist (plan
    L1360)? Today: `overview.mdx#load-an-example-schema-into-infrahub` (current page line 58).
 5. Is `examples/peering-manager_to_infrahub/config.yml` converted to a 3.0 example before the
@@ -367,8 +365,8 @@ Comparable connector pages (Airbyte, dlt) put limits and troubleshooting at the 
 | Limits | `genericrestapi.py` lines 101–153; `references.py` lines 1–19; [Peering Manager REST API docs](https://docs.peering-manager.net/integrations/rest-api/), "Pagination" |
 | Troubleshooting | `genericrestapi.mdx` lines 164–181; `rest_api_client.py` lines 87–103 |
 
-Adapter code: the local clone of the adapters repository, `adapters/peeringmanager/`, at commit
-`68f8c6c` of `main` (version 1.0.0), compared with branch `001-adapters-workspace` (version 1.1.0). Infrahub Sync code: commit `72e373027`. V2 page:
+Adapter code: `opsmill/infrahub-sync-adapters` at `origin/main`, commit `ed49176`,
+`adapters/peeringmanager/` (version 1.1.0) and `adapters/genericrestapi/` (version 1.0.1). Infrahub Sync code: commit `72e373027`. V2 page:
 `origin/main:docs/docs/adapters/peering-manager.mdx`.
 
 Comparable documentation read: [Airbyte GitHub source](https://docs.airbyte.com/integrations/sources/github)
@@ -463,3 +461,90 @@ phase changes no page, and the brief forbids `.mdx` changes. No ★ gate at thes
   `01-principles/tutorial-shape-test.md`, because the recommended pattern is a single page and no
   tutorial is in scope; `03-patterns/comparison-page.md`, because the page is not a "which of these"
   page.
+
+## Drafting round (2026-12-09)
+
+Decisions of the user applied: the install source is `origin/main` of `opsmill/infrahub-sync-adapters`
+(`ed49176`), with a tag; the destination role waits for spec 036 behind a TODO comment; the
+first-page read is stated as current behavior; facts the user said are not known are TODO comments.
+
+Changed from the outline while drafting:
+
+- The adapter version is 1.1.0, not 1.0.1: `adapters/peeringmanager/infrahub-sync-adapter.json` line 4
+  at `ed49176` declares 1.1.0 (the Generic REST API adapter is 1.0.1).
+- No 3.0 `package.yml` was added to `examples/`: a new example package changes the baseline that
+  `tests/configuration/test_declaration_parity.py` (`_example_packages`) compares against. The page
+  shows the sync configuration inline.
+- The screenshot `docs/docs/media/peering-manager-api.png` and the `ReferenceLink` cards were
+  dropped (open question 7): the screenshot shows the Peering Manager API, and the text links the
+  same API description. The image file is kept.
+- Mapping rules link to `reference/schema-mapping.mdx` and to `mapping/write-a-configuration.mdx#write-order`,
+  because "Map fields, identifiers and relationships" does not exist yet.
+- The schema sentence links to `overview.mdx#load-an-example-schema-into-infrahub` (open question 4).
+- Troubleshooting heading changed to "A sync reads fewer records than expected" after a Vale
+  sentence-case warning.
+
+### Step 4: draft and self-review
+
+Page rewritten: 184 lines. Checks file: `dev/specs/docs/integrations-peering-manager.checks.md`,
+subject walk 74 entries (4 rewritten), verb walk 36 entries (1 replaced). Naturalness read done.
+Absence questions: the situation is named (labelled TODO), every `##` opener says what the section
+is for, and the reader can decide whether the first-page limit affects their data.
+
+Rules read since the last gate: `02-workflow/step-4-create-files.md`, `01-principles/voice-and-tone.md`,
+`01-principles/actors-and-causality.md`, `01-principles/right-altitude.md`,
+`01-principles/explain-and-describe.md`, `01-principles/steps-vs-sections.md`,
+`01-principles/failure-modes.md`, `01-principles/checking-prose.md`.
+
+### Steps 5 to 8: sidebar, build, redirects, cross-references
+
+- Step 5 and Step 7 skipped: the page path did not change, so neither the sidebar nor a redirect
+  changes.
+- Step 6: `pnpm run build` in `docs/`: `[SUCCESS] Generated static files in "build"`, no broken link
+  or anchor. `docs/build` deleted.
+- Step 8: no page links to an anchor of this page (search for `peering-manager.mdx#` and
+  `peering-manager)` in `docs/docs` and `docs/src`).
+
+Rules read since the last gate: `02-workflow/step-6-build-verify.md`, `02-workflow/step-8-cross-reference.md`.
+Not read: `02-workflow/step-5-sidebar.md` and `02-workflow/step-7-redirects.md`, because no URL changed.
+
+### Step 9: pre-PR audit
+
+- Factual pass: each behavior claim re-checked against `ed49176` of `opsmill/infrahub-sync-adapters`
+  and `72e373027` of this repository. Finding: the opening's reference sentence first said "the node
+  that was read from the same source record"; `references.py` looks up by kind and source ID. Fixed.
+  Finding: the install command cannot succeed at `72e373027` if the Sync refuses the lock's
+  `directory` source (`adapter_files/lock.py` lines 61–70); carried to the PR as an open question.
+- Placement pass: the file is where the outline put it; no sidebar change.
+- Customer-data pass: no customer names, people, real hostnames or addressing. Example addresses use
+  `example.com`.
+- Voice pass: three subjects that could not perform their verb rewritten (checks file, entries 11,
+  24, 36).
+- Terminology pass: "sync configuration", "node", "stored credential", finding codes and commands
+  checked against `validation.py`, `credentials.mdx` and `managing-adapters.mdx`.
+- Corrections ledger: no user corrections; the vocabulary rules hold ("sync configuration", no
+  "configuration package" on the page).
+- Overview content: the first two sentences say what the adapter reads and when to choose it.
+- Thin input: the situation sentence is reasoned, not sourced; it is a TODO comment and a PR question.
+
+Rules read since the last gate: `01-principles/audit-rigor.md`, `01-principles/spec-drift.md`,
+`02-workflow/step-9-pre-pr-audit.md`.
+
+### Step 10: PR description
+
+Written to `dev/specs/docs/integrations-peering-manager.pr.md`. The repository has no pull request
+template, so the skill's headings are used. Not opened.
+
+Rules read since the last gate: `02-workflow/step-10-pr-description.md`.
+
+### Step 11: lint and commit
+
+- `uv run rumdl check docs/docs/integrations/peering-manager.mdx`: no issues.
+- `vale docs/docs/integrations/peering-manager.mdx`: 0 errors, 0 warnings after the heading fix.
+- Manual word check (`simple`, `simply`, `easy`, `easily`, `just`) on the page, the outline, the
+  checks file and the PR file: no match.
+- `uv run invoke docs.lint` not run as a whole; its rumdl leg and Vale were run directly.
+- Committed with explicit paths, not through the `commit` skill, because the brief sets the message
+  and forbids pushing.
+
+Rules read since the last gate: `02-workflow/step-11-lint-commit-push.md`.
