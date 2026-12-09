@@ -315,7 +315,7 @@ acceptance scenarios of User Story 6.
   directory of the process, while a stage keeps it below its own scratch root when the variable is not set: without
   the variable, the check usually finds no directory and the start waits for nothing. The tests are in `tests/service/test_flow_destination_loading.py`, beside the installed test destination
   of T281, and not in `tests/service/test_flow_and_prefect.py`.
-- [ ] T031 [US1] Run the live quickstart against the Peering Manager demo ([quickstart.md](./quickstart.md), steps 1
+- [X] T031 [US1] Run the live quickstart against the Peering Manager demo ([quickstart.md](./quickstart.md), steps 1
   to 7), after the adapters specification delivers the Peering Manager adapter, and record each step with its time
   in `quickstart-results.md` (SC-001).
   Run on 2026-12-09 with `peeringmanager` 1.2.0 (adapters commit `051ae4a9a`) and stopped at the plan: steps 1 and 2
@@ -323,8 +323,12 @@ acceptance scenarios of User Story 6.
   Run again the same day with adapters commit `4c731c25`, which fixes that: steps 1 to 5 and 9 pass, and the resume
   of step 6 stops because Peering Manager requires `local_autonomous_system` on an internet exchange and the example
   does not map it. Run a third time with adapters commit `097e03b9`, whose example maps it: steps 1 to 6, 8 and 9
-  pass, and step 7 fails because Sync refuses `verify` on the applied run (`409 run-execution-conflict`). Not done
-  until that is decided. See `quickstart-results.md`, sections "T031: live quickstart against the Peering Manager
+  pass, and step 7 fails because Sync refuses `verify` on the applied run (`409 run-execution-conflict`).
+  Done 2026-12-09: Sync refuses `verify` on a run that holds its write admission for every destination, Infrahub
+  included, and its own resume test (`tests/dev_stack/smoke/test_resume_interrupted_apply.py`) checks the result with
+  a new plan instead. The product owner decided to correct the specification rather than Sync: acceptance scenario 3
+  of User Story 1 and both quickstarts now run `verify` on the interrupted apply, before the resume, and check a
+  successful apply or resume with a new plan that holds no create and no update (step 8, which passed). See `quickstart-results.md`, sections "T031: live quickstart against the Peering Manager
   demo", "T031, second run with adapters commit 4c731c25" and "T031, third run with adapters commit 097e03b9".
 
 ### Principle VI amendment (research R8), approved by the product owner on 2026-12-08
@@ -397,8 +401,8 @@ acceptance scenarios of User Story 6.
 - Phase 5 after Phases 3 and 4.
 - Phases 6 and 7 depend only on Phase 2 and T002, and can run in parallel with Phases 3 to 5.
 - Phase 8 is done (2026-12-08, after the product owner's answer on research R8); it depended on Phase 2 and T011.
-- Phase 9: T029 and T030 are done (2026-12-08, after the rebase onto T281); T031 waits for the Peering Manager
-  adapter of `opsmill/infrahub-sync-adapters`; T032 and T033 are done.
+- Phase 9: T029 and T030 are done (2026-12-08, after the rebase onto T281); T031 is done (2026-12-09, live run
+  against the Peering Manager demo); T032 and T033 are done.
 - Phase 10 after the phases it documents; T039 last.
 
 ### Parallel opportunities
@@ -414,7 +418,7 @@ acceptance scenarios of User Story 6.
    delivery that proves the contract (T001 to T019).
 2. US4 and US5 next; they are independent of each other.
 3. The documents (Phase 10) for what is built.
-4. T029 and T030 are done on the T281 stack (2026-12-08); T031, the live quickstart, waits for the Peering Manager
-   adapter.
+4. T029 and T030 are done on the T281 stack (2026-12-08); T031, the live quickstart, is done
+   (2026-12-09).
 5. T027, T028 and T032 are done after the product owner's answer (2026-12-08); T033 is done.
 6. Rebase on PR #465 before and after each [#465] task, and on 035 when the stacks meet.

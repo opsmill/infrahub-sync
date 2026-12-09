@@ -180,8 +180,11 @@ run goes against the Peering Manager live demo (quickstart).
 2. **Given** that saved plan, **When** the team applies it, **Then** each operation is written through the
    adapter's `apply_planned_operation`, and each reference to a peer is resolved through the adapter's peer
    resolver.
-3. **Given** the applied plan, **When** the team runs `verify`, **Then** each operation is reported as `matches`,
-   `differs` or `missing` from the nodes that the adapter reads back.
+3. **Given** an apply that was interrupted, **When** the team runs `verify` before resuming it, **Then** each
+   operation is reported as `matches`, `differs` or `missing` from the nodes that the adapter reads back. After an
+   apply or a resume that succeeded, the team checks the result with a new plan, which holds no create and no update
+   when the source did not change: Sync refuses `verify` on a run that holds its write admission, for every
+   destination (decided 2026-12-09, after the live run of T031).
 4. **Given** an apply that stopped after some operations were written, **When** the team resumes it, **Then**
    operations that were already written are detected and are not written twice, and the rest are applied.
 5. **Given** a destination without branches, **When** the plan is saved, **Then** its destination binding holds the

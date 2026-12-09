@@ -35,8 +35,11 @@ data. The demo is shared and can be reset; record its address and the time of th
    no branch.
 4. `infrahub-sync apply <run>`, stopped after a few operations (stop the worker). Expected: the run is
    interrupted.
-5. `infrahub-sync runs resume <run>`. Expected: no node is written twice; the run succeeds.
-6. `infrahub-sync verify <run>`. Expected: every operation `matches`.
-7. Create a schedule with the write target `branch-review`. Expected: `422 destination-has-no-branches`.
+5. `infrahub-sync verify <run>`. Expected: each operation is `matches`, `differs` or `missing`.
+6. `infrahub-sync runs resume <run>`. Expected: no node is written twice; the run succeeds.
+7. `infrahub-sync plan <config>` again, with no change to the source. Expected: no create and no update. Sync refuses
+   `verify` on a run that holds its write admission (`409 run-execution-conflict`), for every destination, so a new
+   plan is the check after a successful apply or resume.
+8. Create a schedule with the write target `branch-review`. Expected: `422 destination-has-no-branches`.
 
 Record the result of each step, with the time, in `quickstart-results.md`.
