@@ -1,0 +1,100 @@
+---
+title: View sync history
+---
+
+import Tabs from '@theme/Tabs';
+import TabItem from '@theme/TabItem';
+
+Find a past sync, and read who started it, which version of the sync configuration it used, what it planned and how it ended. Use the history to audit your syncs, to check wrong data that someone reported in Infrahub, or to confirm that scheduled syncs ran.
+
+## What the history holds
+
+Infrahub Sync records every sync, whether a person, a schedule or another system started it. For each sync, you can read the configuration and its version (as `CONFIG_ID@VERSION`), the destination branch, the phase and the outcome, the account that started it, and when it started. The web interface and the commands call each sync a run.
+
+## Find a sync
+
+<Tabs groupId="interface" queryString>
+  <TabItem value="web" label="Web interface" default>
+
+Open the **Runs** page. It has the tabs **All**, **Needs action**, **Running**, **Failed** and **Applied**. Search by configuration, version, run ID, branch, state or the account that started the run, and filter by configuration. An account that may list schedules can also filter by schedule.
+
+The page loads recent syncs only. When older syncs exist, the page says "Older runs are not loaded, so search and filters do not cover them."
+
+{/* TODO: how many syncs the Runs page loads is not stated in the sources. A maintainer can supply the number. */}
+
+  </TabItem>
+  <TabItem value="cli" label="CLI">
+
+`runs list` prints one line per sync, newest first: the `run_id`, the configuration and version, the destination branch, the phase, the outcome, the account and the start time.
+
+```bash
+infrahub-sync runs list
+infrahub-sync runs list --config CONFIG_ID --version 2
+infrahub-sync runs list --schedule SCHEDULE
+infrahub-sync runs list --trigger-type scheduled
+```
+
+`--config` limits the list to one configuration, and `--version` to one of its versions; `--version` requires `--config`. `--schedule` lists the syncs that one schedule started. `--trigger-type` limits the list to the syncs that a person started (`manual`) or that a schedule started (`scheduled`). The command prints one page of up to 50 syncs. `--limit` sets the page size, up to 200, and `--all` reads every page.
+
+  </TabItem>
+</Tabs>
+
+### Find the latest sync of each version
+
+The list alone does not show the latest applied sync of a version, because you can apply an older plan after a newer one. To read both, run:
+
+```bash
+infrahub-sync configs versions CONFIG_ID
+```
+
+For each version, the command prints who registered it and why, and its `latest_run` and `latest_applied_run`, each with its `run_id`, phase and outcome. `latest_run` is the sync created most recently. `latest_applied_run` is the sync applied most recently, which can be an older plan.
+
+## Read one sync's record
+
+<Tabs groupId="interface" queryString>
+  <TabItem value="web" label="Web interface" default>
+
+Open a sync from the **Runs** page. Its page shows the timeline, the files, the credentials used and the results. For a sync that a schedule started, it also names the schedule and the time the start was scheduled for.
+
+  </TabItem>
+  <TabItem value="cli" label="CLI">
+
+```bash
+infrahub-sync runs show RUN_ID
+infrahub-sync runs results RUN_ID
+infrahub-sync runs artifacts RUN_ID
+infrahub-sync runs plan RUN_ID
+```
+
+`runs show` prints the phase, the outcome, the execution state and the Prefect correlation. `runs results` prints the results that Infrahub Sync recorded, as JSON. `runs artifacts` lists the files that Infrahub Sync kept. `runs plan` prints the saved plan.
+
+{/* TODO: it is not confirmed that `runs show` prints the account that started the sync; `runs list` does. A maintainer can confirm before this page says where to read the account. */}
+
+  </TabItem>
+</Tabs>
+
+## Read the log and the events
+
+When the record does not explain the result, read the log that Infrahub Sync wrote during the sync, and the events about it. Both commands read through the Sync API, so you need no access to Prefect.
+
+```bash
+infrahub-sync runs logs RUN_ID --stage apply --follow
+infrahub-sync events --run-id RUN_ID
+```
+
+`--stage` limits the log to one stage, and `--follow` keeps reading while the sync runs. Infrahub Sync records every request that you send with `configs register`, `configs version`, `plan`, `verify`, `sync`, `apply`, `runs resume` or `runs cancel` with your account, and with the reason when you give one with `--reason`. It also records whether a person or a schedule started the sync.
+
+## Find the Prefect flow runs of a sync
+
+Each stage of a sync runs as one Prefect flow run, and the flow run records the error when the other records do not. In the Prefect UI or API, filter the flow runs by the tag `run:RUN_ID`, or by `config:CONFIG_ID`, `config-version:CONFIG_ID@VERSION` or `stage:STAGE`. When the Sync API has a Prefect UI address, `runs show` prints a `prefect_flow_run_url` line that opens the flow run. See [Find a run's flow runs in Prefect](../plan-and-apply/running-a-sync.mdx#find-a-runs-flow-runs-in-prefect).
+
+## What the history does not keep
+
+A reset deletes the history. See [Sync history and recovery](./overview.mdx#the-history-of-every-sync).
+
+{/* TODO: the history lists the destination branch. A maintainer must say what the list and the record show when the destination is not Infrahub and has no branches (spec 036). */}
+
+## Next
+
+- [Recover a failed sync](./recover.mdx): when the sync failed or stopped partway.
+- [Manage schedules](../automated-syncs/orchestration.mdx#the-schedules-history): the history of a schedule, including skipped and missed starts.
