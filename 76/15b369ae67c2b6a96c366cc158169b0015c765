@@ -1,0 +1,21 @@
+tests/client/test_client.py
+  s_0d23ea8744f689::t_d3e5433d69ee48 1579-1598
+infrahub_sync/client/client.py
+  s_0d23ea8744f689::t_673164c145a5bf 579,622,749-755,759
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "7615b369ae67c2b6a96c366cc158169b0015c765",
+  "prompts": {},
+  "sessions": {
+    "s_0d23ea8744f689": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5e430f5b-a0de-4ff1-8af8-4f2a92870eaa",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
