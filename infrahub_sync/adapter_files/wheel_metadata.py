@@ -479,8 +479,12 @@ def read_locked_libraries(  # pylint: disable=too-many-arguments,too-many-locals
         raise WheelMetadataError(INDEX_UNAVAILABLE, msg) from None
     finally:
         reader.close()
-    project = lock.project
-    project_requires = [_requirement_text(entry) for entry in project.requires_dist or ()]
     rows = [(name, version, requires, sorted(tags)) for name, version, requires, tags in entries.values()]
-    rows.append((project.name, project.version or "0", project_requires, []))
+    # The project and each directory of the lock (ADR-0072) have no wheel: Sync writes their
+    # `*.dist-info` from their files, and the lock records their requirements.
+    unbuilt = (lock.project, *(member.package for member in lock.members(provided)))
+    rows.extend(
+        (package.name, package.version or "0", [_requirement_text(entry) for entry in package.requires_dist or ()], [])
+        for package in unbuilt
+    )
     return stored_libraries_of(rows)

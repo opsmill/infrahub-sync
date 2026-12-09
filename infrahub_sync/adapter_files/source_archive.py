@@ -88,6 +88,7 @@ __all__ = [
     "check_source",
     "is_member_path",
     "is_package_file",
+    "lock_members",
     "member_package",
     "project_files",
     "project_package",
@@ -356,6 +357,19 @@ def member_package(declaration: bytes) -> str | None:
     packages = {str(text).partition(":")[0].partition(".")[0] for text in texts}
     package = next(iter(packages))
     return package if len(packages) == 1 and package.isidentifier() else None
+
+
+def lock_members(root_files: Mapping[str, bytes], provided: Collection[str]) -> tuple[DirectoryMember, ...]:
+    """Return the members that the lock of the root files names, for the reader of a repository (ADR-0072).
+
+    The result is empty when ``pyproject.toml`` or the lock cannot be read, or when a path breaks a
+    rule of the lock: :func:`check_source` refuses the source then, with the code of the rule.
+    """
+    try:
+        name, _, _ = _project_table(root_files[PROJECT_FILE_NAME])
+        return read_lock(root_files[LOCK_FILE_NAME], name).members(provided)
+    except (KeyError, LockError, SourceArchiveError):
+        return ()
 
 
 def is_package_file(path: str, package: str) -> bool:

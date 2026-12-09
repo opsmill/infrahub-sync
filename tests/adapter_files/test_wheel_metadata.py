@@ -28,7 +28,7 @@ import pytest
 # The local HTTPS index of the tests makes its certificates with `cryptography`, a library of the service profile.
 pytest.importorskip("cryptography")
 
-from infrahub_sync.adapter_files.libraries import ProvidedLibrary, packaged_provided_libraries
+from infrahub_sync.adapter_files.libraries import ProvidedLibrary, check_stored_libraries, packaged_provided_libraries
 from infrahub_sync.adapter_files.lock import ProjectLock, read_lock
 from infrahub_sync.adapter_files.process_group import Deadline
 from infrahub_sync.adapter_files.wheel_metadata import (
@@ -39,6 +39,7 @@ from infrahub_sync.adapter_files.wheel_metadata import (
 from infrahub_sync.adapter_files.worker_download import PackageIndex, PackageIndexSetting
 from infrahub_sync.product_store.models import AdapterVersion
 from infrahub_sync.service.adapter_health import version_causes
+from tests.adapter_files.chain_projects import CHAIN_LOCK
 from tests.product_store.sample_adapters import ADMIN, T0, new_sample_version
 
 from .package_index import (
@@ -151,6 +152,26 @@ def test_the_requirements_of_the_adapter_come_from_the_lock(tmp_path: Path, auth
         stored = _read(lock, index, authority, tmp_path)
 
     assert _entries(stored) == {(_PROJECT, "1.0.0"): []}
+
+
+def test_the_requirements_of_each_directory_of_the_lock_come_from_the_lock_and_pass_the_checks(
+    tmp_path: Path, authority: TestAuthority
+) -> None:
+    """ADR-0072: a member has no wheel; its row, like the row of the project, holds what the lock records."""
+    lock = read_lock(CHAIN_LOCK, "infrahub-sync-peering")
+
+    with PackageIndexServer(authority) as index:
+        index.add(marker_library_wheel(tmp_path / "wheels"))
+        stored = _read(lock, index, authority, tmp_path)
+
+    entries = _entries(stored)
+    assert entries["infrahub-sync-django", "1.0.0"] == ["infrahub-sync>=3.0.0a1,<4", "infrahub-sync-generic"]
+    assert entries["infrahub-sync-generic", "1.1.0"] == ["infrahub-sync>=3.0.0a1,<4", "marker-lib==1.0.0"]
+    assert entries["infrahub-sync-peering", "1.2.0"] == ["infrahub-sync>=3.0.0a1,<4", "infrahub-sync-django"]
+    assert ("marker-lib", "1.0.0") in entries
+    assert not any("infrahub_sync_" in seen.path or "infrahub-sync-" in seen.path for seen in index.seen)
+    for target in image_targets(_PROVIDED):
+        assert check_stored_libraries(stored, _PROVIDED, target) == ()
 
 
 def test_a_metadata_version_in_another_spelling_of_the_locked_version_is_read(
