@@ -26,7 +26,7 @@ identifies them; the emptied relationship reads back as empty.
 
 ## 3. The NetBox example, twice
 
-Follow [The `from-netbox` example check](../../../docs/docs/development/guidelines/testing-tiers.md#the-from-netbox-example-check),
+Follow [The `from-netbox` example check](../../../dev/guidelines/testing-tiers.md#the-from-netbox-example-check),
 then:
 
 ```bash

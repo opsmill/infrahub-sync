@@ -22,8 +22,8 @@ Sources:
   LAG member interfaces are synchronized.
 - [`examples/netbox_to_infrahub/README.md`](../../../examples/netbox_to_infrahub/README.md),
   section "Current limitations".
-- [NetBox benchmark tiers](../../../docs/docs/development/guides/netbox-benchmark-tiers.md) and
-  [NetBox benchmark runner](../../../docs/docs/development/guides/netbox-benchmark-runner.md).
+- [NetBox benchmark tiers](../../../dev/guides/netbox-benchmark-tiers.md) and
+  [NetBox benchmark runner](../../../dev/guides/netbox-benchmark-runner.md).
 - [ADR 0042](../../adr/0042-the-v2-gate-passes-on-no-creates-and-reviewed-lists.md): the v2 gate
   passes on no creates and reviewed lists.
 

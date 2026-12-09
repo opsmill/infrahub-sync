@@ -32,7 +32,7 @@ A v3 record of `uv run invoke bench.run` holds, in addition to the current field
 
 ## Results page
 
-`docs/docs/development/guides/netbox-benchmark-results.md` holds:
+`dev/guides/netbox-benchmark-results.md` holds:
 
 - the commit measured, the Infrahub version and the machine description;
 - one table per tier with, for each of the 3 scenarios and 3 repetitions: `plan_seconds`, each

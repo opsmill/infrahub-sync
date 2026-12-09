@@ -121,7 +121,11 @@ Features and fixes ship with tests at the right level, written alongside the cha
 - Add unit tests for `utils` and adapter edge cases: timeouts, 401/403, empty pages, pagination.
 - Prefer parametrized tests over loops for configuration parsing and adapter variants.
 - Mark network/integration tests opt-in (for example, `-m integration`); they MAY require running servers.
-- Tests MUST be atomic and single-purpose. Run `uv run invoke tests.tests-unit`.
+- Tests MUST be atomic and single-purpose.
+- During development, run the tests that cover the change: the test files added or changed and the
+  test directories of the modules touched. The full offline unit tier
+  (`uv run invoke tests.tests-unit`) runs at checkpoints, not after each step, and MUST pass before a
+  change is merged; CI runs it on every pull request.
 
 **Rationale:** Adapters touch many external APIs with brittle edge cases. Tests at the
 boundary are the cheapest place to catch auth, pagination, and empty-response bugs — long
@@ -262,9 +266,9 @@ This constitution is the authoritative reference for development standards in th
     - **MAJOR:** Principle removal or redefinition, or a backward-incompatible governance change.
     - **MINOR:** A new principle or materially expanded guidance.
     - **PATCH:** Clarifications, wording fixes, and non-semantic refinements.
-- **Runtime guidance:** Day-to-day standards live in `AGENTS.md` and `docs/docs/development/`
+- **Runtime guidance:** Day-to-day standards live in `AGENTS.md` and `dev/`
   (guides, guidelines, and knowledge), with decision records in `dev/adr/`; this constitution
   sets the principles those documents
   implement. Where they appear to conflict, the constitution governs.
 
-**Version**: 4.0.0 | **Ratified**: 2026-06-22 | **Last Amended**: 2026-12-08
+**Version**: 4.1.0 | **Ratified**: 2026-06-22 | **Last Amended**: 2026-12-09

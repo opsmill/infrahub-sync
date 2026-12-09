@@ -27,26 +27,26 @@ account. They were amended:
 
 ## Knowledge Updated
 
-- `docs/docs/development/knowledge/local-accounts.md`, new page: where the code is, the four
+- `dev/knowledge/local-accounts.md`, new page: where the code is, the four
   tables, how a request is resolved, passwords and the limits on password checks, sign-in and
   the refusal after failed sign-ins, the `admin` account, account names in answers, free text
   and token values, audit events, the session file of the CLI, and the web interface (from R1
   to R10, `data-model.md`, and the code).
-- `docs/docs/development/knowledge/index.md`: new section "Accounts and sign-in".
-- `docs/docs/development/knowledge/repository-tour.md`: a link from the list of account modules
+- `dev/knowledge/index.md`: new section "Accounts and sign-in".
+- `dev/knowledge/repository-tour.md`: a link from the list of account modules
   to the new page. The modules themselves were already listed by the implementation.
 - `docs/sidebars.ts`: the new knowledge page and the new guidelines page.
 
 ## Guidelines Updated
 
-- `docs/docs/development/guidelines/accounts.md`, new page: record the account identifier,
+- `dev/guidelines/accounts.md`, new page: record the account identifier,
   never the name; return an identifier only in a field that `AccountNameMiddleware` presents,
   with a route case in the test of every response model; write an account action and its audit
   event in one transaction, and lock the account row when a credential is created; refuse a
   change to the `admin` account (from R1, R4, R5, R7, R9, R10).
-- `docs/docs/development/guidelines/secret-redaction.md`, new section "Check every free-text
+- `dev/guidelines/secret-redaction.md`, new section "Check every free-text
   field of a request for token values" (from R4, R5).
-- `docs/docs/development/guidelines/index.md`: entry for the new page.
+- `dev/guidelines/index.md`: entry for the new page.
 
 The rule for naming accounts in the web interface was already in `AGENTS.md`, section "Sync
 frontend", and was not repeated.
@@ -79,7 +79,7 @@ frontend", and was not repeated.
   `tests/service/accounts.py`.
 - R12: lists the decision records and the `AGENTS.md` changes that the implementation already
   made, and the amendment of constitution principle VI, already in
-  `docs/docs/development/constitution.md`.
+  `dev/constitution.md`.
 - `plan.md`, `tasks.md`, `notes.md`, `checklists/`, `critiques/`, `alignment-check.md`,
   `opsmill-implement-report.md` and `overnight-log.md`: execution records.
 

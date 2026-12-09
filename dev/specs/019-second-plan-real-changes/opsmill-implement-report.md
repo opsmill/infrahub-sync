@@ -128,7 +128,7 @@ with comments. The simplification pass was not run, because it only gives advice
    >
    > - Run tiers S and M, scenarios `cold`, `warm` and `changed`, three times each, with
    >   Infrahub 1.11.9, before any speed change (FR-031, FR-033).
-   > - Write `docs/docs/development/guides/netbox-benchmark-results.md` from the 18 records
+   > - Write `dev/guides/netbox-benchmark-results.md` from the 18 records
    >   (FR-032).
    > - Compare the median plan time of `warm` and `changed` with `cold` at tier M (FR-034). If one
    >   part accounts for the difference, change it and check that the operations digests do not

@@ -337,11 +337,11 @@ top level (`infrahub/tasks/__init__.py:53-54`). `uv run --no-sync invoke --list`
 all Python files", "Run all linters"), `infrahub-backup` ("Format Python (ruff) and Markdown
 (rumdl) files", "Run all linters (ruff, mypy, yamllint, rumdl)") and `styrmin` ("Format all code
 (Python and Markdown)", "Run all linters (Python, Markdown, and YAML)"). Because `format` and `lint` keep their names,
-`AGENTS.md:37-38`, `docs/docs/development/constitution.md:150-151`,
-`docs/docs/development/knowledge/quality-gates.md` and
-`docs/docs/development/guides/adding-an-adapter.md:395-396` stay valid and the constitution
+`AGENTS.md:37-38`, `dev/constitution.md:150-151`,
+`dev/knowledge/quality-gates.md` and
+`dev/guides/adding-an-adapter.md:395-396` stay valid and the constitution
 needs no amendment. Users of removed names:
-`docs/docs/development/guidelines/testing-tiers.md:38`, `:539` (`check-310`);
+`dev/guidelines/testing-tiers.md:38`, `:539` (`check-310`);
 `.github/workflows/workflow-linter.yml:184` (`invoke docusaurus`); the nightly workflow and
 `.github/scripts/nightly_e2e.py` (`preview.up`, `preview.seed`, `preview.down`, `netbox.down`,
 lines 112-258).

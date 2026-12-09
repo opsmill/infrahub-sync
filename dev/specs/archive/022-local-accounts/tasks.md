@@ -14,7 +14,7 @@ from the other `[P]` tasks of its group and depends on no unfinished task of tha
 
 - No password, token value, session token or digest in a log line, an error message, an audit
   event or a test's printed output
-  ([`secret-redaction.md`](../../../../docs/docs/development/guidelines/secret-redaction.md)).
+  ([`secret-redaction.md`](../../../../dev/guidelines/secret-redaction.md)).
 - Store code runs on SQLite and PostgreSQL. Write SQL with `?` placeholders and pass it through
   `_sql`, as `infrahub_sync/product_store/store.py` does.
 - Before each commit: `uv run invoke format`, `uv run invoke lint`, `uv run ruff check .`.
@@ -353,15 +353,15 @@ tokens.
 
 - [X] T067 [P] Write the decision record "Sign-in uses local accounts in the product store, and
   the environment defines the `admin` account" in `dev/adr/`, with the next free number at the
-  time of writing, and add it to `dev/adr/README.md` and `docs/docs/development/adr-index.mdx`.
+  time of writing, and add it to `dev/adr/README.md` and `dev/adr/README.md`.
   Cite no internal source.
 - [X] T068 [P] Write the decision record "A record holds an account identifier, and a deletion
   empties the account row" in `dev/adr/`, and index it in the same two files.
 - [X] T069 [P] Add the sentence of FR-040 to principle VI in
-  `docs/docs/development/constitution.md`, and update its version line and date as its
+  `dev/constitution.md`, and update its version line and date as its
   "Governance" section requires.
 - [X] T070 [P] Update `AGENTS.md`: the new commands in "CLI Commands", and
-  `docs/docs/development/knowledge/repository-tour.md` for the new modules.
+  `dev/knowledge/repository-tour.md` for the new modules.
 - [X] T071 [P] Add `changelog/+local-accounts.added.md` and
   `changelog/+bearer-tokens-variable.removed.md` with
   `uv run --extra dev towncrier create`, and edit `changelog/421.added.md` so it no longer names

@@ -1,5 +1,6 @@
-"""22 developer and reference pages were published and linked from index pages, but the
-sidebar omitted them, so Docusaurus rendered no navigation entry for them.
+"""Reference pages were published and linked from index pages, but the sidebar omitted
+them, so Docusaurus rendered no navigation entry for them. The developer pages are no longer
+published: they live under `dev/` with the other developer reference.
 """
 
 from pathlib import Path
@@ -8,25 +9,6 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 SIDEBAR = REPO_ROOT / "docs" / "sidebars.ts"
 
 DOCUMENT_IDS = [
-    "development/knowledge/sync-architecture",
-    "development/knowledge/repository-tour",
-    "development/knowledge/adapter-anatomy",
-    "development/knowledge/schema-mapping",
-    "development/knowledge/incremental-and-cache",
-    "development/knowledge/plan-artifact",
-    "development/knowledge/planned-write-and-apply",
-    "development/knowledge/apply-guard",
-    "development/knowledge/configuration-foundation",
-    "development/knowledge/execution-surface",
-    "development/knowledge/orchestration-prefect",
-    "development/knowledge/quality-gates",
-    "development/guides/adding-an-adapter",
-    "development/guides/testing-an-adapter",
-    "development/guidelines/writing-an-adapter",
-    "development/guidelines/testing-adapters",
-    "development/guidelines/testing",
-    "development/guidelines/testing-tiers",
-    "development/guidelines/secret-redaction",
     "reference/cache-layout",
 ]
 

@@ -6,8 +6,8 @@ title: "V2 configuration conversion"
 
 `infrahub-sync configs convert` reads one v1 or v2 `config.yml` and writes one V3 configuration
 package. What the command does for each key, the order in which it reads variables, its refusals
-and its exit statuses are on [Move a V2 configuration to V3](../../v2-to-v3.mdx) and in the
-[CLI reference](../../reference/cli.mdx). This page explains how the code is built, for a
+and its exit statuses are on [Move a V2 configuration to V3](../../docs/docs/v2-to-v3.mdx) and in the
+[CLI reference](../../docs/docs/reference/cli.mdx). This page explains how the code is built, for a
 developer who changes it. The reasons are in
 [ADR 0040](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/dev/adr/0040-a-v2-configuration-converts-locally-by-v2-rules.md)
 and

@@ -71,7 +71,7 @@ and the plan files and checksum ([contracts/plan-last-changes.md](./contracts/pl
 
 ## Measurement (research R-2)
 
-Run the NetBox benchmark (`docs/docs/development/guides/netbox-benchmark-runner.md`) with and
+Run the NetBox benchmark (`dev/guides/netbox-benchmark-runner.md`) with and
 without metadata reads, on the default branch and on another branch, and record the destination
 read time for about 10,000 nodes in the plan's notes. The result is information only.
 

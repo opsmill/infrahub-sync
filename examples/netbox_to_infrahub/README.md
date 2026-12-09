@@ -104,7 +104,7 @@ How these statements are verified:
   position and the device name cases with records of the same shape:
   `test_wrong_value_type` (position `2.5`) and `test_destination_identity_collision` (two
   devices whose mapping identities differ and whose names are equal).
-- The [`from-netbox` example check](../../docs/docs/development/guidelines/testing-tiers.md#the-from-netbox-example-check)
+- The [`from-netbox` example check](../../dev/guidelines/testing-tiers.md#the-from-netbox-example-check)
   ran with this mapping on 2026-11-12, on the pinned `demo` dataset. #374 observed the three
   kinds on the public NetBox demo; the pinned dataset gives these results:
     - All 72 devices have the status `active`, so the status translation changes no value.

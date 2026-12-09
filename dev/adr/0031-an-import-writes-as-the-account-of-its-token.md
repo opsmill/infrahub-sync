@@ -73,7 +73,7 @@ off. A reviewed plan also did not say which account would write it.
 - The import does not rewrite the properties of values written before this decision. A value keeps
   its owner and its protection flag; it gets the new source the next time the import writes it.
 - An update sends every source attribute of the record, not only the changed ones
-  (`docs/docs/development/knowledge/plan-artifact.md`, "The last-change file"), so an unchanged
+  (`dev/knowledge/plan-artifact.md`, "The last-change file"), so an unchanged
   value also gets the import's source.
 - The import account needs `view` on the kind of a named `source` or `owner`, and on the peer
   kinds the apply reads. `docs/docs/adapters/infrahub.mdx` lists the permissions.

@@ -9,7 +9,7 @@ hold no create and no update.
 The test kills a worker, so it is opt-in twice: it is marked `integration`, and it skips unless
 `INFRAHUB_SYNC_RESUME_CHECK_CONFIG` names a registered configuration version as
 `CONFIG_ID@VERSION`. Register the local NetBox `demo` package for it by following steps 1 to 4
-of "The `from-netbox` example check" in `docs/docs/development/guidelines/testing-tiers.md`.
+of "The `from-netbox` example check" in `dev/guidelines/testing-tiers.md`.
 The smoke package is too small: its apply ends before a progress marker is saved.
 
 The stack is the development stack (`invoke dev.start`), whose worker is the `sync-worker`

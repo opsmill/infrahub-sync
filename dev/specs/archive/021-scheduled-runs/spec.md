@@ -26,7 +26,7 @@ Sources:
   saved in the transaction of its decision.
 - [ADR 0010](../../../adr/0010-a-managed-write-ends-in-a-verdict-not-a-retry.md): one write at a time
   for each registered configuration.
-- [Project constitution](../../../../docs/docs/development/constitution.md), principles I and VII.
+- [Project constitution](../../../../dev/constitution.md), principles I and VII.
 - The idea brief of 2026-11-17, agreed with the product owner in an interview. It is not stored in
   this repository; this specification holds its content.
 

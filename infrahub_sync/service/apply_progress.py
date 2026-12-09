@@ -19,7 +19,7 @@ tries no further save. A save that raises, or that names an execution the store 
 know, keeps the 5-minute rule.
 
 A log line never holds an exception message: a failed save is logged by error class only
-(docs/docs/development/guidelines/secret-redaction.md).
+(dev/guidelines/secret-redaction.md).
 """
 
 from __future__ import annotations

@@ -12,20 +12,20 @@
 
 ## Knowledge Updated
 
-- `docs/docs/development/knowledge/orchestration-prefect.md`, section "What a stage leaves in
+- `dev/knowledge/orchestration-prefect.md`, section "What a stage leaves in
   Prefect":
     - the bullet "Refused claim" corrected: the flow returns a `Failed` state and does not raise
       the error again (from R1);
     - new bullet "Failure exit" (from R1);
     - new subsection "How the Sync API reads a run's log" (from R3, R4, R9).
-- `docs/docs/development/knowledge/repository-tour.md`, section "The Sync service and its
+- `dev/knowledge/repository-tour.md`, section "The Sync service and its
   worker": `events.py` and `run_log.py` (from R2, R3)
 - `docs/docs/reference/durable-product-records.mdx`: the sentence on `AuditEvent` (from R2)
-- `dev/adr/README.md` and `docs/docs/development/adr-index.mdx` (ADR index)
+- `dev/adr/README.md` and `dev/adr/README.md` (ADR index)
 
 ## Guidelines Updated
 
-- `docs/docs/development/guidelines/secret-redaction.md`, boundary table:
+- `dev/guidelines/secret-redaction.md`, boundary table:
     - row "Sync HTTP API": a route that returns text read from Prefect redacts before it cuts
       (from R3, R9);
     - row "Registered service worker": a recognized failure and a refused execution claim end
@@ -35,7 +35,7 @@
 ## Not extracted
 
 - R5 (the fixed cause and next action of a destination schema read failure): already in ADR 0021
-  and in `docs/docs/development/knowledge/repository-tour.md` (`failure_cause.py`).
+  and in `dev/knowledge/repository-tour.md` (`failure_cause.py`).
 - R7 (Prefect retention settings): already in `docs/docs/compose-deployment.mdx` ("How long run
   logs are kept").
 - R8 (the 2-second poll of `--follow`): already in `docs/docs/reference/cli.mdx`.

@@ -115,7 +115,7 @@ Any change that widens a security-relevant collector, crosses a process boundary
 an error path is a new change and is owed a review over *its own* diff. Two credential leaks
 and an unbounded recursion in this repository were introduced by a remediation whose tests all
 passed, and were found only by a second pass scoped to the remediation diff. See
-[Secret redaction](../guidelines/secret-redaction.md).
+[Secret redaction](secret-redaction.md).
 
 ### Test a shared check on every path that runs it
 

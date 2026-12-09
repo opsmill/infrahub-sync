@@ -9,14 +9,14 @@
 
 ## Knowledge Updated
 
-- `docs/docs/development/knowledge/repository-tour.md`:
+- `dev/knowledge/repository-tour.md`:
     - section "The Sync service and its worker": the cursor of `service/paging.py` (from R2,
       R8);
     - section "Product storage": the three paged store reads, the columns a list reads, and the
       list indexes (from R1, R3, R5, R6, R7).
-- `docs/docs/development/knowledge/orchestration-prefect.md`, section "Registered service
+- `dev/knowledge/orchestration-prefect.md`, section "Registered service
   integration": the tags the API sets when it creates a flow run (from R9, revised decision).
-- `dev/adr/README.md` and `docs/docs/development/adr-index.mdx` (ADR index)
+- `dev/adr/README.md` and `dev/adr/README.md` (ADR index)
 
 ## Guidelines Updated
 
@@ -39,7 +39,7 @@ last Decision paragraph of ADR 0032. No guideline page covers the Sync API or th
 - R11 (`plan` replaces `diff`, the new commands, a configuration found by ID first and then by
   name): already in `docs/docs/reference/cli.mdx`, `docs/docs/running-a-sync.mdx`,
   `docs/docs/reference/sync-http-api.mdx` and `AGENTS.md`.
-- R12 (constitution wording): already applied in `docs/docs/development/constitution.md`.
+- R12 (constitution wording): already applied in `dev/constitution.md`.
 - `contracts/http-api.md`: already in `docs/docs/reference/sync-http-api.mdx`.
 - `contracts/cli.md`: replaced by the generated `docs/docs/reference/cli.mdx`.
 - `data-model.md`: the public fields are in `sync-http-api.mdx`; the stored columns and indexes
@@ -76,7 +76,7 @@ last Decision paragraph of ADR 0032. No guideline page covers the Sync API or th
       call them.
     - Open: `_resolve_config` in `infrahub_sync/cli.py` treats every 404 as "try the value as a
       name", so `configs show <unknown-id>` exits 2 and not 1.
-    - Open: `docs/docs/development/constitution.md` (principle on the non-mutating path) names
+    - Open: `dev/constitution.md` (principle on the non-mutating path) names
       `configs` inspection, `runs plan` and `plan` as safe to run without approval. It does not
       name `verify`, `runs list` or `whoami`, and gives no rule for `runs cancel`.
     - Open: the `iter_*` methods of `infrahub_sync/client/client.py` are generators

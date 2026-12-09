@@ -14,34 +14,34 @@ now name the archive path.
 
 ## Knowledge Updated
 
-- `docs/docs/development/knowledge/plan-artifact.md` (from R9 and ADR 0022):
+- `dev/knowledge/plan-artifact.md` (from R9 and ADR 0022):
     - `format_version` is `4`; formats `2` and `3` are accepted for review only;
     - `report.jsonl` in the directory tree, and a row for it in the verdict table;
     - the manifest rows `report` and `dropdown_values_checked`;
     - new subsection "The report file".
-- `docs/docs/development/knowledge/adapter-anatomy.md`, section "The read loop": a paragraph on a
+- `dev/knowledge/adapter-anatomy.md`, section "The read loop": a paragraph on a
   reference to a record of the same kind, and on references in a cycle (from R5)
-- `docs/docs/development/knowledge/planned-write-and-apply.md`: a paragraph that says the schema
+- `dev/knowledge/planned-write-and-apply.md`: a paragraph that says the schema
   fingerprint covers the choices of each mapped Dropdown attribute (from R4)
 - `docs/docs/reference/durable-product-records.mdx`: the same fact, in the sentence on
   `destination_schema_fingerprint` (from R4)
 - `docs/docs/running-a-sync.mdx`, section "Review the problems and the left-out records": two
   limits of the problem list (from `opsmill-implement-report.md`, "Known gap")
-- `dev/adr/README.md` and `docs/docs/development/adr-index.mdx` (ADR index)
+- `dev/adr/README.md` and `dev/adr/README.md` (ADR index)
 
 ## Guidelines Updated
 
-- `docs/docs/development/guidelines/secret-redaction.md`: new section "Build a plan problem's
+- `dev/guidelines/secret-redaction.md`: new section "Build a plan problem's
   reason from its template" (from R13)
 
 ## Not extracted
 
 - R2, R3, R6, R10, R11 and the `deletes_withheld_by_kind` part of R21: already ADR 0020.
 - R12 and R13 (the failure record): already ADR 0021. R7 (`TransformError`) is covered by ADR 0021
-  and by `docs/docs/development/guidelines/secret-redaction.md`.
+  and by `dev/guidelines/secret-redaction.md`.
 - R9 (saved plan format 4): already ADR 0022.
 - R22 (a warm source read admits its changed records): already ADR 0025 and
-  `docs/docs/development/knowledge/incremental-and-cache.md`.
+  `dev/knowledge/incremental-and-cache.md`.
 - R1, R14, R19 and R20: records of a measurement, of numbering or of a test plan.
 - R8, R17 and the paged routes, `confirm_left_out`, the failure record fields and the
   registration response: already in `docs/docs/reference/sync-http-api.mdx` and
@@ -53,14 +53,14 @@ now name the archive path.
 - The problem types, the summary counts, apply with `--confirm-left-out` and the stopped `sync`:
   already in `docs/docs/running-a-sync.mdx`.
 - The read loop, `load_record`, `RecordLoadError` and the removal of `continue_on_error`: already
-  in `docs/docs/development/knowledge/adapter-anatomy.md`,
-  `docs/docs/development/guidelines/writing-an-adapter.md` and
-  `docs/docs/development/guides/adding-an-adapter.md`.
+  in `dev/knowledge/adapter-anatomy.md`,
+  `dev/guidelines/writing-an-adapter.md` and
+  `dev/guides/adding-an-adapter.md`.
 - The stopped `sync` that gives back its write admission: already in
-  `docs/docs/development/knowledge/orchestration-prefect.md` and
-  `docs/docs/development/knowledge/repository-tour.md`.
+  `dev/knowledge/orchestration-prefect.md` and
+  `dev/knowledge/repository-tour.md`.
 - The module map (`plan/problems.py`, `service/failure_cause.py`, `infrahub_errors.py`,
-  `adapters/references.py`): already in `docs/docs/development/knowledge/repository-tour.md`.
+  `adapters/references.py`): already in `dev/knowledge/repository-tour.md`.
 - `data-model.md` and `contracts/`: covered by ADRs 0020 to 0022, the reference pages and the
   update of `plan-artifact.md`.
 - `plan.md`, `quickstart.md`, `tasks.md`, `checklists/`, `critiques/`, `alignment-check.md`,

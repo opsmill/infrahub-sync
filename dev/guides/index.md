@@ -15,13 +15,13 @@ how the system works, see [Knowledge](../knowledge/index.md).
   install from Git and a plan in a development deployment.
 - [Testing an adapter](testing-an-adapter.md) — how to write and run an adapter's unit and
   integration tests.
-- [Write an adapter](../../adapters/authoring-adapters.mdx) — the public guide for an author outside
+- [Write an adapter](../../docs/docs/adapters/authoring-adapters.mdx) — the public guide for an author outside
   OpsMill: the files of an adapter project, the build from a source, the install, and what a build
   refuses.
 
 ### The development environment
 
-- [Local development stack](../../development-stack.mdx) — building the Sync image from your
+- [Local development stack](../../docs/docs/development-stack.mdx) — building the Sync image from your
   checkout, starting it in containers, and running a first sync against a local NetBox.
 - [NetBox benchmark tiers](netbox-benchmark-tiers.md) — seeding, dumping, restoring, and changing
   the S, M, and L NetBox tiers.

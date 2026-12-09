@@ -53,7 +53,7 @@ snapshot `tests/data/nightly_schema`, and the local NetBox with the `seed` datas
 devices `dev-01`…`dev-40`, tags `tag-01`…`tag-10`. `ADDED_FILTERS` bounds the run to `site-a`.
 The Sync API must hold the stored credentials `netbox-token` and `infrahub-token`, which the
 shipped package names; `invoke dev.infrahub` stores both while the local NetBox runs. See
-[Testing tiers](../../docs/docs/development/guidelines/testing-tiers.md#integration). Then::
+[Testing tiers](../../dev/guidelines/testing-tiers.md#integration). Then::
 
     export INFRAHUB_ADDRESS="http://127.0.0.1:8000"
     export INFRAHUB_API_TOKEN="<token>"

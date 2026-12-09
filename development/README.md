@@ -36,7 +36,7 @@ and each says what it will write before writing. `dev.preview` runs `dev.seed` i
   `preview-smoke`.
 
 Other tasks: `dev.status`, `dev.logs`, `dev.stop` (keeps the data), `dev.destroy` (deletes
-it). See [Testing tiers](../docs/docs/development/guidelines/testing-tiers.md) for what each
+it). See [Testing tiers](../dev/guidelines/testing-tiers.md) for what each
 suite needs.
 
 ## Files
@@ -66,7 +66,7 @@ uv run invoke netbox.seed --dataset demo   # the `demo` dataset
 
 `netbox.seed` resets the database and loads the dataset. The `seed` dataset accepts
 `--tier S|M|L` (default S) and reports the loaded tier. Both datasets print the URL and
-development-token banner. See [the tier guide](../docs/docs/development/guides/netbox-benchmark-tiers.md)
+development-token banner. See [the tier guide](../dev/guides/netbox-benchmark-tiers.md)
 for dumps, restores, and fixed changes. The task starts NetBox itself, so you do not need
 to run `netbox.start` first.
 Doing so anyway makes NetBox run its first migration twice; on a small host that first
@@ -98,7 +98,7 @@ For the `demo` dataset, `netbox.seed` does the following:
 Load the `seed` dataset, then export the printed values as `NETBOX_URL` and `NETBOX_TOKEN`.
 Point `INFRAHUB_ADDRESS` and `INFRAHUB_API_TOKEN` at a disposable Infrahub with the pinned
 schema library loaded, then run the test. See
-[Testing tiers](../docs/docs/development/guidelines/testing-tiers.md#integration) for the full
+[Testing tiers](../dev/guidelines/testing-tiers.md#integration) for the full
 sequence.
 
 ### The `from-netbox` example check
@@ -106,7 +106,7 @@ sequence.
 The check runs the shipped `examples/netbox_to_infrahub` package against the `demo` dataset
 and a fresh development stack. The shipped package names the public NetBox demo, so
 `netbox.demo-package` writes a copy to `.netbox/from-netbox.local.yml` that differs only in
-its two `url` settings. [Testing tiers](../docs/docs/development/guidelines/testing-tiers.md#the-from-netbox-example-check)
+its two `url` settings. [Testing tiers](../dev/guidelines/testing-tiers.md#the-from-netbox-example-check)
 lists every command, from a fresh Infrahub to `diff` and `sync`.
 
 | File | Role |

@@ -61,7 +61,7 @@ behavior.
 The command surface is `configs` (including the local `configs convert`), `runs`, `plan`,
 `verify`, `sync`, `apply`, `events`, `whoami`, `login`, `logout`, `password`, `tokens`,
 `accounts`, `credentials`, `schedules`, `demo` and `adapters`. See the
-[CLI reference](../../reference/cli.mdx) for every option.
+[CLI reference](../../docs/docs/reference/cli.mdx) for every option.
 
 To trace a registered run from a CLI command to execution, follow these modules:
 
@@ -316,7 +316,7 @@ How the Compose deployment reaches its object store and trusts a private CA:
   store reports it absent. Last, it writes one new check key create-only twice, to confirm that
   the store accepts the first write and refuses the second, and deletes the key. Each failure
   is one fixed name, printed as `refused: <name>`. The operator page lists the names
-  ([Use your own S3-compatible store](../../compose-deployment.mdx#use-your-own-s3-compatible-store)).
+  ([Use your own S3-compatible store](../../docs/docs/compose-deployment.mdx#use-your-own-s3-compatible-store)).
 - `bootstrap.main()`, `worker.main()` and `serve.build_app()` call
   `trust_store.install_custom_ca_bundle()` before they build any client. When the directory
   that `INFRAHUB_SYNC_CA_DIRECTORY` names holds `*.pem` or `*.crt` files, it writes one bundle,
@@ -371,7 +371,7 @@ are the deep documents.
 `infrahub_sync/product_store/` is the durable record of configurations, runs and artifacts.
 `configs.py` is the configuration service boundary — register, version, list, show, validate —
 `store.py` the durable projection, `models.py` the record types and `bundle.py` the artifact
-bundle. [Durable product records](../../reference/durable-product-records.mdx) documents what
+bundle. [Durable product records](../../docs/docs/reference/durable-product-records.mdx) documents what
 is kept.
 
 `accounts.py` holds the statements of the four account tables (`accounts`, `account_tokens`,
@@ -422,7 +422,7 @@ indexes hold their rules: `product_runs_schedule_start (schedule_id, scheduled_s
 one run for each start of a schedule, and `schedules_name_not_deleted` and
 `schedules_config_not_deleted` allow one schedule that is not deleted for each name and each
 configuration. `admit_scheduled_start` in `store.py` saves the decision on one start, with the run
-when the start runs, in one transaction. [Durable product records](../../reference/durable-product-records.mdx#schedule-records)
+when the start runs, in one transaction. [Durable product records](../../docs/docs/reference/durable-product-records.mdx#schedule-records)
 documents the records.
 
 ### Adapters
@@ -463,7 +463,7 @@ installed version.
 A source adapter other than Infrahub is installed from a Git repository. During the install request,
 the Sync API reads the project, checks it as data and stores its files as the stored source of the
 version; each sync worker installs the version from that stored source, and a run loads the installed
-directory. [Git adapter runtime](../../adapters/git-runtime.md) describes the path. These modules read,
+directory. [Git adapter runtime](../../docs/docs/adapters/git-runtime.md) describes the path. These modules read,
 check, store, install and load the versions.
 
 `infrahub_sync/adapter_files/` reads, checks, installs and loads adapter versions. Only `loading.py`, in
@@ -522,7 +522,7 @@ its key list and the list of maintained names were removed (decision F of 2026-1
 
 `tasks/adapters.py` holds `adapters.provided-libraries`. The Sync image carries no adapter and no list
 of adapters.
-[Manage adapter versions](../../adapters/managing-adapters.mdx) is the operator page.
+[Manage adapter versions](../../docs/docs/adapters/managing-adapters.mdx) is the operator page.
 
 #### Adapter projects {#adapter-projects}
 
@@ -551,7 +551,7 @@ Infrahub rejected, for the `destination_rejected_write` failure record.
 `cursors.py` (tiers and cursor state), `incremental.py`, `guardrails.py` (row-count
 protection), `fingerprint.py`, `paths.py`, `locks.py`, `parquet_io.py` and `sidecars.py`.
 [Incremental sync and cache](incremental-and-cache.md) is the full document, and
-[Cache layout](../../reference/cache-layout.mdx) the on-disk reference.
+[Cache layout](../../docs/docs/reference/cache-layout.mdx) the on-disk reference.
 
 ### Generation, plugin loading and ordering
 
@@ -566,7 +566,7 @@ These three are development and internal machinery, not the registered route:
   instead (`adapter_files/loading.py`), and a registered package cannot declare an adapter target.
   Since spec 031 (T073) the only adapter module of the Sync package that the loader can resolve
   by name is `infrahub`. `resolve_installed_adapter_class` and `resolve_installed_model_base`
-  have no caller outside the tests. See [Local adapters](../../adapters/local-adapters.mdx).
+  have no caller outside the tests. See [Local adapters](../../docs/docs/adapters/local-adapters.mdx).
 - [`infrahub_sync/dependency_graph.py`][src-infrahub-sync-dependency-graph-py] computes write-order tiers from a configuration's
   `schema_mapping`, which is why `order` can be omitted.
 
@@ -642,7 +642,7 @@ records the upstream commit and the local additions.
   `docker compose config --format json` (`dev_settings()` in `tasks/dev.py`), so a setting has
   one default, in the Compose file. ADR 0029 records why. Runtime state the
   tasks and tests write lives under `.dev/`, which Git ignores.
-  [Local development stack](../../development-stack.mdx) is the procedure.
+  [Local development stack](../../docs/docs/development-stack.mdx) is the procedure.
 - The root `docker-compose.yml` is the operator deployment. It pulls the released image from
   `registry.opsmill.io/opsmill/infrahub-sync` and carries its own database bootstrap script;
   the development stack in `development/docker-compose.yml` builds from the checkout instead.
@@ -653,7 +653,7 @@ records the upstream commit and the local additions.
   `tests/compose/test_compose_contract.py`, one for each file, fail on an image named by tag
   alone; the byte-equal test covers the copy. The Sync image itself is pinned by tag in the
   root file (ADR 0016) and built from the checkout in the development stack.
-  [Compose deployment](../../compose-deployment.mdx) is the operator page.
+  [Compose deployment](../../docs/docs/compose-deployment.mdx) is the operator page.
 - [`examples/`][src-examples] holds seventeen directories, and they are not uniform. Five —
   `aci_to_infrahub`, `custom_adapter`, `netbox_to_infrahub`,
   `prometheus_to_infrahub (node_exporter)` and `slurpit_to_infrahub` — pair a `config.yml` with
@@ -685,7 +685,7 @@ Which of these the default gate runs, and which need something live, is
 ### Historical evidence
 
 [`dev/adr/`][src-dev-adr] holds the decision records, and [`dev/specs/archive/`][src-dev-specs-archive] the completed specifications
-whose durable output became the pages under `docs/docs/development/`. Both explain why a boundary
+whose durable output became the pages under `dev/`. Both explain why a boundary
 exists. Neither is a current inventory: when an archived document and the code disagree, the
 code is right and the page you are reading should be corrected.
 
@@ -694,7 +694,7 @@ code is right and the page you are reading should be corrected.
 - [Sync architecture](sync-architecture.md) — service components and the registered-run lifecycle.
 - [Testing tiers](../guidelines/testing-tiers.md) — which suite covers which part of this tree.
 - [Quality gates](quality-gates.md) — what `invoke lint` and `invoke format` run.
-- [Decision records](../adr-index.mdx) — why the architecture is shaped this way.
+- [Decision records](../adr/README.md) — why the architecture is shaped this way.
 
 [src-dev-adr]: https://github.com/opsmill/infrahub-sync/tree/61b6a1b9dccae637b522084f563858dfcd5e31a9/dev/adr
 [src-dev-specs-archive]: https://github.com/opsmill/infrahub-sync/tree/61b6a1b9dccae637b522084f563858dfcd5e31a9/dev/specs/archive

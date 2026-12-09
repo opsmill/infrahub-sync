@@ -10,7 +10,7 @@ title: "Image publishing"
 
 How the Sync container image is built, checked and published to the OpsMill Harbor registry,
 and what each workflow is responsible for. The decisions behind this layout are recorded in
-ADR 15 and ADR 16 (see [Decision records](../adr-index.mdx)).
+ADR 15 and ADR 16 (see [Decision records](../adr/README.md)).
 
 ### Where the image lives
 

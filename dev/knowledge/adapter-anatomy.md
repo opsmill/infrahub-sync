@@ -223,7 +223,7 @@ through `plugin_loader.py` instead. No route of a deployment starts such a run s
 Prefect flow was retired in 3.0; a test or a development script still can. The loader accepts a name, a filesystem path and class name
 (`adapter: ./path/to/file.py:MyAdapter`), a dotted import path (`adapter: my_pkg.adapters:MyAdapter`)
 and an installed package that exposes an `infrahub_sync.adapters` entry point. These forms apply to
-local development only; see [Local adapters](../../adapters/local-adapters.mdx).
+local development only; see [Local adapters](../../docs/docs/adapters/local-adapters.mdx).
 
 ### See also
 

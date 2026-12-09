@@ -701,7 +701,7 @@ are added: 0062 (one active version, which supersedes 0060) and 0063 (the build 
 
 - Constitution principle III is amended. A principle is redefined, so the version goes from 1.4.0 to
   2.0.0 under its own versioning rule. `.specify/memory/constitution.md` is a link to
-  `docs/docs/development/constitution.md`, so one file changes.
+  `dev/constitution.md`, so one file changes.
 - New decision records: the adapter file and its declaration; "only registered code runs" in place of
   "only installed code runs"; the signature and the setting for files without it; a configuration uses
   one adapter version, and a move changes it.

@@ -169,7 +169,7 @@ built at `80ccc151` or earlier. Sections R and S used an image built at `ae4bf96
 | The worker has one directory that allows compiled code | `docker-compose.yml`, `infrahub_sync/adapter_files/loading.py` | Unit and Compose tests; real stack (sections J and P) |
 | A run refused for its adapter does not stop its schedule; the schedule shows the reason | `infrahub_sync/product_store/store.py`, `infrahub_sync/service/schedules.py`, `infrahub_sync/service/failure_cause.py` | Unit tests |
 | `configs convert` reads the declaration from the Sync API or from `--adapter-file` | `infrahub_sync/configuration/conversion.py`, `infrahub_sync/cli.py` | Unit tests |
-| Documentation and decision records | `docs/docs/adapters/`, `docs/docs/development/`, `dev/adr/0058`, `0060`, `0061` | `docs.docusaurus` built with no broken link at `cd7963cc5` (T100) |
+| Documentation and decision records | `docs/docs/adapters/`, `dev/`, `dev/adr/0058`, `0060`, `0061` | `docs.docusaurus` built with no broken link at `cd7963cc5` (T100) |
 
 ### Where a source gets its adapter since the fallback was removed (T073)
 
@@ -734,7 +734,7 @@ this branch causes them.
     code applies.
 11. The developer guide was not followed end to end: the flow from build to plan in a development
     deployment was not run for the guide (T094).
-12. Vale reports one error in `docs/docs/development/knowledge/orchestration-prefect.md`, a file
+12. Vale reports one error in `dev/knowledge/orchestration-prefect.md`, a file
     that this branch does not change (T100).
 13. The example `examples/nautobot-v2_to_infrahub` cannot be planned: its mapping and its schema do not
     meet the identity rule of V3. Observed on 2026-11-29 (`quickstart-results.md`, section S):

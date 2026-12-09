@@ -4,7 +4,7 @@ title: "Testing tiers"
 
 ## Testing tiers
 
-> Part of: Develop > Guidelines | Related: [Testing](testing.md), [Quality gates](../knowledge/quality-gates.md), [Contributing](../../contributing.mdx#ci-checks)
+> Part of: Develop > Guidelines | Related: [Testing](testing.md), [Quality gates](../knowledge/quality-gates.md), [Contributing](../../docs/docs/contributing.mdx#ci-checks)
 
 **Checked 2026-09-29 against source revision
 [`d9ef147c569a42ec4471bba78ec270c343cdfa28`](https://github.com/opsmill/infrahub-sync/tree/d9ef147c569a42ec4471bba78ec270c343cdfa28).** The commands, markers,
@@ -613,7 +613,7 @@ marker, so they already run in the ordinary unit gate, and they need no stack:
 
 | Module | What it covers |
 |---|---|
-| `test_evidence.py` | The two helpers the live qualification rows capture evidence with, plus a read of [Contributing](../../contributing.mdx) that holds the documented setup command to the pinned package manager |
+| `test_evidence.py` | The two helpers the live qualification rows capture evidence with, plus a read of [Contributing](../../docs/docs/contributing.mdx) that holds the documented setup command to the pinned package manager |
 | `test_smoke_request_shapes.py` | That the smoke suite's request bodies are the ones the shipped API accepts |
 
 Directory is not marker: do not assume a module under `tests/dev_stack/smoke/` is opt-in. If you
@@ -623,7 +623,7 @@ touch Contributing or the smoke suite, run the unmarked set directly as a fast p
 uv run pytest -q -m "not smoke" tests/dev_stack/smoke
 ```
 
-[Local development stack](../../development-stack.mdx) is the full procedure for the stack
+[Local development stack](../../docs/docs/development-stack.mdx) is the full procedure for the stack
 itself.
 
 #### The NetBox adapter of the development stack

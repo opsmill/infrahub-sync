@@ -29,6 +29,8 @@ testing, and secret redaction. For how the system works, see
 - [Accounts in records and answers](accounts.md) — record the account identifier, return it
   only in a field that `AccountNameMiddleware` presents, write an account action and its audit
   event in one transaction, and refuse a change to the `admin` account.
+- [Changelog and releases](changelog.md) — news fragments, release-intent labels, how a release
+  and the container image are published.
 - [CI workflows](ci-workflows.md) — shell strictness, secret and input handling, pinning,
   concurrency, and how workflow behaviour is tested.
 - [Invoke task names](invoke-tasks.md) — one name per task, the two top-level tasks, how to
@@ -39,5 +41,5 @@ testing, and secret redaction. For how the system works, see
 - [Knowledge](../knowledge/index.md) — the architecture these rules apply to.
 - [Repository tour](../knowledge/repository-tour.md) — where to find the code for each part of the system.
 - [Adding an adapter](../guides/adding-an-adapter.md) — the procedure for implementing and testing a new adapter.
-- [Decision records](../adr-index.mdx) — the decisions behind these rules.
+- [Decision records](../adr/README.md) — the decisions behind these rules.
 - [Constitution](../constitution.md) — the principles these rules serve.

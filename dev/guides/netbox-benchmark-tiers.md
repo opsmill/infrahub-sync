@@ -4,7 +4,7 @@ title: "NetBox benchmark tiers"
 
 ## NetBox benchmark tiers
 
-> Part of: Develop > Guides | Related: [Local development stack](../../development-stack.mdx), [Testing tiers](../guidelines/testing-tiers.md)
+> Part of: Develop > Guides | Related: [Local development stack](../../docs/docs/development-stack.mdx), [Testing tiers](../guidelines/testing-tiers.md)
 
 Use the disposable NetBox tasks from a development environment with the `dev`, `prefect`,
 and `service` extras. `seed` and `restore` replace the entire local NetBox database.

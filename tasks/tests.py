@@ -53,7 +53,7 @@ def tests_integration(context: Context) -> None:
     """Run integration tests against a live Infrahub.
 
     Each test family skips when its settings are missing; see
-    docs/docs/development/guidelines/testing-tiers.md#integration.
+    dev/guidelines/testing-tiers.md#integration.
     """
     with context.cd(MAIN_DIRECTORY):
         context.run("pytest -m integration", pty=True)
@@ -66,7 +66,7 @@ def tests_product_store_postgresql(context: Context) -> None:
     Requires ``PRODUCT_STORE_TEST_POSTGRESQL_DSN`` and ``APPLY_GUARD_TEST_POSTGRESQL_DSN``; both may
     name the same disposable server. Plain ``pytest -m integration`` skips these tests when the
     driver or server is missing; this task turns every skip, an unset DSN, and an empty selection
-    into a failure. See docs/docs/development/guidelines/testing-tiers.md.
+    into a failure. See dev/guidelines/testing-tiers.md.
     """
     for name in ("PRODUCT_STORE_TEST_POSTGRESQL_DSN", "APPLY_GUARD_TEST_POSTGRESQL_DSN"):
         if not os.environ.get(name):

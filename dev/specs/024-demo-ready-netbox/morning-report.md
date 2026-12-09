@@ -33,7 +33,7 @@ is [opsmill-implement-report.md](opsmill-implement-report.md).
   `infrahub-sync demo prepare` from the published image. The Styrmin drivers themselves are not part
   of this work.
 - **Pre-release images (P3):** documented in
-  `docs/docs/development/guides/publishing-an-image.md`, section "A pre-release image of the V3 line".
+  `dev/guides/publishing-an-image.md`, section "A pre-release image of the V3 line".
   No code was needed.
 - **Tutorial (P4):** `docs/docs/tutorials/try-the-netbox-demo.mdx` covers the three ways and ends with a
   "Send feedback" section.

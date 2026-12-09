@@ -23,7 +23,7 @@ approval and stay:
 
 | Meaning | Where |
 | --- | --- |
-| The constitution's term "human approval", which Principle I redefines (FR-11), and its version history | `docs/docs/development/constitution.md` |
+| The constitution's term "human approval", which Principle I redefines (FR-11), and its version history | `dev/constitution.md` |
 | "(human approval required)" on CLI lines, operating principle 2 and the "Approval checklist" of a pull request | `AGENTS.md` |
 | ADR 0052's title and text about writes that need no approval, which the new ADR amends | `dev/adr/0052-*.md` |
 | Infrahub's proposed change state `approved`, `BranchReviewKeptCause` `approved`, and the start outcome `skipped-approved-change-open` | `infrahub_sync/service/branch_review.py`, `infrahub_sync/product_store/models.py`, `infrahub_sync/product_store/store.py`, `frontend/src/domain/schedule*.ts` and their tests |

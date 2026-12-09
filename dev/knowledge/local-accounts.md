@@ -10,9 +10,9 @@ Every authenticated request to the Sync API acts as an account that the product 
 in with an account name and a password and gets a session token. A script presents an API
 token that an account created for itself. The `admin` account is defined by the environment of
 `sync-api`. This page describes how the code does this. For the steps an operator follows, see
-[Manage accounts](../../guides/accounts.mdx); for the routes and the commands, see the
-[Sync HTTP API reference](../../reference/sync-http-api.mdx) and the
-[CLI reference](../../reference/cli.mdx).
+[Manage accounts](../../docs/docs/guides/accounts.mdx); for the routes and the commands, see the
+[Sync HTTP API reference](../../docs/docs/reference/sync-http-api.mdx) and the
+[CLI reference](../../docs/docs/reference/cli.mdx).
 
 The decisions behind this design are in
 [ADR 0049](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/dev/adr/0049-sign-in-uses-local-accounts-and-the-environment-defines-admin.md)

@@ -6,7 +6,7 @@ stored documents and the execution's terminal state, without writing (research R
 worker that was killed leaves a state the response can still explain.
 
 A stored or returned document never holds an exception message: a failed read records the
-error's class name only (docs/docs/development/guidelines/secret-redaction.md).
+error's class name only (dev/guidelines/secret-redaction.md).
 """
 
 from __future__ import annotations

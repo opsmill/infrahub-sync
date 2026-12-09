@@ -151,7 +151,7 @@ Round 1: cubic-dev-ai[bot], review 6032369748, 14 threads. Every thread has a re
 | 4674432227 | `docs/docs/operations/day-2-operations.mdx` (`auto resumes: N`) | Fixed in `fa3974d0` |
 | 4674432239 | `frontend/src/features/runs/RunPage.tsx` | Fixed in `ada405df`: the run page keeps polling while an automatic resume has not ended |
 | 4674432245, 4674432256 | ADR 0056 | Fixed in `fa3974d0` |
-| 4674432269 | `docs/docs/development/constitution.md` | Fixed in `fa3974d0`: names both exclusions |
+| 4674432269 | `dev/constitution.md` | Fixed in `fa3974d0`: names both exclusions |
 | 4674432282 | `infrahub_sync/client/models.py` | Fixed in `ed2abb6b`: empty flow run identifiers are refused |
 | 4674432292 | `infrahub_sync/product_store/models.py` | Fixed in `69d5fedb`: a `resuming` record must have decision `resume`, and an `ended` record must have a decision |
 | 4674432322, 4674432334, 4674432340 | `docs/docs/reference/sync-http-api.mdx` | Fixed in `fa3974d0`: the `start_after` example is now 5999 everywhere |

@@ -13,19 +13,19 @@
 
 ## Knowledge Updated
 
-- `docs/docs/development/knowledge/orchestration-prefect.md`, section "Prefect-specific traps":
+- `dev/knowledge/orchestration-prefect.md`, section "Prefect-specific traps":
   a Prefect upgrade moves the `prefect` pin, the `fastapi` pin and the `prefect-client` pin of
   `infrahub-testcontainers` together (from R1, R4).
-- `docs/docs/development/knowledge/repository-tour.md`:
+- `dev/knowledge/repository-tour.md`:
     - section "Tasks": rows for `tasks/netbox.py` and `tasks/bench.py` (from R6, R9);
     - section "The development stack and the deployment file": the profiles of the development
       Compose file, and where the `dev` tasks read their settings (from R6, R7).
-- `dev/adr/README.md` and `docs/docs/development/adr-index.mdx` (ADR index)
+- `dev/adr/README.md` and `dev/adr/README.md` (ADR index)
 
 ## Guidelines Updated
 
-- `docs/docs/development/guidelines/invoke-tasks.md` (new page "Invoke task names"; from R6, R9
-  and decision D-7), with its entry in `docs/docs/development/guidelines/index.md` and in
+- `dev/guidelines/invoke-tasks.md` (new page "Invoke task names"; from R6, R9
+  and decision D-7), with its entry in `dev/guidelines/index.md` and in
   `docs/sidebars.ts`.
 
 ## Not extracted
@@ -42,7 +42,7 @@
 - R7, the procedure (two modes, `--infrahub-network`, the task list): already in
   `docs/docs/development-stack.mdx`.
 - R8, how to use `TestInfrahubSyncDocker`: already in
-  `docs/docs/development/guidelines/testing-tiers.md` ("End-to-end tests with
+  `dev/guidelines/testing-tiers.md` ("End-to-end tests with
   `infrahub_sync.testcontainers` (experimental)") and in `repository-tour.md`. The packaged copy
   of the root file is already in ADR 0016 (note of 2026-10-23).
 - R9, the current task names: already in `AGENTS.md`, `repository-tour.md` and

@@ -97,7 +97,7 @@ the package, which FR-002 forbids; it holds kinds, not names. ADR 0047 records t
 - `tests/data/v2_gate/expected_deletes.yml`: remove the only entry, keep the file and its
   loader in `.github/scripts/nightly_e2e.py:403-420, 582-590`;
 - `examples/netbox_to_infrahub/README.md:124` and
-  `docs/docs/development/guides/netbox-benchmark-runner.md:153-170`.
+  `dev/guides/netbox-benchmark-runner.md:153-170`.
 
 ADR 0041 and ADR 0042 describe the delete as a fact of their time. The new decision record
 supersedes those statements; the two records get a one-line note that points to it.
@@ -452,11 +452,11 @@ proves it on tier data.
 
 - "About 100 changes" is the `changed` scenario at tier M: 1% of the tier, 102 changes, split
   70/20/10 between updates, creates and deletes (`development/netbox/datasets/change_netbox.py:171-228`,
-  `docs/docs/development/guides/netbox-benchmark-tiers.md:36`). Tier S makes 6 changes. A VRF
+  `dev/guides/netbox-benchmark-tiers.md:36`). Tier S makes 6 changes. A VRF
   move of a prefix becomes a delete and a create, so the number of operations can be above
   102.
-- The results page is `docs/docs/development/guides/netbox-benchmark-results.md`, linked from
-  the runner guide, the tiers guide and `docs/docs/development/guides/index.md`, and added to the
+- The results page is `dev/guides/netbox-benchmark-results.md`, linked from
+  the runner guide, the tiers guide and `dev/guides/index.md`, and added to the
   docs sidebar and to the page list of `tests/test_developer_pages_sidebar.py:68-73`.
 - `tests/test_benchmark_runner.py` runs in the unit tier and gains tests for the new fields,
   the digest, the `warm` check and the left-out path.

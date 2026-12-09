@@ -1,0 +1,1 @@
+Moved the developer reference from `docs/docs/development/` to `dev/`, reorganized `AGENTS.md` on the shared OpsMill template with a single `CLAUDE.md` import, and added the rule to run only the tests that cover a change while working and the full unit tier at checkpoints (constitution 4.1.0).

@@ -94,7 +94,7 @@ request is opened without the user asking.
 9. **Remove the dead path.** `complete_mutation` keeps only the callers that still need it (run
    submission and the cancel refusal); remove any parameter no caller passes.
 10. **Documentation and changelog.** The knowledge page that describes receipts
-    (`docs/docs/development/knowledge/`, found by searching for `idempotency-in-progress`)
+    (`dev/knowledge/`, found by searching for `idempotency-in-progress`)
     describes the three rules. The user documentation of `idempotency-in-progress` says that a
     request interrupted by a stop can be sent again with the same key after 15 minutes. One news
     fragment `changelog/469.fixed.md`.

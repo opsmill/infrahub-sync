@@ -1,6 +1,6 @@
 """Who last changed each value a plan proposes to change.
 
-The file format is described in `docs/docs/development/knowledge/plan-artifact.md`, section
+The file format is described in `dev/knowledge/plan-artifact.md`, section
 "The last-change file".
 
 The Infrahub adapter keeps, outside its DiffSync models, a map from (destination node id,

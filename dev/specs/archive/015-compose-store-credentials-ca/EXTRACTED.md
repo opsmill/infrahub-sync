@@ -11,16 +11,16 @@ Accepted. Its Source line now names the archive path.
 
 ## Knowledge Updated
 
-- `docs/docs/development/knowledge/repository-tour.md`, section "The Sync service and its
+- `dev/knowledge/repository-tour.md`, section "The Sync service and its
   worker": `bootstrap.py` and `trust_store.py` in the module list, and a list on how the Compose
   deployment reaches its object store and trusts a private CA (from R1, R2 and R4)
-- `docs/docs/development/knowledge/repository-tour.md`, section "The development stack and the
+- `dev/knowledge/repository-tour.md`, section "The development stack and the
   deployment file": the images named by digest and the tests that check them (from R8)
-- `docs/docs/development/knowledge/image-publishing.md`, section "Release path and `latest`":
+- `dev/knowledge/image-publishing.md`, section "Release path and `latest`":
   the `record_image` job and the token it needs (from R7)
-- `docs/docs/development/guidelines/testing-tiers.md`, section "Compose (opt-in)": the two
+- `dev/guidelines/testing-tiers.md`, section "Compose (opt-in)": the two
   architectures of the nightly run, and how to repeat the suite (from R6)
-- `docs/docs/development/knowledge/orchestration-prefect.md`, section "Prefect-specific traps":
+- `dev/knowledge/orchestration-prefect.md`, section "Prefect-specific traps":
   importing Prefect configures the root logger (from the implementation notes of R2 and R4)
 - `docs/docs/compose-deployment.mdx`, section "Trust a private certificate authority": a trust
   variable set to an empty value counts as unset (read in
@@ -28,12 +28,12 @@ Accepted. Its Source line now names the archive path.
 
 ## Guidelines Updated
 
-- `docs/docs/development/guidelines/secret-redaction.md`: the row "Compose start-up" in the
+- `dev/guidelines/secret-redaction.md`: the row "Compose start-up" in the
   boundary table (from R5 and `contracts/bootstrap-and-startup.md`)
-- `docs/docs/development/guidelines/writing-an-adapter.md`, section "Handle optional
+- `dev/guidelines/writing-an-adapter.md`, section "Handle optional
   dependencies and credentials": the places to change when an adapter gains a credential
   setting, and the test that checks each place (from R3)
-- `docs/docs/development/guidelines/testing.md`: new section "Pin a code constant to the
+- `dev/guidelines/testing.md`: new section "Pin a code constant to the
   deployment file it mirrors". The rule comes from R5 of spec 006
   (`012-v2-configuration-conversion/research.md`). It is written with this extraction because
   spec 015 changed the constant that the rule's example names.
@@ -83,9 +83,9 @@ the plan were narrowed:
 - R6, the candidate causes C1 to C4 of a lifecycle failure: hypotheses that are not measured.
   They stay in `research.md`, and issue #420 tracks the measurement.
 - R7, the part for users (the release notes name the image by digest): already in
-  `docs/docs/container-image.mdx` and `docs/docs/development/guides/publishing-an-image.md`.
+  `docs/docs/container-image.mdx` and `dev/guides/publishing-an-image.md`.
 - R9 (the packaged copy of the root Compose file is byte-equal): already in
-  `docs/docs/development/knowledge/repository-tour.md`.
+  `dev/knowledge/repository-tour.md`.
 - R10, R11, `plan.md`, `quickstart.md`, `tasks.md`, `alignment-check.md`,
   `opsmill-implement-report.md`, `checklists/`, `critiques/` and `reviews/`: execution records.
 - `data-model.md`: covered by ADR 0026, `docs/docs/compose-deployment.mdx` and the update of

@@ -73,7 +73,7 @@ specification keeps them and builds on them. They are not new requirements.
 | FR-022: the plan of a stopped apply is not applied again | A run that admitted a write never admits another stage: HTTP 409 `run-execution-conflict`, "review the run and create a new plan or sync run" | `infrahub_sync/product_store/store.py:310-314`, `:2166-2177` |
 | Part of FR-020: a stopped apply shows what it wrote | The run summary records `applied_operations`, `failed_operation` (an operation ID), `failed_operation_wrote` and `may_have_partially_written` | `infrahub_sync/plan/models.py:649-664`, `infrahub_sync/service/flow.py:947-963` |
 | Part of FR-021: a new plan holds only what the destination does not match | The plan compares the source with the destination, so written nodes drop out ([ADR 0012](../../../adr/0012-the-convergent-upsert-is-the-replace-set-write.md)). No test covers a stopped apply | Hivemind note of 2026-11-05: a second plan after a full apply held only one recorded delete |
-| The hook for a `sync` that stops after its plan | `result_next_action` reads `result["failure"]["next_action"]` from a successful stage result, and the last log line uses it. The CLI does not read it yet. Nothing writes that key today | `infrahub_sync/service/flow.py:888-897`, `docs/docs/development/knowledge/orchestration-prefect.md:110-113` |
+| The hook for a `sync` that stops after its plan | `result_next_action` reads `result["failure"]["next_action"]` from a successful stage result, and the last log line uses it. The CLI does not read it yet. Nothing writes that key today | `infrahub_sync/service/flow.py:888-897`, `dev/knowledge/orchestration-prefect.md:110-113` |
 
 ### Decisions that change old specification 009
 
@@ -514,7 +514,7 @@ plan finishes and that each #374 case is written or listed.
   places failure translation at the remote boundary). The new rule: the failure record holds
   the allowlisted fields of FR-019, which include Infrahub's own message, and never the text of
   other errors. The code comment and the
-  [secret redaction guideline](../../../../docs/docs/development/guidelines/secret-redaction.md) MUST
+  [secret redaction guideline](../../../../dev/guidelines/secret-redaction.md) MUST
   be updated to the new rule.
 
 #### A stopped apply and the next plan

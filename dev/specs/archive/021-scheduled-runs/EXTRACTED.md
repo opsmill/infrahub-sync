@@ -32,7 +32,7 @@ The next free number on this branch was 0048. Other branches already use 0048
 
 ## Knowledge Updated
 
-- `docs/docs/development/knowledge/sync-architecture.md`, section "A scheduled run":
+- `dev/knowledge/sync-architecture.md`, section "A scheduled run":
     - links to ADR 0051 and ADR 0052 in place of "Research R1 of spec 021";
     - new subsection "When a start gets no flow run": when Prefect's scheduler creates flow runs,
       the call to `POST /deployments/{id}/schedule` after a change of a Prefect schedule, the
@@ -40,16 +40,16 @@ The next free number on this branch was 0048. Other branches already use 0048
       keeps the Prefect schedules (from R10, R13 and the sections "Checked since");
     - new subsection "A start that waits": the `queue` wait and the destination wait of FR-035,
       `_destination_not_ready` and `_run_again_later` (from R7 and FR-035).
-- `docs/docs/development/knowledge/orchestration-prefect.md`, section "Prefect-specific traps",
+- `dev/knowledge/orchestration-prefect.md`, section "Prefect-specific traps",
   four new items: SQLAlchemy held below 2.1 and the condition to remove the limit; a flow that
   returns a scheduled state crashes under a worker; applying a deployment again keeps the
   schedules that have a slug; Prefect's scheduler creates flow runs only from the moment its loop
   runs.
-- `docs/docs/development/knowledge/index.md`: the descriptions of these two pages.
+- `dev/knowledge/index.md`: the descriptions of these two pages.
 
 The feature commits had already added "A scheduled run" to `sync-architecture.md`, the schedule
 modules and indexes to `repository-tour.md`, and the amendment of principle I (version 1.1.0) to
-`docs/docs/development/constitution.md`. They were not repeated.
+`dev/constitution.md`. They were not repeated.
 
 No new page was created, so `docs/sidebars.ts` is unchanged.
 

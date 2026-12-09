@@ -14,7 +14,7 @@
    FR-100 and the Open Questions.
 2. [requirements-map-2026-12-07.md](./requirements-map-2026-12-07.md).
 3. Decision records 0067 to 0070 in `dev/adr/`, and principles III and VI of
-   `docs/docs/development/constitution.md`, version 3.0.0.
+   `dev/constitution.md`, version 3.0.0.
 4. [handoff-2026-12-05.md](./handoff-2026-12-05.md). Its line references point at commit `7a12c78`. Each reference
    that this plan reuses was checked again at the head of `feat/git-only-adapter-alpha` on 2026-12-07; the
    references that no longer hold are listed under "Handoff references that no longer hold".
@@ -183,7 +183,7 @@ is measured in step 26.
 - A run and the pre-heat never contact Git (FR-030).
 - The adapter is not delivered through Prefect, and the child command of the worker does not change (FR-029).
 - No secret, source content or file name in an event, a log or an error
-  (`docs/docs/development/guidelines/secret-redaction.md`).
+  (`dev/guidelines/secret-redaction.md`).
 - The base install stays free of the service modules; the vendored `opsmill_prefect_extras` stays byte-identical.
 - The API stays `v3-unstable`.
 
@@ -607,7 +607,7 @@ Checked at the head of `feat/git-only-adapter-alpha` on 2026-12-07, for the sect
 - `credential_client.py:246`: `release_build_access` is now at line 247.
 - `declaration.py:42`, `SYNC_ADAPTER_NAMES` (section "Facts about the adapters repository"): now line 41, and the set
   holds only `infrahub`.
-- `docs/docs/development/constitution.md:75-78` and "around line 157": these lines now hold the amended text of
+- `dev/constitution.md:75-78` and "around line 157": these lines now hold the amended text of
   principles III and VI.
 - `tests/service/test_flow_adapter_loading.py`, "the test at line 279": the decorator is at lines 275-279 and the
   test at line 280.

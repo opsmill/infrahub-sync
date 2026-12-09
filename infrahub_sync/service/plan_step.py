@@ -12,7 +12,7 @@ running part in the stored document. `stage_plan_step` then returns it with the 
 run's verdict as `stopped_at`, never with an `ended_at` (FR-016, research R13).
 
 A stored or returned document holds part names and times only: no error message and no data
-value (FR-021, docs/docs/development/guidelines/secret-redaction.md).
+value (FR-021, dev/guidelines/secret-redaction.md).
 """
 
 from __future__ import annotations

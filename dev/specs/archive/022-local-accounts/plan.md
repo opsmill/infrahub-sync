@@ -107,7 +107,7 @@ test runner: `pnpm check`, `pnpm typecheck`, `pnpm build` and the manual scenari
 - The API stays `v3-unstable`. No existing route changes its path, request or response.
 - No password, token value or digest in an API response, a CLI output, a log line or an audit
   event, except a token value in the answer to its creation
-  ([`secret-redaction.md`](../../../../docs/docs/development/guidelines/secret-redaction.md)).
+  ([`secret-redaction.md`](../../../../dev/guidelines/secret-redaction.md)).
 - The base install stays free of the `service` extra: the store, the routes and the resolver are
   in the service profile; the client and the CLI use only the base dependencies.
 - The vendored `opsmill_prefect_extras` stays byte-identical.
@@ -218,7 +218,7 @@ docs/docs/
 └── guides/accounts.mdx       # new: add a person, give a script a token, disable or delete
 
 dev/adr/                      # 0049 and 0050 (research R12)
-docs/docs/development/constitution.md   # one sentence of principle VI (FR-040)
+dev/constitution.md   # one sentence of principle VI (FR-040)
 AGENTS.md                     # the frontend rule, the CLI command list
 changelog/                    # one `added` fragment, one `removed` fragment; 421.added.md
                               #   no longer names the removed variable
@@ -271,5 +271,5 @@ Changed during implementation:
 | --- | --- | --- |
 | Principle VI, "never printed": a token value is displayed once | A person must receive the token to give it to a script, and Sync keeps only its digest | Never displaying it would mean an administrator writes tokens into the environment, which is the problem this feature removes. The feature amends the principle (FR-040). |
 
-The implementation amended principle VI in `docs/docs/development/constitution.md` (task T069),
+The implementation amended principle VI in `dev/constitution.md` (task T069),
 so this deviation is now allowed by the principle. No other deviation was added.

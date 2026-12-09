@@ -84,7 +84,7 @@ elsewhere first.
 
 ### Find your way around the tree
 
-[Repository tour](development/knowledge/repository-tour.md) maps the current modules — the
+[Repository tour](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/dev/knowledge/repository-tour.md) maps the current modules — the
 command-line client, configuration admission, the service and its worker, plans, product
 storage, adapters, the cache and the engine — and separates them from the material that is
 development-only or historical. Start there before changing code you have not touched before.
@@ -105,10 +105,10 @@ Pylint reports existing diagnostics on a clean checkout. The Pylint check compar
 recorded baseline and fails only on a new diagnostic code or a count above the recorded maximum.
 `ty` also prints warnings about unused suppression comments; they do not fail the check.
 
-See [Quality gates](development/knowledge/quality-gates.md) for the complete lint and formatter
+See [Quality gates](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/dev/knowledge/quality-gates.md) for the complete lint and formatter
 workflow.
 
-See [Testing tiers](development/guidelines/testing-tiers.md) for the tests to run before you push.
+See [Testing tiers](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/dev/guidelines/testing-tiers.md) for the tests to run before you push.
 
 ### Validate the CLI
 
@@ -131,9 +131,9 @@ uv run invoke tests.tests-unit
 
 The run takes 10 to 20 minutes and ends with a pass count and no failures.
 
-See [Testing tiers](development/guidelines/testing-tiers.md) for what each other tier needs, what
+See [Testing tiers](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/dev/guidelines/testing-tiers.md) for what each other tier needs, what
 it writes, and why a skipped test does not count as a pass. See
-[Testing](development/guidelines/testing.md) for the repository-wide rules about individual tests.
+[Testing](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/dev/guidelines/testing.md) for the repository-wide rules about individual tests.
 
 ### Run the Sync service locally
 
@@ -323,7 +323,7 @@ Do not edit `CHANGELOG.md` or the version in `pyproject.toml` manually. Both are
 
 ## Adding a new adapter
 
-[Adding an adapter](development/guides/adding-an-adapter.md) is the single procedure. A new source
+[Adding an adapter](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/dev/guides/adding-an-adapter.md) is the single procedure. A new source
 adapter is a project of its own under `adapters/<name>/` of `opsmill/infrahub-sync-adapters`, which an
 administrator installs from a Git repository through the Sync API. The guide covers the project, its declaration, its tests, the
 example and its registry envelope, the documentation

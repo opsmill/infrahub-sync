@@ -83,5 +83,5 @@ rules see [Guidelines](../guidelines/index.md); for step-by-step procedures see
 
 - [Guidelines](../guidelines/index.md) — rules that apply to this code.
 - [Developer guides](../guides/index.md) — step-by-step procedures for adapters, the development environment, and release candidates.
-- [Decision records](../adr-index.mdx) — why the architecture is shaped the way it is.
+- [Decision records](../adr/README.md) — why the architecture is shaped the way it is.
 - [Constitution](../constitution.md) — project principles these documents serve.

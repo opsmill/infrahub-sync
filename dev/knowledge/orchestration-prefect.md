@@ -47,7 +47,7 @@ API is not enough to create a deployment in the pool.
 The service uses the vendored OpsMill Prefect Extras package for deployment catalogue
 validation, deployment convergence and submission idempotency. The API retains product
 records; Prefect records live execution state and logs. See
-[durable product records](../../reference/durable-product-records.mdx) for the distinction.
+[durable product records](../../docs/docs/reference/durable-product-records.mdx) for the distinction.
 
 ```python
 @flow(name="infrahub-sync-service", flow_run_name=_service_run_name)
@@ -439,4 +439,4 @@ for the optional-package boundary.
 - [The shared execution surface](execution-surface.md) — what the flow actually calls.
 - [Quality gates](quality-gates.md) — the two CI test legs this integration adds.
 - [Direct-flow example](https://github.com/opsmill/infrahub-sync/tree/f98a845986d1f03503d321ce5561b65a3946bf74/examples/prefect_remote_run) — the schema and sample requests.
-- [Direct Prefect reference](../../reference/prefect-remote-run.mdx) — configure and call the direct integration.
+- [Direct Prefect reference](../../docs/docs/reference/prefect-remote-run.mdx) — configure and call the direct integration.

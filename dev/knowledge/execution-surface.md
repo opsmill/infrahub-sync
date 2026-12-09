@@ -34,7 +34,7 @@ through the API rather than opening those directories.
 `base_directory` takes precedence over `INFRAHUB_SYNC_CACHE_DIR` and the working directory.
 Without it, direct execution uses the environment's cache setting or defaults to
 `<cwd>/.infrahub-sync-cache/<sync_name>/`. A runner-local path is not a durable service
-artifact URL; see [durable product records](../../reference/durable-product-records.mdx)
+artifact URL; see [durable product records](../../docs/docs/reference/durable-product-records.mdx)
 for retained artifacts and results.
 
 ### Operations and return types
@@ -145,7 +145,7 @@ failure. Input refusals can happen before any run file exists.
 The registered service has its own failure boundary in `service_sync_run`. It records
 available write evidence and sanitizes the exception before raising to Prefect.
 Neither wrapper rolls back completed destination writes. Follow the
-[uncertain-write procedure](../../compose-deployment.mdx#when-the-outcome-of-a-write-is-uncertain)
+[uncertain-write procedure](../../docs/docs/compose-deployment.mdx#when-the-outcome-of-a-write-is-uncertain)
 when a service run reports an ambiguous outcome. See
 [secret redaction](../guidelines/secret-redaction.md) for the shared redaction functions.
 

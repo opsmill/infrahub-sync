@@ -1,21 +1,43 @@
+# AGENTS.md
 
-# LLM Context Guide for `infrahub-sync`
+`infrahub-sync` reads data from a source system (NetBox, Nautobot, ACI and others) and writes it
+to Infrahub. Teams register a configuration package with the Sync API, review a plan of the
+changes, and apply that plan; a worker runs each stage. Because `sync`, `apply` and a resume
+write to a live system of record, the safe, read-only path is the default everywhere in this
+repository.
 
-`infrahub-sync` synchronizes data between infra sources and destinations (Infrahub, NetBox, Nautobot, etc.). It uses uv for packaging, a Typer CLI, and Invoke tasks for linting and docs. Examples live in `examples/`.
+## Tech Stack
 
-## Agent Operating Principles
+- Python 3.11–3.13 (3.10 is not supported), packaged with uv. Typer CLI, a FastAPI service (the
+  Sync API), Prefect for the workers, SQLAlchemy with PostgreSQL (`psycopg`) for the product
+  store, `diffsync` for comparison, `structlog` for logging, Invoke for tasks.
+- The former private `opsmill/prefect-extras` Git dependency is vendored at
+  `opsmill_prefect_extras/` (frozen; see its `VENDORED.md`), so no special repository access
+  is required.
+- Web interface: React, TanStack Router and Query, Tailwind, built with Vite and pnpm
+  (`frontend/`).
+- Docs: Docusaurus, built with pnpm (`docs/`).
+- Quality gates: Ruff, Pylint, ty, rumdl, yamllint, pytest.
 
-1. **Plan → Ask → Act → Verify → Record** — plan briefly, ask for missing context, act with the smallest change, verify locally, then record with a concise commit or PR note.
-2. **Default to read-only and dry runs** — prefer `configs` inspection, `runs plan`, and `plan` before `sync`. Write/apply only with explicit instruction and human approval.
-3. **Be specific and reversible** — small, scoped commits. Don't mix large refactors with behavior changes in one PR.
-4. **Match existing patterns** — keep CLI, adapters, examples, and directory structure consistent with the codebase.
-5. **Idempotency and safety** — favor operations safe to re-run. Never print or guess secrets. Handle timeouts, auth, and network errors explicitly.
+## File Structure
+
+| Path | Holds |
+|------|-------|
+| `infrahub_sync/` | The Sync package: CLI, Sync API service and worker, plans, product store, the Infrahub adapter, the Potenda engine |
+| `frontend/` | The web interface |
+| `tests/` | Unit tests (offline default) and the opt-in live tiers |
+| `examples/` | Example configuration packages and a custom adapter |
+| `tasks/` | Invoke tasks |
+| `development/` | The local development stack (`development/docker-compose.yml`) |
+| `docs/` | The published user documentation |
+| `dev/` | Developer reference: knowledge, guides, guidelines, ADRs, specs, constitution |
+| `.agents/` | Skills, commands and rules for coding agents (`.claude/` holds symbolic links to them) |
+
+[`dev/knowledge/repository-tour.md`](dev/knowledge/repository-tour.md) is the canonical
+inventory of `infrahub_sync/`: every current package, and which code is registered V3
+execution, development-only or historical. Read it rather than inferring the layout.
 
 ## Setup
-
-Use Python 3.11–3.13. Python 3.10 is not supported. The former private
-`opsmill/prefect-extras` Git dependency is vendored at `opsmill_prefect_extras/`
-(frozen; see its `VENDORED.md`), so no special repository access is required:
 
 ```bash
 uv sync --extra dev --extra prefect --extra service
@@ -34,7 +56,8 @@ uv run invoke lint
 `invoke lint` runs rumdl → ruff → pylint → yamllint → ty, and stops after the first gate
 failure. The Pylint leg captures Pylint's JSON report and fails on any diagnostic. The Pylint gate and the
 archive exclusions that keep `rumdl fmt` away from incompatible historical artifacts are
-documented in [`development/knowledge/quality-gates.md`](docs/docs/development/knowledge/quality-gates.md).
+documented in [`dev/knowledge/quality-gates.md`](dev/knowledge/quality-gates.md).
+`invoke lint` does not run Ruff over `tests/`, but CI does: also run `uv run ruff check .`.
 
 The `prefect` extra is not optional for development: without it `ty` cannot resolve
 `infrahub_sync/orchestration/`'s imports and `tests/orchestration/test_flow.py` skips
@@ -51,11 +74,7 @@ uv run infrahub-sync configs --help
 uv run infrahub-sync runs --help
 ```
 
-The `from-netbox` example check is integration-backed. It needs a local NetBox with
-the pinned `demo` dataset, the development stack, and the schema library. Follow
-[The `from-netbox` example check](docs/docs/development/guidelines/testing-tiers.md#the-from-netbox-example-check).
-
-**Docs** (only if user-facing changes — see [Documentation](#documentation)):
+**Docs** (only if user-facing changes):
 
 ```bash
 uv run invoke docs.generate
@@ -66,186 +85,195 @@ uv run invoke docs.docusaurus
 
 - New or changed code is Ruff-clean and typed where touched (docstrings, specific exceptions).
 - The codebase is clean under ty with no `[[tool.ty.overrides]]` blocks in `pyproject.toml`. Don't reintroduce overrides to mask type errors — fix the underlying issue, or use a targeted `# ty: ignore[<rule>]` with a short TODO at the call site. Run `uv run ty check .` (the frozen vendored upstream tests are excluded via `[tool.ty.src]` in `pyproject.toml`; the vendored package itself stays checked).
-- If you add tests, run `uv run invoke tests.tests-unit`.
+- While you work, run only the tests that cover your change. Run the full unit tier once, at a checkpoint such as a finished change or a pull request. See [Tests](#tests).
 
-## Repository Structure
+## Commands
 
-```text
-infrahub-sync/
-├─ infrahub_sync/                # Source
-├─ examples/                     # Example sync configs and templates
-├─ tasks/                        # Invoke task definitions
-├─ docs/                         # Docusaurus (npm project)
-├─ tests/                        # Unit and integration tests
-├─ pyproject.toml                # uv + tool configs
-└─ .github/workflows/            # CI
-```
+### Tests
 
-[`development/knowledge/repository-tour.md`](docs/docs/development/knowledge/repository-tour.md) is the
-canonical inventory of `infrahub_sync/`. It maps every current package — the CLI and its HTTP
-client, configuration admission, the service and worker, runtime schema, execution, plans,
-product storage, adapters, installed adapter versions, cache, generator, orchestration, the Potenda engine, plugin loading
-and dependency graphs — and separates registered V3 execution from development-only and
-historical material. Read it rather than inferring the layout from the tree above.
+Run tests in proportion to the change:
 
-Available adapters:
-
-- `infrahub` is still a module of the Sync package (`infrahub_sync/adapters/`), until it moves to the adapters repository. It is the only destination, has no adapter version, and its name is reserved.
-- The maintained source adapters live in [`opsmill/infrahub-sync-adapters`](https://github.com/opsmill/infrahub-sync-adapters), one project for each under `adapters/<name>/` of that repository: `aci`, `genericrestapi`, `ipfabricsync`, `msgraphsync`, `nautobot`, `netbox`, `peeringmanager`, `prometheus`, `slurpitsync` and `webex`. This repository holds none of them. An Adapter Manager or an administrator installs a project from an adapter source, a Git repository, at a tag or a commit; the Sync API stores its source, the sync workers install it, and a run loads the active version of the adapter that its configuration uses. A run whose source is `genericrestapi` needs an installed version too. The list of maintained adapters that a start installs (`infrahub_sync/maintained_adapters.json`) ships empty until that repository has release tags.
-- A package names its source adapter by `source.name` only. A source whose adapter has no registered version is refused with the finding `missing-adapter`, and a package that sets `source.adapter` with `adapter-override-not-supported`.
-
-## CLI Commands
-
-- Every signed-in account except `worker`, with or without a role, views everything that is not a secret value (configurations, runs, plans, results, logs, artifacts, schedules, adapters, the names and fields of stored credentials, events) and runs syncs: `plan`, `verify`, `sync`, `apply`, `runs resume`, `runs cancel` on the runs of every account, and every `schedules` command. The four built-in roles add management: Configuration Manager (register configurations and add versions), Adapter Manager (install adapter versions), Credential Manager (create, change and delete stored credentials) and Account Manager (manage ordinary accounts and their roles). The roles are in [`guides/accounts.mdx`](docs/docs/guides/accounts.mdx#built-in-roles). Only an administrator decides role requests, completes a credential handoff, sets the administrator level, removes an adapter version and manages adapter sources.
-- `infrahub-sync configs` — register and inspect configuration packages; registering and adding a version need Configuration Manager (safe).
-- `infrahub-sync runs list` — list runs, newest first, optionally for one configuration or version (safe).
-- `infrahub-sync runs show` / `runs plan` / `runs results` / `runs artifacts` — inspect one run, its saved plan, its results and its artifacts (safe).
-- `infrahub-sync whoami` — check which account the API token or the saved session belongs to, whether it is an administrator, its `roles` and `permissions`, and the roles that wait for a credential handoff (`handoff_required_for`) (safe).
-- `infrahub-sync login` / `logout` — sign in with an account name and a password read from a prompt or `--password-stdin`, and save the session for the Sync API address; sign out and remove the saved session. For every other command, `INFRAHUB_SYNC_API_TOKEN`, when set and not empty, takes precedence over the saved session (safe).
-- `infrahub-sync password` — change the password of your own account; your other sessions end and your API tokens stay.
-- `infrahub-sync tokens list` / `create` / `delete` — manage the API tokens of your own account; `create` prints the value once, and a deleted token is refused afterwards.
-- `infrahub-sync accounts` — manage local accounts (`list`, `create`, `set-password`, `unlock`, `disable`, `enable`, `delete`, `tokens`, `delete-token`); needs Account Manager or an administrator. An Account Manager acts only on an account that is not an administrator, not their own, and whose roles grant nothing the Account Manager lacks; `set-level` and `create --administrator` need an administrator. The `admin` account defined by the environment cannot be changed, except by `accounts unlock`. `accounts delete` cannot be reversed (human approval required).
-- `infrahub-sync accounts roles` / `grant-role` / `revoke-role` / `role-requests` — list the roles of an account, grant or revoke one, and list role requests; needs Account Manager or an administrator. An Account Manager's change applies at once only for a role they hold on another account; otherwise it becomes a pending request. `accounts decide-role-request` — approve or decline a pending request; needs an administrator who is neither the requester nor the account changed (human approval required). `accounts handoff` — set a new password that only the person knows, end every session and delete every API token, so that a grant refused with `account-handoff-required` can be sent again; needs an administrator (human approval required).
-- `infrahub-sync credentials` — list and view stored credentials (`list`, `show`; safe), create or change one (`create`, `set`, `describe`), and delete one (`delete`); every signed-in account lists and views them, creating, changing and deleting need Credential Manager, the value is read from a prompt or from `--token-stdin` / `--password-stdin`, and no command prints a value. `credentials delete` is refused while the latest version of a configuration or a schedule that is not deleted names the credential, and it cannot be reversed (human approval required).
-- `infrahub-sync adapters list` / `show` / `history` — list the adapters with their active versions, the number of sync workers that have each one ready and an install that a start could not make; view one adapter with its versions and the configurations that are not valid, where `show --declaration` prints the declaration of a version; view the history of its installs. Every signed-in account can use them, with or without a role (safe).
-- `infrahub-sync adapters install --source NAME --ref REFERENCE --directory PATH` — install an adapter version from an adapter source at a tag or a full commit SHA, and make it active for every configuration; needs Adapter Manager. During the request, the Sync API fetches the project and reads the metadata of each locked library from the package index (at most 600 seconds together; the command waits 660 seconds), checks them, and stores the source. `--reason` is optional. An adapter named `infrahub` is refused with `adapter-name-reserved` (Sync API and human approval required). With `--check`, it fetches the source, runs every check and changes nothing (safe). There is no command that activates an earlier version. The stored source of a version that is no longer active and that no unfinished run uses is removed by the next install that makes a version of that adapter active.
-- `infrahub-sync adapters remove NAME VERSION [--reason TEXT]` — remove a version that is not active, with its stored source; needs an administrator, and the active version is refused with `adapter-version-active`. A saved plan of the version does not stop the removal: a later `verify`, `apply` or `runs resume` of it is refused with `adapter-version-removed`, and a new plan is needed. It cannot be reversed without installing the same source again (Sync API and human approval required).
-- `infrahub-sync adapters sources list` / `show` — list the adapter sources, and view one with its address and whether a token is set; no command prints a token; need an administrator (safe). `adapters sources create`, `set-token` and `delete` — create an adapter source, change or remove its token, and delete it; need an administrator, and the token is read from a prompt or from `--token-stdin` (Sync API and human approval required).
-- `infrahub-sync schedules` — create, change, pause, resume, delete and take over schedules; every signed-in account can manage `sync` schedules and `plan` schedules (the `operation` field of the Sync API; `schedules create --plan-only` creates a `plan` schedule, `schedules change --plan-only` / `--plan-and-write` changes the operation, and `schedules list --plan-only` / `--plan-and-write` filters by it). Resuming, taking over or changing an active schedule makes the caller its owner. At each start, a schedule whose owner is disabled or deleted stops with the reason `owner-not-found`, and any other account can take it over (human approval required for write schedules).
-- `infrahub-sync demo prepare netbox` — prepare a Sync service and an Infrahub for the NetBox demo import (the `from-netbox` configuration of `examples/netbox_to_infrahub/`): load the destination schema into Infrahub, create the import branch with `--branch`, and register the configuration with the addresses the worker uses. Needs the stored credentials `netbox-token` and `infrahub-token` (a Credential Manager or an administrator creates them), an installed version of the `netbox` adapter, an Infrahub that holds no other schema, and `INFRAHUB_API_TOKEN`. Safe to run again; never plans or applies. `invoke dev.demo` installs the `netbox` adapter from `opsmill/infrahub-sync-adapters` at a pinned commit, which needs network access, then runs it against the development stack.
-- `infrahub-sync plan` — create a plan run and review its summary (Sync API required). `diff` is a hidden, deprecated alias.
-- `infrahub-sync verify` — run every pre-write check of `apply` against the destination without writing; needs to reach the destination (Sync API required).
-- `infrahub-sync sync` — plan and write in one run; asks to confirm the destination branch first, and needs `--yes` when standard input is not a terminal (Sync API and human approval required).
-- `infrahub-sync apply` — apply a reviewed plan by checksum. A worker does not start a queued write whose sender was disabled or deleted; a write already started finishes (Sync API and human approval required).
-- `infrahub-sync runs resume` — apply the rest of an interrupted run's saved plan by checksum, after a `verify` that passed; when the Sync API sets `INFRAHUB_SYNC_AUTOMATIC_RESUME`, it runs that `verify` and resume by itself after a worker disappeared, and `runs show` reports each automatic resume. An automatic resume runs only while the account that sent the interrupted write is active (Sync API and human approval required).
-- `infrahub-sync runs cancel` — cancel a run's running stage, or withdraw a finished, unapplied plan, on the run of any account; cancelling a write can leave an ambiguous outcome (human approval required).
-
-## Configuration and Examples
-
-- YAML config keys: `name`, `source`, `destination`, `order` (optional).
-- `source` and `destination` specify adapter names and connection settings.
-- `order` overrides the sync sequence of object types; when omitted, infrahub-sync computes
-  a write order from schema references instead.
-- Defaults often target `localhost`; adjust for real deployments.
-- Credentials must come from environment variables, a secret manager, or the stored credentials of the Sync API. A configuration package names a stored credential in each adapter block with `credential: <name>` and never holds a value; the Sync API stores the value encrypted and releases it only to the `worker` account, for a run in progress. A Configuration Manager chooses which stored credential a package uses and where the worker sends it, so the role is trusted with the use of every stored credential. Never commit, print, or log secrets. Keep example configs authentic but sanitized.
-
-## Code Standards
-
-### Python (3.11–3.13)
-
-- Prefer explicit types on new or changed code; public functions and classes get concise docstrings.
-- Ruff: formatted and lint-clean. Honor `pyproject.toml`.
-- Pylint: passes on a clean checkout and is a failing CI step; fix every finding you introduce.
-  Details are in [`development/knowledge/quality-gates.md`](docs/docs/development/knowledge/quality-gates.md).
-- ty: included in `uv run invoke lint`; do not increase the error count.
-- Raise specific exceptions; avoid broad `except Exception:`.
-
-### CLI and UX
-
-- Predictable, idempotent commands with clear validation and errors.
-- No secrets in logs or tracebacks.
-- Prefer explicit flags over implicit behavior.
-
-### Logging
-
-- Use `structlog` for structured logging (not `print`). Include context (request IDs, endpoints, object counts) but never secrets.
-- Create a module's logger with `structlog.get_logger(__name__)`, not `logging.getLogger`. `infrahub_sync/log.py` delivers every event through standard `logging`, so levels, handlers, the Prefect run log and `caplog` apply to it. In a test, read records through `caplog`; `structlog.testing.capture_logs` does not exercise that delivery.
-
-### Sync frontend
-
-- Name the account where it explains who acted: the signed-in account, the account that started a run or registered a version. Show the name the Sync API returns, including `Deleted account <short identifier>`; never show an account identifier.
-
-## Testing
-
-Add targeted tests for new features or bug fixes:
-
-- Unit tests for `utils` and adapter edge cases (timeouts, 401/403, empty pages). The unit tests of a source adapter live in its project, in `opsmill/infrahub-sync-adapters`.
-- Parametrized tests for config parsing; prefer parametrization over loops.
-- Mark network/integration tests opt-in (e.g. `-m integration`).
-- Keep tests atomic and single-purpose.
+- While you work, run only the test files you added or changed and the test directories of the
+  modules you touched, for example `uv run pytest tests/<directory>/test_<module>.py`. Do not run the
+  full tier after each step, and do not ask a subagent to run it for each chunk of work.
+- Run the full offline unit tier once at a checkpoint: before you commit a finished change, before a
+  risky step, and before you open a pull request. Run it when no other agent is running tests. It
+  collects about 14,500 tests. CI runs it again on every pull request.
 
 ```bash
 uv run invoke tests.tests-unit
 ```
 
-This runs the offline unit tier. The live tiers and their settings are in
-[`development/guidelines/testing-tiers.md`](docs/docs/development/guidelines/testing-tiers.md).
-
 A bare `pytest` command runs only the offline tests: `addopts` in `pyproject.toml` holds the marker
 expression of `invoke tests.tests-unit`. A `-m` on the command line replaces that expression. So
 `uv run pytest -m integration`, `invoke tests.tests-integration` and `invoke tests.all` send
 requests, including write requests, to whichever development stack answers on the default ports.
-The smoke tests skip, and `invoke dev.smoke` stops before it seeds, when the container that publishes
-the Sync API port belongs to another Compose project than the one that `dev.smoke` names. The default
-Compose project name is the same in every checkout (`infrahub-sync-dev`), so that check does not tell
-a stack started from another checkout apart. Before a command that can select a live test:
+The live tiers and their settings are in
+[`dev/guidelines/testing-tiers.md`](dev/guidelines/testing-tiers.md). The `from-netbox`
+example check is one of them: it needs a local NetBox with the pinned `demo` dataset, the
+development stack and the schema library
+([the `from-netbox` example check](dev/guidelines/testing-tiers.md#the-from-netbox-example-check)).
 
-- check which checkout started the running stack:
-  `docker ps --format '{{.Names}} {{.Label "com.docker.compose.project.working_dir"}}'`;
-- run the smoke suite only through `uv run invoke dev.smoke`.
+### Development stack and tasks
 
-## Documentation
+`uv run invoke --list` lists every task; `format` and `lint` are the only top-level ones.
+`dev.start` (presets `sync`, `infrahub`, `preview`, `demo`) starts the stack in
+`development/docker-compose.yml`; `dev.demo` also installs the `netbox` adapter from
+`opsmill/infrahub-sync-adapters` at a pinned commit, which needs network access. `netbox.*`
+manages a disposable local NetBox.
 
-- Update `docs/` for any user-visible changes (flags, config, adapters). Keep examples minimal, accurate, and redacted.
-- Generate CLI docs: `uv run invoke docs.generate`
-- Build site (run `cd docs && pnpm install --frozen-lockfile` once; `pnpm` must be on your `PATH`, for example through Corepack): `uv run invoke docs.docusaurus`
-- Lint Markdown/MDX with `rumdl` (config in `pyproject.toml`; also via `uv run invoke docs.rumdl`):
+Run `uv run invoke adapters.provided-libraries` after a change of `uv.lock` or of the version in
+`pyproject.toml`: it writes `infrahub_sync/provided_libraries.json`, which an adapter install
+checks the adapter's locked libraries against. A Dependabot pull request of the `pip` ecosystem
+changes `pyproject.toml`, `uv.lock` or both, and no workflow refreshes the files that depend on
+them. Check out its branch, run `uv lock` and `uv run invoke adapters.provided-libraries`, in
+this order, and commit the changed files to the branch. Do it last, before the merge: a rebase or
+a recreation of the pull request by Dependabot replaces the commits on its branch.
+`trigger-push-stable.yml` and `update-infrahub-sdk.yml` run the task themselves.
 
-```bash
-uv run rumdl check .   # check
-uv run rumdl fmt .     # fix
-```
+### Documentation
+
+Update `docs/` for any user-visible change (flags, configuration keys, adapters). Keep examples
+minimal, accurate and redacted. Run `cd docs && pnpm install --frozen-lockfile` once (`pnpm`
+must be on your `PATH`, for example through Corepack). Lint Markdown and MDX with
+`uv run rumdl check .`, and fix with `uv run rumdl fmt .`. `npm audit` in `docs/` may flag
+vulnerabilities in development-only packages; they do not affect the Python package.
+
+### CLI commands and who may run them
+
+`plan`, `sync`, `apply` and `runs resume` need a running Sync API and its destination; `verify`
+needs the Sync API and connects to the destination. Each command's flags are in `--help` and
+[`docs/docs/reference/cli.mdx`](docs/docs/reference/cli.mdx); the roles are in
+[`docs/docs/guides/accounts.mdx`](docs/docs/guides/accounts.mdx#built-in-roles).
+
+Every signed-in account except `worker`, with or without a role, views everything that is not a
+secret value and runs syncs: `plan`, `verify`, `sync`, `apply`, `runs resume` and `runs cancel` on
+the runs of every account, and every `schedules` command. Four roles add management:
+
+| Role | Commands it adds |
+|------|------------------|
+| Configuration Manager | `configs` register and add a version |
+| Adapter Manager | `adapters install` |
+| Credential Manager | `credentials create`, `set`, `describe`, `delete` |
+| Account Manager | `accounts` (ordinary accounts only) and `accounts roles` / `grant-role` / `revoke-role` / `role-requests` |
+
+Only an administrator decides role requests (`accounts decide-role-request`, and not on a request
+they made or on their own account), completes a credential handoff (`accounts handoff`), sets the
+administrator level (`accounts set-level`, `accounts create --administrator`), removes an adapter
+version (`adapters remove`) and manages adapter sources (`adapters sources`). An Account Manager
+acts only on an account that is not an administrator, not their own, and whose roles grant nothing
+they lack; a change to a role they do not hold becomes a pending request. The `admin` account
+defined by the environment cannot be changed, except by `accounts unlock`.
+
+Read-only and safe at any time: `configs` inspection, `runs list` / `show` / `plan` / `results` /
+`artifacts`, `whoami`, `login` / `logout`, `adapters list` / `show` / `history`,
+`adapters install --check`, `adapters sources list` / `show`, `credentials list` / `show`, and
+`demo prepare netbox` (it prepares the NetBox demo, can run again, and never plans or applies).
+`diff` is a hidden, deprecated alias of `plan`. No command prints a stored credential or an
+adapter-source token; `tokens create` prints an API token once. `INFRAHUB_SYNC_API_TOKEN`, when
+set and not empty, takes precedence over the saved session.
+
+The commands that write, delete or cannot be reversed are listed under
+[Ask first](#ask-first).
+
+## Coding Standards
+
+- Prefer explicit types on new or changed code; public functions and classes get concise
+  docstrings. Raise specific exceptions; avoid broad `except Exception:`.
+- Favor operations that are safe to re-run. Handle timeouts, authentication failures, empty pages
+  and network errors explicitly.
+- Pylint passes on a clean checkout and is a failing CI step: fix every finding you introduce.
+- Create a module's logger with `structlog.get_logger(__name__)`, not `logging.getLogger`.
+  `infrahub_sync/log.py` delivers every event through standard `logging`, so levels, handlers,
+  the Prefect run log and `caplog` apply to it. In a test, read records through `caplog`;
+  `structlog.testing.capture_logs` does not exercise that delivery. Include context (request IDs,
+  endpoints, object counts), never secrets.
+- CLI: predictable, idempotent commands with clear validation and errors; explicit flags rather
+  than implicit behavior.
+- Configuration packages: YAML keys `name`, `source`, `destination` and an optional `order`. When
+  `order` is omitted, infrahub-sync computes a write order from schema references. Example
+  defaults often target `localhost`.
+- Web interface: name the account where it explains who acted (the signed-in account, the account
+  that started a run or registered a version). Show the name the Sync API returns, including
+  `Deleted account <short identifier>`; never show an account identifier.
+- Tests: unit tests for `utils` and adapter edge cases (timeouts, 401/403, empty pages);
+  parametrized tests rather than loops for configuration parsing; network and integration tests
+  opt-in (`-m integration`); each test atomic and single-purpose. The rules are in
+  [`dev/guidelines/testing.md`](dev/guidelines/testing.md).
+
+### Adapters
+
+- `infrahub` is still a module of the Sync package (`infrahub_sync/adapters/`), until it moves to the adapters repository. It is the only destination, has no adapter version, and its name is reserved.
+- The maintained source adapters live in [`opsmill/infrahub-sync-adapters`](https://github.com/opsmill/infrahub-sync-adapters), one project for each under `adapters/<name>/` of that repository: `aci`, `genericrestapi`, `ipfabricsync`, `msgraphsync`, `nautobot`, `netbox`, `peeringmanager`, `prometheus`, `slurpitsync` and `webex`. This repository holds none of them. An Adapter Manager or an administrator installs a project from an adapter source, a Git repository, at a tag or a commit; the Sync API stores its source, the sync workers install it, and a run loads the active version of the adapter that its configuration uses. A run whose source is `genericrestapi` needs an installed version too. The list of maintained adapters that a start installs (`infrahub_sync/maintained_adapters.json`) ships empty until that repository has release tags.
+- A package names its source adapter by `source.name` only. A source whose adapter has no registered version is refused with the finding `missing-adapter`, and a package that sets `source.adapter` with `adapter-override-not-supported`.
+- A new source adapter is a project of its own in that repository, never a module of the Sync package ([ADR 0067](dev/adr/0067-adapters-are-installed-from-git-and-stored-in-the-product-store.md), [ADR 0069](dev/adr/0069-the-infrahub-and-generic-rest-adapters-leave-the-sync-package.md)). Follow [`dev/guides/adding-an-adapter.md`](dev/guides/adding-an-adapter.md). An adapter provides a read-only `diff` pathway, validated before `sync` is enabled. Its unit tests live in its project.
+
+## Boundaries
+
+### Always do
+
+- Run the [Required Development Workflow](#required-development-workflow) before you commit.
+- Make the smallest change that does the task, match the existing patterns of the CLI, adapters
+  and examples, and keep large refactors out of a pull request that changes behavior.
+- Prefer the read-only path: `configs` inspection, `runs plan` and `plan` before any write.
+- Read [`dev/guidelines/secret-redaction.md`](dev/guidelines/secret-redaction.md) before you add a
+  failure path that crosses a process boundary.
+- Before a command that can select a live test, check which checkout started the running stack
+  (`docker ps --format '{{.Names}} {{.Label "com.docker.compose.project.working_dir"}}'`): the
+  default Compose project name, `infrahub-sync-dev`, is the same in every checkout. Run the smoke
+  suite only through `uv run invoke dev.smoke`.
+- Add a news fragment under `changelog/` to every pull request (see [Changelog](#changelog)).
+
+### Ask first
+
+These commands write to a live system, delete, or cannot be reversed. Run them only on an explicit
+instruction, against confirmed targets, with a person's approval:
+
+- `sync` (plans and writes in one run; asks to confirm the destination branch, and needs `--yes`
+  when standard input is not a terminal), `apply` (applies a reviewed plan by its checksum) and
+  `runs resume` (applies the rest of an interrupted run's saved plan, after a `verify` that
+  passed).
+- `runs cancel`: cancelling a write can leave an ambiguous outcome.
+- `schedules` that write (a `sync` schedule).
+- `adapters install` (makes the version active for every configuration; there is no command that
+  activates an earlier version), `adapters remove` (a later `verify`, `apply` or `runs resume` of
+  a saved plan of that version is refused) and `adapters sources create` / `set-token` / `delete`.
+- `credentials delete` and `accounts delete`: neither can be reversed.
+- `accounts decide-role-request` and `accounts handoff`.
+- A live test tier (`-m integration`, `tests.tests-integration`, `tests.all`) against a stack you
+  did not start.
+
+### Never do
+
+- Commit, print, log or guess a secret. Credentials come from environment variables, a secret
+  manager, or the stored credentials of the Sync API: a configuration package names one with
+  `credential: <name>` and never holds a value. A Configuration Manager chooses where the worker
+  sends a stored credential, so that role is trusted with every stored credential. Example
+  configurations stay authentic but sanitized.
+- Edit `CHANGELOG.md`, bump the version in `pyproject.toml` or create a tag yourself (see
+  [Changelog](#changelog)).
+- Force-push a shared branch, or amend a commit to hide a pre-commit fix: add a follow-up commit.
+- Reintroduce `[[tool.ty.overrides]]` blocks.
+- Hand-edit generated code: regenerate it from its YAML source.
 
 ## Changelog
 
-Release notes are written by contributors, not generated from PR titles. Every pull request must add a news fragment under `changelog/`, including pull requests into `feature/v3-develop`. The `changelog-check.yml` workflow that enforces this for `main` is disabled at present: its `pull_request` trigger is commented out, and a manual dispatch fails because it has no pull request to check. Reviewers check for the fragment.
-
-Create one with towncrier, naming it after the issue or PR number:
-
-```bash
-uv run --extra dev towncrier create -c "Short description of what changed." 123.fixed.md
-```
-
-The file must be a direct child of `changelog/` named `<id>.<type>.md`. The seven types are configured in `[tool.towncrier]` in `pyproject.toml`:
-
-`security`, `removed`, `deprecated`, `added`, `changed`, `fixed`, `housekeeping`
-
-Use `+` as the id for a change with no issue number (`+short-slug.housekeeping.md`). Nested paths and unknown types are ignored by towncrier, so reviewers reject them rather than let an entry vanish at release time (`changelog-check.yml` rejects them too once its trigger is restored). A fragment that is empty or whitespace-only fails the release build, which names the file.
-
-Label a pull request `ci/skip-changelog` when it needs no entry, for example a dependency bump or a typo fix. Dependabot applies that label itself.
-
-Every normal pull request into `main` must also carry exactly one release-intent label — `changes/major`, `changes/minor`, or `changes/patch` — and `release-label-check.yml` fails the PR if it does not. These labels alone determine the version bump. Dependabot and `update-infrahub-sdk.yml` apply `changes/patch` themselves; generated `chore(release):` pull requests are exempt because they apply, rather than introduce, that release intent.
-
-**Versions and `CHANGELOG.md` are never edited manually.** For a V2 release from `main`, merging does not prepare the release: dispatch `trigger-push-stable.yml` from Actions with `main` selected, which opens a `chore(release)` pull request carrying the version bump and the changelog assembled from the fragments it consumes. Merging that pull request creates the tag and publishes the GitHub Release. Do not bump `pyproject.toml`, edit `CHANGELOG.md`, or create tags yourself. See [RELEASING.md](RELEASING.md).
-
-The container image is published to `registry.opsmill.io/opsmill/infrahub-sync` by `ci-docker-image.yml`, for linux/amd64 and linux/arm64, signed and with SBOMs attached. A release publishes it, and a maintainer can dispatch it by hand; see [`development/guides/publishing-an-image.md`](docs/docs/development/guides/publishing-an-image.md). The operator deployment is the root `docker-compose.yml`; the development stack is `development/docker-compose.yml`.
-
-## Invoke Tasks (reference)
-
-`uv run invoke --list` for the full set. `format` and `lint` are the only top-level tasks. Key tasks:
-
-- `format` / `lint` — run all formatters / linters.
-- `linter.format-ruff`, `linter.lint-ruff`, `linter.lint-pylint`, `linter.lint-yaml`, `linter.lint-ty`.
-- `docs.generate`, `docs.docusaurus`, `docs.rumdl`, `docs.format-rumdl`, `docs.format`, `docs.lint`.
-- `tests.tests-unit`, `tests.tests-integration`, `tests.all`.
-- `dev.start` (presets `sync`, `infrahub`, `preview`, `demo`; shortcuts `dev.infrahub`, `dev.preview` and `dev.demo`, which also prepares the NetBox demo), `dev.restart`, `dev.smoke`, `dev.destroy` and the rest of the `dev` namespace — the local development stack (`development/docker-compose.yml`).
-- `netbox.start`, `netbox.seed`, `netbox.destroy` — the disposable local NetBox.
-- `adapters.provided-libraries` — write `infrahub_sync/provided_libraries.json` from `uv.lock`; run it after a change of `uv.lock` or of the version in `pyproject.toml`. An install checks the locked libraries of an adapter project against the libraries that Sync provides.
-- A Dependabot pull request of the `pip` ecosystem changes `pyproject.toml`, `uv.lock` or both, and no workflow refreshes the files that depend on them. Check out its branch, run `uv lock` and `uv run invoke adapters.provided-libraries`, in this order, and commit the changed files to the branch. Do it last, before the merge: a rebase or a recreation of the pull request by Dependabot replaces the commits on its branch. `trigger-push-stable.yml` and `update-infrahub-sdk.yml` run the task themselves.
-
-## Known Issues and Limitations
-
-- `plan`, `sync`, and `apply` require a running Sync API and its destination servers. `verify` requires the Sync API and connects to the destination.
-- Docs npm audit may flag dev-only vulnerabilities; they do not affect the Python package.
+Every pull request adds a news fragment under `changelog/`, including pull requests into
+`feature/v3-develop`; reviewers check for it, because the workflow that enforces it is disabled.
+Create one with `uv run --extra dev towncrier create -c "Short description." <id>.<type>.md`, as a
+direct child of `changelog/`, with one of the seven types in `[tool.towncrier]` (`+short-slug` as
+the id when there is no issue). Label a pull request `ci/skip-changelog` when it needs no entry.
+Versions, tags and `CHANGELOG.md` are never edited by hand: the release workflow produces them.
+The procedure, the release-intent labels and the image publishing are in
+[`dev/guidelines/changelog.md`](dev/guidelines/changelog.md) and [RELEASING.md](RELEASING.md).
 
 ## Git and PR Process
 
-- Do not force-push on shared branches. Do not amend to hide pre-commit fixes; use a follow-up commit.
-- Apply exactly one `changes/*` release-intent label as described above.
-- Run the required workflow (format → lint → CLI sanity) before a PR.
-- Agents must identify themselves (e.g. `Co-Authored-By: Claude Opus 4.6 <noreply@anthropic.com>` or `🤖 Generated with Copilot`).
 - Commit subject: imperative "what changed." Rationale goes in the PR body.
 - PR body: problem/tension and solution in one to two short paragraphs; a minimal before/after snippet; any user-visible changes (CLI flags, config keys).
+- Apply exactly one `changes/*` release-intent label to a pull request into `main`.
+- Agents must identify themselves with the attribution their harness provides, such as a `Co-Authored-By:` trailer naming the model, or `🤖 Generated with Copilot`.
+- Avoid collisions with live migrations or active syncs; coordinate through pull requests.
 
 **Approval checklist:**
 
@@ -256,49 +284,41 @@ The container image is published to `registry.opsmill.io/opsmill/infrahub-sync` 
 - [ ] News fragment added under `changelog/`, or `ci/skip-changelog` applied.
 - [ ] Error handling uses specific exception types and clear messages.
 
-## Review Process
+## Navigation
 
-- Read surrounding code and examples; align with established patterns.
-- Verify claims via the smallest reproduction (CLI or unit).
-- Consider edge cases: auth failures, empty inputs, pagination, rate limits, timeouts.
-- Provide specific, actionable feedback.
-- Least privilege: touch only the minimal required resources. Avoid collisions with live migrations or active syncs; coordinate via PRs.
+| Question | Location |
+|----------|----------|
+| How does the system work? | [`dev/knowledge/`](dev/knowledge/index.md) |
+| How do I do X? | [`dev/guides/`](dev/guides/index.md) |
+| How should I write code and tests? | [`dev/guidelines/`](dev/guidelines/index.md) |
+| Why was this decided? | [`dev/adr/`](dev/adr/README.md) |
+| What are we building? | `dev/specs/` (see below) |
+| Which principles govern? | [`dev/constitution.md`](dev/constitution.md); where this file or the docs disagree with it, the constitution governs |
+| What do users read? | `docs/docs/` |
+| Which skills and commands are available? | `.agents/skills/`, `.agents/commands/` |
 
-If unsure, stop and ask with a concrete question.
+The direct Prefect flow is retired in 3.0: it refuses every request, and a plan through Prefect
+is a registered run that the Sync API starts. `run_remote_request`, its former entry point, has
+no caller in a deployment. See
+[`dev/knowledge/execution-surface.md`](dev/knowledge/execution-surface.md) and
+[`dev/knowledge/orchestration-prefect.md`](dev/knowledge/orchestration-prefect.md).
+
+<!-- SPECKIT START -->
+Specs live under `dev/specs/`, one directory per spec. Read a spec's `plan.md` for its technologies,
+project structure, and shell commands. Completed specs are archived under `dev/specs/archive/`; their
+durable output lives in `dev/knowledge/`, `dev/guidelines/`,
+`dev/guides/`, and `dev/adr/`.
+<!-- SPECKIT END -->
 
 ## Platform-Specific Notes
 
 This file (`AGENTS.md`) is the single source of truth. Platform-specific files point here and contain only overrides:
 
-- `CLAUDE.md` imports this file with `@AGENTS.md`.
+- `CLAUDE.md` imports this file with `@AGENTS.md` and holds nothing else.
 - `.github/copilot-instructions.md` is a symbolic link to this file, so it always has the same content.
+- `.specify/memory/constitution.md` is a symbolic link to `dev/constitution.md`.
+- The spec-kit managed block (between the `SPECKIT` markers) lives in this file;
+  `.specify/extensions/agent-context/agent-context-config.yml` names this file as its target. The
+  `speckit.agent-context.update` hook rewrites the block to point at the newest plan.
 
 A platform file that copies text instead must include the "Required Development Workflow" block and the "Approval checklist" verbatim.
-
-## Adding a New Adapter
-
-A new source adapter is a project of its own, never a module of the Sync package ([ADR 0067](dev/adr/0067-adapters-are-installed-from-git-and-stored-in-the-product-store.md), [ADR 0069](dev/adr/0069-the-infrahub-and-generic-rest-adapters-leave-the-sync-package.md)). A maintained adapter is a project under `adapters/<name>/` of [`opsmill/infrahub-sync-adapters`](https://github.com/opsmill/infrahub-sync-adapters), and a deployment installs it from Git; this repository holds no adapter project. Only the Infrahub adapter lives in `infrahub_sync/adapters/`, until it moves to the adapters repository. See [`development/guides/adding-an-adapter.md`](docs/docs/development/guides/adding-an-adapter.md) for the full
-step-by-step procedure. Supporting developer reference lives under `docs/docs/development/`:
-
-- [Adapter knowledge](docs/docs/development/knowledge/index.md) — how the sync engine, the adapter contract, schema mapping, and the incremental cache work.
-- [Adapter guidelines](docs/docs/development/guidelines/index.md) — the rules for writing and testing an adapter.
-- [Adapter guides](docs/docs/development/guides/index.md) — adding and testing an adapter, step by step.
-
-Core rule unchanged: provide a read-only `diff` pathway and validate it before enabling `sync`.
-
-## Beyond Adapters
-
-`docs/docs/development/` is not adapter-only. When the work is not an adapter, start here:
-
-- [The shared execution surface](docs/docs/development/knowledge/execution-surface.md) — the typed entry point
-  used by the service worker. The CLI submits runs through the Sync HTTP API. The direct Prefect flow is
-  retired in 3.0: it refuses every request, and a plan through Prefect is a registered run that the Sync
-  API starts. `run_remote_request`, its former entry point, has no caller in a deployment.
-- [Prefect orchestration](docs/docs/development/knowledge/orchestration-prefect.md) — the service
-  integration, the retired direct integration and the import boundary.
-- [Quality gates](docs/docs/development/knowledge/quality-gates.md) — what the lint and format aggregates
-  really do, and the Pylint gate.
-- [Testing](docs/docs/development/guidelines/testing.md) — repository-wide test rules.
-- [Secret redaction](docs/docs/development/guidelines/secret-redaction.md) — required reading before adding any
-  failure path that crosses a process boundary.
-- [Decision records](dev/adr/README.md) — why the architecture is shaped the way it is.

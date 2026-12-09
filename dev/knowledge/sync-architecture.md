@@ -44,7 +44,7 @@ Sync worker ──polls──> Prefect server
 The CLI accesses the Sync API; it does not run adapters or read the worker's filesystem.
 Bootstrap jobs create the databases, artifact bucket, work pool and service deployment
 before the API and worker start. Configuration packages are registered separately.
-See [Compose deployment](../../compose-deployment.mdx) for the operating procedure.
+See [Compose deployment](../../docs/docs/compose-deployment.mdx) for the operating procedure.
 
 ### One registered run
 
@@ -80,7 +80,7 @@ while they work. For `sync`, the lock covers planning, verification and apply. T
 writes for that configuration; it is not a lock on every destination object that other
 configurations or external tools might change.
 
-For command examples, follow the [reviewed-run procedure](../../compose-deployment.mdx#the-operator-sequence).
+For command examples, follow the [reviewed-run procedure](../../docs/docs/compose-deployment.mdx#the-operator-sequence).
 For the stage entrypoints, see [Prefect orchestration](orchestration-prefect.md#registered-service-integration).
 
 ### Read state of each side of a plan
@@ -114,9 +114,9 @@ records why it works this way.
 A report never changes the stage. When the observer raises, when the node count fails, or when
 the store write fails, the code logs a warning with the error's class name and the read
 continues. The stored documents are described in
-[Durable product records](../../reference/durable-product-records.mdx#record-and-identity-contract),
+[Durable product records](../../docs/docs/reference/durable-product-records.mdx#record-and-identity-contract),
 and the returned states in
-[Read state of each side](../../reference/sync-http-api.mdx#read-state-of-each-side).
+[Read state of each side](../../docs/docs/reference/sync-http-api.mdx#read-state-of-each-side).
 
 ### The request the Sync API answers without a flow run
 
@@ -195,7 +195,7 @@ A failure in step 3 is recorded as `branch_review.failure` in the stage result a
 `proposed_change_failed`; it does not change the verdict of the write. The store saves the end of
 a scheduled run and the schedule's count of failed runs in one transaction, and stops the
 schedule at the fifth failed run in a row. The records are described in
-[Durable product records](../../reference/durable-product-records.mdx#schedule-records).
+[Durable product records](../../docs/docs/reference/durable-product-records.mdx#schedule-records).
 
 #### When a start gets no flow run
 
@@ -302,15 +302,15 @@ its plan from object storage, not from a shared cache directory.
 Replacing an API or worker process preserves the database and object-store volumes.
 Retained records do not guarantee that an interrupted write resumes. If the outcome of a write
 is uncertain, inspect its evidence and the destination before creating a fresh plan;
-follow the [uncertain-write procedure](../../compose-deployment.mdx#when-the-outcome-of-a-write-is-uncertain).
-Follow the [stop, restart and reset procedure](../../compose-deployment.mdx#stop-restart-and-reset)
+follow the [uncertain-write procedure](../../docs/docs/compose-deployment.mdx#when-the-outcome-of-a-write-is-uncertain).
+Follow the [stop, restart and reset procedure](../../docs/docs/compose-deployment.mdx#stop-restart-and-reset)
 to choose between replacing processes and deleting durable state.
 
 The qualified deployment is one Linux amd64 host. Process workers and separate storage
 services do not establish support for multi-host deployment or high availability.
 There is no verified backup, restore or in-place migration procedure.
-See [supported platforms and limits](../../operations/supported-platforms-and-limits.mdx)
-for the qualification boundary, and [durable product records](../../reference/durable-product-records.mdx)
+See [supported platforms and limits](../../docs/docs/operations/supported-platforms-and-limits.mdx)
+for the qualification boundary, and [durable product records](../../docs/docs/reference/durable-product-records.mdx)
 for storage settings and retained data.
 
 ### The foundation classes
@@ -352,7 +352,7 @@ Registered runs build DiffSync models in memory from the destination schema thro
 For adapter development and the direct configuration-directory path,
 `infrahub_sync/generator/` renders models from Jinja2 templates and `plugin_loader.py`
 resolves adapter classes. Filesystem adapter paths belong to that development route;
-a registered package cannot declare one. See [local adapters](../../adapters/local-adapters.mdx).
+a registered package cannot declare one. See [local adapters](../../docs/docs/adapters/local-adapters.mdx).
 
 ### See also
 

@@ -241,7 +241,7 @@ and `uv run invoke tests.tests-unit`, and carries a news fragment under `changel
 
 ### Runs load a registered adapter, with the built-in ones as a fallback (plan.md step 5)
 
-- [X] T039 Amend constitution principle III in `docs/docs/development/constitution.md` (`:71-86`): an
+- [X] T039 Amend constitution principle III in `dev/constitution.md` (`:71-86`): an
       adapter lives in its own project under `adapters/<name>/` or, for the Infrahub adapter, in
       `infrahub_sync/adapters/`; the other rules of the principle stay. Set the version to 2.0.0 and the
       amendment date, and add the written proposal and the migration plan as
@@ -724,7 +724,7 @@ after no adapter action.
 
 ## Phase 8: Polish and governance
 
-- [x] T094 [P] Rewrite `docs/docs/development/guides/adding-an-adapter.md`,
+- [x] T094 [P] Rewrite `dev/guides/adding-an-adapter.md`,
       `guides/testing-an-adapter.md`, `guidelines/writing-an-adapter.md`, `guidelines/testing-adapters.md`,
       `knowledge/adapter-anatomy.md`, `knowledge/repository-tour.md`, `knowledge/configuration-foundation.md`
       and `knowledge/v2-configuration-conversion.md` (the last two still name the removed tables) for the route of this
@@ -748,7 +748,7 @@ after no adapter action.
       imports it with `@AGENTS.md`, and `.github/copilot-instructions.md` is a symbolic link to it.
 - [x] T098 [P] Write `dev/adr/0061-only-registered-code-runs-in-a-run.md` and
       `dev/adr/0060-a-configuration-uses-one-adapter-version.md`, and add the four records to
-      `dev/adr/README.md` and `docs/docs/development/adr-index.mdx`.
+      `dev/adr/README.md` and `dev/adr/README.md`.
       The number 0058 was taken by `0058-a-maintained-adapter-is-a-registered-file.md`, and 0059 is taken on
       `feature/v3-develop` by `0059-the-compose-file-defaults-its-internal-credentials.md`, so the record of
       T087 needs another number. Two records were added to the indexes: 0060 and 0061. 0058 was listed
@@ -770,7 +770,7 @@ after no adapter action.
       Run on 2026-11-26 at `cd7963cc5`: `docs.generate` changed nothing; `docs.docusaurus` built with no
       broken link; `rumdl check .`, `invoke format`, `invoke lint` and `ruff check .` are clean; the four
       `--help` commands run. Vale (local 3.20.0, CI pins 3.13.0) over `docs/` reports one error, in
-      `docs/docs/development/knowledge/orchestration-prefect.md` (`toc_max_heading_level`), a file this
+      `dev/knowledge/orchestration-prefect.md` (`toc_max_heading_level`), a file this
       branch does not change. The unit tier at `80ccc1515` on Python 3.13.5: 13,886 passed, 3 failed: the
       two redaction tests that fail the same way at `d222c4d3`, and `tests/test_benchmark_runner.py`, which
       passed alone.
@@ -857,16 +857,16 @@ branch.
 - [x] T111 Say in the documentation that the direct flow is retired in 3.0, that it refuses a plan, and that
   a plan through Prefect is a registered run: `docs/docs/orchestration.mdx`,
   `docs/docs/reference/prefect-remote-run.mdx`, `examples/prefect_remote_run/README.md`,
-  `docs/docs/development/knowledge/orchestration-prefect.md`,
-  `docs/docs/development/knowledge/execution-surface.md`, the remote-run family of
-  `docs/docs/development/guidelines/testing-tiers.md`, and `AGENTS.md`. Correct only the statements that the
+  `dev/knowledge/orchestration-prefect.md`,
+  `dev/knowledge/execution-surface.md`, the remote-run family of
+  `dev/guidelines/testing-tiers.md`, and `AGENTS.md`. Correct only the statements that the
   decision makes false; step 2 removes the pages
   State on 2026-11-30: the reference page, the example and its request list, and the "Direct integration"
   section of `orchestration-prefect.md` open with a note that the flow is retired, and keep their text as
   the description of the flow before. The remote-run family and `PREFECT_API_URL` left `testing-tiers.md`.
   Single statements are corrected in `README.md`, `docs/docs/readme.mdx`, `sync-http-api.mdx`,
   `configuration-package.mdx`, `config.mdx`, the NetBox, Infrahub and local adapter pages, and eight pages
-  under `docs/docs/development/`. The site builds; `rumdl` reports nothing; Vale reports no new finding
+  under `dev/`. The site builds; `rumdl` reports nothing; Vale reports no new finding
 - [x] T112 Change the saved-plan integration tests (`tests/integration/test_saved_plan_apply_integration.py`)
   so that the test process no longer finds the adapter `netbox` by its name. The design is not chosen
   (`handoff.md`, "Known defects and gaps", number 14)
@@ -1035,7 +1035,7 @@ additional indexes of the package index setting (T159, T153).
 
 ### `genericrestapi` back into the Sync package (plan step 15, after step 18)
 
-- [X] T146 Write the change of principle III into the amendment of T158 (`docs/docs/development/constitution.md`):
+- [X] T146 Write the change of principle III into the amendment of T158 (`dev/constitution.md`):
   `genericrestapi` MAY be part of the Sync package, as a base that other adapters build on, next to the Infrahub
   adapter. One amendment, version 2.1.0 to 2.2.0, with principle VI (third session of 2026-11-30). Test:
   `uv run rumdl check docs dev/adr`. FR-049b
@@ -1124,7 +1124,7 @@ additional indexes of the package index setting (T159, T153).
 ### The package index setting and adapter sources (plan step 18)
 
 - [X] T158 Amend constitution principles VI and III in one change, version 2.1.0 to 2.2.0
-  (`docs/docs/development/constitution.md`): the third exception of principle VI and the change of principle III of
+  (`dev/constitution.md`): the third exception of principle VI and the change of principle III of
   T146, with a record under `dev/adr/` as the written proposal, in the same change as T160. Test:
   `uv run rumdl check dev/adr docs`. FR-049a, FR-049b
 - [X] T159 Add the package index setting: the tables `adapter_package_index` and `adapter_package_index_extras`,
@@ -1185,7 +1185,7 @@ additional indexes of the package index setting (T159, T153).
   index). After T153, T159 and T178. FR-083
   *Superseded on 2026-12-07 by T287*
 - [X] T180 Describe the profile, the task and the demo flow in the developer documentation of the development stack
-  (`docs/docs/development/guidelines/testing-tiers.md` and the page of the development stack), with how an author
+  (`dev/guidelines/testing-tiers.md` and the page of the development stack), with how an author
   locks a project against `https://localhost:8443/simple/` with `SSL_CERT_FILE` set to
   `development/package-index/ca.pem`; add `adapters.publish-local` to "Invoke Tasks" of `AGENTS.md`. Operator pages
   are not changed. Test: `uv run invoke docs.docusaurus`, Vale on the changed pages, and
@@ -1234,7 +1234,7 @@ additional indexes of the package index setting (T159, T153).
   file with `adapters build` for a site with no network, and what the build refuses (compiled code of the adapter's
   own, `installer-arguments`, local paths), with the case of `ipfabricsync` (its source build needs the
   `urllib3-future` isolation index as an additional index of the package index setting; a project cannot name an
-  index); link it from `docs/docs/development/guides/adding-an-adapter.md`
+  index); link it from `dev/guides/adding-an-adapter.md`
   and the other developer guides. Test: `uv run invoke docs.docusaurus` with no broken link, and Vale on the page.
   FR-050, FR-078
   *Superseded on 2026-12-07 by T288: the author guide describes the install from Git*
@@ -1474,7 +1474,7 @@ and the Adapters page offers only a prebuilt file.
   Until T192 passes. FR-068a, FR-068b
   *Removed on 2026-12-07: there is no upload to refuse (T218)*
 - [X] T198 Amend constitution principle VI, proposed version 2.2.1 to 2.3.0, in the same change as T199
-  (`docs/docs/development/constitution.md`), and write a new record under `dev/adr/` as the written proposal. The
+  (`dev/constitution.md`), and write a new record under `dev/adr/` as the written proposal. The
   maintainer reviews and approves the proposed text below before it is merged (the amendment rule of the
   constitution). Test: `uv run rumdl check dev/adr docs`. FR-049c
     - The version: 2.2.1 to 2.3.0, a MINOR change. The change alters what the exception allows, so it is not a
@@ -1568,7 +1568,7 @@ and the Adapters page offers only a prebuilt file.
   prebuilt-only mode), `docs/docs/adapters/authoring-adapters.mdx` and `docs/docs/adapters/ipfabric.mdx`
   (`INFRAHUB_SYNC_BUILD_EXTRA_INDEX_URLS` for `ipfabricsync`), `docs/docs/adapters/local-adapters.mdx`,
   `docs/docs/container-image.mdx`, `docs/docs/development-stack.mdx`, the developer pages that name the setting
-  (`docs/docs/development/knowledge/repository-tour.md`, `guides/adding-an-adapter.md`,
+  (`dev/knowledge/repository-tour.md`, `guides/adding-an-adapter.md`,
   `guides/testing-an-adapter.md`, `guidelines/testing-tiers.md`), the CLI and HTTP API references
   (`uv run invoke docs.generate`), and the `adapters package-index` labels of `AGENTS.md`, which go. Test:
   `uv run invoke docs.docusaurus`, `uv run rumdl check .`, Vale on the changed pages. FR-071, FR-078, FR-080
@@ -2664,8 +2664,8 @@ bootstrap installs the Infrahub adapter from Git.
   Git-only install and the answer of T286), `docs/docs/adapters/local-adapters.mdx`,
   `docs/docs/adapters/git-runtime.md`, `docs/docs/adapters/ipfabric.mdx` (the index of T228),
   `docs/docs/adapters/infrahub.mdx`, `docs/docs/adapters/genericrestapi.mdx`, and the developer pages
-  `docs/docs/development/guides/adding-an-adapter.md`, `docs/docs/development/guides/testing-an-adapter.md` and
-  `docs/docs/development/knowledge/repository-tour.md`. Test: `uv run invoke docs.docusaurus`, `uv run rumdl check .`,
+  `dev/guides/adding-an-adapter.md`, `dev/guides/testing-an-adapter.md` and
+  `dev/knowledge/repository-tour.md`. Test: `uv run invoke docs.docusaurus`, `uv run rumdl check .`,
   Vale on the changed pages. FR-050, FR-078
   *Recorded on 2026-12-08 (chunk 12):* the adapter pages and the three developer pages describe the install from Git. Deviations: `genericrestapi` is not in `SYNC_ADAPTER_NAMES` since `43e1c591e`, so a registered run of it needs an installed version that this repository cannot give; `genericrestapi.mdx` says so, and the docstrings of `loading.py`, `plugin_loader.py` and `capabilities.py` that still call it part of Sync are left. Renamed headings keep their anchors. `git-runtime.md` no longer shows its two SVG diagrams of the build worker; the files stay in `docs/docs/adapters/images/`. Stale lines in the other adapter pages are fixed. Vale was run on the changed pages.
 - [X] T289 Update the deployment pages: `docs/docs/compose-deployment.mdx`, `docs/docs/kubernetes-deployment.mdx`,
@@ -2693,7 +2693,7 @@ bootstrap installs the Infrahub adapter from Git.
   `uv run rumdl check --no-exclude dev/specs/031-registered-adapters/quickstart.md`. SC-001, SC-003, SC-005, SC-010,
   SC-012, SC-013, SC-018, SC-020, SC-022, SC-023
   *Recorded on 2026-12-08 (chunk 12):* partial. `quickstart.md` is rewritten for the Git-only model and passes `rumdl check --no-exclude`. It was not run in a development stack: Docker gives no answer on this computer, and the run did not try to start it. `quickstart-results.md` records that, with the offline test of the Git server. Left open for the run.
-- [X] T292 Bring `docs/docs/development/knowledge/` and records 0067 to 0070 up to date with what the implementation
+- [X] T292 Bring `dev/knowledge/` and records 0067 to 0070 up to date with what the implementation
   found, where a record states a fact that the code changed. Test: `uv run rumdl check dev/adr docs`
   *Recorded on 2026-12-08 (chunk 12):* records 0067 to 0070 each gain a dated amendment of what the implementation changed (the runtime `netrc` setting and secret, the index read during the install and its `502`, the 600-second fetch, the stored source limit, no refusal of an adapter source deletion, `sync:bootstrap` shown as `Sync (start)`, the empty list and the retry every 300 seconds, `adapter_pending_installs`, the reserved name `infrahub`, the shared volume and `flock`, the tmpfs of `sync-api`, the unpruned `uv` cache, the removal on each refresh, readiness without a digest check). The decisions are unchanged. `adapter-anatomy.md`, `configuration-foundation.md` and `image-publishing.md` no longer describe adapter files, and 25 other pages, READMEs and examples lose stale mentions of removed commands. Found: the `adapters` job of `.github/workflows/workflow-tests.yml` still calls `infrahub-sync adapters build`, which no longer exists, so that CI job fails; the fix is a workflow change of blocked T284.
   *Changed on 2026-12-08:* the `adapters` job is removed with T284. The amendments of records 0067 to 0069 now say

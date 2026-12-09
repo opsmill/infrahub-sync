@@ -2,7 +2,7 @@
 title: "Capture web interface screenshots"
 ---
 
-The images in [Use the web interface](../../guides/web-interface.mdx) come from the current
+The images in [Use the web interface](../../docs/docs/guides/web-interface.mdx) come from the current
 frontend, captured by Playwright with fixed illustrative API responses. The capture uses a local
 frontend development server and needs no Sync service, database, credentials or network data.
 

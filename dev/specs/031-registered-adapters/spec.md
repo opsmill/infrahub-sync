@@ -32,7 +32,7 @@ maintains was part of the Sync package and of the Sync image:
   `BUILTIN_ADAPTER_CAPABILITIES` in `infrahub_sync/configuration/capabilities.py`. The table had nine entries:
   the Infrahub adapter and eight source adapters. A package that named any other adapter was refused at
   registration with `missing-adapter`
-  ([adding an adapter, "The current boundary"](../../../docs/docs/development/guides/adding-an-adapter.md)).
+  ([adding an adapter, "The current boundary"](../../../dev/guides/adding-an-adapter.md)).
 - Two more source adapters were in `infrahub_sync/adapters/`, `webex` and `msgraphsync`. They had no entry in
   the table, so no registered package could use them.
 - An adapter fix reached a team only with a new Sync image, because the adapter code and its vendor client were

@@ -1127,7 +1127,7 @@ Run from 20:40 to 21:00 UTC on 2026-11-26.
     ```
 
   The build context is the working tree. At the start it was clean. When the build ended, another agent had
-  changed `docs/docs/development/knowledge/repository-tour.md`; no `COPY` of the `Dockerfile` names `docs/`.
+  changed `dev/knowledge/repository-tour.md`; no `COPY` of the `Dockerfile` names `docs/`.
   During the run, another agent committed `b92bc6a6`, `a5fd1c59` and `cd7963cc`. Under `infrahub_sync` and
   `adapters`, they change five files: two adapter `README.md` files and the docstrings and comments of
   `infrahub_sync/plugin_loader.py` (diff read whole), `infrahub_sync/configuration/models.py` and
