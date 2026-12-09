@@ -1,0 +1,53 @@
+infrahub_sync/plan/models.py
+  s_0d23ea8744f689::t_51af202b57cfef 489-510,517-524,534-541
+  s_0d23ea8744f689::t_95b99640969c99 542
+frontend/src/features/runs/changes/LedgerDiff.test.tsx
+  s_0d23ea8744f689::t_2737941fdcd273 1-89
+  s_0d23ea8744f689::t_7afa0a1545f354 90-91
+changelog/+plan-records-destination-value.added.md
+  s_0d23ea8744f689::t_34eb8721f25bd7 1
+frontend/src/api/types.generated.ts
+  s_0d23ea8744f689::t_09861fd2b0b6a6 2953-2966
+frontend/src/features/runs/changes/LedgerDiff.tsx
+  s_0d23ea8744f689::t_f4e50af7ed0a91 20,36-44,51,55,62-64,114-118,121,234
+infrahub_sync/client/models.py
+  s_0d23ea8744f689::t_9818eab7075726 1409-1418,1424-1426,1434-1443
+infrahub_sync/plan/derive.py
+  s_0d23ea8744f689::t_f8d39c81fd3475 83-88,684-737,843-855
+infrahub_sync/plan/last_changes.py
+  s_0d23ea8744f689::t_d092f6fc96cf66 23-28,60-66,70-71,73,85
+tests/plan/test_external_destination_apply.py
+  s_0d23ea8744f689::t_742deb50d9a4fc 39,341-342
+tests/plan/test_last_changes.py
+  s_0d23ea8744f689::t_3fc50a781e18f5 20,25,200-306
+tests/runtime_schema/test_registered_execution.py
+  s_0d23ea8744f689::t_0ae69a1fc70de6 584-591
+tests/service/test_plan_last_changes.py
+  s_0d23ea8744f689::t_cf7a58e0195a9b 18,98-116
+docs/docs/development/knowledge/plan-artifact.md
+  s_04e3267254f76d::t_a439f2a040479a 263,274,284-307
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "5226b79c5c875a233eec29930db57d9841509416",
+  "prompts": {},
+  "sessions": {
+    "s_04e3267254f76d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-async-live-findings-741739ddce75b174",
+        "model": "unknown"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    },
+    "s_0d23ea8744f689": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5e430f5b-a0de-4ff1-8af8-4f2a92870eaa",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
