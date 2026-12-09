@@ -266,6 +266,14 @@ def test_a_destination_that_keeps_no_last_changes_writes_no_file() -> None:
     assert destination_last_changes(SimpleNamespace()) is None
 
 
+def test_a_destination_outside_sync_lists_the_changed_fields_with_no_last_change() -> None:
+    """Spec 036 T031: review needs the changed fields of an update even when no author was read."""
+    found = destination_last_changes(SimpleNamespace(), outside_sync=True)
+
+    assert found is not None
+    assert (dict(found.changes), found.metadata_read) == ({}, False)
+
+
 # --- The written file and the manifest field -----------------------------------------------------
 
 

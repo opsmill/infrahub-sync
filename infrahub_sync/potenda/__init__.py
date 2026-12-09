@@ -1108,7 +1108,11 @@ class Potenda:
         from infrahub_sync.runtime_schema.worker import planned_dropdown_choices, registered_destination_snapshot
 
         resolve_tier = partial(tier_of, tiers=self.tiers, top_level=self.top_level)
-        last_changes = destination_last_changes(self.destination)  # FR-007; `None` writes no last-change file
+        # FR-007; `None` writes no last-change file. A destination outside Sync gets a file that lists
+        # the changed fields of each update with no author and no time (spec 036, T031).
+        last_changes = destination_last_changes(
+            self.destination, outside_sync=registered_destination_snapshot(self.config) is not None
+        )
         operations = []
         for diff in diffs:
             operations.extend(

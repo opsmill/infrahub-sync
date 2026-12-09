@@ -37,7 +37,7 @@ For *why* the format is shaped this way, see [ADR 0001](https://github.com/opsmi
 ├── run.json, cursors.json, schema-sub-hash.txt
 └── plan/                     # the artifact
     ├── operations.jsonl      # written FIRST
-    ├── last_changes.jsonl    # written second, only when the destination is Infrahub
+    ├── last_changes.jsonl    # written second, when the destination is Infrahub or outside Sync
     ├── report.jsonl          # from format 4, written before the manifest: problems, left-out and kept records
     └── manifest.json         # written LAST — its presence is the commit point
 ```
@@ -229,7 +229,7 @@ The data model rejects a stored identifier that does not match its own triple.
 | `delete_operations_computed` | `false` when the destination side was loaded incrementally |
 | `destination_binding` | `{url, branch}` — the destination the plan was computed against, URL-normalized, **never the token**. A registered package takes the URL from its declared settings only; a local configuration directory lets `INFRAHUB_ADDRESS` or `INFRAHUB_URL` override it. Compared for equality at apply time. Additive: absent on plans written before it existed, and the check is skipped for them |
 | `lineage` | `{import_account: {name, id}, source: {kind, name}, owner: {kind, name} or null, protect}` — the import account the plan was computed with and the lineage its writes carry. `source` is `CoreAccount` and the import account's name when the package names no source; `owner` is `null` when it names none. An Infrahub apply refuses before any write when its own import account's `id` differs, and refuses a plan without this field, asking for a new plan. Additive: absent when the destination is not Infrahub and on plans written before it existed |
-| `last_changes` | `{path, sha256, count, metadata_read}` — the record of `last_changes.jsonl`. `path` is always `last_changes.jsonl`, relative to `plan/`; `sha256` is the digest of the file's bytes; `count` is its number of records; `metadata_read` is `false` when the plan did not ask Infrahub for `updated_by` and `updated_at`, because the server is older than 1.7.0, its version could not be parsed, or Infrahub refused the version query. Additive: absent when the destination is not Infrahub and on plans written before it existed; review then shows no last-change data |
+| `last_changes` | `{path, sha256, count, metadata_read}` — the record of `last_changes.jsonl`. `path` is always `last_changes.jsonl`, relative to `plan/`; `sha256` is the digest of the file's bytes; `count` is its number of records; `metadata_read` is `false` when the plan did not ask Infrahub for `updated_by` and `updated_at`, because the server is older than 1.7.0, its version could not be parsed, or Infrahub refused the version query. For a destination outside Sync (spec 036), `metadata_read` is always `false`. Additive: absent on a plan whose destination is neither Infrahub nor outside Sync, and on plans written before it existed; review then shows no last-change data |
 | `report` | From format 4: `{digest, size, problems, left_out, left_out_with_problem, left_out_dependent, kept}` — the SHA-256 digest and size of `report.jsonl` and its counts. A plan with no problem writes an empty file and zeros. Required at format 4 and 5; absent on format 2 and 3 plans |
 | `dropdown_values_checked` | From format 4: written only as `false`, when the run had no destination schema snapshot and the plan could not compare Dropdown values with their choices. Absent otherwise |
 | `plan_checksum` | Lowercase sha256 hex over the manifest body plus the operations bytes |
@@ -273,7 +273,14 @@ then `field`, so the same plan inputs give the same bytes; zero records encode t
 | `updated_at` | ISO 8601 time Infrahub recorded, or `null` |
 
 A `null` is rendered as `not recorded`. For a cardinality-many relationship the record is the edge
-that changed most recently. The checksum covers the file through the manifest's `last_changes.sha256`.
+that changed most recently.
+
+A destination outside Sync, such as Peering Manager (spec 036), records no author and no time. Its
+plan still has the file, with one record for each field each update proposes to change, `updated_by`
+and `updated_at` both `null`, and the manifest's `metadata_read` set to `false`. Review learns from
+these records which fields of an update change, and shows `not recorded` under "Set by". Before
+2026-12-09, such a plan had no file, and review showed every field of an update as unchanged (found
+by the live run of spec 036, T031). An Infrahub plan is written as before, byte for byte. The checksum covers the file through the manifest's `last_changes.sha256`.
 The reader splits the file's checks in two:
 
 - Integrity checks refuse the plan. Review and the pre-apply check (`last_changes`) both refuse a

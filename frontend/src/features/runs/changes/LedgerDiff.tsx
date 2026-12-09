@@ -110,7 +110,7 @@ const dateOf = (iso?: string | null) =>
 const words = (done: boolean) => (done ? ["Before", "After"] : ["Now", "Planned"]);
 
 const missingBefore = (done: boolean) =>
-  `The plan does not record the value Infrahub ${done ? "held before apply" : "holds now"}, so only the ${done ? "applied" : "planned"} value is shown.`;
+  `The plan does not record the value the destination ${done ? "held before apply" : "holds now"}, so only the ${done ? "applied" : "planned"} value is shown.`;
 
 const DEL_MARK =
   "rounded-[3px] bg-(--change-remove-surface) text-(--change-remove-text) no-underline [box-decoration-break:clone]";

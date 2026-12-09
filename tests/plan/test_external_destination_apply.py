@@ -319,6 +319,27 @@ def test_the_plan_lists_creates_and_updates_and_binds_the_destination_without_a_
     assert instance._runtime_models.destination.adapter_class is destination_class
 
 
+def test_the_plan_lists_the_changed_fields_of_each_update_with_no_last_change(
+    tmp_path: Path, destination_class: type[_PlannedPeeringmanager]
+) -> None:
+    """Live run 20261209T1341-0daa1070: review learns the changed fields of an update from `last_changes.jsonl`.
+
+    A destination outside Sync reads no last changes, so each changed field gets a record whose
+    author and time are not recorded, and the manifest says that no metadata was read.
+    """
+    _instance, run_dir = _plan(tmp_path, destination_class)
+
+    loaded = load_plan_artifact(run_dir)
+    (update,) = [operation for operation in loaded.operations if operation.action == "update"]
+    assert loaded.manifest.last_changes is not None
+    assert loaded.manifest.last_changes.metadata_read is False
+    assert loaded.last_changes is not None
+    assert [(record.operation_id, record.field, record.field_type) for record in loaded.last_changes] == [
+        (update.operation_id, "name", "attribute")
+    ]
+    assert all(record.updated_by is None and record.updated_at is None for record in loaded.last_changes)
+
+
 # --- Scenarios 2 and 3: apply, then verify ------------------------------------------------------------
 
 
