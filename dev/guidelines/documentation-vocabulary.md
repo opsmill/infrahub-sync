@@ -75,8 +75,8 @@ on a page. Writers and reviewers check pages against this list, and so does the 
 
 - Meaning: the list of changes that a sync will write: every node that it will create or update, and every
   relationship that it will change. Infrahub Sync calculates and saves the plan before it writes anything.
-  The plan also lists deletions, and the records that the sync left out. Applying the plan writes exactly
-  the saved plan.
+  The plan also lists deletions, and the records that the sync left out. Applying the plan writes the
+  creates and updates of the saved plan, without change, and does not apply the deletions.
 - How to use it: write "plan". Write "saved plan" when the page needs to say that Infrahub Sync stores the
   plan and applies it without change. Do not write "preview" or "diff". The plan already shows the changes
   before they are written, so a second name would make the reader look for a second, different list.
@@ -84,7 +84,8 @@ on a page. Writers and reviewers check pages against this list, and so does the 
 #### Left out, and kept
 
 - Meaning: when a record from the source system has a problem, the sync leaves the record out of the plan,
-  and the plan gives the reason. Records that depend on a left-out record are left out too. Before a person
+  and the plan gives the reason. Records that depend on a left-out record through a required relationship
+  are left out too. Before a person
   applies a plan that leaves out records, they confirm that they reviewed those records.
 - A record whose only problem is a missing peer on an optional relationship is kept: the sync writes the
   record without that relationship.
@@ -100,8 +101,9 @@ on a page. Writers and reviewers check pages against this list, and so does the 
 
 #### Deletion
 
-- Meaning: when a node in Infrahub no longer has a record in the source system, the plan lists a deletion
-  for that node.
+- Meaning: when the sync read both the source system and the destination in full, and a node in Infrahub
+  no longer has a record in the source system, the plan lists a deletion for that node. When either read
+  was not complete, the plan lists no deletions.
 - How to use it: write "deletion". Say in plain words whether Infrahub Sync applies the deletion, for
   example "the plan lists the deletion and does not apply it".
 - Names in Infrahub Sync:
@@ -128,12 +130,15 @@ on a page. Writers and reviewers check pages against this list, and so does the 
 
 #### Resume
 
-- Meaning: apply the rest of a plan whose apply stopped before the end, starting from where it stopped.
-  When the setting `INFRAHUB_SYNC_AUTOMATIC_RESUME` is turned on, Infrahub Sync resumes the apply by itself
-  after a worker stops responding.
+- Meaning: apply the rest of a plan whose apply was interrupted before the end, starting from the last
+  saved position. A person resumes it after a verify that passes. When the setting
+  `INFRAHUB_SYNC_AUTOMATIC_RESUME` is turned on, Infrahub Sync verifies and resumes the apply by itself,
+  but only when the worker stopped sending heartbeats or Prefect reported the flow run as crashed. A write
+  that failed with its own failure record, or that a person cancelled, is not resumed automatically.
 - How to use it: write "resume the sync". Resuming a schedule is a different action: it restarts a schedule
   that a person paused.
-- Names in Infrahub Sync: "Resume the apply", a button on the page of a sync in the web interface.
+- Names in Infrahub Sync: "Resume the sync" for a sync that planned and applied in one step, and "Resume the
+  apply" for an apply, the button on the page of a sync in the web interface.
 
 #### Cancel
 
@@ -166,7 +171,8 @@ on a page. Writers and reviewers check pages against this list, and so does the 
 #### Human-friendly ID
 
 - Meaning: the identifier of a node in Infrahub that is made of attribute values, for example the name of a
-  device. A sync uses it to find the node that matches a record from the source system.
+  device. The values can include attributes of a related node when the schema defines the human-friendly
+  ID through a relationship. A sync uses it to find the node that matches a record from the source system.
 
 ### Credentials and accounts
 
@@ -203,8 +209,9 @@ on a page. Writers and reviewers check pages against this list, and so does the 
     - Adapter Manager: installs adapter versions and chooses which version of an adapter is active.
     - Credential Manager: creates, changes and deletes stored credentials.
     - Account Manager: creates and manages accounts, and gives other accounts the roles that the Account
-      Manager holds. An Account Manager can change only accounts that hold no role that the Account Manager
-      does not hold. Other changes go to an administrator as a request.
+      Manager holds. An Account Manager can change only accounts that are not administrators, are not their
+      own account, and hold no role that the Account Manager does not hold. A grant or revocation of a role
+      that the Account Manager does not hold, or of their own roles, goes to an administrator as a request.
 - Without a role, every account except `worker` can view everything except the values of stored
   credentials, plan, verify, apply, resume and cancel the syncs of every account, and manage schedules.
 - Some actions need an administrator, whatever roles the account holds:
