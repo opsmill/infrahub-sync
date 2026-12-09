@@ -552,3 +552,110 @@ Not read: `03-patterns/hub-and-spokes.md` and `03-patterns/hub-and-spoke-scope.m
 recommended), `03-patterns/tutorial-extraction.md` and `01-principles/tutorial-shape-test.md` (no tutorial
 in scope), `03-patterns/comparison-page.md` (not a comparison page), `03-patterns/section-wide-migration.md`
 (not a reorganization).
+
+## Decisions received for drafting (2026-12-09)
+
+From the user, through the coordinator: install from `opsmill/infrahub-sync-adapters` `main` at
+`ed49176` (adapter version 1.0.1), with a TODO comment on the tag; the page describes the source role
+from the declaration; examples are redone later, so the page links the existing example with a TODO
+comment; the opening's "when to use" paragraph stays short with a TODO comment for the product owner;
+`MSGRAPH_*` and every other environment variable read outside a registered sync are removed; facts that
+are not known stay out of the prose, as TODO comments; `credentials.mdx` is not changed.
+
+Open questions 1, 3, 6 and 11 (sync configuration is used) are settled by these decisions. Open
+questions 4, 5, 7, 8, 9 and 10 remain; 5 and 10 are TODO comments on the page; 9 is answered by dropping
+the prefix sentence.
+
+## Changes while drafting, against the outline
+
+- Adapter code re-checked at `opsmill/infrahub-sync-adapters` `origin/main` (`ed49176`). `adapter.py` is
+  identical to the copy the outline cited, except one docstring line (line 7), so every `adapter.py` line
+  number in the outline holds. The declaration and `pyproject.toml` now say version 1.0.1.
+- Install command: `adapters sources create opsmill --address https://github.com/opsmill/infrahub-sync-adapters --public`,
+  then `adapters install --source opsmill --ref msgraphsync/v1.0.1 --directory adapters/msgraphsync`
+  (`managing-adapters.mdx` lines 157-160 and 302-312; tag form from the adapter repository's root
+  `README.md` line 85).
+- Length: 304 lines, against the outline's 200 to 250. The example mapping was shortened by leaving out
+  the destination block and most of the `IdentityServiceAccount` entry; the rest of the length is the
+  troubleshooting section, kept as agreed.
+- The access token troubleshooting entry no longer quotes the message, because the message names
+  `MSGRAPH_*` variables (decision 4).
+- `AZURE_AUTHORITY_HOST` and `AZURE_REGIONAL_AUTHORITY_NAME` stay, in Limits, as facts: the library reads
+  them in a registered sync too, so decision 4 does not cover them. Whether other Microsoft clouds are
+  supported is a TODO comment.
+- The empty-body case has its own message ("returned an empty body"), so the page quotes only the
+  shared ending of both messages (`adapter.py` lines 117, 614 and 826-828).
+- Interfaces: the page shows the CLI only, as the sibling page `webex.mdx` does. The plan's tab rule for
+  task pages (plan line 352) is not applied on an adapter reference page.
+
+## Corrections ledger (drafting)
+
+No wording corrections from the user. The decisions above are content decisions, recorded above.
+
+## Gate summaries (drafting)
+
+### Step 4: draft
+
+The page is rewritten from the outline with the decisions applied. Checks file:
+`dev/specs/docs/integrations-msgraph.checks.md`: subject walk, 167 items listed, 24 rewrites; verb walk,
+52 verbs listed, 7 replaced; naturalness read done. Absence questions: the page names the situation
+(marked as a recommendation), each `##` section opens on what it is for, and a reader can decide whether
+the adapter reads their records and what they must set up before the first sync.
+
+Rules read since the last gate: `02-workflow/step-4-create-files.md`, `01-principles/voice-and-tone.md`,
+`01-principles/actors-and-causality.md`, `01-principles/right-altitude.md`,
+`01-principles/explain-and-describe.md`, `01-principles/steps-vs-sections.md`,
+`01-principles/failure-modes.md`, `01-principles/checking-prose.md`
+
+### Steps 5 to 8: sidebar, build, redirects, cross-references
+
+- Step 5: no change; the page path is unchanged (`docs/sidebars.ts` line 46).
+- Step 6: `pnpm install --frozen-lockfile` and `pnpm run build` in `docs/`: `[SUCCESS] Generated static
+  files in "build"`, no broken link or anchor reported. `docs/build` deleted afterwards.
+- Step 7: skipped. The repository has no `docs/redirects-pending/`; its redirects are in
+  `docs/docusaurus.config.ts`, and the URL did not change.
+- Step 8: no page or example links to an anchor of this page (`grep -rn 'msgraph\(\.mdx\)\?#' docs
+  examples`: no match). The adapter repository's README link to the old path is out of scope.
+
+Rules read since the last gate: `02-workflow/step-5-sidebar.md`, `02-workflow/step-6-build-verify.md`,
+`02-workflow/step-7-redirects.md`, `02-workflow/step-8-cross-reference.md`
+
+### Step 9: pre-PR audit
+
+- Factual pass: every behavior claim re-read against `adapter.py` (`ed49176`), the declaration,
+  `validation.py`, `models.py`, `loading.py`, `managing-adapters.mdx`, `credentials.mdx` and
+  `running-a-sync.mdx`. Corrected while auditing: the empty-body message (above); the retry wait (at
+  least 1 second, below a limit starting at 5 seconds, `adapter.py` lines 806-820); the 401 cause
+  ("audience of the token").
+- Placement pass: `integrations/msgraph.mdx`, as agreed.
+- Customer-data pass: no customer, prospect or personal name in the page, the outline, the checks file or
+  the PR body (grep for the names in the plan entry, and a read). TODO comments name a role, not a person.
+- Voice failure-mode pass and naturalness read: done with the walks; see the checks file.
+- Terminology pass: "sync configuration" (plan line 366), "stored credential", "Adapter Manager",
+  "Credential Manager", identifiers checked against the declaration and the code.
+- Corrections ledger: no entries.
+- Overview content check: the first two sentences say what the adapter reads; the situation is the
+  marked recommendation; the Related list is annotated.
+- Thin input: the "when to use" layer has no source; carried to the PR as an open question.
+
+Rules read since the last gate: `01-principles/audit-rigor.md`, `01-principles/spec-drift.md`,
+`02-workflow/step-9-pre-pr-audit.md`
+
+### Step 10: PR description
+
+Written to `dev/specs/docs/integrations-msgraph.pr.md`. The repository has no PR template, so it uses
+the skill's headings. No pull request is opened.
+
+Rules read since the last gate: `02-workflow/step-10-pr-description.md`
+
+### Step 11: lint
+
+- `uv run rumdl check docs/docs/integrations/msgraph.mdx`: no issues.
+- `vale docs/docs/integrations/msgraph.mdx` (Vale is installed): 0 errors, 4 `Infrahub.sentence-case`
+  warnings, on headings with the proper nouns Entra ID, Microsoft Graph and HTTP; left as they are.
+- Manual word check: no match.
+- No changelog fragment: documentation-only change.
+- Commit with explicit paths, without the `commit` skill, because the brief sets the commit command and
+  forbids a push.
+
+Rules read since the last gate: `02-workflow/step-11-lint-commit-push.md`
