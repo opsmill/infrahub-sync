@@ -1,0 +1,22 @@
+docs/docs/adapters/authoring-adapters.mdx
+  s_0d23ea8744f689::t_2ddde6cbc54a14 186-188
+docs/docs/running-a-sync.mdx
+  s_0d23ea8744f689::t_69e9d27fd99ccf 704-705
+  s_0d23ea8744f689::t_5cb0ca6b9f5c0c 702-703,706-707
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "37faf8bb856cbe36a60cc7ea1d81f8031f79f597",
+  "prompts": {},
+  "sessions": {
+    "s_0d23ea8744f689": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5e430f5b-a0de-4ff1-8af8-4f2a92870eaa",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
