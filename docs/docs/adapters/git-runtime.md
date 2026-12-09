@@ -124,7 +124,7 @@ from the sibling directory as `source = { directory = "../genericrestapi" }`.
 An install accepts such a `directory` source when its path, resolved from the adapter directory, stays
 inside the fetched repository, and when the directory has no build step of its own: no `setup.py`, and
 `name`, `version` and `dependencies` stated as static values in its `pyproject.toml` (decision
-record 0072 in `dev/adr/`).
+record 0073 in `dev/adr/`).
 The Sync API reads each directory that the adapter reaches through its lock, directly or through
 another directory, from the same commit: its `pyproject.toml`, its `infrahub-sync-adapter.json` and the
 package that `entry` of that declaration names. It reads no other adapter of the repository. The stored

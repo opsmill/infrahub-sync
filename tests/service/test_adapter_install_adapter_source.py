@@ -946,7 +946,7 @@ def test_a_stop_during_the_install_releases_its_retry_key(
     assert retried.status_code == 201, retried.text
 
 
-# --- An adapter that depends on other adapters of the same repository (ADR-0072) --------------------
+# --- An adapter that depends on other adapters of the same repository (ADR 0073) --------------------
 
 
 def _load_on_a_worker(site: Site, tmp_path: Path, adapter: str, run_key: str) -> Any:  # noqa: ANN401 - the loaded adapter

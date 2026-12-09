@@ -462,7 +462,7 @@ def test_a_project_with_no_lock_is_refused_as_a_source_archive_is(
     assert raised.value.code == "adapter-source-lock-missing"
 
 
-# --- The directories that the lock names (ADR-0072) -------------------------------------------------
+# --- The directories that the lock names (ADR 0073) -------------------------------------------------
 
 
 def test_the_directories_that_the_lock_names_are_read_from_the_same_commit_and_no_other(

@@ -56,10 +56,16 @@ request, once for each version, checks it, and stores it in PostgreSQL. The sour
 written in the same transaction as the version row and the history entry. The row holds:
 
 - the adapter directory, the directory of the repository that the install request names (FR-061);
-- the root `pyproject.toml` and `uv.lock` of the workspace;
-- the workspace members that the adapter uses. A member is accepted under the rule of
-  [`brief-adapters-workspace.md`](../brief-adapters-workspace.md), which is outside this specification (FR-005,
-  FR-075).
+- each other directory of the same repository that the lock of the adapter takes as a `directory` source and that
+  the adapter reaches, directly or through another such directory: its `pyproject.toml`, its
+  `infrahub-sync-adapter.json` and the package that `entry` of that declaration names, keyed by its path from the
+  adapter directory, for example `../genericrestapi/pyproject.toml`.
+
+*Changed on 2026-12-09 ([record 0073](../../../adr/0073-an-adapter-lock-may-take-another-directory-of-the-same-repository.md)):
+the source holds no root `pyproject.toml`, no root `uv.lock` and no uv workspace member. A uv workspace member is
+locked as an `editable` source, which is refused. The SHA-256 of the stored source covers the files of each
+directory, so a change to one of them needs a new version of the adapter. Its own `uv.lock` is not read: the lock
+of the adapter records every directory.*
 
 Rules:
 
@@ -233,9 +239,15 @@ and makes no version active, when:*
 - a library that the adapter carries requires a library that Sync provides, at a version that the running Sync does
   not satisfy;
 - the adapter carries a library that Sync provides;
-- the project has no `uv.lock`, or its lock takes a library from a local path, a directory, Git or a URL
-  (`adapter-source-local-path`, which names the dependency; FR-075). A workspace member is accepted under the rule of
-  [`brief-adapters-workspace.md`](../brief-adapters-workspace.md);
+- the project has no `uv.lock`, or its lock takes a library from a local path, Git or a URL
+  (`adapter-source-local-path`, which names the dependency and the condition it fails; FR-075). A `directory`
+  source is accepted when both conditions hold (record 0073):
+    - its path, resolved from the adapter directory, stays inside the fetched repository and outside the adapter
+      directory, and is a directory of the commit;
+    - it has no build step of its own: no `setup.py`, and `name`, `version` and `dependencies` stated as static
+      values of `[project]`.
+
+  An `editable` or `virtual` source, which is what a uv workspace member gets, and a `path` source are refused;
 - the stored source would be larger than the size limit (FR-091);
 - the source contains a module with the name of a module that Sync or a provided library has
   (`adapter-module-collision`);
@@ -467,7 +479,9 @@ What `infrahub-sync adapters install DIRECTORY` sends, and what a build job read
   `adapter-source-compiled-code`: an adapter with compiled code of its own is not supported in 3.0 (FR-067).
 - The lock must not take a library that the file would carry from a local path, a Git repository or an address:
   the Sync API refuses the archive with `adapter-source-local-path` before it stores it, and names the library and
-  the package index as the place to publish it (FR-075). `infrahub-sync` and the provided libraries are not
+  the condition it fails (FR-075). A `directory` source inside the fetched repository with no build step of its
+  own is accepted (record 0073); its files are read from the same commit, as "The stored source of an adapter
+  version" states. `infrahub-sync` and the provided libraries are not
   carried, so their source in the lock is not read (the adapter projects of this repository name Sync by the path
   of the repository root).
 - An adapter source is read as the same files from the tree of the commit, below the directory of the request

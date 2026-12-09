@@ -1,4 +1,4 @@
-# 72. An adapter lock may take another directory of the same repository as a `directory` source
+# 73. An adapter lock may take another directory of the same repository as a `directory` source
 
 **Status**: Accepted
 **Date**: 2026-12-09

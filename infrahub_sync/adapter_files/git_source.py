@@ -32,7 +32,7 @@ the tree of the directory. ``git ls-tree`` lists the tree, and the reader takes 
 files and the regular files of the package that ``entry`` names, with no byte code, no symbolic link and
 no submodule. The other files of the directory (tests, a changelog) are not read.
 
-**The directories that the lock names** (ADR-0072). When the lock of the project takes a library from a
+**The directories that the lock names** (ADR 0073). When the lock of the project takes a library from a
 ``directory`` source that the project reaches, the reader reads that directory from the tree of the
 same commit: its ``pyproject.toml``, its ``infrahub-sync-adapter.json``, a ``setup.py`` when it holds
 one (so that the check refuses it), and the regular files of the package that ``entry`` of that
@@ -468,7 +468,7 @@ def _member_files(  # pylint: disable=too-many-arguments,too-many-positional-arg
     limits: ArchiveLimits,
     provided: Collection[str],
 ) -> dict[str, bytes]:
-    """Return the files of each member that the lock names, keyed by the path of the member (ADR-0072).
+    """Return the files of each member that the lock names, keyed by the path of the member (ADR 0073).
 
     ``selected`` holds the entries of the files read so far; the entries of each member join it,
     and the limits apply to all of them before the content of a member is read.

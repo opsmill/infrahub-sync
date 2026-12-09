@@ -258,7 +258,7 @@ def test_a_directory_source_whose_files_the_source_does_not_hold_is_refused() ->
     assert "the directory '../demo-helper' of the library 'demo-helper' holds no pyproject.toml" in str(refused)
 
 
-# --- Another adapter of the same repository, through a directory source (ADR-0072) ----------------
+# --- Another adapter of the same repository, through a directory source (ADR 0073) ----------------
 
 
 def _chain(changes: dict[str, bytes | None] | None = None) -> dict[str, bytes]:

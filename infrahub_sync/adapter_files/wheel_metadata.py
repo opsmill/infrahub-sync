@@ -480,7 +480,7 @@ def read_locked_libraries(  # pylint: disable=too-many-arguments,too-many-locals
     finally:
         reader.close()
     rows = [(name, version, requires, sorted(tags)) for name, version, requires, tags in entries.values()]
-    # The project and each directory of the lock (ADR-0072) have no wheel: Sync writes their
+    # The project and each directory of the lock (ADR 0073) have no wheel: Sync writes their
     # `*.dist-info` from their files, and the lock records their requirements.
     unbuilt = (lock.project, *(member.package for member in lock.members(provided)))
     rows.extend(

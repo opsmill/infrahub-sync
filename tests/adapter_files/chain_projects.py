@@ -1,4 +1,4 @@
-"""A repository of adapters where one adapter depends on another through a ``directory`` source (ADR-0072).
+"""A repository of adapters where one adapter depends on another through a ``directory`` source (ADR 0073).
 
 The shape is the one of ``opsmill/infrahub-sync-adapters`` (spec 001 of that repository, FR-008):
 ``adapters/peering`` subclasses ``adapters/django``, which subclasses ``adapters/generic``. Each

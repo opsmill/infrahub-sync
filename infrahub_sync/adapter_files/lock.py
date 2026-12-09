@@ -20,7 +20,7 @@ libraries and extras:
   provide. The provided library itself is still left out.
 
 A package that the lock takes from a ``directory`` source is another directory of the same
-repository, such as another adapter that the project subclasses (ADR-0072). It is no library to
+repository, such as another adapter that the project subclasses (ADR 0073). It is no library to
 download: :meth:`ProjectLock.libraries` leaves it out, and :meth:`ProjectLock.members` gives it with
 its path, normalized, from the adapter directory. The walk still follows its requirements, which the
 lock of the project records with the path of each directory from the adapter directory. A
@@ -79,7 +79,7 @@ _PUBLISH: Final = (
 )
 # The sources of a lock that name a directory or a file on the computer that wrote the lock.
 _LOCAL_SOURCES: Final = ("editable", "directory", "virtual", "path")
-# The one local source that a lock may hold: another directory of the fetched repository (ADR-0072).
+# The one local source that a lock may hold: another directory of the fetched repository (ADR 0073).
 _DIRECTORY: Final = "directory"
 _PARENT: Final = ".."
 _DIRECTORY_REMEDY: Final = (
@@ -393,7 +393,7 @@ class DirectoryMember:
     """A package that the lock takes from a ``directory`` source, and its path from the adapter directory.
 
     ``path`` is normalized, uses ``/`` and starts with ``..``: the directory is never the adapter
-    directory or inside it. The stored source holds its files below this path (ADR-0072).
+    directory or inside it. The stored source holds its files below this path (ADR 0073).
     """
 
     package: LockedPackage

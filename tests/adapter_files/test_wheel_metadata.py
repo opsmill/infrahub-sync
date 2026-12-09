@@ -157,7 +157,7 @@ def test_the_requirements_of_the_adapter_come_from_the_lock(tmp_path: Path, auth
 def test_the_requirements_of_each_directory_of_the_lock_come_from_the_lock_and_pass_the_checks(
     tmp_path: Path, authority: TestAuthority
 ) -> None:
-    """ADR-0072: a member has no wheel; its row, like the row of the project, holds what the lock records."""
+    """ADR 0073: a member has no wheel; its row, like the row of the project, holds what the lock records."""
     lock = read_lock(CHAIN_LOCK, "infrahub-sync-peering")
 
     with PackageIndexServer(authority) as index:

@@ -72,7 +72,7 @@ def test_a_runtime_tree_over_the_limits_is_refused_before_any_file_is_written(
     assert not (tmp_path / "runtime").exists()
 
 
-# --- The members of a source: other directories of the repository (ADR-0072) ----------------------
+# --- The members of a source: other directories of the repository (ADR 0073) ----------------------
 
 
 def _chain_source() -> Any:  # noqa: ANN401 - the checked source of the chain

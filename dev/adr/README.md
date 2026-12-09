@@ -233,7 +233,10 @@ sequence and a lowercase kebab-case title, no `adr-` prefix, for example `0001-u
 - [0069 — The Infrahub adapter and the Generic REST adapter leave the Sync package](0069-the-infrahub-and-generic-rest-adapters-leave-the-sync-package.md)
   — the amendment of constitution principle III, with record 0067 to version 3.0.0: why bootstrap installs the
   Infrahub adapter from Git, why verify, apply and resume use the version that the plan recorded, and why
-  `genericrestapi` becomes a workspace member. Partly supersedes 0061, 0062 and 0064.
+  `genericrestapi` becomes a project of the adapters repository that other adapters depend on. Partly supersedes
+  0061, 0062 and 0064. Its text that names a uv workspace member is replaced by 0073: an install accepts a
+  `directory` source inside the same repository with no build step of its own, and refuses an `editable` or
+  `virtual` source, which is what a uv workspace member gets.
 - [0070 — Sync workers pre-heat on a PostgreSQL notification, and check their installed directories against a local manifest](0070-sync-workers-pre-heat-on-a-notification-and-check-a-local-manifest.md)
   — why workers install every active version before a run needs it, why a notification replaces a poll, where
   installed directories live, and what the manifest check finds and does not find. Partly supersedes 0061.
@@ -242,7 +245,7 @@ sequence and a lowercase kebab-case title, no `adr-` prefix, for example `0001-u
   human approval means for `apply`, `runs resume`, `sync`, schedules and automatic resume, and why a database
   that an earlier build created is created again. Supersedes 0037; amends 0052 and 0056, and the
   approval parts of 0027, 0029, 0033, 0036, 0038, 0046, 0050, 0057 and 0066.
-- [0072 — An adapter lock may take another directory of the same repository as a `directory` source](0072-an-adapter-lock-may-take-another-directory-of-the-same-repository.md)
+- [0073 — An adapter lock may take another directory of the same repository as a `directory` source](0073-an-adapter-lock-may-take-another-directory-of-the-same-repository.md)
   — why an install accepts a `directory` source inside the fetched repository with no build step of its own,
   why every other local source stays refused, how the stored source and its checksum hold each directory, and
   how a worker installs it. Partly amends 0067.

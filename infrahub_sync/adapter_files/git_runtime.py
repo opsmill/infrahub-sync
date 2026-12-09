@@ -85,7 +85,7 @@ def check_installed_requirements(
     wheel of another processor type. ``project`` is the name of the project of the adapter: Sync
     writes its ``*.dist-info`` from ``pyproject.toml``, so it is no installed wheel and is not compared.
     ``members`` holds the names of the libraries that the lock takes from a ``directory`` source
-    (ADR-0072): Sync writes their ``*.dist-info`` too, and they are not compared either.
+    (ADR 0073): Sync writes their ``*.dist-info`` too, and they are not compared either.
 
     Raises:
         InstalledRequirementsMismatchError: a library, a version or a requirement is not stored.

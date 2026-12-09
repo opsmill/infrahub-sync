@@ -586,7 +586,7 @@ def adapter_members(source: AdapterSource) -> dict[str, bytes]:
     """Return the files of the package of the adapter and of each member, each with its ``*.dist-info``.
 
     A member is another directory of the repository that the lock takes as a ``directory`` source
-    (ADR-0072): it is installed as files, as the package of the adapter is.
+    (ADR 0073): it is installed as files, as the package of the adapter is.
     """
     package = {path: content for path, content in source.files.items() if path.startswith(f"{source.package}/")}
     members = _distribution_members(

@@ -26,7 +26,7 @@ The rules, in the order in which they are applied:
    (``adapter-source-local-path``, FR-075), except a ``directory`` source whose path leaves the
    adapter directory. ``infrahub-sync`` and the provided libraries are not carried, so their source
    is not read.
-6. Each ``directory`` source that the project reaches is a member (ADR-0072). The source holds its
+6. Each ``directory`` source that the project reaches is a member (ADR 0073). The source holds its
    ``pyproject.toml``, its ``infrahub-sync-adapter.json`` and the regular files of the one top-level
    package that ``entry`` of that declaration names, below the path of the member from the adapter
    directory, for example ``../genericrestapi/pyproject.toml``; nothing else below that path, and no
@@ -125,7 +125,7 @@ _SHOWN_NAMES: Final = 5
 _LOCAL_PATH: Final = "adapter-source-local-path"
 _LOCK_UNREADABLE: Final = "adapter-source-lock-unreadable"
 MEMBER_ROOT_FILE_NAMES: Final = (PROJECT_FILE_NAME, DECLARATION_FILE_NAME)
-"""The files of the root of a member that a source holds, beside the files of its package (ADR-0072)."""
+"""The files of the root of a member that a source holds, beside the files of its package (ADR 0073)."""
 MEMBER_BUILD_SCRIPT: Final = "setup.py"
 """A file at the root of a member that only a build would run: the reader takes it so that the check refuses it."""
 _MEMBER_PREFIX: Final = "../"
@@ -149,7 +149,7 @@ class SourceArchiveError(ValueError):
 
 @dataclass(frozen=True)
 class MemberProject:
-    """Another directory of the repository that the lock takes as a ``directory`` source (ADR-0072).
+    """Another directory of the repository that the lock takes as a ``directory`` source (ADR 0073).
 
     ``path`` is the path of the directory from the adapter directory, normalized, as the stored
     source keys its files. ``files`` maps the path of each file of its package, below the directory,
@@ -335,7 +335,7 @@ def project_package(root_files: Mapping[str, bytes]) -> str:
 
 
 def is_member_path(path: str) -> bool:
-    """Return whether ``path``, relative to the project, is below the directory of a member (ADR-0072)."""
+    """Return whether ``path``, relative to the project, is below the directory of a member (ADR 0073)."""
     return path.startswith(_MEMBER_PREFIX)
 
 
@@ -360,7 +360,7 @@ def member_package(declaration: bytes) -> str | None:
 
 
 def lock_members(root_files: Mapping[str, bytes], provided: Collection[str]) -> tuple[DirectoryMember, ...]:
-    """Return the members that the lock of the root files names, for the reader of a repository (ADR-0072).
+    """Return the members that the lock of the root files names, for the reader of a repository (ADR 0073).
 
     The result is empty when ``pyproject.toml`` or the lock cannot be read, or when a path breaks a
     rule of the lock: :func:`check_source` refuses the source then, with the code of the rule.
