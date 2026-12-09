@@ -183,8 +183,9 @@ The adapter class provides:
   `branch=None`.
 
 A failed HTTP write raises an exception of `requests` or `httpx`: an HTTP status error that carries
-the response, a connection error or a timeout. Sync records the write as a failed operation. For a
-status error it gives the run a failure type from the status code, as
+the response, a connection error or a timeout. The adapter may also raise a `PlanArtifactError`
+whose cause chain holds one of these exceptions. Sync records the write as a failed operation. For a
+status error, at any depth of the cause chain, it gives the run a failure type from the status code, as
 [Run a sync](../running-a-sync.mdx) describes. Retry a 429 answer in the adapter, as its
 `Retry-After` header says: Sync does not retry a write.
 

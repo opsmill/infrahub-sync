@@ -699,10 +699,12 @@ cause: The destination (peeringmanager) did not process a write to InfraAutonomo
 
 The failure record and the failure message never hold the text of an exception of the adapter,
 because it can hold a token or the data that was sent. For a write that the destination answered
-with an HTTP status other than 401 or 403, the record holds `destination_response`: the start of the
-body of that answer, at most 1,000 characters, with the credential values of the run replaced by
-`***` and control characters removed. It never holds the address, the request or a header. The
-command prints it on the line `destination response:`.
+with an HTTP status other than 401 or 403, the record holds `destination_response` when that answer
+has a body that Sync can read: the start of the body, at most 1,000 characters, with the credential
+values of the run replaced by `***` and control characters removed. The command prints it on the
+line `destination response:`. An answer with an empty or
+unreadable body adds no `destination_response`, and the command prints no `destination response:`
+line. The record never holds the address, the request or a header.
 
 A write to such a destination that times out, or whose connection fails, is a failed operation
 too, with the operations written before it. A request that the adapter could not send, for example
