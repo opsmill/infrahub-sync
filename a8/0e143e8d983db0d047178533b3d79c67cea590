@@ -1,0 +1,46 @@
+tests/service/test_interrupted_adapter_removal.py
+  s_715001323f65d5::t_e6126f097e6df1 28
+  s_715001323f65d5::t_214ed05883788b 130-150
+tests/service/test_interrupted_adapter_sources.py
+  s_715001323f65d5::t_04842d4dfae7b2 37,182-202
+  s_715001323f65d5::t_5ea864eb581599 203-204
+tests/service/test_interrupted_adapter_install.py
+  s_715001323f65d5::t_a3217b98d93963 39,195-215
+  s_715001323f65d5::t_4fdc5213dcc7c1 216-218
+infrahub_sync/service/adapter_access_actions.py
+  s_715001323f65d5::t_41bacbe0af57b7 568-573
+infrahub_sync/service/schedules.py
+  s_715001323f65d5::t_70e49a6c278db7 631-632,1036-1039,1259-1262,1291-1294,1300-1302
+tests/service/test_interrupted_credentials.py
+  s_715001323f65d5::t_67db16077fd7e1 244-266
+  s_715001323f65d5::t_502bad7b3b2d75 40
+tests/product_store/receipt_helpers.py
+  s_715001323f65d5::t_bc85ab792dba57 64-89
+  s_715001323f65d5::t_795d63ccebd6cb 18
+infrahub_sync/service/adapter_removal.py
+  s_715001323f65d5::t_41bacbe0af57b7 156-161
+infrahub_sync/service/credential_actions.py
+  s_715001323f65d5::t_41bacbe0af57b7 814-819
+tests/service/test_interrupted_schedules.py
+  s_715001323f65d5::t_4b07ca9751755e 38,360-383
+  s_715001323f65d5::t_3dc69b6e1d8aed 384-385
+infrahub_sync/service/adapter_actions.py
+  s_715001323f65d5::t_7bf0980edbba06 485-489,821-824,826-827,848-850,853
+  s_715001323f65d5::t_7dc4487427540e 1055-1061
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "a80e143e8d983db0d047178533b3d79c67cea590",
+  "prompts": {},
+  "sessions": {
+    "s_715001323f65d5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "fc38f036-0db8-4300-b189-9084bca2efa4",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
