@@ -97,7 +97,8 @@ ADAPTER_ERROR_MESSAGES = {
     "adapter-source-lock-unreadable": "the uv.lock of the project cannot be read, or does not agree with pyproject.toml",
     "adapter-source-local-path": (
         "the uv.lock takes a library from a local path, a Git repository or an address, or from a directory that "
-        "leaves the repository or has a build step of its own; depend on another directory of the same repository "
+        "leaves the repository, is not a directory of the commit, or has a build step of its own; depend on another "
+        "directory of the same repository "
         "without editable, or publish the library to the package index, and lock the project again"
     ),
     "adapter-source-installer-arguments": (
