@@ -1,0 +1,45 @@
+tests/service/test_failure_cause.py
+  s_0d23ea8744f689::t_a3901b5d172ac5 994-999,1002,1012-1016
+changelog/+failed-read-validation-cause.fixed.md
+  s_a44b04da40083d::t_8f9f9cef068d33 1
+docs/docs/development/guidelines/secret-redaction.md
+  s_a44b04da40083d::t_bd3bcf2eab41e8 66-68
+docs/docs/reference/sync-http-api.mdx
+  s_a44b04da40083d::t_b80b2e298a5774 1997-2000
+infrahub_sync/client/models.py
+  s_a44b04da40083d::t_671bc2fc2f0c8f 1545
+infrahub_sync/service/failure_cause.py
+  s_a44b04da40083d::t_50b2b5177b9db4 28-30,69,1105-1106,1113-1115,1164
+infrahub_sync/service/flow.py
+  s_a44b04da40083d::t_986ae4d7c5cb90 2186
+dev/adr/0021-a-failure-record-holds-a-structured-cause.md
+  s_a44b04da40083d::t_13667f80025567 150-152,155-182
+infrahub_sync/potenda/__init__.py
+  s_a44b04da40083d::t_7f180043d6c568 141-144,157-178,199-200
+tests/test_potenda_read_progress.py
+  s_a44b04da40083d::t_c4ffb26ac85cf1 16,378-406
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "227f09ae57bb0e69b34b14a1b42a2a3d796b933e",
+  "prompts": {},
+  "sessions": {
+    "s_0d23ea8744f689": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5e430f5b-a0de-4ff1-8af8-4f2a92870eaa",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    },
+    "s_a44b04da40083d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d4e083ea-ff9a-4159-9929-798acce9907a",
+        "model": "unknown"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
