@@ -4,6 +4,7 @@ import copy
 import ipaddress
 import logging
 import os
+from inspect import signature
 from typing import TYPE_CHECKING, Any
 
 from diffsync import Adapter, DiffSyncModel
@@ -11,7 +12,7 @@ from infrahub_sdk import (
     Config,
     InfrahubClientSync,
 )
-from infrahub_sdk.exceptions import NodeNotFoundError
+from infrahub_sdk.exceptions import FieldNotLoadedError, NodeNotFoundError
 from infrahub_sdk.node.property import NodeProperty
 from infrahub_sdk.schema.main import GenericSchemaAPI, NodeSchemaAPI, RelationshipSchemaAPI
 from infrahub_sdk.utils import compare_lists
@@ -35,6 +36,16 @@ logger = logging.getLogger(__name__)
 # Adjust if the server renames this field.
 _TIMESTAMP_FILTER_KW = "node_metadata__updated_at__after"
 
+# SDK 1.24 added exact field selection (`only`). Older SDKs keep the additive `include`.
+_SDK_SUPPORTS_ONLY = "only" in signature(InfrahubClientSync.all).parameters
+
+# A parallel read fetches the pages of a kind at the same time, at most
+# `max_concurrent_execution` at once (the SDK default is 5).
+_SDK_SUPPORTS_PARALLEL = "parallel" in signature(InfrahubClientSync.all).parameters
+
+# Nodes per page of a read. The SDK default is 50; larger pages need fewer requests.
+DEFAULT_PAGINATION_SIZE = 500
+
 if TYPE_CHECKING:
     from collections.abc import Iterable, Iterator, Mapping, MutableMapping
 
@@ -42,15 +53,145 @@ if TYPE_CHECKING:
     from infrahub_sdk.schema import MainSchemaTypesAPI
     from infrahub_sdk.store import NodeStoreSync
 
+    _NodeRecordPair = tuple[InfrahubNodeSync, dict[str, Any]]
+
 
 def _node_has_complete_attributes(node: InfrahubNodeSync, node_schema: MainSchemaTypesAPI) -> bool:
-    """Check if a node has all its non-optional attributes populated."""
+    """Check if a node has all its non-optional attributes populated.
+
+    An attribute that a query with `only` did not fetch is skipped: the sync did not ask
+    for it, and fetching the node again for it would add one request per peer.
+    """
     for attr_schema in node_schema.attributes:
         if attr_schema.optional:
             continue
         attr = getattr(node, attr_schema.name, None)
-        if attr is None or attr.value is None:
+        if attr is None:
             return False
+        try:
+            value = attr.value
+        except FieldNotLoadedError:
+            continue
+        if value is None:
+            return False
+    return True
+
+
+def _field_selection(schema: MainSchemaTypesAPI | None, fields: list[str]) -> dict[str, Any]:
+    """Return the field selection keyword for a read of `fields`.
+
+    `only` fetches exactly `fields`. It is used when the SDK supports it, the schema is a
+    node schema (not a generic) and every field is an attribute or a relationship of it.
+    Otherwise `include` adds `fields` to the default query.
+    """
+    if (
+        _SDK_SUPPORTS_ONLY
+        and fields
+        and isinstance(schema, NodeSchemaAPI)
+        and set(fields).issubset([*schema.attribute_names, *schema.relationship_names])
+    ):
+        return {"only": fields}
+    return {"include": fields}
+
+
+def _positive_int_setting(settings: Mapping[str, Any], name: str) -> int | None:
+    """Return the integer setting `name`, or None when it is not set.
+
+    Raises:
+        ValueError: The setting is not an integer of at least 1.
+    """
+    value = settings.get(name)
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+        msg = f"Infrahub adapter setting '{name}' must be an integer of at least 1, got {value!r}"
+        raise ValueError(msg)
+    return value
+
+
+def _page_read_config(settings: Mapping[str, Any]) -> dict[str, int]:
+    """Return the SDK configuration of the page size and of the number of concurrent page reads.
+
+    A setting takes precedence over the SDK's environment variable, which takes precedence
+    over the adapter's default page size. The SDK reads INFRAHUB_MAX_CONCURRENT_EXECUTION
+    itself; its default is 5.
+    """
+    config: dict[str, int] = {}
+    pagination_size = _positive_int_setting(settings, "pagination_size")
+    if pagination_size is not None:
+        config["pagination_size"] = pagination_size
+    elif not any(name.upper() == "INFRAHUB_PAGINATION_SIZE" for name in os.environ):
+        # The SDK matches its environment variables without regard to case.
+        config["pagination_size"] = DEFAULT_PAGINATION_SIZE
+    max_concurrent_execution = _positive_int_setting(settings, "max_concurrent_execution")
+    if max_concurrent_execution is not None:
+        config["max_concurrent_execution"] = max_concurrent_execution
+    return config
+
+
+def _is_plain_local_id(value: object) -> bool:
+    """Return whether `value` is a `str` (not a subclass) or None.
+
+    Only such values are grouped: their equality and hash agree, and hashing them cannot raise.
+    """
+    # A `str` subclass can redefine equality and hashing, so `isinstance` would not be enough.
+    return value is None or type(value) is str  # pylint: disable=unidiomatic-typecheck
+
+
+def _pairs_by_local_id(node_dict_pairs: list[_NodeRecordPair]) -> dict[str | None, list[_NodeRecordPair]] | None:
+    """Group (node, record) pairs by the record's `local_id`, keeping read order in each group.
+
+    Return None when a record has a `local_id` that is not a plain string or None, for
+    example a value a transform produced. Equal values of other types can hash differently
+    (`bytes` and `bytearray`) or raise when hashed (a Jinja `StrictUndefined`), so the
+    caller then searches every pair, in read order.
+    """
+    groups: dict[str | None, list[_NodeRecordPair]] = {}
+    for node, record in node_dict_pairs:
+        local_id = record.get("local_id")
+        if not _is_plain_local_id(local_id):
+            return None
+        groups.setdefault(local_id, []).append((node, record))
+    return groups
+
+
+def _find_loaded_node(
+    record: dict[str, Any],
+    node_dict_pairs: list[_NodeRecordPair],
+    pairs_by_local_id: dict[str | None, list[_NodeRecordPair]] | None,
+) -> InfrahubNodeSync:
+    """Return the node of the first pair, in read order, whose record is equal to `record`.
+
+    When every record has a plain `local_id`, an equal record has the same `local_id`, so
+    only that group is searched; a group usually holds one pair, so finding the node of
+    every record does not grow with the square of the node count. Otherwise every pair
+    is searched. Raises StopIteration when no record is equal, as the full search does.
+    """
+    local_id = record.get("local_id")
+    if pairs_by_local_id is None or not _is_plain_local_id(local_id):
+        return next(node for node, obj in node_dict_pairs if obj == record)
+    return next(node for node, obj in pairs_by_local_id.get(local_id, []) if obj == record)
+
+
+def _peers_in_store(
+    relationships: Iterable[tuple[RelationshipSchemaAPI, MainSchemaTypesAPI]], kinds_read: set[str]
+) -> bool:
+    """Return whether the SDK store already holds every peer of `relationships`.
+
+    A peer kind is held when it was read in full, with `populate_store`, earlier in the
+    load. For a generic peer kind, `resolve_peer_node` looks the peer up under each kind
+    that implements it, so the generic itself or every implementing kind must have been read.
+    """
+    for rel_schema, peer_schema in relationships:
+        if rel_schema.peer in kinds_read:
+            continue
+        if (
+            isinstance(peer_schema, GenericSchemaAPI)
+            and peer_schema.used_by
+            and kinds_read.issuperset(peer_schema.used_by)
+        ):
+            continue
+        return False
     return True
 
 
@@ -314,6 +455,8 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):
     type = "Infrahub"
 
     continue_on_error: bool = False
+    # Whether a full read of a kind fetches its pages in parallel; set by the constructor.
+    parallel_reads: bool = False
 
     def __init__(
         self,
@@ -344,7 +487,11 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):
         if verify_ssl is not None:
             sdk_config["tls_insecure"] = not verify_ssl
 
+        sdk_config.update(_page_read_config(settings))
+
         self.client = InfrahubClientSync(address=infrahub_url, config=Config(**sdk_config))
+        # A concurrency of 1 reads the pages in sequence, as before parallel reads.
+        self.parallel_reads = _SDK_SUPPORTS_PARALLEL and self.client.max_concurrent_execution > 1
 
         # Resolve source and owner nodes for lineage tracking
         # Default: use CoreAccount matching config.source.name
@@ -432,7 +579,7 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):
         # treats as identifiers. Pulling just those keeps the GraphQL
         # response small.
         identifiers = list(getattr(model_cls, "_identifiers", ()) or ())
-        nodes = self.client.all(
+        nodes = self._read_all(
             kind=model_name,
             include=identifiers or None,
             populate_store=False,
@@ -451,7 +598,9 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):
         element = next((el for el in self.config.schema_mapping if el.name == model_name), None)
         if element:
             # Retrieve all nodes corresponding to model_name (list of InfrahubNodeSync)
-            nodes = self.client.all(kind=model_name, include=list(model._attributes), populate_store=True)
+            selection = self._model_field_selection(model_name, model)
+            nodes = self._read_all(kind=model_name, populate_store=True, **selection)
+            self._record_full_read(model_name, selection)
 
             # Transform the list of InfrahubNodeSync into a list of (node, dict) tuples
             node_dict_pairs = [(node, self.infrahub_node_to_diffsync(node=node)) for node in nodes]
@@ -471,8 +620,9 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):
                 transformed_objs = list_obj
 
             # Create model instances after filtering and transforming
+            pairs_by_local_id = _pairs_by_local_id(node_dict_pairs)
             for transformed_obj in transformed_objs:
-                original_node: InfrahubNodeSync = next(node for node, obj in node_dict_pairs if obj == transformed_obj)
+                original_node = _find_loaded_node(transformed_obj, node_dict_pairs, pairs_by_local_id)
                 try:
                     item = model(**transformed_obj)
                 except ValidationError as exc:
@@ -489,6 +639,120 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):
                 unique_id = item.get_unique_id()
                 self.client.store.set(key=unique_id, node=original_node)
                 self.update_or_add_model_instance(item)
+
+    def _read_all(self, kind: str, **kwargs: Any) -> list[InfrahubNodeSync]:
+        """Read every node of `kind`, with its pages in parallel when `parallel_reads` is set.
+
+        A parallel read ignores `limit` and `offset` and fetches every page
+        (opsmill/infrahub-sdk-python#1583), so this method refuses them.
+
+        Raises:
+            ValueError: `limit` or `offset` was given for a parallel read.
+        """
+        if not self.parallel_reads:
+            return self.client.all(kind=kind, **kwargs)
+        if kwargs.get("limit") is not None or kwargs.get("offset") is not None:
+            msg = "A parallel read of Infrahub nodes cannot use limit or offset"
+            raise ValueError(msg)
+        return self.client.all(kind=kind, **kwargs, parallel=True)
+
+    def _model_field_selection(self, model_name: str, model: type[InfrahubModel]) -> dict[str, Any]:
+        """Return the field selection keyword for the read of every node of `model_name`.
+
+        On the source and on the destination, the read fetches only the fields the sync
+        reads: the model's identifiers and attributes, and every mapped attribute and
+        relationship that `infrahub_node_to_diffsync` converts, with the peers of those
+        relationships. Filters and transforms read the converted record, not the node, so
+        they need no other field. When `only` cannot be used, the read keeps the additive
+        `include`.
+
+        With `only`, the read prefetches the peers of the selected relationships only when
+        the store does not hold them yet: a peer kind read in full earlier in the load is
+        resolved from the store, and prefetching it again would build a second full node
+        for each peer.
+        """
+        schema = self.schema.get(model_name)
+        if schema is not None:
+            attr_names, relationships = self._mapped_fields(model_name)
+            fields = list(
+                dict.fromkeys(
+                    [
+                        *model._identifiers,
+                        *model._attributes,
+                        *attr_names,
+                        *(rel_schema.name for rel_schema, _ in relationships),
+                    ]
+                )
+            )
+            selection = _field_selection(schema, fields)
+            if "only" in selection:
+                if _peers_in_store(relationships, self._kinds_read_in_full()):
+                    return selection
+                # `include` brings the peers of the relationships it names into the SDK store;
+                # with `only`, the SDK does so only when asked to prefetch them. Without them,
+                # the conversion would fetch each peer missing from the store with one request.
+                return {**selection, "prefetch_relationships": True}
+        return {"include": list(model._attributes)}
+
+    def _record_full_read(self, model_name: str, selection: Mapping[str, Any]) -> None:
+        """Record that every node of `model_name` is in the SDK store, after its read.
+
+        A read that stores peers can replace the stored nodes of other kinds read in full
+        earlier: a prefetch stores peer copies with the default fields of the peer kind, and
+        an `include` read that names a relationship stores a peer for every relationship of
+        the node, as a reference without attributes for those it does not name. So after such
+        a read, the peer kinds of every relationship of `model_name` no longer count as read
+        in full. A read with `only` and without prefetch stores no peer.
+
+        A generic counts as read in full only while the store holds what its read stored for
+        the kinds implementing it, so it stops counting once a read stores nodes of one of
+        those kinds again, `model_name` included.
+        """
+        kinds = self._kinds_read_in_full()
+        stores_peers = not ("only" in selection and not selection.get("prefetch_relationships"))
+        schema = self.schema.get(model_name)
+        if stores_peers and schema is None:
+            kinds.clear()
+            return
+        replaced = self._peer_kinds(schema) if stores_peers and schema is not None else set()
+        kinds.difference_update(replaced)
+        stored_again = {model_name, *replaced}
+        for kind in list(kinds):
+            kind_schema = self.schema.get(kind)
+            if isinstance(kind_schema, GenericSchemaAPI) and not stored_again.isdisjoint(kind_schema.used_by):
+                kinds.discard(kind)
+        if model_name not in replaced:
+            kinds.add(model_name)
+
+    def _peer_kinds(self, schema: MainSchemaTypesAPI) -> set[str]:
+        """Return the kinds whose nodes a read of `schema` that stores peers can store.
+
+        For a generic, the relationships of every kind implementing it count, and a generic
+        peer kind comes with the kinds implementing it.
+        """
+        schemas = [schema]
+        if isinstance(schema, GenericSchemaAPI):
+            schemas.extend(self.schema[kind] for kind in schema.used_by if kind in self.schema)
+        peer_kinds: set[str] = set()
+        for node_schema in schemas:
+            for rel_schema in node_schema.relationships:
+                peer_kinds.add(rel_schema.peer)
+                peer_schema = self.schema.get(rel_schema.peer)
+                if isinstance(peer_schema, GenericSchemaAPI):
+                    peer_kinds.update(peer_schema.used_by)
+        return peer_kinds
+
+    def _kinds_read_in_full(self) -> set[str]:
+        """Return the kinds whose every node `model_loader` read into the SDK store.
+
+        An incremental read stores only the changed nodes of a kind, so it is not recorded.
+        The set is created on first use, per adapter instance.
+        """
+        kinds: set[str] | None = self.__dict__.get("_kinds_in_store")
+        if kinds is None:
+            kinds = set()
+            self.__dict__["_kinds_in_store"] = kinds
+        return kinds
 
     def _resolve_peer_unique_id(
         self,
@@ -513,7 +777,14 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):
         identifiers = tuple(peer_model._identifiers)
         # Only the identifiers are converted: converting every relationship of the peer would
         # follow loops such as device > primary IP address > interface > device without end.
-        peer_data = self.infrahub_node_to_diffsync(peer_node, fields=identifiers)
+        try:
+            peer_data = self.infrahub_node_to_diffsync(peer_node, fields=identifiers)
+        except FieldNotLoadedError:
+            # A peer prefetched through a relationship to a generic is built from the generic's
+            # fields and lacks those only its concrete kind defines. The additive `include`
+            # left them empty and the peer was fetched again; do the same here.
+            peer_node = self.client.get(id=peer_node.id, kind=peer_kind, populate_store=True)
+            peer_data = self.infrahub_node_to_diffsync(peer_node, fields=identifiers)
         missing = tuple(k for k in identifiers if k not in peer_data)
         if missing:
             # The other fields of the peer are read from its schema, not converted, for the

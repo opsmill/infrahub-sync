@@ -69,6 +69,7 @@ class Destination(InfrahubAdapter):
         self, project: SyncConfig, module: ModuleType, records: dict[str, list[dict]] | None = None
     ) -> None:
         Adapter.__init__(self)  # pylint: disable=non-parent-init-called
+        self.target = "destination"
         self.config = project
         self.schema = {}
         self.schema.update(schema())

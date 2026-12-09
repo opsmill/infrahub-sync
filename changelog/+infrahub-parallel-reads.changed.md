@@ -1,0 +1,1 @@
+The Infrahub adapter now reads all the nodes of a kind in pages of 500 nodes, up to 5 pages at the same time, instead of one page of 50 nodes after another. The new `pagination_size` and `max_concurrent_execution` adapter settings change these values; `max_concurrent_execution: 1` reads the pages one after another.

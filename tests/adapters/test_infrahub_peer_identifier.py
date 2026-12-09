@@ -84,6 +84,9 @@ class _Harness(InfrahubAdapter):
         self.client = self.fake_client
         self.store = LocalStore(adapter=self)
         self.continue_on_error = continue_on_error
+        self.target = "destination"
+        # No kind schema: the destination read keeps the additive `include`.
+        self.schema = {}
         # Register the fake peer model under its kind so getattr(self, kind) works.
         self.LocationGeneric = _FakePeerModel
 

@@ -1,0 +1,1 @@
+When a sync reads every node of a kind from Infrahub, as the source or as the destination, it now fetches only the identifiers, attributes and relationships that its schema mapping uses, instead of every attribute of each node. Incremental reads of the nodes changed since the last run, generic kinds, and kinds whose schema lacks a mapped field are read as before.
