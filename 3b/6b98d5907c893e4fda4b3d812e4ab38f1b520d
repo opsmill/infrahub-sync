@@ -1,0 +1,27 @@
+dev/specs/docs/integrations-ipfabric.md
+  s_902467517a6b7a::t_4a4eabd052c957 216
+  s_902467517a6b7a::t_446705edd87362 354-359
+  s_902467517a6b7a::t_84096c786af0f0 306-309
+  s_902467517a6b7a::t_bd9ee2a5f6bc08 366-367
+  s_902467517a6b7a::t_11c7d807b12f42 210-212
+  s_902467517a6b7a::t_ef920c5de3ac5d 220
+  s_902467517a6b7a::t_893aa4e9571c83 231-234,236
+  s_902467517a6b7a::t_d3aaebd907578a 106-110
+  s_902467517a6b7a::t_a9dd7b5f985901 189,271
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "3b6b98d5907c893e4fda4b3d812e4ab38f1b520d",
+  "prompts": {},
+  "sessions": {
+    "s_902467517a6b7a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c2d4ca53-1788-4aa1-8861-dfc9f654507c",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
