@@ -7,20 +7,22 @@ page (opsmill/infrahub-sdk-python#1583), so no read may combine them.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+import threading
+from typing import Any
 from unittest.mock import MagicMock
 
+import httpx
 import pytest
+from diffsync import Adapter
+from infrahub_sdk import Config, InfrahubClientSync
+from infrahub_sdk.schema import BranchSchema
 from pydantic import ValidationError
 
 from infrahub_sync import SyncAdapter, SyncConfig
 from infrahub_sync.adapters import infrahub as infrahub_adapter
 from infrahub_sync.adapters.infrahub import InfrahubAdapter
 from infrahub_sync.cache.cursors import CursorState, CursorTier
-from tests.adapters.test_infrahub_field_selection import TARGETS, InfraDevice, _adapter
-
-if TYPE_CHECKING:
-    from infrahub_sdk import Config
+from tests.adapters.test_infrahub_field_selection import SITE_SCHEMA, TARGETS, InfraDevice, InfraSite, _adapter
 
 
 class _FakeClient:
@@ -211,3 +213,94 @@ def test_a_parallel_read_with_limit_or_offset_is_refused() -> None:
 
     with pytest.raises(ValueError, match="limit"):
         adapter._read_all(kind="InfraDevice", limit=10)
+
+
+@pytest.mark.parametrize("name", ["infrahub_pagination_size", "Infrahub_Pagination_Size"])
+def test_the_sdk_page_size_variable_is_matched_without_regard_to_case(
+    monkeypatch: pytest.MonkeyPatch, name: str
+) -> None:
+    """The SDK reads its environment variables without regard to case, so the adapter does too."""
+    monkeypatch.setattr(infrahub_adapter, "InfrahubClientSync", _FakeClient)
+    adapter_settings = SyncAdapter(name="infrahub", settings={"url": "http://infrahub.test"})
+    config = SyncConfig(name="t", source=SyncAdapter(name="netbox"), destination=adapter_settings, schema_mapping=[])
+    monkeypatch.delenv("INFRAHUB_PAGINATION_SIZE", raising=False)
+    monkeypatch.setenv("INFRAHUB_API_TOKEN", "test-token")
+    monkeypatch.setenv(name, "75")
+
+    adapter = InfrahubAdapter(target="destination", adapter=adapter_settings, config=config)
+
+    assert adapter.client.pagination_size == 75
+
+
+SITE_COUNT = 7
+PAGE_SIZE = 2
+
+
+class _GraphQLPages:
+    """Answer the SDK's GraphQL reads of `InfraSite` one page at a time, as Infrahub would."""
+
+    def __init__(self) -> None:
+        self.pages: list[tuple[int, int]] = []
+        self.lock = threading.Lock()
+
+    def __call__(  # pylint: disable=too-many-positional-arguments  # matches the SDK's SyncRequester
+        self,
+        url: str,
+        method: str,
+        headers: dict[str, Any],
+        timeout: int,
+        payload: dict | None = None,
+    ) -> httpx.Response:
+        del headers, timeout  # The requester protocol passes them; these answers do not use them.
+        variables = (payload or {}).get("variables") or {}
+        offset, limit = variables.get("offset"), variables.get("limit")
+        edges = []
+        if offset is not None and limit is not None:
+            with self.lock:
+                self.pages.append((offset, limit))
+            edges = [
+                {
+                    "node": {
+                        "id": f"site-{index}",
+                        "__typename": "InfraSite",
+                        "display_label": f"site-{index}",
+                        "name": {"value": f"site-{index}"},
+                    }
+                }
+                for index in range(offset, min(offset + limit, SITE_COUNT))
+            ]
+        body = {"data": {"InfraSite": {"count": SITE_COUNT, "edges": edges}}}
+        return httpx.Response(200, json=body, request=httpx.Request(method, url))
+
+
+@TARGETS
+@pytest.mark.parametrize("parallel", [True, False], ids=["parallel", "sequential"])
+@pytest.mark.parametrize("sdk_supports_only", [True, False], ids=["only", "include"])
+def test_model_loader_loads_the_records_of_every_page(
+    monkeypatch: pytest.MonkeyPatch,
+    target: str,
+    parallel: bool,  # noqa: FBT001
+    sdk_supports_only: bool,  # noqa: FBT001
+) -> None:
+    """Run the real SDK against paged GraphQL answers and check that no page is lost."""
+    monkeypatch.setattr(infrahub_adapter, "_SDK_SUPPORTS_ONLY", sdk_supports_only)
+    pages = _GraphQLPages()
+    client = InfrahubClientSync(
+        address="http://infrahub.test",
+        config=Config(
+            sync_requester=pages,
+            pagination_size=PAGE_SIZE,
+            max_concurrent_execution=3,
+        ),
+    )
+    client.schema.set_cache(BranchSchema(hash="test", nodes={"InfraSite": SITE_SCHEMA}), branch="main")
+    adapter = _adapter(target, client)
+    Adapter.__init__(adapter)  # noqa: PLC2801  # pylint: disable=non-parent-init-called
+    adapter.parallel_reads = parallel
+
+    adapter.model_loader("InfraSite", InfraSite)
+
+    assert sorted(item.get_unique_id() for item in adapter.get_all("InfraSite")) == [
+        f"site-{i}" for i in range(SITE_COUNT)
+    ]
+    assert sorted(pages.pages) == [(offset, PAGE_SIZE) for offset in range(0, SITE_COUNT, PAGE_SIZE)]
