@@ -1,0 +1,50 @@
+---
+title: Plan and apply a sync
+---
+
+Before a sync writes to Infrahub, Infrahub Sync calculates a plan: the list of every node the sync creates or updates and every relationship it changes. The plan is calculated before anything is written, and it is saved. You review it, then choose how to write it.
+
+## Why a team works from a plan
+
+{/* TODO: the product owner to confirm this section, which states the situation from the plan entry. The capabilities page, the discovery brief and the roadmap were not re-read for this draft. */}
+A team that loads data into Infrahub under a change process has to find problems before they reach Infrahub, and has to show that the changes written are the changes that were reviewed. In version 2, the list of changes appeared only in the terminal and was calculated separately from the sync, so the changes applied could differ from the ones reviewed. In version 3, the plan is saved with the sync and the apply writes the saved plan.
+
+## What a plan is
+
+A plan is identified by a checksum. Applying a plan writes the saved plan: `apply` does not read the source system again and does not calculate a new plan. It refuses a checksum that differs from the checksum of the saved plan, before it writes anything. The changes you review are therefore the changes that reach Infrahub.
+
+A plan lists two kinds of entry that are not applied:
+
+- Deletes. A plan lists the nodes that Infrahub holds and the source does not contain, and an apply never runs a delete.
+- Left-out records. A source record that cannot be written as it is, for example a Dropdown value that is not one of the attribute's choices, is left out with its reason. Records that depend on a left-out record are left out too.
+
+## Choose how to write the plan
+
+| | Create, review and apply a plan | Sync in one step | Send the changes to a Proposed Change |
+| --- | --- | --- | --- |
+| What happens | You create a plan, review it, and apply it by its checksum. | `sync` creates a plan and applies it in the same run, with no pause for review. | A schedule writes the changes to a new branch and opens a Proposed Change from it. |
+| Who reviews the changes, and where | You, in Infrahub Sync, before anything is written. | Nobody, before the write. You confirm the destination and the branch, and you can read the saved plan afterwards. | The team, in Infrahub, before the changes reach the default branch. |
+| Which syncs can use it | Syncs that you start. | Syncs that you start. | Scheduled syncs only. |
+| Page | [Create, review and apply a plan](./create-review-apply.mdx) | [Sync without a review step](./sync-without-review.mdx) | [Review changes in a Proposed Change](./proposed-change.mdx) |
+
+{/* TODO: the product owner to confirm the next two sentences, which say when each of the first two ways fits. Only the tutorial states it. */}
+Create, review and apply a plan when someone has to check the exact changes before they are written. Sync in one step when nobody needs to check the changes before they are written, for example after you have reviewed plans of the configuration and trust its mapping.
+
+Infrahub Sync has no approval step of its own. When a second person must review a write before it reaches the default branch, use a schedule with branch review: the schedule sends the changes to Infrahub as a Proposed Change, where the team reviews and merges them.
+
+When a sync in one step leaves records out of its plan, it stops after the plan and writes nothing. A scheduled sync with branch review cannot be verified or applied in Infrahub Sync.
+
+{/* TODO: the product owner to say what this page covers when the destination is not Infrahub. The page says Infrahub throughout. */}
+
+## What Infrahub Sync does for you
+
+Infrahub Sync saves every plan with the record of its sync, so you can read the plan later, also after a sync in one step. To read a saved plan, see [Review the plan](./running-a-sync.mdx#review-the-plan).
+
+## Where to go next
+
+- [Create, review and apply a plan](./create-review-apply.mdx) for the steps, with each command and each screen.
+- [Sync without a review step](./sync-without-review.mdx) for the confirmation that a sync in one step asks for.
+- [Review changes in a Proposed Change](./proposed-change.mdx) for sending scheduled changes to a review in Infrahub.
+- [Schedule sync runs](../automated-syncs/orchestration.mdx) for the schedule that starts a sync at fixed times.
+- [Recover from an interrupted apply](./running-a-sync.mdx#recover-from-an-interrupted-apply) for a sync that stops while it writes.
+- [Configuration package](../mapping/configuration-package.mdx) for which source records become which nodes.
