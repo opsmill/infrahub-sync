@@ -70,9 +70,11 @@ function diffOf(view: OperationView, ctx: RowContext) {
   });
   const changed = create ? all : all.filter((d) => changedNames.has(d.name));
   const same = create ? [] : all.filter((d) => !changedNames.has(d.name));
-  // Known when every changed field records the value it replaces; a plan made before Sync recorded
-  // it, or a value it could not record, shows the note instead.
-  const known = create || changed.every((d) => d.before !== undefined || d.hidden);
+  // Known when the plan records the changed fields and each records the value it replaces; a plan
+  // made before Sync recorded it, an update without last-change records, or a value it could not
+  // record, shows the note instead.
+  const known =
+    create || (changed.length > 0 && changed.every((d) => d.before !== undefined || d.hidden));
   return { changed, same, known };
 }
 
@@ -333,7 +335,8 @@ const HEAD = "sticky top-0 z-[1] border-b bg-content px-1.5 pt-0.5 pb-1.5 text-s
 
 /**
  * What one operation changes: each changed field with its value now and the planned value, and
- * who set the value it replaces. A create uses the same layout, with no value before.
+ * who set the value it replaces. A create uses the same layout, with no value before. An update
+ * whose plan does not record which fields change lists every field with its planned value.
  */
 export function LedgerDiff({ view, ctx }: { view: OperationView; ctx: RowContext }) {
   if (view.op.action === "delete")
@@ -347,6 +350,41 @@ export function LedgerDiff({ view, ctx }: { view: OperationView; ctx: RowContext
   const { changed, same, known } = diffOf(view, ctx);
   const [now, planned] = words(ctx.done);
   const create = view.op.action === "create";
+  // An update without last-change records (a plan made before Sync recorded them): the plan does
+  // not say which fields change, so every field is listed with its planned value, without a split.
+  if (!create && changed.length === 0) {
+    const total = same.length;
+    return (
+      <div className="@container flex flex-col gap-3">
+        <p className="text-subtle text-xs">
+          {`This plan does not record which of the ${total} ${total === 1 ? "field" : "fields"} change`}
+        </p>
+        <Note>{missingBefore(ctx.done)}</Note>
+        <div className="flex flex-col">
+          <div className="grid grid-cols-[6.5rem_minmax(0,1fr)] @min-[540px]:grid-cols-[7rem_minmax(0,1fr)]">
+            <span className={cn(HEAD, "col-start-1")}>Field</span>
+            <span className={cn(HEAD, "col-start-2")}>{planned}</span>
+          </div>
+          {same.map((d) => (
+            <div
+              key={d.name}
+              className="grid grid-cols-[6.5rem_minmax(0,1fr)] border-b @min-[540px]:grid-cols-[7rem_minmax(0,1fr)]"
+            >
+              <span className={cn(CELL, "py-1.5 font-mono text-foreground-muted text-xs")}>
+                <span className="block truncate" title={d.name}>
+                  {d.name}
+                </span>
+              </span>
+              <span className={cn(CELL, "py-1.5")}>
+                <SameValue d={d} />
+              </span>
+            </div>
+          ))}
+        </div>
+        <NodeId view={view} />
+      </div>
+    );
+  }
   return (
     <div className="@container flex flex-col gap-3">
       <p className="text-subtle text-xs">

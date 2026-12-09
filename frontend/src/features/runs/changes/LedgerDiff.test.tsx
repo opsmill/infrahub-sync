@@ -90,6 +90,26 @@ it("keeps a note for an older plan that records no value the destination held", 
   expect(screen.getAllByText("not recorded")).toHaveLength(2);
 });
 
+it("lists every field of an update whose plan does not record which fields change", async () => {
+  await show([]);
+
+  expect(screen.getByText("This plan does not record which of the 4 fields change")).toBeTruthy();
+  expect(screen.queryByText(/^Changes \d+ of/)).toBeNull();
+  expect(screen.queryByRole("button", { name: /unchanged/ })).toBeNull();
+  expect(screen.getByText(/was not recorded when this plan was made/)).toBeTruthy();
+  for (const field of ["asn", "name", "description", "communities"])
+    expect(screen.getByText(field)).toBeTruthy();
+  expect(screen.getByText("Sync live test AS 64496")).toBeTruthy();
+});
+
+it("keeps the count of changed fields and the unchanged ones apart when the plan records them", async () => {
+  await show([record("description", "attribute", "Before")]);
+
+  expect(screen.getByText("Changes 1 of 4 fields")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Show 3 unchanged fields" })).toBeTruthy();
+  expect(screen.queryByText(/does not record which/)).toBeNull();
+});
+
 it("shows hidden for a secret field whose value the plan never records", async () => {
   const plan = {
     operations: [update],
