@@ -17,7 +17,7 @@ import {
   reviewWait,
   verificationNotes,
 } from "#/domain/run-steps";
-import type { System } from "#/domain/systems";
+import { type System, writeBranchOf } from "#/domain/systems";
 import { formatAbsolute } from "#/lib/time";
 
 import { automaticResumeNext, resumeEntries } from "./automatic-resume";
@@ -330,8 +330,9 @@ function StartFacts({
   source?: System;
   destination?: System;
 }) {
-  // The branch the run writes to, even when the run records none, as the Apply dialog resolves it.
-  const branch = run.destination_branch ?? (destination ? (destination.branch ?? "main") : null);
+  // The branch the run writes to, even when the run records none; none for a destination without
+  // branches, as in the run summary.
+  const branch = writeBranchOf(run.destination_branch, destination);
   const versioned = run.registry_version != null && run.config_id;
   if (!source && !destination && !branch && !versioned) return null;
   return (

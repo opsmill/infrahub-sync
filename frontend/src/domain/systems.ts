@@ -64,6 +64,18 @@ export function describeSystem(adapter: DeclaredAdapter): System {
   };
 }
 
+/**
+ * The branch a run writes to, as the Apply dialog resolves it: the branch the run records, else
+ * the declared branch of an Infrahub destination, else `main`. A destination without branches (not
+ * Infrahub) has none, and none is known until the destination is read.
+ */
+export function writeBranchOf(
+  recorded: string | null | undefined,
+  destination: System | undefined
+): string | null {
+  return recorded ?? (destination?.branches ? (destination.branch ?? "main") : null);
+}
+
 /** The destination kinds a mapping writes, once each, in declaration order. */
 export function mappedKinds(mapping: DeclaredMapping[] | undefined): string[] {
   return [...new Set((mapping ?? []).map((m) => m.name))];

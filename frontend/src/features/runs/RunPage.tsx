@@ -41,7 +41,7 @@ import {
   runState,
 } from "#/domain/run-state";
 import { runStepList } from "#/domain/run-steps";
-import { describeSystem, type System } from "#/domain/systems";
+import { describeSystem, type System, writeBranchOf } from "#/domain/systems";
 import { useDocumentTitle } from "#/lib/title";
 import { automaticResumePending } from "./automatic-resume";
 import { ChangeCount, ChangesDock, type ChangesState, useChangesShortcut } from "./ChangesDock";
@@ -527,8 +527,7 @@ export function RunPage({ runId }: { runId: string }) {
   const changes = changesState(run, hasPlan, planExpired, counts);
   // The branch the run writes to, even when the run records none, as the Apply dialog resolves it.
   // A destination without branches (not Infrahub) has none.
-  const writesTo =
-    run.destination_branch ?? (destination?.branches ? (destination.branch ?? "main") : null);
+  const writesTo = writeBranchOf(run.destination_branch, destination);
   const planRequest: PlanRequest = {
     data: download.plan,
     error: download.error,
