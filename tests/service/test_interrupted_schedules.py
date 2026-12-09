@@ -357,6 +357,34 @@ def test_interrupted_schedule_request_without_a_stop_replaces_the_body_after_the
     assert _events(api, operation) == 1
 
 
+def test_a_retry_after_a_later_change_returns_the_stored_body_and_not_the_later_state(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A create answered 503, then paused by another request: the retry of the create answers the created schedule."""
+    api = _api(tmp_path, monkeypatch, reclaim_age=None)
+    receipts = _Receipts(api, monkeypatch)
+    api.orchestration.unavailable = True
+
+    first = _send_create(api, None)
+
+    assert first.status_code == 503, first.text
+    schedule_id = receipts.schedule_id()
+    created = receipts.current()
+    assert created.response_body is not None
+    assert (created.response_body["state"], created.response_body["prefect_synced"]) == ("active", False)
+    api.orchestration.unavailable = False
+    assert api.post(schedule_id, "pause").status_code == 200
+
+    retry = _send_create(api, None)
+
+    assert retry.status_code == 201, retry.text
+    assert retry.json()["state"] == "active"
+    kept = api.projection.lookup_mutation(created.actor, created.key_digest).value
+    assert kept is not None
+    assert kept.response_body == created.response_body
+    assert api.stored(schedule_id).state == "paused"
+
+
 def test_interrupted_schedule_request_inside_the_transaction_saves_nothing_and_the_retry_makes_it(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, operation: _Operation
 ) -> None:

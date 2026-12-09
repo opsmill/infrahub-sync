@@ -84,7 +84,7 @@ from .paging import FilterValue, decode_cursor, timestamp_cursor, timestamp_key
 from .service import ServiceAPIError, page_size_or_refuse
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Collection, Sequence
+    from collections.abc import Callable, Collection, Mapping, Sequence
 
     from infrahub_sync.configuration.validation import AdapterValidation
     from infrahub_sync.product_store import ConfigurationSummary, ProductRun
@@ -400,6 +400,21 @@ def _newer_version(schedule: ScheduleRecord, summary: ConfigurationSummary | Non
     """Return the highest registered version of the configuration when it is higher than the schedule's (FR-007)."""
     latest = None if summary is None else summary.latest_version
     return latest if latest is not None and latest > schedule.registry_version else None
+
+
+def _same_revision(body: Mapping[str, Any], schedule: ScheduleRecord) -> bool:
+    """Say whether ``schedule`` holds the revision that a stored answer body shows, by its ``updated_at``.
+
+    A body whose ``updated_at`` is missing or cannot be read shows no revision that can be
+    compared, so it is not the same revision.
+    """
+    shown = body.get("updated_at")
+    if not isinstance(shown, str):
+        return False
+    try:
+        return datetime.fromisoformat(shown) == schedule.updated_at
+    except ValueError:
+        return False
 
 
 def adapter_refusal(
@@ -1223,6 +1238,11 @@ class ScheduleService:  # pylint: disable=too-many-instance-attributes
         match that succeeds, the replay replaces it with the body read after the match, as
         :meth:`_matched_answer` does, and returns that body; later replays return it unchanged
         (research R5). A body that says ``prefect_synced`` true is returned unchanged.
+
+        The replacement is made only while the schedule holds the revision that the stored body
+        shows (its ``updated_at``). After a later request changed the schedule, the schedule as
+        stored now is the answer of that request, not of this one, so the stored body is returned
+        unchanged.
         """
         existing = self._projection.lookup_mutation(receipt.actor, receipt.key_digest).value
         if existing is None:
@@ -1245,6 +1265,9 @@ class ScheduleService:  # pylint: disable=too-many-instance-attributes
         failure, current = await self._after_match(context.of(schedule))
         if failure is not None:
             raise self._unavailable(failure, existing.receipt_id)
+        if not _same_revision(existing.response_body, current):
+            # A later request changed the schedule: its state is not the answer of this request.
+            return existing.response_status, existing.response_body
         completed = self._projection.replace_accepted_response_body(
             existing.receipt_id, response_body=self._resource(current), secrets=self._secrets
         )
