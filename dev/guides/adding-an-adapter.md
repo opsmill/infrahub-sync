@@ -325,9 +325,13 @@ Each refusal names the cause and what to do:
 
 - **The project has no `uv.lock` (`adapter-source-lock-missing`), or the lock does not agree with
   `pyproject.toml` (`adapter-source-lock-unreadable`).** Run `uv lock` in the project directory.
-- **The lock takes a library from a directory, a Git repository or an address
-  (`adapter-source-local-path`).** Publish that library to a package index and require it with a
-  version range. Only the path to Sync is accepted.
+- **The lock takes a library from a local path, a Git repository or an address
+  (`adapter-source-local-path`).** The message names the library and the condition it fails. A lock
+  may take another directory of the same repository as a `directory` source: a path dependency that
+  is not editable, outside the adapter directory and inside the repository, whose `pyproject.toml`
+  states `name`, `version` and `dependencies` as static values and that has no `setup.py`. An
+  `editable` source, which a uv workspace member gets, is refused. Otherwise publish that library to a
+  package index and require it with a version range. The path to Sync is accepted too.
 - **`pyproject.toml` states `installer-arguments` (`adapter-source-installer-arguments`).** Remove
   the key, and have the deployment add the index to `INFRAHUB_SYNC_RUNTIME_EXTRA_INDEX_URLS`.
 - **`pyproject.toml` lists `version` or `dependencies` in `dynamic`, or the package of the adapter

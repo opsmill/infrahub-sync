@@ -242,6 +242,10 @@ sequence and a lowercase kebab-case title, no `adr-` prefix, for example `0001-u
   human approval means for `apply`, `runs resume`, `sync`, schedules and automatic resume, and why a database
   that an earlier build created is created again. Supersedes 0037; amends 0052 and 0056, and the
   approval parts of 0027, 0029, 0033, 0036, 0038, 0046, 0050, 0057 and 0066.
+- [0072 — An adapter lock may take another directory of the same repository as a `directory` source](0072-an-adapter-lock-may-take-another-directory-of-the-same-repository.md)
+  — why an install accepts a `directory` source inside the fetched repository with no build step of its own,
+  why every other local source stays refused, how the stored source and its checksum hold each directory, and
+  how a worker installs it. Partly amends 0067.
 
 ## Related
 

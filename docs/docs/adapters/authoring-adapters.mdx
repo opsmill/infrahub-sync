@@ -194,8 +194,10 @@ declaration. To go back to an earlier version, an Adapter Manager or an administ
 ## Extend an adapter that OpsMill maintains
 
 The adapters that OpsMill maintains are not published to the Python Package Index, so a project of your
-own cannot require one of them as a library. A lock that takes a library from a Git repository, a local
-path or an address is refused with `adapter-source-local-path`.
+own cannot require one of them as a library. A lock that takes a library from a Git repository, an
+editable local path or an address is refused with `adapter-source-local-path`. A project can depend on
+another adapter of the same repository through a path dependency that is not editable, which the lock
+records as a `directory` source; see [What an install refuses](#what-an-install-refuses).
 
 An adapter source is any Git repository that an administrator records with an `https://` address, a
 fork included. To change what a maintained adapter does, fork the repository that holds it, change the
@@ -210,8 +212,10 @@ tag or a commit of the fork:
   `infrahub` is refused, with `adapter-name-reserved`.
 
 The generic REST API adapter left the Sync package: it is a project of `opsmill/infrahub-sync-adapters`.
-A project that builds on it requires its package, `infrahub-sync-genericrestapi`, from a package index
-that the deployment reads, because an install refuses a library from a local path or from Git.
+A project of that repository that builds on it, such as Peering Manager, depends on its directory:
+`infrahub-sync-genericrestapi = { path = "../genericrestapi" }` in `[tool.uv.sources]`. A project in
+another repository requires its package from a package index that the deployment reads, because an
+install refuses a library from a second repository or from Git.
 
 ## What an install refuses
 
@@ -224,9 +228,17 @@ An install refuses a project, stores nothing, and names the cause, when:
   `adapter-source-installer-arguments`. A project cannot name a package index or a file location. The
   deployment names the indexes, in the settings of the Sync API and of each sync worker.
 - the lock takes a library from a local path, a Git repository or an address:
-  `adapter-source-local-path`, and the message names the library. Publish that library to a package
-  index, require it with a version range, and lock the project again. The path to `infrahub-sync`
-  itself is accepted, because the worker does not install Sync.
+  `adapter-source-local-path`, and the message names the library and the condition it fails. Publish
+  that library to a package index, require it with a version range, and lock the project again. The
+  path to `infrahub-sync` itself is accepted, because the worker does not install Sync. A `directory`
+  source is accepted when both conditions hold:
+    - its path, resolved from the adapter directory, is another directory of the fetched repository;
+    - it has no build step of its own: no `setup.py`, and `name`, `version` and `dependencies` stated
+      as static values in its `pyproject.toml`.
+
+  That directory must also hold an `infrahub-sync-adapter.json` whose `entry` names its package, and
+  its name, version and requirements must agree with the lock of the project. An `editable` source,
+  which a uv workspace member gets, is refused.
 - `pyproject.toml` lists `version` or `dependencies` in `dynamic`, or the project breaks another rule of
   a source: `adapter-source-invalid`.
 - the project has no `uv.lock`, or the lock does not agree with `pyproject.toml`:
