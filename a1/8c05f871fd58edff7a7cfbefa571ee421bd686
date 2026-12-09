@@ -1,0 +1,25 @@
+dev/specs/docs/guides-keep-in-sync.md
+  s_902467517a6b7a::t_4d7c0736467cdf 1-141
+dev/specs/docs/guides-overview.md
+  s_902467517a6b7a::t_7f394325445884 1-134
+dev/specs/docs/guides-best-practices.md
+  s_902467517a6b7a::t_01a8908a56e251 1-144
+dev/specs/docs/guides-inventory-from-discovery.md
+  s_902467517a6b7a::t_70379839ab5226 1-142
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "a18c05f871fd58edff7a7cfbefa571ee421bd686",
+  "prompts": {},
+  "sessions": {
+    "s_902467517a6b7a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c2d4ca53-1788-4aa1-8861-dfc9f654507c",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
