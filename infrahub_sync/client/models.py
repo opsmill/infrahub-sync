@@ -36,6 +36,9 @@ TerminalOutcome = Literal["succeeded", "failed", "cancelled", "abandoned", "ambi
 MAX_FAILURE_CAUSE_TEXT = 1000
 # The longest Infrahub error code, node kind and attribute name a stage failure record holds.
 MAX_FAILURE_NAME_TEXT = 128
+# The longest excerpt of the body of a destination's answer to a failed write that a stage
+# failure record holds (`destination_response`, spec 036 T031).
+MAX_DESTINATION_RESPONSE_TEXT = 1000
 
 # The fixed next actions the service records and the CLI prints as `hint:`. Defined here because
 # the CLI and the service both import this module, and the CLI uses them for a record an older
@@ -1537,7 +1540,11 @@ class StageFailureResource(_ResourceModel):
     not name them (ADR 0021). The reader keeps them optional, because a record written by an
     older Sync API has none of them (FR-014), and `failure_type` is a string rather than
     `FailureType`: a later server may add a name. No field holds the text of an exception,
-    apart from Infrahub's own message of a rejected write.
+    apart from Infrahub's own message of a rejected write, the excerpt of the body of the answer
+    to a failed write to a destination other than Infrahub (`destination_response`), and the
+    validation message that `cause` quotes for a read whose record failed an adapter's model
+    (spec 036, T031). Those texts come from the other system or from Pydantic, and they are
+    redacted and capped.
     """
 
     stage: str | None = None
@@ -1556,6 +1563,10 @@ class StageFailureResource(_ResourceModel):
     node_kind: str | None = Field(default=None, max_length=MAX_FAILURE_NAME_TEXT)
     attribute: str | None = Field(default=None, max_length=MAX_FAILURE_NAME_TEXT)
     infrahub_message: str | None = Field(default=None, max_length=MAX_FAILURE_CAUSE_TEXT)
+    # The excerpt of the body of the answer of a destination other than Infrahub to a failed
+    # write: redacted, without control characters, capped (spec 036 T031). Never the address,
+    # the request or a header. The worker leaves the key out of the record of every other failure.
+    destination_response: str | None = Field(default=None, max_length=MAX_DESTINATION_RESPONSE_TEXT)
     record: FailureRecordReferenceResource | None = None
     field: str | None = None
     operations_total: int | None = Field(default=None, ge=0)

@@ -11,9 +11,21 @@ action of spec 012.
 Every value comes from a class name, an HTTP status code, a typed attribute this repository
 defines, or one of the four values Infrahub returns with a rejected write
 (`infrahub_sync.infrahub_errors.rejected_write`). No value is built from the text of an
-exception, from an address, a request header or a traceback, so no credential can enter the
-record (spec 007 FR-019, FR-029). Every value is stripped of control characters and capped, and
-the cause, the next action and Infrahub's message are still redacted.
+exception, from an address, a request header or a traceback (spec 007 FR-019, FR-029). Every
+value is stripped of control characters and capped, and the cause, the next action and
+Infrahub's message are still redacted.
+
+Two texts of another system are quoted, because without them the operator cannot tell what to
+correct (spec 036, T031). Both are redacted with the run's secrets, in every form JSON writes
+them, stripped of control characters and capped, so their protection depends on that
+redaction:
+
+- `destination_response`: the start of the body of the answer of a destination other than
+  Infrahub to a failed write, read from the typed response of the HTTP error. Never the address,
+  the request or a header.
+- the validation message that the cause of a read quotes when a record failed an adapter's
+  model (`SideLoadError.invalid_record`): Pydantic's message of the first error, read without
+  the input value.
 """
 
 from __future__ import annotations
@@ -29,9 +41,9 @@ from infrahub_sdk.exceptions import GraphQLError, ServerNotReachableError, Serve
 
 from infrahub_sync import RecordLoadError, TransformError
 from infrahub_sync.adapter_files.loading import AdapterLoadError, AdapterLoadStepError
-from infrahub_sync.client.models import MAX_FAILURE_CAUSE_TEXT, MAX_FAILURE_NAME_TEXT
+from infrahub_sync.client.models import MAX_DESTINATION_RESPONSE_TEXT, MAX_FAILURE_CAUSE_TEXT, MAX_FAILURE_NAME_TEXT
 from infrahub_sync.configuration.credentials import CredentialConfigurationError
-from infrahub_sync.execution import redact
+from infrahub_sync.execution import json_string_forms, redact, registered_secret_values
 from infrahub_sync.infrahub_errors import (
     MAX_REJECTED_WRITE_MESSAGE,
     MISSING_PERMISSION_STATUS,
@@ -52,7 +64,7 @@ from infrahub_sync.plan.errors import (
     PlanSchemaChangedError,
     PlanVerificationError,
 )
-from infrahub_sync.potenda import SideLoadError
+from infrahub_sync.potenda import InvalidRecord, SideLoadError
 from infrahub_sync.runtime_schema.errors import DestinationSchemaUnavailableError
 from infrahub_sync.service.branch_review import (
     BranchCreateFailedError,
@@ -256,15 +268,75 @@ def _request_error_modules(declarations: ListedDeclarationSource) -> tuple[str, 
     return tuple(prefixes)
 
 
+def _http_response(link: BaseException, request_error_modules: tuple[str, ...]) -> object:
+    """The response of a refused request, from the exception's typed response attribute, else `None`."""
+    if isinstance(link, (requests.HTTPError, httpx.HTTPStatusError)):
+        return link.response
+    if type(link).__name__ == "RequestError" and type(link).__module__.startswith(request_error_modules):
+        return getattr(link, "req", None)
+    return None
+
+
 def _http_status(link: BaseException, request_error_modules: tuple[str, ...]) -> int | None:
     """The HTTP status code of a refused request, from the exception's typed response attribute."""
-    response: object = None
-    if isinstance(link, (requests.HTTPError, httpx.HTTPStatusError)):
-        response = link.response
-    elif type(link).__name__ == "RequestError" and type(link).__module__.startswith(request_error_modules):
-        response = getattr(link, "req", None)
-    status = getattr(response, "status_code", None)
+    status = getattr(_http_response(link, request_error_modules), "status_code", None)
     return status if isinstance(status, int) and not isinstance(status, bool) else None
+
+
+# The most bytes of a destination's answer that are decoded to write `destination_response`. The
+# text is redacted before it is cut to `MAX_DESTINATION_RESPONSE_TEXT`, so a secret that the cut
+# would split is still found whole.
+_RESPONSE_READ_BYTES = 16 * MAX_DESTINATION_RESPONSE_TEXT
+
+
+def _response_body(response: object) -> str | None:
+    """The start of the body of `response`, decoded, else `None` when it has none or cannot be read.
+
+    Reads `content` only: never the request, its address or a header. A streamed `httpx` answer
+    that was never read raises here, and gives `None`.
+    """
+    try:
+        content = getattr(response, "content", None)
+    except Exception:  # noqa: BLE001  # pylint: disable=broad-exception-caught  # The record must not fail.
+        return None
+    if not isinstance(content, (bytes, bytearray)) or not content:
+        return None
+    return bytes(content[:_RESPONSE_READ_BYTES]).decode("utf-8", errors="replace")
+
+
+def destination_response(
+    exc: BaseException,
+    secrets: Sequence[str],
+    *,
+    destination_adapter: str,
+    declarations: ListedDeclarationSource,
+) -> str | None:
+    """The excerpt of the body of a destination's answer to a failed write, else `None` (spec 036, T031).
+
+    Only for a failed write (`OperationApplyFailedError`) to a destination other than Infrahub:
+    a read failure and every Infrahub record keep the values they had. The body is the one of the
+    first HTTP response in the whole cause chain, the one whose status decided the failure type.
+    It is redacted with `secrets` and the registered secret values, in every form JSON writes
+    them, then stripped of control characters and capped at `MAX_DESTINATION_RESPONSE_TEXT`.
+    """
+    if destination_adapter == APPLY_DESTINATION_ADAPTER:
+        return None
+    if not any(isinstance(link, OperationApplyFailedError) for link in cause_chain(exc, follow_context=False)):
+        return None
+    request_error_modules = _request_error_modules(declarations)
+    response = next(
+        (
+            found
+            for found in (_http_response(link, request_error_modules) for link in cause_chain(exc))
+            if found is not None
+        ),
+        None,
+    )
+    body = None if response is None else _response_body(response)
+    if body is None:
+        return None
+    redacted = redact(body, json_string_forms((*secrets, *registered_secret_values())))
+    return quotable_text(redacted, limit=MAX_DESTINATION_RESPONSE_TEXT) or None
 
 
 def _transport_failure_type(
@@ -1014,6 +1086,40 @@ def _node_kind(classified: _Classified, written: Any, exc: BaseException) -> str
     return None
 
 
+def _invalid_read(exc: BaseException) -> InvalidRecord | None:
+    """The summary of the validation error of a side read (`SideLoadError.invalid_record`), else `None`."""
+    side = next((link for link in cause_chain(exc, follow_context=False) if isinstance(link, SideLoadError)), None)
+    invalid = None if side is None else getattr(side, "invalid_record", None)
+    return invalid if isinstance(invalid, InvalidRecord) else None
+
+
+def _invalid_read_template(invalid: InvalidRecord, system: dict[str, str] | None) -> _Template:
+    """The cause and the next action of a read that stopped at a record that failed an adapter's model.
+
+    The failure keeps the type `internal_error` (spec 036, T031): the cause names the kind, the
+    field, Pydantic's message and code of the first error, and how many other errors there are.
+    """
+    kind = _name(invalid.kind) or "an unknown kind"
+    cause = f"{_where(system)} could not be read: a record of kind {kind} failed the validation"
+    field = _name(invalid.field)
+    if field:
+        cause += f" of field {field}"
+    if invalid.message:
+        cause += f": {invalid.message}"
+    error_type = _name(invalid.error_type)
+    if error_type:
+        cause += f" ({error_type})"
+    others = invalid.count - 1
+    if others > 0:
+        cause += f"; {others} more validation error{'s' if others > 1 else ''}"
+    adapter = system["adapter"] if system else "the system"
+    return (
+        cause,
+        f"Correct that {kind} data in {adapter}, or ask an Adapter Manager to install an adapter version that "
+        f"reads it, {_PLAN_AGAIN}",
+    )
+
+
 def failure_record(
     stage: str,
     exc: BaseException,
@@ -1044,7 +1150,11 @@ def failure_record(
 
     The failure type comes from the fixed table of research R12. The values come from typed
     attributes, HTTP status codes and Infrahub's own description of a rejected write, never from
-    the text of an exception (FR-019). The function does not raise: any value of an unexpected
+    the text of an exception (FR-019). Two texts of another system are quoted, redacted and
+    capped (spec 036, T031): `destination_response`, the start of the body of the answer of a
+    destination other than Infrahub to a failed write, and, for an `internal_error` whose side
+    read stopped at a record that failed an adapter's model, Pydantic's message of the first
+    error in the cause, with `node_kind` and `field` set from that error. The function does not raise: any value of an unexpected
     shape is recorded as `None`. The failure type does not depend on `stage`: the caller records
     the stage, and the same error means the same failure in every stage. `declarations` is what
     `failure_class` takes.
@@ -1055,13 +1165,13 @@ def failure_record(
     written = rejected_write(exc) if failure_type == "destination_rejected_write" else None
     link = classified.link
     field_name = _name(getattr(link, "field", None)) if isinstance(link, (RecordLoadError, TransformError)) else None
+    destination = _name(destination_adapter) or APPLY_DESTINATION_ADAPTER
+    invalid = _invalid_read(exc) if failure_type == "internal_error" else None
     fields: dict[str, Any] = {
         "failure_type": failure_type,
-        "system": _system(
-            exc, failure_type, destination_adapter=_name(destination_adapter) or APPLY_DESTINATION_ADAPTER
-        ),
+        "system": _system(exc, failure_type, destination_adapter=destination),
         "error_code": written.error_code if written else None,
-        "node_kind": _node_kind(classified, written, exc),
+        "node_kind": _name(invalid.kind) if invalid else _node_kind(classified, written, exc),
         "attribute": written.attribute if written else None,
         "infrahub_message": (
             quotable_text(
@@ -1072,7 +1182,7 @@ def failure_record(
         if written and written.message
         else None,
         "record": _record_reference(link),
-        "field": field_name,
+        "field": _name(invalid.field) if invalid else field_name,
         "active_run_id": _name(active_run_id) if failure_type == "write_guard_contended" else None,
     }
     # The status code of a failed HTTP write fills the cause; it is not a field of the record.
@@ -1081,7 +1191,14 @@ def failure_record(
         resumable=resumable,
         link=link,
     )
+    if invalid is not None and cause is None:
+        cause, next_action = _invalid_read_template(invalid, fields["system"])
     recorded = dict(fields)
+    # Set only when there is an answer to quote, as `cause` is: every key of `FAILURE_RECORD_KEYS`
+    # is set on every record, and a record of any other failure keeps the keys it had.
+    answer = destination_response(exc, secrets, destination_adapter=destination, declarations=declarations)
+    if answer is not None:
+        recorded["destination_response"] = answer
     if cause:
         recorded["cause"] = _recordable(cause, secrets)
     if next_action:

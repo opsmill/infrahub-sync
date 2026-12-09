@@ -10,6 +10,7 @@ from operator import methodcaller
 from typing import TYPE_CHECKING, Any, cast
 
 import httpx
+import pydantic
 import requests
 import structlog
 
@@ -130,26 +131,81 @@ def _configured_destination(config: SyncInstance | None) -> str | None:
     return name if isinstance(name, str) and name else None
 
 
+@dataclass(frozen=True, slots=True)
+class InvalidRecord:
+    """The first error of a read whose record failed the validation of an adapter's model (spec 036, T031).
+
+    - `kind`: the title of the model, the kind of the record for an adapter's node model.
+    - `field`: the location of the first error, its parts joined with dots.
+    - `error_type`: Pydantic's code of the first error, such as `string_type`.
+    - `message`: Pydantic's message of the first error. It is written from the model, not from
+      the input value, except for a validator that puts the value in its own message.
+    - `count`: the number of errors of the validation.
+
+    No field holds the input value: the summary is read with `include_input=False`.
+    """
+
+    kind: str | None
+    field: str | None
+    error_type: str | None
+    message: str | None
+    count: int
+
+
+def validation_summary(exc: BaseException) -> InvalidRecord | None:
+    """The summary of the first Pydantic validation error in the cause chain of `exc`, else `None`.
+
+    Reads the typed attributes of the error only (`title`, `error_count()`, `errors()` without the
+    input, the context or the address of its documentation), never its text, which holds the input
+    value. Any value of an unexpected shape gives `None`.
+    """
+    error = next((link for link in cause_chain(exc) if isinstance(link, pydantic.ValidationError)), None)
+    if error is None:
+        return None
+    try:
+        details = error.errors(include_url=False, include_context=False, include_input=False)
+        count = error.error_count()
+        title = error.title
+    except Exception:  # noqa: BLE001  # pylint: disable=broad-exception-caught  # A summary must not fail the read's error.
+        return None
+    first = details[0] if details else {}
+    location = first.get("loc")
+    field = ".".join(str(part) for part in location) if isinstance(location, tuple) and location else None
+    message, error_type = first.get("msg"), first.get("type")
+    return InvalidRecord(
+        kind=title if isinstance(title, str) and title else None,
+        field=field,
+        error_type=error_type if isinstance(error_type, str) and error_type else None,
+        message=message if isinstance(message, str) and message else None,
+        count=count if isinstance(count, int) else len(details),
+    )
+
+
 class SideLoadError(ValueError):
     """Reading one side of the sync failed (spec 007 research R12).
 
     `role` is `source` or `destination`, and `adapter` the adapter name the sync configuration
     declares, else the adapter's type. The error that stopped the read is kept as `__cause__`.
+    `invalid_record` is the summary of a Pydantic validation error in that cause chain, when the
+    read failed because a record did not match an adapter's model (spec 036, T031), else `None`.
     A subclass of `ValueError`, so every handler that matches `ValueError` still matches it.
     """
 
-    def __init__(self, message: str, *, role: Side, adapter: str) -> None:
+    def __init__(self, message: str, *, role: Side, adapter: str, invalid_record: InvalidRecord | None = None) -> None:
         super().__init__(message)
         self.role: Side = role
         self.adapter = adapter
+        self.invalid_record = invalid_record
 
     def __reduce__(self) -> tuple[Any, ...]:
         # Keep the named attributes when the error is pickled, as it is across a process boundary.
-        return (_rebuild_side_load_error, (str(self), self.role, self.adapter))
+        return (_rebuild_side_load_error, (str(self), self.role, self.adapter, self.invalid_record))
 
 
-def _rebuild_side_load_error(message: str, role: Side, adapter: str) -> SideLoadError:
-    return SideLoadError(message, role=role, adapter=adapter)
+def _rebuild_side_load_error(
+    message: str, role: Side, adapter: str, invalid: InvalidRecord | None = None
+) -> SideLoadError:
+    return SideLoadError(message, role=role, adapter=adapter, invalid_record=invalid)
 
 
 def _admits_records(adapter: Adapter) -> bool:
@@ -825,7 +881,10 @@ class Potenda:
             self._end_read(side_name, SideReadReport(succeeded=False, error_class=type(exc).__name__))
             msg = f"An error occurred while loading {adapter}: {exc!s}"
             raise SideLoadError(
-                msg, role=side_name, adapter=_side_adapter_name(self.config, side_name, adapter)
+                msg,
+                role=side_name,
+                adapter=_side_adapter_name(self.config, side_name, adapter),
+                invalid_record=validation_summary(exc),
             ) from exc
         finally:
             if not completed:

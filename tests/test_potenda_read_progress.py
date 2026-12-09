@@ -13,8 +13,9 @@ from typing import TYPE_CHECKING, ClassVar
 
 import pytest
 from diffsync import Adapter, DiffSyncModel
+from pydantic import BaseModel, ValidationError
 
-from infrahub_sync.potenda import Potenda, SideLoadError
+from infrahub_sync.potenda import InvalidRecord, Potenda, SideLoadError
 from infrahub_sync.potenda.read_progress import SideReadReport
 
 if TYPE_CHECKING:
@@ -328,3 +329,58 @@ def test_a_side_load_error_keeps_its_fields_when_pickled() -> None:
     copy = pickle.loads(pickle.dumps(error))  # noqa: S301 - the bytes come from this test
 
     assert (str(copy), copy.role, copy.adapter) == (str(error), "source", "netbox")
+    assert copy.invalid_record is None
+
+
+class InfraBGPPeerGroup(BaseModel):
+    """The model of a destination record whose `status` the adapter reads as a string."""
+
+    name: str
+    status: str
+
+
+def _validation_error() -> ValidationError:
+    """The error of the first live run of spec 036 (T031): a choice answered as `{value, label}`."""
+    try:
+        InfraBGPPeerGroup(name="group", status={"value": _SECRET_DETAIL, "label": "Enabled"})  # ty: ignore[invalid-argument-type]
+    except ValidationError as error:
+        return error
+    msg = "the model accepted the record"
+    raise AssertionError(msg)
+
+
+@pytest.mark.parametrize("wrapped", [False, True], ids=["raised", "wrapped-by-the-adapter"])
+def test_a_record_that_fails_validation_names_its_kind_field_and_message_but_not_its_value(*, wrapped: bool) -> None:
+    """Spec 036 T031: the summary of the validation error travels with the error, never the input value."""
+    cause: BaseException = _validation_error()
+    if wrapped:
+        outer = RuntimeError(f"the adapter could not load a record: {cause}")
+        outer.__cause__ = cause
+        cause = outer
+    ptd = _engine(_FakeAdapter(devices=1), _FakeAdapter(error=cause), top_level=["DcimDevice"], concurrent_load=False)
+
+    with pytest.raises(SideLoadError) as excinfo:
+        ptd.load_both_sides()
+
+    invalid = excinfo.value.invalid_record
+    assert invalid == InvalidRecord(
+        kind="InfraBGPPeerGroup",
+        field="status",
+        error_type="string_type",
+        message="Input should be a valid string",
+        count=1,
+    )
+    copy = pickle.loads(pickle.dumps(excinfo.value))  # noqa: S301 - the bytes come from this test
+    assert copy.invalid_record == invalid
+    assert _SECRET_DETAIL not in repr(invalid)
+
+
+def test_a_read_failure_without_a_validation_error_names_no_invalid_record() -> None:
+    ptd = _engine(
+        _FakeAdapter(), _FakeAdapter(error=ConnectionError(_SECRET_DETAIL)), top_level=[], concurrent_load=False
+    )
+
+    with pytest.raises(SideLoadError) as excinfo:
+        ptd.load_both_sides()
+
+    assert excinfo.value.invalid_record is None

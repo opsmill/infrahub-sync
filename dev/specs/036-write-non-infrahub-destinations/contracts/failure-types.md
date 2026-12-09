@@ -36,3 +36,15 @@ The operator message names the planned operation, the destination adapter, the H
 type, for example: `Applying operation 'op-0007' of run 'r1' to the destination failed with peeringmanager answered
 HTTP 422 (HTTPError).` It never contains the response body, a request header, a token, or `str()` of an exception
 that a destination other than Infrahub raises, even when Sync defines its class (constitution VI).
+
+## Body of the answer (added after T031)
+
+The live run of T031 showed that the status code alone does not say what to correct: Peering Manager answered a
+create with `400 {"local_autonomous_system":["This field is required."]}`, and neither the run record nor the worker
+log held that answer ([quickstart-results.md](../quickstart-results.md), second run, step 6). The failure record of
+a failed write to a destination other than Infrahub now holds `destination_response`: the start of the body of the
+answer, read from the typed response of the HTTP error, at most 1,000 characters. The worker replaces the run's
+credential values in it, raw and in the forms JSON writes them, removes control characters, and logs the same text.
+The record never holds the address, the request or a header. The operator message above is unchanged. See the
+amendment of 2026-12-09 to
+[ADR 0021](../../../adr/0021-a-failure-record-holds-a-structured-cause.md).

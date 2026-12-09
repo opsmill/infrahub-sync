@@ -2023,6 +2023,10 @@ def _failure_lines(failure: Mapping[str, Any], record: StageFailureResource | No
         yield f"active run: {record.active_run_id}"
     if record.infrahub_message:
         yield f"Infrahub message: {record.infrahub_message}"
+    if record.destination_response:
+        # The start of the body of the answer of a destination other than Infrahub to a failed
+        # write, redacted and capped by the worker (spec 036, T031).
+        yield f"destination response: {record.destination_response}"
     if record.record is not None:
         reference = record.record
         identity = _identity_text(reference.identity or {})

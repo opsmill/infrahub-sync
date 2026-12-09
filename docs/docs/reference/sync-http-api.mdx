@@ -1985,8 +1985,17 @@ is `null` or absent:
   `destination_rejected_write` from Infrahub. For a write that the destination answered with an
   HTTP status other than 401 or 403, `node_kind` is the kind of the failed operation and the other
   three fields are `null`.
+- `destination_response`: for a failed write to a destination other than Infrahub that answered
+  with an HTTP status, the start of the body of that answer, at most 1,000 characters. The worker
+  replaces the run's credential values with `***`, also in the form JSON writes them, removes
+  control characters, and logs the same text. It never holds the address, the request or a
+  header. The key is absent from the record of every other failure, and of every failure of an
+  Infrahub destination.
 - `record` and `field`: the source record (`kind`, `identity`, `source_id`) and the field that a
-  load or transform failure names.
+  load or transform failure names. For an `internal_error` whose side read stopped at a record
+  that failed the validation of the adapter's model, `node_kind` is the model's name, `field` is
+  the location of the first error, and `cause` quotes the validation message of that error,
+  without the value that failed it.
 - `operations_total` and `failed_operation_detail`: for a stopped apply, the number of
   operations in the plan, and the `action`, `kind` and `identity` of the failed operation.
 - `reason`, `adapter` and `findings`: for `adapter_unavailable`, the cause code, the adapter

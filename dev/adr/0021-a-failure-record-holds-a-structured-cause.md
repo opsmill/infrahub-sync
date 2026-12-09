@@ -1,7 +1,7 @@
 # 21. A run's failure record holds a structured cause built from allowlisted fields
 
 **Status**: Accepted
-**Date**: 2026-11-12, amended 2026-11-23 (see [Amendment, 2026-11-23](#amendment-2026-11-23-a-write-that-could-not-take-the-write-lock))
+**Date**: 2026-11-12, amended 2026-11-23 (see [Amendment, 2026-11-23](#amendment-2026-11-23-a-write-that-could-not-take-the-write-lock)) and 2026-12-09 (see [Amendment, 2026-12-09](#amendment-2026-12-09-the-answer-of-a-destination-other-than-infrahub-and-a-failed-validation))
 **Source**: `dev/specs/archive/007-plan-problem-reporting/spec.md` (FR-014 to FR-020, FR-029, FR-030),
 `dev/specs/archive/007-plan-problem-reporting/research.md` (R12, R13, R14),
 `dev/specs/archive/007-plan-problem-reporting/data-model.md` ("Stage failure record additions")
@@ -134,3 +134,34 @@ Consequences of the amendment:
 - A write that takes the lock does no extra work. The lookup runs only after a lock timeout: one
   query on the waiting session, limited to 2 seconds and accepted only when it returns exactly
   one row, and one read of the run records.
+
+### Amendment, 2026-12-09: the answer of a destination other than Infrahub and a failed validation
+
+The live run of spec 036 against the Peering Manager demo (T031 in
+`dev/specs/036-write-non-infrahub-destinations/quickstart-results.md`) showed two failures that the
+record could not explain:
+
+- Peering Manager refused a create with `400 {"local_autonomous_system":["This field is required."]}`.
+  The record held `destination_rejected_write` and the status code, but not the field that
+  Peering Manager named, and the worker log did not hold it either.
+- The destination read stopped at a record that failed the validation of the adapter's model. The
+  record held `internal_error` with no cause; only the worker log held Pydantic's message.
+
+The record may now quote two texts of another system. Both are redacted with the run's secrets,
+in every form JSON writes them, stripped of control characters and capped. Their protection
+therefore depends on that redaction, which this record rejected for error text in general:
+
+- **`destination_response`.** The start of the body of the answer of a destination other than
+  Infrahub to a failed write, read from the typed response of the HTTP error (`requests`,
+  `httpx`, or the `req` of a vendor `RequestError`), at most 1,000 characters. The record never
+  holds the address, the request or a header. The worker logs the same excerpt. A read failure,
+  and every record of an Infrahub destination, keep the values they had: Infrahub's own message
+  is `infrahub_message`.
+- **The validation message of a read.** When a side read stops at a Pydantic validation error,
+  `SideLoadError.invalid_record` keeps the title of the model, the location, the code and the
+  message of the first error, and the number of errors, read without the input value. The failure
+  type stays `internal_error`; `node_kind` and `field` take the title and the location, and a
+  template fills the cause with them and quotes the message. A validator that writes the input
+  value into its own message (`value_error`) puts that value in the message.
+
+The failure types and their classification do not change.

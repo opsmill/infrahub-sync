@@ -2181,7 +2181,10 @@ def _failure_evidence(  # pylint: disable=too-many-arguments
         # kind, attribute and own message of a rejected write, the kind, record and field a
         # typed Sync error names, the apply progress) and fixed template text filled with them.
         # It never holds the text of any other error: an adapter's, an HTTP library's or a
-        # parser's text can carry an address, a header or a credential.
+        # parser's text can carry an address, a header or a credential. Spec 036 (T031) quotes two
+        # texts of another system, redacted and capped: the start of the body of a destination's
+        # answer to a failed write (`destination_response`), and Pydantic's message of the first
+        # error of a read whose record failed an adapter's model, in `cause`.
         "cause_type": None if exc.__cause__ is None else type(exc.__cause__).__name__,
     }
     if isinstance(exc, UnsupportedSyncStoreError):
@@ -2207,6 +2210,16 @@ def _failure_evidence(  # pylint: disable=too-many-arguments
             destination_adapter=destination_adapter,
         )
     )
+    answer = evidence.get("destination_response")
+    if answer:
+        # The destination's own reason for refusing the write, which the HTTP error's text does not
+        # hold (spec 036, T031). Already redacted, stripped of control characters and capped.
+        logger.warning(
+            "the destination %s answered the failed write of the %s stage with: %s",
+            destination_adapter or APPLY_DESTINATION_ADAPTER,
+            stage,
+            answer,
+        )
     if stage in ("verify", *_SAVED_PLAN_WRITE_STAGES):
         # The pre-write check a verify or an apply failed on, by name, so an operator reads
         # which check refuses the apply, and both stages name the same one (SC-004). Both

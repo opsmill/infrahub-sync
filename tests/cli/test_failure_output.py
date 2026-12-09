@@ -189,6 +189,87 @@ def test_infrahub_message_is_printed_with_its_control_characters_made_visible(
     assert "Infrahub message: planned\\x1b[2J is not valid" in _block(output, "apply")
 
 
+_IXP_REFUSED_CAUSE = "The destination (peeringmanager) rejected a write to InfraIXP (HTTP 400)"
+_IXP_REFUSED_NEXT_ACTION = "Correct the source data or the configuration, then plan again."
+
+
+def _refused_ixp(answer: str) -> dict[str, Any]:
+    """The record of the second live run of spec 036 (T031): Peering Manager refused a create."""
+    return {
+        "stage": "apply",
+        "outcome": "ambiguous",
+        "error_type": "OperationApplyFailedError",
+        "cause_type": "HTTPError",
+        "failure_type": "destination_rejected_write",
+        "system": {"role": "destination", "adapter": "peeringmanager"},
+        "error_code": None,
+        "node_kind": "InfraIXP",
+        "attribute": None,
+        "infrahub_message": None,
+        "destination_response": answer,
+        "cause": _IXP_REFUSED_CAUSE,
+        "next_action": _IXP_REFUSED_NEXT_ACTION,
+    }
+
+
+def test_a_refused_write_prints_the_answer_of_the_destination(client: MagicMock) -> None:  # noqa: F811
+    answer = '{"local_autonomous_system":["This field is required."]}'
+
+    lines = _block(_failed_command(client, "apply", _refused_ixp(answer)), "apply")
+
+    assert lines == [
+        "apply failed: OperationApplyFailedError",
+        "failure type: destination_rejected_write (destination peeringmanager)",
+        f"cause: {_IXP_REFUSED_CAUSE}",
+        f"destination response: {answer}",
+        f"hint: {_IXP_REFUSED_NEXT_ACTION}",
+    ]
+
+
+def test_the_answer_of_the_destination_is_printed_with_its_control_characters_made_visible(
+    client: MagicMock,  # noqa: F811 - the imported fixture.
+) -> None:
+    output = _failed_command(client, "apply", _refused_ixp("bad\x1b[2J value"))
+
+    assert "\x1b" not in output
+    assert "destination response: bad\\x1b[2J value" in _block(output, "apply")
+
+
+def test_a_read_that_failed_validation_prints_its_cause_and_field(client: MagicMock) -> None:  # noqa: F811
+    """The first live run of spec 036 (T031): the cause names the kind, the field and the message."""
+    cause = (
+        "The destination (peeringmanager) could not be read: a record of kind InfraBGPPeerGroup failed the "
+        "validation of field status: Input should be a valid string (string_type)"
+    )
+    next_action = (
+        "Correct that InfraBGPPeerGroup data in peeringmanager, or ask an Adapter Manager to install an adapter "
+        "version that reads it, then plan again."
+    )
+    failure = {
+        "stage": "plan",
+        "outcome": "failed",
+        "error_type": "SideLoadError",
+        "cause_type": "ValidationError",
+        "failure_type": "internal_error",
+        "system": {"role": "destination", "adapter": "peeringmanager"},
+        "node_kind": "InfraBGPPeerGroup",
+        "field": "status",
+        "destination_response": None,
+        "cause": cause,
+        "next_action": next_action,
+    }
+
+    lines = _block(_failed_command(client, "plan", failure), "plan")
+
+    assert lines == [
+        "plan failed: SideLoadError",
+        "failure type: internal_error (destination peeringmanager)",
+        f"cause: {cause}",
+        "field: status",
+        f"hint: {next_action}",
+    ]
+
+
 _CONTENDED_CAUSE = (
     "Sync run service-run-0 was writing to this configuration and held its write guard when this write's "
     "wait for the guard ended, so this write did not start and changed nothing"
