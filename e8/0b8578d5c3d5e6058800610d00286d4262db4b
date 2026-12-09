@@ -1,0 +1,24 @@
+dev/specs/docs/introduction-interfaces.md
+  s_902467517a6b7a::t_4581dea81fa5a5 1-129
+dev/specs/docs/introduction-architecture.md
+  s_902467517a6b7a::t_356baf43793c5c 1-15,17-127
+  s_902467517a6b7a::t_bec1dba69c8793 16
+dev/specs/docs/introduction-how-it-works.md
+  s_902467517a6b7a::t_37d0cf88a14f70 1-146
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "e80b8578d5c3d5e6058800610d00286d4262db4b",
+  "prompts": {},
+  "sessions": {
+    "s_902467517a6b7a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c2d4ca53-1788-4aa1-8861-dfc9f654507c",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
