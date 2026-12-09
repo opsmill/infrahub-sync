@@ -527,7 +527,11 @@ export function RunPage({ runId }: { runId: string }) {
   const changes = changesState(run, hasPlan, planExpired, counts);
   // The branch the run writes to, even when the run records none, as the Apply dialog resolves it.
   // A destination without branches (not Infrahub) has none.
-  const writesTo = writeBranchOf(run.destination_branch, destination);
+  const writesTo = writeBranchOf(
+    run.destination_branch,
+    destination,
+    download.plan?.destination_branch
+  );
   const planRequest: PlanRequest = {
     data: download.plan,
     error: download.error,

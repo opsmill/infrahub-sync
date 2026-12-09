@@ -36,6 +36,12 @@ describe("writeBranchOf", () => {
     expect(writeBranchOf("review-1", infrahubOnDev)).toBe("review-1");
   });
 
+  it("returns the branch the saved plan records when the run records none", () => {
+    expect(writeBranchOf(null, infrahubOnDev, "planned-1")).toBe("planned-1");
+    expect(writeBranchOf("review-1", infrahubOnDev, "planned-1")).toBe("review-1");
+    expect(writeBranchOf(null, infrahubOnDev, null)).toBe("dev");
+  });
+
   it("returns no branch until the destination is read", () => {
     expect(writeBranchOf(null, undefined)).toBeNull();
   });
