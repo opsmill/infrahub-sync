@@ -1,0 +1,21 @@
+tests/product_store/test_destination_check_jobs.py
+  s_0d23ea8744f689::t_cc6ccc079b7198 411-436
+infrahub_sync/product_store/destination_checks.py
+  s_0d23ea8744f689::t_1e0284f693d870 116-118,291-293
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "dc2128bfae25a26c74c131f1b69c1a0b0e251436",
+  "prompts": {},
+  "sessions": {
+    "s_0d23ea8744f689": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5e430f5b-a0de-4ff1-8af8-4f2a92870eaa",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
