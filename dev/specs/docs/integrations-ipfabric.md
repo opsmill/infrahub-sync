@@ -155,6 +155,71 @@ Current page, `docs/docs/integrations/ipfabric.mdx`, 139 lines, section by secti
   tutorial is in scope; `03-patterns/hub-and-spokes.md`, `03-patterns/hub-and-spoke-scope.md` and
   `03-patterns/tutorial-extraction.md`, because the recommended pattern is a single page.
 
+### Decisions after the outline (2026-12-09)
+
+The user's answers, applied while drafting:
+
+- Install from `opsmill/infrahub-sync-adapters` at `main` (`ed49176`, which declares version 1.0.1), with
+  a TODO comment on the tag name. The page names no branch. The adapter code at `ed49176` matches
+  the copy cited above at `68f8c6c`, apart from comments and the version number.
+- Open question 1 (token permissions) and open question 5 (private certificate authority): TODO
+  comments in the page, with no guess.
+- Open question 2: a 3.0 example package now exists at `examples/ipfabric_to_infrahub_v3/`. It is a
+  new directory because the V2 `config.yml` stays unchanged, and
+  `tests/cli/test_parity_and_closure.py`:483–491 requires each `package.yml` to sit next to a
+  `config.yml` with the same configuration.
+- Open question 4: the page describes the source role of version 1.0.1 only.
+- Environment variables for running outside a registered sync are not mentioned.
+- `failure_cause.py` is not changed; open question 7 goes to the backlog.
+
+Changes from the outline made while drafting:
+
+- Section 5 links to the new package instead of the conversion steps.
+- Section 3 has the install commands from `managing-adapters.mdx`:154–160 and 252–256.
+- Section 9 no longer has a certificate row; a TODO comment in "Settings" replaces it.
+- The device mapping example leaves out `fqdn` and `version` to keep it short; the full mapping is in the package.
+- Open questions 8 (`speed`) and 9 (comments about versions before 7) are settled differently. The
+  `speed` behavior is documented as a limit and stays an open question in the PR description. The
+  comments about versions before 7 were left out of the new package and remain in the V2 file.
+
+### Pre-PR audit (Step 9)
+
+- **Factual pass:** I re-read the page against `adapter.py` and `infrahub-sync-adapter.json` at `ed49176`,
+  against `managing-adapters.mdx`, `credentials.mdx`:41–56 and `running-a-sync.mdx`:340–344, and
+  against the IP Fabric 8.2.0 library.
+    - One finding, fixed: `ipfabric.mdx`, "Store the IP Fabric token", said the worker passes the token
+      to IP Fabric. The worker gets the value from the Sync API and gives it to the adapter
+      (`infrahub-sync-adapter.json`:14–21).
+    - One finding, fixed: the destination address in the example block now matches the package.
+- **Placement:** the page path and sidebar entry match the outline (`docs/sidebars.ts`:43). The
+  example is under `examples/`, as the user decided.
+- **Customer data:** no customer or personal names, hostnames or addresses in the page, the example,
+  the checks file or the PR body. The addresses used are `example.com` and `localhost`.
+- **Voice and naturalness:** the subject walk lists 64 sentences and 18 were rewritten; the verb walk
+  lists 32 verbs, 3 replaced and 1 removed (`dev/specs/docs/integrations-ipfabric.checks.md`). I read
+  the page through once for naturalness; five "Limits" items start with "The adapter", kept as a list.
+- **Terminology:** "sync configuration" in prose, `package.yml` for the file, "stored credential",
+  "Credential Manager" and "Adapter Manager" as `credentials.mdx` and `managing-adapters.mdx` name them.
+  Identifiers were checked against the declaration and the code.
+- **Corrections ledger:** no user corrections.
+- **Overview content:** the opening says what the adapter reads; the second paragraph names the
+  situation, marked as reasoned. The page has no paths to choose between.
+- **Thin input:** the reader situation and the token permissions are not sourced; both are marked in
+  the page and listed in the PR description.
+- Rules read since the last gate: `02-workflow/step-4-create-files.md`, `01-principles/voice-and-tone.md`,
+  `01-principles/actors-and-causality.md`, `01-principles/right-altitude.md`, `01-principles/explain-and-describe.md`,
+  `01-principles/steps-vs-sections.md`, `01-principles/failure-modes.md`, `01-principles/checking-prose.md`,
+  `_checklist.md`, `02-workflow/step-6-build-verify.md`, `02-workflow/step-8-cross-reference.md`,
+  `02-workflow/step-5-sidebar.md`, `02-workflow/step-7-redirects.md`, `01-principles/audit-rigor.md`,
+  `01-principles/spec-drift.md`, `02-workflow/step-9-pre-pr-audit.md`.
+
+### PR description (Step 10)
+
+- Written to `dev/specs/docs/integrations-ipfabric.pr.md`. The repository has no PR template, so it
+  uses the skill's headings. It lists 6 open questions, the out-of-scope items and the verification
+  counts. No pull request is opened.
+- Rules read since the last gate: `02-workflow/step-10-pr-description.md`, `02-workflow/step-11-lint-commit-push.md`.
+
 ## Page outline
 
 Title: "IP Fabric adapter" (unchanged). Opening: what the adapter reads, not the word "use". Length:
