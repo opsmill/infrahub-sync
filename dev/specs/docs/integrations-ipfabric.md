@@ -103,8 +103,11 @@ Current page, `docs/docs/integrations/ipfabric.mdx`, 139 lines, section by secti
      (`infrahub_sync/configuration/validation.py`:65, 467). The outline states this for version 1.0.0
      and does not say the adapter will never be a destination ([plan][plan], line 1077).
   3. **Example.** The plan asks for a 3.0 example with a link ([plan][plan], line 1051). None exists:
-     the adapter repository has examples for `infrahub` and `netbox_to_infrahub` only, and this
-     repository has the V2 `config.yml`. Open question 2.
+     the adapter repository has examples for `infrahub` and `netbox_to_infrahub` only. This
+     repository's `examples/ipfabric_to_infrahub/` holds the V2 `config.yml` (221 lines) and two
+     directories, `infrahub/` and `ipfabricsync/`, each with `sync_adapter.py` and `sync_models.py`
+     (generated V2 Python code that imports `infrahub_sync.plugin_loader`). Neither is a 3.0
+     sync configuration. Open question 2.
   4. **Behavior in the code that the plan entry does not list**: see "Limits" and "What Infrahub Sync
      does without the reader" below.
 - Rules read since the last gate: `02-workflow/step-2.5-spec-review.md`, `02-workflow/step-2.7-content-audit.md`,
@@ -183,7 +186,7 @@ Why: the reader checks that the adapter reads the records they need before confi
 - \[CLAUDE RECOMMENDED – based on the guide entry and "Choose an adapter" line 20\] It fits a team
   that runs IP Fabric discovery and wants the devices, interfaces, VLANs, VRFs, prefixes and
   addresses IP Fabric found as nodes in Infrahub. The list of kinds is from the example mapping
-  (`examples/ipfabric_to_infrahub/config.yml`:31–215). No source describes the situation
+  (`examples/ipfabric_to_infrahub/config.yml`:31–221). No source describes the situation
   ([plan][plan], line 2566). Link to "Build inventory from IP Fabric or Slurp'it" for the whole
   scenario.
 
@@ -204,15 +207,17 @@ first sync ([plan][plan], lines 1041–1043, corrected by finding 1).
   `uv.lock`:441–442).
 - An active version of `ipfabricsync`, installed by an Adapter Manager or an administrator from Git
   (`managing-adapters.mdx`:25–43, 152). Without one, registration reports `missing-adapter` and a sync
-  is refused with `adapter-not-installed` (current page line 31; `validation.py`:72).
+  is refused with `adapter-not-installed` (current page line 31; `validation.py`:72;
+  `infrahub_sync/adapter_files/loading.py`:134). Not read: `managing-adapters.mdx`:152–257 (the
+  install steps); read it before drafting this item.
 - The additional package index `https://jawah.github.io/urllib3.future/isolation/simple/`, or a mirror
   with the same wheels, in `INFRAHUB_SYNC_RUNTIME_EXTRA_INDEX_URLS` on the Sync API and on each sync
   worker, followed by a restart. Without it the install is refused with `adapter-library-no-wheel`
-  (`managing-adapters.mdx`:333–363; `pyproject.toml`:27–46). One sentence on why: the library
+  (`managing-adapters.mdx`:333–363; `loading.py`:149; `pyproject.toml`:27–46). One sentence on why: the library
   `urllib3-future` on the public index would replace the `urllib3` of Infrahub Sync
   (`pyproject.toml`:27–32).
 - The worker's adapter directory on a mount that allows running compiled code; otherwise a sync is
-  refused with `adapter-unpack-dir-noexec` (`managing-adapters.mdx`:404–409).
+  refused with `adapter-unpack-dir-noexec` (`managing-adapters.mdx`:404–409; `loading.py`:142).
 - Network: the worker reaches the IP Fabric address in `base_url`. Not stated in any source as a
   separate requirement; written as a prerequisite, not as product behavior.
 
@@ -223,10 +228,12 @@ Why: an administrator creates the credential before the sync configuration can b
 
 - One field: `token`, an IP Fabric API token. The worker puts it in the `auth` setting
   (`infrahub-sync-adapter.json`:14–21; `credentials.mdx`:90–92).
-- A sync configuration that also writes `auth` in its settings is refused with
-  `inline-credential-value` (`validation.py`:71, 284–307).
+- A block that writes a value in `auth` is refused. When the block names no credential, the finding
+  is `inline-credential-value` (`validation.py`:71, 284–307). When it also names a credential, the
+  docstring says it is refused earlier, when the file is parsed (`validation.py`:289–291); the code
+  and message of that refusal are not known yet. Find them before drafting.
 - Who creates it, with a link to "Store source credentials" for the commands
-  (`credentials.mdx`:41–56, 100–132). The current page names "Credential Manager" (line 88); the
+  (`credentials.mdx`:100–132; lines 41–56, on which accounts can create one, are not read yet). The current page names "Credential Manager" (line 88); the
   role name follows `credentials.mdx`.
 - The IP Fabric permissions the token needs: not known (open question 1).
 
@@ -261,7 +268,7 @@ Why: the reader writes the mapping from IP Fabric's own table paths and column n
 
 - The device mapping from the example file, with `reference: ChoiceDeviceType`
   (`config.yml`:90–116).
-- A list of the tables the example reads and the kind each fills (`config.yml`:31–215):
+- A list of the tables the example reads and the kind each fills (`config.yml`:31–221):
   `tables/inventory/sites` → `LocationGeneric`; `tables/inventory/summary/vendors` → `OrganizationGeneric`;
   `tables/inventory/summary/platforms` → `InfraPlatform`; `tables/inventory/summary/models` → `ChoiceDeviceType`;
   `tables/inventory/os-version-consistency/platforms` → `InfraNOSVersion`; `tables/inventory/devices` → `InfraDevice`;
@@ -296,6 +303,10 @@ Each item is from the code; none is on the current page.
   `tables/inventory/pn` (`adapter.py`:29–33, 86).
 - Two rows with the same identifier values are reported as `duplicate_source_identity`
   (`adapter.py`:77–83).
+- A device that is in Infrahub and no longer in the latest snapshot stays in Infrahub. The plan
+  lists a delete for it, and apply never executes a delete (`docs/docs/plan-and-apply/running-a-sync.mdx`:340–344).
+  The page states this because the adapter reads only the latest snapshot, so a device missing from
+  one discovery appears as a delete. Link to "Deletes in a plan".
 
 ### 9. Troubleshooting
 
@@ -340,16 +351,20 @@ Each item is from the code; none is on the current page.
    allows `source` only ([plan][plan], line 1077 and open question 25).
 5. Does the adapter trust a private certificate authority? The Sync trust store sets
    `REQUESTS_CA_BUNDLE` in every Sync process (`infrahub_sync/service/trust_store.py`:3–18, 38), and
-   the library's HTTP client (`niquests`) reads `REQUESTS_CA_BUNDLE` when `verify` is true
-   (`niquests/sessions.py`:1756–1757 in the adapter's environment). Nobody has tested it
-   ([plan][plan], line 1076).
+   the library's HTTP client (`niquests`) reads `REQUESTS_CA_BUNDLE` when `trust_env` is set on its
+   session and `verify` is `True` or `None` (`niquests/sessions.py`:1748–1757 in the adapter's
+   environment). Whether the `ipfabric` session keeps `trust_env` set is not known, and no test
+   covers it ([plan][plan], line 1076). With `verify_ssl: false`, `niquests` keeps `False` and does
+   not read the variable (same lines), so the problem that `infrahub_sync/adapters/utils.py`:11–18
+   fixes for `requests` does not apply; confirm with the adapter's owner.
 6. Do other `IPF_*` variables on the worker, such as `IPF_TIMEOUT`, change a registered sync? The
    adapter pins only `verify` and `snapshot_id` (`adapter.py`:69–74), and the helper says transport
    settings still come from the environment (`infrahub_sync/configuration/credentials.py`:26–34).
 7. Are IP Fabric connection and timeout failures classified? `infrahub_sync/service/failure_cause.py`:201
    lists `ipfabricsync` under `httpx`, but the locked library uses `niquests` (`ipfabric` 8.2.0
    `api.py`:9), whose exceptions derive from `IOError`, not from the classes in
-   `failure_cause.py`:212–224. This decides what troubleshooting can say about failure types.
+   `failure_cause.py`:212–224. A certificate error set as the `__context__` of a transport error may
+   still be classified (`failure_cause.py`:369). This decides what troubleshooting can say about failure types.
 8. Should the adapter's handling of `speed` (divided by 1000 for any field of that name,
    `adapter.py`:103–104) be documented as a limit, or is it a defect to fix first?
 9. The example mapping's comments mention IP Fabric versions before 7 (`config.yml`:75–76). With
