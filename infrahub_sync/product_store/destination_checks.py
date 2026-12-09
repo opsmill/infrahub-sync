@@ -113,7 +113,9 @@ _REPLACE: Final = (
     "WHERE actor = ? AND state IN ('queued', 'running') AND check_id <> ? AND kind = ? "
     "AND (created_at < ? OR (created_at = ? AND check_id < ?)) AND ("
     "(kind = 'version' AND config_id = ? AND registry_version = ?) OR (kind = 'package' AND package_checksum = ?)) "
-    f"AND EXISTS (SELECT 1 FROM {TABLE} AS newer WHERE newer.check_id = ? AND newer.state IN ('queued', 'running'))"
+    # A newer check replaces unless its submission failed: a fast worker may already have ended it.
+    f"AND EXISTS (SELECT 1 FROM {TABLE} AS newer WHERE newer.check_id = ? "
+    "AND (newer.failure IS NULL OR newer.failure <> 'orchestration_unavailable'))"
 )
 _CLAIM: Final = (
     f"UPDATE {TABLE} SET state = 'running', claimed_at = ?, claim_expires_at = ?, "  # noqa: S608 - module constants only.
@@ -286,8 +288,9 @@ def replace_earlier_checks(cursor: _Cursor, sql: Sql, job: DestinationCheckJob, 
 
     An earlier queued or running check of the same account and the same kind, for the same
     configuration version (or, for an unregistered package, the same package checksum), ends as
-    ``failed``: a worker can no longer claim it, receive its credential or record its result. Nothing
-    changes when ``job`` is no longer open.
+    ``failed``: a worker can no longer claim it, receive its credential or record its result. A
+    ``job`` that a worker already finished still replaces them; nothing changes when ``job`` failed
+    with ``orchestration_unavailable``, because its flow run was never submitted.
     """
     created = stored_time(job.created_at)
     cursor.execute(

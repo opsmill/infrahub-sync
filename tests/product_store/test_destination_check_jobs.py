@@ -408,6 +408,32 @@ def test_an_earlier_check_does_not_replace_a_later_one(projection: ProductProjec
     assert _state(projection, "chk-later") == ("queued", None)
 
 
+@pytest.mark.parametrize("ending", ["done", "failed"])
+def test_a_check_that_a_fast_worker_ended_still_replaces_the_earlier_check(
+    projection: ProductProjection, ending: str
+) -> None:
+    """A worker can finish the new check before the Sync API runs the replacement; the earlier check still ends."""
+    actor = _manager(projection)
+    _submitted(projection, _version_job(actor, "chk-first"))
+    later = _version_job(actor, "chk-later", created_at=_NOW + timedelta(seconds=1))
+    projection.create_destination_check(later, now=_NOW)
+    _claimed(projection, "chk-later")
+    result = {"findings": [], "destination_read": "read"} if ending == "done" else None
+    assert projection.finish_destination_check(
+        "chk-later",
+        worker_id=_WORKER,
+        flow_run_id=_FLOW_RUN,
+        proof=_PROOF,
+        result=result,
+        failure=None if ending == "done" else "credential_unavailable",
+        ended_at=_NOW,
+    )
+
+    assert projection.replace_earlier_destination_checks(later, now=_NOW) == 1
+    assert _state(projection, "chk-first") == ("failed", "replaced")
+    assert _state(projection, "chk-later")[0] == ending
+
+
 def test_a_check_that_ended_replaces_nothing(projection: ProductProjection) -> None:
     actor = _manager(projection)
     _submitted(projection, _version_job(actor, "chk-first"))
