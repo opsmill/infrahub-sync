@@ -2,68 +2,66 @@
 title: Peering Manager adapter
 ---
 
-import ReferenceLink from "../../src/components/Card";
+The Peering Manager adapter reads records from the Peering Manager REST API, so that a sync can create and update the matching nodes in Infrahub. It reads any list endpoint that your sync configuration maps, such as `peering/autonomous-systems`, `peering/communities`, `peering/bgp-groups` or `net/connections`. Choose it when your autonomous systems, Internet Exchange connections, BGP groups, routing policies and communities are recorded in Peering Manager, and you want them as nodes in Infrahub next to the devices and IP addresses you already model.
 
-## Use this adapter
+{/* TODO: confirm the reader situation in the previous sentence with the product owner; no source describes it. */}
 
-In a [configuration package](../mapping/configuration-package.mdx), name `peeringmanager` as the source. Then register the package, create and review a plan, and apply the plan, as described in [Run a sync](../plan-and-apply/running-a-sync.mdx).
+For each mapping entry, the adapter sends one `GET` request to `<url>/<api_endpoint>/<mapping>` and reads the records from the `results` key of the response. Peering Manager returns a related object, such as the Internet Exchange point of a connection, as a nested object with an `id`. With `reference`, the adapter resolves that `id` to the record of the referenced kind that has the same Peering Manager `id`.
 
-The worker gets the values of the stored credential that the block names from the Sync API for each run. For a registered package, it reads no token, username or password from its environment, and address variables do not replace the declared URLs. The environment variables on this page apply only to direct adapter use. See [Credentials](./overview.mdx#credentials).
+## Direction
 
-<!-- vale off -->
-## What is Peering Manager?
-<!-- vale on -->
+Version 1.1.0 of the adapter can be the source of a sync configuration. Registration refuses a sync configuration whose destination is `peeringmanager`, with the finding `adapter-role-mismatch`.
 
-Peering Manager manages and documents the peering sessions and interconnections of a network, including BGP sessions.
+{/* TODO(spec 036): add the destination role when writing to Peering Manager is merged */}
 
-## Requirements
+The repository example [`examples/infrahub_to_peering-manager/`](https://github.com/opsmill/infrahub-sync/tree/main/examples/infrahub_to_peering-manager) is a V2 configuration whose destination is Peering Manager. `infrahub-sync configs convert` refuses it, as [Configurations that the command refuses](../deploy/maintain/v2-to-v3.mdx#configurations-that-the-command-refuses) shows.
 
-The `peeringmanager` adapter is an adapter project of its own, in [`adapters/peeringmanager/`](https://github.com/opsmill/infrahub-sync-adapters/tree/001-adapters-workspace/adapters/peeringmanager) of the `opsmill/infrahub-sync-adapters` repository. The adapter has no vendor client. It builds on the generic REST API adapter of the same repository; see [Shared REST code](./git-runtime.md#shared-rest-code). Sync provides `requests` and the shared REST client of the Sync package.
+## Before you start
 
-A run loads the active version of the Peering Manager adapter. The Sync image carries no `peeringmanager` adapter: an Adapter Manager or an administrator installs a version from Git, as [Manage adapter versions](./managing-adapters.mdx#install-an-adapter-version) describes. `infrahub-sync adapters list` shows the active version. Without an active version, the Sync API refuses to register a configuration whose source names `peeringmanager`, with the finding `missing-adapter`.
+You need four things before the first sync:
 
-A run of a Peering Manager configuration loads the active version of the adapter. While the adapter has no active version, its runs are refused with `adapter-not-installed`.
+- **An installed version of the adapter.** Infrahub Sync includes only the Infrahub adapter. An administrator records the OpsMill adapter repository as an adapter source, and an Adapter Manager or an administrator installs the `peeringmanager` adapter from it. [Manage adapter versions](./managing-adapters.mdx#install-an-adapter-version) describes the install and what it checks.
 
-## Sync directions supported
+  {/* TODO(release): confirm the tag name of this adapter version in opsmill/infrahub-sync-adapters */}
 
-- Peering Manager → Infrahub
+  ```bash
+  infrahub-sync adapters sources create opsmill --public --address https://github.com/opsmill/infrahub-sync-adapters
+  infrahub-sync adapters install --source opsmill --ref v1.1.0 --directory adapters/peeringmanager
+  ```
 
-Peering Manager is a source only. Registration refuses a package that names `peeringmanager` as its destination, with the capability error. The repository still contains an `examples/infrahub_to_peering-manager/` mapping, which a registered run cannot use.
+  Without an active version, registration refuses the sync configuration with `missing-adapter`, and a sync of a registered configuration fails with `adapter-not-installed`.
+- **A Peering Manager API token.** The adapter sends only `GET` requests, so a token with **Write enabled** cleared is enough. Peering Manager users create tokens on the API tokens page of their profile.
+- **Network access from the sync workers to Peering Manager** over HTTP or HTTPS. If a private certificate authority signed the Peering Manager certificate, trust it as [A custom CA on a Compose deployment](../deploy/install/private-ca.mdx#a-custom-ca-on-a-compose-deployment) describes.
+- **An Infrahub schema with the kinds your mapping writes to.** The example mapping on this page is written for the base demo schema and the Peering Manager extension in the `opsmill/infrahub` repository: [`models/base/`](https://github.com/opsmill/infrahub/tree/stable/models/base) and [`models/examples/extension_peering_manager.yml`](https://github.com/opsmill/infrahub/blob/stable/models/examples/extension_peering_manager.yml). [Load an example schema into Infrahub](./overview.mdx#load-an-example-schema-into-infrahub) shows how to load them.
 
-## Schema
+## Stored credential
 
-Our `infrahub` repository contains an **example schema** that serves as a starting point for syncing Peering Manager data into Infrahub.
-This schema follows best practices for Infrahub, **but it does not map the Peering Manager data model one-to-one** since Infrahub may have additional use cases.
+A sync configuration names a stored credential and never holds the token. The `auth_method` setting decides which fields the credential needs:
 
-This example is using the "base" demo schema and use an extension for Peering Manager.
+| `auth_method` | Request authentication | Fields of the stored credential |
+| --- | --- | --- |
+| `token` (default) | `Authorization: Token <token>` | `token` |
+| `x-auth-token` | `X-Auth-Token: <token>` | `token` |
+| `api-key` | `Authorization: Api-Key <token>` | `token` |
+| `key` | `Authorization: Key <token>` | `token` |
+| `basic` | HTTP basic authentication | `username` and `password` |
+| `none` | No authentication | None |
 
-<ReferenceLink title="Base Schema" url="https://github.com/opsmill/infrahub/blob/stable/models/base/" openInNewTab />
-<ReferenceLink title="Peering Manager Extension" url="https://github.com/opsmill/infrahub/blob/stable/models/examples/extension_peering_manager.yml" openInNewTab />
+Peering Manager documents token authentication with the `Authorization: Token` header, which is the default method. Set `auth_method: none` only when Peering Manager accepts reads without a token, which its `LOGIN_REQUIRED` setting controls. A block with `auth_method: none` must not name a credential; validation reports `credential-not-used` for one that does.
 
-### Installing the example schema
+{/* TODO: state whether Peering Manager accepts the x-auth-token, api-key, key and basic methods; its API documentation describes only Token. The adapter maintainers can supply this. */}
 
-To install the example schema into Infrahub, follow these steps. This requires [`jq`](https://jqlang.org/) to parse the GitHub API response.
+A Credential Manager or an administrator creates the credential. The command asks for the token and does not echo it:
 
 ```bash
-mkdir peeringmanager-sync
-cd peeringmanager-sync
-
-# Fetch the list of YAML file names from the models/base folder
-curl -s "https://api.github.com/repos/opsmill/infrahub/contents/models/base?ref=stable" | jq -r '.[].name | select(endswith(".yml"))' | while read file; do
-  curl -O "https://raw.githubusercontent.com/opsmill/infrahub/refs/heads/stable/models/base/$file"
-done
-curl -O "https://raw.githubusercontent.com/opsmill/infrahub/refs/heads/stable/models/examples/extension_peering_manager.yml"
+infrahub-sync credentials create peering-manager-token
 ```
 
-Then load the downloaded files into the destination Infrahub as described in [Load an example schema into Infrahub](./overview.mdx#load-an-example-schema-into-infrahub). Pass all of them to one command, for example `infrahubctl schema load *.yml --branch main`.
+[Store source credentials](./credentials.mdx) covers the web interface, changing a value and deleting a credential.
 
-## Configuration
+## Example sync configuration
 
-The repository contains a mapping example that matches the example schema: [`examples/peering-manager_to_infrahub/config.yml`](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/examples/peering-manager_to_infrahub/config.yml). It is a `config.yml` file, not a package, and registration refuses it as it is. To use it, convert it as described in [Convert a config.yml file](../mapping/configuration-package.mdx#convert-a-configyml-file).
-
-### Configuration parameters
-
-Set `source.name` to `peeringmanager`. The adapter uses the Generic REST API client, so it accepts the same settings as the [Generic REST API adapter](./genericrestapi.mdx#configuration-parameters). The block names a stored credential that holds the fields its `auth_method` needs; the package holds no token:
+This sync configuration maps Peering Manager BGP communities to `InfraBGPCommunity` nodes in Infrahub:
 
 ```yaml
 format_version: 1
@@ -74,56 +72,113 @@ configuration:
     credential: peering-manager-token
     settings:
       url: "https://peering-manager.example.com"
-      api_endpoint: "api" # Default value
-      auth_method: "token" # Default value
   destination:
     name: infrahub
     credential: infrahub-token
     settings:
       url: "https://infrahub.example.com"
+  schema_mapping:
+    - name: InfraBGPCommunity
+      mapping: peering/communities
+      identifiers: ["name"]
+      fields:
+        - name: name
+          mapping: slug
+        - name: label
+          mapping: name
+        - name: value
+          mapping: value
+        - name: community_type
+          mapping: type
 ```
 
-A Credential Manager or an administrator creates both credentials before the package is registered. Each command asks for the token and does not echo it:
+The repository example [`examples/peering-manager_to_infrahub/config.yml`](https://github.com/opsmill/infrahub-sync/blob/main/examples/peering-manager_to_infrahub/config.yml) maps autonomous systems, communities, routing policies, BGP groups, Internet Exchange points and connections. It is a V2 file, which registration refuses. Convert it with `infrahub-sync configs convert`, as [Move a V2 configuration to V3](../deploy/maintain/v2-to-v3.mdx#move-a-v2-configuration-to-v3) describes.
 
-```bash
-infrahub-sync credentials create peering-manager-token
-infrahub-sync credentials create infrahub-token
-```
+## Settings
 
-| Key of the block | Required | Description |
+The adapter accepts the setting names of the [Generic REST API adapter](./genericrestapi.mdx), with two different defaults: `api_endpoint` is `/api`, and `response_key_pattern` is `results`, which match the Peering Manager API.
+
+| Setting | Description | Default |
 | --- | --- | --- |
-| `credential` | For every method except `none` | Name of a stored credential. The `token`, `x-auth-token`, `api-key` and `key` methods need the field `token`. `basic` needs the fields `username` and `password`; create that credential with `--username <username>`. See [Manage stored credentials](credentials.mdx). |
+| `url` | Address of Peering Manager, with `http` or `https`. Required. | None |
+| `api_endpoint` | Path between `url` and each mapping path | `/api` |
+| `auth_method` | Authentication method; see [Stored credential](#stored-credential) | `token` |
+| `response_key_pattern` | Key of the response that holds the records | `results` |
+| `timeout` | Time limit of each request, in seconds | `30` |
+| `verify_ssl` | Verify the TLS certificate of Peering Manager | `true` |
 
-A registered package uses its declared settings and the fields of its stored credential. For direct adapter use without a registered package, the adapter reads `PEERING_MANAGER_ADDRESS` or `PEERING_MANAGER_URL`, `PEERING_MANAGER_TOKEN`, and, for basic authentication, `PEERING_MANAGER_USERNAME` and `PEERING_MANAGER_PASSWORD`. These variables take precedence over declared settings. Bare `USERNAME` and `PASSWORD` variables are not read.
+The settings `token`, `username` and `password` take their values from the stored credential. Validation reports `inline-credential-value` for a value written in the sync configuration. Registration refuses any other setting with `undeclared-setting`, including `params`.
 
-### Schema mapping
+Each `mapping` is a path relative to `api_endpoint`, such as `peering/communities`. Registration refuses a full address or a path with a query string, with `unsafe-rest-request-endpoint`.
 
-The mapping connects Peering Manager API paths to Infrahub kinds.
-Below is an example showing how to:
+## Example mapping
 
-- Set the destination Infrahub model (`InfraBGPCommunity`)
-- Map source data from Peering Manager (`peering/communities`)
-- Specify field mappings between Peering Manager and Infrahub models
+A field maps a Peering Manager field by name, a nested value with a dotted path, or a related object with `reference`. This entry maps Peering Manager routing policies, with their communities, to `InfraBGPRoutingPolicy`:
 
 ```yaml
-  - name: InfraBGPCommunity
-    mapping: peering/communities
+  - name: InfraBGPRoutingPolicy
+    mapping: peering/routing-policies
     identifiers: ["name"]
     fields:
       - name: name
         mapping: slug
       - name: label
         mapping: name
-      - name: description
-        mapping: description
-      - name: value
-        mapping: value
-      - name: community_type
+      - name: policy_type
         mapping: type
+      - name: address_family
+        mapping: address_family
+      - name: bgp_communities        # Relationship in Infrahub
+        mapping: communities         # List of nested objects in Peering Manager
+        reference: InfraBGPCommunity # Kind mapped by another entry
 ```
 
-The Peering Manager API paths are listed at `/api/` on your Peering Manager instance.
+For a nested value, such as the status of a BGP group, write the path: `mapping: status.value`. The list endpoints of your instance are listed at `/api/` on Peering Manager. The [API description of the public demo](https://demo.peering-manager.net/api/schema/swagger-ui) shows the fields of each endpoint.
 
-<ReferenceLink title="Peering Manager API Swagger" url="https://demo.peering-manager.net/api/schema/swagger-ui" openInNewTab />
+Identifiers, filters and transforms work the same way for every adapter, as [Schema mapping](../reference/schema-mapping.mdx) describes. [Write order](../mapping/write-a-configuration.mdx#write-order) explains the order in which a sync writes the mapped kinds.
 
-![Peering Manager API Example](../media/peering-manager-api.png)
+## Limits
+
+A sync reads only the first page of each list endpoint. Peering Manager returns 50 records per page unless its administrator changed the `PAGINATE_COUNT` setting. The adapter does not follow the `next` link of the response, and a sync configuration cannot set `limit`, because `params` and query strings are refused.
+
+Records on later pages are not read, so a sync does not create or update their nodes. A record that references one of them is affected too:
+
+- through a required relationship, the record is left out of the sync and listed in the load report;
+- through an optional relationship, the record is kept with a placeholder value and listed in the load report.
+
+{/* TODO: name where the reader views the load report (runs show, the run page, or both); the engineering owner can supply this. */}
+
+Every sync reads each mapped endpoint in full; the adapter has no incremental read. A response that has neither a `results` key nor a key named after the mapping path gives zero records, with no error.
+
+## Troubleshooting
+
+### Authentication fails
+
+The sync fails with `Error fetching data from REST API: API request failed: …`. Peering Manager answers `403` with "Authentication credentials were not provided." when a request has no token.
+
+1. Check that the stored credential exists and has a `token` field: `infrahub-sync credentials show peering-manager-token`.
+2. Check that `auth_method` is `token`, or not set.
+3. If the token changed in Peering Manager, a Credential Manager or an administrator sets the new value with `infrahub-sync credentials set peering-manager-token`.
+
+### A sync reads fewer records than expected
+
+The adapter reads one page of each endpoint, so a sync can read fewer records than Peering Manager holds. See [Limits](#limits).
+
+### A mapping reads zero records
+
+Check that the mapping path matches a list endpoint at `/api/` on Peering Manager, and that `response_key_pattern` is `results` or not set.
+
+### Registration refuses the sync configuration
+
+| Finding | Cause |
+| --- | --- |
+| `adapter-role-mismatch` | The destination is `peeringmanager`. |
+| `undeclared-setting` | A setting that the adapter does not accept, such as `params`. |
+| `inline-credential-value` | A value in `token`, `username` or `password`. |
+| `unsafe-rest-request-endpoint` | A mapping that is a full address or has a query string. |
+| `credential-not-used` | The block names a credential, and `auth_method` is `none`. |
+| `missing-adapter` | No version of the adapter is installed. |
+
+### Certificate errors
+
+Trust the certificate authority that signed the Peering Manager certificate, as [Trust a private certificate authority](../deploy/install/private-ca.mdx) describes.
