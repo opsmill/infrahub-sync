@@ -38,7 +38,7 @@ Version 1.0.1 of the adapter declares the source role only. When a sync configur
 
   ```bash
   infrahub-sync adapters sources create opsmill --address https://github.com/opsmill/infrahub-sync-adapters
-  infrahub-sync adapters install --source opsmill --ref v1.0.1 --directory adapters/slurpitsync
+  infrahub-sync adapters install --source opsmill --ref slurpitsync/v1.0.1 --directory adapters/slurpitsync
   ```
 
   Until a version is installed, registration refuses a sync configuration whose source is `slurpitsync`, with `missing-adapter`.
