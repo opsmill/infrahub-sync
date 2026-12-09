@@ -1,0 +1,33 @@
+docs/docs/integrations/slurpit.mdx
+  s_902467517a6b7a::t_8da35853e20b82 98
+  s_902467517a6b7a::t_e634b609cc8580 5,7,9,11-13,15,17,19-27,29,31,33,37,39,41-42,44,46,48,50,54,56,58,60,62-64,66,68,70,72,82,88,91,93,96-97,100,102,104,106-114,118,121-140,143,145,147-160,162-165,167-176
+  s_902467517a6b7a::t_8df874d8f1f372 95,116,161,166
+  s_902467517a6b7a::t_b62747e66965b3 35,40
+  s_902467517a6b7a::t_1b8513be730a8e 52
+dev/specs/docs/integrations-slurpit.checks.md
+  s_902467517a6b7a::t_c21cb6d32e0a65 7,32-33,96,99,127
+  s_902467517a6b7a::t_55dd1436994a57 1-6,8-31,34-95,97-98,100-126,128-144
+.vale/styles/spelling-exceptions.txt
+  s_902467517a6b7a::t_2ed0af2855e4df 98
+dev/specs/docs/integrations-slurpit.pr.md
+  s_902467517a6b7a::t_a7d881a5eb794d 1-73
+dev/specs/docs/integrations-slurpit.md
+  s_902467517a6b7a::t_09ef30e8c80477 9-15,312-319,323-350
+  s_902467517a6b7a::t_43cec53e532eb1 320-321,486-521
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "f83dc62e78dfc466f135a983a3a43632937f0497",
+  "prompts": {},
+  "sessions": {
+    "s_902467517a6b7a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c2d4ca53-1788-4aa1-8861-dfc9f654507c",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
