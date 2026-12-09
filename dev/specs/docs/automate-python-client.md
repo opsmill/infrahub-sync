@@ -1,0 +1,112 @@
+# Outline: Script syncs with the Python client
+
+- Path: `docs/docs/automate/python-client.mdx`
+- Page type: how-to. Proposed length: 120 to 180 lines.
+- Work type: new feature docs (the page does not exist; the code is the main source).
+- Plan entry: [Infrahub Sync 3.0 documentation plan](https://app.notion.com/p/opsmill/Infrahub-Sync-3-0-documentation-plan-42a228b83025812a9d7cc04648eb4d93), plan.txt lines 3457 to 3512.
+- Existing sources on this branch: `docs/docs/reference/python-api.mdx` (211 lines, stays as the reference), `docs/docs/deploy/install/compose-deployment.mdx` lines 1298 to 1336 ("Over HTTP or from Python").
+- Pull request scope: one pull request for all five pages of this group, drafted later, in the same pull request as the other sections if the user prefers.
+
+## Decision (scope, placement, pattern)
+
+- Scope: write the page the plan describes. The audit found one change to the plan: `approve_run` does not exist in the code, so the page does not mention approval (`infrahub_sync/client/client.py` has `verify_run` line 1654, `apply_run` 1664, `resume_run` 1674, `cancel_run` 1684, and no `approve_run`).
+- Placement: section "Automate", file `automate/python-client.mdx`, as set by the plan entry. The navigation map covers the Infrahub main site, not this site, so the plan entry is the placement source.
+- Pattern: one how-to page. No hub, no spokes. Every method, argument and return type stays on `reference/python-api.mdx`.
+- Left out by this scope, and named here so the user decides: account management, credentials, adapter methods, the table of methods, full responses (plan line 3508).
+
+## Page shape
+
+Opening (what the page does, not "use"): "The Python client starts a sync on the Sync service from your own code, waits for it, and returns typed results." Source: `docs/docs/reference/python-api.mdx` lines 6 to 8.
+
+### Sections, with what each states and its source
+
+1. What the client is and where the sync runs
+   - `SyncClient` sends typed requests to the Sync service and returns typed results; it does not open the product store, load an adapter or run the sync in the caller's process. Source: `python-api.mdx` lines 6 to 8.
+   - The sync runs on the service and its workers, so stopping the script does not stop the sync. Source: `python-api.mdx` (line 185: a `KeyboardInterrupt` stops the wait and does not cancel the remote run).
+   - The code needs a running Sync service and an API token. Source: plan line 3468.
+2. When to use the client rather than another interface
+   - Python code that acts on a result, for example an orchestrator task that waits for a plan and stops the flow when the plan leaves out records. People and shell scripts use the CLI; code in other languages uses the HTTP API (link to the HTTP page of this group). Source: plan lines 3471 to 3474. Labelled as a recommendation for the product owner to confirm: the plan marks the reader and this decision as "CLAUDE RECOMMENDED".
+3. Install and connect
+   - The client is in the base `infrahub-sync` package; HTTPX is included; FastAPI, Uvicorn, Prefect, Psycopg and Boto3 are optional service dependencies. Source: `python-api.mdx` lines 10 to 11.
+   - Python 3.10 to 3.13 for the package. Source: plan line 3476 (not re-checked against `pyproject.toml` in this outline).
+   - `SyncClient(address, token, timeout=30)` or `SyncClient.from_environment()`, which reads `INFRAHUB_SYNC_API_URL` and `INFRAHUB_SYNC_API_TOKEN` (`client.py` line 331; `python-api.mdx` lines 30 to 39). The client adds `/api` to the address and accepts an address that already ends in `/api`. TLS verification is on and redirects are refused. Source: `python-api.mdx` lines 15 to 19.
+   - The first call to a protected operation reads `/version` before it sends the token and raises `CompatibilityError` when the service does not declare `v3-unstable`. Source: `client.py` lines 1921 to 1922; `python-api.mdx` line 41. This settles the difference that the plan names (plan line 3511): the Python reference describes the client's check, and the HTTP reference (`sync-http-api.mdx` lines 1066 to 1079) says only that the server does not reject clients. They describe two sides and do not conflict.
+   - Install the version the service runs, reported at `/api/version`. NOT VERIFIED: the code checks only the API identifier `v3-unstable`, not the package version (`client.py` lines 1915 to 1922). See question 1.
+   - Use HTTPS across networks you do not trust. Source: `python-api.mdx` lines 21 to 23.
+4. Start a sync and wait for the result (one complete example)
+   - Check the service: `get_version`, `get_health` (`client.py` 391, 408). `get_health` returns a report for both `200` and `503`; read `health.status`. Source: `python-api.mdx` lines 45 to 49.
+   - Register and validate a configuration (`register_config`, `validate_config`), or select a registered one. Source: `client.py` 439, 545.
+   - Create a plan with `plan`, wait with `wait_for_run`, read it with `get_plan` and `get_plan_left_out` (`client.py` 601, 1695, 1532). Apply with `apply_run` and the checksum of the plan that was read, or run `sync` for one-step plan and apply (`client.py` 608, 1664).
+   - The example creates a plan, waits, reads the plan and applies it, and stops when the plan leaves out records. The example's code is written at the draft step from `python-api.mdx` and the client signatures; no example code is written in this outline.
+5. Idempotency keys
+   - Every method that changes something takes an idempotency key; a retry after an uncertain answer reuses the key; a new action gets a new key. Source: `python-api.mdx` (section "Register and inspect configurations", the paragraph on idempotency keys); `client.py` signatures all take `idempotency_key`. How a caller should build a key is not stated in the sources (see question 3).
+6. How waiting ends and what to catch
+   - `wait_for_run` follows the last orchestration entry of the mutation response; a succeeded outcome returns the run; failed, cancelled, abandoned or ambiguous outcomes raise `RunTerminalError`; the deadline raises `RunWaitTimeoutError` with the run ID and the last state. Source: `python-api.mdx` lines 172 to 186; `errors.py` lines 174 and 192.
+   - Catch `SyncClientError` for every client failure; narrower types exist for input, compatibility, transport, protocol, API refusal and a wrong address (`NotSyncAPIError`). Source: `python-api.mdx` lines 188 to 211; `errors.py` lines 12 to 57.
+7. Other actions, as short snippets
+   - `verify_run`, `resume_run` (apply the rest of an interrupted run), `cancel_run`, schedules (`create_schedule`, `pause_schedule`, `resume_schedule`). Source: `client.py` lines 1654, 1674, 1684, 666, 747, 754. The page links to "Recover a failed sync" for recovery and does not explain it.
+8. What Infrahub Sync does without the reader
+   - The client checks the service version before it sends the token; `apply_run` sends the checksum of the plan that was read, so only that plan is applied; `get_artifact` checks each file against its digest; the service records each change with the account and the reason. Source: plan line 3498 (`python-api.mdx` 41 to 43, 117 to 119). The `get_artifact` digest check was not re-checked in this outline.
+9. Next steps: links to "Call the Sync HTTP API", "Python client reference" (`reference/python-api.mdx`), "Create API tokens", "Recover a failed sync".
+
+## What the research changed
+
+- Dropped `approve_run` (plan removal, PR #471; no method in the code).
+- Resolved the plan's open point on the version check from `client.py` line 1921.
+- Found that the version-match advice in the plan (item 3) has no check in the code behind it.
+- Comparable products (Step 2.7): the plan's model page is the Infrahub Testcontainers page, which gives what the package does, when to use it, installation, a quick start and configuration. Other products not re-read in this outline; not known whether their client pages put waiting and errors in the quick start.
+
+## Adjacent mechanisms the reader can choose between
+
+- CLI, HTTP API, Python client, a schedule in Infrahub Sync, or an outside scheduler. The page settles it in one or two sentences and links to "Ways to work with Infrahub Sync" and "Start syncs from cron, CI or an orchestrator" (plan lines 3500 to 3502). Those pages are outside this group.
+
+## Domain lifecycle check
+
+Run operations on the client: plan, verify, apply, sync, resume, cancel, and wait. Each appears in section 4 or 7. Withdrawing a plan with `cancel_run` is not described in the sources read here (see the HTTP outline).
+
+## Source mapping
+
+| Section | Sources |
+| --- | --- |
+| 1 to 3 | `docs/docs/reference/python-api.mdx` 6 to 43; `infrahub_sync/client/client.py` 331, 391, 408, 1915 to 1922 |
+| 4, 7 | `client.py` 439 to 1695 (method signatures); `python-api.mdx` 45 to 120 |
+| 5 | `python-api.mdx` idempotency paragraph; `client.py` signatures |
+| 6 | `python-api.mdx` 172 to 211; `infrahub_sync/client/errors.py` |
+| 8 | plan lines 3498 |
+| Why and when | plan lines 3462 to 3474 (capabilities page and roadmap, Notion) |
+
+## Corrections ledger
+
+None yet. No user corrections in this session.
+
+## Gate summaries
+
+Written without a user; each gate continued automatically.
+
+### Step 0 (triage)
+- Work type: new feature docs; the page does not exist and the code is the main source. Material present: the plan entry, the existing reference page, the code. Missing: a statement of when a team chooses the client over the CLI or HTTP (labelled as a recommendation); nothing explains the situation beyond the plan's "Situation" paragraph.
+- Route: Step 1, 2, 2.7, 3 (no separate recommendations document; the plan entry is the agreed structure).
+- Pull requests: one for the whole group, to confirm.
+- Repository: `opsmill/infrahub-sync`; docs in `docs/docs/`, Docusaurus sidebar `docs/sidebars.ts`, base branch `docs/v3-adapter-pages`. Redirects, build, lint: not checked here (outline only).
+- Rules read since the last gate: `01-principles/gate-discipline.md`, `02-workflow/step-0-triage.md`, `02-workflow/step-0.5-detect-repo.md`
+
+### Step 2 (audit)
+- Read: `reference/python-api.mdx` (lines 1 to 60 and 165 to 211), the client method list, the errors module. Not read in full: `python-api.mdx` lines 60 to 165 and the Compose page section.
+- Gap: the reference states the version check; the plan's version-match advice is not in the code.
+- Rules read since the last gate: `02-workflow/step-1-preflight.md`, `02-workflow/step-2-audit.md`
+
+### Step 2.7 (comparable docs, code accuracy)
+- Code checked: method names and line numbers, `v3-unstable` check, error classes. Not checked: the `get_artifact` digest check, Python version range.
+- Comparable products: not read in this outline (token budget); the plan's model page named above.
+- Rules read since the last gate: `02-workflow/step-2.7-content-audit.md`, `04-infrahub/domain-lifecycles.md`, `01-principles/no-customer-pii.md`, `01-principles/corrections-ledger.md`. Step 2.5 (spec review) not read: no recommendations document was handed over, the plan entry is the structure.
+
+### Step 3 (outline)
+- Scope: the plan's page, minus approval. Placement: Automate section per the plan. Pattern: single how-to page. Why-layer: reasoned from the plan's Situation paragraph, labelled as a recommendation. Tutorial shape test: not applicable. Pull requests: one.
+- Rules read since the last gate: `02-workflow/step-3-outline.md`, `04-infrahub/docs-navigation-map.md` (first 120 lines only), `01-principles/product-terminology.md`. Not read, with the reason: `03-patterns/overview-page-content.md`, `03-patterns/comparison-page.md` (the page is a how-to, not an overview or a comparison), `03-patterns/decision-rules.md` and the pattern files (the plan fixes a single page).
+
+## Open questions
+
+1. Is a match between the client package version and the service version required or only advised? The code checks only `v3-unstable` (`infrahub_sync/client/client.py` lines 1915 to 1922); plan line 3476 says to install the version the service runs.
+2. Should the page say that the client and the API are unstable in 3.0? `GET /version` returns `"stability":"unstable"` (`sync-http-api.mdx` line 1070).
+3. How should a caller build an idempotency key (for example from the sync configuration and the date)? The sources give none; `sync-http-api.mdx` examples use fixed strings (lines 2001, 2077).
+4. Does the Python version range 3.10 to 3.13 hold for the client install in 3.0? Plan line 3476 cites `installation.mdx`, which is not on this branch at that path.
