@@ -1,0 +1,19 @@
+dev/specs/docs/integrations-webex.md
+  s_902467517a6b7a::t_5ee3274893a479 1-326
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "a256192bd848d176e1e48e2e8e9f31ab20afbf75",
+  "prompts": {},
+  "sessions": {
+    "s_902467517a6b7a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c2d4ca53-1788-4aa1-8861-dfc9f654507c",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
