@@ -140,7 +140,16 @@ _POINTER_CHARACTER_ESCAPES = {
 
 
 class ConfigurationPackageParseError(ValueError):
-    """A declared package failed validation at a secret-safe public boundary."""
+    """A declared package failed validation at a secret-safe public boundary.
+
+    ``failures`` holds the value-free ``(location, reason)`` pairs the message is written from,
+    so a caller can report each place without parsing the message. It is empty for a refusal
+    that names no place, such as the removed credential format.
+    """
+
+    def __init__(self, message: str, failures: Sequence[tuple[str, str]] = ()) -> None:
+        super().__init__(message)
+        self.failures: tuple[tuple[str, str], ...] = tuple(failures)
 
 
 class RemovedCredentialFormatError(ConfigurationPackageParseError):
@@ -930,7 +939,7 @@ def _configuration_package_parse_error(
     failures: Sequence[tuple[str, str]],
 ) -> ConfigurationPackageParseError:
     """Format one public parse error from value-free failure details."""
-    return ConfigurationPackageParseError(_parse_error_message(failures))
+    return ConfigurationPackageParseError(_parse_error_message(failures), failures)
 
 
 def _parse_error_message(failures: Sequence[tuple[str, str]]) -> str:

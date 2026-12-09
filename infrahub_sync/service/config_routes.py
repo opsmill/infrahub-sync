@@ -207,9 +207,13 @@ def _document_package(document: str) -> dict[str, Any]:
     return cast("dict[str, Any]", value)
 
 
-def _registrable_document(document: str) -> dict[str, Any]:
-    """Parse a package file's text for registration, refusing it as `POST /configs/validate` does."""
-    content = _document_package(document)
+def _registrable_content(package: dict[str, Any] | None, document: str | None) -> dict[str, Any]:
+    """Return the package to register, from its JSON or its file's text, refusing it as `POST /configs/validate` does.
+
+    A v2 `config.yml` is refused with `v2_configuration` whichever field holds it: the CLI sends a
+    file as `package` (spec 036, T031).
+    """
+    content = _document_package(document) if document is not None else cast("dict[str, Any]", package)
     if _is_v2_configuration(content):
         raise ConfigurationAPIError(422, "validation", reason=V2_CONFIGURATION_REASON)
     return content
@@ -368,6 +372,16 @@ class ConfigurationRoutes:
                 # Nothing was stored. The message is redacted as every public message is.
                 raise ServiceAPIError(409, error.code, str(error), secrets=self._secrets) from None
             if error_type is self._service.ConfigsRequestError:
+                # Only a package that the parser refused names its cause: `invalid_package`, and
+                # one finding for each place, from the parser's value-free reasons. Any other
+                # request refusal names nothing.
+                if getattr(error, "reason", None) == INVALID_PACKAGE_REASON:
+                    raise ConfigurationAPIError(
+                        400,
+                        "request",
+                        reason=INVALID_PACKAGE_REASON,
+                        details=self._refusal_details(error.findings, ()),
+                    ) from None
                 raise ConfigurationAPIError(400, "request") from None
             if error_type is self._service.ConfigsValidationError:
                 # The fixed reasons a refusal may name: the unsupported store, the removed
@@ -606,9 +620,7 @@ class ConfigurationRoutes:
         """Run the checks of an unregistered package that read no destination, with every refusal of a registration."""
         if (package is None) == (document is None):
             raise ConfigurationAPIError(400, "request")
-        content = _document_package(document) if document is not None else cast("dict[str, Any]", package)
-        if _is_v2_configuration(content):
-            raise ConfigurationAPIError(422, "validation", reason=V2_CONFIGURATION_REASON)
+        content = _registrable_content(package, document)
         return self._call(
             self._service.check_package,
             package=content,
@@ -915,7 +927,7 @@ class ConfigurationRoutes:
         accepted = _AcceptedEvents(actor, operation, reason)
         answered = False
         try:
-            content = _registrable_document(document) if document is not None else cast("dict[str, Any]", package)
+            content = _registrable_content(package, document)
             if operation == "register-config":
                 self.register(
                     content,

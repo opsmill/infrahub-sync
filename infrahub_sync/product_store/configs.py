@@ -111,9 +111,28 @@ class ConfigsError(Exception):
 
 
 class ConfigsRequestError(ConfigsError):
-    """The caller's own input is unusable: a bad store location or unparseable content."""
+    """The caller's own input is unusable: a bad store location or unparseable content.
+
+    ``reason`` is set only on a refusal whose cause a boundary may name: `INVALID_PACKAGE_REASON`
+    for a package that the parser refused, with one ``findings`` entry for each place it names.
+    Every other refusal keeps ``None`` and no findings, and a boundary names nothing of it.
+    """
 
     family: ClassVar[str] = "request"
+
+    def __init__(
+        self, message: str, *, reason: str | None = None, findings: tuple[ValidationFinding, ...] = ()
+    ) -> None:
+        super().__init__(message)
+        self.reason = reason
+        self.findings = findings
+
+
+# The refusal of a package that the parser refused (`ConfigsRequestError.reason`); the same code as
+# the refusal of a package document that is not a mapping.
+INVALID_PACKAGE_REASON = "invalid_package"
+# The finding code of each place where a package does not parse.
+_CODE_INVALID_PACKAGE = "invalid-package"
 
 
 class ConfigsValidationError(ConfigsError):
@@ -768,7 +787,26 @@ def _parse(package: Mapping[str, Any], *, stored: bool = False) -> Configuration
             ),
         ) from None
     except ConfigurationPackageParseError as exc:
-        raise ConfigsRequestError(str(exc)) from None
+        raise ConfigsRequestError(
+            str(exc), reason=INVALID_PACKAGE_REASON, findings=_parse_failure_findings(exc.failures)
+        ) from None
+
+
+def _parse_failure_findings(failures: Sequence[tuple[str, str]]) -> tuple[ValidationFinding, ...]:
+    """One finding for each place the parser refused: its location and its value-free reason.
+
+    A pair that does not fit a finding (a location that is not a JSON pointer, a text past the
+    finding limits) is left out rather than failing the refusal.
+    """
+    findings: list[ValidationFinding] = []
+    for location, reason in failures:
+        try:
+            findings.append(
+                ValidationFinding(code=_CODE_INVALID_PACKAGE, severity="error", location=location, message=reason)
+            )
+        except ValueError:
+            continue
+    return tuple(findings)
 
 
 def _validation_refusal(

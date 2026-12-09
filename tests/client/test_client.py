@@ -1639,3 +1639,43 @@ def test_check_package_v2_refusal_is_a_configs_api_error() -> None:
 
     assert raised.value.status == 422
     assert raised.value.reason == "v2_configuration"
+
+
+def test_a_package_the_parser_refused_is_a_configs_api_error_with_its_findings() -> None:
+    """Spec 036 T031: the reason and each place reach the CLI, which prints `reason:` and `finding:`."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/api/version":
+            return httpx.Response(200, json=_version())
+        return httpx.Response(
+            400,
+            json={
+                "error": {
+                    "code": "configs-request",
+                    "message": "the configuration service refused the request",
+                    "status": 400,
+                    "family": "request",
+                    "reason": "invalid_package",
+                    "details": {
+                        "findings": [
+                            {
+                                "code": "invalid-package",
+                                "severity": "error",
+                                "location": "/format_version",
+                                "message": "invalid value",
+                            }
+                        ]
+                    },
+                }
+            },
+        )
+
+    client = SyncClient("https://example.test", TOKEN, transport=httpx.MockTransport(handler))
+
+    with pytest.raises(ConfigsAPIError) as raised:
+        client.check_package(PackageCheckRequest(document="format_version: 7\n"))
+
+    assert (raised.value.status, raised.value.reason) == (400, "invalid_package")
+    assert [(finding.code, finding.location) for finding in raised.value.findings] == [
+        ("invalid-package", "/format_version")
+    ]

@@ -2438,6 +2438,41 @@ def test_a_registered_v2_document_is_refused_with_the_conversion_command(tmp_pat
     assert "infrahub-sync configs convert" in error["message"]
 
 
+@pytest.mark.parametrize("route", ["register", "version"])
+def test_a_registered_v2_package_is_refused_with_the_conversion_command(tmp_path: Path, route: str) -> None:
+    """The CLI sends a file as `package`: a v2 `config.yml` gets the cause the check route gives (spec 036 T031)."""
+    client, projection = _discovery_client(tmp_path)
+    document = (_EXAMPLES / "netbox_to_infrahub" / "config.yml").read_text(encoding="utf-8")
+
+    response = _register_document(client, route, {"package": yaml.safe_load(document)}, "v2-package")
+
+    assert response.status_code == 422, response.text
+    error = response.json()["error"]
+    assert (error["family"], error["reason"]) == ("validation", "v2_configuration")
+    assert "infrahub-sync configs convert" in error["message"]
+    # Nothing was stored.
+    assert len(projection.list_configurations()) == (0 if route == "register" else 1)
+
+
+@pytest.mark.parametrize("route", ["register", "version"])
+def test_a_registered_package_that_does_not_parse_names_the_invalid_package_and_its_failures(
+    tmp_path: Path, route: str
+) -> None:
+    """A package the parser refuses gets `invalid_package` and one finding per place it names (spec 036 T031)."""
+    client, _projection = _discovery_client(tmp_path)
+    package = package_data()
+    package["format_version"] = 7
+
+    response = _register_document(client, route, {"package": package}, "unparsed-package")
+
+    assert response.status_code == 400, response.text
+    error = response.json()["error"]
+    assert (error["family"], error["reason"]) == ("request", "invalid_package")
+    findings = error["details"]["findings"]
+    assert [(finding["code"], finding["location"]) for finding in findings] == [("invalid-package", "/format_version")]
+    assert "7" not in findings[0]["message"]
+
+
 def test_a_refused_document_retried_with_its_key_is_refused_again_not_held(tmp_path: Path) -> None:
     """A refused document does not hold its key, as for a refused package: the same text is refused again."""
     client, _projection = _discovery_client(tmp_path)
