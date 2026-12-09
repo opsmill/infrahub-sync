@@ -27,6 +27,7 @@ from infrahub_sync.adapter_files.source_archive import (
 )
 from infrahub_sync.service.adapter_checks import AdapterFileRefusedError, check_sync_adapter_name
 from tests.adapter_files.archives import declaration_document
+from tests.adapter_files.chain_projects import chain_source
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -40,6 +41,7 @@ _PROVIDED = packaged_provided_libraries().versions
 _LIMITS = source_archive_limits()
 _PACKAGE = "infrahub_sync_sample"
 _PYPI = "https://pypi.org/simple"
+_SYNC = "infrahub-sync>=3.0.0a1,<4"
 
 _PYPROJECT = """[project]
 name = "infrahub-sync-sample"
@@ -235,13 +237,163 @@ def test_a_lock_that_does_not_agree_with_pyproject_is_refused() -> None:
 def test_a_lock_that_takes_a_library_from_a_local_path_is_refused() -> None:
     lock = _LOCK.replace(
         f'name = "demo-helper"\nversion = "3.10"\nsource = {{ registry = "{_PYPI}" }}',
-        'name = "demo-helper"\nversion = "3.10"\nsource = { directory = "../demo-helper" }',
+        'name = "demo-helper"\nversion = "3.10"\nsource = { editable = "../demo-helper" }',
     )
 
     refused = _refusal(_files({"uv.lock": lock.encode()}))
 
     assert (refused.code, refused.details) == ("adapter-source-local-path", {"library": "demo-helper"})
     assert "publish it to the package index" in str(refused)
+
+
+def test_a_directory_source_whose_files_the_source_does_not_hold_is_refused() -> None:
+    lock = _LOCK.replace(
+        f'name = "demo-helper"\nversion = "3.10"\nsource = {{ registry = "{_PYPI}" }}',
+        'name = "demo-helper"\nversion = "3.10"\nsource = { directory = "../demo-helper" }',
+    )
+
+    refused = _refusal(_files({"uv.lock": lock.encode()}))
+
+    assert (refused.code, refused.details) == ("adapter-source-local-path", {"library": "demo-helper"})
+    assert "the directory '../demo-helper' of the library 'demo-helper' holds no pyproject.toml" in str(refused)
+
+
+# --- Another adapter of the same repository, through a directory source (ADR-0072) ----------------
+
+
+def _chain(changes: dict[str, bytes | None] | None = None) -> dict[str, bytes]:
+    files = chain_source()
+    for path, content in (changes or {}).items():
+        if content is None:
+            files.pop(path, None)
+        else:
+            files[path] = content
+    return files
+
+
+def _chain_refusal(changes: dict[str, bytes | None]) -> SourceArchiveError:
+    with pytest.raises(SourceArchiveError) as refused:
+        check_source(_chain(changes), provided=_PROVIDED)
+    return refused.value
+
+
+def test_a_source_with_two_members_passes_and_names_each_member() -> None:
+    source = check_source(_chain(), provided=_PROVIDED)
+
+    assert [
+        (member.path, member.project_name, member.project_version, member.package, member.dependencies)
+        for member in source.members
+    ] == [
+        ("../django", "infrahub-sync-django", "1.0.0", "infrahub_sync_django", (_SYNC, "infrahub-sync-generic")),
+        ("../generic", "infrahub-sync-generic", "1.1.0", "infrahub_sync_generic", (_SYNC, "marker-lib==1.0.0")),
+    ]
+    assert sorted(source.members[1].files) == ["infrahub_sync_generic/__init__.py", "infrahub_sync_generic/adapter.py"]
+    assert [package.name for package in source.lock.libraries(_PROVIDED, None)] == ["marker-lib"]
+    # The paths of the installed layout: the files of the adapter, then the package of each member.
+    assert "infrahub_sync_generic/adapter.py" in source.installed_paths
+    assert not any(path.startswith("..") for path in source.installed_paths)
+
+
+def test_a_source_with_no_member_has_no_member() -> None:
+    """FR-011: a lock with no directory source gives the source of today."""
+    assert not check_source(_files(), provided=_PROVIDED).members
+
+
+def test_a_file_of_a_directory_that_the_lock_does_not_name_is_refused() -> None:
+    refused = _chain_refusal({"../unused/infrahub_sync_unused/adapter.py": b""})
+
+    assert (refused.code, refused.details["field"]) == (
+        "adapter-source-invalid",
+        "../unused/infrahub_sync_unused/adapter.py",
+    )
+    assert "does not name" in str(refused)
+
+
+def test_a_file_of_a_member_outside_its_package_is_refused() -> None:
+    refused = _chain_refusal({"../generic/tests/test_generic.py": b""})
+
+    assert (refused.code, refused.details["field"]) == ("adapter-source-invalid", "../generic/tests/test_generic.py")
+
+
+@pytest.mark.parametrize(
+    ("changes", "condition"),
+    [
+        pytest.param({"../generic/pyproject.toml": None}, "holds no pyproject.toml", id="no-pyproject"),
+        pytest.param(
+            {"../generic/infrahub-sync-adapter.json": None}, "holds no infrahub-sync-adapter.json", id="no-declaration"
+        ),
+        pytest.param(
+            {"../generic/infrahub-sync-adapter.json": b'{"entry": {}}'},
+            "names no one top-level package",
+            id="no-entry",
+        ),
+        pytest.param({"../generic/setup.py": b""}, "has a build step of its own: it holds setup.py", id="setup-py"),
+        pytest.param(
+            {
+                "../generic/pyproject.toml": chain_source()["../generic/pyproject.toml"].replace(
+                    b'version = "1.1.0"', b'dynamic = ["version"]'
+                )
+            },
+            "has a build step of its own",
+            id="dynamic-version",
+        ),
+    ],
+)
+def test_a_member_that_cannot_be_installed_as_files_is_refused_with_its_name(
+    changes: dict[str, bytes | None], condition: str
+) -> None:
+    refused = _chain_refusal(changes)
+
+    assert (refused.code, refused.details) == ("adapter-source-local-path", {"library": "infrahub-sync-generic"})
+    assert "'../generic'" in str(refused)
+    assert condition in str(refused)
+
+
+@pytest.mark.parametrize(
+    ("change", "detail"),
+    [
+        pytest.param((b'version = "1.1.0"', b'version = "1.2.0"'), "records the version 1.1.0", id="version"),
+        pytest.param((b'name = "infrahub-sync-generic"', b'name = "infrahub-sync-other"'), "names", id="name"),
+        pytest.param((b', "marker-lib==1.0.0"', b""), "'marker-lib'", id="dependencies"),
+    ],
+)
+def test_a_member_that_does_not_agree_with_the_lock_is_refused(change: tuple[bytes, bytes], detail: str) -> None:
+    pyproject = chain_source()["../generic/pyproject.toml"].replace(*change)
+
+    refused = _chain_refusal({"../generic/pyproject.toml": pyproject})
+
+    assert refused.code == "adapter-source-lock-unreadable"
+    assert "infrahub-sync-generic" in str(refused)
+    assert detail in str(refused)
+
+
+@pytest.mark.parametrize(
+    ("name", "code"),
+    [
+        pytest.param("_speedups.cpython-313-x86_64-linux-gnu.so", "adapter-source-compiled-code", id="compiled"),
+        pytest.param("adapter.pyc", "adapter-source-invalid", id="byte-code"),
+        pytest.param("x.pth", "adapter-source-invalid", id="pth"),
+    ],
+)
+def test_the_member_rules_of_the_package_apply_to_the_package_of_a_member(name: str, code: str) -> None:
+    path = f"../generic/infrahub_sync_generic/{name}"
+
+    refused = _chain_refusal({path: b"\x7fELF"})
+
+    assert (refused.code, refused.details["field"]) == (code, path)
+
+
+def test_a_member_whose_package_is_the_package_of_the_adapter_is_refused() -> None:
+    files = _chain()
+    declaration = json.loads(files["../generic/infrahub-sync-adapter.json"])
+    declaration["entry"] = {key: value.replace("generic", "peering") for key, value in declaration["entry"].items()}
+    files["../generic/infrahub-sync-adapter.json"] = json.dumps(declaration).encode()
+
+    with pytest.raises(SourceArchiveError) as refused:
+        check_source(files, provided=_PROVIDED)
+
+    assert refused.value.code == "adapter-source-invalid"
+    assert "infrahub_sync_peering" in str(refused.value)
 
 
 def test_the_path_to_sync_itself_is_accepted() -> None:
