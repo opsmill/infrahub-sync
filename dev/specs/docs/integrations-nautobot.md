@@ -413,6 +413,73 @@ The user was not available. Each gate below is what the gate message would have 
   `03-patterns/section-wide-migration.md` (one page). Draft and Ship rows: not in scope for this
   task, which stops after the outline.
 
+### Decisions received on 2026-12-09, and changes made while drafting
+
+The user answered the blocking questions (drafting brief of 2026-12-09):
+
+- Install source: `opsmill/infrahub-sync-adapters`, public, `main` at `ed49176` (adapter version
+  1.0.1). The install command uses `--ref v1.0.1` with a `TODO(release)` comment for the tag name.
+  The fork and its commits are no longer cited; the Nautobot package and declaration at `ed49176`
+  differ from `c1d2b95` only in the version number (`git diff c1d2b95 origin/main -- adapters/nautobot`).
+- The adapter is for Nautobot 2.x; the page states that Nautobot 1.x is not supported and makes no
+  promise about a later version. The v1 schema and v1 example are dropped (answers open question 3).
+- A 3.0 example is created: `examples/nautobot_to_infrahub/package.yml`, converted from
+  `examples/nautobot-v2_to_infrahub/config.yml` with the conversion code of `configs convert`
+  (answers open question 2). The V2 directories are unchanged.
+- Environment variables read outside a registered sync are not mentioned.
+- Unknown facts stay out of the prose, as MDX `TODO` comments (open questions 6, 7 and 11).
+
+Changes from the outline while drafting:
+
+- Settings: the anchor `#configuration-parameters` is not kept; `platforms-and-limits.mdx` line 32
+  now links `#settings` (answers open question 10).
+- Example mapping: the tutorial's locations and devices mapping, as the outline recommended (open
+  question 9, decided here because no answer came; the reviewer can still swap it).
+- The `curl` download tabs are dropped rather than kept: the page links the v2 schema file and the
+  section "Load an example schema into Infrahub" of `overview.mdx`, and the v1 tab is gone with the
+  decision above.
+- Retries: refined from the code of `pynautobot` 2.7.2 (`core/api.py` lines 42-43, 102-108): three
+  retries only for HTTP 429, 500, 502, 503 and 504.
+- Link texts use the current page titles ("Manage stored credentials", "Use custom CA
+  certificates") rather than the plan titles.
+- The heading "Map Nautobot data" became "Example mapping" (Vale `Infrahub.sentence-case`).
+
+### Step 9, pre-PR audit
+
+- Factual pass: every claim on the page re-checked against its source after the last rewrite. Two
+  corrections: the retry sentence (it named every failed request; the library retries five statuses
+  only) and the link titles. Sources are listed in the PR description.
+- Placement pass: the page stays at `integrations/nautobot.mdx` in the Integrations section; the
+  example sits in `examples/` next to the others; no sidebar change.
+- Customer-data pass: no customer or person named; hosts are `example.com` in the page and
+  `demo.nautobot.com` (the public Nautobot demo) and `localhost` in the example.
+- Voice pass: three-layer review. Subject walk 100 lines, 9 rewritten; verb walk 43 lines, 2
+  replaced; both in `dev/specs/docs/integrations-nautobot.checks.md`. Naturalness read once through:
+  the section openings differ (definition, rule, list, table), no repeated construction found.
+- Terminology pass: "sync configuration" per the plan's vocabulary; command and YAML identifiers
+  checked against the code.
+- Corrections ledger: no user corrections.
+- Overview content and thin input: the opening says what the adapter reads and the two situations
+  (migration, side by side) with links; the why-layer for Nautobot is thin by design on a reference
+  page and lives in the two guides.
+- Rules read since the last gate: `02-workflow/step-4-create-files.md`, `01-principles/voice-and-tone.md`,
+  `01-principles/actors-and-causality.md`, `01-principles/right-altitude.md`,
+  `01-principles/explain-and-describe.md`, `01-principles/steps-vs-sections.md`,
+  `01-principles/failure-modes.md`, `01-principles/checking-prose.md`, `_checklist.md`,
+  `02-workflow/step-6-build-verify.md`, `02-workflow/step-8-cross-reference.md`,
+  `02-workflow/step-5-sidebar.md`, `02-workflow/step-7-redirects.md`, `01-principles/audit-rigor.md`,
+  `01-principles/spec-drift.md`, `02-workflow/step-9-pre-pr-audit.md`.
+
+### Step 10, PR description
+
+- Written to `dev/specs/docs/integrations-nautobot.pr.md`. The repository has no PR template, so it
+  uses the skill's headings. Not opened. Open questions in it: the tag name, the token's Nautobot
+  permissions, the failure type of three errors, the HTTP status Nautobot sends for 401 and 403
+  cases, and the changelog fragment that `AGENTS.md` asks for.
+- Steps 5 and 7: no sidebar change and no redirects, because the page path does not change.
+- Rules read since the last gate: `02-workflow/step-10-pr-description.md`,
+  `02-workflow/step-11-lint-commit-push.md`.
+
 ## Corrections ledger
 
 No user corrections in this session.

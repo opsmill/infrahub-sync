@@ -1,0 +1,511 @@
+# Map Nautobot 2.x data to the Infrahub example schema for Nautobot 2.x:
+#   https://github.com/opsmill/infrahub/blob/stable/models/examples/nautobot/nautobot-v2.yml
+# Load that schema into the destination Infrahub before you register this package.
+#
+# Converted from examples/nautobot-v2_to_infrahub/config.yml with `infrahub-sync configs convert`.
+# The package holds no token: it names the stored credentials nautobot-token and infrahub-token,
+# which a Credential Manager or an administrator creates before registration.
+#
+# Replace both URLs with addresses that the sync worker can reach. The InfraAutonomousSystem
+# entry reads plugins.bgp.autonomous-systems, which exists only when Nautobot has an app that
+# serves /api/plugins/bgp/. Remove that entry when your Nautobot does not; no other entry
+# references InfraAutonomousSystem.
+#
+# See docs/docs/integrations/nautobot.mdx.
+format_version: 1
+configuration:
+  name: from-nautobot
+  source:
+    name: nautobot
+    credential: nautobot-token
+    settings:
+      url: https://demo.nautobot.com
+  destination:
+    name: infrahub
+    credential: infrahub-token
+    settings:
+      url: http://localhost:8000
+  schema_mapping:
+  - name: BuiltinTag
+    mapping: extras.tags
+    identifiers:
+    - name
+    fields:
+    - name: name
+      mapping: name
+    - name: description
+      mapping: description
+  - name: RoleGeneric
+    mapping: extras.roles
+    identifiers:
+    - name
+    fields:
+    - name: name
+      mapping: name
+    - name: description
+      mapping: description
+    - name: label
+      mapping: display
+  - name: StatusGeneric
+    mapping: extras.statuses
+    identifiers:
+    - name
+    fields:
+    - name: name
+      mapping: new_name
+    - name: description
+      mapping: description
+    - name: label
+      mapping: new_label
+    transforms:
+    - field: new_name
+      expression: '{{ ''default'' if name == ''NULL'' else name }}'
+    - field: new_label
+      expression: '{{ ''Default'' if display == ''NULL'' else display }}'
+  - name: CoreStandardGroup
+    mapping: tenancy.tenant-groups
+    identifiers:
+    - name
+    fields:
+    - name: name
+      mapping: name
+    - name: description
+      mapping: description
+  - name: OrganizationGeneric
+    mapping: tenancy.tenants
+    identifiers:
+    - name
+    fields:
+    - name: name
+      mapping: name
+    - name: description
+      mapping: description
+    - name: type
+      static: Tenant
+    - name: group
+      mapping: tenant_group
+      reference: CoreStandardGroup
+  - name: ChoiceLocationType
+    mapping: dcim.location-types
+    identifiers:
+    - name
+    fields:
+    - name: name
+      mapping: name
+    - name: description
+      mapping: description
+  - name: LocationGeneric
+    mapping: dcim.locations
+    identifiers:
+    - name
+    fields:
+    - name: name
+      mapping: name
+    - name: description
+      mapping: description
+    - name: location_type
+      mapping: location_type
+      reference: ChoiceLocationType
+    - name: status
+      mapping: status
+      reference: StatusGeneric
+    - name: tags
+      mapping: tags
+      reference: BuiltinTag
+  - name: InfraRack
+    mapping: dcim.racks
+    identifiers:
+    - name
+    fields:
+    - name: name
+      mapping: name
+    - name: location
+      mapping: location
+      reference: LocationGeneric
+    - name: height
+      mapping: u_height
+    - name: serial_number
+      mapping: serial
+    - name: asset_tag
+      mapping: asset_tag
+    - name: facility_id
+      mapping: facility_id
+    - name: role
+      mapping: role
+      reference: RoleGeneric
+    - name: tags
+      mapping: tags
+      reference: BuiltinTag
+  - name: OrganizationGeneric
+    mapping: dcim.manufacturers
+    identifiers:
+    - name
+    fields:
+    - name: name
+      mapping: name
+    - name: description
+      mapping: description
+    - name: type
+      static: Manufacturer
+  - name: InfraPlatform
+    mapping: dcim.platforms
+    identifiers:
+    - name
+    - manufacturer
+    fields:
+    - name: name
+      mapping: name
+    - name: description
+      mapping: description
+    - name: napalm_driver
+      mapping: napalm_driver
+    - name: manufacturer
+      mapping: manufacturer
+      reference: OrganizationGeneric
+  - name: ChoiceDeviceType
+    mapping: dcim.device-types
+    identifiers:
+    - name
+    - manufacturer
+    fields:
+    - name: name
+      mapping: model
+    - name: part_number
+      mapping: part_number
+    - name: full_depth
+      mapping: is_full_depth
+    - name: height
+      mapping: u_height
+    - name: tags
+      mapping: tags
+      reference: BuiltinTag
+    - name: manufacturer
+      mapping: manufacturer
+      reference: OrganizationGeneric
+  - name: InfraDevice
+    identifiers:
+    - location
+    - organization
+    - name
+    mapping: dcim.devices
+    fields:
+    - name: name
+      mapping: name
+    - name: serial_number
+      mapping: serial
+    - name: asset_tag
+      mapping: asset_tag
+    - name: model
+      mapping: device_type
+      reference: ChoiceDeviceType
+    - name: platform
+      mapping: platform
+      reference: InfraPlatform
+    - name: organization
+      mapping: tenant
+      reference: OrganizationGeneric
+    - name: role
+      mapping: role
+      reference: RoleGeneric
+    - name: status
+      mapping: status
+      reference: StatusGeneric
+    - name: location
+      mapping: location
+      reference: LocationGeneric
+    - name: rack
+      mapping: rack
+      reference: InfraRack
+    - name: tags
+      mapping: tags
+      reference: BuiltinTag
+  - name: OrganizationGeneric
+    mapping: circuits.providers
+    identifiers:
+    - name
+    fields:
+    - name: name
+      mapping: name
+    - name: type
+      static: Provider
+  - name: InfraProviderNetwork
+    mapping: circuits.provider-networks
+    identifiers:
+    - name
+    fields:
+    - name: name
+      mapping: name
+    - name: vendor_id
+      mapping: service_id
+    - name: provider
+      mapping: provider.slug
+    - name: description
+      mapping: description
+    - name: status
+      mapping: status
+      reference: StatusGeneric
+    - name: tags
+      mapping: tags
+      reference: BuiltinTag
+    - name: provider
+      mapping: provider
+      reference: OrganizationGeneric
+  - name: ChoiceCircuitType
+    mapping: circuits.circuit-types
+    identifiers:
+    - name
+    fields:
+    - name: name
+      mapping: name
+    - name: description
+      mapping: description
+  - name: InfraCircuit
+    mapping: circuits.circuits
+    identifiers:
+    - circuit_id
+    filters:
+    - field: cid
+      operation: contains
+      value: ntt
+    transforms:
+    - field: circuit_id
+      expression: '{{ cid.upper() }}'
+    fields:
+    - name: circuit_id
+      mapping: cid
+    - name: vendor_id
+      mapping: cid
+    - name: provider
+      mapping: provider
+      reference: OrganizationGeneric
+    - name: description
+      mapping: description
+    - name: status
+      mapping: status
+      reference: StatusGeneric
+    - name: type
+      mapping: circuit_type
+      reference: ChoiceCircuitType
+    - name: tags
+      mapping: tags
+      reference: BuiltinTag
+  - name: InfraAutonomousSystem
+    mapping: plugins.bgp.autonomous-systems
+    identifiers:
+    - name
+    fields:
+    - name: name
+      mapping: asn
+    - name: asn
+      mapping: asn
+    - name: description
+      mapping: description
+    - name: organization
+      mapping: provider
+      reference: OrganizationGeneric
+  - name: NautobotNamespace
+    mapping: ipam.namespaces
+    identifiers:
+    - name
+    fields:
+    - name: name
+      mapping: name
+    - name: description
+      mapping: description
+  - name: InfraRouteTarget
+    mapping: ipam.route-targets
+    identifiers:
+    - name
+    - organization
+    fields:
+    - name: name
+      mapping: name
+    - name: description
+      mapping: description
+    - name: organization
+      mapping: tenant
+      reference: OrganizationGeneric
+  - name: InfraVRF
+    mapping: ipam.vrfs
+    identifiers:
+    - name
+    - ip_namespace
+    fields:
+    - name: name
+      mapping: name
+    - name: description
+      mapping: description
+    - name: organization
+      mapping: tenant
+      reference: OrganizationGeneric
+    - name: ip_namespace
+      mapping: namespace
+      reference: NautobotNamespace
+    - name: vrf_rd
+      mapping: rd
+    - name: import_rt
+      mapping: import_targets
+      reference: InfraRouteTarget
+    - name: export_rt
+      mapping: export_targets
+      reference: InfraRouteTarget
+  - name: CoreStandardGroup
+    mapping: ipam.vlan-groups
+    identifiers:
+    - name
+    fields:
+    - name: name
+      mapping: name
+    - name: description
+      mapping: description
+  - name: InfraVLAN
+    mapping: ipam.vlans
+    identifiers:
+    - name
+    fields:
+    - name: name
+      mapping: name
+    - name: vlan_id
+      mapping: vid
+    - name: organization
+      mapping: tenant
+      reference: OrganizationGeneric
+    - name: description
+      mapping: description
+    - name: locations
+      mapping: locations
+      reference: LocationGeneric
+    - name: role
+      mapping: role
+      reference: RoleGeneric
+    - name: status
+      mapping: status
+      reference: StatusGeneric
+    - name: vlan_group
+      mapping: vlan_group
+      reference: CoreStandardGroup
+  - name: InfraPrefix
+    mapping: ipam.prefixes
+    identifiers:
+    - prefix
+    - ip_namespace
+    fields:
+    - name: prefix
+      mapping: prefix
+    - name: description
+      mapping: description
+    - name: organization
+      mapping: tenant
+      reference: OrganizationGeneric
+    - name: ip_namespace
+      mapping: namespace
+      reference: NautobotNamespace
+    - name: role
+      mapping: role
+      reference: RoleGeneric
+    - name: status
+      mapping: status
+      reference: StatusGeneric
+    - name: vlan
+      mapping: vlan
+      reference: InfraVLAN
+    - name: locations
+      mapping: locations
+      reference: LocationGeneric
+  - name: InfraIPAddress
+    mapping: ipam.ip-addresses
+    identifiers:
+    - address
+    - ip_prefix
+    fields:
+    - name: address
+      mapping: address
+    - name: description
+      mapping: description
+    - name: organization
+      mapping: tenant
+      reference: OrganizationGeneric
+    - name: ip_prefix
+      mapping: parent
+      reference: InfraPrefix
+    - name: interfaces
+      mapping: interfaces
+      reference: InfraInterfaceL2L3
+    - name: role
+      mapping: role
+      reference: RoleGeneric
+    - name: status
+      mapping: status
+      reference: StatusGeneric
+  - name: InfraInterfaceL2L3
+    identifiers:
+    - name
+    - device
+    mapping: dcim.interfaces
+    fields:
+    - name: name
+      mapping: name
+    - name: description
+      mapping: description
+    - name: interface_type
+      mapping: type.label
+    - name: l2_mode
+      mapping: mode.label
+    - name: mac_address
+      mapping: mac_address
+    - name: mgmt_only
+      mapping: mgmt_only
+    - name: untagged_vlan
+      mapping: untagged_vlan
+      reference: InfraVLAN
+    - name: tagged_vlan
+      mapping: tagged_vlans
+      reference: InfraVLAN
+    - name: device
+      mapping: device
+      reference: InfraDevice
+    - name: tags
+      mapping: tags
+      reference: BuiltinTag
+    - name: status
+      mapping: status
+      reference: StatusGeneric
+  - name: InfraFrontPort
+    identifiers:
+    - name
+    - device
+    mapping: dcim.front-ports
+    fields:
+    - name: name
+      mapping: name
+    - name: description
+      mapping: description
+    - name: port_type
+      mapping: type.label
+    - name: rear_port
+      mapping: rear_port
+      reference: InfraRearPort
+    - name: device
+      mapping: device
+      reference: InfraDevice
+    - name: status
+      mapping: status
+      reference: StatusGeneric
+  - name: InfraRearPort
+    identifiers:
+    - name
+    - device
+    mapping: dcim.rear-ports
+    fields:
+    - name: name
+      mapping: name
+    - name: description
+      mapping: description
+    - name: port_type
+      mapping: type.label
+    - name: device
+      mapping: device
+      reference: InfraDevice
+    - name: status
+      mapping: status
+      reference: StatusGeneric
