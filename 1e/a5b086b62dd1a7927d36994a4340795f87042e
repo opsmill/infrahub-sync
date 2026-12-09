@@ -1,0 +1,19 @@
+dev/specs/docs/integrations-aci.md
+  s_902467517a6b7a::t_47e8d6bf025819 17-18,43,55,68,94,101,103,119-123,134,187,190-192,197,205,207,240,281,324,331-333,342,359,376,387,401,406
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "1ea5b086b62dd1a7927d36994a4340795f87042e",
+  "prompts": {},
+  "sessions": {
+    "s_902467517a6b7a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c2d4ca53-1788-4aa1-8861-dfc9f654507c",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
