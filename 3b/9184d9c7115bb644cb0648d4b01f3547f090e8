@@ -1,0 +1,38 @@
+docs/docs/v2-to-v3.mdx
+  s_0d23ea8744f689::t_c74a67fdf60077 319
+docs/docs/reference/sync-http-api.mdx
+  s_0d23ea8744f689::t_d5348ad990ba43 868
+  s_0d23ea8744f689::t_21bb08d16be051 434-436
+docs/docs/adapters/peering-manager.mdx
+  s_0d23ea8744f689::t_f4f417b63d0f2a 30
+  s_0d23ea8744f689::t_c1cacfd88cb6f8 43
+docs/docs/adapters/infrahub.mdx
+  s_0d23ea8744f689::t_97fc2b175b3f33 27
+docs/docs/adapters/git-runtime.md
+  s_0d23ea8744f689::t_d47becf033fa8e 125-126
+docs/docs/adapters/authoring-adapters.mdx
+  s_0d23ea8744f689::t_ede82377f135fd 142-146
+  s_0d23ea8744f689::t_73ed7322d40705 185-187
+docs/docs/running-a-sync.mdx
+  s_0d23ea8744f689::t_80587247ae6b92 700-705
+docs/docs/guides/credentials.mdx
+  s_0d23ea8744f689::t_ccd0c487773efc 320
+docs/docs/configuration-package.mdx
+  s_0d23ea8744f689::t_0a08d117fd7ca6 202-203
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "3b9184d9c7115bb644cb0648d4b01f3547f090e8",
+  "prompts": {},
+  "sessions": {
+    "s_0d23ea8744f689": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5e430f5b-a0de-4ff1-8af8-4f2a92870eaa",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
