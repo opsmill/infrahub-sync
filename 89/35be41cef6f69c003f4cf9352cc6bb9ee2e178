@@ -1,0 +1,35 @@
+dev/adr/README.md
+  s_0d23ea8744f689::t_a385410383554b 245-248
+dev/adr/0072-an-adapter-lock-may-take-another-directory-of-the-same-repository.md
+  s_0d23ea8744f689::t_5cb63c73f56cc5 1-76
+changelog/+adapter-directory-sources.added.md
+  s_0d23ea8744f689::t_2c5246d1105da6 1
+docs/docs/adapters/authoring-adapters.mdx
+  s_0d23ea8744f689::t_d0892c5f9b7267 197-200,215-218,231-241
+docs/docs/adapters/git-runtime.md
+  s_0d23ea8744f689::t_ae7572bf8fb041 121-137
+docs/docs/adapters/managing-adapters.mdx
+  s_0d23ea8744f689::t_1560e5075913de 224
+docs/docs/development/guides/adding-an-adapter.md
+  s_0d23ea8744f689::t_694fbbeba1bd8a 328-334
+docs/docs/reference/sync-http-api.mdx
+  s_0d23ea8744f689::t_5d710216b6b678 853
+infrahub_sync/cli_adapters.py
+  s_0d23ea8744f689::t_ab0427cb3944d7 99-101
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "8935be41cef6f69c003f4cf9352cc6bb9ee2e178",
+  "prompts": {},
+  "sessions": {
+    "s_0d23ea8744f689": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5e430f5b-a0de-4ff1-8af8-4f2a92870eaa",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
