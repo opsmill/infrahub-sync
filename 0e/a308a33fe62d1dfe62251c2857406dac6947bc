@@ -1,0 +1,51 @@
+docs/docs/introduction/how-it-works.mdx
+  s_902467517a6b7a::t_62b2433f30d2e7 39
+  s_902467517a6b7a::t_c16dc47af9d32e 74-76
+  s_902467517a6b7a::t_39836f6308329d 65,67-68
+  s_902467517a6b7a::t_5080e158deba47 7
+  s_902467517a6b7a::t_e6f9ca5baab771 11
+  s_902467517a6b7a::t_58567613568422 1-6,8-10,12-38,40-55,57-64,66,69-73
+  s_902467517a6b7a::t_6e8f0393313e21 56
+dev/specs/docs/introduction-how-it-works.checks.md
+  s_902467517a6b7a::t_7b945950fa775e 1,3,5,7-68,70,74-76,78-87,89
+  s_902467517a6b7a::t_ca04da8d879213 2,4,6,69,71-73,77,88
+docs/docs/introduction/interfaces.mdx
+  s_902467517a6b7a::t_9947c350c0ba51 31
+  s_902467517a6b7a::t_3b8ba9d7b5c806 49
+  s_902467517a6b7a::t_f53f0c0ed67e57 17
+  s_902467517a6b7a::t_3795343828f54d 77-79
+  s_902467517a6b7a::t_66c55f63b597cf 1-16,18-28,30,32-38,40-48,50-76
+  s_902467517a6b7a::t_6e781df6525351 29
+  s_902467517a6b7a::t_8e72123efdb34e 39
+dev/specs/docs/introduction-interfaces.checks.md
+  s_902467517a6b7a::t_8a32d7b9c26d0a 1-53
+docs/docs/introduction/architecture.mdx
+  s_902467517a6b7a::t_7be4ec7a16c92c 50-51
+  s_902467517a6b7a::t_7eb518a8b72d86 34
+  s_902467517a6b7a::t_467810559512ae 30
+  s_902467517a6b7a::t_afbfcd2432ca22 1-4,6-21,23-25,27-29,31-33,35-49
+  s_902467517a6b7a::t_a44570c84b168e 5
+  s_902467517a6b7a::t_b35e0712bc43aa 22
+  s_902467517a6b7a::t_7b36b9b642b58f 26
+dev/specs/docs/introduction-architecture.checks.md
+  s_902467517a6b7a::t_4a475314ca1382 1-7,9-33,35-51,53-58,61-66
+  s_902467517a6b7a::t_71fa54d08ceb3c 8,34,52,59-60,67
+dev/specs/docs/introduction.pr.md
+  s_902467517a6b7a::t_77c036d2aa98d9 1-69
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "0ea308a33fe62d1dfe62251c2857406dac6947bc",
+  "prompts": {},
+  "sessions": {
+    "s_902467517a6b7a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c2d4ca53-1788-4aa1-8861-dfc9f654507c",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
