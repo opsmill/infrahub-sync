@@ -490,3 +490,53 @@ and no tutorial is in scope; `03-patterns/comparison-page.md`, because the page 
 ## Checks file
 
 Not produced at this phase. The subject and verb walks of `01-principles/checking-prose.md` run on the drafted page at Step 4.
+
+## Drafting round (2026-12-09)
+
+Decisions received from the coordinator, applied without reopening them: describe what the Infrahub adapter does and do not say
+it is the only possible destination (Peering Manager is planned, spec 036); Requirements says nothing needs installing, with a
+TODO for the move to the adapter repository (spec 031); link the current pages for the three planned pages, with TODO comments;
+no tested Infrahub version in the prose, TODO comments instead.
+
+Changes against this outline made while drafting:
+
+- Section 1.2 ("every sync in 3.0 writes to Infrahub") dropped, by the decision above.
+- Section 7.4: the branch-agnostic statement kept without a version, with a TODO; the rename case left out until the version is settled.
+- Section 7.9: the output example of `runs plan --detail` dropped (plan line 1071: output only in troubleshooting).
+- Section 6.7: `undeclared-setting` and `inline-credential-value` added from `validation.py` lines 264–305.
+- Section 8: the paragraph about the SDK's default field selection shortened to the generic-peer rule and its example.
+- The link to the credentials page uses its current title, "Manage stored credentials".
+
+### Step 9, pre-PR audit
+
+- Factual pass: each claim re-checked against `infrahub.py`, `infrahub.adapter.json`, `capabilities.py`, `validation.py`,
+  `schema_validation.py` and the previous page. Fixed during the pass: "Every read … is now parallel" was true only when
+  `max_concurrent_execution` is above 1 (`infrahub.py` lines 1386–1389); rewritten. The credential sentence named only the
+  destination block; it now covers the source block too (`infrahub.adapter.json` `credential_fields`).
+- Placement pass: path and sidebar entry unchanged, as agreed.
+- Customer-data pass: no customer names, people, real hosts or addresses; `example.com` hosts only. The previous page's
+  `updated_by=Alice` example is removed.
+- Voice pass: three layers of `checking-prose.md`. Subject walk 139 sentences, 16 rewritten; verb walk 41 verbs, 8 replaced
+  (`dev/specs/docs/integrations-infrahub.checks.md`). Naturalness read done continuously; sections open in different ways
+  (definition, rule, table, instruction).
+- Terminology pass: "sync configuration" in place of "package" in prose; "Proposed Change" capitalized; identifiers checked against
+  the code.
+- Corrections ledger: no user corrections; the plan's vocabulary decisions applied ("package" and "import" as a noun removed from
+  prose, "import account" kept because the product's messages use it, `infrahub.py` lines 845–877).
+- Overview content and thin input: the page states what the adapter does and when to read it; the situation is reasoned and
+  listed as an open question in the PR body.
+
+Rules read since the last gate: `02-workflow/step-4-create-files.md`, `01-principles/voice-and-tone.md`,
+`01-principles/actors-and-causality.md`, `01-principles/right-altitude.md`, `01-principles/explain-and-describe.md`,
+`01-principles/steps-vs-sections.md`, `01-principles/failure-modes.md`, `01-principles/checking-prose.md`,
+`02-workflow/step-6-build-verify.md`, `02-workflow/step-8-cross-reference.md`, `02-workflow/step-5-sidebar.md`,
+`02-workflow/step-7-redirects.md`, `01-principles/audit-rigor.md`, `01-principles/spec-drift.md`,
+`02-workflow/step-9-pre-pr-audit.md`, `02-workflow/step-10-pr-description.md`, `02-workflow/step-11-lint-commit-push.md`.
+Not read: `rules/_checklist.md`, an index of the files above.
+
+### Step 10, PR description
+
+Written to `dev/specs/docs/integrations-infrahub.pr.md`. This repository has no PR template, so the skill's example headings are
+used. No pull request opened.
+
+Rules read since the last gate: none.
