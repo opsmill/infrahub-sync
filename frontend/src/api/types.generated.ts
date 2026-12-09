@@ -2950,6 +2950,20 @@ export interface components {
             updated_by?: components["schemas"]["PlanLastChangeAccountResource"] | null;
             /** Updated At */
             updated_at?: string | null;
+            destination_held?: components["schemas"]["PlanDestinationHeldResource"] | null;
+        } & {
+            [key: string]: unknown;
+        };
+        /**
+         * PlanDestinationHeldResource
+         * @description The value the destination held for one changed field when the plan was made.
+         *
+         *     `value` is the attribute value, or for a relationship the list of peer identities, in the
+         *     form of the operation's planned value. `None` or `[]` means the destination held none.
+         */
+        PlanDestinationHeldResource: {
+            /** Value */
+            value?: unknown;
         } & {
             [key: string]: unknown;
         };

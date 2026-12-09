@@ -17,7 +17,7 @@ const NONE_REL: Value = { rel: true, peers: [] };
 interface FieldDiff {
   name: string;
   after: Value;
-  /** Undefined when the plan does not hold the value the destination has now. */
+  /** Undefined when the plan does not record the value the destination held when it was made. */
   before?: Value;
   change?: PlanLastChange;
   /** The current value was last set by an account other than the import account. */
@@ -33,30 +33,35 @@ function toValue(f: Field | undefined, raw: unknown): Value {
   return { rel: false, text: raw === "" ? "" : displayValue(raw), empty };
 }
 
+/**
+ * The value the destination held for a changed field when the plan was made, as the plan records
+ * it (`destination_held`, plan records from 2026-12-09), or undefined when the plan does not.
+ */
+function held(change: PlanLastChange | undefined): { value: unknown } | undefined {
+  const recorded = change?.destination_held;
+  return recorded != null && typeof recorded === "object" ? { value: recorded.value } : undefined;
+}
+
 function diffOf(view: OperationView, ctx: RowContext) {
   const changedNames = new Set(changedFields(view).map((f) => f.name));
-  const current = (view.op as { current?: Record<string, unknown> }).current;
   const create = view.op.action === "create";
-  const known = create || (view.op.action === "update" && current != null);
   const all = view.fields.map<FieldDiff>((f) => {
     const change = view.changes?.get(f.name);
     const by = change?.updated_by;
+    const recorded = changedNames.has(f.name) ? held(change) : undefined;
     return {
       name: f.name,
       after: toValue(f, f.rel ? f.rel.peers : f.value),
-      before: create
-        ? f.rel
-          ? NONE_REL
-          : NONE_ATTR
-        : known && changedNames.has(f.name) && current && f.name in current
-          ? toValue(f, current[f.name])
-          : undefined,
+      before: create ? (f.rel ? NONE_REL : NONE_ATTR) : recorded && toValue(f, recorded.value),
       change,
       other: by != null && ctx.importAccountId != null && by.id !== ctx.importAccountId,
     };
   });
   const changed = create ? all : all.filter((d) => changedNames.has(d.name));
   const same = create ? [] : all.filter((d) => !changedNames.has(d.name));
+  // Known when every changed field records the value it replaces; a plan made before Sync recorded
+  // it, or a value it could not record, shows the note instead.
+  const known = create || changed.every((d) => d.before !== undefined);
   return { changed, same, known };
 }
 
@@ -106,11 +111,14 @@ const dateOf = (iso?: string | null) =>
     ? new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })
     : "an unknown date";
 
-/** Column headings: the values now and planned, or before and after once the run is applied. */
-const words = (done: boolean) => (done ? ["Before", "After"] : ["Now", "Planned"]);
+/**
+ * Column headings: the value the destination held when the plan was made and the planned value,
+ * or before and after once the run is applied. The destination may have changed since the plan.
+ */
+const words = (done: boolean) => (done ? ["Before", "After"] : ["When planned", "Planned"]);
 
 const missingBefore = (done: boolean) =>
-  `The plan does not record the value the destination ${done ? "held before apply" : "holds now"}, so only the ${done ? "applied" : "planned"} value is shown.`;
+  `The value the destination held was not recorded when this plan was made, so only the ${done ? "applied" : "planned"} value is shown.`;
 
 const DEL_MARK =
   "rounded-[3px] bg-(--change-remove-surface) text-(--change-remove-text) no-underline [box-decoration-break:clone]";
@@ -223,7 +231,7 @@ function NoValue({ v, cleared }: { v: Value; cleared: boolean }) {
 function Side({ d, side }: { d: FieldDiff; side: "before" | "after" }) {
   const v = side === "before" ? d.before : d.after;
   const other = side === "before" ? d.after : d.before;
-  if (!v) return <span className="text-subtle text-xs">not in the plan</span>;
+  if (!v) return <span className="text-subtle text-xs">not recorded</span>;
   if (isNothing(v))
     return <NoValue v={v} cleared={side === "after" && other != null && !isNothing(other)} />;
   return <ColumnCell v={v} other={other} side={side} />;

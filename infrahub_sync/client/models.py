@@ -1406,11 +1406,24 @@ class PlanLastChangeAccountResource(_ResourceModel):
     display_label: str | None = None
 
 
+class PlanDestinationHeldResource(_ResourceModel):
+    """The value the destination held for one changed field when the plan was made.
+
+    `value` is the attribute value, or for a relationship the list of peer identities, in the
+    form of the operation's planned value. `None` or `[]` means the destination held none.
+    """
+
+    value: Any = None
+
+
 class PlanLastChangeResource(_ResourceModel):
     """Who last changed one field an update proposes to change, and when.
 
     `updated_by` or `updated_at` is `None` when Infrahub holds no value for it, or when the
     plan did not read metadata; review shows such a value as "not recorded".
+
+    `destination_held` is the value the destination held when the plan was made (product owner,
+    2026-12-09). `None` for a plan made before Sync recorded it, or a value it could not record.
     """
 
     operation_id: str = Field(min_length=1)
@@ -1418,6 +1431,16 @@ class PlanLastChangeResource(_ResourceModel):
     field_type: Literal["attribute", "relationship"]
     updated_by: PlanLastChangeAccountResource | None = None
     updated_at: str | None = None
+    destination_held: PlanDestinationHeldResource | None = None
+
+    # No return annotation on purpose, as on `ErrorDetail`.
+    @model_serializer(mode="wrap")
+    def _omit_absent_held_value(self, handler: SerializerFunctionWrapHandler):
+        """Leave `destination_held` out when no value is recorded, as the plan's own record does."""
+        data = handler(self)
+        if self.destination_held is None:
+            data.pop("destination_held", None)
+        return data
 
 
 class PlanResource(_ResourceModel):

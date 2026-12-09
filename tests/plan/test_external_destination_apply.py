@@ -36,7 +36,7 @@ import requests
 
 from infrahub_sync.plan.destination_check import reported_operations, verification_report
 from infrahub_sync.plan.errors import OperationApplyFailedError, PlanVerificationError
-from infrahub_sync.plan.models import DestinationBindingRecord
+from infrahub_sync.plan.models import DestinationBindingRecord, DestinationHeldRecord
 from infrahub_sync.plan.reader import load_plan_artifact
 from infrahub_sync.plan.writer import PLAN_DIR_NAME
 from infrahub_sync.potenda import Potenda
@@ -338,6 +338,8 @@ def test_the_plan_lists_the_changed_fields_of_each_update_with_no_last_change(
         (update.operation_id, "name", "attribute")
     ]
     assert all(record.updated_by is None and record.updated_at is None for record in loaded.last_changes)
+    # Item 7 (product owner, 2026-12-09): the value the destination held when the plan was made.
+    assert [record.destination_held for record in loaded.last_changes] == [DestinationHeldRecord(value="Old name")]
 
 
 # --- Scenarios 2 and 3: apply, then verify ------------------------------------------------------------

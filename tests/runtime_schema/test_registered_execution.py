@@ -581,7 +581,14 @@ def test_a_package_that_names_an_installed_source_class_is_refused(tmp_path: Pat
 # Captured at d0345363c, before the loading of an installed destination adapter (T281). The version
 # of the destination adapter is recorded in `run_adapter_uses`, outside the plan, so neither value
 # may change (spec 036, FR-015).
-PINNED_INFRAHUB_PLAN_CHECKSUM = "62c621d9ba4f21ff997d11291145af419d340c4505f77e72fef08013e1ba7794"
+#
+# The plan checksum changed once on purpose, on 2026-12-09 (product owner decision, item 7 of the
+# live run of spec 036): every plan records in `plan/last_changes.jsonl` the value the destination
+# held for each changed field. The one record of this plan, field `description`, gained
+# `"destination_held": {"value": "stale"}`, so the file's digest, and through the manifest the
+# checksum, changed from 62c621d9ba4f21ff997d11291145af419d340c4505f77e72fef08013e1ba7794. The
+# operations and the schema fingerprint are unchanged.
+PINNED_INFRAHUB_PLAN_CHECKSUM = "71e7847460a89a3337a037cf08c1c013539aab267f0268fc7a9820b4573066b1"
 PINNED_INFRAHUB_SCHEMA_FINGERPRINT = "09b5a795ed013befbe1e17405989160b76bc2c6222683f862441c74df087ac09"
 
 

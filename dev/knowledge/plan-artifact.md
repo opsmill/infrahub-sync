@@ -260,7 +260,7 @@ disagreeing digest and a disagreeing row count are all still refusals.
 ### The last-change file
 
 `last_changes.jsonl` records who last changed each field that an update proposes to change, and
-when. It is display data: `runs plan --detail` renders it, and apply does not read it. A create has
+when, and the value the destination held for that field when the plan was made. It is display data: `runs plan --detail` renders it, and apply does not read it. A create has
 no record. One canonical JSON object per line, every line LF-terminated, sorted by `operation_id`
 then `field`, so the same plan inputs give the same bytes; zero records encode to zero bytes.
 
@@ -271,6 +271,7 @@ then `field`, so the same plan inputs give the same bytes; zero records encode t
 | `field_type` | `attribute` or `relationship` |
 | `updated_by` | `{id, display_label}` of the account Infrahub recorded, or `null` |
 | `updated_at` | ISO 8601 time Infrahub recorded, or `null` |
+| `destination_held` | `{value}`: the value the destination held when the plan was made. Absent when it was not recorded |
 
 A `null` is rendered as `not recorded`. For a cardinality-many relationship the record is the edge
 that changed most recently.
@@ -280,7 +281,30 @@ plan still has the file, with one record for each field each update proposes to 
 and `updated_at` both `null`, and the manifest's `metadata_read` set to `false`. Review learns from
 these records which fields of an update change, and shows `not recorded` under "Set by". Before
 2026-12-09, such a plan had no file, and review showed every field of an update as unchanged (found
-by the live run of spec 036, T031). An Infrahub plan is written as before, byte for byte. The checksum covers the file through the manifest's `last_changes.sha256`.
+by the live run of spec 036, T031).
+
+`destination_held` was added on 2026-12-09 (product owner decision, item 7 of the live run of spec
+036), for every destination, Infrahub included:
+
+- The value comes from the destination side of the comparison (`get_attrs_diffs()["-"]`), the value
+  the update replaces. The destination may have changed since the plan was made, so review labels
+  the column "When planned", and "Before" once the run is applied.
+- An attribute's value goes through `canonical_value`, the rule the payload value of the same field
+  goes through, and is bounded the same way.
+- A relationship's value is the list of the peers the destination held, resolved against the
+  destination store into the identity form of `RelationshipReference.peers`; `[]` when it held none.
+  Review compares it with the planned peers and marks the removed and the added ones.
+- A value that cannot be recorded (a peer the destination store does not hold, a value outside the
+  canonical encoding) leaves the key out; the plan never fails for it. The serializer leaves the key
+  out of the record's bytes, so such a record has the shape of an older one.
+- Plans made before 2026-12-09 have no `destination_held`. Review shows "not recorded" in the
+  column and the note "The value the destination held was not recorded when this plan was made".
+- The format version stays `5`. Apply never reads the file, so no apply rule changes. A release that
+  does not know the field reads a record that has it as a bad record (the content checks below):
+  review of such a plan on that release shows one note and no last-change details, and apply is
+  unchanged. Infrahub plans now have new file bytes, and so a new checksum, for the same inputs.
+
+The checksum covers the file through the manifest's `last_changes.sha256`.
 The reader splits the file's checks in two:
 
 - Integrity checks refuse the plan. Review and the pre-apply check (`last_changes`) both refuse a
