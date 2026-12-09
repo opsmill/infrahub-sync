@@ -1,0 +1,51 @@
+---
+title: Glossary
+description: The terms of the Infrahub Sync documentation, the names that the web interface, the CLI and the HTTP API show for them, and the pages that cover them.
+---
+
+Find a term that you do not know, or a name that the product shows and the documentation does not use. Each entry gives the term that this documentation uses, a short meaning, the other names that you can meet in the web interface, the CLI and the HTTP API, and a link to the page that covers it.
+
+Terms of Infrahub itself, such as branch, kind and Proposed Change, are described in the Infrahub documentation and are not defined again here. A record is one entry that the source system returns, for example one device in NetBox.
+
+{/* TODO: the glossary follows the vocabulary page of the documentation plan. Terms that it marks as Proposed or Not decided, and the vocabulary decisions "sync configuration" and "run", are not confirmed by the product owner. Revise the entries if a decision changes. Who can supply it: the product owner. */}
+
+{/* TODO: decide whether the documentation says "node" or "object" for what a sync creates in Infrahub. The entries below say "node" and need a decision. Who can supply it: the product owner. */}
+
+{/* TODO: decide whether V2 names ("sync project", "diff") get entries that point to the 3.0 term. Who can supply it: the product owner. */}
+
+## Terms
+
+| Term | Meaning | Other names in the product | More |
+| --- | --- | --- | --- |
+| account | The identity that a person or a script uses to call the Sync API. An account can be an administrator. A deleted account is shown as `Deleted account <short identifier>`. | `actor` in fields of the HTTP API and in CLI output | [Accounts](../deploy/security/accounts.mdx) |
+| adapter | The code that connects Infrahub Sync to one kind of system, for example NetBox, so that a sync can read data from that system or write data to it. | | [Integrations](../integrations/overview.mdx) |
+| API token | A secret that an account creates, and that a script sends in `Authorization: Bearer`. A person can instead sign in and use a session token. | | [HTTP API reference](./sync-http-api.mdx#accounts-and-api-tokens) |
+| apply | The stage that writes the saved plan to the destination. A person reviews the plan before the apply. | The `apply` command and route | [Running a sync](../plan-and-apply/running-a-sync.mdx) |
+| checksum | The digest of a saved plan. An apply names the checksum of the plan that was reviewed, so the service writes only that plan. | `expected_checksum` in the HTTP API | [Call the Sync HTTP API](../automate/http-api.mdx) |
+| destination | The system that a sync writes data to. When it is Infrahub, write "Infrahub". | `destination`, a key of the sync configuration | [Sync configuration](../mapping/configuration-package.mdx) |
+| human-friendly ID | The identifier of a node in Infrahub that is made of attribute values, for example the name of a device. A sync uses it to find the node that matches a record. | | [Schema mapping](./schema-mapping.mdx) |
+| idempotency key | A value that you send with a request that changes something. An exact retry with the same key returns the first answer and does not start a second sync. | `Idempotency-Key` header; `idempotency_key` in the Python client | [Call the Sync HTTP API](../automate/http-api.mdx) |
+| kept | A record that the plan writes without one optional relationship. | `GET /runs/{run_id}/plan/kept` | [HTTP API reference](./sync-http-api.mdx) |
+| left out | A record that the plan does not write. An apply of a plan that leaves out records needs the confirmation `confirm_left_out`. | `GET /runs/{run_id}/plan/left-out` | [Call the Sync HTTP API](../automate/http-api.mdx) |
+| plan | The list of changes that a sync will write: every node that it will create or update and every relationship that it will change. Infrahub Sync calculates and saves the plan before it writes anything, and an apply writes exactly the saved plan. The plan also lists deletions, and the records that were left out. Write "plan", not "preview" or "diff". | The `plan` command | [Running a sync](../plan-and-apply/running-a-sync.mdx) |
+| Prefect | The software that Infrahub Sync uses internally to start syncs and track their execution. | Prefect UI, flow run | [Orchestration](../automated-syncs/orchestration.mdx) |
+| record | One entry that the source system returns, for example one device in NetBox. | | |
+| resume | Apply the rest of a plan whose apply stopped before the end, from where it stopped. With `INFRAHUB_SYNC_AUTOMATIC_RESUME` on, Infrahub Sync resumes the apply by itself after a worker stops responding. Resuming a schedule is a different action: it restarts a schedule that a person paused. | "Resume the apply", a button on the page of a sync; the `runs resume` command | [Recover from a write with an unknown outcome](../deploy/observe/day-2-operations.mdx#recover-from-a-write-with-an-unknown-outcome) |
+| run | One attempt to sync one version of a sync configuration to one branch. A run creates one plan and applies that plan at most once. | The Runs page, the `runs` commands and the `/runs` routes | [HTTP API reference](./sync-http-api.mdx) |
+| schedule | A setting that starts a sync, or a plan only, of one version of a sync configuration on a cron cadence. | `cron` in the CLI and the API | [Orchestration](../automated-syncs/orchestration.mdx) |
+| source system | The system that a sync reads data from. | `source`, a key of the sync configuration | [Sync configuration](../mapping/configuration-package.mdx) |
+| stage | One execution step of a run: `plan`, `verify`, `apply` or `sync`. Each stage runs as one Prefect flow run. | | [HTTP API reference](./sync-http-api.mdx) |
+| stored credential | A name and the secret values of one system, which an administrator stores in the Sync API, which keeps the values encrypted. A sync configuration names the credential with `credential: <name>` and never contains a value. | | [Manage stored credentials](../integrations/credentials.mdx) |
+| Sync API, Sync service | The Sync API is the HTTP interface of Infrahub Sync. The Sync service is the running process that serves the web interface and the Sync API. Write "Sync service" when the page is about the process, for example its address or its settings. | In tabs, the tab for the API is "HTTP API" | [HTTP API reference](./sync-http-api.mdx) |
+| sync | The work of reading from a source system and writing to a destination. The `sync` command creates a plan and applies it in one step, with no review of the plan. | "Sync without review", an option of the web interface | [Running a sync](../plan-and-apply/running-a-sync.mdx) |
+| sync configuration | The YAML or JSON file that describes one sync. It names the source system and the destination with their settings, the stored credentials that the sync uses, and the mapping. You write the file and register it with Infrahub Sync. After the first mention, "configuration" is enough. | "Configurations", the page of the web interface; the `configs` commands; the `/configs` routes. Older names: "sync project", "configuration package" (the web interface and the CLI help still use it) | [Sync configuration](../mapping/configuration-package.mdx) |
+| validate | Check a sync configuration for defects before a sync runs. Each defect is a finding with a code. | The `configs check` and `configs validate` commands | [Validation messages](./validation-messages.mdx) |
+| verify | Run every pre-write check of an apply against the destination without writing. | "Check the plan", the button of the web interface; the `verify` command | [Running a sync](../plan-and-apply/running-a-sync.mdx) |
+| version | One immutable registered revision of a sync configuration. | `registry_version` in the HTTP API and the Python client | [HTTP API reference](./sync-http-api.mdx) |
+| web interface | The Infrahub Sync application that you open in a browser. The Sync service serves it. When a page also mentions the web interface of Infrahub, write "the Infrahub Sync web interface". | | [Web interface](../introduction/web-interface.mdx) |
+| worker | The process that runs syncs. Each worker regularly reports that it is running, and the Health page of the web interface shows the reports. | | [Service settings](./service-settings.mdx) |
+| withdraw a plan | Cancel a run whose plan is finished and not applied, so the plan cannot be applied. | "Withdraw plan" or "Cancel run" in the web interface; `runs cancel` | [Recover a failed sync](../deploy/observe/day-2-operations.mdx#recover-from-a-write-with-an-unknown-outcome) |
+
+{/* TODO: add entries for these terms, each with a meaning and the names that the product shows: administrator and the four management roles, cadence, finding and problem, mapping, review branch, revision of a stored credential, Health page, the log of a sync, "deletions that are listed and not applied". The vocabulary page was read in part only. Who can supply it: the product owner. */}
+
+{/* TODO: confirm that "Cadence" is a visible label of the web interface. Only code names were found in frontend/src/features/schedules. Who can supply it: the web interface maintainers. */}

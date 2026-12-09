@@ -1,0 +1,108 @@
+---
+title: Validation messages
+description: What each finding of a sync configuration check means, and what to change.
+---
+
+A finding is what validation reports about a sync configuration. When registration refuses a file, `infrahub-sync configs check` or `configs validate` returns findings, or a sync is refused when it starts, find the code of the finding on this page.
+
+Act on the code. The wording of a message and the layout of its output can change, and the code does not.
+
+## What a finding contains
+
+| Field | Value |
+| --- | --- |
+| `code` | A stable, machine-readable name, such as `undeclared-setting`. |
+| `severity` | `error` or `warning`. An `error` prevents a sync. A warning records a declared intention or a gap, and does not prevent a sync. |
+| `location` | A JSON Pointer into the sync configuration, such as `/configuration/source/settings/url`. |
+| `message` | A sentence that names the defect. |
+
+A check of a configuration with several defects returns one finding for each defect, not only the first. A check returns at most 256 findings, and `finding-limit-reached` reports that more exist. When two checks reach the same location, the first check to judge it reports.
+
+## Which check returns which findings
+
+- Registration and every validation check the content of the file (13 codes) and the stored credentials that the file names (3 codes). A request that starts a plan, a sync, a verify, an apply or a resume runs the credential check again and refuses with HTTP `422` and the same code.
+- A validation with a branch (`infrahub-sync configs validate --branch <name>`, or the `branch` parameter of `POST /configs/{config_id}/versions/{registry_version}/validate`) also checks the Infrahub schema, the permissions of the import account and the `source` and `owner` settings on that branch (9 codes). Without a branch name, the check reads the destination branch that the configuration declares. A validation without a branch makes no schema read and sends no request to the destination.
+- Omissions and optional features have their own codes (3 codes).
+
+Registration validates before it stores anything, so a refused file creates no version. Validating a registered version checks it against the adapters that are installed now, so a version that registration accepted earlier can return findings later.
+
+## Refusals before any finding
+
+These refusals come before the checks, and they are not findings:
+
+| Reason or code | What it means |
+| --- | --- |
+| `credential-format-removed` | The file has a top-level `credentials` key or a `$credential` reference. Name a stored credential with `credential: <name>` in the block instead. See [Manage stored credentials](../integrations/credentials.mdx#versions-registered-with-the-earlier-format). |
+| `v2_configuration` | The file is a V2 configuration (HTTP `422`). |
+| `invalid_package` | The file is not a valid sync configuration (HTTP `400`). |
+| `configuration-name-in-use` | Another sync configuration has this name (HTTP `409`). |
+
+## Content of the file
+
+| Code | Severity | What it means, and what to change | Where it points |
+| --- | --- | --- | --- |
+| `adapter-override-not-supported` | `error` | The source sets `adapter`, which named the Python code of the adapter. Sync selects the adapter by `name`. Register a version without `adapter`. A version that was registered with the setting stays readable and returns this finding. | `/configuration/<role>/adapter` |
+| `adapter-role-mismatch` | `error` | The adapter that is named for this role cannot serve it, most often a source-only adapter declared as the destination. | `/configuration/source` or `/configuration/destination` |
+| `adapter-validator-finding` | `error` | The configuration check of the adapter failed or returned something unusable. The message contains nothing of what the adapter said, so read the findings of the adapter for the detail. | `/configuration/<role>` |
+| `credential-not-used` | `error` | The block names a stored credential with `credential`, but its adapter and `auth_method` use none, for example `auth_method: none`. Remove `credential`. | `/configuration/<role>/credential` |
+| `endpoint-not-absolute` | `error` | A `url` or `base_url` setting is not an absolute `http` or `https` URL. | The setting |
+| `endpoint-not-relative` | `error` | An `api_endpoint` or `endpoint` setting contains a scheme or a host. It names a path below the absolute URL and not a second address. | The setting |
+| `finding-limit-reached` | `error` or `warning` | The configuration has more than 256 defects and the rest are not reported. The finding is reported first and counts as one, so the result holds 257 findings. Its severity is the highest of the findings that it stands for. | The whole configuration |
+| `inline-credential-value` | `error` | A setting that carries a credential, such as `token` or `password`, holds a literal value. A configuration never contains a credential value. Name a stored credential with `credential: <name>` and leave the setting out. | The setting |
+| `missing-adapter` | `error` | No adapter is installed under the declared name. Check the spelling and the case. The settings of that role are not judged, because no declared settings exist to judge them against, so expect one finding for the role. | `/configuration/<role>` |
+| `setting-contains-credential-material` | `error` | An endpoint setting contains user information, a query string or a fragment. Credentials belong in a stored credential and not in a URL. | The setting |
+| `setting-not-a-string` | `error` | An endpoint setting is declared as something other than a string. | The setting |
+| `undeclared-setting` | `error` | The adapter does not declare that setting name. One finding for each name, each at its own location. | The setting |
+| `unsupported-sync-store` | `error` | Infrahub Sync 3.0 keeps sync data in memory and refuses a declared `store` block. Remove the block. | `/configuration/store` |
+
+{/* TODO: state what to change for each code whose source gives no fix: adapter-role-mismatch, adapter-validator-finding (partly), endpoint-not-absolute, setting-not-a-string, undeclared-setting, the stored credential codes and the destination codes below. Who can supply it: the maintainers. */}
+
+## Stored credentials
+
+The check reads the names of the fields that a stored credential holds, never a value. All three codes have the severity `error`.
+
+| Code | What it means | Where it points |
+| --- | --- | --- |
+| `credential-not-found` | No stored credential has the name. The message names the fields that the credential needs and the command `infrahub-sync credentials create <name>`, and says that an administrator runs it. | `/configuration/<role>/credential` |
+| `credential-field-missing` | The stored credential lacks a field that the adapter and `auth_method` of the block need. The message names the fields. | `/configuration/<role>/credential` |
+| `credential-method-unknown` | The `auth_method` of the block is not one that its adapter accepts, so the fields that it needs are not known. | `/configuration/<role>/credential` |
+
+## Destination schema, permissions and lineage
+
+A validation with a branch returns these nine codes, all with the severity `error`.
+
+| Code | What it means | Where it points |
+| --- | --- | --- |
+| `destination-schema-mismatch` | A declared schema mapping disagrees with the schema of the destination: an undeclared kind, a field that is neither an attribute nor a relationship, a relationship reference on an attribute, a static value whose shape disagrees with the cardinality of the relationship, or a kind whose selected `identifiers` cannot key a create. | The mapping entry, field, reference, static value or `identifiers` |
+| `destination-dropdown-value-not-in-choices` | A mapping sets a Dropdown attribute to a literal `static` value that is not one of the choices of the attribute on the branch. The message names the kind, the attribute, the value and the choices. The plan checks values that come from the source. | The `static` value of the field |
+| `destination-permission-missing` | The import account lacks a permission on the branch: `view`, `create` or `update` on a mapped kind, the global `edit_default_branch` permission when the branch is the default branch, or `view` on the kind that a `source` or `owner` setting names. The message names the kind and each missing permission, for example `object:Infra:Device:create`. A permission granted with `allow_default` counts on the default branch only. | The `name` of the mapping entry, or `/configuration/destination/settings/<setting>` |
+| `destination-lineage-node-not-found` | The `source` or `owner` setting names a node, or a kind, that the branch does not hold. | `/configuration/destination/settings/<setting>` |
+| `destination-lineage-node-ambiguous` | The `source` or `owner` setting names a node that matches more than one node of that kind on the branch. | `/configuration/destination/settings/<setting>` |
+| `destination-schema-read-failed` | The schema of the destination, or the permissions and lineage nodes of the account, could not be read. The cause is a timeout, refused credentials, an unreachable server, a response that was rejected or unusable, a declared token that cannot be resolved, or declared client settings that cannot be used. The message names the class of failure. | `/configuration/destination` |
+| `destination-schema-unsupported-semantics` | The destination schema was read, but it declares semantics that Sync does not support: an unknown relationship cardinality, a member shape that Sync does not define, or a default that no JSON encoding can carry. A run of this configuration refuses the same schema. | `/configuration/destination` |
+| `destination-schema-validation-unsupported` | A schema validation was requested against a destination adapter that does not declare one. A missing capability that is needed to decide safety is an error and not a warning. | `/configuration/destination` |
+| `unsupported-destination-write` | The configuration requests destination write operations that the destination adapter does not declare. | `/configuration/destination` |
+
+A successful read also returns `destination_schema_fingerprint`, the SHA-256 digest of the schema semantics that the configuration uses. It is `null` when no schema was read.
+
+## Omissions and optional features
+
+| Code | Severity | What it means | Where it points |
+| --- | --- | --- | --- |
+| `intentional-omission` | `warning` | An `omissions` entry declares that destination content is intentionally not synchronized. The declared reason, when there is one, is returned unchanged. | `/omissions/<index>` |
+| `omission-contradicts-mapping` | `error` | An omission names content that a schema mapping also maps. Both cannot hold. The error replaces the warning at that location. | `/omissions/<index>` |
+| `optional-feature-unqualified` | `warning` | The optional `incremental` feature is declared against a source adapter whose capability declaration does not qualify it, so every extraction runs in full. | `/configuration/incremental` |
+
+{/* TODO: link the page that documents the omissions key and the incremental feature; neither is documented for readers. Who can supply it: the maintainers. */}
+
+## Codes that an adapter adds
+
+An adapter can return codes of its own, outside the groups above. `unsafe-rest-request-endpoint` is the one that exists today.
+
+{/* TODO: name the adapter that returns unsafe-rest-request-endpoint. The code is in infrahub_sync/adapter_files/declaration.py and no source names the adapter. Who can supply it: the maintainers. */}
+
+## Next steps
+
+- [Manage stored credentials](../integrations/credentials.mdx) covers the credential codes.
+- [CLI reference](./cli.mdx) lists `configs check` and `configs validate`.
+- [HTTP API reference](./sync-http-api.mdx) lists the status codes and error codes of the API.
