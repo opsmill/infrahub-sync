@@ -1,0 +1,45 @@
+dev/specs/docs/integrations-webex.checks.md
+  s_902467517a6b7a::t_2328d2abf76e7a 199-201
+  s_902467517a6b7a::t_25df36548fd71a 1-104,106-185,187-198,202-211
+  s_902467517a6b7a::t_acdf68c17588fd 105
+  s_902467517a6b7a::t_568ac4df08ab3c 186
+docs/docs/integrations/webex.mdx
+  s_902467517a6b7a::t_a379da3f498d0d 5,9,11,13-16,18,20,22,26,28-30,32,36,38,42,44,50,52-53,58,62,66,68-80,82,84,86-88,90,92-94,96,98-101,105,107,109-118,120,127-139,143-151,155,173,175,178,180,182,186,188,190-191,194-201,206-211
+  s_902467517a6b7a::t_a03552f10c05cc 40,64,202
+  s_902467517a6b7a::t_e4dc11bcc94a02 140-142
+  s_902467517a6b7a::t_5350fd051ab561 152-154
+  s_902467517a6b7a::t_b7e5d7cdf92712 177
+  s_902467517a6b7a::t_d03625e690d513 179
+  s_902467517a6b7a::t_d030231489f695 181
+  s_902467517a6b7a::t_71867ece4e6a71 192-193
+  s_865243239a6f24::t_002bd6d441718f 7,24,34,56,60,103,157,184
+dev/specs/docs/integrations-webex.pr.md
+  s_902467517a6b7a::t_f3db3b28a6e099 63
+  s_902467517a6b7a::t_3491110a31f180 1-62,64-152
+dev/specs/docs/integrations-webex.md
+  s_902467517a6b7a::t_fed66dff03299c 313-368
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "3ead3d3112a83e182bd746f23b83737fafcdd3ad",
+  "prompts": {},
+  "sessions": {
+    "s_865243239a6f24": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "agent-a021cdc343a8b93db",
+        "model": "unknown"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    },
+    "s_902467517a6b7a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c2d4ca53-1788-4aa1-8861-dfc9f654507c",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
