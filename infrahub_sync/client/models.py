@@ -1564,7 +1564,7 @@ class StageFailureResource(_ResourceModel):
     attribute: str | None = Field(default=None, max_length=MAX_FAILURE_NAME_TEXT)
     infrahub_message: str | None = Field(default=None, max_length=MAX_FAILURE_CAUSE_TEXT)
     # The excerpt of the body of the answer of a destination other than Infrahub to a failed
-    # write: redacted, without control characters, capped (spec 036 T031). Never the address,
+    # write answered with a status other than 401 or 403: redacted, without control characters, capped (spec 036 T031). Never the address,
     # the request or a header. The worker leaves the key out of the record of every other failure.
     destination_response: str | None = Field(default=None, max_length=MAX_DESTINATION_RESPONSE_TEXT)
     record: FailureRecordReferenceResource | None = None

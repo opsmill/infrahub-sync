@@ -152,7 +152,7 @@ in every form JSON writes them, stripped of control characters and capped. Their
 therefore depends on that redaction, which this record rejected for error text in general:
 
 - **`destination_response`.** The start of the body of the answer of a destination other than
-  Infrahub to a failed write, read from the typed response of the HTTP error (`requests`,
+  Infrahub to a failed write that it answered with a status other than 401 or 403, read from the typed response of the HTTP error (`requests`,
   `httpx`, or the `req` of a vendor `RequestError`), at most 1,000 characters. The record never
   holds the address, the request or a header. The worker logs the same excerpt. A read failure,
   and every record of an Infrahub destination, keep the values they had: Infrahub's own message

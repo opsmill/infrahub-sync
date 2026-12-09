@@ -59,8 +59,8 @@ and of its immediate cause, and only these fields:
   configuration. Only the run ID is stored, never the label
 - text from a fixed template filled with the fields above, setting names, kind names, node
   names, account names, branch names and IDs
-- for a failed write to a destination other than Infrahub, `destination_response`: the start of
-  the body of the destination's answer, read from the typed response of the HTTP error, never
+- for a failed write to a destination other than Infrahub, answered with a status other than 401
+  or 403, `destination_response`: the start of the body of the destination's answer, read from the typed response of the HTTP error, never
   from the address, the request or a header
 - for an `internal_error` whose side read stopped at a record that failed an adapter's model,
   Pydantic's message of the first error, quoted in the cause, read without the input value

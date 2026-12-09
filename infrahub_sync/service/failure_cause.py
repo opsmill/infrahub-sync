@@ -311,17 +311,20 @@ def destination_response(
     destination_adapter: str,
     declarations: ListedDeclarationSource,
 ) -> str | None:
-    """The excerpt of the body of a destination's answer to a failed write, else `None` (spec 036, T031).
+    """The excerpt of the body of a destination's answer to a refused write, else `None` (spec 036, T031).
 
-    Only for a failed write (`OperationApplyFailedError`) to a destination other than Infrahub:
-    a read failure and every Infrahub record keep the values they had. The body is the one of the
-    first HTTP response in the whole cause chain, the one whose status decided the failure type.
-    It is redacted with `secrets` and the registered secret values, in every form JSON writes
-    them, then stripped of control characters and capped at `MAX_DESTINATION_RESPONSE_TEXT`.
+    Only for a failed write to a destination other than Infrahub whose HTTP status decided the
+    failure type (`_classify_failed_write`): `destination_rejected_write`,
+    `destination_peer_missing` or `destination_unavailable`. A refused token or a missing
+    permission (401, 403), a read failure and every Infrahub record keep the values they had.
+    The body is the one of the first HTTP response in the whole cause chain, the one whose status
+    decided the failure type. It is redacted with `secrets` and the registered secret values, in
+    every form JSON writes them, then stripped of control characters and capped at
+    `MAX_DESTINATION_RESPONSE_TEXT`.
     """
     if destination_adapter == APPLY_DESTINATION_ADAPTER:
         return None
-    if not any(isinstance(link, OperationApplyFailedError) for link in cause_chain(exc, follow_context=False)):
+    if _classify(exc, declarations).http_status is None:
         return None
     request_error_modules = _request_error_modules(declarations)
     response = next(

@@ -1986,7 +1986,7 @@ is `null` or absent:
   HTTP status other than 401 or 403, `node_kind` is the kind of the failed operation and the other
   three fields are `null`.
 - `destination_response`: for a failed write to a destination other than Infrahub that answered
-  with an HTTP status, the start of the body of that answer, at most 1,000 characters. The worker
+  with an HTTP status other than 401 or 403, the start of the body of that answer, at most 1,000 characters. The worker
   replaces the run's credential values with `***`, also in the form JSON writes them, removes
   control characters, and logs the same text. It never holds the address, the request or a
   header. The key is absent from the record of every other failure, and of every failure of an

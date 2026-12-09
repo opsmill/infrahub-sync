@@ -1181,3 +1181,30 @@ def test_the_worker_logs_the_body_of_a_refused_write(
     assert "peeringmanager" in caplog.text
     assert _PM_TOKEN not in caplog.text
     assert "pm.invalid" not in caplog.text
+
+
+@pytest.mark.parametrize("status", [401, 403])
+def test_a_refused_token_or_permission_records_no_body(status: int) -> None:
+    """Only a status that decides a failed-write type quotes the answer: a 401 body may repeat the token."""
+    exc = _refused_write(json.dumps({"detail": f"Invalid token {_PM_TOKEN}"}).encode(), status=status)
+
+    recorded = failure_record("apply", exc, destination_adapter="peeringmanager", declarations=PACKAGED_DECLARATIONS)
+
+    assert recorded["failure_type"] in {"token_rejected", "permission_missing"}
+    assert recorded.get("destination_response") is None
+
+
+@pytest.mark.parametrize(
+    ("status", "failure_type"),
+    [(404, "destination_peer_missing"), (409, "destination_rejected_write"), (503, "destination_unavailable")],
+)
+def test_each_failed_write_type_decided_by_a_status_records_the_body(status: int, failure_type: str) -> None:
+    recorded = failure_record(
+        "apply",
+        _refused_write(_REQUIRED.encode(), status=status),
+        destination_adapter="peeringmanager",
+        declarations=PACKAGED_DECLARATIONS,
+    )
+
+    assert recorded["failure_type"] == failure_type
+    assert recorded["destination_response"] == _REQUIRED

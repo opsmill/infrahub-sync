@@ -106,7 +106,8 @@ class ConfigsError(Exception):
 
     family: ClassVar[str] = "configs"
     # Declared on the base so a boundary reads findings off any refusal without naming a
-    # narrow type. Only a validation refusal ever carries them.
+    # narrow type. A validation refusal carries them, and a request refusal for a package that the
+    # parser refused (`ConfigsRequestError` with `INVALID_PACKAGE_REASON`).
     findings: tuple[ValidationFinding, ...] = ()
 
 
