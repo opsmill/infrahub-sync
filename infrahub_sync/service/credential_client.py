@@ -236,7 +236,7 @@ def release_check_credentials(
     response = _post(request, settings, sleep, transport)
     if response.status_code != _OK:
         raise _refusal(response)
-    return _released(response, check_id, id_field="check_id")
+    return _released(response, check_id, id_field="check_id", blocks=("destination",))
 
 
 def read_schedule_proposed_change_states(
@@ -418,26 +418,30 @@ def _answer_invalid() -> CredentialUnavailableError:
     return CredentialUnavailableError(_RELEASE_REFUSED, code=_ANSWER_INVALID)
 
 
-def _released(response: httpx.Response, run_id: str, *, id_field: str = "run_id") -> dict[str, ReleasedBlock]:
+def _released(
+    response: httpx.Response, run_id: str, *, id_field: str = "run_id", blocks: tuple[str, ...] = _BLOCKS
+) -> dict[str, ReleasedBlock]:
     """Register every value of the answer, then check the answer and return its blocks.
+
+    ``blocks`` names the blocks that the answer may hold; any other block makes the answer invalid.
 
     Raises:
         CredentialUnavailableError: ``release-refused`` with the code ``answer-invalid``.
     """
     document = _json(response)
-    blocks = document.get("blocks") if isinstance(document, dict) else None
-    if not isinstance(blocks, dict):
+    answered = document.get("blocks") if isinstance(document, dict) else None
+    if not isinstance(answered, dict):
         raise _answer_invalid()
     # Before any check: an answer that is refused below has its values in the registry too.
-    for block in blocks.values():
+    for block in answered.values():
         fields = block.get("fields") if isinstance(block, dict) else None
         if isinstance(fields, dict):
             register_secret_values(value for value in fields.values() if isinstance(value, str))
     if document.get(id_field) != run_id:
         raise _answer_invalid()
     released: dict[str, ReleasedBlock] = {}
-    for key, block in blocks.items():
-        entry = _released_block(block) if key in _BLOCKS else None
+    for key, block in answered.items():
+        entry = _released_block(block) if key in blocks else None
         if entry is None:
             raise _answer_invalid()
         released[key] = entry
