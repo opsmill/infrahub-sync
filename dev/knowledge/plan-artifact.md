@@ -37,7 +37,7 @@ For *why* the format is shaped this way, see [ADR 0001](https://github.com/opsmi
 ├── run.json, cursors.json, schema-sub-hash.txt
 └── plan/                     # the artifact
     ├── operations.jsonl      # written FIRST
-    ├── last_changes.jsonl    # written second, only when the destination is Infrahub
+    ├── last_changes.jsonl    # written second, when the destination is Infrahub or outside Sync
     ├── report.jsonl          # from format 4, written before the manifest: problems, left-out and kept records
     └── manifest.json         # written LAST — its presence is the commit point
 ```
@@ -229,7 +229,7 @@ The data model rejects a stored identifier that does not match its own triple.
 | `delete_operations_computed` | `false` when the destination side was loaded incrementally |
 | `destination_binding` | `{url, branch}` — the destination the plan was computed against, URL-normalized, **never the token**. A registered package takes the URL from its declared settings only; a local configuration directory lets `INFRAHUB_ADDRESS` or `INFRAHUB_URL` override it. Compared for equality at apply time. Additive: absent on plans written before it existed, and the check is skipped for them |
 | `lineage` | `{import_account: {name, id}, source: {kind, name}, owner: {kind, name} or null, protect}` — the import account the plan was computed with and the lineage its writes carry. `source` is `CoreAccount` and the import account's name when the package names no source; `owner` is `null` when it names none. An Infrahub apply refuses before any write when its own import account's `id` differs, and refuses a plan without this field, asking for a new plan. Additive: absent when the destination is not Infrahub and on plans written before it existed |
-| `last_changes` | `{path, sha256, count, metadata_read}` — the record of `last_changes.jsonl`. `path` is always `last_changes.jsonl`, relative to `plan/`; `sha256` is the digest of the file's bytes; `count` is its number of records; `metadata_read` is `false` when the plan did not ask Infrahub for `updated_by` and `updated_at`, because the server is older than 1.7.0, its version could not be parsed, or Infrahub refused the version query. Additive: absent when the destination is not Infrahub and on plans written before it existed; review then shows no last-change data |
+| `last_changes` | `{path, sha256, count, metadata_read}` — the record of `last_changes.jsonl`. `path` is always `last_changes.jsonl`, relative to `plan/`; `sha256` is the digest of the file's bytes; `count` is its number of records; `metadata_read` is `false` when the plan did not ask Infrahub for `updated_by` and `updated_at`, because the server is older than 1.7.0, its version could not be parsed, or Infrahub refused the version query. For a destination outside Sync (spec 036), `metadata_read` is always `false`. Additive: absent on a plan whose destination is neither Infrahub nor outside Sync, and on plans written before it existed; review then shows no last-change data |
 | `report` | From format 4: `{digest, size, problems, left_out, left_out_with_problem, left_out_dependent, kept}` — the SHA-256 digest and size of `report.jsonl` and its counts. A plan with no problem writes an empty file and zeros. Required at format 4 and 5; absent on format 2 and 3 plans |
 | `dropdown_values_checked` | From format 4: written only as `false`, when the run had no destination schema snapshot and the plan could not compare Dropdown values with their choices. Absent otherwise |
 | `plan_checksum` | Lowercase sha256 hex over the manifest body plus the operations bytes |
@@ -260,7 +260,7 @@ disagreeing digest and a disagreeing row count are all still refusals.
 ### The last-change file
 
 `last_changes.jsonl` records who last changed each field that an update proposes to change, and
-when. It is display data: `runs plan --detail` renders it, and apply does not read it. A create has
+when, and the value the destination held for that field when the plan was made. It is display data: `runs plan --detail` renders it, and apply does not read it. A create has
 no record. One canonical JSON object per line, every line LF-terminated, sorted by `operation_id`
 then `field`, so the same plan inputs give the same bytes; zero records encode to zero bytes.
 
@@ -271,9 +271,47 @@ then `field`, so the same plan inputs give the same bytes; zero records encode t
 | `field_type` | `attribute` or `relationship` |
 | `updated_by` | `{id, display_label}` of the account Infrahub recorded, or `null` |
 | `updated_at` | ISO 8601 time Infrahub recorded, or `null` |
+| `destination_held` | `{value}`: the value the destination held when the plan was made; `{hidden: true}` for an attribute of a secret kind, whose value is never recorded. Absent when it was not recorded |
 
 A `null` is rendered as `not recorded`. For a cardinality-many relationship the record is the edge
-that changed most recently. The checksum covers the file through the manifest's `last_changes.sha256`.
+that changed most recently.
+
+A destination outside Sync, such as Peering Manager (spec 036), records no author and no time. Its
+plan still has the file, with one record for each field each update proposes to change, `updated_by`
+and `updated_at` both `null`, and the manifest's `last_changes.metadata_read` set to `false`. Review learns from
+these records which fields of an update change, and shows `not recorded` under "Set by". Before
+2026-12-09, such a plan had no file, and review showed every field of an update as unchanged (found
+by the live run of spec 036, T031).
+
+`destination_held` was added on 2026-12-09 (product owner decision, item 7 of the live run of spec
+036), for every destination, Infrahub included:
+
+- The value comes from the destination side of the comparison (`get_attrs_diffs()["-"]`), the value
+  the update replaces. The destination may have changed since the plan was made, so review labels
+  the column "When planned", and "Before" once the run is applied.
+- An attribute's value goes through `canonical_value`, the rule the payload value of the same field
+  goes through, and is bounded the same way.
+- An attribute of a secret kind is never recorded: the record holds `{"hidden": true}` instead of a
+  value, and review shows "hidden" (product owner, 2026-12-09). The secret kinds are
+  `SECRET_ATTRIBUTE_KINDS` in `infrahub_sync/plan/models.py`, Infrahub's `Password` and
+  `HashedPassword`, read from the schema the destination adapter loaded or from the schema snapshot
+  of a destination outside Sync. A snapshot has no write-only or secret marker, so a destination
+  outside Sync is covered only when its snapshot gives one of those kinds. The payload still carries
+  the source value of such a field, because apply writes it.
+- A relationship's value is the list of the peers the destination held, resolved against the
+  destination store into the identity form of `RelationshipReference.peers`; `[]` when it held none.
+  Review compares it with the planned peers and marks the removed and the added ones.
+- A value that cannot be recorded (a peer the destination store does not hold, a value outside the
+  canonical encoding) leaves the key out; the plan never fails for it. The serializer leaves the key
+  out of the record's bytes, so such a record has the shape of an older one.
+- Plans made before 2026-12-09 have no `destination_held`. Review shows "not recorded" in the
+  column and the note "The value the destination held was not recorded when this plan was made".
+- The format version stays `5`. Apply never reads the file, so no apply rule changes. A release that
+  does not know the field reads a record that has it as a bad record (the content checks below):
+  review of such a plan on that release shows one note and no last-change details, and apply is
+  unchanged. Infrahub plans now have new file bytes, and so a new checksum, for the same inputs.
+
+The checksum covers the file through the manifest's `last_changes.sha256`.
 The reader splits the file's checks in two:
 
 - Integrity checks refuse the plan. Review and the pre-apply check (`last_changes`) both refuse a

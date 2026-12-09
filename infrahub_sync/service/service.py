@@ -39,7 +39,8 @@ from infrahub_sync.configuration.removed_credential_format import (
     CREDENTIAL_FORMAT_REMOVED_REASON,
     STORED_VERSION_FORMAT_REMOVED_MESSAGE,
 )
-from infrahub_sync.configuration.runtime import effective_destination_branch
+from infrahub_sync.configuration.runtime import destination_branch as resolve_destination_branch
+from infrahub_sync.configuration.runtime import destination_has_branches
 from infrahub_sync.configuration.storage import UNSUPPORTED_STORE_MESSAGE, UNSUPPORTED_STORE_REASON
 from infrahub_sync.execution import LiveSecretValues, collect_secret_values, redact, sanitize_exception_chain
 from infrahub_sync.plan.canonical import canonical_json_bytes
@@ -66,6 +67,7 @@ from infrahub_sync.product_store.models import (
     RUN_ALREADY_CANCELLED_MESSAGE,
     RUN_CANCELLED_MESSAGE,
 )
+from infrahub_sync.product_store.run_adapter_uses import DESTINATION_ROLE, SOURCE_ROLE
 
 from .auth import Principal
 from .credentials import contains_token_prefix
@@ -343,6 +345,10 @@ ADAPTER_VERSION_REMOVED_MESSAGE = (
     "the adapter version {name} {version} that this plan was made with was removed, so the plan cannot be "
     "verified, applied or resumed; create and review a new plan with `infrahub-sync plan`"
 )
+# The same refusal for the destination adapter version that the plan recorded (spec 031, T278).
+ADAPTER_VERSION_REMOVED_DESTINATION_MESSAGE = ADAPTER_VERSION_REMOVED_MESSAGE.replace(
+    "the adapter version", "the destination adapter version", 1
+)
 
 
 def is_free_text(value: str, secrets: Sequence[str]) -> bool:
@@ -516,9 +522,23 @@ class RunService:  # pylint: disable=too-many-public-methods  # the routes and t
             request.config_id, request.registry_version, stage=request.operation
         )
         sync_name = package.configuration.name
+        destination = package.configuration.destination
+        if request.branch is not None and not destination_has_branches(destination.name):
+            raise self._refusal(
+                422,
+                "destination-has-no-branches",
+                f"the destination adapter {destination.name!r} has no branches; send the request without a branch",
+                actor=principal.actor,
+                operation=request.operation,
+                reason=request.reason,
+                outcome="refused-destination-has-no-branches",
+                config_id=request.config_id,
+                registry_version=request.registry_version,
+            )
         # The worker resolves the branch it plans and writes against through the same function,
-        # so the stored branch is the saved plan's destination branch.
-        destination_branch = effective_destination_branch(package.configuration.destination.settings, request.branch)
+        # so the stored branch is the saved plan's destination branch. A destination without
+        # branches has none (spec 036, FR-012).
+        destination_branch = resolve_destination_branch(destination.settings, destination.name, request.branch)
         if request.operation == "sync" and not request.confirm_writes:
             raise self._refusal(
                 409,
@@ -575,14 +595,22 @@ class RunService:  # pylint: disable=too-many-public-methods  # the routes and t
         }
         return await self._submit(reserved, parameters, principal, request.reason)
 
-    def _registered_configuration(
-        self, config_id: str, registry_version: int, *, stage: str, expected_checksum: str | None = None
+    def _registered_configuration(  # pylint: disable=too-many-arguments
+        self,
+        config_id: str,
+        registry_version: int,
+        *,
+        stage: str,
+        expected_checksum: str | None = None,
+        run_id: str | None = None,
     ) -> tuple[ConfigurationPackage, str]:
         """Read the immutable registered package before allocating any run-side state.
 
         ``stage`` is the operation that is about to start. The stored credentials that the
         blocks of that stage name must exist and hold the fields the blocks need, because a
-        credential can be deleted or changed after registration (spec 027, FR-008).
+        credential can be deleted or changed after registration (spec 027, FR-008). ``run_id``
+        is the run that the stage continues: the fields come from the adapter versions that it
+        recorded, as for the credential release.
 
         Raises:
             ServiceAPIError: ``404`` for a version that does not exist, ``503`` for one that
@@ -612,7 +640,7 @@ class RunService:  # pylint: disable=too-many-public-methods  # the routes and t
             raise self._error(503, "configuration-version-invalid", "the registered configuration version is invalid")
         if package.configuration.store is not None:
             raise self._error(422, UNSUPPORTED_STORE_REASON, UNSUPPORTED_STORE_MESSAGE)
-        refused = self._stored_credential_refusal(package, stage)
+        refused = self._stored_credential_refusal(package, stage, run_id=run_id)
         if refused is not None:
             raise self._error(422, refused.code, refused.message, details=refused.details())
         return package, stored.package_checksum
@@ -641,7 +669,11 @@ class RunService:  # pylint: disable=too-many-public-methods  # the routes and t
             stored_fields,
             blocks=STAGE_CREDENTIAL_BLOCKS.get(stage, CREDENTIAL_BLOCKS),
             declarations=declarations_of_configuration(
-                self._projection, package.configuration.source.name, run_id=run_id, fallback=_DECLARATIONS
+                self._projection,
+                package.configuration.source.name,
+                destination_name=package.configuration.destination.name,
+                run_id=run_id,
+                fallback=_DECLARATIONS,
             ),
         )
         return findings[0] if findings else None
@@ -1037,25 +1069,33 @@ class RunService:  # pylint: disable=too-many-public-methods  # the routes and t
         version the expiry task removed (``sync:expiry``): the expiry task keeps the version of
         each run that can still be verified, applied or resumed, and does not change (FR-096).
 
+        The source row and the destination row of ``run_adapter_uses`` are both read (spec 031,
+        T281): a plan of an installed destination adapter is applied with the version that built it.
+
         Raises:
             ServiceAPIError: ``409 adapter-version-removed``.
         """
-        used = self._projection.read_run_adapter_use(run.run_id)
-        if used is None:
-            return
-        version = self._projection.read_adapter_version(used.adapter_name, used.adapter_version)
-        if version is None or version.state != "removed" or version.removed_by == EXPIRY_ACTOR:
-            return
-        raise self._refusal(
-            409,
-            ADAPTER_VERSION_REMOVED_REASON,
-            ADAPTER_VERSION_REMOVED_MESSAGE.format(name=used.adapter_name, version=used.adapter_version),
-            run_id=run.run_id,
-            actor=principal.actor,
-            operation=operation,
-            reason=reason,
-            outcome=f"refused-{ADAPTER_VERSION_REMOVED_REASON}",
-        )
+        for role in (SOURCE_ROLE, DESTINATION_ROLE):
+            used = self._projection.read_run_adapter_use(run.run_id, role=role)
+            if used is None:
+                continue
+            version = self._projection.read_adapter_version(used.adapter_name, used.adapter_version)
+            if version is None or version.state != "removed" or version.removed_by == EXPIRY_ACTOR:
+                continue
+            raise self._refusal(
+                409,
+                ADAPTER_VERSION_REMOVED_REASON,
+                (
+                    ADAPTER_VERSION_REMOVED_MESSAGE
+                    if role == SOURCE_ROLE
+                    else ADAPTER_VERSION_REMOVED_DESTINATION_MESSAGE
+                ).format(name=used.adapter_name, version=used.adapter_version),
+                run_id=run.run_id,
+                actor=principal.actor,
+                operation=operation,
+                reason=reason,
+                outcome=f"refused-{ADAPTER_VERSION_REMOVED_REASON}",
+            )
 
     def _refuse_scheduled_branch_review(
         self, run: ProductRun, principal: Principal, operation: str, reason: str | None
@@ -1915,7 +1955,9 @@ class RunService:  # pylint: disable=too-many-public-methods  # the routes and t
         """Validate the immutable binding, and the stored credentials of ``stage``, before another execution."""
         binding = run.configuration_binding
         if binding is not None:
-            self._registered_configuration(binding[0], binding[1], stage=stage, expected_checksum=binding[2])
+            self._registered_configuration(
+                binding[0], binding[1], stage=stage, expected_checksum=binding[2], run_id=run.run_id
+            )
 
     async def _resume_or_replay(
         self,

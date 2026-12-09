@@ -118,12 +118,24 @@ configuration.
 ## Shared REST code
 
 The generic REST API adapter is a project of `opsmill/infrahub-sync-adapters`, not a module of the Sync
-package. The Peering Manager and Webex adapter projects subclass its classes. At commit
-`1814498101e0e9c163ff32e249e587c6423cd021` of that repository, their locks take it from the sibling
-directory `../genericrestapi`. A lock cannot take a library from a sibling project of the same
-repository, a local path or Git: an install refuses it with `adapter-source-local-path`. A library that
-several adapter projects share must be published to a package index that the deployment reads, and
-pinned with its SHA-256 in the lock of each project.
+package. The Peering Manager and Webex adapter projects subclass its classes, and their locks take it
+from the sibling directory as `source = { directory = "../genericrestapi" }`.
+
+An install accepts such a `directory` source when its path, resolved from the adapter directory, stays
+inside the fetched repository and outside the adapter directory, and when the directory has no build
+step of its own: no `setup.py`, and
+`name`, `version` and `dependencies` stated as static values in its `pyproject.toml` (decision
+record 0073 in `dev/adr/`).
+The Sync API reads each directory that the adapter reaches through its lock, directly or through
+another directory, from the same commit: its `pyproject.toml`, its `infrahub-sync-adapter.json` and the
+package that `entry` of that declaration names. It reads no other adapter of the repository. The stored
+source holds these files below their path from the adapter directory, so the checksum of the version
+covers them: a change to `genericrestapi` needs a new version of each adapter that depends on it. A sync
+worker installs each directory as files, as it installs the package of the adapter.
+
+Every other local source (`editable`, `virtual`, `path`), every Git source and every address is refused
+with `adapter-source-local-path`, and the message names the library and the condition it fails. A uv
+workspace member is locked as an `editable` source, so it is refused.
 
 ## Earlier models
 

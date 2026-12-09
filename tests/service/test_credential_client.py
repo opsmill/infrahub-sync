@@ -31,6 +31,7 @@ from infrahub_sync.service.credential_client import (
     CredentialUnavailableError,
     ProposedChangeStatesUnreadableError,
     read_schedule_proposed_change_states,
+    release_check_credentials,
     release_run_credentials,
 )
 from infrahub_sync.service.settings import WORKER_API_URL_ENV, WORKER_TOKEN_ENV, WorkerSettings
@@ -44,10 +45,11 @@ RUN_ID = "run_0123456789abcdef"
 FLOW_RUN_ID = "0d0b7c1e-5c0f-4c58-9d5e-6d0c1f0a7b11"
 SETTINGS = WorkerSettings(api_url="http://sync-api:8000", token=WORKER_TOKEN)
 URL = f"http://sync-api:8000/api/worker/runs/{RUN_ID}/credentials"
+DESTINATION_BLOCK = {"name": "infrahub-main", "revision": 4, "fields": {"token": DESTINATION_TOKEN}}
 ANSWER = {
     "run_id": RUN_ID,
     "blocks": {
-        "destination": {"name": "infrahub-main", "revision": 4, "fields": {"token": DESTINATION_TOKEN}},
+        "destination": DESTINATION_BLOCK,
         "source": {"name": "netbox-lab", "revision": 3, "fields": {"token": SOURCE_TOKEN}},
     },
 }
@@ -341,6 +343,33 @@ def test_an_answer_that_is_not_the_contract_is_refused_and_its_values_are_regist
     document = cast("dict[str, Any]", body) if isinstance(body, dict) else {}
     if isinstance(document.get("blocks"), dict) and SOURCE_TOKEN in json.dumps(body):
         assert _digest(SOURCE_TOKEN) in registered
+
+
+CHECK_ID = "chk-" + "0" * 32
+
+
+def _release_check(body: object) -> dict[str, credential_client.ReleasedBlock]:
+    api = Api(_answer(200, body))
+    return release_check_credentials(
+        CHECK_ID, FLOW_RUN_ID, settings=SETTINGS, sleep=api.sleeps.append, transport=httpx.MockTransport(api._handle)
+    )
+
+
+def test_the_destination_check_answer_returns_its_destination_block() -> None:
+    with redaction_scope():
+        blocks = _release_check({"check_id": CHECK_ID, "blocks": {"destination": DESTINATION_BLOCK}})
+
+    assert sorted(blocks) == ["destination"]
+
+
+def test_a_destination_check_answer_with_a_source_block_is_refused() -> None:
+    """Spec 036, T032: a destination check job receives the destination credential only."""
+    with redaction_scope() as registry, pytest.raises(CredentialUnavailableError) as raised:
+        _release_check({"check_id": CHECK_ID, "blocks": ANSWER["blocks"]})
+    registered = {_digest(value) for value in registry}
+
+    assert (raised.value.reason, raised.value.code) == ("release-refused", "answer-invalid")
+    assert _digest(SOURCE_TOKEN) in registered
 
 
 def test_an_answer_that_is_not_json_is_refused_without_its_text() -> None:

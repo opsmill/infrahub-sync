@@ -9,10 +9,11 @@ from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from pathlib import Path
 from threading import Event, Thread
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 import yaml
+from pydantic import SecretStr
 
 from infrahub_sync.configuration.capabilities import PACKAGED_DECLARATIONS
 from tests.declaration_sources import use_adapter_code
@@ -39,6 +40,7 @@ from infrahub_sync.service import serve
 from infrahub_sync.service.app import create_app
 from infrahub_sync.service.auth import Principal, Resolution
 from infrahub_sync.service.config_routes import ConfigurationAPIError, ConfigurationRoutes
+from infrahub_sync.service.destination_check_job import run_destination_check
 from infrahub_sync.service.orchestration import CancellationResult, Observation, PoolStatus, RunLogRead, Submission
 from infrahub_sync.service.paging import timestamp_cursor
 from infrahub_sync.service.serve import build_app
@@ -1714,6 +1716,33 @@ def _spied_schema_reads(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     return branches
 
 
+def _finished_check(
+    client: TestClient, projection: ProductProjection, queued: httpx.Response, token: str = ADMIN_TOKEN
+) -> dict[str, Any]:
+    """Run the destination check job that ``queued`` answered as a sync worker does; return its result body.
+
+    Spec 036, FR-022: the Sync API queues the check, and the worker claims it with a proof, runs the
+    checks with the destination schema read and records the result (``run_destination_check``).
+    """
+    assert queued.status_code == 202, queued.text
+    check_id = queued.json()["check_id"]
+    proof = SecretStr(f"proof-of-{check_id}")
+    assert projection.claim_destination_check(check_id, worker_id="worker-1", flow_run_id="flow-1", proof=proof)
+    job = projection.read_destination_check(check_id)
+    assert job is not None
+    result = run_destination_check(
+        projection, job, flow_run_id="flow-1", scratch=Path("/nonexistent"), settings=cast("Any", None), secrets=[]
+    )
+    assert projection.finish_destination_check(
+        check_id, worker_id="worker-1", flow_run_id="flow-1", proof=proof, result=result
+    )
+    done = client.get(f"/configs/checks/{check_id}", headers={"Authorization": f"Bearer {token}"})
+    assert done.status_code == 200, done.text
+    body = done.json()
+    assert body["state"] == "done"
+    return body["package_check"] or body["version_check"]
+
+
 def _package_with_missing_kind_attribute_and_relationship() -> dict[str, object]:
     """A package whose declared branch is `staging`, mapping one missing kind, attribute and relationship."""
     data = package_data()
@@ -1740,14 +1769,16 @@ def test_validate_with_a_branch_checks_the_mapping_against_that_branch(
 ) -> None:
     """FR-034: the named branch, not the declared one, is read; each missing kind and field is named."""
     branches = _spied_schema_reads(monkeypatch)
-    client, _projection = _discovery_client(tmp_path)
+    client, projection = _discovery_client(tmp_path)
     config_id = _register(client, _package_with_missing_kind_attribute_and_relationship(), "branch-validate")
 
     response = client.post(f"/configs/{config_id}/versions/1/validate", params={"branch": "review"})
 
-    assert response.status_code == 200, response.text
+    # Spec 036, FR-022: the Sync API reads nothing; the worker job reads the named branch.
+    assert response.status_code == 202, response.text
+    assert branches == []
+    body = _finished_check(client, projection, response)
     assert branches == ["review"]
-    body = response.json()
     mismatches = {
         (finding["location"], finding["message"])
         for finding in body["findings"]
@@ -2051,15 +2082,16 @@ def test_a_check_without_a_token_is_refused_before_any_read(tmp_path: Path, monk
 
 def test_a_check_with_a_branch_reads_that_branch(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     branches = _spied_schema_reads(monkeypatch)
-    client, _projection = _event_client(tmp_path)
+    client, projection = _event_client(tmp_path)
 
     response = _check(
         client, {"package": _package_with_missing_kind_attribute_and_relationship()}, params={"branch": "review"}
     )
 
-    assert response.status_code == 200, response.text
+    assert response.status_code == 202, response.text
+    assert branches == []
+    body = _finished_check(client, projection, response)
     assert branches == ["review"]
-    body = response.json()
     assert body["destination_read"] == "read"
     assert isinstance(body["destination_schema_fingerprint"], str)
     assert "destination-schema-mismatch" in [finding["code"] for finding in body["findings"]]
@@ -2070,12 +2102,16 @@ def test_a_check_finds_what_validating_the_registered_version_finds(
 ) -> None:
     """FR-002, over HTTP: the check and the registered version's validation agree."""
     _spied_schema_reads(monkeypatch)
-    client, _projection = _discovery_client(tmp_path)
+    client, projection = _discovery_client(tmp_path)
     data = _package_with_missing_kind_attribute_and_relationship()
 
-    checked = client.post("/configs/validate", json={"package": data}, params={"branch": "review"}).json()
+    checked = _finished_check(
+        client, projection, client.post("/configs/validate", json={"package": data}, params={"branch": "review"})
+    )
     config_id = _register(client, data, "check-then-register")
-    validated = client.post(f"/configs/{config_id}/versions/1/validate", params={"branch": "review"}).json()
+    validated = _finished_check(
+        client, projection, client.post(f"/configs/{config_id}/versions/1/validate", params={"branch": "review"})
+    )
 
     assert checked["findings"] == validated["findings"]
     assert checked["package_checksum"] == validated["package_checksum"]
@@ -2107,12 +2143,10 @@ def test_a_failed_destination_read_is_returned_by_its_reason(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, reason: str
 ) -> None:
     _failing_schema_reads(monkeypatch, reason)
-    client, _projection = _event_client(tmp_path)
+    client, projection = _event_client(tmp_path)
 
-    response = _check(client, {"package": package_data()}, params={"branch": "main"})
+    body = _finished_check(client, projection, _check(client, {"package": package_data()}, params={"branch": "main"}))
 
-    assert response.status_code == 200, response.text
-    body = response.json()
     assert body["destination_read"] == reason
     assert body["destination_schema_fingerprint"] is None
     assert "destination-schema-read-failed" in [finding["code"] for finding in body["findings"]]
@@ -2122,13 +2156,16 @@ def test_a_check_pages_findings_like_the_validation_of_a_version(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     _spied_schema_reads(monkeypatch)
-    client, _projection = _event_client(tmp_path)
+    client, projection = _event_client(tmp_path)
     body = {"package": _package_with_missing_kind_attribute_and_relationship()}
-    whole = _check(client, body, params={"branch": "review"}).json()
+    whole = _finished_check(client, projection, _check(client, body, params={"branch": "review"}))
     assert whole["total_findings"] >= 2
 
-    first = _check(client, body, params={"branch": "review", "limit": "1"}).json()
-    second = _check(client, body, params={"branch": "review", "offset": "1", "limit": "1"}).json()
+    # The result of a check job is paged as the request that queued it asked.
+    first = _finished_check(client, projection, _check(client, body, params={"branch": "review", "limit": "1"}))
+    second = _finished_check(
+        client, projection, _check(client, body, params={"branch": "review", "offset": "1", "limit": "1"})
+    )
 
     assert first["findings"] == whole["findings"][:1]
     assert first["next_offset"] == 1
@@ -2158,12 +2195,16 @@ def test_a_check_discloses_no_collected_secret(tmp_path: Path, monkeypatch: pyte
         )
     )
 
-    response = _check(client, {"package": package_data()}, params={"branch": ADMIN_TOKEN})
+    queued = _check(client, {"package": package_data()}, params={"branch": ADMIN_TOKEN})
+    assert ADMIN_TOKEN not in queued.text
+    check_id = queued.json()["check_id"]
 
-    assert response.status_code == 200, response.text
-    assert response.json()["destination_read"] == "unauthorized"
-    assert ADMIN_TOKEN not in response.text
-    assert credential not in response.text
+    body = _finished_check(client, projection, queued)
+    done = client.get(f"/configs/checks/{check_id}", headers={"Authorization": f"Bearer {ADMIN_TOKEN}"})
+
+    assert body["destination_read"] == "unauthorized"
+    assert ADMIN_TOKEN not in done.text
+    assert credential not in done.text
 
 
 def test_the_check_route_is_not_taken_for_a_configuration_id(tmp_path: Path) -> None:
@@ -2395,6 +2436,41 @@ def test_a_registered_v2_document_is_refused_with_the_conversion_command(tmp_pat
     error = response.json()["error"]
     assert (error["family"], error["reason"]) == ("validation", "v2_configuration")
     assert "infrahub-sync configs convert" in error["message"]
+
+
+@pytest.mark.parametrize("route", ["register", "version"])
+def test_a_registered_v2_package_is_refused_with_the_conversion_command(tmp_path: Path, route: str) -> None:
+    """The CLI sends a file as `package`: a v2 `config.yml` gets the cause the check route gives (spec 036 T031)."""
+    client, projection = _discovery_client(tmp_path)
+    document = (_EXAMPLES / "netbox_to_infrahub" / "config.yml").read_text(encoding="utf-8")
+
+    response = _register_document(client, route, {"package": yaml.safe_load(document)}, "v2-package")
+
+    assert response.status_code == 422, response.text
+    error = response.json()["error"]
+    assert (error["family"], error["reason"]) == ("validation", "v2_configuration")
+    assert "infrahub-sync configs convert" in error["message"]
+    # Nothing was stored.
+    assert len(projection.list_configurations()) == (0 if route == "register" else 1)
+
+
+@pytest.mark.parametrize("route", ["register", "version"])
+def test_a_registered_package_that_does_not_parse_names_the_invalid_package_and_its_failures(
+    tmp_path: Path, route: str
+) -> None:
+    """A package the parser refuses gets `invalid_package` and one finding per place it names (spec 036 T031)."""
+    client, _projection = _discovery_client(tmp_path)
+    package = package_data()
+    package["format_version"] = 7
+
+    response = _register_document(client, route, {"package": package}, "unparsed-package")
+
+    assert response.status_code == 400, response.text
+    error = response.json()["error"]
+    assert (error["family"], error["reason"]) == ("request", "invalid_package")
+    findings = error["details"]["findings"]
+    assert [(finding["code"], finding["location"]) for finding in findings] == [("invalid-package", "/format_version")]
+    assert "7" not in findings[0]["message"]
 
 
 def test_a_refused_document_retried_with_its_key_is_refused_again_not_held(tmp_path: Path) -> None:

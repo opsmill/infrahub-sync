@@ -86,3 +86,26 @@ there is no user to deprecate for; `plan.parquet` keeps being written and is sim
   unreachable.
 - **Deprecate `apply_cached_row` with a warning.** Rejected: nothing implements it, so there is no
   caller to warn.
+
+## Follow-up, 2026-12-08: a peer resolver Protocol that names no adapter
+
+Source: `dev/specs/036-write-non-infrahub-destinations/spec.md` (FR-005), task T017, and
+[ADR 0072](0072-destination-adapters-read-their-schema-through-a-class-method.md).
+
+Spec 036 adds the first second implementer that the Consequences above wait for: a destination
+adapter outside Sync, starting with Peering Manager.
+
+- `infrahub_sync/plan/peer_resolver.py` defines `PeerResolver` as a `runtime_checkable`
+  Protocol with `remember(kind, identity, node_id)` and
+  `resolve(*, peer_kind, identity, referring_operation_id)`, the signatures of the Infrahub
+  resolver class. A peer that cannot be resolved raises `PeerNotFoundError` or
+  `PeerAmbiguousError` from `infrahub_sync/plan/errors.py`.
+- `tests/plan/test_peer_resolver_protocol.py` checks that the Infrahub resolver class and the
+  resolver of a test destination both satisfy the Protocol.
+- The write surface is typed with the Protocol. `infrahub_sync/plan/write_surface.py` imports
+  `PeerResolver` from `infrahub_sync.plan.peer_resolver`, and `apply_planned_operation` of the
+  Infrahub adapter types its `peers` parameter with the same Protocol, so a destination adapter
+  outside Sync conforms without importing the Infrahub adapter.
+- The member-presence limit above applies to the new Protocol as well: `isinstance` checks
+  that `remember` and `resolve` exist, and `ty` checks the signatures where a resolver is typed
+  as one.

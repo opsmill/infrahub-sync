@@ -55,6 +55,7 @@ from infrahub_sync.product_store import adapter_installs as install_statements
 from infrahub_sync.product_store import adapter_sources as source_statements
 from infrahub_sync.product_store import adapter_sources_stored as stored_source_statements
 from infrahub_sync.product_store import adapter_versions as adapter_statements
+from infrahub_sync.product_store import destination_checks as check_statements
 from infrahub_sync.product_store import pending_installs as pending_statements
 from infrahub_sync.product_store import run_adapter_uses as run_adapter_statements
 from infrahub_sync.product_store import stored_credentials as credential_statements
@@ -74,6 +75,7 @@ from infrahub_sync.product_store.adapter_versions import (
     ConfigurationAdapterChangedError,
     RegistryDeclarationSource,
     ValidatedAdapter,
+    declarations_with_destination,
 )
 from infrahub_sync.product_store.bundle import (
     FINAL_CHECKPOINT_ARTIFACT_ID,
@@ -170,7 +172,8 @@ if TYPE_CHECKING:
     )
     from infrahub_sync.product_store.adapter_sources import AdapterSource
     from infrahub_sync.product_store.adapter_sources_stored import StoredSource
-    from infrahub_sync.product_store.adapter_versions import AdapterVersionChange
+    from infrahub_sync.product_store.adapter_versions import AdapterVersionChange, Sql
+    from infrahub_sync.product_store.destination_checks import CheckFailure, CheckState, DestinationCheckJob
     from infrahub_sync.product_store.pending_installs import PendingInstall
     from infrahub_sync.product_store.run_adapter_uses import RunAdapterUse
     from infrahub_sync.product_store.stored_credentials import Encrypt
@@ -453,6 +456,10 @@ CREATE TABLE IF NOT EXISTS adapter_sources (
 # The readiness of each worker (spec 031, T251, FR-095): a new table, created whole.
 _SCHEMA += readiness_statements.SCHEMA
 _SCHEMA += pending_statements.SCHEMA
+_SCHEMA += check_statements.SCHEMA
+# The table of destination check jobs (spec 036, FR-022, T028) is a new table, created whole on an
+# earlier database; it adds no column to an existing table. A row holds no credential value; the
+# claim keeps the verifier of its proof only (``destination_checks.py``).
 # The stored source (spec 031, data-model.md, "The stored source", FR-091, T233) is a new table,
 # created whole: one row for each adapter version, written in the transaction of the install that writes
 # the version row and the history entry, and removed by the expiry task while the version row stays.
@@ -2007,6 +2014,50 @@ class _RunStore(Protocol):  # pylint: disable=too-many-public-methods
 
     def read_pending_installs(self) -> tuple[PendingInstall, ...]: ...
 
+    def create_destination_check(self, job: DestinationCheckJob, *, remove_ended_before: datetime) -> None: ...
+
+    def replace_earlier_destination_checks(self, job: DestinationCheckJob, *, ended_at: datetime) -> int: ...
+
+    def read_destination_check(self, check_id: str) -> DestinationCheckJob | None: ...
+
+    def claim_destination_check(  # pylint: disable=too-many-arguments
+        self,
+        check_id: str,
+        *,
+        worker_id: str,
+        flow_run_id: str,
+        claim_verifier: str,
+        claimed_at: datetime,
+        expires_at: datetime,
+    ) -> bool: ...
+
+    def authorize_destination_check_release(  # pylint: disable=too-many-arguments
+        self,
+        check_id: str,
+        *,
+        worker_id: str,
+        flow_run_id: str,
+        digest: str | None,
+        now: datetime,
+        event: AuditEvent | None = None,
+    ) -> DestinationCheckJob | None: ...
+
+    def finish_destination_check(  # pylint: disable=too-many-arguments
+        self,
+        check_id: str,
+        *,
+        worker_id: str,
+        flow_run_id: str,
+        claim_verifier: str,
+        ended_at: datetime,
+        result: Mapping[str, Any] | None,
+        failure: CheckFailure | None,
+    ) -> bool: ...
+
+    def fail_destination_check(
+        self, check_id: str, *, from_state: CheckState, failure: CheckFailure, ended_at: datetime
+    ) -> bool: ...
+
     def list_adapter_overviews(
         self, *, name: str | None = None, after: str | None = None, limit: int = DEFAULT_LIMIT
     ) -> AdapterOverviewPage: ...
@@ -2051,6 +2102,16 @@ class _RunStore(Protocol):  # pylint: disable=too-many-public-methods
         expected: AdapterVersionRef | None = None,
     ) -> AdapterValidation | None: ...
 
+    def validate_version_for_destination(
+        self,
+        config_id: str,
+        registry_version: int,
+        *,
+        adapter: AdapterVersionRef,
+        declarations: DeclarationSource,
+        now: datetime | None = None,
+    ) -> AdapterValidation: ...
+
     def record_run_adapter_use(  # pylint: disable=too-many-arguments
         self,
         run_id: str,
@@ -2061,9 +2122,10 @@ class _RunStore(Protocol):  # pylint: disable=too-many-public-methods
         git_commit: str | None = None,
         lock_sha256: str | None = None,
         now: datetime | None = None,
+        role: str = ...,
     ) -> RunAdapterUse: ...
 
-    def read_run_adapter_use(self, run_id: str) -> RunAdapterUse | None: ...
+    def read_run_adapter_use(self, run_id: str, role: str = ...) -> RunAdapterUse | None: ...
 
     def run_adapter_uses(self, run_ids: Sequence[str]) -> dict[str, RunAdapterUse]: ...
 
@@ -7257,6 +7319,10 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
         The stored credentials that all the versions name are locked once, together, in sorted
         order, so this transaction and a registration cannot wait for each other. Nothing is
         written. A stored version that this Sync cannot read as a package gives one error finding.
+        Each package is validated with the declaration of the active version of its destination
+        adapter when that adapter is not part of Sync (spec 036, FR-010); ``declarations`` gives
+        every other one. The findings of such a destination block are left out: that block is
+        validated with its own adapter version (``_source_findings``).
         """
         packages: dict[tuple[str, int], ConfigurationPackage] = {}
         found: dict[tuple[str, int], tuple[ValidationFinding, ...]] = {}
@@ -7280,8 +7346,15 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
         if named:
             held = credential_statements.lock_and_read_fields(cursor, self._sql, tuple(named))
         for pair, package in packages.items():
-            validation = validate_for_adapter(
-                package, declaration, declarations=declarations, stored_fields=held.get, secrets=secrets
+            validation = _source_findings(
+                package,
+                validate_for_adapter(
+                    package,
+                    declaration,
+                    declarations=_with_installed_destination(cursor, self._sql, package, declarations),
+                    stored_fields=held.get,
+                    secrets=secrets,
+                ),
             )
             found[pair] = tuple(validation.findings)
         return found
@@ -7320,6 +7393,113 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
         """Return every pending install, by adapter name (FR-097)."""
         with self._reading() as cursor:
             return pending_statements.read_pending(cursor, self._sql)
+
+    def create_destination_check(self, job: DestinationCheckJob, *, remove_ended_before: datetime) -> None:
+        """Write a queued destination check, and remove the checks that ended before ``remove_ended_before``."""
+        with self._transaction() as cursor:
+            check_statements.create_check(cursor, self._sql, job, remove_ended_before=remove_ended_before)
+
+    def replace_earlier_destination_checks(self, job: DestinationCheckJob, *, ended_at: datetime) -> int:
+        """End the earlier open checks that ``job`` supersedes with ``replaced``; return how many ended."""
+        with self._transaction() as cursor:
+            return check_statements.replace_earlier_checks(cursor, self._sql, job, ended_at=ended_at)
+
+    def read_destination_check(self, check_id: str) -> DestinationCheckJob | None:
+        """Return one destination check, or ``None``."""
+        with self._reading() as cursor:
+            return check_statements.read_check(cursor, self._sql, check_id)
+
+    def claim_destination_check(  # pylint: disable=too-many-arguments
+        self,
+        check_id: str,
+        *,
+        worker_id: str,
+        flow_run_id: str,
+        claim_verifier: str,
+        claimed_at: datetime,
+        expires_at: datetime,
+    ) -> bool:
+        """Give a queued destination check to one worker execution, with the verifier of its proof."""
+        with self._transaction() as cursor:
+            return check_statements.claim_check(
+                cursor,
+                self._sql,
+                check_id,
+                worker_id=worker_id,
+                flow_run_id=flow_run_id,
+                verifier=claim_verifier,
+                claimed_at=claimed_at,
+                expires_at=expires_at,
+            )
+
+    def authorize_destination_check_release(  # pylint: disable=too-many-arguments
+        self,
+        check_id: str,
+        *,
+        worker_id: str,
+        flow_run_id: str,
+        digest: str | None,
+        now: datetime,
+        event: AuditEvent | None = None,
+    ) -> DestinationCheckJob | None:
+        """Return the check while this claim may receive its credential, and commit ``event`` with the answer.
+
+        The claim is held when the check runs for this worker and flow run, ``digest`` is the
+        verifier of its proof and the claim has not expired at ``now``. The account that started
+        the check must still be active and hold manage-configurations (constitution 4.1.0,
+        Principle VI). ``None`` otherwise, and nothing is written.
+        """
+        with self._transaction() as cursor:
+            job = check_statements.read_check(cursor, self._sql, check_id, lock=True)
+            if job is None or not check_statements.holds_claim(
+                job, worker_id=worker_id, flow_run_id=flow_run_id, digest=digest, now=now
+            ):
+                return None
+            try:
+                starter = account_statements.lock_active_account(cursor, self._sql, job.actor)
+            except account_statements.AccountNotActiveError:
+                return None
+            if Permission.MANAGE_CONFIGURATIONS not in effective_permissions(
+                starter.roles, administrator=starter.administrator
+            ):
+                return None
+            if event is not None:
+                self._insert_event(cursor, event)
+            return job
+
+    def finish_destination_check(  # pylint: disable=too-many-arguments
+        self,
+        check_id: str,
+        *,
+        worker_id: str,
+        flow_run_id: str,
+        claim_verifier: str,
+        ended_at: datetime,
+        result: Mapping[str, Any] | None,
+        failure: CheckFailure | None,
+    ) -> bool:
+        """End a running destination check of this claim with its result or its failure."""
+        with self._transaction() as cursor:
+            return check_statements.finish_check(
+                cursor,
+                self._sql,
+                check_id,
+                worker_id=worker_id,
+                flow_run_id=flow_run_id,
+                verifier=claim_verifier,
+                ended_at=ended_at,
+                result=result,
+                failure=failure,
+            )
+
+    def fail_destination_check(
+        self, check_id: str, *, from_state: CheckState, failure: CheckFailure, ended_at: datetime
+    ) -> bool:
+        """End a destination check that is still in ``from_state`` with ``failure``."""
+        with self._transaction() as cursor:
+            return check_statements.fail_check(
+                cursor, self._sql, check_id, from_state=from_state, failure=failure, ended_at=ended_at
+            )
 
     def read_adapter_history(
         self, adapter_name: str, *, after: tuple[datetime, str] | None = None, limit: int = DEFAULT_LIMIT
@@ -7542,7 +7722,9 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
         version with its declaration, and inserts the validation row when there is no error
         finding (spec 031, FR-026a, FR-026b). A version with an error finding writes nothing.
 
-        ``declarations`` gives the declaration of the destination adapter. Returns ``None`` when
+        ``declarations`` gives the declaration of a destination adapter that is part of Sync; an
+        installed destination adapter gets the declaration of its active version (spec 036,
+        FR-010). Returns ``None`` when
         the source names the Infrahub adapter, or an adapter with no active version: there is
         nothing to validate with.
 
@@ -7577,6 +7759,63 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
                 cursor, config_id, registry_version, current, declarations, secrets=secrets, now=_now(now)
             )
 
+    def validate_version_for_destination(
+        self,
+        config_id: str,
+        registry_version: int,
+        *,
+        adapter: AdapterVersionRef,
+        declarations: DeclarationSource,
+        now: datetime | None = None,
+    ) -> AdapterValidation:
+        """Validate a configuration version with one destination adapter version, and record a pass.
+
+        A pair recorded already is not validated again, and the result has no finding. Otherwise
+        one transaction locks the stored credentials that the package names, validates the
+        package with the declaration of ``adapter`` as the declaration of its destination, keeps
+        the findings of the destination block only, and records the row with the role
+        ``destination`` when none is an error (spec 031, T278 and T281).
+
+        Raises:
+            LookupError: the configuration version or the adapter version does not exist.
+            ConfigurationPackageParseError: the stored content is not a package.
+        """
+        role = adapter_statements.DESTINATION_ROLE
+        with self._transaction() as cursor:
+            recorded = adapter_statements.read_validations(cursor, self._sql, config_id, registry_version, role)
+            if adapter in recorded.get(registry_version, ()):
+                return AdapterValidation(findings=())
+            cursor.execute(self._sql(_SELECT_CONFIGURATION_VERSION), (config_id, registry_version))
+            row = cursor.fetchone()
+            used = adapter_statements.read_adapter_version(cursor, self._sql, adapter.name, adapter.version)
+            if row is None or used is None:
+                msg = f"configuration {config_id!r} version {registry_version} or adapter {adapter.name!r} is unknown"
+                raise LookupError(msg)
+            package = parse_stored_configuration_package(_configuration_version_from_row(row).declared_content).package
+            installed = adapter_statements.declaration_of(used)
+            # The declaration given for the source answers for every block of its name: a source
+            # that names the destination adapter gets the installed one too, so the destination
+            # block is not judged as an adapter without a declaration.
+            validation = _destination_findings(
+                self._validated_package(
+                    cursor,
+                    package,
+                    installed if package.configuration.source.name == adapter.name else None,
+                    _WithDestinationDeclaration(installed, declarations),
+                )
+            )
+            if validation.valid:
+                adapter_statements.record_validation(
+                    cursor,
+                    self._sql,
+                    config_id=config_id,
+                    registry_version=registry_version,
+                    adapter=ValidatedAdapter(adapter.name, adapter.version),
+                    now=_now(now),
+                    role=role,
+                )
+            return validation
+
     def _validate_stored_version(  # pylint: disable=too-many-arguments,too-many-positional-arguments
         self,
         cursor: _Cursor,
@@ -7591,7 +7830,10 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
         """Validate one stored version with the active version of its adapter, in the caller's transaction.
 
         The caller holds the lock of the active version. The validation row is inserted when the
-        result has no error finding.
+        result has no error finding. A destination adapter that is not part of Sync gets the
+        declaration of its active version, read in this transaction (spec 036, FR-010);
+        ``declarations`` gives every other one. The findings of such a destination block are left
+        out: ``validate_version_for_destination`` validates it with its own version (T281).
         """
         cursor.execute(self._sql(_SELECT_CONFIGURATION_VERSION), (config_id, registry_version))
         row = cursor.fetchone()
@@ -7601,7 +7843,16 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
         package = parse_stored_configuration_package(_configuration_version_from_row(row).declared_content).package
         used = adapter_statements.read_adapter_version(cursor, self._sql, adapter.adapter_name, adapter.adapter_version)
         declaration = None if used is None else adapter_statements.declaration_of(used)
-        validation = self._validated_package(cursor, package, declaration, declarations, secrets)
+        validation = _source_findings(
+            package,
+            self._validated_package(
+                cursor,
+                package,
+                declaration,
+                _with_installed_destination(cursor, self._sql, package, declarations),
+                secrets,
+            ),
+        )
         if validation.valid:
             adapter_statements.record_validation(
                 cursor,
@@ -7623,8 +7874,9 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
         git_commit: str | None = None,
         lock_sha256: str | None = None,
         now: datetime | None = None,
+        role: str = run_adapter_statements.SOURCE_ROLE,
     ) -> RunAdapterUse:
-        """Record the adapter version that a run loaded for its source, and return the row of the run."""
+        """Record the adapter version that a run loaded for ``role``, and return the row of the run for that role."""
         with self._transaction() as cursor:
             return run_adapter_statements.record_run_adapter_use(
                 cursor,
@@ -7636,12 +7888,13 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
                 now=_now(now),
                 git_commit=git_commit,
                 lock_sha256=lock_sha256,
+                role=role,
             )
 
-    def read_run_adapter_use(self, run_id: str) -> RunAdapterUse | None:
-        """Return the adapter version that a run loaded for its source, or ``None``."""
+    def read_run_adapter_use(self, run_id: str, role: str = run_adapter_statements.SOURCE_ROLE) -> RunAdapterUse | None:
+        """Return the adapter version that a run loaded for ``role``, the source by default, or ``None``."""
         with self._reading() as cursor:
-            return run_adapter_statements.read_run_adapter_use(cursor, self._sql, run_id)
+            return run_adapter_statements.read_run_adapter_use(cursor, self._sql, run_id, role)
 
     def run_adapter_uses(self, run_ids: Sequence[str]) -> dict[str, RunAdapterUse]:
         """Return, for each run of ``run_ids`` that loaded a source adapter, what it loaded."""
@@ -8656,7 +8909,11 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
         source = (
             declarations
             if isinstance(declarations, RegistryDeclarationSource)
-            else self.new_configuration_declarations(package.configuration.source.name, fallback=declarations)
+            else self.new_configuration_declarations(
+                package.configuration.source.name,
+                destination_name=package.configuration.destination.name,
+                fallback=declarations,
+            )
         )
         validate_package_credentials(package, declarations=source)
         actor, reason = _redacted_registration(registered_by, registration_reason, secrets)
@@ -8672,31 +8929,46 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
         )
 
     def new_configuration_declarations(
-        self, source_name: str, *, fallback: DeclarationSource | None = None
+        self,
+        source_name: str,
+        *,
+        destination_name: str | None = None,
+        fallback: DeclarationSource | None = None,
     ) -> RegistryDeclarationSource:
         """Return the declarations that a package of a new configuration is validated with.
 
-        The adapter that ``source_name`` names gets its active version. ``fallback`` gives every
-        other declaration; without it, the declarations stored in the Sync package are used.
+        The adapter that ``source_name`` names gets its active version, and so does the adapter
+        that ``destination_name`` names when it is not part of Sync (spec 036, FR-010).
+        ``fallback`` gives every other declaration; without it, the declarations stored in the
+        Sync package are used.
         """
         return RegistryDeclarationSource.for_package(
-            self, source_name, fallback=PACKAGED_DECLARATIONS if fallback is None else fallback
+            self,
+            source_name,
+            destination_name=destination_name,
+            fallback=PACKAGED_DECLARATIONS if fallback is None else fallback,
         )
 
     def configuration_declarations(
         self,
         source_name: str,
         *,
+        destination_name: str | None = None,
         fallback: DeclarationSource | None = None,
     ) -> RegistryDeclarationSource:
         """Return the declarations that a package of an existing configuration is validated with.
 
         The adapter that ``source_name`` names gets its active version, whatever adapter an
-        earlier version of the configuration named. ``fallback`` gives every other declaration;
-        without it, the declarations stored in the Sync package are used.
+        earlier version of the configuration named, and so does the adapter that
+        ``destination_name`` names when it is not part of Sync (spec 036, FR-010). ``fallback``
+        gives every other declaration; without it, the declarations stored in the Sync package
+        are used.
         """
         return RegistryDeclarationSource.for_package(
-            self, source_name, fallback=PACKAGED_DECLARATIONS if fallback is None else fallback
+            self,
+            source_name,
+            destination_name=destination_name,
+            fallback=PACKAGED_DECLARATIONS if fallback is None else fallback,
         )
 
     def add_configuration_version(
@@ -8746,7 +9018,11 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
         else:
             if not self._records.configuration_exists(config_id):
                 raise ConfigurationNotFoundError(_unavailable_configuration(config_id))
-            source = self.configuration_declarations(package.configuration.source.name, fallback=declarations)
+            source = self.configuration_declarations(
+                package.configuration.source.name,
+                destination_name=package.configuration.destination.name,
+                fallback=declarations,
+            )
         validate_package_credentials(package, declarations=source)
         if not self._records.configuration_exists(config_id):
             raise ConfigurationNotFoundError(_unavailable_configuration(config_id))
@@ -9802,6 +10078,106 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
         """Return every pending install, by adapter name (spec 031, FR-097)."""
         return self._records.read_pending_installs()
 
+    def create_destination_check(self, job: DestinationCheckJob, *, now: datetime | None = None) -> None:
+        """Write a queued destination check (spec 036, FR-022).
+
+        The same write removes the checks that ended, that no worker claimed, or whose claim ended, more
+        than ``CHECK_RETENTION_SECONDS`` before ``now``. It replaces no earlier check: see
+        :meth:`replace_earlier_destination_checks`.
+        """
+        at = _now(now)
+        self._records.create_destination_check(
+            job, remove_ended_before=at - timedelta(seconds=check_statements.CHECK_RETENTION_SECONDS)
+        )
+
+    def replace_earlier_destination_checks(self, job: DestinationCheckJob, *, now: datetime | None = None) -> int:
+        """End the earlier open checks of the same account, kind and target that ``job`` supersedes (spec 036, FR-022).
+
+        The Sync API calls it once the flow run of ``job`` is submitted, so a check that could not be
+        submitted replaces nothing. Each replaced check ends as ``failed`` with ``replaced``. Returns how
+        many ended.
+        """
+        return self._records.replace_earlier_destination_checks(job, ended_at=_now(now))
+
+    def read_destination_check(self, check_id: str) -> DestinationCheckJob | None:
+        """Return one destination check, or ``None`` (spec 036, FR-022)."""
+        return self._records.read_destination_check(check_id)
+
+    def claim_destination_check(
+        self,
+        check_id: str,
+        *,
+        worker_id: str,
+        flow_run_id: str,
+        proof: SecretStr,
+        claimed_at: datetime | None = None,
+    ) -> bool:
+        """Give a queued destination check to one worker execution (spec 036, T032).
+
+        The store keeps the verifier of ``proof`` only. The claim ends ``CHECK_CLAIM_SECONDS`` after
+        ``claimed_at``.
+        """
+        at = _now(claimed_at)
+        return self._records.claim_destination_check(
+            check_id,
+            worker_id=worker_id,
+            flow_run_id=flow_run_id,
+            claim_verifier=verifier(proof),
+            claimed_at=at,
+            expires_at=at + timedelta(seconds=check_statements.CHECK_CLAIM_SECONDS),
+        )
+
+    def authorize_destination_check_release(  # pylint: disable=too-many-arguments
+        self,
+        check_id: str,
+        *,
+        worker_id: str,
+        flow_run_id: str,
+        proof: SecretStr | None,
+        now: datetime | None = None,
+        event: AuditEvent | None = None,
+        secrets: Sequence[str] = (),
+    ) -> DestinationCheckJob | None:
+        """Return the check while this claim may receive its credential, and record ``event`` (spec 036, T032)."""
+        return self._records.authorize_destination_check_release(
+            check_id,
+            worker_id=worker_id,
+            flow_run_id=flow_run_id,
+            digest=None if proof is None else verifier(proof),
+            now=_now(now),
+            event=_redacted_event(event, secrets),
+        )
+
+    def finish_destination_check(  # pylint: disable=too-many-arguments
+        self,
+        check_id: str,
+        *,
+        worker_id: str,
+        flow_run_id: str,
+        proof: SecretStr,
+        result: Mapping[str, Any] | None = None,
+        failure: CheckFailure | None = None,
+        ended_at: datetime | None = None,
+    ) -> bool:
+        """End a running destination check of this claim with its result or its failure (spec 036, FR-022)."""
+        return self._records.finish_destination_check(
+            check_id,
+            worker_id=worker_id,
+            flow_run_id=flow_run_id,
+            claim_verifier=verifier(proof),
+            ended_at=_now(ended_at),
+            result=result,
+            failure=failure,
+        )
+
+    def fail_destination_check(
+        self, check_id: str, *, from_state: CheckState, failure: CheckFailure, ended_at: datetime | None = None
+    ) -> bool:
+        """End a destination check that is still in ``from_state`` with ``failure`` (spec 036, FR-022)."""
+        return self._records.fail_destination_check(
+            check_id, from_state=from_state, failure=failure, ended_at=_now(ended_at)
+        )
+
     def list_adapter_overviews(
         self, *, name: str | None = None, after: str | None = None, limit: int = DEFAULT_LIMIT
     ) -> AdapterOverviewPage:
@@ -9911,8 +10287,10 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
         error finding (spec 031, FR-026b). Returns ``None`` when the source names the Infrahub
         adapter or an adapter with no active version, and a result with no finding when the pair
         is recorded already.
-        ``declarations`` gives the declaration of the destination adapter; without it, the
-        declarations stored in the Sync package are used. ``secrets`` are redacted from the
+        ``declarations`` gives the declaration of a destination adapter that is part of Sync;
+        without it, the declarations stored in the Sync package are used. A destination adapter
+        that is not part of Sync gets the declaration of its active version, read in the
+        transaction of the validation (spec 036, FR-010). ``secrets`` are redacted from the
         declared keys that a finding names.
 
         ``expected`` is the adapter version that a run is about to load (research R10, step 4):
@@ -9933,6 +10311,35 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
             expected=expected,
         )
 
+    def validate_version_for_destination(
+        self,
+        config_id: str,
+        registry_version: int,
+        *,
+        adapter: AdapterVersionRef,
+        declarations: DeclarationSource | None = None,
+        now: datetime | None = None,
+    ) -> AdapterValidation:
+        """Validate a configuration version with one destination adapter version, once, and record a pass.
+
+        The destination counterpart of :meth:`validate_version_for_adapter` (spec 031, T278 and
+        T281, decided by the product owner on 2026-12-08): the row of
+        ``configuration_version_adapters`` has the role ``destination``. Only the findings of the
+        destination block are kept. ``declarations`` gives the other declarations; without it, the
+        declarations stored in the Sync package are used.
+
+        Raises:
+            LookupError: the configuration version or the adapter version does not exist.
+            ConfigurationPackageParseError: the stored content is not a package.
+        """
+        return self._records.validate_version_for_destination(
+            config_id,
+            registry_version,
+            adapter=adapter,
+            declarations=PACKAGED_DECLARATIONS if declarations is None else declarations,
+            now=now,
+        )
+
     def record_run_adapter_use(  # pylint: disable=too-many-arguments
         self,
         run_id: str,
@@ -9943,8 +10350,12 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
         git_commit: str | None = None,
         lock_sha256: str | None = None,
         now: datetime | None = None,
+        role: str = run_adapter_statements.SOURCE_ROLE,
     ) -> RunAdapterUse:
-        """Record the adapter version that a run loaded for its source, and return the row of the run (FR-023).
+        """Record the adapter version that a run loaded for ``role``, and return the row of the run (FR-023).
+
+        ``role`` is ``source`` by default, or ``destination`` for the destination adapter version
+        that a plan loaded (spec 031, T278 and T281, decided by the product owner on 2026-12-08).
 
         The process of the run calls this after it checked the directory of the version against
         its manifest and before it reads the source. The row holds copies of the name, the
@@ -9962,11 +10373,12 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
             git_commit=git_commit,
             lock_sha256=lock_sha256,
             now=now,
+            role=role,
         )
 
-    def read_run_adapter_use(self, run_id: str) -> RunAdapterUse | None:
-        """Return the adapter version that a run loaded for its source, or ``None`` for a run that loaded none."""
-        return self._records.read_run_adapter_use(run_id)
+    def read_run_adapter_use(self, run_id: str, role: str = run_adapter_statements.SOURCE_ROLE) -> RunAdapterUse | None:
+        """Return the adapter version that a run loaded for ``role``, the source by default, or ``None``."""
+        return self._records.read_run_adapter_use(run_id, role)
 
     def run_adapter_uses(self, run_ids: Sequence[str]) -> dict[str, RunAdapterUse]:
         """Return, for each run of ``run_ids`` that loaded a source adapter, what it loaded (spec 031, FR-023)."""
@@ -11117,9 +11529,92 @@ def _redacted_source(source: InstallSource, secrets: Sequence[str]) -> InstallSo
     return replace(source, details={key: _redact_value(value, secrets) for key, value in source.details.items()})
 
 
+_DESTINATION_LOCATION = "/configuration/destination"
+
+
+class _WithDestinationDeclaration:
+    """The declarations of a caller, with one installed declaration for the adapter of its name (T281)."""
+
+    def __init__(self, destination: AdapterDeclaration, others: DeclarationSource) -> None:
+        self._destination = destination
+        self._others = others
+
+    def get(self, name: str) -> AdapterDeclaration | None:
+        """Return the installed declaration for its name, and the caller's one for any other name."""
+        return self._destination if name == self._destination.name else self._others.get(name)
+
+
+def _of_destination(location: str) -> bool:
+    """Return whether a finding location is in the destination block of a package."""
+    return location == _DESTINATION_LOCATION or location.startswith(f"{_DESTINATION_LOCATION}/")
+
+
+def _destination_findings(validation: AdapterValidation) -> AdapterValidation:
+    """Keep the findings of the destination block: the source is validated with its own adapter version."""
+    return AdapterValidation(
+        findings=tuple(finding for finding in validation.findings if _of_destination(finding.location)),
+        stored_credentials=tuple(
+            item for item in validation.stored_credentials if _of_destination(item.finding.location)
+        ),
+    )
+
+
+def _source_findings(package: ConfigurationPackage, validation: AdapterValidation) -> AdapterValidation:
+    """Leave out the findings of the destination block when the destination is an installed adapter.
+
+    Such a destination block is validated with its own adapter version, and recorded with the role
+    ``destination`` (``validate_version_for_destination``, spec 031, T281), so it does not fail the
+    validation of the source adapter version. Every other finding stays, those of the mapping
+    included. The destination block of an adapter that is part of Sync has no adapter version, so
+    its findings stay too.
+    """
+    if package.configuration.destination.name in SYNC_ADAPTER_NAMES:
+        return validation
+    return AdapterValidation(
+        findings=tuple(finding for finding in validation.findings if not _of_destination(finding.location)),
+        stored_credentials=tuple(
+            item for item in validation.stored_credentials if not _of_destination(item.finding.location)
+        ),
+    )
+
+
 def _active_ref(active: ActiveVersion) -> AdapterVersionRef:
     """Return the adapter name and the version of an active version."""
     return AdapterVersionRef(name=active.adapter_name, version=active.adapter_version)
+
+
+@dataclass(frozen=True)
+class _TransactionVersionReader:
+    """The reads of :func:`declarations_with_destination`, made in the caller's transaction; takes no lock."""
+
+    cursor: _Cursor
+    sql: Sql
+
+    def read_adapter_version(self, adapter_name: str, adapter_version: str) -> AdapterVersion | None:
+        """Return the row of one adapter version in any state, or ``None``."""
+        return adapter_statements.read_adapter_version(self.cursor, self.sql, adapter_name, adapter_version)
+
+    def read_active_version(self, adapter_name: str) -> ActiveVersion | None:
+        """Return the active version of an adapter, or ``None`` when it has none."""
+        return install_statements.read_active_version(self.cursor, self.sql, adapter_name)
+
+
+def _with_installed_destination(
+    cursor: _Cursor, sql: Sql, package: ConfigurationPackage, declarations: DeclarationSource
+) -> DeclarationSource:
+    """Return ``declarations`` with the active version of the package's destination adapter, when it is installed.
+
+    A stored version is validated with the declaration of its destination adapter too. An adapter
+    that is not part of Sync gets the declaration of its active version, read in the transaction
+    of the validation (spec 036, FR-010); ``declarations`` answers for every other name.
+    """
+    configuration = package.configuration
+    return declarations_with_destination(
+        _TransactionVersionReader(cursor, sql),
+        configuration.source.name,
+        configuration.destination.name,
+        fallback=declarations,
+    )
 
 
 def _install_outcome(change: AdapterVersionChange) -> Literal["registered", "restored", "unchanged"]:

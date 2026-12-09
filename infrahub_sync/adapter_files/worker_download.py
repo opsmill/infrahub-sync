@@ -566,13 +566,14 @@ def library_members(libraries: Path) -> dict[str, bytes]:
     return members
 
 
-def adapter_members(source: AdapterSource) -> dict[str, bytes]:
-    """Return the files of the package of the adapter and its ``*.dist-info``."""
-    package = {path: content for path, content in source.files.items() if path.startswith(f"{source.package}/")}
-    distribution = canonicalize_name(source.project_name).replace("-", "_")
-    directory = f"{distribution}-{source.project_version}{DIST_INFO_SUFFIX}"
-    metadata = f"Metadata-Version: 2.1\nName: {source.project_name}\nVersion: {source.project_version}\n"
-    metadata += "".join(f"Requires-Dist: {requirement}\n" for requirement in source.dependencies)
+def _distribution_members(  # pylint: disable=too-many-arguments
+    package: Mapping[str, bytes], *, name: str, version: str, dependencies: Sequence[str]
+) -> dict[str, bytes]:
+    """Return the files of a package, and the ``*.dist-info`` that Sync writes for it from ``pyproject.toml``."""
+    distribution = canonicalize_name(name).replace("-", "_")
+    directory = f"{distribution}-{version}{DIST_INFO_SUFFIX}"
+    metadata = f"Metadata-Version: 2.1\nName: {name}\nVersion: {version}\n"
+    metadata += "".join(f"Requires-Dist: {requirement}\n" for requirement in dependencies)
     wheel = f"Wheel-Version: 1.0\nGenerator: {_GENERATOR}\nRoot-Is-Purelib: true\nTag: py3-none-any\n"
     info = {f"{directory}/METADATA": metadata.encode(), f"{directory}/WHEEL": wheel.encode()}
     record = f"{directory}/RECORD"
@@ -581,18 +582,38 @@ def adapter_members(source: AdapterSource) -> dict[str, bytes]:
     return {**package, **info, record: record_text(lines)}
 
 
+def adapter_members(source: AdapterSource) -> dict[str, bytes]:
+    """Return the files of the package of the adapter and of each member, each with its ``*.dist-info``.
+
+    A member is another directory of the repository that the lock takes as a ``directory`` source
+    (ADR 0073): it is installed as files, as the package of the adapter is.
+    """
+    package = {path: content for path, content in source.files.items() if path.startswith(f"{source.package}/")}
+    members = _distribution_members(
+        package, name=source.project_name, version=source.project_version, dependencies=source.dependencies
+    )
+    for member in source.members:
+        members.update(
+            _distribution_members(
+                member.files, name=member.project_name, version=member.project_version, dependencies=member.dependencies
+            )
+        )
+    return members
+
+
 def runtime_members(source: AdapterSource, installed: Path) -> dict[str, bytes]:
     """Collect importable project files and checked wheel metadata for a worker environment."""
     libraries = library_members(installed)
     adapter = adapter_members(source)
+    packages = (source.package, *(member.package for member in source.members))
     shared = sorted(
         {path for path in adapter if path in libraries}
-        | {path for path in libraries if path.startswith(f"{source.package}/")}
+        | {path for path in libraries if path.split("/", 1)[0] in packages}
     )
     if shared:
         msg = (
-            f"a carried library installs files of the package {source.package!r} of the adapter, or its "
-            f"*.dist-info: {', '.join(repr(path) for path in shared[:5])}"
+            f"a carried library installs files of the package {source.package!r} of the adapter, of the package of "
+            f"a directory that its lock names, or of their *.dist-info: {', '.join(repr(path) for path in shared[:5])}"
         )
         raise BuildProcessError(_INVALID_SOURCE, msg, details={"field": shared[0]})
     return {**libraries, **adapter}

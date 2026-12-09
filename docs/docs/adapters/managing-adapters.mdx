@@ -221,7 +221,7 @@ cause. A refusal is recorded as the event `adapter.install_refused`.
 | `adapter-source-invalid` | The project breaks a rule of a source: a missing file, a `version` or `dependencies` listed in `dynamic`, or a limit on the size or the number of files. |
 | `adapter-source-lock-missing` | The project holds no `uv.lock`. |
 | `adapter-source-lock-unreadable` | `uv.lock` cannot be read, or does not agree with `pyproject.toml`. |
-| `adapter-source-local-path` | `uv.lock` takes a library from a local path, a Git repository or an address. The message names the library. Publish it to a package index and lock the project again. |
+| `adapter-source-local-path` | `uv.lock` takes a library from a local path, a Git repository or an address, or a `directory` source fails a condition: its path leaves the repository, or the directory has a build step of its own or is not a directory of the commit. The message names the library and the condition. Publish it to a package index, or depend on another directory of the same repository, and lock the project again. |
 | `adapter-source-installer-arguments` | The project states `installer-arguments`. Add the index to `INFRAHUB_SYNC_RUNTIME_EXTRA_INDEX_URLS` on the Sync API and on each sync worker instead. |
 | `adapter-source-compiled-code` | The package of the adapter holds compiled code. An adapter with compiled code of its own is not supported in Sync 3.0. |
 | `adapter-source-too-large` | The stored source would be larger than `INFRAHUB_SYNC_ADAPTER_SOURCE_MAX_BYTES`. |

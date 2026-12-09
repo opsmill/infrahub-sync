@@ -228,6 +228,12 @@ export interface FailureDetail {
    * configuration's write guard. Set only when the failure record names one.
    */
   activeRunId?: string;
+  /**
+   * The start of the body of the answer of a destination other than Infrahub to a refused write,
+   * as the Sync service recorded it: redacted and capped (spec 036, T031). Plain text to show as
+   * text, never as markup.
+   */
+  destinationResponse?: string;
 }
 
 export function failureDetail(run: Run): FailureDetail | undefined {
@@ -261,6 +267,10 @@ export function failureDetail(run: Run): FailureDetail | undefined {
     failedOperation: typeof s.failed_operation === "string" ? s.failed_operation : undefined,
     activeRunId:
       typeof f?.active_run_id === "string" && f.active_run_id !== "" ? f.active_run_id : undefined,
+    destinationResponse:
+      typeof f?.destination_response === "string" && f.destination_response !== ""
+        ? f.destination_response
+        : undefined,
   };
 }
 

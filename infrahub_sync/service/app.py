@@ -8,6 +8,7 @@ from datetime import datetime
 from functools import partial
 from typing import Annotated, Any, Protocol
 
+import anyio
 import structlog
 from fastapi import APIRouter, Depends, FastAPI, Header, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
@@ -55,7 +56,7 @@ from .config_routes import (
     parse_bounded_integer,
     parse_page_limit,
 )
-from .credential_actions import CredentialActions, destination_credential_values
+from .credential_actions import CredentialActions
 from .credential_crypto import CredentialCipher
 from .credential_routes import credential_router
 from .events import ACCOUNT_REFUSED
@@ -313,6 +314,11 @@ def events_router(service: RunService, authenticate: Callable[..., Principal]) -
     return router
 
 
+def _submit_from_thread(service: RunService, parameters: dict[str, object], idempotency_key: str) -> object:
+    """Submit one flow run that is not a run from a synchronous route, which runs in a worker thread."""
+    return anyio.from_thread.run(partial(service.submit_flow_run, parameters, idempotency_key=idempotency_key))
+
+
 def _include_routers(
     application: FastAPI,
     service: RunService,
@@ -333,9 +339,9 @@ def _include_routers(
     """
     if configuration_routes is not None:
         if isinstance(configuration_routes, ConfigurationRoutes):
-            # `validate` reads the destination schema with the token of a stored credential,
-            # decrypted in this process and returned nowhere (spec 027, FR-004).
-            configuration_routes.read_stored_credentials_with(destination_credential_values(service, credential_cipher))
+            # A validation that asks for destination checks queues a job for a sync worker; the Sync
+            # API never reads a destination schema itself (spec 036, FR-022).
+            configuration_routes.queue_destination_checks_with(partial(_submit_from_thread, service))
         application.include_router(configuration_router(configuration_routes, authenticate, idempotency_key))
     if schedules is not None:
         application.include_router(schedule_router(schedules, authenticate, idempotency_key))

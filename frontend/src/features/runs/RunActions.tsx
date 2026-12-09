@@ -17,7 +17,7 @@ import { CheckIcon, PlayIcon, StateIcon } from "#/components/icons";
 import { CopyButton, Notice } from "#/components/page";
 import { BranchBadge, CHANGE_TONE, When } from "#/components/run-status";
 import { executableCount, fmt, isVerified, laterWrite, newerPlan } from "#/domain/run-state";
-import { describeSystem } from "#/domain/systems";
+import { describeSystem, type System } from "#/domain/systems";
 
 import {
   DialogFrame,
@@ -181,10 +181,16 @@ export function ApplyDialog({
     ? describeSystem(version.data.declared_content.configuration.destination)
     : undefined;
   const requested = run.destination_branch ?? plan.destination_branch ?? null;
-  const branch = requested ?? (destination ? (destination.branch ?? "main") : undefined);
+  // A destination without branches (not Infrahub) asks for no typed confirmation: the dialog is
+  // the confirmation, as `infrahub-sync apply` takes only the run and the checksum (product owner,
+  // 2026-12-09). The request still sends `branch: null`.
+  const branchless = destination !== undefined && !destination.branches;
+  const branch = branchless
+    ? undefined
+    : (requested ?? (destination ? (destination.branch ?? "main") : undefined));
   const versionKnown = Boolean(run.config_id) && n != null;
   const branchLoading = branch === undefined && version.isPending && version.fetchStatus !== "idle";
-  const matches = branch !== undefined && typed.trim() === branch;
+  const matches = branchless || (branch !== undefined && typed.trim() === branch);
   const submitLabel = `Apply ${changes(written)}`;
 
   let notice: ReactNode;
@@ -212,7 +218,14 @@ export function ApplyDialog({
         <p>
           Run <RunLink run={later} onLeave={onClose} />{" "}
           {later.phase === "applied" && later.outcome === "applied" ? "wrote" : "may have written"}{" "}
-          to {branch ? <BranchBadge branch={branch} /> : "the destination branch"}{" "}
+          to{" "}
+          {branchless ? (
+            destination.label
+          ) : branch ? (
+            <BranchBadge branch={branch} />
+          ) : (
+            "the destination branch"
+          )}{" "}
           {later.finished_at && <When iso={later.finished_at} />}, after this plan was made. Apply
           writes the operations saved in this plan and does not detect what that run changed.
         </p>
@@ -256,18 +269,22 @@ export function ApplyDialog({
       title={
         <>
           Apply {changes(written)}
-          {branch && (
-            <>
-              {" "}
-              to{" "}
-              <span className="font-normal">
-                <BranchBadge branch={branch} />
-              </span>
-            </>
+          {branchless ? (
+            <> to {destination.label}</>
+          ) : (
+            branch && (
+              <>
+                {" "}
+                to{" "}
+                <span className="font-normal">
+                  <BranchBadge branch={branch} />
+                </span>
+              </>
+            )
           )}
         </>
       }
-      ariaLabel={`Apply ${changes(written)}${branch ? ` to ${branch}` : ""}`}
+      ariaLabel={`Apply ${changes(written)}${branchless ? ` to ${destination.label}` : branch ? ` to ${branch}` : ""}`}
       description="Before its first write, the worker checks the plan against the checksum below and checks that the destination schema still matches the schema the plan was made with."
       notice={notice}
       error={
@@ -408,49 +425,51 @@ export function ApplyDialog({
           stay written. To try again, plan again and review the new plan.
         </p>
       </div>
-      <Field
-        id="apply-confirm"
-        label={
-          branch ? (
-            <>
-              Type <BranchBadge branch={branch} /> to confirm
-            </>
-          ) : (
-            "Type the destination branch to confirm"
-          )
-        }
-        hint={confirmHint}
-      >
-        <div className="relative">
-          <input
-            id="apply-confirm"
-            className={cn(
-              INPUT,
-              "font-mono",
-              matches && "border-success pr-9 focus-visible:border-success"
+      {!branchless && (
+        <Field
+          id="apply-confirm"
+          label={
+            branch ? (
+              <>
+                Type <BranchBadge branch={branch} /> to confirm
+              </>
+            ) : (
+              "Type the destination branch to confirm"
+            )
+          }
+          hint={confirmHint}
+        >
+          <div className="relative">
+            <input
+              id="apply-confirm"
+              className={cn(
+                INPUT,
+                "font-mono",
+                matches && "border-success pr-9 focus-visible:border-success"
+              )}
+              value={typed}
+              onChange={(e) => setTyped(e.target.value)}
+              disabled={branch === undefined || checksumRefused}
+              autoComplete="off"
+              spellCheck={false}
+              autoCapitalize="none"
+              autoCorrect="off"
+              enterKeyHint="go"
+              data-1p-ignore=""
+              data-lpignore="true"
+              // biome-ignore lint/a11y/noAutofocus: only with a fine pointer, inside a modal that just opened.
+              autoFocus={finePointer()}
+              aria-describedby={confirmHint ? "apply-confirm-hint" : undefined}
+            />
+            {matches && (
+              <CheckIcon className="pointer-events-none absolute inset-y-0 right-3 my-auto size-4 text-success" />
             )}
-            value={typed}
-            onChange={(e) => setTyped(e.target.value)}
-            disabled={branch === undefined || checksumRefused}
-            autoComplete="off"
-            spellCheck={false}
-            autoCapitalize="none"
-            autoCorrect="off"
-            enterKeyHint="go"
-            data-1p-ignore=""
-            data-lpignore="true"
-            // biome-ignore lint/a11y/noAutofocus: only with a fine pointer, inside a modal that just opened.
-            autoFocus={finePointer()}
-            aria-describedby={confirmHint ? "apply-confirm-hint" : undefined}
-          />
-          {matches && (
-            <CheckIcon className="pointer-events-none absolute inset-y-0 right-3 my-auto size-4 text-success" />
-          )}
-        </div>
-        <span className="sr-only" aria-live="polite">
-          {matches ? `The text matches ${branch}. ${submitLabel} is available.` : ""}
-        </span>
-      </Field>
+          </div>
+          <span className="sr-only" aria-live="polite">
+            {matches ? `The text matches ${branch}. ${submitLabel} is available.` : ""}
+          </span>
+        </Field>
+      )}
       {leftOut.required && (
         <LeftOutReview
           runId={run.run_id}
@@ -500,12 +519,15 @@ const STAGE_NOUN: Record<string, string> = {
 export function CancelDialog({
   run,
   entry,
+  destination,
   onClose,
   onDone,
 }: {
   run: Run;
   /** A finished plan with no active execution is withdrawn. */
   entry?: Orchestration;
+  /** The run's destination, when the run page could read its configuration version. */
+  destination?: System;
   onClose: () => void;
   onDone?: () => void;
 }) {
@@ -541,17 +563,25 @@ export function CancelDialog({
       notice={
         writing ? (
           <Notice tone="warning" role="note">
-            <p>
-              This {noun} may already be writing to{" "}
-              {run.destination_branch ? (
-                <BranchBadge branch={run.destination_branch} />
-              ) : (
-                "the destination branch"
-              )}
-              . If you cancel it, the run can end interrupted with an unknown outcome, because the
-              worker may already have changed the destination branch. Inspect the branch before you
-              plan again.
-            </p>
+            {destination && !destination.branches ? (
+              <p>
+                This {noun} may already be writing to {destination.label}. If you cancel it, the run
+                can end interrupted with an unknown outcome, because the worker may already have
+                changed {destination.label}. Inspect {destination.label} before you plan again.
+              </p>
+            ) : (
+              <p>
+                This {noun} may already be writing to{" "}
+                {run.destination_branch ? (
+                  <BranchBadge branch={run.destination_branch} />
+                ) : (
+                  "the destination branch"
+                )}
+                . If you cancel it, the run can end interrupted with an unknown outcome, because the
+                worker may already have changed the destination branch. Inspect the branch before
+                you plan again.
+              </p>
+            )}
           </Notice>
         ) : undefined
       }
@@ -680,9 +710,10 @@ export const resumeLabel = (run: Run) =>
 export function ResumeWithPlan({
   run,
   writesTo,
+  destination,
   onClose,
   onDone,
-}: DialogProps & { writesTo?: string }) {
+}: DialogProps & { writesTo?: string; destination?: System }) {
   const download = usePlanDownload(run, { start: true });
   if (download.plan)
     return (
@@ -690,6 +721,7 @@ export function ResumeWithPlan({
         run={run}
         plan={download.plan}
         writesTo={writesTo}
+        destination={destination}
         onClose={onClose}
         onDone={onDone}
       />
@@ -711,6 +743,7 @@ export function ResumeDialog({
   run,
   plan,
   writesTo,
+  destination,
   onClose,
   onDone,
 }: {
@@ -718,6 +751,8 @@ export function ResumeDialog({
   plan: Plan;
   /** The branch the configuration sets, for a run and a plan that record none. */
   writesTo?: string;
+  /** The run's destination, when the run page could read its configuration version. */
+  destination?: System;
   onClose: () => void;
   onDone?: () => void;
 }) {
@@ -731,11 +766,16 @@ export function ResumeDialog({
   const by = plan.summary.by_action;
   const written = (by.create ?? 0) + (by.update ?? 0);
   const checksumRefused = plan.checksum_ok === false;
-  // As in the Apply dialog, the person types the branch the write goes to, even when the run
-  // and the plan record none.
-  const branch = run.destination_branch ?? plan.destination_branch ?? writesTo;
+  // As in the Apply dialog, a destination without branches asks for no typed confirmation, as
+  // `infrahub-sync runs resume` takes only the run and the checksum (product owner, 2026-12-09).
+  const branchless = destination !== undefined && !destination.branches;
+  // Otherwise the person types the branch the write goes to, even when the run and the plan
+  // record none.
+  const branch = branchless
+    ? undefined
+    : (run.destination_branch ?? plan.destination_branch ?? writesTo);
   // As in the Apply dialog, the resume waits until the branch is known and typed.
-  const matches = branch !== undefined && typed.trim() === branch;
+  const matches = branchless || (branch !== undefined && typed.trim() === branch);
   const label = resumeLabel(run);
   const position = progress?.position;
   const counts = progress?.by_kind.length
@@ -756,18 +796,22 @@ export function ResumeDialog({
       title={
         <>
           {label}
-          {branch && (
-            <>
-              {" "}
-              to{" "}
-              <span className="font-normal">
-                <BranchBadge branch={branch} />
-              </span>
-            </>
+          {branchless ? (
+            <> to {destination.label}</>
+          ) : (
+            branch && (
+              <>
+                {" "}
+                to{" "}
+                <span className="font-normal">
+                  <BranchBadge branch={branch} />
+                </span>
+              </>
+            )
           )}
         </>
       }
-      ariaLabel={`${label}${branch ? ` to ${branch}` : ""}`}
+      ariaLabel={`${label}${branchless ? ` to ${destination.label}` : branch ? ` to ${branch}` : ""}`}
       description="The worker continues the saved plan after the last position it saved, so the changes written before the interruption are not written again. Before its first write, it checks the plan against the checksum below."
       notice={
         checksumRefused ? (
@@ -795,6 +839,8 @@ export function ResumeDialog({
       disabledReason={
         checksumRefused ? (
           "The Sync service refuses to resume this plan."
+        ) : branchless ? (
+          leftOutDisabledReason(leftOut.required, leftOut.confirmed)
         ) : branch === undefined ? (
           "The destination branch could not be read. Close this dialog and open it again."
         ) : !matches ? (

@@ -17,8 +17,10 @@ const NONE_REL: Value = { rel: true, peers: [] };
 interface FieldDiff {
   name: string;
   after: Value;
-  /** Undefined when the plan does not hold the value the destination has now. */
+  /** Undefined when the plan does not record the value the destination held when it was made. */
   before?: Value;
+  /** The plan hides the value the destination held: a secret field, such as a password. */
+  hidden?: boolean;
   change?: PlanLastChange;
   /** The current value was last set by an account other than the import account. */
   other: boolean;
@@ -33,14 +35,24 @@ function toValue(f: Field | undefined, raw: unknown): Value {
   return { rel: false, text: raw === "" ? "" : displayValue(raw), empty };
 }
 
+/**
+ * The value the destination held for a changed field when the plan was made, as the plan records
+ * it (`destination_held`, plan records from 2026-12-09): the value, `"hidden"` for a secret field
+ * whose value the plan never records, or undefined when the plan does not record it.
+ */
+function held(change: PlanLastChange | undefined): { value: unknown } | "hidden" | undefined {
+  const recorded = change?.destination_held;
+  if (recorded == null || typeof recorded !== "object") return undefined;
+  return recorded.hidden === true ? "hidden" : { value: recorded.value };
+}
+
 function diffOf(view: OperationView, ctx: RowContext) {
   const changedNames = new Set(changedFields(view).map((f) => f.name));
-  const current = (view.op as { current?: Record<string, unknown> }).current;
   const create = view.op.action === "create";
-  const known = create || (view.op.action === "update" && current != null);
   const all = view.fields.map<FieldDiff>((f) => {
     const change = view.changes?.get(f.name);
     const by = change?.updated_by;
+    const recorded = changedNames.has(f.name) ? held(change) : undefined;
     return {
       name: f.name,
       after: toValue(f, f.rel ? f.rel.peers : f.value),
@@ -48,15 +60,21 @@ function diffOf(view: OperationView, ctx: RowContext) {
         ? f.rel
           ? NONE_REL
           : NONE_ATTR
-        : known && changedNames.has(f.name) && current && f.name in current
-          ? toValue(f, current[f.name])
+        : recorded && recorded !== "hidden"
+          ? toValue(f, recorded.value)
           : undefined,
+      hidden: !create && recorded === "hidden",
       change,
       other: by != null && ctx.importAccountId != null && by.id !== ctx.importAccountId,
     };
   });
   const changed = create ? all : all.filter((d) => changedNames.has(d.name));
   const same = create ? [] : all.filter((d) => !changedNames.has(d.name));
+  // Known when the plan records the changed fields and each records the value it replaces; a plan
+  // made before Sync recorded it, an update without last-change records, or a value it could not
+  // record, shows the note instead.
+  const known =
+    create || (changed.length > 0 && changed.every((d) => d.before !== undefined || d.hidden));
   return { changed, same, known };
 }
 
@@ -106,11 +124,14 @@ const dateOf = (iso?: string | null) =>
     ? new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })
     : "an unknown date";
 
-/** Column headings: the values now and planned, or before and after once the run is applied. */
-const words = (done: boolean) => (done ? ["Before", "After"] : ["Now", "Planned"]);
+/**
+ * Column headings: the value the destination held when the plan was made and the planned value,
+ * or before and after once the run is applied. The destination may have changed since the plan.
+ */
+const words = (done: boolean) => (done ? ["Before", "After"] : ["When planned", "Planned"]);
 
 const missingBefore = (done: boolean) =>
-  `The plan does not record the value Infrahub ${done ? "held before apply" : "holds now"}, so only the ${done ? "applied" : "planned"} value is shown.`;
+  `The value the destination held was not recorded when this plan was made, so only the ${done ? "applied" : "planned"} value is shown.`;
 
 const DEL_MARK =
   "rounded-[3px] bg-(--change-remove-surface) text-(--change-remove-text) no-underline [box-decoration-break:clone]";
@@ -223,7 +244,16 @@ function NoValue({ v, cleared }: { v: Value; cleared: boolean }) {
 function Side({ d, side }: { d: FieldDiff; side: "before" | "after" }) {
   const v = side === "before" ? d.before : d.after;
   const other = side === "before" ? d.after : d.before;
-  if (!v) return <span className="text-subtle text-xs">not in the plan</span>;
+  if (side === "before" && d.hidden)
+    return (
+      <span
+        className="text-subtle text-xs"
+        title="The plan does not record the value of a secret field"
+      >
+        hidden
+      </span>
+    );
+  if (!v) return <span className="text-subtle text-xs">not recorded</span>;
   if (isNothing(v))
     return <NoValue v={v} cleared={side === "after" && other != null && !isNothing(other)} />;
   return <ColumnCell v={v} other={other} side={side} />;
@@ -305,7 +335,8 @@ const HEAD = "sticky top-0 z-[1] border-b bg-content px-1.5 pt-0.5 pb-1.5 text-s
 
 /**
  * What one operation changes: each changed field with its value now and the planned value, and
- * who set the value it replaces. A create uses the same layout, with no value before.
+ * who set the value it replaces. A create uses the same layout, with no value before. An update
+ * whose plan does not record which fields change lists every field with its planned value.
  */
 export function LedgerDiff({ view, ctx }: { view: OperationView; ctx: RowContext }) {
   if (view.op.action === "delete")
@@ -319,6 +350,41 @@ export function LedgerDiff({ view, ctx }: { view: OperationView; ctx: RowContext
   const { changed, same, known } = diffOf(view, ctx);
   const [now, planned] = words(ctx.done);
   const create = view.op.action === "create";
+  // An update without last-change records (a plan made before Sync recorded them): the plan does
+  // not say which fields change, so every field is listed with its planned value, without a split.
+  if (!create && changed.length === 0) {
+    const total = same.length;
+    return (
+      <div className="@container flex flex-col gap-3">
+        <p className="text-subtle text-xs">
+          {`This plan does not record which of the ${total} ${total === 1 ? "field" : "fields"} change`}
+        </p>
+        <Note>{missingBefore(ctx.done)}</Note>
+        <div className="flex flex-col">
+          <div className="grid grid-cols-[6.5rem_minmax(0,1fr)] @min-[540px]:grid-cols-[7rem_minmax(0,1fr)]">
+            <span className={cn(HEAD, "col-start-1")}>Field</span>
+            <span className={cn(HEAD, "col-start-2")}>{planned}</span>
+          </div>
+          {same.map((d) => (
+            <div
+              key={d.name}
+              className="grid grid-cols-[6.5rem_minmax(0,1fr)] border-b @min-[540px]:grid-cols-[7rem_minmax(0,1fr)]"
+            >
+              <span className={cn(CELL, "py-1.5 font-mono text-foreground-muted text-xs")}>
+                <span className="block truncate" title={d.name}>
+                  {d.name}
+                </span>
+              </span>
+              <span className={cn(CELL, "py-1.5")}>
+                <SameValue d={d} />
+              </span>
+            </div>
+          ))}
+        </div>
+        <NodeId view={view} />
+      </div>
+    );
+  }
   return (
     <div className="@container flex flex-col gap-3">
       <p className="text-subtle text-xs">

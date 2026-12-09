@@ -17,9 +17,11 @@ from typer.testing import CliRunner
 from infrahub_sync import cli
 from infrahub_sync.adapter_files.libraries import PURE_PLATFORM, PURE_PYTHON_TAG
 from infrahub_sync.cli import app
+from infrahub_sync.configuration import conversion_live_schema
 from infrahub_sync.configuration.conversion import V2_NON_CREDENTIAL_VARIABLES
 
 if TYPE_CHECKING:
+    from infrahub_sync.configuration.conversion import ConversionResult
     from tests.cli.conftest import FakeSyncAPI
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -589,9 +591,10 @@ def test_no_visible_v2_variable_is_reported(config_file: Path) -> None:
 _CANARY = "canary-refused-credential-value"
 
 
-def test_refusal_prints_every_reason_to_stderr_in_the_contract_layout(tmp_path: Path) -> None:
-    # The Peering Manager adapter left the Sync package (spec 031, T066), and the conversion reads the
-    # declaration of the source adapter only: the destination is still refused for its role.
+def test_refusal_prints_every_reason_to_stderr_in_the_contract_layout(tmp_path: Path, sync_api: FakeSyncAPI) -> None:
+    # The active Peering Manager version holds the declaration of the project, which states the role
+    # source only: the destination is refused for its role (spec 036, FR-021).
+    _register_versions(sync_api, _adapter_version(), _adapter_version(name="peeringmanager", version="1.0.0"))
     source = tmp_path / "config.yml"
     source.write_text(
         yaml.safe_dump(
@@ -620,14 +623,14 @@ def test_refusal_prints_every_reason_to_stderr_in_the_contract_layout(tmp_path: 
         "  source.adapter          ./custom_adapter.py:MockdbAdapter   "
         "custom adapters are not available in this release (INFP-654, planned for 3.0)",
         "  destination.name        peeringmanager                      "
-        "V3 does not write to peeringmanager yet; this release writes only to Infrahub",
+        "the peeringmanager adapter does not declare the role destination",
     ]
     assert _CANARY not in stderr
     assert sorted(path.name for path in tmp_path.iterdir()) == ["config.yml"]
 
 
 def test_a_destination_that_no_adapter_has_is_refused_as_not_registered(tmp_path: Path) -> None:
-    """Only a maintained adapter is refused for the destination role; another name is not a registered adapter."""
+    """A destination with no active version in the Sync API is not a registered adapter, as a source is."""
     source = tmp_path / "config.yml"
     source.write_text(
         yaml.safe_dump(
@@ -645,7 +648,100 @@ def test_a_destination_that_no_adapter_has_is_refused_as_not_registered(tmp_path
     assert code == 1
     assert not stdout
     assert "mockdb is not a registered adapter; the known adapters are " in stderr
-    assert "V3 does not write to mockdb" not in stderr
+    assert "does not declare the role destination" not in stderr
+
+
+# --- a destination adapter other than Infrahub (spec 036, FR-021) ---------------------------
+
+PEERING_MANAGER_EXAMPLE = ROOT / "tests/data/v2_examples/infrahub_to_peering-manager/config.yml"
+DESTINATION_DECLARATION = ROOT / "tests/fixtures/declarations/peeringmanager-destination.json"
+
+
+def _register_peeringmanager_destination(api: FakeSyncAPI, *adapters: dict[str, Any]) -> None:
+    """Answer for ``adapters`` and an active Peering Manager ``2.0.0`` that declares the role destination."""
+    _register_versions(api, *adapters, _adapter_version(name="peeringmanager", version="2.0.0"))
+    declaration = json.loads(DESTINATION_DECLARATION.read_text(encoding="utf-8"))
+    declaration.update(python_tag=PURE_PYTHON_TAG, platform=PURE_PLATFORM)
+    detail = _version_detail("peeringmanager", "2.0.0", declaration)
+    api.answers["GET /adapters/peeringmanager/versions/2.0.0"] = httpx.Response(200, json=detail)
+
+
+def _no_schema_read(*_: object, **__: object) -> None:
+    msg = "configs convert reads no schema of a destination other than Infrahub"
+    raise AssertionError(msg)
+
+
+def test_a_peering_manager_destination_converts_without_a_schema_read(
+    tmp_path: Path, sync_api: FakeSyncAPI, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The source is Infrahub, so only the destination declaration comes from the Sync API."""
+    monkeypatch.setattr(conversion_live_schema, "with_live_schema", _no_schema_read)
+    _register_peeringmanager_destination(sync_api)
+    source = tmp_path / "config.yml"
+    shutil.copyfile(PEERING_MANAGER_EXAMPLE, source)
+
+    code, stdout, stderr = _convert(str(source), "--live-schema", "--yes")
+
+    assert code == 0, stderr
+    assert sync_api.routes == [LIST_ROUTE, "GET /adapters/peeringmanager/versions/2.0.0"]
+    assert "--live-schema reads only the schema of an Infrahub destination" in stdout
+    written = yaml.safe_load((tmp_path / "package.yml").read_text(encoding="utf-8"))
+    assert written["configuration"]["destination"]["name"] == "peeringmanager"
+    assert written["configuration"]["destination"]["credential"] == "peeringmanager-token"
+
+
+def test_a_netbox_source_and_a_peering_manager_destination_read_both_declarations(
+    tmp_path: Path, sync_api: FakeSyncAPI
+) -> None:
+    _register_peeringmanager_destination(sync_api, _adapter_version())
+    source = tmp_path / "config.yml"
+    data = yaml.safe_load(NETBOX_EXAMPLE.read_text(encoding="utf-8"))
+    data["destination"] = {"name": "peeringmanager", "settings": {"url": "https://peering.example.com"}}
+    data["schema_mapping"] = []
+    source.write_text(yaml.safe_dump(data), encoding="utf-8")
+
+    code, _, stderr = _convert(str(source), "--yes")
+
+    assert code == 0, stderr
+    assert sync_api.routes == [
+        LIST_ROUTE,
+        "GET /adapters/netbox/versions/1.0.0",
+        "GET /adapters/peeringmanager/versions/2.0.0",
+    ]
+
+
+def test_a_refused_request_for_two_declarations_names_both_adapters(tmp_path: Path, sync_api: FakeSyncAPI) -> None:
+    sync_api.answers[LIST_ROUTE] = sync_api.error(401, "unauthenticated")
+    source = tmp_path / "config.yml"
+    data = yaml.safe_load(NETBOX_EXAMPLE.read_text(encoding="utf-8"))
+    data["destination"] = {"name": "peeringmanager", "settings": {"url": "https://peering.example.com"}}
+    source.write_text(yaml.safe_dump(data), encoding="utf-8")
+
+    code, _, stderr = _convert(str(source), "--yes")
+
+    assert code == 1
+    assert stderr.splitlines()[-1] == (
+        "hint: configs convert reads the declarations of the netbox and peeringmanager adapters from the Sync API"
+    )
+
+
+def test_an_infrahub_destination_still_gets_the_live_schema_fill(
+    config_file: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    filled: list[str] = []
+
+    def _fill(result: ConversionResult, **_declarations: object) -> ConversionResult:
+        assert result.package is not None
+        filled.append(result.package["configuration"]["destination"]["name"])
+        return result
+
+    monkeypatch.setattr(conversion_live_schema, "with_live_schema", _fill)
+
+    code, stdout, stderr = _convert(str(config_file), "--live-schema", "--yes")
+
+    assert code == 0, stderr
+    assert filled == ["infrahub"]
+    assert "--live-schema reads only" not in stdout
 
 
 def test_refusal_without_a_printable_value_has_an_empty_value_column(tmp_path: Path) -> None:

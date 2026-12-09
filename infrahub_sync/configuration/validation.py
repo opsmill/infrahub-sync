@@ -35,6 +35,7 @@ from .models import (
     safe_pointer_component,
     sort_findings,
 )
+from .runtime import destination_has_branches
 from .storage import UNSUPPORTED_STORE_MESSAGE, UNSUPPORTED_STORE_REASON
 from .warnings import accumulate_intentional_omissions, accumulate_unqualified_optional_features
 
@@ -65,6 +66,7 @@ _CODE_ADAPTER_OVERRIDE_NOT_SUPPORTED = "adapter-override-not-supported"
 _CODE_ADAPTER_ROLE_MISMATCH = "adapter-role-mismatch"
 _CODE_ADAPTER_VALIDATOR_FINDING = "adapter-validator-finding"
 _CODE_CREDENTIAL_NOT_USED = "credential-not-used"
+_CODE_DESTINATION_BRANCH_UNSUPPORTED = "destination-branch-unsupported"
 _CODE_ENDPOINT_NOT_ABSOLUTE = "endpoint-not-absolute"
 _CODE_ENDPOINT_NOT_RELATIVE = "endpoint-not-relative"
 _CODE_FINDING_LIMIT_REACHED = "finding-limit-reached"
@@ -567,6 +569,27 @@ def _accumulate_adapter_override(adapter: Any, *, role: AdapterRole) -> list[_Ac
     ]
 
 
+def _accumulate_destination_branch(adapter: Any, *, secrets: Sequence[str]) -> list[_AccumulatedFinding]:
+    """Report ``destination.settings.branch`` for a destination without branches (spec 036, FR-013).
+
+    Only the destination adapter named exactly ``infrahub`` has branches, so the setting names a
+    branch that no run of any other destination uses. Like every other setting check, it runs only
+    for an adapter that has a declaration: an unknown adapter reports ``missing-adapter`` alone.
+    """
+    if destination_has_branches(adapter.name) or "branch" not in (adapter.settings or {}):
+        return []
+    return [
+        _accumulated(
+            code=_CODE_DESTINATION_BRANCH_UNSUPPORTED,
+            location=_settings_pointer("/configuration/destination/settings", "branch"),
+            message=(
+                f"destination adapter {_rendered_component(adapter.name, secrets)!r} has no branches; "
+                "remove destination.settings.branch"
+            ),
+        )
+    ]
+
+
 def _accumulate(
     package: ConfigurationPackage, secrets: Sequence[str] = (), *, declarations: DeclarationSource
 ) -> tuple[_AccumulatedFinding, ...]:
@@ -603,6 +626,8 @@ def _accumulate(
                 )
             )
             continue
+        if role == "destination":
+            accumulated.extend(_from_check(role, _accumulate_destination_branch(adapter, secrets=secrets)))
         accumulated.extend(
             _from_check(
                 role,
@@ -771,8 +796,9 @@ def validate_for_adapter(
 
     ``declaration`` is the declaration of the adapter that the source names: the one of the
     active version, or of the version that an install makes active. ``None`` gives the finding
-    ``missing-adapter``. ``declarations`` gives the declaration of the destination adapter, which
-    is part of Sync. ``stored_fields`` answers the field names that a stored credential holds, or
+    ``missing-adapter``. ``declarations`` gives the declaration of the destination adapter: the one
+    of the Sync package, or for an installed destination adapter the one of its active version,
+    which the caller adds (spec 036, FR-010). ``stored_fields`` answers the field names that a stored credential holds, or
     ``None`` when no credential has the name; a caller that records the result passes a function
     that reads inside its own transaction, with the credentials locked. ``secrets`` are redacted
     from the declared keys that a finding names.

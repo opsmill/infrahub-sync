@@ -20,7 +20,12 @@ from infrahub_sync.plan.models import LastChangeRecord
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
 
-    from infrahub_sync.plan.models import LastChangeFieldType, PlannedOperation, RecordedAccountRecord
+    from infrahub_sync.plan.models import (
+        DestinationHeldRecord,
+        LastChangeFieldType,
+        PlannedOperation,
+        RecordedAccountRecord,
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -52,12 +57,20 @@ class LastChangeCollector:
         self.metadata_read = metadata_read
         self.records: list[LastChangeRecord] = []
 
-    def add(self, operation: PlannedOperation, *, fields: Iterable[tuple[str, LastChangeFieldType]]) -> None:
+    def add(
+        self,
+        operation: PlannedOperation,
+        *,
+        fields: Iterable[tuple[str, LastChangeFieldType]],
+        held: Mapping[str, DestinationHeldRecord] | None = None,
+    ) -> None:
         """Record the last change of each `(field, field_type)` of one update.
 
         Looked up by the update's recorded destination id; an operation without one (a
-        create) gets no record.
+        create) gets no record. `held` is the value the destination held for each field when
+        the plan was made (`destination_held_values`); a field it has no value for records none.
         """
+        held = held or {}
         if operation.destination_id is None:
             return
         for field, field_type in fields:
@@ -69,6 +82,7 @@ class LastChangeCollector:
                     field_type=field_type,
                     updated_by=change.updated_by,
                     updated_at=change.updated_at,
+                    destination_held=held.get(field),
                 )
             )
 

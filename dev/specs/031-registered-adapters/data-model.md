@@ -435,7 +435,7 @@ Each adapter version that a configuration version was validated with. Unchanged 
 | --- | --- | --- |
 | `config_id` | text | With `registry_version`, references `configuration_versions`. |
 | `registry_version` | integer | |
-| `role` | text | `source`, or `destination` for the Infrahub adapter (FR-011, FR-022b). Whether the destination gets rows here is not known. |
+| `role` | text | `source`, or `destination` for the destination adapter version that a run validated with. *Decided on 2026-12-08 by the product owner (T278).* The Infrahub adapter of the Sync package gets no `destination` row. |
 | `adapter_name` | text | With `adapter_version`, references `adapter_versions`. |
 | `adapter_version` | text | |
 | `validated_at` | timestamp | |
@@ -454,10 +454,17 @@ Rules:
 - A run reads its source only when a row exists for its configuration version and the version that it loads.
 - A source that names `infrahub` or `genericrestapi` gets rows as for any other adapter (FR-022b). *Changed on
   2026-12-07: it got no row.*
+- A `destination` row is inserted by the process of a plan or a sync, when it validated its configuration version
+  with the active version of an installed destination adapter and found no error in the destination block (T278,
+  T281). An install and a registration insert no `destination` row. An apply, a verify and a resume read none: they
+  load the version that the plan recorded in `run_adapter_uses`.
 
 ## `run_adapter_uses`
 
 What a run loaded. One row for each adapter that a run loaded, the Infrahub adapter included (FR-023).
+*Changed on 2026-12-08 (T281):* while the Infrahub adapter is part of the Sync package, no run loads it and no row
+names it; a run has a `source` row for an installed source adapter and a `destination` row for an installed
+destination adapter.
 
 *Changed on 2026-12-07 (FR-023, FR-093, handoff "Migration"):* a run records the commit SHA and the SHA-256 of the
 lock in place of, or next to, the checksum of an adapter file. Which of the two is not known.
@@ -465,7 +472,7 @@ lock in place of, or next to, the checksum of an adapter file. Which of the two 
 | Column | Type | Rule |
 | --- | --- | --- |
 | `run_id` | text | References `product_runs`. Primary key with `role`. |
-| `role` | text | `source`. The Infrahub adapter is recorded too (FR-023); whether its row has the value `destination` is not known. |
+| `role` | text | `source`, or `destination` for the destination adapter version that a plan loaded. *Decided on 2026-12-08 by the product owner (T278).* The Infrahub adapter of the Sync package is loaded by no run, so a run whose destination is `infrahub` has no `destination` row. |
 | `adapter_name` | text | |
 | `adapter_version` | text | |
 | `sha256` | text | The checksum of the stored source of the version (T227). |
@@ -485,10 +492,15 @@ Rules:
 - A `sync` writes one row for each role, although it loads the context twice.
 - Never updated and never deleted. A stage that is executed again for a run, and finds another active version than
   the row states, fails before it imports the adapter (`adapter-version-changed`).
-- Verify, apply and resume of a saved plan load the Infrahub adapter version that the plan recorded, also when a
-  newer version was installed after the plan (FR-093). Where the plan records that version, in this table or with
-  the plan, is not known. When that version cannot run under the current Sync, apply is refused and the message says
-  that a new plan is needed.
+- Verify, apply and resume of a saved plan load the destination adapter version that the plan recorded, also when a
+  newer version was installed after the plan (FR-093). *Decided on 2026-12-08 by the product
+  owner (T278):* the plan records that version in this table, with the role `destination`, outside the
+  checksummed plan content, so the plan checksum and the schema fingerprint of an Infrahub plan do not change. A
+  verify, apply or resume whose recorded version was removed is refused with `adapter-version-removed` (by the Sync
+  API for a removal by an administrator, and by the worker for any removal), and one whose version this Sync version
+  does not run with `adapter-sync-version-unsupported`, and one whose version row holds another checksum than
+  the row of the run with `adapter-checksum-mismatch`; the message names the destination adapter. A saved-plan stage of an installed destination whose run has
+  no `destination` row is refused with `adapter-version-changed`: the next action is a new plan.
 - An unfinished run that uses a version keeps the stored source of that version from the expiry task (FR-096).
 
 ## Changes to existing models

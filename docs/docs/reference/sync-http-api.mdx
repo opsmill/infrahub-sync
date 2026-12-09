@@ -386,7 +386,7 @@ the credential:
 ### Worker routes
 
 The `worker` account is defined by `INFRAHUB_SYNC_WORKER_TOKEN` on the Sync API. It can call
-the run and schedule worker routes. These routes answer `403 forbidden` to every other
+the run, destination check and schedule worker routes. These routes answer `403 forbidden` to every other
 account, including an administrator. None takes an
 `Idempotency-Key` or writes a mutation receipt.
 
@@ -419,6 +419,21 @@ cancellation begins. A successful response contains the credential fields for th
     - `503 credential-key-not-configured`
 - Each success records the name and the revision of each released credential for the stage,
   and writes one audit event with no value.
+
+`POST /worker/destination-checks/{check_id}/credentials` returns the stored credential that the
+destination of a checked package names to the sync worker that runs the destination check job
+(constitution 4.1.0, principle VI). The body is `{"flow_run_id": "<uuid>"}`, with the proof of the
+claim of the job in the `X-Sync-Claim-Proof` header. The answer is
+`{"check_id": "chk-…", "blocks": {"destination": {"name", "revision", "fields"}}}`; `blocks` is empty
+when the destination names no stored credential.
+
+- The Sync API answers only while the job runs for this worker and flow run, the proof matches the
+  claim, the claim has not expired (ten minutes), and the account that started the check is active
+  and holds `manage-configurations`. Otherwise `403 claim-proof-refused`.
+- `404 check-not-found`, and the credential refusals of the run route above.
+- Each answer that returns a credential writes one `infrahub_sync.credential.released` event with
+  no run, which names the worker, the account that started the check and the credential with its
+  revision. An answer with empty `blocks` writes no event.
 
 `POST /worker/schedules/{schedule_id}/proposed-change-states` returns the states of the earlier
 proposed changes of a schedule with branch review. A scheduled start needs these states before
@@ -850,7 +865,7 @@ Sync refuses the request with these codes, stores nothing, and writes
 | 422 | `adapter-source-too-large` | The stored source would be larger than `INFRAHUB_SYNC_ADAPTER_SOURCE_MAX_BYTES` (16 MiB unless set), or the project unpacks to more than the limits on the unpacked size or on the number of files. |
 | 422 | `adapter-source-lock-missing` | The project holds no `uv.lock`. |
 | 422 | `adapter-source-lock-unreadable` | `uv.lock` cannot be read, or does not agree with `pyproject.toml`. |
-| 422 | `adapter-source-local-path` | The lock takes a library from a local path, a Git repository or an address. `details.library` names it. Publish the library to the package index and lock the project again. |
+| 422 | `adapter-source-local-path` | The lock takes a library from a local path, a Git repository or an address, or a `directory` source fails a condition: its path leaves the repository or does not leave the adapter directory, or the directory has a build step of its own, lacks its `pyproject.toml` or its `infrahub-sync-adapter.json`, has a declaration whose `entry` names no one top-level package, or is not a directory of the commit. `details.library` names the library, and the message names the condition. A `directory` source inside the fetched repository and outside the adapter directory that meets these conditions is accepted. |
 | 422 | `adapter-source-installer-arguments` | The project states `installer-arguments`. |
 | 422 | `adapter-source-compiled-code` | The package of the adapter holds compiled code. |
 | 422 | `adapter-declaration-missing`, `adapter-declaration-invalid`, `adapter-format-unsupported` | The declaration is missing, breaks a rule of its format, or has a format version that this Sync release does not read. |
@@ -1514,15 +1529,16 @@ returned unchanged.
 
 | Route | Behavior |
 | --- | --- |
-| `POST /configs` | Register a new configuration package as version 1. Configuration Manager or administrator. The body holds exactly one of `package`, a JSON object, or `document`, the text of a YAML or JSON file, which the service parses and refuses as `POST /configs/validate` does: 400 `request` with the reason `invalid_package`, or 422 `validation` with the reason `v2_configuration`. Both or neither gets 400 `request`. The CLI sends `package`; the web interface sends `document`, so the stored package and its checksum are those of the file that was checked. For idempotency, a `document` is compared as text, and it differs from any `package`. The response names the version by `config_id`, `registry_version`, `package_checksum`, `created_at` and `registered_without_validation`, without its package content. Refused with `409 configuration-name-in-use` when another configuration already has the name of the package. |
+| `POST /configs` | Register a new configuration package as version 1. Configuration Manager or administrator. The body holds exactly one of `package`, a JSON object, or `document`, the text of a YAML or JSON file, which the service parses and refuses as `POST /configs/validate` does: 400 `request` with the reason `invalid_package`, or 422 `validation` with the reason `v2_configuration`. A v2 `config.yml` gets 422 `v2_configuration` in either field. A package that does not parse as a configuration package gets 400 `request` with the reason `invalid_package`, and `details.findings` holds one finding with the code `invalid-package` for each place that does not parse: its location and a reason that holds no value of the package. Both or neither gets 400 `request` with no reason. The CLI sends `package`; the web interface sends `document`, so the stored package and its checksum are those of the file that was checked. For idempotency, a `document` is compared as text, and it differs from any `package`. The response names the version by `config_id`, `registry_version`, `package_checksum`, `created_at` and `registered_without_validation`, without its package content. Refused with `409 configuration-name-in-use` when another configuration already has the name of the package. |
 | `POST /configs/{config_id}/versions` | Register a new version of an existing configuration. Configuration Manager or administrator. The body holds `package` or `document` as for `POST /configs`. The response names the version as `POST /configs` does, without its package content. A new version can keep the configuration's name or rename it, and is refused with `409 configuration-name-in-use` when another configuration already has its name. The body can also hold `adapter_version`: see [The adapter version of a configuration](#the-adapter-version-of-a-configuration). |
 | `GET /me` | Return the actor that the bearer token authenticates as, its administrator flag, and its roles and permissions. Every account can call it. |
 | `GET /configs` | List registered configurations, newest first, one page at a time. Filter by exact `name`. |
 | `GET /configs/{config_id}` | Return one registered configuration's summary, with its `name` and `latest_version`. |
 | `GET /configs/{config_id}/versions` | List a configuration's version summaries, newest first, one page at a time. |
 | `GET /configs/{config_id}/versions/{registry_version}` | Return one registered version, with its package content. |
-| `POST /configs/{config_id}/versions/{registry_version}/validate` | Re-check a registered version against the adapter declarations installed now. With `branch=<name>`, also check the mapping, the import account's permissions and the named `source` and `owner` against that Infrahub branch; the Sync API reads Infrahub with the destination's stored credential. Every call also checks that each stored credential a block names exists and holds the fields the block needs. It does not check whether a source accepts a credential's value. |
-| `POST /configs/validate` | Check a package that is not registered, with the checks of the route above, and store nothing. Configuration Manager or administrator; a request refused because the account holds neither is recorded in the audit history with the operation `check-config-package`. No other request to this route, accepted or refused, is recorded. The body holds exactly one of `package`, a JSON object, or `document`, the text of a YAML or JSON file, which the service parses. A `document` that is not a mapping with string keys, or that holds more than 1,000,000 values once its YAML aliases are expanded, gets 400 `request` with the reason `invalid_package`. Takes `branch` as the route above does. `offset`, `0` by default, and `limit`, `256` by default and at most `256`, select the page of findings that the response holds. The response holds `package_checksum`, `name`, `declared_content`, `destination_read`, `destination_schema_fingerprint` and one page of findings. A package that registration refuses gets the same refusal; a v2 `config.yml` gets 422 `validation` with the reason `v2_configuration`. |
+| `POST /configs/{config_id}/versions/{registry_version}/validate` | Re-check a registered version against the adapter declarations installed now. Every call checks that each stored credential a block names exists and holds the fields the block needs. It does not check whether a source accepts a credential's value. With `branch=<name>` (Infrahub) or `destination=true` (any destination), the call needs Configuration Manager or an administrator, runs the checks that read no destination, and answers `202` with a destination check job: a sync worker checks the mapping, the import account's permissions and the named `source` and `owner` against the destination, with the destination's stored credential. `branch` for a destination without branches is `422 destination-has-no-branches`. **Breaking change** (spec 036): this answer was `200` with the destination findings; an older CLI that sends `branch` receives no destination findings. |
+| `GET /configs/checks/{check_id}` | The state of a destination check job: `queued` (with `worker_seen`, false when no sync worker reported readiness in the last 180 seconds), `running` (with `claimed_at`), `done` with the answer of the route that queued it in `package_check` or `version_check`, or `failed` with `failure` (`replaced`, `adapter_unavailable`, `credential_unavailable`, `check_expired`, `orchestration_unavailable` or `internal_error`) and a `message`. `offset` and `limit` page the findings of a `done` job. Only the account that started the check, or an administrator, reads it; any other account gets `404 check-not-found`. Once its flow run is submitted, a new check of the same account, of the same kind, for the same configuration version (or package) ends the earlier queued or running check with the failure `replaced`, whose worker then receives no credential; a check that could not be submitted replaces nothing. A destination adapter that cannot be loaded fails the job with `adapter_unavailable`, unless the checks that read no destination find an error, such as `adapter-role-mismatch`: the job is then `done` with those findings. A job that ended, that no worker claimed, or whose worker claim ended, more than seven days ago is removed. |
+| `POST /configs/validate` | Check a package that is not registered, with the checks of the route above, and store nothing. Configuration Manager or administrator; a request refused because the account holds neither is recorded in the audit history with the operation `check-config-package`. No other request to this route, accepted or refused, is recorded. The body holds exactly one of `package`, a JSON object, or `document`, the text of a YAML or JSON file, which the service parses. A `document` that is not a mapping with string keys, or that holds more than 1,000,000 values once its YAML aliases are expanded, gets 400 `request` with the reason `invalid_package`. Takes `branch` and `destination` as the route above does, and answers `202` with a destination check job when either is given. `offset`, `0` by default, and `limit`, `256` by default and at most `256`, select the page of findings that the response holds. The response holds `package_checksum`, `name`, `declared_content`, `destination_read`, `destination_schema_fingerprint` and one page of findings. A package that registration refuses gets the same refusal; a v2 `config.yml` gets 422 `validation` with the reason `v2_configuration`. |
 | `GET /runs` | List runs, newest first, one page at a time. Filter by `config_id`, `registry_version`, `trigger_type` and `schedule_id`. |
 | `POST /runs` | Create one Sync run and accept `plan` or confirmed composed `sync`. |
 | `GET /runs/{run_id}` | Return the durable product record, with current linked Prefect detail for non-terminal executions. |
@@ -1563,9 +1579,11 @@ value up as a name. A name belongs to one configuration only.
 | `infrahub-sync configs show CONFIG --version VERSION` | `GET /configs/{config_id}/versions/{registry_version}` |
 | `infrahub-sync configs versions CONFIG` | `GET /configs/{config_id}/versions` |
 | `infrahub-sync configs validate CONFIG VERSION` | `POST /configs/{config_id}/versions/{registry_version}/validate` |
-| `infrahub-sync configs validate CONFIG VERSION --branch NAME` | `POST /configs/{config_id}/versions/{registry_version}/validate?branch=NAME` |
+| `infrahub-sync configs validate CONFIG VERSION --branch NAME` | `POST /configs/{config_id}/versions/{registry_version}/validate?branch=NAME`, then `GET /configs/checks/{check_id}` until the job ends |
+| `infrahub-sync configs validate CONFIG VERSION --destination` | `POST /configs/{config_id}/versions/{registry_version}/validate?destination=true`, then `GET /configs/checks/{check_id}` until the job ends |
 | `infrahub-sync configs check PACKAGE` | `POST /configs/validate` with `package` |
-| `infrahub-sync configs check PACKAGE --branch NAME` | `POST /configs/validate?branch=NAME` with `package` |
+| `infrahub-sync configs check PACKAGE --branch NAME` | `POST /configs/validate?branch=NAME` with `package`, then `GET /configs/checks/{check_id}` until the job ends |
+| `infrahub-sync configs check PACKAGE --destination` | `POST /configs/validate?destination=true` with `package`, then `GET /configs/checks/{check_id}` until the job ends |
 | `infrahub-sync plan` | `POST /runs` with `operation: plan` |
 | `infrahub-sync sync` | `POST /runs` with `operation: sync` |
 | `infrahub-sync verify RUN_ID` | `POST /runs/{run_id}/verify` |
@@ -1942,8 +1960,16 @@ is `null` or absent:
       version that its configuration uses; see
       [The adapter that a run loads](#the-adapter-that-a-run-loads));
     - reading a source record: `record_load_failed`, `transform_failed`;
-    - the destination's answer: `destination_rejected_write`, `destination_peer_missing`,
-      `destination_peer_ambiguous`, `lineage_refused`, `destination_schema_unavailable`;
+    - the destination's answer: `destination_rejected_write`, `destination_unavailable`,
+      `destination_peer_missing`, `destination_peer_ambiguous`, `lineage_refused`,
+      `destination_schema_unavailable`. The cause of a write that the destination answered with
+      an HTTP status names the status code, and the status gives the failure type:
+        - 401: `token_rejected`;
+        - 403: `permission_missing`;
+        - 404: `destination_peer_missing`;
+        - 429 and 500 to 599: `destination_unavailable`. The destination did not process the
+          write. On a run that keeps its saved plan, the next action is a resume;
+        - every other status from 400 to 499: `destination_rejected_write`;
     - the checks of a saved plan: `verification_failed`, `apply_refused`;
     - a `sync` that stopped after its plan for a review of the left-out records:
       `left_out_review_required`;
@@ -1957,9 +1983,22 @@ is `null` or absent:
 - `system`: `{"role": "source" or "destination", "adapter": <name>}`.
 - `error_code`, `node_kind`, `attribute` and `infrahub_message`: Infrahub's error code, node
   kind, field name and message of a rejected write. `infrahub_message` is set only for
-  `destination_rejected_write`.
+  `destination_rejected_write` from Infrahub. For a write that the destination answered with an
+  HTTP status other than 401 or 403, `node_kind` is the kind of the failed operation and the other
+  three fields are `null`.
+- `destination_response`: for a failed write to a destination other than Infrahub that answered
+  with an HTTP status other than 401 or 403, the start of the body of that answer, at most 1,000 characters. The worker
+  replaces the run's credential values with `***`, also in the form JSON writes them, removes
+  control characters, and logs the same text. It never holds the address, the request or a
+  header. The key is absent from the record of every other failure, and of every failure of an
+  Infrahub destination.
 - `record` and `field`: the source record (`kind`, `identity`, `source_id`) and the field that a
-  load or transform failure names.
+  load or transform failure names. For an `internal_error` whose side read stopped at a record
+  that failed the validation of the adapter's model, `node_kind` is the model's name, `field` is
+  the location of the first error, and `cause` names the type of that error. It quotes the
+  validation message only for a Pydantic type whose message holds no input value, such as
+  `string_type` or `missing`; for `value_error`, `assertion_error` or a custom type it does not.
+  The record never holds the value that failed the validation.
 - `operations_total` and `failed_operation_detail`: for a stopped apply, the number of
   operations in the plan, and the `action`, `kind` and `identity` of the failed operation.
 - `reason`, `adapter` and `findings`: for `adapter_unavailable`, the cause code, the adapter
@@ -2008,7 +2047,9 @@ curl --request POST http://127.0.0.1:8000/api/runs \
   }'
 ```
 
-`branch` and `confirm_writes` are also accepted. `POST /runs` accepts only this registered
+`branch` and `confirm_writes` are also accepted. Only an Infrahub destination has branches: for a
+configuration whose destination is another adapter, a request that names a `branch` is refused with
+`422 destination-has-no-branches`, and the run stores no destination branch. `POST /runs` accepts only this registered
 form — `config_id`, `registry_version`, `branch`, `confirm_writes`, and `reason` — and
 forbids extra fields; it does not accept a `sync_name` or `configuration_reference` form.
 A legacy, directory-resolved configuration has no route: the
@@ -2486,6 +2527,7 @@ The schedule routes answer these refusals:
 | 422 | `schedule-cron-invalid` | The cron expression is not valid or does not have five fields. |
 | 422 | `schedule-timezone-invalid` | The time zone name is not known. |
 | 422 | `schedule-left-out-not-applicable` | `write_when_left_out` is `true` and `write_target` is `branch-review`. |
+| 422 | `destination-has-no-branches` | `write_target` is `branch-review` and the destination of the configuration version is not Infrahub. Only an Infrahub destination has branches, so a run cannot write to a branch for review. Use the write target `default-branch`. |
 | 422 | `schedule-setting-not-available` | The write target is not turned on in this build. |
 | 422 | `secret-parameter-refused` | A request field holds a credential. |
 | 422 | `credential-not-found` | A create, or a change that pins another version, names a version whose adapter blocks name a stored credential that does not exist. The message lists the missing names and the command that creates each one. |
@@ -2677,7 +2719,7 @@ refused. Other errors have no `details` field.
 | `404` | The Sync run, schedule (`schedule-not-found`) or run-owned artifact does not exist, or a list filter names an unknown configuration (`configuration-not-found`) or configuration version (`configuration-version-not-found`). |
 | `409` | Idempotency conflict, missing confirmation, an apply of a plan that leaves out records without `confirm_left_out` (`left-out-confirmation-required`), stale checksum, non-cancellable execution, a run that cannot admit another stage (`run-execution-conflict`), or a cancelled write whose outcome is uncertain (`cancellation-ambiguous`). For a registration or a new version: a package whose name another configuration already has (`configuration-name-in-use`). For a cancelled run: an `apply` (`run-cancelled`), or a second cancel (`run-already-cancelled`). A verify, apply or resume of a scheduled run with branch review (`scheduled-run-not-appliable`). The refusals of a schedule request are listed in [Schedules](#schedules). |
 | `410` | The retained plan or artifact has expired, or the orchestrator no longer holds a flow run whose log `GET /runs/{run_id}/logs` reads (`log-expired`). |
-| `422` | Invalid request schema or query parameter (`request-invalid`), a list cursor that does not decode or was issued for another list or other filters (`invalid-cursor`), missing idempotency key, or a secret-bearing flow parameter. |
+| `422` | Invalid request schema or query parameter (`request-invalid`), a list cursor that does not decode or was issued for another list or other filters (`invalid-cursor`), missing idempotency key, or a secret-bearing flow parameter. A `POST /runs` that names a `branch` for a destination other than Infrahub (`destination-has-no-branches`). A registration, a new version or a check whose package sets `destination.settings.branch` for a destination other than Infrahub reports the finding `destination-branch-unsupported`. |
 | `503` | Submission, live orchestration detail, or retained data cannot be confirmed or retrieved, or the orchestrator cannot be reached to read a run's log (`log-unavailable`). For the account routes: a password check or hash that waited more than 5 seconds for a place, or for another check of the same account name (`sign-in-busy`). |
 
 Error messages name "the orchestrator", not Prefect, and never hold its address.

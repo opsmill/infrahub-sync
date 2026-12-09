@@ -40,7 +40,7 @@ from infrahub_sync.product_store.models import normalized_adapter_version
 from .adapter_checks import AdapterFileRefusedError, check_sync_adapter_name
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping, Sequence
+    from collections.abc import Callable, Collection, Mapping, Sequence
 
     from infrahub_sync.adapter_files.libraries import LibraryFinding, ProvidedLibraries
     from infrahub_sync.adapter_files.lock import ProjectLock
@@ -108,8 +108,9 @@ class RepositoryReader(Protocol):
         ca_bundle: Path | None = None,
         program: str | None = None,
         proxy: Mapping[str, str] | None = None,
+        provided: Collection[str] = (),
     ) -> GitTree:
-        """Return the files of the project at the commit, below the directory."""
+        """Return the files of the project at the commit, below the directory, and of each directory that its lock names."""
         ...
 
 
@@ -157,6 +158,7 @@ def _read(  # pylint: disable=too-many-arguments
     network: RuntimeNetwork,
     max_source_bytes: int,
     deadline: Deadline,
+    provided: Collection[str],
 ) -> GitTree:
     try:
         with tempfile.TemporaryDirectory(prefix="adapter-install-") as work:
@@ -170,6 +172,7 @@ def _read(  # pylint: disable=too-many-arguments
                 limits=source_archive_limits(max_source_bytes),
                 ca_bundle=network.ca_bundle,
                 proxy=network.proxy,
+                provided=provided,
             )
     except GitReadError as error:
         raise _refused(_status(error.code), error.code, str(error)) from None
@@ -212,6 +215,7 @@ def fetch_and_check(  # pylint: disable=too-many-arguments,too-many-locals
         network=network,
         max_source_bytes=max_source_bytes,
         deadline=deadline,
+        provided=provided.versions,
     )
     try:
         source = check_source(tree.files, provided=provided.versions, reserved=check_sync_adapter_name)
@@ -227,7 +231,7 @@ def fetch_and_check(  # pylint: disable=too-many-arguments,too-many-locals
     except ValueError:
         raise _refused(_REFUSED_STATUS, _DECLARATION_INVALID, _VERSION_MESSAGE, details={"field": "version"}) from None
     refusal = _first(check_sync_versions(source.declaration, provided.sync_version), name, version)
-    refusal = refusal or _first(source_module_findings(tuple(source.files), provided), name, version)
+    refusal = refusal or _first(source_module_findings(source.installed_paths, provided), name, version)
     if refusal is not None:
         raise refusal
     try:

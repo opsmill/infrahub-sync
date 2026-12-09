@@ -15,7 +15,7 @@ pytest.importorskip("prefect")
 pytest.importorskip("opsmill_prefect_extras")
 
 from infrahub_sync.client import PlanResource
-from infrahub_sync.plan.models import LastChangeRecord, PlanManifest, RecordedAccountRecord
+from infrahub_sync.plan.models import DestinationHeldRecord, LastChangeRecord, PlanManifest, RecordedAccountRecord
 from infrahub_sync.plan.review import SavedPlan
 from infrahub_sync.service import flow as service_flow
 
@@ -95,3 +95,40 @@ def test_the_review_of_a_plan_with_a_bad_last_change_record_carries_the_note() -
     assert document.last_changes is None
     assert document.verification_notes == (note,)
     assert document.checksum_ok
+
+
+def test_the_review_carries_the_value_the_destination_held_and_omits_one_not_recorded() -> None:
+    """Item 7 (product owner, 2026-12-09): the held value reaches the review; a record without one has no key."""
+    held = LastChangeRecord(
+        operation_id=OPERATION_ID,
+        field="tags",
+        field_type="relationship",
+        updated_by=None,
+        updated_at=None,
+        destination_held=DestinationHeldRecord(value=[{"name": "alpha"}]),
+    )
+
+    document = service_flow._review_document(RUN_ID, _saved((RECORDS[0], held)))
+
+    published = json.loads(document.model_dump_json())
+    assert "destination_held" not in published["last_changes"][0]
+    assert published["last_changes"][1]["destination_held"] == {"value": [{"name": "alpha"}]}
+    assert PlanResource.model_validate(published) == document
+
+
+def test_the_review_carries_the_hidden_marker_of_a_secret_kind_and_no_value() -> None:
+    """Product owner, 2026-12-09: a secret kind reaches the review as `{"hidden": true}`, never a value."""
+    hidden = LastChangeRecord(
+        operation_id=OPERATION_ID,
+        field="password",
+        field_type="attribute",
+        updated_by=None,
+        updated_at=None,
+        destination_held=DestinationHeldRecord(hidden=True),
+    )
+
+    document = service_flow._review_document(RUN_ID, _saved((hidden,)))
+
+    published = json.loads(document.model_dump_json())
+    assert published["last_changes"][0]["destination_held"] == {"hidden": True}
+    assert PlanResource.model_validate(published) == document

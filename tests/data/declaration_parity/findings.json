@@ -4222,6 +4222,12 @@
         "severity": "error"
       },
       {
+        "code": "destination-branch-unsupported",
+        "location": "/configuration/destination/settings/branch",
+        "message": "destination adapter 'aci' has no branches; remove destination.settings.branch",
+        "severity": "error"
+      },
+      {
         "code": "undeclared-setting",
         "location": "/configuration/destination/settings/branch",
         "message": "adapter 'aci' contains unsupported declared settings for the destination role: [\"branch\"]",
@@ -4347,6 +4353,12 @@
         "code": "undeclared-setting",
         "location": "/configuration/destination/settings/base_url",
         "message": "adapter 'genericrestapi' contains unsupported declared settings for the destination role: [\"base_url\"]",
+        "severity": "error"
+      },
+      {
+        "code": "destination-branch-unsupported",
+        "location": "/configuration/destination/settings/branch",
+        "message": "destination adapter 'genericrestapi' has no branches; remove destination.settings.branch",
         "severity": "error"
       },
       {
@@ -4588,6 +4600,12 @@
         "severity": "error"
       },
       {
+        "code": "destination-branch-unsupported",
+        "location": "/configuration/destination/settings/branch",
+        "message": "destination adapter 'ipfabricsync' has no branches; remove destination.settings.branch",
+        "severity": "error"
+      },
+      {
         "code": "undeclared-setting",
         "location": "/configuration/destination/settings/branch",
         "message": "adapter 'ipfabricsync' contains unsupported declared settings for the destination role: [\"branch\"]",
@@ -4742,6 +4760,12 @@
         "severity": "error"
       },
       {
+        "code": "destination-branch-unsupported",
+        "location": "/configuration/destination/settings/branch",
+        "message": "destination adapter 'nautobot' has no branches; remove destination.settings.branch",
+        "severity": "error"
+      },
+      {
         "code": "undeclared-setting",
         "location": "/configuration/destination/settings/branch",
         "message": "adapter 'nautobot' contains unsupported declared settings for the destination role: [\"branch\"]",
@@ -4867,6 +4891,12 @@
         "code": "undeclared-setting",
         "location": "/configuration/destination/settings/base_url",
         "message": "adapter 'netbox' contains unsupported declared settings for the destination role: [\"base_url\"]",
+        "severity": "error"
+      },
+      {
+        "code": "destination-branch-unsupported",
+        "location": "/configuration/destination/settings/branch",
+        "message": "destination adapter 'netbox' has no branches; remove destination.settings.branch",
         "severity": "error"
       },
       {
@@ -4998,6 +5028,12 @@
         "severity": "error"
       },
       {
+        "code": "destination-branch-unsupported",
+        "location": "/configuration/destination/settings/branch",
+        "message": "destination adapter 'peeringmanager' has no branches; remove destination.settings.branch",
+        "severity": "error"
+      },
+      {
         "code": "undeclared-setting",
         "location": "/configuration/destination/settings/branch",
         "message": "adapter 'peeringmanager' contains unsupported declared settings for the destination role: [\"branch\"]",
@@ -5114,6 +5150,12 @@
         "severity": "error"
       },
       {
+        "code": "destination-branch-unsupported",
+        "location": "/configuration/destination/settings/branch",
+        "message": "destination adapter 'prometheus' has no branches; remove destination.settings.branch",
+        "severity": "error"
+      },
+      {
         "code": "undeclared-setting",
         "location": "/configuration/destination/settings/branch",
         "message": "adapter 'prometheus' contains unsupported declared settings for the destination role: [\"branch\"]",
@@ -5227,6 +5269,12 @@
         "code": "undeclared-setting",
         "location": "/configuration/destination/settings/base_url",
         "message": "adapter 'slurpitsync' contains unsupported declared settings for the destination role: [\"base_url\"]",
+        "severity": "error"
+      },
+      {
+        "code": "destination-branch-unsupported",
+        "location": "/configuration/destination/settings/branch",
+        "message": "destination adapter 'slurpitsync' has no branches; remove destination.settings.branch",
         "severity": "error"
       },
       {
@@ -6434,6 +6482,12 @@
         "severity": "error"
       },
       {
+        "code": "destination-branch-unsupported",
+        "location": "/configuration/destination/settings/branch",
+        "message": "destination adapter 'aci' has no branches; remove destination.settings.branch",
+        "severity": "error"
+      },
+      {
         "code": "undeclared-setting",
         "location": "/configuration/destination/settings/branch",
         "message": "adapter 'aci' contains unsupported declared settings for the destination role: [\"branch\"]",
@@ -6541,6 +6595,12 @@
         "code": "undeclared-setting",
         "location": "/configuration/destination/settings/base_url",
         "message": "adapter 'genericrestapi' contains unsupported declared settings for the destination role: [\"base_url\"]",
+        "severity": "error"
+      },
+      {
+        "code": "destination-branch-unsupported",
+        "location": "/configuration/destination/settings/branch",
+        "message": "destination adapter 'genericrestapi' has no branches; remove destination.settings.branch",
         "severity": "error"
       },
       {
@@ -6734,6 +6794,12 @@
         "severity": "error"
       },
       {
+        "code": "destination-branch-unsupported",
+        "location": "/configuration/destination/settings/branch",
+        "message": "destination adapter 'ipfabricsync' has no branches; remove destination.settings.branch",
+        "severity": "error"
+      },
+      {
         "code": "undeclared-setting",
         "location": "/configuration/destination/settings/branch",
         "message": "adapter 'ipfabricsync' contains unsupported declared settings for the destination role: [\"branch\"]",
@@ -6888,6 +6954,12 @@
         "severity": "error"
       },
       {
+        "code": "destination-branch-unsupported",
+        "location": "/configuration/destination/settings/branch",
+        "message": "destination adapter 'nautobot' has no branches; remove destination.settings.branch",
+        "severity": "error"
+      },
+      {
         "code": "undeclared-setting",
         "location": "/configuration/destination/settings/branch",
         "message": "adapter 'nautobot' contains unsupported declared settings for the destination role: [\"branch\"]",
@@ -7010,6 +7082,12 @@
         "severity": "error"
       },
       {
+        "code": "destination-branch-unsupported",
+        "location": "/configuration/destination/settings/branch",
+        "message": "destination adapter 'netbox' has no branches; remove destination.settings.branch",
+        "severity": "error"
+      },
+      {
         "code": "undeclared-setting",
         "location": "/configuration/destination/settings/branch",
         "message": "adapter 'netbox' contains unsupported declared settings for the destination role: [\"branch\"]",
@@ -7126,6 +7204,12 @@
         "severity": "error"
       },
       {
+        "code": "destination-branch-unsupported",
+        "location": "/configuration/destination/settings/branch",
+        "message": "destination adapter 'peeringmanager' has no branches; remove destination.settings.branch",
+        "severity": "error"
+      },
+      {
         "code": "undeclared-setting",
         "location": "/configuration/destination/settings/branch",
         "message": "adapter 'peeringmanager' contains unsupported declared settings for the destination role: [\"branch\"]",
@@ -7224,6 +7308,12 @@
         "severity": "error"
       },
       {
+        "code": "destination-branch-unsupported",
+        "location": "/configuration/destination/settings/branch",
+        "message": "destination adapter 'prometheus' has no branches; remove destination.settings.branch",
+        "severity": "error"
+      },
+      {
         "code": "undeclared-setting",
         "location": "/configuration/destination/settings/branch",
         "message": "adapter 'prometheus' contains unsupported declared settings for the destination role: [\"branch\"]",
@@ -7307,6 +7397,12 @@
         "code": "undeclared-setting",
         "location": "/configuration/destination/settings/base_url",
         "message": "adapter 'slurpitsync' contains unsupported declared settings for the destination role: [\"base_url\"]",
+        "severity": "error"
+      },
+      {
+        "code": "destination-branch-unsupported",
+        "location": "/configuration/destination/settings/branch",
+        "message": "destination adapter 'slurpitsync' has no branches; remove destination.settings.branch",
         "severity": "error"
       },
       {

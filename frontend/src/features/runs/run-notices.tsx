@@ -126,6 +126,16 @@ export function FailureNotice({
             <InlineCode text={f.cause} />
           </p>
         )}
+        {f.destinationResponse && (
+          // The destination's own answer, shown as plain text: React escapes it, and no part of it
+          // is read as markup or as a code span.
+          <p>
+            <span className={LABEL}>Answer of the destination</span>
+            <span className="font-mono text-xs [overflow-wrap:anywhere]">
+              {f.destinationResponse}
+            </span>
+          </p>
+        )}
         {f.recoveryAction ? (
           // The recorded instruction says the same in command-line words, so it is left out.
           <p>

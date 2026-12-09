@@ -20,9 +20,9 @@ from infrahub_sync.plan.last_changes import LastChangeCollector
 from infrahub_sync.plan.models import PlanLineageRecord
 
 if TYPE_CHECKING:
-    from infrahub_sync.adapters.infrahub import PeerResolver
     from infrahub_sync.plan.last_changes import LastChange
     from infrahub_sync.plan.models import PlanManifest, PlannedOperation
+    from infrahub_sync.plan.peer_resolver import PeerResolver
 
 
 @runtime_checkable
@@ -149,14 +149,18 @@ def destination_lineage_record(destination: object) -> PlanLineageRecord | None:
     return record if isinstance(record, PlanLineageRecord) else None
 
 
-def destination_last_changes(destination: object) -> LastChangeCollector | None:
+def destination_last_changes(destination: object, *, outside_sync: bool = False) -> LastChangeCollector | None:
     """A collector over the last changes the destination read for this plan (FR-007).
 
-    `None` when the destination keeps no last changes (it is not Infrahub), so the plan is
-    written without `plan/last_changes.jsonl` and without the manifest's `last_changes` field.
+    A destination that keeps no last changes reads none. For a destination outside Sync
+    (`outside_sync`, spec 036), the collector still records one entry for each field each update
+    proposes to change, with no author and no time and `metadata_read` false: review learns the
+    changed fields of an update from that file (live run of T031). Otherwise `None`, so the plan
+    is written without `plan/last_changes.jsonl` and without the manifest's `last_changes` field,
+    as before.
     """
     if not isinstance(destination, MetadataReadingDestination):
-        return None
+        return LastChangeCollector({}, metadata_read=False) if outside_sync else None
     changes = destination.last_changes
     if not isinstance(changes, Mapping):
         return None

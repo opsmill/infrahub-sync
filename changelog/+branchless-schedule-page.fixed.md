@@ -1,0 +1,1 @@
+In the web interface, the page of a sync schedule whose destination has no branches, such as Peering Manager, now shows "Writes directly to Peering Manager" under "Writes to" instead of "Default branch". While the configuration version is loading or cannot be read, the page shows the stored write target as before. Schedules that write to Infrahub are unchanged.

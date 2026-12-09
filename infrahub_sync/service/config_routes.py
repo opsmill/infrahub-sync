@@ -1,6 +1,8 @@
 # pylint: disable=too-many-lines  # the configuration routes, their refusals and the receipts of their mutations
 """HTTP-only adapter for the shared configuration application service."""
 
+# pylint: disable=too-many-lines  # the configuration routes, and the destination check jobs they queue and read
+
 from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime
 from functools import wraps
@@ -22,6 +24,8 @@ from infrahub_sync.client.models import (
     ConfigurationVersionPage,
     ConfigurationVersionResource,
     ConfigurationVersionSummaryResource,
+    DestinationCheckQueuedResource,
+    DestinationCheckResource,
     PackageCheckResource,
     RegisteredConfigurationResource,
     RegisteredVersionResource,
@@ -31,7 +35,7 @@ from infrahub_sync.configuration import ValidationFinding
 from infrahub_sync.configuration.capabilities import PACKAGED_DECLARATIONS, DeclarationSource
 from infrahub_sync.configuration.credential_admission import STORED_CREDENTIAL_CODES, StoredCredentialFinding
 from infrahub_sync.configuration.removed_credential_format import CREDENTIAL_FORMAT_REMOVED_REASON
-from infrahub_sync.configuration.schema_validation import DestinationSchemaOptions
+from infrahub_sync.configuration.runtime import destination_has_branches
 from infrahub_sync.configuration.storage import UNSUPPORTED_STORE_REASON
 from infrahub_sync.plan.canonical import canonical_json_bytes
 from infrahub_sync.product_store import (
@@ -44,6 +48,7 @@ from infrahub_sync.product_store import (
     ReceiptAnswer,
     configs,
 )
+from infrahub_sync.product_store.destination_checks import DestinationCheckJob
 from infrahub_sync.product_store.models import MAX_REGISTRY_VERSION
 
 from .auth import Principal
@@ -55,6 +60,7 @@ from .events import (
     config_event,
 )
 from .models import ConfigErrorEnvelope, ConfigMutationRequest, ErrorEnvelope
+from .orchestration import SUBMIT_ERRORS
 from .paging import (
     DEFAULT_LIMIT,
     MAX_LIMIT,
@@ -92,8 +98,41 @@ _MUTATION_ERRORS: dict[int | str, dict[str, Any]] = {
         ),
     },
 }
+# The answer of a validation that queued a destination check job (spec 036, FR-022).
+_CHECK_QUEUED: dict[int | str, dict[str, Any]] = {
+    202: {
+        "model": DestinationCheckQueuedResource,
+        "description": (
+            "Destination checks were requested with `branch` or `destination=true`: the checks that read no "
+            "destination ran, and a destination check job was queued for a sync worker."
+        ),
+    },
+    **{status: {"model": ErrorEnvelope} for status in (401, 403, 404, 422, 503)},
+}
+_CHECK_READ_ERRORS: dict[int | str, dict[str, Any]] = {status: {"model": ErrorEnvelope} for status in (401, 404, 422)}
+CHECK_ID_PATTERN = r"^chk-[0-9a-f]{32}$"
 # Most findings one validation-report page returns, and the default page size.
 _MAX_VALIDATION_FINDINGS_PAGE = 256
+
+
+# The stage of the service flow that runs a destination check job (spec 036, FR-022).
+DESTINATION_CHECK_STAGE = "destination-check"
+# The message of each failure of a destination check job. None holds text of the destination.
+CHECK_FAILURE_MESSAGES: dict[str, str] = {
+    "replaced": "a newer destination check of the same configuration version replaced this one; read the newer check",
+    "adapter_unavailable": "the sync worker could not load the destination adapter of the configuration",
+    "credential_unavailable": "the sync worker could not get the stored credential of the destination",
+    "check_expired": "the sync worker that took the check did not finish it in time; start the check again",
+    "orchestration_unavailable": "the orchestrator did not accept the destination check; start the check again",
+    "internal_error": "the destination check failed; the logs of the sync worker give the cause",
+}
+
+
+def _destination_block(content: Mapping[str, Any]) -> Mapping[str, Any]:
+    """Return the destination block of a parsed package's declared content."""
+    configuration = content.get("configuration")
+    destination = configuration.get("destination") if isinstance(configuration, Mapping) else None
+    return destination if isinstance(destination, Mapping) else {}
 
 
 # The refusal of a document that is not a mapping with string keys, or whose YAML aliases expand
@@ -168,12 +207,23 @@ def _document_package(document: str) -> dict[str, Any]:
     return cast("dict[str, Any]", value)
 
 
-def _registrable_document(document: str) -> dict[str, Any]:
-    """Parse a package file's text for registration, refusing it as `POST /configs/validate` does."""
-    content = _document_package(document)
+def _registrable_content(package: dict[str, Any] | None, document: str | None) -> dict[str, Any]:
+    """Return the package to register, from its JSON or its file's text, refusing it as `POST /configs/validate` does.
+
+    A v2 `config.yml` is refused with `v2_configuration` whichever field holds it: the CLI sends a
+    file as `package` (spec 036, T031).
+    """
+    content = _document_package(document) if document is not None else cast("dict[str, Any]", package)
     if _is_v2_configuration(content):
         raise ConfigurationAPIError(422, "validation", reason=V2_CONFIGURATION_REASON)
     return content
+
+
+class NoCheckSubmitterError(RuntimeError):
+    """No function submits the flow run of a destination check job: the Sync API refuses it as the orchestrator."""
+
+    def __init__(self) -> None:
+        super().__init__("no submitter of destination checks is configured")
 
 
 class ConfigurationAPIError(Exception):
@@ -242,6 +292,15 @@ def parse_branch(value: str | None) -> str | None:
     return value
 
 
+def parse_destination(value: str | None) -> bool:
+    """Parse the ``destination`` query value of a validation: absent, ``true`` or ``false`` (spec 036, FR-022)."""
+    if value is None or value == "false":
+        return False
+    if value == "true":
+        return True
+    raise ServiceAPIError(422, "request-invalid", "the request does not match the API schema")
+
+
 def parse_page_limit(value: str | None) -> int | None:
     """Parse a list's ``limit`` query value without FastAPI's coercions (``1.0``, ``true``)."""
     return None if value is None else parse_bounded_integer(value, minimum=MIN_LIMIT, maximum=MAX_LIMIT)
@@ -264,18 +323,19 @@ class ConfigurationRoutes:
         # The declarations that every operation validates a package with. The routes are an entry
         # point, so without a source from the caller they name the one of the Sync package.
         self._declarations: DeclarationSource = PACKAGED_DECLARATIONS if declarations is None else declarations
-        # Reads the fields of a stored credential for the destination schema read of `validate`;
-        # the application sets it, with its encryption key (spec 027, FR-004).
-        self._credential_values: Callable[[str], Mapping[str, str]] | None = None
+        # Submits the flow run of a destination check job; the application sets it (spec 036, FR-022).
+        self._submit_check: Callable[[dict[str, object], str], object] | None = None
+        self._clock: Callable[[], datetime] = lambda: datetime.now(UTC)
 
-    def read_stored_credentials_with(self, credential_values: Callable[[str], Mapping[str, str]]) -> None:
-        """Set the function that reads the fields of a stored credential for the destination schema read.
+    def queue_destination_checks_with(self, submit: Callable[[dict[str, object], str], object]) -> None:
+        """Set the function that submits the flow run of a destination check job (spec 036, FR-022).
 
-        ``validate`` with a branch reads the destination schema. When the destination names a
-        stored credential, the read takes its token from this function, which decrypts it
-        inside the request. Without it, that read becomes one finding and sends no request.
+        The function takes the parameters of the flow run and its idempotency key, the identifier of
+        the check, and raises when the orchestrator does not confirm the submission. The Sync API
+        never reads a destination schema itself: without this function, a validation that asks for
+        destination checks queues the job and fails it at once with ``orchestration_unavailable``.
         """
-        self._credential_values = credential_values
+        self._submit_check = submit
 
     def _call(self, operation: Any, **kwargs: Any) -> Any:
         """Translate configuration service refusals into fixed API classifications.
@@ -312,6 +372,16 @@ class ConfigurationRoutes:
                 # Nothing was stored. The message is redacted as every public message is.
                 raise ServiceAPIError(409, error.code, str(error), secrets=self._secrets) from None
             if error_type is self._service.ConfigsRequestError:
+                # Only a package that the parser refused names its cause: `invalid_package`, and
+                # one finding for each place, from the parser's value-free reasons. Any other
+                # request refusal names nothing.
+                if getattr(error, "reason", None) == INVALID_PACKAGE_REASON:
+                    raise ConfigurationAPIError(
+                        400,
+                        "request",
+                        reason=INVALID_PACKAGE_REASON,
+                        details=self._refusal_details(error.findings, ()),
+                    ) from None
                 raise ConfigurationAPIError(400, "request") from None
             if error_type is self._service.ConfigsValidationError:
                 # The fixed reasons a refusal may name: the unsupported store, the removed
@@ -490,7 +560,6 @@ class ConfigurationRoutes:
         *,
         offset: int = 0,
         limit: int = _MAX_VALIDATION_FINDINGS_PAGE,
-        branch: str | None = None,
     ) -> ValidationReportResource:
         """Validate a version and return the requested ordered findings page.
 
@@ -498,11 +567,8 @@ class ConfigurationRoutes:
         whole before the diagnostic bounds cut it, and the same set is applied again to every
         finding on the returned page.
 
-        With ``branch``, a destination that names a stored credential is read with its token,
-        decrypted inside this request and returned in no finding (spec 027, FR-004).
-
-        With ``branch``, the destination checks run against that Infrahub branch (spec 007
-        FR-034 to FR-036). Without it, validation judges declared content only, as before.
+        Validation judges declared content only and reads no destination. The destination checks
+        run in a destination check job (:meth:`start_version_check`, spec 036, FR-022).
         """
         report = self._call(
             self._service.validate,
@@ -510,7 +576,6 @@ class ConfigurationRoutes:
             registry_version=registry_version,
             secrets=self._secrets,
             declarations=self._declarations,
-            **self._destination_options(branch),
         )
         return ValidationReportResource.model_validate(
             {
@@ -529,29 +594,17 @@ class ConfigurationRoutes:
         document: str | None,
         offset: int = 0,
         limit: int = _MAX_VALIDATION_FINDINGS_PAGE,
-        branch: str | None = None,
     ) -> PackageCheckResource:
         """Validate a package that is not registered and return the requested findings page.
 
         Exactly one of ``package`` and ``document`` is set; ``document`` is the text of a
         package file, YAML or JSON. Every refusal the registration gives for the same package
-        is given here. With ``branch``, the destination checks run as for :meth:`validate`, and
-        ``destination_read`` says whether the destination was read. Findings are redacted
-        with this server's secrets, as for :meth:`validate`. ``declared_content`` is returned
-        as the caller sent it, defaults filled, because its checksum is ``package_checksum``.
+        is given here. Findings are redacted with this server's secrets, as for :meth:`validate`.
+        ``declared_content`` is returned as the caller sent it, defaults filled, because its
+        checksum is ``package_checksum``. ``destination_read`` is ``not_requested``: the
+        destination checks run in a destination check job (:meth:`start_package_check`).
         """
-        if (package is None) == (document is None):
-            raise ConfigurationAPIError(400, "request")
-        content = _document_package(document) if document is not None else cast("dict[str, Any]", package)
-        if _is_v2_configuration(content):
-            raise ConfigurationAPIError(422, "validation", reason=V2_CONFIGURATION_REASON)
-        checked = self._call(
-            self._service.check_package,
-            package=content,
-            secrets=self._secrets,
-            declarations=self._declarations,
-            **self._destination_options(branch),
-        )
+        checked = self._checked_package(package, document)
         return PackageCheckResource.model_validate(
             {
                 "package_checksum": checked.package_checksum,
@@ -563,13 +616,230 @@ class ConfigurationRoutes:
             }
         )
 
-    def _destination_options(self, branch: str | None) -> dict[str, Any]:
-        """Return the service arguments of the destination checks for ``branch``, or none without one."""
-        if branch is None:
-            return {}
-        return {
-            "destination_schema": DestinationSchemaOptions(branch=branch, credential_values=self._credential_values)
-        }
+    def _checked_package(self, package: dict[str, Any] | None, document: str | None) -> Any:
+        """Run the checks of an unregistered package that read no destination, with every refusal of a registration."""
+        if (package is None) == (document is None):
+            raise ConfigurationAPIError(400, "request")
+        content = _registrable_content(package, document)
+        return self._call(
+            self._service.check_package,
+            package=content,
+            secrets=self._secrets,
+            declarations=self._declarations,
+        )
+
+    # ------------------------------------------------------------------
+    # Destination check jobs (spec 036, FR-022, contracts/destination-check-job.md)
+    # ------------------------------------------------------------------
+
+    def start_package_check(  # pylint: disable=too-many-arguments
+        self,
+        actor: str,
+        *,
+        package: dict[str, Any] | None,
+        document: str | None,
+        offset: int,
+        limit: int,
+        branch: str | None,
+    ) -> dict[str, Any]:
+        """Run the checks of an unregistered package that read no destination, and queue its destination check.
+
+        The job holds the package as the registration would store it, so the worker checks the
+        package that this answer names by ``package_checksum``.
+
+        Raises:
+            ServiceAPIError: ``422 destination-has-no-branches`` when ``branch`` is given for a
+                destination without branches; ``503 orchestration-unavailable`` when the flow run
+                of the job cannot be submitted (the job is then failed).
+        """
+        checked = self._checked_package(package, document)
+        destination = _destination_block(checked.declared_content)
+        job = self._new_job(
+            actor,
+            kind="package",
+            package=checked.declared_content,
+            package_checksum=checked.package_checksum,
+            destination=destination,
+            branch=branch,
+            offset=offset,
+            limit=limit,
+        )
+        self._queue(job, configuration_name=checked.name)
+        return self._queued_answer(job, checked.findings)
+
+    def start_version_check(  # pylint: disable=too-many-arguments
+        self,
+        actor: str,
+        config_id: str,
+        registry_version: int,
+        *,
+        offset: int,
+        limit: int,
+        branch: str | None,
+    ) -> dict[str, Any]:
+        """Validate a registered version without reading its destination, and queue its destination check.
+
+        Raises:
+            ServiceAPIError: as :meth:`start_package_check`.
+        """
+        report = self._call(
+            self._service.validate,
+            config_id=config_id,
+            registry_version=registry_version,
+            secrets=self._secrets,
+            declarations=self._declarations,
+        )
+        stored = self._projection.lookup_configuration_version(config_id, registry_version).value
+        if stored is None:
+            raise ConfigurationAPIError(404, "not-found")
+        job = self._new_job(
+            actor,
+            kind="version",
+            config_id=config_id,
+            registry_version=registry_version,
+            package_checksum=report.package_checksum,
+            destination=_destination_block(stored.declared_content),
+            branch=branch,
+            offset=offset,
+            limit=limit,
+        )
+        name = stored.declared_content.get("configuration", {}).get("name")
+        self._queue(job, configuration_name=name if isinstance(name, str) else None)
+        return self._queued_answer(job, report.findings)
+
+    def _new_job(  # pylint: disable=too-many-arguments
+        self,
+        actor: str,
+        *,
+        kind: Literal["package", "version"],
+        package_checksum: str,
+        destination: Mapping[str, Any],
+        branch: str | None,
+        offset: int,
+        limit: int,
+        package: dict[str, Any] | None = None,
+        config_id: str | None = None,
+        registry_version: int | None = None,
+    ) -> DestinationCheckJob:
+        name = str(destination.get("name", ""))
+        if branch is not None and not destination_has_branches(name):
+            raise ServiceAPIError(
+                422,
+                "destination-has-no-branches",
+                f"the destination adapter {name!r} has no branches; ask for its check with destination=true",
+                secrets=self._secrets,
+            )
+        credential = destination.get("credential")
+        return DestinationCheckJob(
+            check_id=f"chk-{uuid4().hex}",
+            actor=actor,
+            kind=kind,
+            config_id=config_id,
+            registry_version=registry_version,
+            package=package,
+            package_checksum=package_checksum,
+            destination_name=name,
+            credential_name=credential if isinstance(credential, str) else None,
+            branch=branch,
+            page_offset=offset,
+            page_limit=limit,
+            state="queued",
+            created_at=self._clock(),
+        )
+
+    def _queue(self, job: DestinationCheckJob, *, configuration_name: str | None) -> None:
+        """Write the job, submit its flow run, then replace the earlier checks that it supersedes.
+
+        A submission that fails ends the job, and the earlier checks stay as they are. Only the
+        errors of the orchestrator, and a missing submitter, are translated; any other error is
+        not one of the orchestrator and propagates.
+        """
+        self._projection.create_destination_check(job, now=job.created_at)
+        parameters: dict[str, object] = {"stage": DESTINATION_CHECK_STAGE, "check_id": job.check_id}
+        if configuration_name:
+            parameters["configuration_name"] = configuration_name
+        try:
+            if self._submit_check is None:
+                raise NoCheckSubmitterError  # noqa: TRY301 - the same refusal as an orchestrator error
+            self._submit_check(parameters, job.check_id)
+        except (NoCheckSubmitterError, *SUBMIT_ERRORS) as exc:
+            self._projection.fail_destination_check(
+                job.check_id, from_state="queued", failure="orchestration_unavailable", ended_at=self._clock()
+            )
+            raise ServiceAPIError(
+                503,
+                "orchestration-unavailable",
+                f"the orchestrator could not confirm the destination check ({type(exc).__name__})",
+                details={"check_id": job.check_id},
+            ) from None
+        self._projection.replace_earlier_destination_checks(job, now=self._clock())
+
+    def _queued_answer(self, job: DestinationCheckJob, findings: Sequence[ValidationFinding]) -> dict[str, Any]:
+        body = DestinationCheckQueuedResource.model_validate(
+            {
+                "check_id": job.check_id,
+                "state": "queued",
+                "package_checksum": job.package_checksum,
+                **self._findings_page(findings, offset=job.page_offset, limit=job.page_limit),
+            }
+        )
+        return body.model_dump(mode="json")
+
+    def read_check(
+        self, principal: Principal, check_id: str, *, offset: int | None = None, limit: int | None = None
+    ) -> DestinationCheckResource:
+        """Return the state of one destination check job, and its result when it is done.
+
+        Only the account that started the check, or an administrator, reads it; for any other
+        account the check does not exist. A running check whose claim expired is failed here with
+        ``check_expired``.
+
+        Raises:
+            ServiceAPIError: ``404 check-not-found``.
+        """
+        job = self._projection.read_destination_check(check_id)
+        if job is None or (job.actor != principal.actor and not principal.administrator):
+            raise ServiceAPIError(404, "check-not-found", "no destination check has this identifier")
+        now = self._clock()
+        if (
+            job.state == "running"
+            and job.claim_expires_at is not None
+            and now >= job.claim_expires_at
+            and self._projection.fail_destination_check(
+                check_id, from_state="running", failure="check_expired", ended_at=now
+            )
+        ):
+            job = self._projection.read_destination_check(check_id) or job
+        return DestinationCheckResource.model_validate(self._check_body(job, offset=offset, limit=limit))
+
+    def _check_body(self, job: DestinationCheckJob, *, offset: int | None, limit: int | None) -> dict[str, Any]:
+        body: dict[str, Any] = {"check_id": job.check_id, "state": job.state, "created_at": job.created_at}
+        if job.state == "queued":
+            body["worker_seen"] = any(row.role == "sync-worker" for row in self._projection.read_worker_readiness())
+        if job.claimed_at is not None:
+            body["claimed_at"] = job.claimed_at
+        if job.ended_at is not None:
+            body["ended_at"] = job.ended_at
+        if job.state == "failed":
+            failure = job.failure or "internal_error"
+            body["failure"] = failure
+            body["message"] = CHECK_FAILURE_MESSAGES.get(failure, CHECK_FAILURE_MESSAGES["internal_error"])
+        if job.state == "done" and job.result is not None:
+            result = dict(job.result)
+            findings = tuple(ValidationFinding.model_validate(item) for item in result.pop("findings", ()))
+            page = {
+                **result,
+                **self._findings_page(
+                    findings,
+                    offset=job.page_offset if offset is None else offset,
+                    limit=job.page_limit if limit is None else limit,
+                ),
+            }
+            if job.kind == "package":
+                body["package_check"] = page
+            else:
+                body["version_check"] = {key: value for key, value in page.items() if key != "destination_read"}
+        return body
 
     def _findings_page(self, findings: Sequence[ValidationFinding], *, offset: int, limit: int) -> dict[str, Any]:
         """Return one page of ordered findings, redacted with this server's secrets, and its paging fields."""
@@ -657,7 +927,7 @@ class ConfigurationRoutes:
         accepted = _AcceptedEvents(actor, operation, reason)
         answered = False
         try:
-            content = _registrable_document(document) if document is not None else cast("dict[str, Any]", package)
+            content = _registrable_content(package, document)
             if operation == "register-config":
                 self.register(
                     content,
@@ -877,6 +1147,7 @@ def configuration_router(routes: ConfigurationRoutes, authenticate: Any, idempot
     page_offset = Query()
     page_limit = Query()
     branch_parameter = Query()
+    destination_parameter = Query()
 
     def require_publisher(
         principal: Principal, operation: str, reason: str | None = None, *, config_id: str | None = None
@@ -916,22 +1187,62 @@ def configuration_router(routes: ConfigurationRoutes, authenticate: Any, idempot
         require_publisher(principal, "check-config-package")
         return principal
 
-    # Registered before the `/configs/{config_id}` routes: `validate` is a valid configuration ID.
-    @router.post("/configs/validate")
-    def check_package(
+    # Registered before the `/configs/{config_id}` routes: `validate` and `checks` are valid
+    # configuration IDs.
+    @router.post("/configs/validate", response_model=PackageCheckResource, responses=_CHECK_QUEUED)
+    def check_package(  # pylint: disable=too-many-arguments,too-many-positional-arguments
         body: PackageCheckRequest,
-        _principal: Annotated[Principal, Depends(check_publisher)],
+        principal: Annotated[Principal, Depends(check_publisher)],
         offset: Annotated[str, page_offset] = "0",
         limit: Annotated[str, page_limit] = str(_MAX_VALIDATION_FINDINGS_PAGE),
         branch: Annotated[str | None, branch_parameter] = None,
-    ) -> PackageCheckResource:
-        """Validate a package without registering it. Requires Configuration Manager."""
-        return routes.check_package(
+        destination: Annotated[str | None, destination_parameter] = None,
+    ) -> Any:
+        """Validate a package without registering it. Requires Configuration Manager.
+
+        With ``branch`` or ``destination=true``, the Sync API runs the checks that read no
+        destination and queues a destination check job for a sync worker: the answer is ``202``
+        with the job (spec 036, FR-022).
+        """
+        first = parse_bounded_integer(offset, minimum=0, maximum=MAX_REGISTRY_VERSION)
+        size = parse_bounded_integer(limit, minimum=1, maximum=_MAX_VALIDATION_FINDINGS_PAGE)
+        named_branch = parse_branch(branch)
+        # Parsed before the branch decides: a value that is not a boolean is refused with a branch too.
+        destination_requested = parse_destination(destination)
+        if named_branch is None and not destination_requested:
+            return routes.check_package(package=body.package, document=body.document, offset=first, limit=size)
+        queued = routes.start_package_check(
+            principal.actor,
             package=body.package,
             document=body.document,
-            offset=parse_bounded_integer(offset, minimum=0, maximum=MAX_REGISTRY_VERSION),
-            limit=parse_bounded_integer(limit, minimum=1, maximum=_MAX_VALIDATION_FINDINGS_PAGE),
-            branch=parse_branch(branch),
+            offset=first,
+            limit=size,
+            branch=named_branch,
+        )
+        return JSONResponse(status_code=202, content=queued)
+
+    @router.get("/configs/checks/{check_id}", responses=_CHECK_READ_ERRORS)
+    def read_check(
+        check_id: Annotated[str, APIPath(pattern=CHECK_ID_PATTERN)],
+        principal: Annotated[Principal, Depends(authenticate)],
+        offset: Annotated[str | None, page_offset] = None,
+        limit: Annotated[str | None, page_limit] = None,
+    ) -> DestinationCheckResource:
+        """Return the state of a destination check job, and its result when it is done (spec 036, FR-022).
+
+        Only the account that started the check, or an administrator, reads it. The findings of the
+        result are paged as the request that queued the check asked, unless ``offset`` or ``limit``
+        is given.
+        """
+        return routes.read_check(
+            principal,
+            check_id,
+            offset=None if offset is None else parse_bounded_integer(offset, minimum=0, maximum=MAX_REGISTRY_VERSION),
+            limit=(
+                None
+                if limit is None
+                else parse_bounded_integer(limit, minimum=1, maximum=_MAX_VALIDATION_FINDINGS_PAGE)
+            ),
         )
 
     @router.post("/configs/{config_id}/versions", status_code=201, responses=_MUTATION_ERRORS)
@@ -1001,21 +1312,36 @@ def configuration_router(routes: ConfigurationRoutes, authenticate: Any, idempot
             config_id, parse_bounded_integer(registry_version, minimum=1, maximum=MAX_REGISTRY_VERSION)
         )
 
-    @router.post("/configs/{config_id}/versions/{registry_version}/validate")
-    def validate(
+    @router.post(
+        "/configs/{config_id}/versions/{registry_version}/validate",
+        response_model=ValidationReportResource,
+        responses=_CHECK_QUEUED,
+    )
+    def validate(  # pylint: disable=too-many-arguments,too-many-positional-arguments
         config_id: Annotated[str, config_id_parameter],
         registry_version: Annotated[str, registry_version_parameter],
-        _principal: Annotated[Principal, Depends(authenticate)],
+        principal: Annotated[Principal, Depends(authenticate)],
         offset: Annotated[str, page_offset] = "0",
         limit: Annotated[str, page_limit] = str(_MAX_VALIDATION_FINDINGS_PAGE),
         branch: Annotated[str | None, branch_parameter] = None,
+        destination: Annotated[str | None, destination_parameter] = None,
     ) -> Any:
-        return routes.validate(
-            config_id,
-            parse_bounded_integer(registry_version, minimum=1, maximum=MAX_REGISTRY_VERSION),
-            offset=parse_bounded_integer(offset, minimum=0, maximum=MAX_REGISTRY_VERSION),
-            limit=parse_bounded_integer(limit, minimum=1, maximum=_MAX_VALIDATION_FINDINGS_PAGE),
-            branch=parse_branch(branch),
+        """Validate a registered version.
+
+        With ``branch`` or ``destination=true``, the caller needs Configuration Manager, and the
+        answer is ``202`` with a destination check job (spec 036, FR-022).
+        """
+        version = parse_bounded_integer(registry_version, minimum=1, maximum=MAX_REGISTRY_VERSION)
+        first = parse_bounded_integer(offset, minimum=0, maximum=MAX_REGISTRY_VERSION)
+        size = parse_bounded_integer(limit, minimum=1, maximum=_MAX_VALIDATION_FINDINGS_PAGE)
+        named_branch = parse_branch(branch)
+        destination_requested = parse_destination(destination)
+        if named_branch is None and not destination_requested:
+            return routes.validate(config_id, version, offset=first, limit=size)
+        require_publisher(principal, "check-config-destination", config_id=config_id)
+        queued = routes.start_version_check(
+            principal.actor, config_id, version, offset=first, limit=size, branch=named_branch
         )
+        return JSONResponse(status_code=202, content=queued)
 
     return router

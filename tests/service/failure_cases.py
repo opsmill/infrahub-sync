@@ -37,11 +37,13 @@ from infrahub_sync.plan.errors import (
     OperationApplyFailedError,
     PlanVerificationError,
 )
-from infrahub_sync.plan.models import ApplyRecord
-from infrahub_sync.potenda import SideLoadError
+from infrahub_sync.plan.identity import operation_id
+from infrahub_sync.plan.models import ApplyRecord, PlannedOperation
+from infrahub_sync.potenda import EXTERNAL_DESTINATION_HTTP_FAILURES, OPERATIONAL_APPLY_FAILURES, SideLoadError
 from infrahub_sync.runtime_schema.errors import DestinationSchemaUnavailableError
 from infrahub_sync.service.apply_guard import ApplyGuardContentionError
 from tests.adapters.test_infrahub_planned_write import SITE_KIND, RecordingClient, make_adapter, server_operation
+from tests.helpers.external_destination import HTTPClient, PeeringmanagerAdapter, PeeringmanagerWriteError
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -233,6 +235,54 @@ def _infrahub_status(status: int, text: str) -> AuthenticationError:
     )
 
 
+def _httpx_write_status(status: int, text: str) -> httpx.HTTPStatusError:
+    """The `httpx` error of a write answered with `status`, with `text` in the request, the body and the message."""
+    request = httpx.Request(
+        "POST", ADDRESS, headers={"Authorization": f"Token {SPECIAL_CREDENTIAL}"}, content=text.encode()
+    )
+    response = httpx.Response(status, request=request, json={"detail": text})
+    return httpx.HTTPStatusError(text, request=request, response=response)
+
+
+# The operation of every failed HTTP write that `failed_http_write` builds.
+HTTP_WRITE_OPERATION = PlannedOperation(
+    operation_id=operation_id("create", "InfraBGPCommunity", {"name": "blackhole"}),
+    action="create",
+    kind="InfraBGPCommunity",
+    identity={"name": "blackhole"},
+    tier=0,
+    payload={"name": "blackhole", "value": "65535:666"},
+)
+
+
+def failed_http_write(status: int, *, client: HTTPClient = "requests", wrapped: bool = False) -> Exception:
+    """The engine's wrapper of the error that the test destination `peeringmanager` raises for a write.
+
+    The destination answers the write with `status`, through the error of `client`, wrapped in
+    the adapter's own exception when `wrapped` is true (`tests/helpers/external_destination.py`).
+    """
+    destination = PeeringmanagerAdapter()
+    destination.fail_writes_with(status, client=client, wrapped=wrapped)
+    operation = HTTP_WRITE_OPERATION
+    try:
+        destination.apply_planned_operation(operation=operation, peers=destination.new_peer_resolver())
+    # The errors that the apply records as a failed operation for a destination other than Infrahub.
+    except (*OPERATIONAL_APPLY_FAILURES, *EXTERNAL_DESTINATION_HTTP_FAILURES) as raised:
+        record = ApplyRecord(
+            applied_operations=(APPLIED_OPERATION,),
+            failed_operation=operation.operation_id,
+            failed_operation_detail={
+                "action": operation.action,
+                "kind": operation.kind,
+                "identity": operation.identity,
+            },
+        )
+        msg = f"Applying operation {operation.operation_id!r} to the destination failed."
+        return _chained(OperationApplyFailedError(msg, apply_record=record), raised)
+    msg = "The test destination did not fail the write."
+    raise AssertionError(msg)
+
+
 def _tls_refused(text: str) -> Exception:
     return _chained(requests.exceptions.SSLError(text), ssl.SSLCertVerificationError(text))
 
@@ -284,6 +334,36 @@ CASES: tuple[FailureCase, ...] = (
         lambda text: _rejected_write(text, with_code=False),
         "destination_rejected_write",
         {"system": DESTINATION, "error_code": None, "infrahub_message": INFRAHUB_MESSAGE},
+    ),
+    # A write that a destination outside Sync answered with an HTTP status (spec 036, FR-019).
+    # `tests/service/test_failure_cause.py` checks every status from 400 to 599.
+    FailureCase(
+        "http-write-rejected",
+        "apply",
+        lambda text: _apply_failed(_requests_status(422, text), text),
+        "destination_rejected_write",
+        {"system": DESTINATION, "error_code": None, "infrahub_message": None},
+    ),
+    FailureCase(
+        "http-write-peer-missing",
+        "apply",
+        lambda text: _apply_failed(_httpx_write_status(404, text), text),
+        "destination_peer_missing",
+        {"system": DESTINATION},
+    ),
+    FailureCase(
+        "http-write-unavailable",
+        "apply",
+        lambda text: _apply_failed(_requests_status(503, text), text),
+        "destination_unavailable",
+        {"system": DESTINATION},
+    ),
+    FailureCase(
+        "http-write-wrapped-by-the-adapter",
+        "apply",
+        lambda text: _apply_failed(_chained(PeeringmanagerWriteError(text), _requests_status(429, text)), text),
+        "destination_unavailable",
+        {"system": DESTINATION},
     ),
     FailureCase(
         "source-unreachable",
@@ -474,11 +554,13 @@ __all__ = [
     "ERROR_TEXT",
     "FAILED_OPERATION",
     "HOLDER_RUN_ID",
+    "HTTP_WRITE_OPERATION",
     "NEUTRAL_TEXT",
     "SHORT_CREDENTIAL",
     "SPECIAL_CREDENTIAL",
     "SPECIAL_CREDENTIAL_RUN",
     "FailureCase",
     "HolderLookup",
+    "failed_http_write",
     "forbidden_values",
 ]

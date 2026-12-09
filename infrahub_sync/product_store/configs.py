@@ -106,14 +106,34 @@ class ConfigsError(Exception):
 
     family: ClassVar[str] = "configs"
     # Declared on the base so a boundary reads findings off any refusal without naming a
-    # narrow type. Only a validation refusal ever carries them.
+    # narrow type. A validation refusal carries them, and a request refusal for a package that the
+    # parser refused (`ConfigsRequestError` with `INVALID_PACKAGE_REASON`).
     findings: tuple[ValidationFinding, ...] = ()
 
 
 class ConfigsRequestError(ConfigsError):
-    """The caller's own input is unusable: a bad store location or unparseable content."""
+    """The caller's own input is unusable: a bad store location or unparseable content.
+
+    ``reason`` is set only on a refusal whose cause a boundary may name: `INVALID_PACKAGE_REASON`
+    for a package that the parser refused, with one ``findings`` entry for each place it names.
+    Every other refusal keeps ``None`` and no findings, and a boundary names nothing of it.
+    """
 
     family: ClassVar[str] = "request"
+
+    def __init__(
+        self, message: str, *, reason: str | None = None, findings: tuple[ValidationFinding, ...] = ()
+    ) -> None:
+        super().__init__(message)
+        self.reason = reason
+        self.findings = findings
+
+
+# The refusal of a package that the parser refused (`ConfigsRequestError.reason`); the same code as
+# the refusal of a package document that is not a mapping.
+INVALID_PACKAGE_REASON = "invalid_package"
+# The finding code of each place where a package does not parse.
+_CODE_INVALID_PACKAGE = "invalid-package"
 
 
 class ConfigsValidationError(ConfigsError):
@@ -768,7 +788,26 @@ def _parse(package: Mapping[str, Any], *, stored: bool = False) -> Configuration
             ),
         ) from None
     except ConfigurationPackageParseError as exc:
-        raise ConfigsRequestError(str(exc)) from None
+        raise ConfigsRequestError(
+            str(exc), reason=INVALID_PACKAGE_REASON, findings=_parse_failure_findings(exc.failures)
+        ) from None
+
+
+def _parse_failure_findings(failures: Sequence[tuple[str, str]]) -> tuple[ValidationFinding, ...]:
+    """One finding for each place the parser refused: its location and its value-free reason.
+
+    A pair that does not fit a finding (a location that is not a JSON pointer, a text past the
+    finding limits) is left out rather than failing the refusal.
+    """
+    findings: list[ValidationFinding] = []
+    for location, reason in failures:
+        try:
+            findings.append(
+                ValidationFinding(code=_CODE_INVALID_PACKAGE, severity="error", location=location, message=reason)
+            )
+        except ValueError:
+            continue
+    return tuple(findings)
 
 
 def _validation_refusal(
@@ -841,7 +880,11 @@ def register(
     parsed = _parse(package)
     # Built once: the validation, the findings of a refusal and the transaction of the store
     # all read the same adapter version.
-    source = projection.new_configuration_declarations(parsed.configuration.source.name, fallback=declarations)
+    source = projection.new_configuration_declarations(
+        parsed.configuration.source.name,
+        destination_name=parsed.configuration.destination.name,
+        fallback=declarations,
+    )
     answered: list[ConfigurationSummary] = []
     if answer is not None:
         body_for = answer.body_for
@@ -921,7 +964,11 @@ def create_version(
     try:
         # Built once: the validation, the findings of a refusal and the transaction of the store
         # all read the same adapter version.
-        source = projection.configuration_declarations(parsed.configuration.source.name, fallback=declarations)
+        source = projection.configuration_declarations(
+            parsed.configuration.source.name,
+            destination_name=parsed.configuration.destination.name,
+            fallback=declarations,
+        )
         version, created = projection.add_configuration_version(
             config_id,
             parsed,
@@ -1059,9 +1106,9 @@ def _validated(
 # The three `destination_read` values that are not a read failure reason.
 DESTINATION_READ_NOT_REQUESTED = "not_requested"
 DESTINATION_READ_OK = "read"
-# A branch was given, but the destination adapter is unknown or declares no schema read, so
-# nothing was read; a finding names the reason. No current destination reaches this: the core
-# check refuses an unknown adapter and every adapter without a schema read as a destination.
+# A branch was given, but nothing was read. Either the destination adapter is unknown or
+# declares no schema read, and a finding names the reason; or it declares the schema read and
+# this process holds no schema read for it, and `not_read_reason` is `worker` (spec 036, FR-022).
 DESTINATION_READ_NOT_READ = "not_read"
 
 
@@ -1167,7 +1214,11 @@ def validate(
         secrets=secrets,
         projection=projection,
         # The active version of the adapter that the stored version names.
-        declarations=projection.configuration_declarations(parsed.configuration.source.name, fallback=declarations),
+        declarations=projection.configuration_declarations(
+            parsed.configuration.source.name,
+            destination_name=parsed.configuration.destination.name,
+            fallback=declarations,
+        ),
     )
     return ValidationReport(
         config_id=stored.config_id,
@@ -1220,7 +1271,11 @@ def check_package(
     if destination_schema is not None:
         _require_argument_type(destination_schema, name="destination_schema", expected=DestinationSchemaOptions)
     parsed = _parse(package)
-    source = projection.new_configuration_declarations(parsed.configuration.source.name, fallback=declarations)
+    source = projection.new_configuration_declarations(
+        parsed.configuration.source.name,
+        destination_name=parsed.configuration.destination.name,
+        fallback=declarations,
+    )
     try:
         validate_package_credentials(parsed, declarations=source)
         # Registration refuses a package whose named stored credential cannot serve its block

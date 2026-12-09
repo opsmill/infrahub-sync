@@ -136,7 +136,12 @@ With `--branch`, validation also reads that branch and reports:
 - each permission that the import account lacks to view, create or update a mapped kind;
 - a `source` or `owner` setting that names no node, or more than one node.
 
-The Sync API reads the branch with the stored credential that the destination block names.
+A sync worker reads the branch, in a destination check job, with the stored credential that the
+destination block names; the Sync API never reads the destination itself. The command waits for the
+job, 120 seconds by default (`--wait-seconds`). When no sync worker takes the job in that time, the
+command prints the check identifier with `worker_seen: false` when no sync worker runs, and exits
+with code 2. For a destination without branches, use `--destination` instead of `--branch`. Both
+options need the Configuration Manager role or an administrator.
 
 The command exits with code 1 when one of these findings is an error. The finding codes are
 listed in [Durable product records](./reference/durable-product-records.mdx).
@@ -671,6 +676,41 @@ hint: Nothing was rolled back: the operations applied before this one stay writt
 
 The `hint:` line is shortened here. The error code and message come from Infrahub and vary.
 
+When the destination is not Infrahub and it answers a write with an HTTP error status, the
+failure type says what to do next:
+
+- 400, 409, 422 and the other 4xx statuses not listed here: `destination_rejected_write`. The
+  destination refused the data of the write. Fix the cause, then plan again.
+- 401 and 403: `token_rejected` and `permission_missing`, as for Infrahub.
+- 404: `destination_peer_missing`. The node, or a peer that the operation refers to, does not
+  exist at the destination. Plan again.
+- 429 and 500 to 599: `destination_unavailable`. The destination did not process the write. Check
+  that it is running and accepts requests. When the run keeps its saved plan, the `hint:` line
+  names `infrahub-sync verify` and `infrahub-sync runs resume`, so the rest of the plan is
+  written without a new plan.
+
+The `cause:` line names the destination adapter and the status code, for example:
+
+```text
+apply failed: OperationApplyFailedError
+failure type: destination_unavailable (destination peeringmanager)
+cause: The destination (peeringmanager) did not process a write to InfraAutonomousSystem (HTTP 503)
+```
+
+The failure record and the failure message never hold the text of an exception of the adapter,
+because it can hold a token or the data that was sent. For a write that the destination answered
+with an HTTP status other than 401 or 403, the record holds `destination_response` when that answer
+has a body that Sync can read: the start of the body, at most 1,000 characters, with the credential
+values of the run replaced by `***` and control characters removed. The command prints it on the
+line `destination response:`. An answer with an empty or
+unreadable body adds no `destination_response`, and the command prints no `destination response:`
+line. The record never holds the address, the request or a header.
+
+A write to such a destination that times out, or whose connection fails, is a failed operation
+too, with the operations written before it. A request that the adapter could not send, for example
+because the destination address is not valid, stops the apply as a defect: the command prints the
+traceback, and the run still records the operations written before it.
+
 The [Sync HTTP API reference](./reference/sync-http-api.mdx#read-why-a-stage-failed) lists
 each failure type and each field of the failure record. The record holds only these fields and
 fixed text: it never holds the text of another error, so it holds no credential. `runs results
@@ -679,7 +719,9 @@ recorded by an earlier release has none of them and prints as before.
 
 When the destination branch does not exist, the `cause:` line names the branch, and the
 `hint:` line says to create it or to start the run with `--branch <existing branch>`. A
-failure to read the destination schema also prints a `cause:` and a `hint:` line.
+failure to read the destination schema also prints a `cause:` and a `hint:` line. For a
+destination other than Infrahub, the `cause:` line names the destination adapter and the reason
+the read failed, and no branch.
 
 Sync writes to one configuration from one run at a time. When a `sync`, `apply` or `runs resume`
 waits 30 seconds for another write of the same configuration to finish and it does not, the

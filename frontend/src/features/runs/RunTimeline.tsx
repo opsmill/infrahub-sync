@@ -17,7 +17,7 @@ import {
   reviewWait,
   verificationNotes,
 } from "#/domain/run-steps";
-import type { System } from "#/domain/systems";
+import { type System, writeBranchOf } from "#/domain/systems";
 import { formatAbsolute } from "#/lib/time";
 
 import { automaticResumeNext, resumeEntries } from "./automatic-resume";
@@ -325,13 +325,17 @@ function StartFacts({
   run,
   source,
   destination,
+  plannedBranch,
 }: {
   run: Run;
   source?: System;
   destination?: System;
+  /** The branch the saved plan records, once this session has downloaded it. */
+  plannedBranch?: string | null;
 }) {
-  // The branch the run writes to, even when the run records none, as the Apply dialog resolves it.
-  const branch = run.destination_branch ?? (destination ? (destination.branch ?? "main") : null);
+  // The branch the run writes to, even when the run records none; none for a destination without
+  // branches, as in the run summary.
+  const branch = writeBranchOf(run.destination_branch, destination, plannedBranch);
   const versioned = run.registry_version != null && run.config_id;
   if (!source && !destination && !branch && !versioned) return null;
   return (
@@ -495,7 +499,12 @@ export function RunTimeline({
         </span>
       }
     >
-      <StartFacts run={run} source={source} destination={destination} />
+      <StartFacts
+        run={run}
+        source={source}
+        destination={destination}
+        plannedBranch={plan.data?.destination_branch}
+      />
     </Event>,
   ];
 

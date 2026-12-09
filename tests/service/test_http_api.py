@@ -1787,6 +1787,7 @@ def test_confirmation_schema_errors_and_openapi_contract(
         "/runs/{run_id}/cancel",
         "/health",
         "/version",
+        "/worker/destination-checks/{check_id}/credentials",
         "/worker/runs/{run_id}/credentials",
         "/worker/schedules/{schedule_id}/proposed-change-states",
     }

@@ -122,6 +122,8 @@ The Sync API refuses these requests for branch review:
 
 - A schedule for a configuration version that declares its own destination branch
   (`schedule-branch-declared`), because a run of that version would write to the declared branch.
+- A schedule for a configuration version whose destination is not Infrahub
+  (`destination-has-no-branches`), because only an Infrahub destination has branches.
 - A verify, an apply or a resume of a run with branch review (`scheduled-run-not-appliable`). Its
   plan and its results stay readable. The schedule's next run replaces it.
 

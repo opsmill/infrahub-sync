@@ -1,8 +1,10 @@
 import { Card } from "@infrahub/ui";
+import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { cn } from "tailwind-variants";
 
+import { configVersionQuery } from "#/api/queries";
 import type { Schedule } from "#/api/types";
 import { CODE_CHIP, SectionHeading } from "#/components/page";
 import { BranchBadge, When } from "#/components/run-status";
@@ -13,6 +15,7 @@ import {
   overlapPolicyLabel,
   writeTargetLabel,
 } from "#/domain/schedules";
+import { describeSystem } from "#/domain/systems";
 import { LINK } from "#/features/runs/form";
 
 /** A setting: its label, and its value under it, so the column can stay narrow. */
@@ -32,6 +35,22 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
  */
 export function ScheduleSettings({ schedule: s }: { schedule: Schedule }) {
   const words = cadenceWords(formFromCron(s.cron));
+  // The destination of the schedule's version: a destination without branches (any adapter but
+  // `infrahub`) is written directly, so the write target names it. Unknown while loading or when
+  // the account cannot read the version; the label is then the stored write target, as before.
+  const declared = useQuery({
+    ...configVersionQuery(s.config_id, s.registry_version),
+    enabled: s.operation === "sync",
+  }).data;
+  const destination = declared
+    ? describeSystem(declared.declared_content.configuration.destination)
+    : undefined;
+  const writesTo =
+    s.write_target === "default-branch" && destination && !destination.branches
+      ? `Writes directly to ${destination.label}`
+      : s.write_target !== null
+        ? writeTargetLabel(s.write_target)
+        : null;
   return (
     <section aria-labelledby="schedule-settings" className="flex flex-col gap-2">
       <SectionHeading id="schedule-settings" title="Settings" />
@@ -60,9 +79,7 @@ export function ScheduleSettings({ schedule: s }: { schedule: Schedule }) {
               </span>
             )}
           </Row>
-          {s.operation === "sync" && s.write_target !== null && (
-            <Row label="Writes to">{writeTargetLabel(s.write_target)}</Row>
-          )}
+          {s.operation === "sync" && writesTo !== null && <Row label="Writes to">{writesTo}</Row>}
           {s.operation === "sync" && (
             <Row label="Records left out">
               {s.write_when_left_out ? "Written" : "Not written"}

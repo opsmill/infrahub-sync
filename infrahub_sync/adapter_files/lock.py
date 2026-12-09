@@ -19,6 +19,15 @@ libraries and extras:
   that library and of the extra, so that the file carries what the extra needs and Sync may not
   provide. The provided library itself is still left out.
 
+A package that the lock takes from a ``directory`` source is another directory of the same
+repository, such as another adapter that the project subclasses (ADR 0073). It is no library to
+download: :meth:`ProjectLock.libraries` leaves it out, and :meth:`ProjectLock.members` gives it with
+its path, normalized, from the adapter directory. The walk still follows its requirements, which the
+lock of the project records with the path of each directory from the adapter directory. A
+``directory`` source is accepted only when its path is relative and leaves the adapter directory;
+:meth:`DirectoryMember.repository_path` refuses a path that leaves the fetched repository. Every other
+local source (``editable``, ``virtual``, ``path``) is refused, and so are a Git source and an address.
+
 The module refuses no wheel: :meth:`LockedPackage.wheels_for` gives the wheels of the lock that a
 target can load, each with its SHA-256, and the download step names the cause when it finds none.
 """
@@ -26,6 +35,7 @@ target can load, each with its SHA-256, and the download step names the cause wh
 from __future__ import annotations
 
 import importlib
+import posixpath
 import re
 from contextlib import suppress
 from dataclasses import dataclass, field
@@ -49,6 +59,7 @@ if TYPE_CHECKING:
 
 __all__ = [
     "LOCK_FILE_NAME",
+    "DirectoryMember",
     "LockError",
     "LockRequirement",
     "LockedPackage",
@@ -68,6 +79,14 @@ _PUBLISH: Final = (
 )
 # The sources of a lock that name a directory or a file on the computer that wrote the lock.
 _LOCAL_SOURCES: Final = ("editable", "directory", "virtual", "path")
+# The one local source that a lock may hold: another directory of the fetched repository (ADR 0073).
+_DIRECTORY: Final = "directory"
+_PARENT: Final = ".."
+_DIRECTORY_REMEDY: Final = (
+    "a lock takes a library of the same repository only as a 'directory' source: a path dependency on "
+    "another directory of the fetched repository, not editable and not a uv workspace member; otherwise "
+    f"{_PUBLISH.removeprefix('the build takes a library only from a package index: ')}"
+)
 _REMOTE_SCHEMES: Final = frozenset({"http", "https"})
 _SHA256_PREFIX: Final = "sha256:"
 _SHA256_LENGTH: Final = 64
@@ -285,10 +304,16 @@ def _package(value: Any) -> LockedPackage:
     ):
         detail = f"the metadata of the package {owner} has a table of another shape"
         raise _unreadable(detail)
+    source = _source(value.get("source"), f"the package {owner}")
+    if _DIRECTORY in source and len(source) != 1:
+        # A member is recognized by its `directory` key; a second key would make it both a member and a
+        # library of another place.
+        detail = f"the source of the package {owner} names a 'directory' and another place"
+        raise _unreadable(detail)
     return LockedPackage(
         name=name,
         version=version,
-        source=_source(value.get("source"), f"the package {owner}"),
+        source=source,
         wheels=tuple(_wheel(wheel, owner) for wheel in wheels),
         has_source_distribution="sdist" in value,
         requirements=_requirements(value.get("dependencies", []), owner),
@@ -341,6 +366,61 @@ def _place(package: LockedPackage) -> str:
     if kind == "url":
         return f"the address {value!r}"
     return f"the source {kind!r}"
+
+
+def _local_refusal(package: LockedPackage, condition: str) -> LockError:
+    msg = f"the {LOCK_FILE_NAME} of the project takes the library {package.name!r} from {_place(package)}, which {condition}"
+    return LockError(_LOCAL_PATH, msg, library=package.name)
+
+
+def _member_path(package: LockedPackage) -> str:
+    """Return the path of a ``directory`` source from the adapter directory, normalized.
+
+    Raises:
+        LockError: ``adapter-source-local-path``, when the path is not relative or does not leave the
+            adapter directory, which holds only the package of the adapter.
+    """
+    value = package.source[_DIRECTORY]
+    if "\\" in value or posixpath.isabs(value) or PureWindowsPath(value).drive:
+        condition = f"is not a relative path with '/'; {_DIRECTORY_REMEDY}"
+        raise _local_refusal(package, condition)
+    path = posixpath.normpath(value)
+    if path != _PARENT and not path.startswith(f"{_PARENT}/"):
+        condition = (
+            "is inside the adapter directory, which holds only the package of the adapter; move the library "
+            f"to another directory of the repository. {_DIRECTORY_REMEDY}"
+        )
+        raise _local_refusal(package, condition)
+    return path
+
+
+@dataclass(frozen=True)
+class DirectoryMember:
+    """A package that the lock takes from a ``directory`` source, and its path from the adapter directory.
+
+    ``path`` is normalized, uses ``/`` and starts with ``..``: the directory is never the adapter
+    directory or inside it. The stored source holds its files below this path (ADR 0073).
+    """
+
+    package: LockedPackage
+    path: str
+
+    def repository_path(self, directory: str | None) -> str:
+        """Return the path of the member from the root of the repository; ``""`` is the root itself.
+
+        ``directory`` is the adapter directory from the root of the repository, ``None`` for the root.
+
+        Raises:
+            LockError: ``adapter-source-local-path``, when the path leaves the fetched repository.
+        """
+        joined = posixpath.normpath(posixpath.join(directory or ".", self.path))
+        if joined == _PARENT or joined.startswith(f"{_PARENT}/"):
+            condition = (
+                "is outside the fetched repository: Sync reads only the repository of the adapter source. "
+                f"{_DIRECTORY_REMEDY}"
+            )
+            raise _local_refusal(self.package, condition)
+        return "" if joined == "." else joined
 
 
 @dataclass(frozen=True)
@@ -402,18 +482,38 @@ class ProjectLock:
                     pending.extend((found, name) for name in requirement.extras)
         return tuple(sorted(carried.values(), key=lambda package: (package.name, package.version or "")))
 
+    def _carried(self, provided: Collection[str], target: Target | None) -> tuple[LockedPackage, ...]:
+        return self._walk(provided, None if target is None else target.marker_environment())
+
     def libraries(self, provided: Collection[str], target: Target | None) -> tuple[LockedPackage, ...]:
-        """Return each package that the adapter file carries for the target, sorted by name and version.
+        """Return each library that the install downloads for the target, sorted by name and version.
 
         ``provided`` holds the names of the libraries that Sync provides; ``infrahub-sync`` is always
         left out too. ``target`` ``None`` holds every marker: the result is then each package that the
         file may carry on some target, which the Sync API reads before it knows the worker that builds.
+        A package of a ``directory`` source is left out: it is a member (:meth:`members`).
 
         Raises:
             LockError: ``adapter-source-lock-unreadable``, when a requirement names no package of the
                 lock or a marker cannot be evaluated for the target.
         """
-        return self._walk(provided, None if target is None else target.marker_environment())
+        return tuple(package for package in self._carried(provided, target) if _DIRECTORY not in package.source)
+
+    def members(self, provided: Collection[str], target: Target | None = None) -> tuple[DirectoryMember, ...]:
+        """Return each package of a ``directory`` source that the project reaches, sorted by name (FR-010).
+
+        The walk is the walk of :meth:`libraries`: a directory that no requirement of the project
+        reaches, directly or through another member, is not a member.
+
+        Raises:
+            LockError: ``adapter-source-local-path``, when the path of a directory is not relative or
+                does not leave the adapter directory, or ``adapter-source-lock-unreadable``.
+        """
+        return tuple(
+            DirectoryMember(package, _member_path(package))
+            for package in self._carried(provided, target)
+            if _DIRECTORY in package.source
+        )
 
     def check_sources(self, provided: Collection[str]) -> None:
         """Refuse a lock that takes a library that the file may carry from another place than a package index.
@@ -421,15 +521,24 @@ class ProjectLock:
         Every target is read (FR-075): the request is refused when the file would carry the library
         on either processor type. ``infrahub-sync`` and the provided libraries are not carried, so
         their source is not read; the adapter projects of this repository name Sync by the path of
-        the repository root.
+        the repository root. A ``directory`` source is accepted when its path leaves the adapter
+        directory (:meth:`members`); the reader of the repository refuses one that leaves the
+        repository (:meth:`DirectoryMember.repository_path`).
 
         Raises:
             LockError: ``adapter-source-local-path``, which names the first such library by name, or
                 ``adapter-source-lock-unreadable``.
         """
-        for package in self.libraries(provided, None):
+        for package in self._carried(provided, None):
             if package.index is not None:
                 continue
+            if _DIRECTORY in package.source:
+                _member_path(package)
+                continue
+            kind = next(iter(sorted(package.source)))
+            if kind in _LOCAL_SOURCES:
+                condition = f"is a local source of the kind {kind!r}; {_DIRECTORY_REMEDY}"
+                raise _local_refusal(package, condition)
             msg = (
                 f"the {LOCK_FILE_NAME} of the project takes the library {package.name!r} from {_place(package)}; "
                 f"{_PUBLISH}"

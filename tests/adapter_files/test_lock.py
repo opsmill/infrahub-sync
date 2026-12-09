@@ -195,7 +195,7 @@ def test_a_carried_library_with_an_extra_brings_the_requirements_of_the_extra() 
     ("source", "place"),
     [
         pytest.param('{ editable = "../genericrestapi" }', "the local path '../genericrestapi'", id="editable"),
-        pytest.param('{ directory = "../shared" }', "the local path '../shared'", id="directory"),
+        pytest.param('{ virtual = "../shared" }', "the local path '../shared'", id="virtual"),
         pytest.param('{ path = "wheels/shared-1.0.0-py3-none-any.whl" }', "the local path", id="path"),
         pytest.param('{ git = "https://github.com/example/shared?rev=1#abc" }', "the Git repository", id="git"),
         pytest.param('{ url = "https://example.org/shared-1.0.0-py3-none-any.whl" }', "the address", id="url"),
@@ -213,15 +213,156 @@ def test_a_library_that_the_file_would_carry_from_a_local_path_is_refused(source
     assert "publish it to the package index" in str(refused.value)
 
 
+def test_an_editable_source_names_the_directory_source_that_a_lock_may_hold_instead() -> None:
+    """FR-009 of the adapters repository: a uv workspace member is locked as `editable`, and stays refused."""
+    lock = _lock(['{ name = "shared" }'], _package("shared", source='{ editable = "../shared" }'))
+
+    with pytest.raises(LockError) as refused:
+        lock.check_sources(())
+
+    assert "local source of the kind 'editable'" in str(refused.value)
+    assert "a 'directory' source" in str(refused.value)
+
+
 def test_a_local_path_behind_a_marker_of_another_target_is_refused_too() -> None:
     lock = _lock(
         ['{ name = "shared", marker = "platform_machine == \'aarch64\'" }'],
-        _package("shared", source='{ directory = "../shared" }'),
+        _package("shared", source='{ editable = "../shared" }'),
     )
 
     assert _carried(lock) == []
     with pytest.raises(LockError, match="shared"):
         lock.check_sources(())
+
+
+# --- Directory sources: another adapter of the same repository (FR-008 to FR-011) -----------------
+
+
+def _directory(name: str, path: str, dependencies: str = "", requires_dist: str = "") -> str:
+    """Return a [[package]] that a lock takes from a directory, as `uv` writes it: no wheel, no sdist."""
+    lines = [
+        "[[package]]",
+        f'name = "{name}"',
+        'version = "1.0.0"',
+        f'source = {{ directory = "{path}" }}',
+        f"dependencies = [{dependencies}]",
+        "",
+        "[package.metadata]",
+        f"requires-dist = [{requires_dist}]",
+    ]
+    return "\n".join(lines) + "\n"
+
+
+def _chain_lock() -> ProjectLock:
+    """The lock of `peeringmanager`: `djangorestapi` and `genericrestapi`, both by a path from the adapter directory."""
+    return _lock(
+        ['{ name = "infrahub-sync" }', '{ name = "djangorestapi" }'],
+        _package("infrahub-sync", "3.0.0", source='{ directory = "../../" }'),
+        _directory(
+            "djangorestapi",
+            "../djangorestapi",
+            '{ name = "infrahub-sync" }, { name = "genericrestapi" }, { name = "requests" }',
+            '{ name = "genericrestapi", directory = "../genericrestapi" }, { name = "requests" }',
+        ),
+        _directory("genericrestapi", "../genericrestapi", '{ name = "infrahub-sync" }'),
+        _directory("unused", "../unused"),
+        _package("requests"),
+    )
+
+
+def test_a_directory_source_outside_the_adapter_directory_is_accepted_and_is_no_library_to_download() -> None:
+    lock = _chain_lock()
+
+    lock.check_sources(("httpx",))
+
+    assert _carried(lock) == ["requests==1.0.0"]
+    assert [(member.package.name, member.path) for member in lock.members(("httpx",))] == [
+        ("djangorestapi", "../djangorestapi"),
+        ("genericrestapi", "../genericrestapi"),
+    ]
+
+
+def test_the_members_are_only_the_directories_that_the_project_reaches() -> None:
+    """FR-010: `unused` is a directory of the lock that no requirement of the project names."""
+    assert "unused" not in {member.package.name for member in _chain_lock().members(())}
+
+
+def test_a_lock_with_no_directory_source_has_no_member() -> None:
+    """FR-011: a lock where no adapter depends on another installs as before."""
+    lock = _lock(['{ name = "requests" }'], _package("requests"))
+
+    assert not lock.members(())
+
+
+def test_the_path_of_a_member_is_normalized() -> None:
+    lock = _lock(['{ name = "shared" }'], _directory("shared", "../other/../shared/"))
+
+    (member,) = lock.members(())
+
+    assert member.path == "../shared"
+
+
+@pytest.mark.parametrize(
+    ("path", "condition"),
+    [
+        pytest.param("vendor/shared", "inside the adapter directory", id="inside-the-adapter-directory"),
+        pytest.param(".", "inside the adapter directory", id="the-adapter-directory"),
+        pytest.param("/srv/shared", "not a relative path", id="absolute"),
+        pytest.param("C:/shared", "not a relative path", id="drive"),
+        pytest.param("..\\\\shared", "not a relative path", id="backslash"),
+    ],
+)
+def test_a_directory_source_that_is_not_another_directory_of_the_repository_is_refused(
+    path: str, condition: str
+) -> None:
+    lock = _lock(['{ name = "shared" }'], _directory("shared", path))
+
+    with pytest.raises(LockError) as refused:
+        lock.check_sources(())
+
+    assert (refused.value.code, refused.value.library) == ("adapter-source-local-path", "shared")
+    assert condition in str(refused.value)
+
+
+@pytest.mark.parametrize(
+    "other",
+    [
+        pytest.param(f'registry = "{_PYPI}"', id="registry"),
+        pytest.param('editable = "../shared"', id="editable"),
+        pytest.param('git = "https://github.com/example/shared?rev=1#abc"', id="git"),
+    ],
+)
+def test_a_directory_source_that_names_another_place_too_is_refused(other: str) -> None:
+    with pytest.raises(LockError) as refused:
+        _lock(['{ name = "shared" }'], _package("shared", source=f'{{ directory = "../shared", {other} }}'))
+
+    assert refused.value.code == "adapter-source-lock-unreadable"
+    assert "names a 'directory' and another place" in str(refused.value)
+
+
+@pytest.mark.parametrize(
+    ("directory", "path", "expected"),
+    [
+        pytest.param("adapters/peeringmanager", "../genericrestapi", "adapters/genericrestapi", id="sibling"),
+        pytest.param("adapters/peeringmanager", "../../vendor/x", "vendor/x", id="from-the-root"),
+        pytest.param("adapters/peeringmanager", "../..", "", id="the-root"),
+        pytest.param(None, "../x", None, id="root-adapter-outside"),
+        pytest.param("adapters/peeringmanager", "../../../x", None, id="outside"),
+    ],
+)
+def test_a_member_path_resolves_from_the_adapter_directory_inside_the_fetched_repository(
+    directory: str | None, path: str, expected: str | None
+) -> None:
+    lock = _lock(['{ name = "shared" }'], _directory("shared", path))
+    (member,) = lock.members(())
+
+    if expected is None:
+        with pytest.raises(LockError) as refused:
+            member.repository_path(directory)
+        assert (refused.value.code, refused.value.library) == ("adapter-source-local-path", "shared")
+        assert "outside the fetched repository" in str(refused.value)
+    else:
+        assert member.repository_path(directory) == expected
 
 
 def test_the_wheels_for_a_target_are_the_wheels_whose_tags_it_supports() -> None:

@@ -80,7 +80,13 @@ from infrahub_sync.plan.keying import (
     source_identity_collision_groups,
 )
 from infrahub_sync.plan.last_changes import changed_fields
-from infrahub_sync.plan.models import PlannedOperation, RelationshipReference, not_in_source_peer_pair
+from infrahub_sync.plan.models import (
+    SECRET_ATTRIBUTE_KINDS,
+    DestinationHeldRecord,
+    PlannedOperation,
+    RelationshipReference,
+    not_in_source_peer_pair,
+)
 from infrahub_sync.plan.reference_candidates import literal_peer_kind_is_unambiguous, reference_candidates
 
 if TYPE_CHECKING:
@@ -676,6 +682,92 @@ def _emptied_one_peer_fields(  # pylint: disable=too-many-arguments  # the parts
     return emptied
 
 
+def _attribute_kinds(node: Any) -> dict[str, str]:
+    """The kind of each attribute of one destination schema node, by attribute name."""
+    attributes = getattr(node, "attributes", None) or ()
+    return {
+        name: attribute_kind
+        for attribute in attributes
+        if isinstance(name := getattr(attribute, "name", None), str)
+        and isinstance(attribute_kind := getattr(attribute, "kind", None), str)
+    }
+
+
+def _secret_attribute(destination_adapter: Any, config: SyncConfig | None, kind: str, field: str) -> bool:
+    """Whether the destination schema gives `field` of `kind` a secret kind (`SECRET_ATTRIBUTE_KINDS`).
+
+    Read from the schema the destination adapter loaded (Infrahub) and from the schema snapshot of
+    a destination outside Sync, whichever describes the attribute.
+    """
+    schema = getattr(destination_adapter, "schema", None)
+    node = schema.get(kind) if hasattr(schema, "get") else None
+    snapshot = getattr(getattr(config, "_runtime_models", None), "registered_destination_snapshot", None)
+    kinds = getattr(snapshot, "kinds", None)
+    snapshot_node = kinds.get(kind) if hasattr(kinds, "get") else None
+    return any(_attribute_kinds(candidate).get(field) in SECRET_ATTRIBUTE_KINDS for candidate in (node, snapshot_node))
+
+
+def _destination_held_values(  # pylint: disable=too-many-arguments  # the parts of one update element
+    element: Any,
+    *,
+    fields: Sequence[tuple[str, str]],
+    kind: str,
+    candidates: Mapping[str, tuple[str, ...]],
+    destination_adapter: Any,
+    config: SyncConfig | None,
+) -> dict[str, DestinationHeldRecord]:
+    """The value the destination held for each changed field of an update (product owner, 2026-12-09).
+
+    Read from the destination side of the comparison (`get_attrs_diffs()["-"]`), the value
+    the plan's update replaces. Display data only: apply never reads it.
+
+    - An attribute goes through `canonical_value`, the rule the payload value of the same
+      field goes through, so a value is recorded the way the plan records the planned one.
+    - A relationship records the peers the destination held, resolved against the destination
+      store into the identity form of `RelationshipReference.peers`, as a derived delete
+      resolves its peers (AD049). A relationship the destination held no peer for records `[]`.
+
+    An attribute of a secret kind (`SECRET_ATTRIBUTE_KINDS`, read from the destination schema)
+    records `{"hidden": true}` and never its value (product owner, 2026-12-09). The payload keeps
+    the source value, which apply writes.
+
+    A field whose held value cannot be recorded (absent from the comparison, outside the
+    canonical-value table, a peer the destination store does not hold or cannot tell apart)
+    records nothing, and review shows the value as not recorded; the plan never fails for it.
+    """
+    diffs = element.get_attrs_diffs() if hasattr(element, "get_attrs_diffs") else {}
+    destination_side = (diffs or {}).get("-") or {}
+    held: dict[str, DestinationHeldRecord] = {}
+    for field, field_type in fields:
+        if field not in destination_side:
+            continue
+        if field_type == "attribute" and _secret_attribute(destination_adapter, config, kind, field):
+            held[field] = DestinationHeldRecord(hidden=True)
+            continue
+        value = destination_side[field]
+        try:
+            if field_type == "relationship":
+                resolved = _resolve_references(
+                    values={field: value},
+                    candidates={field: candidates[field]},
+                    store=destination_adapter.store,
+                    config=config,
+                    owning_kind=kind,
+                )
+                recorded: Any = [pair["identity"] for pair in resolved[field].pairs] if field in resolved else []
+            else:
+                recorded = canonical_value(value, kind=kind, field=field)
+            held[field] = DestinationHeldRecord(value=recorded)
+        except Exception as error:  # noqa: BLE001  # pylint: disable=broad-exception-caught  # display data never fails a plan
+            logger.debug(
+                "Plan: the value the destination held for %s field %s is not recorded (%s)",
+                kind,
+                field,
+                type(error).__name__,
+            )
+    return held
+
+
 def operations_from_diff(  # pylint: disable=redefined-outer-name
     diff: Any,
     *,
@@ -712,7 +804,7 @@ def operations_from_diff(  # pylint: disable=redefined-outer-name
     children = diff.children
     # Read once per derivation: the destination key a destination-only peer is recorded
     # against does not change mid-plan, and the warning is de-duplicated across the whole run.
-    peers = destination_only_peers(destination_adapter)
+    peers = destination_only_peers(destination_adapter, config)
     # Read once per kind rather than per element: an update's id is looked up by unique id,
     # and the destination store is already fully in memory by the time derivation runs.
     destination_ids_by_kind: dict[str, dict[str, str | None]] = {}
@@ -781,7 +873,19 @@ def operations_from_diff(  # pylint: disable=redefined-outer-name
             )
             operations.append(operation)
             if last_changes is not None and destination_id is not None:
-                last_changes.add(operation, fields=changed_fields(element, payload=payload, references=resolved))
+                fields = changed_fields(element, payload=payload, references=resolved)
+                last_changes.add(
+                    operation,
+                    fields=fields,
+                    held=_destination_held_values(
+                        element,
+                        fields=fields,
+                        kind=kind,
+                        candidates=candidates,
+                        destination_adapter=destination_adapter,
+                        config=config,
+                    ),
+                )
     return operations
 
 
@@ -1038,7 +1142,7 @@ def warn_missing_convergence_key(
     by_kind = _identity_attributes_by_kind(operations)
     if hasattr(schema, "get"):
         found.extend(destination_identity_collision_groups(schema=schema, operations=operations))
-    peers = destination_only_peers(destination)
+    peers = destination_only_peers(destination, config)
     for kind in sorted(by_kind):
         node = schema.get(kind) if hasattr(schema, "get") else None
         if node is None:

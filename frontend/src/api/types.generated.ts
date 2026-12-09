@@ -260,8 +260,36 @@ export interface paths {
         /**
          * Check Package
          * @description Validate a package without registering it. Requires Configuration Manager.
+         *
+         *     With ``branch`` or ``destination=true``, the Sync API runs the checks that read no
+         *     destination and queues a destination check job for a sync worker: the answer is ``202``
+         *     with the job (spec 036, FR-022).
          */
         post: operations["check_package_configs_validate_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/configs/checks/{check_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Check
+         * @description Return the state of a destination check job, and its result when it is done (spec 036, FR-022).
+         *
+         *     Only the account that started the check, or an administrator, reads it. The findings of the
+         *     result are paged as the request that queued the check asked, unless ``offset`` or ``limit``
+         *     is given.
+         */
+        get: operations["read_check_configs_checks__check_id__get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -332,7 +360,13 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Validate */
+        /**
+         * Validate
+         * @description Validate a registered version.
+         *
+         *     With ``branch`` or ``destination=true``, the caller needs Configuration Manager, and the
+         *     answer is ``202`` with a destination check job (spec 036, FR-022).
+         */
         post: operations["validate_configs__config_id__versions__registry_version__validate_post"];
         delete?: never;
         options?: never;
@@ -1032,6 +1066,30 @@ export interface paths {
          *     check could quote a value.
          */
         post: operations["release_credentials_worker_runs__run_id__credentials_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/worker/destination-checks/{check_id}/credentials": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Release Check Credentials
+         * @description Return the destination credential of one destination check job to the execution that claimed it.
+         *
+         *     Spec 036, T032, constitution 4.1.0 Principle VI: the answer holds at most the credential
+         *     that the destination of the checked package names. It is built here and not checked
+         *     against the model again, as for the release to a run.
+         */
+        post: operations["release_check_credentials_worker_destination_checks__check_id__credentials_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2442,6 +2500,75 @@ export interface components {
             description: string;
         };
         /**
+         * DestinationCheckQueuedResource
+         * @description The answer ``202`` of a validation that asked for destination checks (spec 036, FR-022).
+         *
+         *     The Sync API ran the checks that read no destination, whose findings this page holds, and queued a
+         *     destination check job for a sync worker. ``GET /configs/checks/{check_id}`` returns its state.
+         */
+        DestinationCheckQueuedResource: {
+            /** Check Id */
+            check_id: string;
+            /**
+             * State
+             * @constant
+             */
+            state: "queued";
+            /** Package Checksum */
+            package_checksum: string;
+            /** Findings */
+            findings: components["schemas"]["ValidationFindingResource"][];
+            /** Offset */
+            offset: number;
+            /** Limit */
+            limit: number;
+            /** Total Findings */
+            total_findings: number;
+            /** Next Offset */
+            next_offset: number | null;
+        } & {
+            [key: string]: unknown;
+        };
+        /**
+         * DestinationCheckResource
+         * @description The state of one destination check job, and its result when it is done (spec 036, FR-022).
+         *
+         *     ``worker_seen`` is ``false`` while the check is queued and no sync worker reported that it runs.
+         *     ``claimed_at`` is set from the time a worker took the check. A ``done`` check holds the answer that
+         *     the route that queued it gave before checks became jobs: ``package_check`` for
+         *     ``POST /configs/validate`` and ``version_check`` for
+         *     ``POST /configs/{config_id}/versions/{registry_version}/validate``. A ``failed`` check holds
+         *     ``failure`` and a ``message`` with no text of the destination.
+         */
+        DestinationCheckResource: {
+            /** Check Id */
+            check_id: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "queued" | "running" | "done" | "failed";
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Worker Seen */
+            worker_seen?: boolean | null;
+            /** Claimed At */
+            claimed_at?: string | null;
+            /** Ended At */
+            ended_at?: string | null;
+            /** Failure */
+            failure?: ("replaced" | "adapter_unavailable" | "credential_unavailable" | "check_expired" | "orchestration_unavailable" | "internal_error") | null;
+            /** Message */
+            message?: string | null;
+            package_check?: components["schemas"]["PackageCheckResource"] | null;
+            version_check?: components["schemas"]["ValidationReportResource"] | null;
+        } & {
+            [key: string]: unknown;
+        };
+        /**
          * ErrorDetail
          * @description Parse the public fields in a general API error.
          */
@@ -2823,6 +2950,22 @@ export interface components {
             updated_by?: components["schemas"]["PlanLastChangeAccountResource"] | null;
             /** Updated At */
             updated_at?: string | null;
+            destination_held?: components["schemas"]["PlanDestinationHeldResource"] | null;
+        } & {
+            [key: string]: unknown;
+        };
+        /**
+         * PlanDestinationHeldResource
+         * @description The value the destination held for one changed field when the plan was made.
+         *
+         *     `value` is the attribute value, or for a relationship the list of peer identities, in the
+         *     form of the operation's planned value. `None` or `[]` means the destination held none.
+         */
+        PlanDestinationHeldResource: {
+            /** Value */
+            value?: unknown;
+            /** Hidden */
+            hidden?: boolean | null;
         } & {
             [key: string]: unknown;
         };
@@ -3217,6 +3360,22 @@ export interface components {
             /** Fields */
             fields: {
                 [key: string]: string;
+            };
+        };
+        /**
+         * ReleasedCheckCredentials
+         * @description The answer of ``POST /worker/destination-checks/{check_id}/credentials`` (spec 036, T032).
+         *
+         *     ``blocks`` holds at most the block ``destination``: the stored credential that the destination of
+         *     the checked package names, with the fields its adapter needs. It is empty when the destination
+         *     names no stored credential, or its adapter needs no field.
+         */
+        ReleasedCheckCredentials: {
+            /** Check Id */
+            check_id: string;
+            /** Blocks */
+            blocks: {
+                [key: string]: components["schemas"]["ReleasedBlock"];
             };
         };
         /**
@@ -3888,6 +4047,32 @@ export interface components {
             location: string;
             /** Message */
             message: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /**
+         * ValidationReportResource
+         * @description Return one page of configuration validation findings.
+         */
+        ValidationReportResource: {
+            /** Config Id */
+            config_id: string;
+            /** Registry Version */
+            registry_version: number;
+            /** Package Checksum */
+            package_checksum: string;
+            /** Destination Schema Fingerprint */
+            destination_schema_fingerprint?: string | null;
+            /** Findings */
+            findings: components["schemas"]["ValidationFindingResource"][];
+            /** Offset */
+            offset: number;
+            /** Limit */
+            limit: number;
+            /** Total Findings */
+            total_findings: number;
+            /** Next Offset */
+            next_offset: number | null;
         } & {
             [key: string]: unknown;
         };
@@ -5121,6 +5306,7 @@ export interface operations {
                 offset?: string;
                 limit?: string;
                 branch?: string | null;
+                destination?: string | null;
             };
             header?: never;
             path?: never;
@@ -5141,13 +5327,110 @@ export interface operations {
                     "application/json": components["schemas"]["PackageCheckResource"];
                 };
             };
-            /** @description Validation Error */
+            /** @description Destination checks were requested with `branch` or `destination=true`: the checks that read no destination ran, and a destination check job was queued for a sync worker. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DestinationCheckQueuedResource"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    read_check_configs_checks__check_id__get: {
+        parameters: {
+            query?: {
+                offset?: string | null;
+                limit?: string | null;
+            };
+            header?: never;
+            path: {
+                check_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DestinationCheckResource"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -5328,6 +5611,7 @@ export interface operations {
                 offset?: string;
                 limit?: string;
                 branch?: string | null;
+                destination?: string | null;
             };
             header?: never;
             path: {
@@ -5344,16 +5628,61 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["ValidationReportResource"];
                 };
             };
-            /** @description Validation Error */
+            /** @description Destination checks were requested with `branch` or `destination=true`: the checks that read no destination ran, and a destination check job was queued for a sync worker. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DestinationCheckQueuedResource"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Unprocessable Content */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
         };
@@ -8507,6 +8836,98 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ReleasedCredentials"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    release_check_credentials_worker_destination_checks__check_id__credentials_post: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The secret bound by the trusted worker when it claimed this execution. */
+                "X-Sync-Claim-Proof": string;
+            };
+            path: {
+                check_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReleaseCredentialsRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReleasedCheckCredentials"];
                 };
             };
             /** @description Unauthorized */

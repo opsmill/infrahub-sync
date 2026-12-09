@@ -7,15 +7,21 @@ existing `_display` guard, so a control character is printed escaped.
 The records are the examples of contracts/sync-api.md "Failure record". contracts/cli.md gives
 the lines of a rejected write; the lines of a source failure follow the same pattern. The
 contract gives no line for `record` and `field`, so they are not checked here.
+
+The message of a failed write to a destination outside Sync (spec 036, FR-020) is checked on the
+error that the apply raises, against the test destination `peeringmanager`.
 """
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, ClassVar
 
 import pytest
+import requests
 
 from infrahub_sync.client import ResultsResource
+from infrahub_sync.plan.errors import OperationApplyFailedError, PeerNotFoundError, PlanArtifactError
+from infrahub_sync.plan.reader import load_plan_artifact
 from tests.cli.test_client_commands import (
     CHECKSUM,
     _invoke,
@@ -24,8 +30,13 @@ from tests.cli.test_client_commands import (
     _terminal,
     client,  # noqa: F401 - the fixture is used by name.
 )
+from tests.helpers.external_destination import SCHEMA_SNAPSHOT, InMemoryStore, StoredNode, write_error
+from tests.plan.ownership_fixtures import granted_ownership
+from tests.plan.test_external_destination_apply import _applier, _plan, _PlannedPeeringmanager
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+    from pathlib import Path
     from unittest.mock import MagicMock
 
 
@@ -178,6 +189,87 @@ def test_infrahub_message_is_printed_with_its_control_characters_made_visible(
     assert "Infrahub message: planned\\x1b[2J is not valid" in _block(output, "apply")
 
 
+_IXP_REFUSED_CAUSE = "The destination (peeringmanager) rejected a write to InfraIXP (HTTP 400)"
+_IXP_REFUSED_NEXT_ACTION = "Correct the source data or the configuration, then plan again."
+
+
+def _refused_ixp(answer: str) -> dict[str, Any]:
+    """The record of the second live run of spec 036 (T031): Peering Manager refused a create."""
+    return {
+        "stage": "apply",
+        "outcome": "ambiguous",
+        "error_type": "OperationApplyFailedError",
+        "cause_type": "HTTPError",
+        "failure_type": "destination_rejected_write",
+        "system": {"role": "destination", "adapter": "peeringmanager"},
+        "error_code": None,
+        "node_kind": "InfraIXP",
+        "attribute": None,
+        "infrahub_message": None,
+        "destination_response": answer,
+        "cause": _IXP_REFUSED_CAUSE,
+        "next_action": _IXP_REFUSED_NEXT_ACTION,
+    }
+
+
+def test_a_refused_write_prints_the_answer_of_the_destination(client: MagicMock) -> None:  # noqa: F811
+    answer = '{"local_autonomous_system":["This field is required."]}'
+
+    lines = _block(_failed_command(client, "apply", _refused_ixp(answer)), "apply")
+
+    assert lines == [
+        "apply failed: OperationApplyFailedError",
+        "failure type: destination_rejected_write (destination peeringmanager)",
+        f"cause: {_IXP_REFUSED_CAUSE}",
+        f"destination response: {answer}",
+        f"hint: {_IXP_REFUSED_NEXT_ACTION}",
+    ]
+
+
+def test_the_answer_of_the_destination_is_printed_with_its_control_characters_made_visible(
+    client: MagicMock,  # noqa: F811 - the imported fixture.
+) -> None:
+    output = _failed_command(client, "apply", _refused_ixp("bad\x1b[2J value"))
+
+    assert "\x1b" not in output
+    assert "destination response: bad\\x1b[2J value" in _block(output, "apply")
+
+
+def test_a_read_that_failed_validation_prints_its_cause_and_field(client: MagicMock) -> None:  # noqa: F811
+    """The first live run of spec 036 (T031): the cause names the kind, the field and the message."""
+    cause = (
+        "The destination (peeringmanager) could not be read: a record of kind InfraBGPPeerGroup failed the "
+        "validation of field status: Input should be a valid string (string_type)"
+    )
+    next_action = (
+        "Correct that InfraBGPPeerGroup data in peeringmanager, or ask an Adapter Manager to install an adapter "
+        "version that reads it, then plan again."
+    )
+    failure = {
+        "stage": "plan",
+        "outcome": "failed",
+        "error_type": "SideLoadError",
+        "cause_type": "ValidationError",
+        "failure_type": "internal_error",
+        "system": {"role": "destination", "adapter": "peeringmanager"},
+        "node_kind": "InfraBGPPeerGroup",
+        "field": "status",
+        "destination_response": None,
+        "cause": cause,
+        "next_action": next_action,
+    }
+
+    lines = _block(_failed_command(client, "plan", failure), "plan")
+
+    assert lines == [
+        "plan failed: SideLoadError",
+        "failure type: internal_error (destination peeringmanager)",
+        f"cause: {cause}",
+        "field: status",
+        f"hint: {next_action}",
+    ]
+
+
 _CONTENDED_CAUSE = (
     "Sync run service-run-0 was writing to this configuration and held its write guard when this write's "
     "wait for the guard ended, so this write did not start and changed nothing"
@@ -247,3 +339,95 @@ def test_a_contended_write_whose_holder_write_ended_prints_how_to_release_the_gu
         f"hint: {_ENDED_NEXT_ACTION}",
     ]
     assert "wait for it to finish" not in output
+
+
+# Spec 036 T024 (FR-020, contracts/failure-types.md "Message"): the message of a failed write to a
+# destination outside Sync names the destination adapter, the HTTP status code, the exception type
+# and the operation, and holds no text of an exception that Sync does not define.
+
+_ADAPTER_CANARY = "pm-token-0b7c9e2f4a6d"
+_RESPONSE_BODY = '{"asn": ["autonomous system with this ASN already exists."]}'
+
+
+class _AdapterRefusalError(PlanArtifactError):
+    """A refusal that an adapter outside Sync defines, whose text holds a token."""
+
+    next_action = "Fix the destination, then plan again."
+
+
+def _failed_apply(tmp_path: Path, write_failure: Callable[[], Exception]) -> tuple[str, str]:
+    """Plan and apply against the test destination `peeringmanager`; return the message and the failed operation."""
+
+    class _Failing(_PlannedPeeringmanager):
+        shared_store = InMemoryStore()
+        snapshot = SCHEMA_SNAPSHOT
+        instances: ClassVar[list[_PlannedPeeringmanager]] = []
+
+    # The autonomous system that the plan updates, as in `tests/plan/test_external_destination_apply.py`.
+    _Failing.shared_store.nodes[_Failing.shared_store.new_id()] = StoredNode(
+        kind="InfraAutonomousSystem", identity={"asn": 64501}, attributes={"asn": 64501, "name": "Old name"}
+    )
+    _Failing.write_failure = write_failure
+    instance, run_dir = _plan(tmp_path, _Failing)
+    manifest = load_plan_artifact(run_dir).manifest
+    with pytest.raises(OperationApplyFailedError) as failed:
+        _applier(instance, tmp_path).apply_plan(ownership=granted_ownership(), expected_checksum=manifest.plan_checksum)
+    failed_operation = failed.value.apply_record.failed_operation
+    assert failed_operation is not None
+    return str(failed.value), failed_operation
+
+
+def test_a_failed_http_write_names_the_destination_the_status_the_type_and_the_operation(tmp_path: Path) -> None:
+    message, operation = _failed_apply(
+        tmp_path, lambda: write_error(422, wrapped=True, text=f"token={_ADAPTER_CANARY} body={_RESPONSE_BODY}")
+    )
+
+    assert f"Applying operation {operation!r} of run" in message
+    assert "peeringmanager answered HTTP 422 (PeeringmanagerWriteError)." in message
+    assert message.count(operation) == 1
+    assert _ADAPTER_CANARY not in message
+    assert _RESPONSE_BODY not in message
+    assert "already exists" not in message
+
+
+@pytest.mark.parametrize("status", [401, 403, 503])
+def test_a_failed_httpx_write_names_the_destination_and_not_the_address_of_the_request(
+    tmp_path: Path, status: int
+) -> None:
+    """A 401 or 403 of `peeringmanager` is not described as Infrahub's refusal."""
+    message, operation = _failed_apply(tmp_path, lambda: write_error(status, client="httpx"))
+
+    assert f"Applying operation {operation!r} of run" in message
+    assert f"peeringmanager answered HTTP {status} (HTTPStatusError)." in message
+    assert message.count(operation) == 1
+    assert "Infrahub" not in message
+    assert "peering-manager.invalid" not in message
+
+
+def test_a_sync_error_raised_by_a_destination_outside_sync_renders_only_its_type_name(tmp_path: Path) -> None:
+    """A `PlanArtifactError` of Sync with no HTTP status in its cause chain: its text can hold what the destination answered."""
+    message, _operation = _failed_apply(
+        tmp_path, lambda: PeerNotFoundError(f"no peer for token={_ADAPTER_CANARY} body={_RESPONSE_BODY}")
+    )
+
+    assert "a destination failure (PeerNotFoundError)" in message
+    assert _ADAPTER_CANARY not in message
+    assert _RESPONSE_BODY not in message
+
+
+@pytest.mark.parametrize(
+    ("write_failure", "type_name"),
+    [
+        pytest.param(lambda: requests.ReadTimeout(f"timed out, token={_ADAPTER_CANARY}"), "ReadTimeout", id="timeout"),
+        pytest.param(
+            lambda: _AdapterRefusalError(f"refused: token={_ADAPTER_CANARY}"), "_AdapterRefusalError", id="refusal"
+        ),
+    ],
+)
+def test_an_exception_that_sync_does_not_define_renders_only_its_type_name(
+    tmp_path: Path, write_failure: Callable[[], Exception], type_name: str
+) -> None:
+    message, _operation = _failed_apply(tmp_path, write_failure)
+
+    assert f"a destination failure ({type_name})" in message
+    assert _ADAPTER_CANARY not in message
