@@ -1,0 +1,36 @@
+dev/specs/docs/integrations-peering-manager.checks.md
+  s_902467517a6b7a::t_9768b1cb8f181d 21,34,46,86-89,104,112,132
+  s_902467517a6b7a::t_3570df11b1032d 1-20,22-33,35-45,47-81,83-85,90-103,105-111,113-131,133-143
+  s_902467517a6b7a::t_77a3aa386bd7ca 82
+dev/specs/docs/integrations-peering-manager.md
+  s_902467517a6b7a::t_77a3aa386bd7ca 296-301
+  s_902467517a6b7a::t_82c44cd26f5ca7 464-550
+  s_902467517a6b7a::t_a9d00e5b339767 234-236,331-333,368-369
+docs/docs/integrations/peering-manager.mdx
+  s_902467517a6b7a::t_59a6fe145f92fc 9
+  s_902467517a6b7a::t_d03edf4c4f3eb2 138
+  s_902467517a6b7a::t_9ffb02b41399a8 35
+  s_902467517a6b7a::t_9755179616b825 163
+  s_902467517a6b7a::t_5cf08a2dfe6fb5 17
+  s_902467517a6b7a::t_8923464244495d 5,7,11,13,15,19,21,23,25,27-30,32-34,37,39,41-48,50,52,54,57,60,62,80-92,95,97,99-101,103-108,110,112,114,116,119-120,127,129-133,136-137,139-162,164,166-180,182,184
+  s_902467517a6b7a::t_a62fae03468e5b 165
+  s_902467517a6b7a::t_7d212b28b9a3f3 64
+dev/specs/docs/integrations-peering-manager.pr.md
+  s_902467517a6b7a::t_2f4cfddadc26e5 1-70
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "da613dcbdbba3a9960eac1b6fc66e735c5c4e4b2",
+  "prompts": {},
+  "sessions": {
+    "s_902467517a6b7a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c2d4ca53-1788-4aa1-8861-dfc9f654507c",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
