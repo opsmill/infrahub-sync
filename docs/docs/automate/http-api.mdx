@@ -1,0 +1,150 @@
+---
+title: Call the Sync HTTP API
+description: Start a sync over HTTP, follow it to its end and retry a request without starting a second sync.
+---
+
+A change-management tool, a CI pipeline or a service written in a language other than Python can start a sync, follow it to its end and apply a reviewed plan by sending requests to the Sync HTTP API. The routes are under `/api` at the address of the Sync service, and they are the same routes that the web interface, the CLI and the Python client call. A sync that you start over HTTP is listed with the same details in all of them.
+
+Choose the HTTP API for code in a language other than Python, or for a tool that sends HTTP requests, such as a CI step. For Python code, [the Python client](./python-client.mdx) adds typed results and waiting.
+
+{/* TODO: confirm with the product owner that this is the choice to state between the HTTP API and the Python client (recommendation based on the capabilities page). */}
+
+The service publishes interactive documentation at `/api/docs` and an OpenAPI description at `/api/openapi.json`. Open `/api/docs` and select **Authorize** to try a request before you write code.
+
+This page follows one sync. [The HTTP API reference](../reference/sync-http-api.mdx) lists every route, field, status and error code.
+
+## Sign in and keep the token private
+
+Every request except `POST /auth/sign-in`, `GET /health` and `GET /version` sends `Authorization: Bearer <token>`. A script uses an API token that an account created. A person gets a session token by signing in with the account name and password. [The HTTP API reference](../reference/sync-http-api.mdx#accounts-and-api-tokens) describes accounts and API tokens.
+
+The account behind the token decides what the request can do, and the service records the account on each change. Every account except `worker` can plan, verify, sync, apply, resume and cancel the runs of every account.
+
+{/* TODO: confirm that pull request 466 (every account can verify, apply, resume and cancel any run) ships in 3.0 before this paragraph is final. Who can supply it: the maintainers. */}
+
+A token on a command line is visible to every process on the host while the request runs. Put the header in a private `curl` configuration file instead, and put the address in a variable. The examples below use `$SYNC_URL` for the address and `$CURL_CONFIG` for the file:
+
+```bash
+export SYNC_URL=http://127.0.0.1:8001
+umask 077
+CURL_CONFIG=$(mktemp)
+# printf is a shell builtin, so the token reaches no process argument list.
+printf 'header = "Authorization: Bearer %s"\n' "$SYNC_API_TOKEN" > "$CURL_CONFIG"
+```
+
+A Docker Compose installation publishes the Sync API on port `8001` by default. A service started from source listens on `8000`. Remove the file when you finish: `rm -f "$CURL_CONFIG"`.
+
+## Check the service
+
+`GET /api/health` needs no token. It answers `200` when the service and its workers are healthy and `503` with the same report when they are not:
+
+```bash
+curl -sS "$SYNC_URL/api/health"
+```
+
+## Find the sync configuration
+
+List the registered sync configurations, then the versions of the one that you want to run:
+
+```bash
+curl -sS --config "$CURL_CONFIG" "$SYNC_URL/api/configs"
+curl -sS --config "$CURL_CONFIG" "$SYNC_URL/api/configs/$CONFIG_ID/versions"
+```
+
+A run names a configuration by its `config_id` and one `registry_version`.
+
+## Create a plan
+
+A plan lists what a sync would create and update. Create one with `POST /runs`. The service answers `202` and returns the `run_id`, which identifies every later stage and result:
+
+```bash
+curl -sS --config "$CURL_CONFIG" --request POST "$SYNC_URL/api/runs" \
+  --header "Idempotency-Key: plan-inventory-2026-08-10" \
+  --header "Content-Type: application/json" \
+  --data '{
+    "operation": "plan",
+    "config_id": "'"$CONFIG_ID"'",
+    "registry_version": 1,
+    "reason": "review inventory changes"
+  }'
+```
+
+`branch` and `confirm_writes` are also accepted. Read the run until its phase is `planned`:
+
+```bash
+curl -sS --config "$CURL_CONFIG" "$SYNC_URL/api/runs/$RUN_ID"
+```
+
+Then read the plan for its checksum, and the records that it leaves out:
+
+```bash
+curl -sS --config "$CURL_CONFIG" "$SYNC_URL/api/runs/$RUN_ID/plan"
+curl -sS --config "$CURL_CONFIG" "$SYNC_URL/api/runs/$RUN_ID/plan/left-out"
+```
+
+## Verify and apply the plan
+
+Verify runs, against the destination, every check that apply runs before its first write, and writes nothing:
+
+```bash
+curl -sS --config "$CURL_CONFIG" --request POST "$SYNC_URL/api/runs/$RUN_ID/verify" \
+  --header "Idempotency-Key: verify-$RUN_ID" \
+  --header "Content-Type: application/json" \
+  --data '{"reason": "verify the reviewed plan"}'
+```
+
+Apply the plan with the checksum that you read. `confirm_writes` must be `true`. When the plan leaves out records (`summary.left_out` is greater than 0), the request must also carry `"confirm_left_out": true`, the confirmation that a person reviewed them. Without it the service answers `409 left-out-confirmation-required` before any write:
+
+```bash
+curl -sS --config "$CURL_CONFIG" --request POST "$SYNC_URL/api/runs/$RUN_ID/apply" \
+  --header "Idempotency-Key: apply-$RUN_ID" \
+  --header "Content-Type: application/json" \
+  --data '{
+    "expected_checksum": "'"$PLAN_CHECKSUM"'",
+    "confirm_writes": true,
+    "reason": "plan reviewed by the automation owner"
+  }'
+```
+
+To create and apply a plan in one request, send `"operation": "sync"` and `"confirm_writes": true` to `POST /runs`. A one-step sync that stops because the plan leaves out records ends with the phase `planned`. Apply it once, with the plan checksum and `"confirm_left_out": true`.
+
+Read the run until it ends, then read the result:
+
+```bash
+curl -sS --config "$CURL_CONFIG" "$SYNC_URL/api/runs/$RUN_ID/results"
+```
+
+## Retry with an idempotency key
+
+Every request that changes something needs an `Idempotency-Key` header. Sign-in and the token and password routes do not. When an answer is lost, send the exact same request again, with the same key, the same target and the same body:
+
+- The service returns the stored status and body, and does not make the change a second time.
+- The same key with another body returns `409 idempotency-conflict`. Do not change the body, including `reason`, while you retry. Use a new key for a new action.
+- The same key while the first request is still running returns `409 idempotency-in-progress`.
+- After a restart of the Sync API, a retry can answer `409 idempotency-in-progress` for up to 15 minutes. After that, the retry runs as a first attempt.
+
+A retry of `plan`, `sync`, `verify`, `apply` and `resume` finds the same flow run, so no second run, stage or write starts.
+
+## One write for each sync
+
+The first confirmed apply, or the first `sync` in one step, uses the only write that the run has, even when it fails. To write again after a failure, create and review a new plan. A one-step `sync` that stops because the plan leaves out records does not use the write, so one apply is still accepted for that run.
+
+While one write or stage is in flight, another request on the run is refused with `409 run-execution-conflict`. A request stays unresolved until the service has stored a response for it. If your process stops before it reads the reply and you never send the key again, that run cannot accept another stage. Create a new plan or sync run instead.
+
+A sync whose apply was interrupted is not covered here. See [recover a failed sync](../deploy/observe/day-2-operations.mdx#recover-from-a-write-with-an-unknown-outcome).
+
+## Handle errors
+
+Every error answer has a `code` and a `status`. Branch on the code. {/* TODO: confirm that the error codes of the HTTP API are a stable contract for callers; no source says so (the source states it for validation findings only). Who can supply it: the product owner. */}
+
+## What Infrahub Sync does for you
+
+- It stores a digest of each idempotency key, never the key, and replays the stored answer to an exact retry.
+- It checks the saved plan again before the first write.
+- It records the account, the reason and the outcome of each accepted change and each refusal.
+- It does not retry a write by itself after an uncertain result.
+
+## Next steps
+
+- [HTTP API reference](../reference/sync-http-api.mdx) lists every route, field, status and error code.
+- [Script syncs with the Python client](./python-client.mdx) shows the same sync in Python.
+- [Recover a failed sync](../deploy/observe/day-2-operations.mdx#recover-from-a-write-with-an-unknown-outcome) covers an apply that stopped before it finished.
