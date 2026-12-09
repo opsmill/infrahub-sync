@@ -1,0 +1,22 @@
+dev/specs/036-write-non-infrahub-destinations/quickstart-results.md
+  s_0d23ea8744f689::t_56cc03be478b38 4-18
+  s_0d23ea8744f689::t_05a0858b12a7b8 405-544
+dev/specs/036-write-non-infrahub-destinations/tasks.md
+  s_0d23ea8744f689::t_d03585054b31f3 325-328
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "60c65f5e191dc590965cc2d93beab829f4c31ad9",
+  "prompts": {},
+  "sessions": {
+    "s_0d23ea8744f689": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5e430f5b-a0de-4ff1-8af8-4f2a92870eaa",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
