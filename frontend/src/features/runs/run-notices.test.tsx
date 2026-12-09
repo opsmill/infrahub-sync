@@ -58,7 +58,7 @@ it("shows the answer as text and never renders it as markup or code", () => {
 
   const { container } = show(refusedRun(answer));
 
-  expect(screen.getByText(answer)).toBeTruthy();
+  expect(screen.getByText(answer).closest("code")).toBeNull();
   expect(container.querySelector("img")).toBeNull();
   expect(container.querySelector("b")).toBeNull();
   expect([...container.querySelectorAll("code")].some((c) => c.textContent === "rm -rf")).toBe(

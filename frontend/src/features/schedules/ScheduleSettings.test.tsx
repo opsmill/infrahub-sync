@@ -6,7 +6,7 @@ import {
   createRouter,
   RouterProvider,
 } from "@tanstack/react-router";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 
 // Node's Request needs an origin for the browser client's relative API URLs.
@@ -20,6 +20,7 @@ vi.hoisted(() => {
 });
 
 import { queryClient } from "#/api/client";
+import { configVersionQuery } from "#/api/queries";
 import { clearToken, getToken, setToken } from "#/api/token";
 import type { Schedule } from "#/api/types";
 
@@ -74,6 +75,12 @@ function show(destination: Record<string, unknown> | null) {
   );
 }
 
+/** Waits until the read of the schedule's version has its answer, so the label is the final one. */
+async function versionRead(status: "success" | "error") {
+  const { queryKey } = configVersionQuery("to-pm", 1);
+  await waitFor(() => expect(queryClient.getQueryState(queryKey)?.status).toBe(status));
+}
+
 afterEach(() => {
   cleanup();
   clearToken(getToken());
@@ -90,12 +97,15 @@ it("names a destination without branches that the schedule writes directly", asy
 
 it("keeps Default branch for Infrahub", async () => {
   show({ name: "infrahub", settings: { url: "http://infrahub-server:8000" } });
+  await versionRead("success");
 
   expect(await screen.findByText("Default branch")).toBeTruthy();
+  expect(screen.queryByText(/Writes directly/)).toBeNull();
 });
 
 it("keeps the stored write target when the version cannot be read", async () => {
   show(null);
+  await versionRead("error");
 
   expect(await screen.findByText("Default branch")).toBeTruthy();
 });
