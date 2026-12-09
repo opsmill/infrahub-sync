@@ -45,6 +45,7 @@ if TYPE_CHECKING:
     from infrahub_sync.product_store.adapter_versions import Sql
     from infrahub_sync.product_store.models import AdapterVersion
     from infrahub_sync.product_store.store import _Cursor
+    from infrahub_sync.product_store.worker_readiness import WorkerReadiness
 
 __all__ = [
     "ADAPTERS_CHANNEL",
@@ -53,6 +54,7 @@ __all__ = [
     "AdapterAction",
     "AdapterOverview",
     "AdapterOverviewPage",
+    "AdapterRemoval",
     "AdapterVersionActiveError",
     "HistoryEntry",
     "HistoryFinding",
@@ -644,6 +646,20 @@ def expire_sources(
         removed = mark_removed(cursor, sql, version, actor=EXPIRY_ACTOR, now=now)
         changes.append(AdapterVersionChange(removed, "removed"))
     return tuple(changes)
+
+
+@dataclass(frozen=True)
+class AdapterRemoval:
+    """What the transaction of a removal wrote and read, from which the answer of the removal is built (spec 037).
+
+    The answer of the route shows the version, whether it is active and how many sync workers
+    have it ready. The transaction reads the active version and the readiness rows with its own
+    cursor, so the builder of the answer makes no store call while the transaction is open.
+    """
+
+    change: AdapterVersionChange
+    active_version: str | None
+    readiness: tuple[WorkerReadiness, ...]
 
 
 def remove_kept_version(  # pylint: disable=too-many-arguments

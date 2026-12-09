@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ast
 import json
+from contextlib import suppress
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from pathlib import Path
@@ -151,6 +152,7 @@ def test_configuration_routes_use_the_injected_projection_for_services_receipts_
     replayed = client.post("/configs", headers=headers, json=body)
     config_id = registered.json()["configuration"]["config_id"]
     listed = client.get("/configs", headers={"Authorization": f"Bearer {bearer}"})
+    shown = client.get(f"/configs/{config_id}", headers={"Authorization": f"Bearer {bearer}"})
     validated = client.post(
         f"/configs/{config_id}/versions/1/validate",
         headers={"Authorization": f"Bearer {bearer}"},
@@ -158,12 +160,12 @@ def test_configuration_routes_use_the_injected_projection_for_services_receipts_
 
     assert registered.status_code == replayed.status_code == 201
     assert replayed.json() == registered.json()
-    assert listed.status_code == validated.status_code == 200
+    assert listed.status_code == shown.status_code == validated.status_code == 200
     assert {
         "reserve_mutation",
         "claim_mutation",
         "create_configuration",
-        "complete_mutation",
+        "lookup_mutation",
         "list_configuration_page",
         "lookup_configuration",
         "lookup_configuration_version",
@@ -286,7 +288,7 @@ def test_configuration_http_provider_errors_preserve_storage_and_internal_famili
         "reserve_mutation",
         "claim_mutation",
         "release_mutation",
-        "complete_mutation",
+        "lookup_mutation",
         "record_audit",
     ],
 )
@@ -468,25 +470,28 @@ def test_configuration_mutation_audits_accepted_replayed_and_refused_idempotency
 
 
 @pytest.mark.parametrize(
-    ("error_type", "status", "released"),
+    ("error_type", "status"),
     [
-        (configs_service.ConfigsRequestError, 400, True),
-        (configs_service.ConfigsValidationError, 422, True),
-        (configs_service.ConfigsNotFoundError, 404, True),
-        (configs_service.ConfigsStorageError, 503, False),
-        (configs_service.ConfigsInternalError, 503, False),
-        (configs_service.ConfigsError, 503, False),
-        (_UnknownConfigsError, 503, False),
+        (configs_service.ConfigsRequestError, 400),
+        (configs_service.ConfigsValidationError, 422),
+        (configs_service.ConfigsNotFoundError, 404),
+        (configs_service.ConfigsStorageError, 503),
+        (configs_service.ConfigsInternalError, 503),
+        (configs_service.ConfigsError, 503),
+        (_UnknownConfigsError, 503),
     ],
 )
-def test_configuration_mutation_releases_only_proven_pre_effect_error_families(
+def test_configuration_mutation_releases_its_receipt_on_every_error_family(
     tmp_path: Path,
     error_type: type[configs_service.ConfigsError],
     *,
     status: int,
-    released: bool,
 ) -> None:
-    """Only declared pre-effect families make a configuration receipt retryable."""
+    """Every refusal releases the receipt, so the same key runs again at once (spec 037, research R4).
+
+    The write stores the answer in its own transaction, so a failure has stored nothing that a
+    retry could repeat.
+    """
     bearer = "admin-token-canary-0003"
     resolver = seed_accounts(
         local_product_projection(tmp_path), {"admin": {"token": bearer, "administrator": True}}
@@ -530,17 +535,15 @@ def test_configuration_mutation_releases_only_proven_pre_effect_error_families(
 
     assert refused.status_code == status
     assert reserved is not None
-    assert reserved.state == ("reserved" if released else "processing")
-    assert retry.status_code == (status if released else 409)
-    assert service.calls == (2 if released else 1)
-    assert [event.outcome for event in projection.audit_events()] == (
-        ["unavailable", "unavailable"] if released else ["unavailable", "refused-idempotency-in-progress"]
-    )
+    assert reserved.state == "reserved"
+    assert retry.status_code == status
+    assert service.calls == 2
+    assert [event.outcome for event in projection.audit_events()] == ["unavailable", "unavailable"]
     assert all(bearer not in event.model_dump_json() for event in projection.audit_events())
 
 
-def test_post_commit_readback_failure_blocks_same_key_retry_without_a_second_configuration(tmp_path: Path) -> None:
-    """Contain an unknown post-commit outcome; this is not crash recovery or exactly-once execution."""
+def test_post_commit_readback_failure_replays_the_stored_answer_without_a_second_configuration(tmp_path: Path) -> None:
+    """A read of the configuration after the commit fails: the first attempt answers what is stored (spec 037)."""
     projection = local_product_projection(tmp_path)
     writes = 0
 
@@ -570,20 +573,20 @@ def test_post_commit_readback_failure_blocks_same_key_retry_without_a_second_con
         "reason": "prove conservative containment",
     }
 
-    with pytest.raises(ConfigurationAPIError) as first:
-        routes.mutate(**request)
-    with pytest.raises(ServiceAPIError) as retry:
-        routes.mutate(**request)
+    first = routes.mutate(**request)
+    first_outcomes = sorted(event.outcome for event in projection.audit_events())
+    status, body = routes.mutate(**request)
 
     receipt = projection.lookup_mutation("admin", sha256(b"post-commit-readback-failure").hexdigest()).value
-    assert first.value.status == 503
-    assert first.value.family == "storage"
-    assert retry.value.code == "idempotency-in-progress"
     assert receipt is not None
-    assert receipt.state == "processing"
+    assert receipt.state == "accepted"
+    assert first == (receipt.response_status, receipt.response_body)
+    assert (status, body) == first
+    assert status == 201
     assert writes == 1
     assert len(projection.list_configurations()) == 1
-    assert [event.outcome for event in projection.audit_events()] == ["unavailable", "refused-idempotency-in-progress"]
+    assert first_outcomes == ["accepted"]
+    assert sorted(event.outcome for event in projection.audit_events()) == ["accepted", "replayed"]
 
 
 def test_concurrent_configuration_mutation_does_not_invoke_service_twice(tmp_path: Path) -> None:
@@ -632,7 +635,13 @@ def test_concurrent_configuration_mutation_does_not_invoke_service_twice(tmp_pat
             reason="test concurrent receipt",
         )
 
-    first = Thread(target=mutate)
+    def first_mutate() -> None:
+        # The double stores no answer, so the first request ends with `503 internal`; only the
+        # number of service calls matters here.
+        with suppress(ConfigurationAPIError):
+            mutate()
+
+    first = Thread(target=first_mutate)
     first.start()
     assert started.wait(timeout=5)
     with pytest.raises(ServiceAPIError) as raised:

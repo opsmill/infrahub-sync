@@ -24,7 +24,7 @@ from infrahub_sync.execution import Operation  # noqa: TC001 - Pydantic resolves
 from infrahub_sync.plan.identity import OPERATION_ID_PATTERN
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
+    from collections.abc import Callable, Iterable, Sequence
 
 _IDENTIFIER_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
 # A schedule's generated identifier: ``s-`` and 32 hexadecimal characters.
@@ -1687,3 +1687,32 @@ class LookupResult(Generic[T]):
         if (self.value is None) is (self.reason is None):
             msg = "a lookup result requires exactly one of value or reason"
             raise ValueError(msg)
+
+
+@dataclass(frozen=True, slots=True)
+class ReceiptAnswer(Generic[T]):
+    """The answer that a store write saves on its claimed receipt, in the write's own transaction (spec 037).
+
+    The write checks at the start of its transaction that the receipt is still ``processing``
+    with ``claimed_at``, the claim time that ``claim_mutation`` returned, and stores the
+    answer at its end. A newer attempt that reclaimed the receipt makes the write raise
+    ``ReceiptClaimLostError`` and roll back.
+
+    ``body_for`` builds the answer body from the value that the transaction wrote, such as
+    the stored credential. It runs inside the open transaction, so it must make no store call:
+    another store call opens another connection, which does not see the uncommitted row. When
+    the answer needs more than the written value, the store method reads it with its own
+    cursor and passes it in.
+
+    ``status_for``, when set, gives the status from the written value in place of ``status``,
+    for a request whose status depends on what the transaction found: an adapter install
+    answers ``201`` when the active version changed and ``200`` otherwise. The same rule as
+    ``body_for`` applies.
+    """
+
+    receipt_id: str
+    claimed_at: str
+    status: int
+    body_for: Callable[[T], Mapping[str, Any]]
+    events: Sequence[AuditEvent] = ()
+    status_for: Callable[[T], int] | None = None

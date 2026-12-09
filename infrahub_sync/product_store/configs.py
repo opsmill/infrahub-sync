@@ -24,7 +24,7 @@ from __future__ import annotations
 import json
 import re
 import sqlite3
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import wraps
 from typing import TYPE_CHECKING, Any, ClassVar, ParamSpec, TypeVar
 
@@ -80,6 +80,7 @@ from infrahub_sync.product_store.store import (
     DuplicateConfigurationError,
     ProductProjection,
     ProductStoreProviderError,
+    ReceiptClaimLostError,
 )
 
 if TYPE_CHECKING:
@@ -87,10 +88,12 @@ if TYPE_CHECKING:
     from datetime import datetime
 
     from infrahub_sync.product_store.models import (
+        AuditEvent,
         ConfigurationPage,
         ConfigurationSummary,
         ConfigurationVersion,
         ConfigurationVersionPage,
+        ReceiptAnswer,
     )
 
 
@@ -201,6 +204,16 @@ def _adapter_version_refusal(_error: ConfigurationAdapterChangedError) -> Config
 
 
 _ADAPTER_VERSION_REFUSALS = (ConfigurationAdapterChangedError,)
+
+
+class ConfigsClaimLostError(ConfigsError):
+    """A newer attempt with the same idempotency key claimed the receipt, so nothing was stored (spec 037).
+
+    The write of the registration checks the claim of the receipt in its transaction. The HTTP
+    service answers ``409 idempotency-in-progress``.
+    """
+
+    family: ClassVar[str] = "claim-lost"
 
 
 class ConfigsStorageError(ConfigsError):
@@ -797,6 +810,8 @@ def register(
     registered_without_validation: bool = False,
     secrets: Sequence[str] = (),
     declarations: DeclarationSource = PACKAGED_DECLARATIONS,
+    event_for: Callable[[ConfigurationVersion], AuditEvent] | None = None,
+    answer: ReceiptAnswer[tuple[ConfigurationVersion, ConfigurationSummary]] | None = None,
 ) -> RegisteredConfiguration:
     """Register a brand-new declared configuration and return it with its first version.
 
@@ -813,11 +828,29 @@ def register(
     recorded (spec 031, FR-022). A source whose adapter has no active version is refused with
     ``missing-adapter`` (FR-025). ``declarations`` gives the declaration of the destination
     adapter. Without it, the declarations stored in the Sync package are used.
+
+    ``event_for`` and ``answer`` reach the store write: the accepted event and the answer of
+    the request are stored in the transaction of the registration (spec 037). With ``answer``,
+    the configuration returned is the one that the transaction read to build the answer, and
+    nothing is read after the commit: a failed read would refuse a registration whose answer is
+    already stored.
+
+    Raises:
+        ConfigsClaimLostError: ``answer`` is set and a newer attempt claimed its receipt.
     """
     parsed = _parse(package)
     # Built once: the validation, the findings of a refusal and the transaction of the store
     # all read the same adapter version.
     source = projection.new_configuration_declarations(parsed.configuration.source.name, fallback=declarations)
+    answered: list[ConfigurationSummary] = []
+    if answer is not None:
+        body_for = answer.body_for
+
+        def recorded_body(written: tuple[ConfigurationVersion, ConfigurationSummary]) -> Mapping[str, Any]:
+            answered[:] = [written[1]]
+            return body_for(written)
+
+        answer = replace(answer, body_for=recorded_body)
     try:
         version = projection.create_configuration(
             parsed,
@@ -826,7 +859,11 @@ def register(
             registered_without_validation=registered_without_validation,
             secrets=secrets,
             declarations=source,
+            event_for=event_for,
+            answer=answer,
         )
+    except ReceiptClaimLostError as exc:
+        raise ConfigsClaimLostError(str(exc)) from None
     except CredentialConfigurationError as exc:
         raise _validation_refusal(exc, parsed, source, secrets) from None
     except _ADAPTER_VERSION_REFUSALS as exc:
@@ -835,7 +872,8 @@ def register(
         raise ConfigsNameInUseError(str(exc), config_id=exc.config_id, name=exc.name) from None
     except DuplicateConfigurationError as exc:
         raise ConfigsStorageError(str(exc)) from None
-    summary = projection.lookup_configuration(version.config_id).value
+    # The transaction committed, so the configuration that built the stored answer is current.
+    summary = answered[0] if answered else projection.lookup_configuration(version.config_id).value
     if summary is None:
         msg = f"configuration {version.config_id!r} was registered but cannot be read back"
         raise ConfigsStorageError(msg)
@@ -853,6 +891,8 @@ def create_version(
     registered_without_validation: bool = False,
     secrets: Sequence[str] = (),
     declarations: DeclarationSource = PACKAGED_DECLARATIONS,
+    event_for: Callable[[tuple[ConfigurationVersion, bool]], AuditEvent] | None = None,
+    answer: ReceiptAnswer[tuple[ConfigurationVersion, bool]] | None = None,
 ) -> RegisteredVersion:
     """Add one version to an existing configuration, or return the identical stored one.
 
@@ -866,8 +906,12 @@ def create_version(
     another adapter than the one of an earlier version (spec 031, FR-022). ``declarations`` gives the declaration of the destination
     adapter. Without it, the declarations stored in the Sync package are used.
 
+    ``event_for`` and ``answer`` reach the store write: the accepted event and the answer of
+    the request are stored in the transaction that adds or finds the version (spec 037).
+
     Raises:
         ConfigsAdapterVersionError: one of the refusals that the class names.
+        ConfigsClaimLostError: ``answer`` is set and a newer attempt claimed its receipt.
     """
     _require_argument_type(config_id, name="config_id", expected=str)
     parsed = _parse(package)
@@ -886,7 +930,11 @@ def create_version(
             registered_without_validation=registered_without_validation,
             secrets=secrets,
             declarations=source,
+            event_for=event_for,
+            answer=answer,
         )
+    except ReceiptClaimLostError as exc:
+        raise ConfigsClaimLostError(str(exc)) from None
     except CredentialConfigurationError as exc:
         raise _validation_refusal(exc, parsed, source, secrets) from None
     except _ADAPTER_VERSION_REFUSALS as exc:

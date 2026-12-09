@@ -1,3 +1,4 @@
+# pylint: disable=too-many-lines  # the configuration routes, their refusals and the receipts of their mutations
 """HTTP-only adapter for the shared configuration application service."""
 
 from collections.abc import Callable, Mapping, Sequence
@@ -34,9 +35,13 @@ from infrahub_sync.configuration.schema_validation import DestinationSchemaOptio
 from infrahub_sync.configuration.storage import UNSUPPORTED_STORE_REASON
 from infrahub_sync.plan.canonical import canonical_json_bytes
 from infrahub_sync.product_store import (
+    AuditEvent,
+    ConfigurationSummary,
+    ConfigurationVersion,
     MutationReceipt,
     ProductProjection,
     ProductStoreProviderError,
+    ReceiptAnswer,
     configs,
 )
 from infrahub_sync.product_store.models import MAX_REGISTRY_VERSION
@@ -94,6 +99,8 @@ _MAX_VALIDATION_FINDINGS_PAGE = 256
 # The refusal of a document that is not a mapping with string keys, or whose YAML aliases expand
 # past `_MAX_DOCUMENT_VALUES` values (`POST /configs/validate`).
 INVALID_PACKAGE_REASON = "invalid_package"
+# The message of `409 idempotency-in-progress`: another attempt with the same key holds the receipt.
+_IN_PROGRESS_MESSAGE = "the matching request is still being processed"
 # The refusal of a v2 `config.yml` sent where a configuration package is expected.
 V2_CONFIGURATION_REASON = "v2_configuration"
 V2_CONFIGURATION_MESSAGE = (
@@ -153,11 +160,11 @@ def _document_package(document: str) -> dict[str, Any]:
     try:
         value = yaml.safe_load(document)
     except (yaml.YAMLError, ValueError, RecursionError):
-        raise ConfigurationAPIError(400, "request", reason=INVALID_PACKAGE_REASON, proven_pre_effect=True) from None
+        raise ConfigurationAPIError(400, "request", reason=INVALID_PACKAGE_REASON) from None
     if type(value) is not dict or not value or not all(type(key) is str for key in value):  # pylint: disable=unidiomatic-typecheck
-        raise ConfigurationAPIError(400, "request", reason=INVALID_PACKAGE_REASON, proven_pre_effect=True)
+        raise ConfigurationAPIError(400, "request", reason=INVALID_PACKAGE_REASON)
     if not _within_document_value_limit(value):
-        raise ConfigurationAPIError(400, "request", reason=INVALID_PACKAGE_REASON, proven_pre_effect=True)
+        raise ConfigurationAPIError(400, "request", reason=INVALID_PACKAGE_REASON)
     return cast("dict[str, Any]", value)
 
 
@@ -165,7 +172,7 @@ def _registrable_document(document: str) -> dict[str, Any]:
     """Parse a package file's text for registration, refusing it as `POST /configs/validate` does."""
     content = _document_package(document)
     if _is_v2_configuration(content):
-        raise ConfigurationAPIError(422, "validation", reason=V2_CONFIGURATION_REASON, proven_pre_effect=True)
+        raise ConfigurationAPIError(422, "validation", reason=V2_CONFIGURATION_REASON)
     return content
 
 
@@ -178,13 +185,11 @@ class ConfigurationAPIError(Exception):
         family: str,
         *,
         reason: str | None = None,
-        proven_pre_effect: bool = False,
         details: dict[str, Any] | None = None,
     ) -> None:
         self.status = status
         self.family = family
         self.reason = reason
-        self.proven_pre_effect = proven_pre_effect
         # Set on a package that validation refused: `{"findings": [...]}` with the findings of
         # the package, and `{"credentials": [{"block", "name", "code", "fields"}]}` when it names
         # stored credentials which cannot serve their blocks. Neither holds a value.
@@ -291,12 +296,23 @@ class ConfigurationRoutes:
                     details={"config_id": error.config_id, "name": error.name},
                     secrets=self._secrets,
                 ) from None
-            # A test double of the service may not define the refusals of the adapter version.
+            # A test double of the service may not define the refusals of the adapter version,
+            # nor the lost claim of a receipt.
+            if error_type is getattr(self._service, "ConfigsClaimLostError", None):
+                # A newer attempt with the same key claimed the receipt; nothing was stored. The
+                # answer names the receipt, as the other services do (spec 037 contract).
+                answer = kwargs.get("answer")
+                raise ServiceAPIError(
+                    409,
+                    "idempotency-in-progress",
+                    _IN_PROGRESS_MESSAGE,
+                    mutation_id=None if answer is None else answer.receipt_id,
+                ) from None
             if error_type is getattr(self._service, "ConfigsAdapterVersionError", None):
                 # Nothing was stored. The message is redacted as every public message is.
                 raise ServiceAPIError(409, error.code, str(error), secrets=self._secrets) from None
             if error_type is self._service.ConfigsRequestError:
-                raise ConfigurationAPIError(400, "request", proven_pre_effect=True) from None
+                raise ConfigurationAPIError(400, "request") from None
             if error_type is self._service.ConfigsValidationError:
                 # The fixed reasons a refusal may name: the unsupported store, the removed
                 # credential format (spec 027, FR-021), and the codes of a named stored
@@ -310,11 +326,10 @@ class ConfigurationRoutes:
                     422,
                     "validation",
                     reason=reason,
-                    proven_pre_effect=True,
                     details=self._refusal_details(error.findings, error.stored_credentials),
                 ) from None
             if error_type is self._service.ConfigsNotFoundError:
-                raise ConfigurationAPIError(404, "not-found", reason=error.reason, proven_pre_effect=True) from None
+                raise ConfigurationAPIError(404, "not-found", reason=error.reason) from None
             if error_type is self._service.ConfigsStorageError:
                 raise ConfigurationAPIError(503, "storage") from None
             if error_type is self._service.ConfigsInternalError:
@@ -356,11 +371,14 @@ class ConfigurationRoutes:
         actor: str | None = None,
         reason: str | None = None,
         registered_without_validation: bool = False,
+        event_for: Callable[[ConfigurationVersion], AuditEvent] | None = None,
+        answer: ReceiptAnswer[tuple[ConfigurationVersion, ConfigurationSummary]] | None = None,
     ) -> RegisteredConfigurationResource:
         """Register a package and return its configuration and first version.
 
         ``actor`` and ``reason`` are recorded on the first version, with this server's
-        secrets redacted; ``registered_without_validation`` marks it.
+        secrets redacted; ``registered_without_validation`` marks it. ``event_for`` and
+        ``answer`` reach the transaction of the registration (spec 037).
         """
 
         result = self._call(
@@ -371,6 +389,8 @@ class ConfigurationRoutes:
             registered_without_validation=registered_without_validation,
             secrets=self._secrets,
             declarations=self._declarations,
+            event_for=event_for,
+            answer=answer,
         )
         return RegisteredConfigurationResource.model_validate(result, from_attributes=True)
 
@@ -382,13 +402,16 @@ class ConfigurationRoutes:
         actor: str | None = None,
         reason: str | None = None,
         registered_without_validation: bool = False,
+        event_for: Callable[[tuple[ConfigurationVersion, bool]], AuditEvent] | None = None,
+        answer: ReceiptAnswer[tuple[ConfigurationVersion, bool]] | None = None,
     ) -> RegisteredVersionResource:
         """Create or retrieve an identical registered configuration version.
 
         ``actor`` and ``reason`` are recorded on a created version, with this server's
         secrets redacted; ``registered_without_validation`` marks it. An identical stored
         version keeps its own values. The package is validated with the active version of the
-        adapter that its source names (spec 031, FR-022).
+        adapter that its source names (spec 031, FR-022). ``event_for`` and ``answer`` reach the
+        transaction that adds or finds the version (spec 037).
 
         Raises:
             ServiceAPIError: ``409 config-adapter-changed``. Nothing was stored.
@@ -402,6 +425,8 @@ class ConfigurationRoutes:
             registered_without_validation=registered_without_validation,
             secrets=self._secrets,
             declarations=self._declarations,
+            event_for=event_for,
+            answer=answer,
         )
         return RegisteredVersionResource.model_validate(result, from_attributes=True)
 
@@ -516,10 +541,10 @@ class ConfigurationRoutes:
         as the caller sent it, defaults filled, because its checksum is ``package_checksum``.
         """
         if (package is None) == (document is None):
-            raise ConfigurationAPIError(400, "request", proven_pre_effect=True)
+            raise ConfigurationAPIError(400, "request")
         content = _document_package(document) if document is not None else cast("dict[str, Any]", package)
         if _is_v2_configuration(content):
-            raise ConfigurationAPIError(422, "validation", reason=V2_CONFIGURATION_REASON, proven_pre_effect=True)
+            raise ConfigurationAPIError(422, "validation", reason=V2_CONFIGURATION_REASON)
         checked = self._call(
             self._service.check_package,
             package=content,
@@ -584,7 +609,7 @@ class ConfigurationRoutes:
         were given, and their retries still replay.
         """
         if (package is None) == (document is None):
-            raise ConfigurationAPIError(400, "request", proven_pre_effect=True)
+            raise ConfigurationAPIError(400, "request")
         now = datetime.now(UTC)
         fingerprinted = _mutation_fingerprint(
             resource_kind=resource_kind,
@@ -625,57 +650,64 @@ class ConfigurationRoutes:
                 assert stored.response_body is not None
                 self._audit(actor, operation, reason, "replayed", *_configuration_of(stored, stored.response_body))
                 return stored.response_status, stored.response_body
-        if not projection.claim_mutation(stored.receipt_id, secrets=self._secrets):
+        claimed_at = projection.claim_mutation(stored.receipt_id, secrets=self._secrets)
+        if claimed_at is None:
             self._audit(actor, operation, reason, "refused-idempotency-in-progress", *_configuration_of(receipt, None))
-            raise ServiceAPIError(409, "idempotency-in-progress", "the matching request is still being processed")
+            raise ServiceAPIError(409, "idempotency-in-progress", _IN_PROGRESS_MESSAGE, mutation_id=stored.receipt_id)
+        accepted = _AcceptedEvents(actor, operation, reason)
+        answered = False
         try:
             content = _registrable_document(document) if document is not None else cast("dict[str, Any]", package)
             if operation == "register-config":
-                result = self.register(
-                    content, actor=actor, reason=reason, registered_without_validation=registered_without_validation
+                self.register(
+                    content,
+                    actor=actor,
+                    reason=reason,
+                    registered_without_validation=registered_without_validation,
+                    event_for=accepted.registered,
+                    answer=ReceiptAnswer(
+                        receipt_id=stored.receipt_id, claimed_at=claimed_at, status=201, body_for=_registered_body
+                    ),
                 )
-                response_status = 201
-                event_type = CONFIG_REGISTERED
             else:
-                result = self.create_version(
+                self.create_version(
                     resource_id,
                     content,
                     actor=actor,
                     reason=reason,
                     registered_without_validation=registered_without_validation,
+                    event_for=accepted.version,
+                    answer=ReceiptAnswer(
+                        receipt_id=stored.receipt_id,
+                        claimed_at=claimed_at,
+                        status=201,
+                        body_for=_version_body,
+                        status_for=_version_status,
+                    ),
                 )
-                response_status = 201 if result.created else 200
-                event_type = CONFIG_VERSION_REGISTERED if result.created else CONFIG_VERSION_RETRIEVED
-        except ConfigurationAPIError as error:
-            if error.proven_pre_effect:
-                projection.release_mutation(stored.receipt_id, secrets=self._secrets)
+            answered = True
+        # The transaction of the write stores the answer and the accepted event on the receipt
+        # (spec 037, research R4). A failure therefore leaves one of two states: the transaction
+        # committed and the receipt is `accepted`, which the release does not change, or nothing
+        # was stored and the release lets the same key run again at once. A release with the
+        # claim time also leaves in place the claim of a newer attempt that reclaimed the receipt.
+        # The release is in `finally`, so a stop that is not an `Exception` frees the key too.
+        except ConfigurationAPIError:
             self._audit(actor, operation, reason, "unavailable", *_configuration_of(receipt, None))
             raise
         except ServiceAPIError as error:
-            # A name in use, and each refusal for the adapter version of the configuration, is
-            # given before anything is stored, so the same key can be sent again, for example
-            # after the package is renamed or after an install of its adapter.
-            projection.release_mutation(stored.receipt_id, secrets=self._secrets)
+            # A name in use, each refusal for the adapter version of the configuration, and a
+            # claim that a newer attempt took, are given before anything is stored, so the same
+            # key can be sent again, for example after the package is renamed or after an
+            # install of its adapter.
             self._audit(actor, operation, reason, f"refused-{error.code}", *_configuration_of(receipt, None))
             raise
-        response = jsonable_encoder(result)
-        config_id, registry_version = _configuration_of(receipt, response)
-        completed = projection.complete_mutation(
-            stored.receipt_id,
-            response_status=response_status,
-            response_body=response,
-            flow_run_id=None,
-            event=config_event(
-                event_type=event_type,
-                actor=actor,
-                operation=operation,
-                reason=reason,
-                outcome="accepted",
-                config_id=config_id,
-                registry_version=registry_version,
-            ),
-            secrets=self._secrets,
-        )
+        finally:
+            if not answered:
+                projection.release_mutation(stored.receipt_id, claimed_at=claimed_at, secrets=self._secrets)
+        completed = projection.lookup_mutation(stored.actor, stored.key_digest).value
+        assert completed is not None
+        assert completed.state == "accepted"
         assert completed.response_body is not None
         assert completed.response_status is not None
         return completed.response_status, completed.response_body
@@ -783,6 +815,58 @@ def _configuration_of(receipt: MutationReceipt, response: Mapping[str, Any] | No
     if receipt.resource_kind == "configuration":
         return receipt.resource_id, None
     return None, None
+
+
+class _AcceptedEvents:
+    """Build the accepted event of a configuration mutation from what its transaction wrote (spec 037).
+
+    The store writes the event in the transaction of the registration, where the configuration
+    and the version are known; a builder runs inside that transaction and makes no store call.
+    """
+
+    def __init__(self, actor: str, operation: str, reason: str | None) -> None:
+        self._actor = actor
+        self._operation = operation
+        self._reason = reason
+
+    def registered(self, version: ConfigurationVersion) -> AuditEvent:
+        """Return the event of a new configuration and its first version."""
+        return self._event(CONFIG_REGISTERED, version)
+
+    def version(self, written: tuple[ConfigurationVersion, bool]) -> AuditEvent:
+        """Return the event of a new version, or of a stored version that has the checksum of the package."""
+        version, created = written
+        return self._event(CONFIG_VERSION_REGISTERED if created else CONFIG_VERSION_RETRIEVED, version)
+
+    def _event(self, event_type: str, version: ConfigurationVersion) -> AuditEvent:
+        return config_event(
+            event_type=event_type,
+            actor=self._actor,
+            operation=self._operation,
+            reason=self._reason,
+            outcome="accepted",
+            config_id=version.config_id,
+            registry_version=version.registry_version,
+        )
+
+
+def _registered_body(written: tuple[ConfigurationVersion, ConfigurationSummary]) -> Mapping[str, Any]:
+    """Return the answer of a registration: the configuration and its first version."""
+    version, configuration = written
+    registered = configs.RegisteredConfiguration(configuration=configuration, version=version)
+    return jsonable_encoder(RegisteredConfigurationResource.model_validate(registered, from_attributes=True))
+
+
+def _version_body(written: tuple[ConfigurationVersion, bool]) -> Mapping[str, Any]:
+    """Return the answer of a version request: the version and whether this request created it."""
+    version, created = written
+    registered = configs.RegisteredVersion(version=version, created=created)
+    return jsonable_encoder(RegisteredVersionResource.model_validate(registered, from_attributes=True))
+
+
+def _version_status(written: tuple[ConfigurationVersion, bool]) -> int:
+    """Return ``201`` for a new version and ``200`` for a stored version with the checksum of the package."""
+    return 201 if written[1] else 200
 
 
 def configuration_router(routes: ConfigurationRoutes, authenticate: Any, idempotency_key: Any) -> APIRouter:

@@ -26,8 +26,12 @@ The order of the checks, each of which refuses the request and changes nothing:
 A version that is removed already, by an account or by the expiry task, answers ``200`` with its
 resource: nothing is written and no event is recorded.
 
-Idempotency: the request takes ``Idempotency-Key``. Its receipt stores the answer, so a repeat with
-the same key returns that answer. A refusal releases the receipt, so the same key can be sent again.
+Idempotency: the request takes ``Idempotency-Key``. The transaction that removes the version also
+stores the answer on the receipt (spec 037), so a repeat with the same key returns that answer, also
+after the process stopped before it answered. A refusal releases the receipt, so the same key can be
+sent again. A process that stops before the commit leaves the receipt claimed: once the claim is
+older than the reclaim age, a repeat claims it again and removes the version. A first attempt that
+reaches its transaction after such a reclaim writes nothing and answers ``409 idempotency-in-progress``.
 
 Audit: an accepted removal writes ``adapter.removed`` with the account and the reason, or no reason, in the
 transaction of the row. A refusal of the permission, of the reason or of the adapter version writes
@@ -46,18 +50,20 @@ from uuid import uuid4
 import structlog
 
 from infrahub_sync.plan.canonical import canonical_json_bytes
-from infrahub_sync.product_store import MutationReceipt
+from infrahub_sync.product_store import MutationReceipt, ReceiptAnswer, ReceiptClaimLostError
 from infrahub_sync.product_store.adapter_installs import AdapterVersionActiveError
 from infrahub_sync.product_store.adapter_versions import AdapterVersionNotFoundError
+from infrahub_sync.product_store.worker_readiness import ready_counts
 
 from .events import ADAPTER_REMOVAL_REFUSED, ADAPTER_REMOVED, adapter_event
 from .service import REASON_REFUSED_MESSAGE, ServiceAPIError, is_free_text
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Sequence
+    from collections.abc import Callable, Mapping, Sequence
     from datetime import datetime
 
     from infrahub_sync.product_store import AdapterVersion, AuditEvent
+    from infrahub_sync.product_store.adapter_installs import AdapterRemoval
     from infrahub_sync.product_store.adapter_versions import AdapterVersionChange
 
     from .adapter_models import AdapterVersionResource
@@ -91,14 +97,17 @@ class _Request:
 class AdapterRemovals:
     """The removal action of the adapter routes, over the product store of the service.
 
-    ``resource`` builds the answer of the routes for one adapter version, as the read route does.
+    ``resource`` builds the answer of the routes for one adapter version, as the read route does, from
+    the version, the active version of its adapter and the number of sync workers that have each
+    version ready. It makes no store call: it runs inside the transaction of the removal, which reads
+    what it needs.
     """
 
     def __init__(
         self,
         access: AccountAccess,
         *,
-        resource: Callable[[AdapterVersion], AdapterVersionResource],
+        resource: Callable[[AdapterVersion, str | None, Mapping[tuple[str, str, str], int]], AdapterVersionResource],
         secrets: Sequence[str] = (),
     ) -> None:
         self._access = access
@@ -144,12 +153,25 @@ class AdapterRemovals:
                 return existing.response_status, existing.response_body
         stored, _created = projection.reserve_mutation(receipt, secrets=self._secrets)
         _require_matching(stored, receipt)
-        if stored.state == "accepted" or not projection.claim_mutation(stored.receipt_id, secrets=self._secrets):
+        if stored.state == "accepted":
+            # The first attempt stored its answer after the lookup above (FR-005).
+            assert stored.response_status is not None
+            assert stored.response_body is not None
+            return stored.response_status, stored.response_body
+        claimed_at = projection.claim_mutation(stored.receipt_id, secrets=self._secrets)
+        if claimed_at is None:
             raise ServiceAPIError(409, "idempotency-in-progress", _IN_PROGRESS_MESSAGE, mutation_id=stored.receipt_id)
-        # The receipt is released on every exit before the answer exists, a stop that is not an
-        # `Exception` included, so a retry with the same key runs again instead of answering
-        # `409 idempotency-in-progress`. A stop after the write and before the receipt completes
-        # still leaves it in progress: issue 469.
+        answer = ReceiptAnswer(
+            receipt_id=stored.receipt_id,
+            claimed_at=claimed_at,
+            status=_REMOVED_STATUS,
+            body_for=self._answer_body,
+        )
+        # The receipt is released on every exit but an answer, a stop that is not an `Exception`
+        # included, so a retry with the same key runs again instead of answering
+        # `409 idempotency-in-progress` (issue 469). The release names the claim time: after the
+        # transaction that stored the answer the receipt is `accepted`, and after a lost claim a newer
+        # attempt holds it, so in both cases the release changes nothing.
         removed = False
         try:
             change = projection.remove_adapter_version(
@@ -158,9 +180,16 @@ class AdapterRemovals:
                 actor=principal.actor,
                 now=now,
                 event_for=_removed_event(request, now),
+                answer=answer,
                 secrets=self._secrets,
             )
             removed = True
+        except ReceiptClaimLostError:
+            # A newer attempt holds the receipt: the release in `finally` leaves its claim in place.
+            logger.warning("adapter removal claim lost", adapter=name, version=version, mutation_id=stored.receipt_id)
+            raise ServiceAPIError(
+                409, "idempotency-in-progress", _IN_PROGRESS_MESSAGE, mutation_id=stored.receipt_id
+            ) from None
         except AdapterVersionNotFoundError:
             raise self._refusal(request, 404, "adapter-version-not-found", _NOT_FOUND_MESSAGE) from None
         except AdapterVersionActiveError as error:
@@ -168,14 +197,8 @@ class AdapterRemovals:
             raise self._refusal(request, 409, "adapter-version-active", message) from None
         finally:
             if not removed:
-                projection.release_mutation(stored.receipt_id, secrets=self._secrets)
-        completed = projection.complete_mutation(
-            stored.receipt_id,
-            response_status=_REMOVED_STATUS,
-            response_body=self._resource(change.version).model_dump(mode="json"),
-            flow_run_id=None,
-            secrets=self._secrets,
-        )
+                projection.release_mutation(stored.receipt_id, claimed_at=claimed_at, secrets=self._secrets)
+        completed = projection.lookup_mutation(stored.actor, stored.key_digest).value
         logger.info(
             "adapter version removal answered",
             adapter=change.version.adapter_name,
@@ -183,9 +206,15 @@ class AdapterRemovals:
             sha256=change.version.sha256,
             outcome=change.outcome,
         )
+        assert completed is not None
         assert completed.response_status is not None
         assert completed.response_body is not None
         return completed.response_status, completed.response_body
+
+    def _answer_body(self, written: AdapterRemoval) -> dict[str, Any]:
+        """Build the answer body from what the transaction of the removal wrote and read; no store call."""
+        resource = self._resource(written.change.version, written.active_version, ready_counts(written.readiness))
+        return resource.model_dump(mode="json")
 
     def _refusal(
         self, request: _Request, status: int, code: str, message: str, *, details: dict[str, Any] | None = None

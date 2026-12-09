@@ -16,7 +16,12 @@ transaction; the store keeps the ciphertext only.
 Idempotency: a mutating request takes ``Idempotency-Key``. Its receipt stores the answer, the
 credential resource, which holds no value, and a keyed fingerprint of the request
 (``CredentialCipher.request_fingerprint``): an unkeyed digest of a short password could be
-reversed by trying candidates.
+reversed by trying candidates. The transaction of the change also stores the answer on the
+receipt (spec 037), so a repeat with the same key returns that answer, also after the process
+stopped before it answered, and a value change writes one revision, not two. A process that stops
+before the commit leaves the receipt claimed: once the claim is older than the reclaim age, a
+repeat claims it again and makes the change. A first attempt that reaches its transaction after
+such a reclaim writes nothing and answers ``409 idempotency-in-progress``.
 
 Audit: each accepted change writes one event in the transaction of the change
 (``credential.created``, ``credential.value_changed``, ``credential.updated``,
@@ -78,6 +83,8 @@ from infrahub_sync.product_store import (
     CredentialNameTakenError,
     CredentialUse,
     MutationReceipt,
+    ReceiptAnswer,
+    ReceiptClaimLostError,
     StoredCredential,
     StoredCredentialInvalidError,
     StoredCredentialNotFoundError,
@@ -113,7 +120,7 @@ from .service import ServiceAPIError, stored_version_refusal
 from .settings import ENCRYPTION_KEY_ENV
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Sequence
+    from collections.abc import Callable, Mapping, Sequence
     from datetime import datetime
 
     from pydantic import SecretStr
@@ -332,7 +339,7 @@ class CredentialActions:
             {"name": request.name, "description": request.description, **values},
         )
 
-        def act(now: datetime) -> StoredCredential:
+        def act(now: datetime, answer: ReceiptAnswer[StoredCredential]) -> StoredCredential:
             return self._access.projection.create_stored_credential(
                 name=request.name,
                 description=request.description,
@@ -341,6 +348,7 @@ class CredentialActions:
                 actor=principal.actor,
                 now=now,
                 event_for=_accepted(CREDENTIAL_CREATED, principal, CREATE_OPERATION, now),
+                answer=answer,
                 secrets=self._process_secrets,
             )
 
@@ -361,7 +369,7 @@ class CredentialActions:
         _require_field_set(values)
         mutation = _Mutation(principal, idempotency_key, SET_VALUE_OPERATION, name, dict(values))
 
-        def act(now: datetime) -> StoredCredential:
+        def act(now: datetime, answer: ReceiptAnswer[StoredCredential]) -> StoredCredential:
             return self._access.projection.change_stored_credential_value(
                 name=name,
                 fields=tuple(values),
@@ -369,6 +377,7 @@ class CredentialActions:
                 actor=principal.actor,
                 now=now,
                 event_for=_accepted(CREDENTIAL_VALUE_CHANGED, principal, SET_VALUE_OPERATION, now),
+                answer=answer,
                 secrets=self._process_secrets,
             )
 
@@ -387,13 +396,14 @@ class CredentialActions:
         self._require_safe_description(principal, DESCRIBE_OPERATION, name, request.description)
         mutation = _Mutation(principal, idempotency_key, DESCRIBE_OPERATION, name, {"description": request.description})
 
-        def act(now: datetime) -> StoredCredential:
+        def act(now: datetime, answer: ReceiptAnswer[StoredCredential]) -> StoredCredential:
             return self._access.projection.set_stored_credential_description(
                 name=name,
                 description=request.description,
                 actor=principal.actor,
                 now=now,
                 event_for=_accepted(CREDENTIAL_UPDATED, principal, DESCRIBE_OPERATION, now),
+                answer=answer,
                 secrets=self._process_secrets,
             )
 
@@ -412,14 +422,15 @@ class CredentialActions:
         cipher = self._require_cipher()
         mutation = _Mutation(principal, idempotency_key, DELETE_OPERATION, name, {})
 
-        def act(now: datetime) -> StoredCredential:
+        def act(now: datetime, answer: ReceiptAnswer[StoredCredential]) -> StoredCredential:
             return self._access.projection.delete_stored_credential(
                 name=name,
                 event_for=_accepted(CREDENTIAL_DELETED, principal, DELETE_OPERATION, now),
+                answer=answer,
                 secrets=self._process_secrets,
             )
 
-        return self._mutate(cipher, mutation, 204, act, answer=_no_content)
+        return self._mutate(cipher, mutation, 204, act, body_for=_no_content)
 
     # ------------------------------------------------------------------
     # Release to a worker
@@ -762,13 +773,16 @@ class CredentialActions:
         cipher: CredentialCipher,
         mutation: _Mutation,
         status: int,
-        act: Callable[[datetime], StoredCredential],
+        act: Callable[[datetime, ReceiptAnswer[StoredCredential]], StoredCredential],
         *,
-        answer: Callable[[StoredCredential], dict[str, Any]] | None = None,
+        body_for: Callable[[StoredCredential], Mapping[str, Any]] | None = None,
     ) -> tuple[int, dict[str, Any]]:
         """Run one change under its idempotency key and return its answer, or the stored answer of a repeat.
 
-        The answer is the credential resource, or what ``answer`` builds from the credential.
+        The answer is the credential resource, or what ``body_for`` builds from the credential; it
+        holds no value. ``act`` passes the answer to the store write, whose transaction stores it on
+        the receipt (spec 037); ``body_for`` runs inside that transaction and makes no store call. A
+        first attempt whose claim a newer attempt took answers ``409 idempotency-in-progress``.
         """
         projection = self._access.projection
         secrets = self._process_secrets
@@ -797,19 +811,46 @@ class CredentialActions:
                 return existing.response_status, existing.response_body
         stored, _created = projection.reserve_mutation(receipt, secrets=secrets)
         _require_matching(stored, receipt)
-        if stored.state == "accepted" or not projection.claim_mutation(stored.receipt_id, secrets=secrets):
+        if stored.state == "accepted":
+            # The first attempt stored its answer after the lookup above (FR-005).
+            assert stored.response_status is not None
+            assert stored.response_body is not None
+            return stored.response_status, stored.response_body
+        claimed_at = projection.claim_mutation(stored.receipt_id, secrets=secrets)
+        if claimed_at is None:
             raise ServiceAPIError(409, "idempotency-in-progress", _IN_PROGRESS_MESSAGE, mutation_id=stored.receipt_id)
+        answer = ReceiptAnswer(
+            receipt_id=stored.receipt_id,
+            claimed_at=claimed_at,
+            status=status,
+            body_for=body_for or _resource_answer,
+        )
+        # The receipt is released on every exit but an answer, a stop that is not an `Exception`
+        # included, so a retry with the same key runs again instead of answering
+        # `409 idempotency-in-progress` (issue 469). The release names the claim time: after the
+        # transaction that stored the answer the receipt is `accepted`, and after a lost claim a newer
+        # attempt holds it, so in both cases the release changes nothing.
+        answered = False
         try:
-            credential = act(now)
+            credential = act(now, answer)
+            answered = True
+        except ReceiptClaimLostError:
+            # A newer attempt holds the receipt: the release in `finally` leaves its claim in place.
+            logger.warning(
+                "credential change claim lost",
+                operation=mutation.operation,
+                credential=mutation.name,
+                mutation_id=stored.receipt_id,
+            )
+            raise ServiceAPIError(
+                409, "idempotency-in-progress", _IN_PROGRESS_MESSAGE, mutation_id=stored.receipt_id
+            ) from None
         except CredentialNameTakenError:
-            projection.release_mutation(stored.receipt_id, secrets=secrets)
             raise ServiceAPIError(409, "credential-exists", _EXISTS_MESSAGE.format(name=mutation.name)) from None
         except StoredCredentialNotFoundError:
-            projection.release_mutation(stored.receipt_id, secrets=secrets)
             raise _not_found(mutation.name) from None
         except CredentialInUseError as in_use:
             # The receipt is released, so the same key deletes once nothing names the credential.
-            projection.release_mutation(stored.receipt_id, secrets=secrets)
             raise ServiceAPIError(
                 409,
                 "credential-in-use",
@@ -818,24 +859,18 @@ class CredentialActions:
             ) from None
         except StoredCredentialInvalidError:
             # The checks above hold every rule of the store; this answers a rule added there later.
-            projection.release_mutation(stored.receipt_id, secrets=secrets)
             raise ServiceAPIError(422, "credential-fields-invalid", FIELDS_INVALID_MESSAGE) from None
-        except Exception:
-            projection.release_mutation(stored.receipt_id, secrets=secrets)
-            raise
-        completed = projection.complete_mutation(
-            stored.receipt_id,
-            response_status=status,
-            response_body=(answer or _resource_answer)(credential),
-            flow_run_id=None,
-            secrets=secrets,
-        )
+        finally:
+            if not answered:
+                projection.release_mutation(stored.receipt_id, claimed_at=claimed_at, secrets=secrets)
+        completed = projection.lookup_mutation(stored.actor, stored.key_digest).value
         logger.info(
             "credential changed",
             operation=mutation.operation,
             credential=credential.name,
             revision=credential.current_revision,
         )
+        assert completed is not None
         assert completed.response_status is not None
         assert completed.response_body is not None
         return completed.response_status, completed.response_body

@@ -248,6 +248,50 @@ A wait is not a failed run and does not count toward the five failed runs that s
 [ADR 0053](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/dev/adr/0053-a-waiting-scheduled-start-ends-its-flow-run-with-the-pause-signal.md)
 records why the flow does not return the state.
 
+### Mutation receipts and a retry after a stop
+
+A request that takes an `Idempotency-Key` reserves a mutation receipt (`reserve_mutation`).
+Every such request except a run start and the run actions (described at the end of this section)
+then claims the receipt (`claim_mutation`) before it changes anything. The claim sets the receipt
+to `processing` and returns the claim time. A retry with the same key and content receives the
+stored answer once the receipt is `accepted`. Three rules make a retry after a stop of the Sync
+API safe ([issue 469](https://github.com/opsmill/infrahub-sync/issues/469)):
+
+1. **The answer is stored with the change.** A store write that serves a request takes a
+   `ReceiptAnswer` (`product_store/models.py`): the receipt, its claim time, the status and a
+   function that builds the body from the written row. At the start of its transaction, the store
+   locks the receipt row and checks that the receipt is still `processing` with that claim time;
+   otherwise it raises `ReceiptClaimLostError` and writes nothing. At the end of the same
+   transaction, it stores the answer and the acceptance event, and sets the receipt to
+   `accepted`. A stop therefore leaves either the change with its answer, or neither.
+2. **An old claim can be claimed again.** `claim_mutation` also claims a receipt that has been
+   `processing` for longer than the reclaim age, `MUTATION_RECEIPT_RECLAIM_AGE` (15 minutes, a
+   parameter of the record store), and logs `mutation receipt reclaimed`. The new claim time
+   replaces the old one, so a first attempt that is still running fails the check of rule 1 when
+   it reaches its transaction, and answers `409 idempotency-in-progress` with the `mutation_id`
+   of the receipt. The claim time is written in UTC with microseconds, so text order is time
+   order on SQLite and PostgreSQL.
+3. **A failure of a claimed request releases the receipt.** Every service except run requests
+   and run cancel, which follow their own path (see below), calls `release_mutation` with its claim
+   time in a `finally` block unless the answer was stored, so an error or a stop that is not an
+   `Exception` inside a running process lets the same key run again at once. The release returns
+   the receipt to `reserved` only while it still holds that claim time, so a late failure of a
+   first attempt leaves the claim of a newer attempt in place. Only a process that ends without
+   running its `finally` blocks, for example a killed container, leaves the receipt
+   `processing`; rule 2 frees it after the reclaim age.
+
+A request that answers without a store write keeps `complete_mutation`, which stores the answer
+only while the receipt holds the claim time when one is passed: `adapters install --check`, a
+schedule request whose schedule is already in the requested state, the answer of a run
+submission and the refusal of a run cancel. After the match with Prefect, a schedule request
+replaces the stored body once with `replace_accepted_response_body`.
+
+Run requests follow their own path. A run start (`plan`, `sync`) and the run actions (`verify`,
+`apply`, `runs resume`) never claim their receipt: a retry submits again with the same Prefect
+idempotency key and observes the same flow run. A run cancel claims its receipt only while it is
+`reserved`; a retry that finds it `processing` runs the cancel again at once, without waiting for
+the reclaim age, because a second cancel has no further effect.
+
 ### Persistence and deployment limits
 
 Sync retains configuration versions, product runs and execution links in PostgreSQL.

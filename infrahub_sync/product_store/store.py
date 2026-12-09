@@ -126,6 +126,7 @@ from infrahub_sync.product_store.models import (
     NewAdapterVersion,
     PrefectExecutionLink,
     ProductRun,
+    ReceiptAnswer,
     RelatedResource,
     ResolvedCredential,
     RunFilters,
@@ -176,6 +177,17 @@ if TYPE_CHECKING:
     from infrahub_sync.product_store.worker_readiness import WorkerReadiness
 
 logger = structlog.get_logger(__name__)
+
+_Written = TypeVar("_Written")
+"""The value that a store write wrote, from which a ``ReceiptAnswer`` builds its body."""
+
+MUTATION_RECEIPT_RECLAIM_AGE = timedelta(minutes=15)
+"""How old a claim must be before a retry with the same key may claim the receipt again (spec 037, R3).
+
+It is longer than the longest request: an adapter install fetches for up to 600 seconds, then
+runs its checks. A live request older than this is reclaimed, and the check of its claim time
+makes its late write fail, so only one attempt saves a change.
+"""
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS product_runs (
@@ -1258,6 +1270,19 @@ class WriteAdmissionConflictError(ValueError):
     """A product run cannot admit another execution while a cancellation is in flight."""
 
 
+class ReceiptClaimLostError(RuntimeError):
+    """The receipt no longer holds the caller's claim time: a newer attempt holds the receipt.
+
+    A request that waited longer than the reclaim age was reclaimed by a retry with the same
+    key. Its write is rolled back and nothing of it is stored; the service answers
+    ``409 idempotency-in-progress`` with the receipt's identifier (spec 037, research R3).
+    """
+
+    def __init__(self, receipt_id: str) -> None:
+        self.receipt_id = receipt_id
+        super().__init__(f"the mutation receipt {receipt_id!r} is held by a newer attempt")
+
+
 class ArtifactUnavailableError(RuntimeError):
     """A referenced artifact is not available as a complete, valid publication."""
 
@@ -1529,7 +1554,7 @@ class _RunStore(Protocol):  # pylint: disable=too-many-public-methods
         self, run_id: str, flow_run_id: str, operation: str
     ) -> LookupResult[MutationReceipt]: ...
 
-    def complete_mutation(
+    def complete_mutation(  # pylint: disable=too-many-arguments
         self,
         receipt_id: str,
         *,
@@ -1539,11 +1564,16 @@ class _RunStore(Protocol):  # pylint: disable=too-many-public-methods
         updated_at: datetime,
         event: AuditEvent | None = None,
         events: Sequence[AuditEvent] = (),
+        claimed_at: str | None = None,
     ) -> MutationReceipt: ...
 
-    def claim_mutation(self, receipt_id: str, *, updated_at: datetime) -> bool: ...
+    def claim_mutation(self, receipt_id: str, *, updated_at: datetime) -> str | None: ...
 
-    def release_mutation(self, receipt_id: str, *, updated_at: datetime) -> None: ...
+    def release_mutation(self, receipt_id: str, *, claimed_at: str, updated_at: datetime) -> None: ...
+
+    def replace_accepted_response_body(
+        self, receipt_id: str, *, response_body: Mapping[str, Any]
+    ) -> MutationReceipt: ...
 
     def record_audit(self, event: AuditEvent) -> None: ...
 
@@ -1564,6 +1594,8 @@ class _RunStore(Protocol):  # pylint: disable=too-many-public-methods
         registered_without_validation: bool = False,
         declarations: DeclarationSource,
         validated: ValidatedAdapter | None = None,
+        event_for: Callable[[ConfigurationVersion], AuditEvent] | None = None,
+        answer: ReceiptAnswer[tuple[ConfigurationVersion, ConfigurationSummary]] | None = None,
     ) -> ConfigurationVersion: ...
 
     def add_configuration_version(
@@ -1576,6 +1608,8 @@ class _RunStore(Protocol):  # pylint: disable=too-many-public-methods
         registered_without_validation: bool = False,
         declarations: DeclarationSource,
         validated: ValidatedAdapter | None = None,
+        event_for: Callable[[tuple[ConfigurationVersion, bool]], AuditEvent] | None = None,
+        answer: ReceiptAnswer[tuple[ConfigurationVersion, bool]] | None = None,
     ) -> tuple[ConfigurationVersion, bool]: ...
 
     def lookup_configuration(self, config_id: str) -> LookupResult[ConfigurationSummary]: ...
@@ -1610,6 +1644,7 @@ class _RunStore(Protocol):  # pylint: disable=too-many-public-methods
         events: Sequence[AuditEvent] = (),
         declarations: DeclarationSource = PACKAGED_DECLARATIONS,
         secrets: Sequence[str] = (),
+        answer: ReceiptAnswer[ScheduleRecord] | None = None,
     ) -> None: ...
 
     def lookup_schedule(self, schedule_id: str) -> LookupResult[ScheduleRecord]: ...
@@ -1627,6 +1662,7 @@ class _RunStore(Protocol):  # pylint: disable=too-many-public-methods
         events: Sequence[AuditEvent] = (),
         declarations: DeclarationSource = PACKAGED_DECLARATIONS,
         secrets: Sequence[str] = (),
+        answer: ReceiptAnswer[ScheduleRecord] | None = None,
     ) -> ScheduleRecord: ...
 
     def record_schedule_prefect_sync(
@@ -1845,6 +1881,7 @@ class _RunStore(Protocol):  # pylint: disable=too-many-public-methods
         actor: str,
         now: datetime | None = None,
         event_for: Callable[[StoredCredential], AuditEvent] | None = None,
+        answer: ReceiptAnswer[StoredCredential] | None = None,
     ) -> StoredCredential: ...
 
     def lookup_stored_credential(self, name: str) -> StoredCredential | None: ...
@@ -1860,6 +1897,7 @@ class _RunStore(Protocol):  # pylint: disable=too-many-public-methods
         actor: str,
         now: datetime | None = None,
         event_for: Callable[[StoredCredential], AuditEvent] | None = None,
+        answer: ReceiptAnswer[StoredCredential] | None = None,
     ) -> StoredCredential: ...
 
     def set_stored_credential_description(
@@ -1870,10 +1908,15 @@ class _RunStore(Protocol):  # pylint: disable=too-many-public-methods
         actor: str,
         now: datetime | None = None,
         event_for: Callable[[StoredCredential], AuditEvent] | None = None,
+        answer: ReceiptAnswer[StoredCredential] | None = None,
     ) -> StoredCredential: ...
 
     def delete_stored_credential(
-        self, *, name: str, event_for: Callable[[StoredCredential], AuditEvent] | None = None
+        self,
+        *,
+        name: str,
+        event_for: Callable[[StoredCredential], AuditEvent] | None = None,
+        answer: ReceiptAnswer[StoredCredential] | None = None,
     ) -> StoredCredential: ...
 
     def lookup_stored_credential_revision(
@@ -1907,7 +1950,7 @@ class _RunStore(Protocol):  # pylint: disable=too-many-public-methods
         event_for: Callable[[AdapterVersionChange], AuditEvent] | None = None,
     ) -> AdapterVersionChange: ...
 
-    def remove_adapter_version(
+    def remove_adapter_version(  # pylint: disable=too-many-arguments
         self,
         adapter_name: str,
         adapter_version: str,
@@ -1915,6 +1958,7 @@ class _RunStore(Protocol):  # pylint: disable=too-many-public-methods
         actor: str,
         now: datetime | None = None,
         event_for: Callable[[AdapterVersionChange], AuditEvent] | None = None,
+        answer: ReceiptAnswer[install_statements.AdapterRemoval] | None = None,
     ) -> AdapterVersionChange: ...
 
     def install_adapter_version(
@@ -1933,6 +1977,7 @@ class _RunStore(Protocol):  # pylint: disable=too-many-public-methods
         event_for: Callable[[AdapterAction], AuditEvent] | None = None,
         expired_event_for: Callable[[AdapterVersionChange], AuditEvent] | None = None,
         require_adapter_source: bool = False,
+        answer: ReceiptAnswer[AdapterAction] | None = None,
     ) -> AdapterAction: ...
 
     def read_stored_source(self, adapter_name: str, adapter_version: str) -> StoredSource | None: ...
@@ -2035,6 +2080,7 @@ class _RunStore(Protocol):  # pylint: disable=too-many-public-methods
         actor: str,
         now: datetime | None = None,
         event_for: Callable[[AdapterSource], AuditEvent] | None = None,
+        answer: ReceiptAnswer[AdapterSource] | None = None,
     ) -> AdapterSource: ...
 
     def set_adapter_source_token(
@@ -2046,10 +2092,15 @@ class _RunStore(Protocol):  # pylint: disable=too-many-public-methods
         actor: str,
         now: datetime | None = None,
         event_for: Callable[[AdapterSource], AuditEvent] | None = None,
+        answer: ReceiptAnswer[AdapterSource] | None = None,
     ) -> AdapterSource: ...
 
     def delete_adapter_source(
-        self, *, name: str, event_for: Callable[[AdapterSource], AuditEvent] | None = None
+        self,
+        *,
+        name: str,
+        event_for: Callable[[AdapterSource], AuditEvent] | None = None,
+        answer: ReceiptAnswer[AdapterSource] | None = None,
     ) -> AdapterSource: ...
 
     def record_results(self, run_id: str, results: Mapping[str, Any]) -> None: ...
@@ -2076,11 +2127,13 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
         placeholder: str,
         dialect: Literal["sqlite", "postgresql"],
         initialization_retry_codes: frozenset[str] = frozenset(),
+        receipt_reclaim_age: timedelta = MUTATION_RECEIPT_RECLAIM_AGE,
     ) -> None:
         self._connect = connect
         self._placeholder = placeholder
         self._dialect = dialect
         self._initialization_retry_codes = initialization_retry_codes
+        self._receipt_reclaim_age = receipt_reclaim_age
         self._initialize()
 
     def _sql(self, statement: str) -> str:
@@ -2481,6 +2534,9 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
                         self._sql("UPDATE product_runs SET run_id = run_id WHERE run_id = ?"),
                         (run_id,),
                     )
+                    # The receipt's own execution, appended again by a retried submission, is the
+                    # same request: recognise it before refusing new appends (spec 037, FR-001).
+                    self._raise_if_own_execution(cursor, run_id, receipt_id, link.flow_run_id)
                     cursor.execute(
                         self._sql(
                             "SELECT 1 FROM prefect_executions WHERE run_id = ? AND terminal_at IS NULL "
@@ -2536,6 +2592,26 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
         msg = "Prefect execution allocation loop exited unexpectedly"
         raise AssertionError(msg)
 
+    def _raise_if_own_execution(self, cursor: _Cursor, run_id: str, receipt_id: str, flow_run_id: str) -> None:
+        """Raise `DuplicatePrefectExecutionError` when this unresolved receipt already appended this flow run.
+
+        A submission stopped after its append and retried with the same Prefect key gets the same
+        flow run back. The check runs before every admission and cancellation check, so the retry is
+        answered as the request it repeats even after a ``runs cancel`` (spec 037, FR-001, FR-004).
+        """
+        cursor.execute(
+            self._sql(
+                "SELECT 1 FROM prefect_executions AS execution JOIN mutation_receipts AS receipt "
+                "ON receipt.receipt_id = execution.mutation_receipt_id "
+                "WHERE execution.mutation_receipt_id = ? AND execution.run_id = ? AND execution.flow_run_id = ? "
+                "AND receipt.run_id = ? AND receipt.state <> 'accepted'"
+            ),
+            (receipt_id, run_id, flow_run_id, run_id),
+        )
+        if cursor.fetchone() is not None:
+            msg = f"Prefect flow-run ID {flow_run_id!r} is already linked to Sync run {run_id!r}"
+            raise DuplicatePrefectExecutionError(msg)
+
     def _require_append_owner(self, cursor: _Cursor, run_id: str, receipt_id: str, *, purpose: str) -> None:
         """Refuse an execution append that no unresolved receipt of this run owns.
 
@@ -2547,6 +2623,9 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
         ``verify`` a resumable run admitted (spec 016, research R5): its receipt must be a
         ``verify`` receipt, and the run must still be resumable under the lock the caller holds.
         A ``resume`` append requires a ``resume_admissions`` row naming this exact receipt.
+
+        A receipt that appends its own flow run again never reaches this check:
+        ``_raise_if_own_execution`` raises `DuplicatePrefectExecutionError` for it first.
         """
         cursor.execute(
             self._sql("SELECT 1 FROM mutation_receipts WHERE receipt_id = ? AND run_id = ? AND state <> 'accepted'"),
@@ -4156,13 +4235,13 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
                 "UPDATE mutation_receipts SET state = 'accepted', response_status = ?, response_body = ?, "
                 "updated_at = ? WHERE receipt_id = ? AND state IN ('reserved', 'processing')"
             ),
-            (response_status, _json(response_body), updated_at.isoformat(), receipt_id),
+            (response_status, _json(response_body), _receipt_time(updated_at), receipt_id),
         )
         if cursor.rowcount != 1:
             msg = f"Mutation receipt {receipt_id!r} is unavailable for completion"
             raise ValueError(msg)
 
-    def complete_mutation(
+    def complete_mutation(  # pylint: disable=too-many-arguments
         self,
         receipt_id: str,
         *,
@@ -4172,20 +4251,37 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
         updated_at: datetime,
         event: AuditEvent | None = None,
         events: Sequence[AuditEvent] = (),
+        claimed_at: str | None = None,
     ) -> MutationReceipt:
-        """Complete a receipt with its stored answer; ``event`` and then ``events`` are saved with it."""
+        """Complete a receipt with its stored answer; ``event`` and then ``events`` are saved with it.
+
+        With ``claimed_at``, the answer is stored only while the receipt is ``processing`` with
+        that claim time. This serves a request that answers without a store write (spec 037,
+        research R2).
+
+        Raises:
+            ReceiptClaimLostError: ``claimed_at`` is set and the receipt no longer holds it;
+                nothing is stored.
+            ValueError: The receipt is already complete with a different response.
+        """
+        if claimed_at is None:
+            condition, parameters = "state IN ('reserved', 'processing')", (receipt_id,)
+        else:
+            condition, parameters = "state = 'processing' AND updated_at = ?", (receipt_id, claimed_at)
         with self._transaction() as cursor:
             cursor.execute(
                 self._sql(
-                    "UPDATE mutation_receipts SET state = 'accepted', response_status = ?, response_body = ?, "
-                    "flow_run_id = ?, updated_at = ? WHERE receipt_id = ? AND state IN ('reserved', 'processing')"
+                    "UPDATE mutation_receipts SET state = 'accepted', response_status = ?, response_body = ?, "  # noqa: S608 - fixed conditions, placeholders only.
+                    f"flow_run_id = ?, updated_at = ? WHERE receipt_id = ? AND {condition}"
                 ),
-                (response_status, _json(response_body), flow_run_id, updated_at.isoformat(), receipt_id),
+                (response_status, _json(response_body), flow_run_id, _receipt_time(updated_at), *parameters),
             )
             completed = cursor.rowcount == 1
             if completed:
                 for item in _merged_events(event, events):
                     self._insert_event(cursor, item)
+        if claimed_at is not None and not completed:
+            raise ReceiptClaimLostError(receipt_id)
         receipt = self._lookup_mutation_by_id(receipt_id)
         if completed:
             return receipt
@@ -4218,7 +4314,7 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
                 response_status,
                 _json(response_body),
                 flow_run_id,
-                updated_at.isoformat(),
+                _receipt_time(updated_at),
                 receipt_id,
             ),
         )
@@ -4226,29 +4322,124 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
             msg = f"Mutation receipt {receipt_id!r} is unavailable for completion"
             raise ValueError(msg)
 
-    def claim_mutation(self, receipt_id: str, *, updated_at: datetime) -> bool:
-        """Claim one retryable receipt before its service call begins."""
+    def claim_mutation(self, receipt_id: str, *, updated_at: datetime) -> str | None:
+        """Claim one receipt before its service call begins, and return the claim time, or None.
+
+        A ``reserved`` receipt is claimed. A ``processing`` receipt is claimed again when its
+        claim is older than the reclaim age: the request that held it stopped before it stored
+        anything, or is still running and will fail the check of its claim time. The claim time
+        is ``updated_at``, written in UTC with microseconds, so text order is time order.
+        The receipt row is locked first, so two claims never both succeed.
+        """
+        claimed_at = _receipt_time(updated_at)
+        cutoff = _receipt_time(updated_at - self._receipt_reclaim_age)
         with self._transaction() as cursor:
             cursor.execute(
-                self._sql(
-                    "UPDATE mutation_receipts SET state = 'processing', updated_at = ? "
-                    "WHERE receipt_id = ? AND state = 'reserved'"
-                ),
-                (updated_at.isoformat(), receipt_id),
+                self._sql("UPDATE mutation_receipts SET receipt_id = receipt_id WHERE receipt_id = ?"), (receipt_id,)
             )
-            claimed = cursor.rowcount == 1
-        return claimed
+            cursor.execute(
+                self._sql("SELECT state, updated_at, operation FROM mutation_receipts WHERE receipt_id = ?"),
+                (receipt_id,),
+            )
+            row = cursor.fetchone()
+            if row is None:
+                return None
+            state, previous, operation = str(row[0]), str(row[1]), str(row[2])
+            if not (state == "reserved" or (state == "processing" and previous < cutoff)):
+                return None
+            cursor.execute(
+                self._sql("UPDATE mutation_receipts SET state = 'processing', updated_at = ? WHERE receipt_id = ?"),
+                (claimed_at, receipt_id),
+            )
+        if state == "processing":
+            age = updated_at - datetime.fromisoformat(previous)
+            logger.warning(
+                "mutation receipt reclaimed",
+                receipt_id=receipt_id,
+                operation=operation,
+                claim_age_seconds=round(age.total_seconds(), 3),
+            )
+        return claimed_at
 
-    def release_mutation(self, receipt_id: str, *, updated_at: datetime) -> None:
-        """Return an unsuccessful in-flight receipt to retryable reservation state."""
+    def release_mutation(self, receipt_id: str, *, claimed_at: str, updated_at: datetime) -> None:
+        """Return a failed in-flight receipt to ``reserved``, only while it still holds ``claimed_at``.
+
+        A receipt that a newer attempt reclaimed holds another claim time and is left unchanged,
+        so a late failure of the first attempt never releases the claim of the second.
+        """
         with self._transaction() as cursor:
             cursor.execute(
                 self._sql(
                     "UPDATE mutation_receipts SET state = 'reserved', updated_at = ? "
-                    "WHERE receipt_id = ? AND state = 'processing'"
+                    "WHERE receipt_id = ? AND state = 'processing' AND updated_at = ?"
                 ),
-                (updated_at.isoformat(), receipt_id),
+                (_receipt_time(updated_at), receipt_id, claimed_at),
             )
+
+    def replace_accepted_response_body(self, receipt_id: str, *, response_body: Mapping[str, Any]) -> MutationReceipt:
+        """Replace the stored body of an ``accepted`` receipt, and return the receipt as it is stored.
+
+        A schedule request stores its answer with the schedule, before the match with Prefect,
+        and replaces the body with the one read after the match (spec 037, research R5). A
+        receipt in another state is left unchanged. The status, the events and the claim time
+        stay as they are.
+        """
+        with self._transaction() as cursor:
+            cursor.execute(
+                self._sql("UPDATE mutation_receipts SET response_body = ? WHERE receipt_id = ? AND state = 'accepted'"),
+                (_json(response_body), receipt_id),
+            )
+        return self._lookup_mutation_by_id(receipt_id)
+
+    def _lock_claimed_receipt(self, cursor: _Cursor, answer: ReceiptAnswer[Any]) -> None:
+        """Lock the receipt of ``answer`` at the start of a write's transaction and check its claim.
+
+        The write-first lock is the one ``cancel_planned_run`` takes on a run row: a reclaim
+        waits for this transaction, and this transaction sees a reclaim that committed first.
+
+        Raises:
+            ReceiptClaimLostError: The receipt is not ``processing`` with the claim time of
+                ``answer``; the caller's transaction rolls back.
+        """
+        cursor.execute(
+            self._sql(
+                "UPDATE mutation_receipts SET receipt_id = receipt_id "
+                "WHERE receipt_id = ? AND state = 'processing' AND updated_at = ?"
+            ),
+            (answer.receipt_id, answer.claimed_at),
+        )
+        if cursor.rowcount != 1:
+            raise ReceiptClaimLostError(answer.receipt_id)
+
+    def _store_receipt_answer(
+        self, cursor: _Cursor, answer: ReceiptAnswer[_Written], written: _Written, *, updated_at: datetime
+    ) -> None:
+        """Store ``answer`` on its receipt and save its events, at the end of a write's transaction.
+
+        ``answer.body_for(written)`` builds the body, and ``answer.status_for(written)``, when
+        set, the status; they run inside the open transaction and must make no store call.
+
+        Raises:
+            ReceiptClaimLostError: The receipt is not ``processing`` with the claim time of
+                ``answer``; the caller's transaction rolls back with the write.
+        """
+        cursor.execute(
+            self._sql(
+                "UPDATE mutation_receipts SET state = 'accepted', response_status = ?, response_body = ?, "
+                "updated_at = ? WHERE receipt_id = ? AND state = 'processing' AND updated_at = ?"
+            ),
+            (
+                answer.status if answer.status_for is None else answer.status_for(written),
+                _json(answer.body_for(written)),
+                _receipt_time(updated_at),
+                answer.receipt_id,
+                answer.claimed_at,
+            ),
+        )
+        if cursor.rowcount != 1:
+            raise ReceiptClaimLostError(answer.receipt_id)
+        for event in answer.events:
+            self._insert_event(cursor, event)
 
     def _lookup_mutation_by_id(self, receipt_id: str) -> MutationReceipt:
         with self._reading() as cursor:
@@ -4369,7 +4560,7 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
             cursor.execute(self._sql(_SELECT_CONFIGURATION), (config_id,))
             return cursor.fetchone() is not None
 
-    def create_configuration(
+    def create_configuration(  # pylint: disable=too-many-arguments
         self,
         package: ConfigurationPackage,
         *,
@@ -4378,6 +4569,8 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
         registered_without_validation: bool = False,
         declarations: DeclarationSource,
         validated: ValidatedAdapter | None = None,
+        event_for: Callable[[ConfigurationVersion], AuditEvent] | None = None,
+        answer: ReceiptAnswer[tuple[ConfigurationVersion, ConfigurationSummary]] | None = None,
     ) -> ConfigurationVersion:
         """Durably register a brand-new configuration and its first version.
 
@@ -4388,10 +4581,17 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
         transaction requires that it is still the active version (``_require_active_adapter``),
         and records the validation (spec 031, FR-022, FR-022a).
 
+        The event that ``event_for`` builds from the new version is written in the same
+        transaction. With ``answer``, the transaction first locks the claimed receipt and checks
+        its claim time, and at its end stores the answer, built from the new version and the
+        configuration summary that this transaction reads, on the receipt (spec 037).
+
         Raises:
             ConfigurationNameInUseError: Another configuration has the name of the package.
             ConfigurationAdapterChangedError: ``validated`` is not the active version now, or it
                 is ``None`` and the adapter of the source has an active version now.
+            ReceiptClaimLostError: ``answer`` is set and the receipt no longer holds its claim
+                time. Nothing was written.
         """
         config_id = _generate_config_id()
         version = ConfigurationVersion(
@@ -4406,6 +4606,8 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
         try:
             cursor = connection.cursor()
             try:
+                if answer is not None:
+                    self._lock_claimed_receipt(cursor, answer)
                 self._require_active_adapter(cursor, None, package, validated)
                 self._require_valid_package(cursor, package, declarations, validated)
                 cursor.execute(self._sql(_INSERT_CONFIGURATION), (config_id, version.created_at.isoformat()))
@@ -4427,6 +4629,10 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
                         now=version.created_at,
                     )
                     version = version.model_copy(update={"validated_with": (validated.ref,)})
+                if event_for is not None:
+                    self._insert_event(cursor, event_for(version))
+                if answer is not None:
+                    self._answered(cursor, answer, (version, self._configuration_summary_in(cursor, config_id)))
                 connection.commit()
             except Exception as exc:  # pylint: disable=broad-exception-caught
                 # DB-API drivers do not share an integrity-error base class;
@@ -4646,7 +4852,7 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
         with self._reading() as cursor:
             self._refuse_configuration_name_in_use(cursor, name, config_id)
 
-    def add_configuration_version(
+    def add_configuration_version(  # pylint: disable=too-many-arguments
         self,
         config_id: str,
         package: ConfigurationPackage,
@@ -4656,8 +4862,15 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
         registered_without_validation: bool = False,
         declarations: DeclarationSource,
         validated: ValidatedAdapter | None = None,
+        event_for: Callable[[tuple[ConfigurationVersion, bool]], AuditEvent] | None = None,
+        answer: ReceiptAnswer[tuple[ConfigurationVersion, bool]] | None = None,
     ) -> tuple[ConfigurationVersion, bool]:
         """Atomically allocate the next version, or return the existing one for a known checksum.
+
+        The event that ``event_for`` builds from the version and whether this transaction created
+        it is written in the same transaction. With ``answer``, each attempt's transaction first
+        locks the claimed receipt and checks its claim time, and at its end stores the answer,
+        built from the same pair, on the receipt (spec 037).
 
         An existing version is returned unchanged: its actor, reason and
         ``registered_without_validation`` mark stay those of the request that created it.
@@ -4672,6 +4885,8 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
         Raises:
             ConfigurationAdapterChangedError: the active version of the adapter is not the one
                 that the caller validated with. Nothing was written.
+            ReceiptClaimLostError: ``answer`` is set and the receipt no longer holds its claim
+                time. Nothing was written.
         """
         checksum = package.checksum()
         last_conflict: BaseException | None = None
@@ -4680,6 +4895,8 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
             try:
                 cursor = connection.cursor()
                 try:
+                    if answer is not None:
+                        self._lock_claimed_receipt(cursor, answer)
                     self._require_active_adapter(cursor, config_id, package, validated)
                     self._require_valid_package(cursor, package, declarations, validated)
                     now = datetime.now(UTC)
@@ -4723,6 +4940,9 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
                         cursor, self._sql, config_id, version.registry_version
                     )
                     version = version.model_copy(update={"validated_with": recorded.get(version.registry_version, ())})
+                    if event_for is not None:
+                        self._insert_event(cursor, event_for((version, created)))
+                    self._answered(cursor, answer, (version, created))
                     connection.commit()
                 except Exception as exc:  # pylint: disable=broad-exception-caught
                     # DB-API drivers do not share an integrity-error base class;
@@ -4765,6 +4985,15 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
         if row is None:
             return LookupResult(value=None, reason="configuration-not-found")
         return LookupResult(value=_configuration_summary_from_row(row))
+
+    def _configuration_summary_in(self, cursor: _Cursor, config_id: str) -> ConfigurationSummary:
+        """Read the summary of a configuration that the transaction of ``cursor`` wrote, for its answer."""
+        cursor.execute(self._sql(_SELECT_CONFIGURATION), (config_id,))
+        row = cursor.fetchone()
+        if row is None:
+            msg = f"configuration {config_id!r} is not in the transaction that registered it"
+            raise AssertionError(msg)
+        return _configuration_summary_from_row(row)
 
     def lookup_configuration_version(self, config_id: str, registry_version: int) -> LookupResult[ConfigurationVersion]:
         with self._reading() as cursor:
@@ -4933,6 +5162,7 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
         events: Sequence[AuditEvent] = (),
         declarations: DeclarationSource = PACKAGED_DECLARATIONS,
         secrets: Sequence[str] = (),
+        answer: ReceiptAnswer[ScheduleRecord] | None = None,
     ) -> None:
         """Store a new schedule, in the state ``active``, and ``events`` in one transaction.
 
@@ -4942,6 +5172,10 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
         between that check and the insert. ``declarations`` gives the declaration of the
         destination adapter, and ``secrets`` are redacted from the findings.
 
+        With ``answer``, the transaction first locks the claimed receipt and checks its claim time,
+        and at its end stores the answer, built from the schedule row as written, on the receipt
+        (spec 037).
+
         Raises:
             ValueError: The schedule is not in the state ``active``.
             ScheduleNameInUseError: A schedule that is not deleted has the name.
@@ -4949,12 +5183,16 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
             ScheduleVersionNotValidForAdapterError: The version has an error finding with the
                 active version of its adapter.
             VersionCredentialsMissingError: A stored credential the version names does not exist.
+            ReceiptClaimLostError: ``answer`` is set and the receipt no longer holds its claim
+                time. Nothing was written.
         """
         if schedule.state != "active":
             msg = "a schedule is created in the state active"
             raise ValueError(msg)
         try:
             with self._transaction() as cursor:
+                if answer is not None:
+                    self._lock_claimed_receipt(cursor, answer)
                 if authorized_by is not None:
                     self._require_schedule_authority(cursor, authorized_by, schedule.operation)
                 self._refuse_schedule_conflict(cursor, schedule)
@@ -4967,6 +5205,10 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
                 cursor.execute(self._sql(_INSERT_SCHEDULE), _schedule_values(schedule))
                 for event in events:
                     self._insert_event(cursor, event)
+                if answer is not None:
+                    written = self._read_schedule(cursor, schedule.schedule_id)
+                    assert written is not None
+                    self._answered(cursor, answer, written)
         except Exception as exc:  # pylint: disable=broad-exception-caught
             # Synchronous DB-API drivers do not share an integrity-error base class. Two
             # requests can both pass the check above; the unique indexes refuse the second,
@@ -5108,8 +5350,13 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
         events: Sequence[AuditEvent] = (),
         declarations: DeclarationSource = PACKAGED_DECLARATIONS,
         secrets: Sequence[str] = (),
+        answer: ReceiptAnswer[ScheduleRecord] | None = None,
     ) -> ScheduleRecord:
         """Save a change of a schedule's settings, state or owner, with ``events``, and return what is stored.
+
+        With ``answer``, the transaction first locks the claimed receipt and checks its claim time,
+        and at its end stores the answer, built from the schedule row as written, on the receipt
+        (spec 037).
 
         The row is locked first, so the checks and the update see one state. The change
         writes the version, the cadence, the write settings, the state and its reason, the
@@ -5131,8 +5378,12 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
                 uses (``declarations`` and ``secrets`` as for ``create_schedule``).
             VersionCredentialsMissingError: The change pins another version, and a stored
                 credential that version names does not exist.
+            ReceiptClaimLostError: ``answer`` is set and the receipt no longer holds its claim
+                time. Nothing was written.
         """
         with self._transaction() as cursor:
+            if answer is not None:
+                self._lock_claimed_receipt(cursor, answer)
             stored = self._locked_schedule(cursor, schedule.schedule_id)
             if stored.state == "deleted":
                 msg = f"schedule {schedule.schedule_id!r} is deleted and accepts no action"
@@ -5195,8 +5446,8 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
             for event in events:
                 self._insert_event(cursor, event)
             updated = self._read_schedule(cursor, schedule.schedule_id)
-        assert updated is not None
-        return updated
+            assert updated is not None
+            return self._answered(cursor, answer, updated)
 
     def record_schedule_prefect_sync(
         self,
@@ -6347,7 +6598,7 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
                 self._insert_event(cursor, event)
             return cleared
 
-    def create_stored_credential(
+    def create_stored_credential(  # pylint: disable=too-many-arguments
         self,
         *,
         name: str,
@@ -6357,20 +6608,29 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
         actor: str,
         now: datetime | None = None,
         event_for: Callable[[StoredCredential], AuditEvent] | None = None,
+        answer: ReceiptAnswer[StoredCredential] | None = None,
     ) -> StoredCredential:
         """Create a credential and its revision 1, and the event ``event_for`` builds, in one transaction.
 
         ``encrypt`` is called with the new identifier and revision 1 inside the transaction.
 
+        With ``answer``, the transaction first locks the claimed receipt and checks its claim time,
+        and at its end stores the answer, built from the returned credential, on the receipt
+        (spec 037).
+
         Raises:
             StoredCredentialInvalidError: the name, the description or the set of fields breaks a rule.
             CredentialNameTakenError: a credential already has this name.
             CredentialIdentifierAllocationError: every generated identifier was already in use.
+            ReceiptClaimLostError: ``answer`` is set and the receipt no longer holds its claim
+                time. Nothing was written.
         """
         created_at = _now(now)
         for _attempt in range(_CREDENTIAL_IDENTIFIER_ATTEMPTS):
             try:
                 with self._transaction() as cursor:
+                    if answer is not None:
+                        self._lock_claimed_receipt(cursor, answer)
                     credential = credential_statements.create_credential(
                         cursor,
                         self._sql,
@@ -6383,7 +6643,7 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
                     )
                     if event_for is not None:
                         self._insert_event(cursor, event_for(credential))
-                    return credential
+                    return self._answered(cursor, answer, credential)
             except Exception as exc:  # pylint: disable=broad-exception-caught
                 # DB-API drivers do not share an integrity-error base class;
                 # inspect only documented SQLite/PostgreSQL uniqueness markers.
@@ -6419,22 +6679,31 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
         actor: str,
         now: datetime | None = None,
         event_for: Callable[[StoredCredential], AuditEvent] | None = None,
+        answer: ReceiptAnswer[StoredCredential] | None = None,
     ) -> StoredCredential:
         """Write the next revision of a credential with the whole new set of fields, in one transaction.
 
         ``encrypt`` is called with the identifier and the next revision once the row is locked.
 
+        With ``answer``, the transaction first locks the claimed receipt and checks its claim time,
+        and at its end stores the answer, built from the returned credential, on the receipt
+        (spec 037).
+
         Raises:
             StoredCredentialInvalidError: the set of fields breaks a rule.
             StoredCredentialNotFoundError: no credential has this name.
+            ReceiptClaimLostError: ``answer`` is set and the receipt no longer holds its claim
+                time. Nothing was written.
         """
         with self._transaction() as cursor:
+            if answer is not None:
+                self._lock_claimed_receipt(cursor, answer)
             credential = credential_statements.change_value(
                 cursor, self._sql, name=name, fields=fields, encrypt=encrypt, actor=actor, now=_now(now)
             )
             if event_for is not None:
                 self._insert_event(cursor, event_for(credential))
-            return credential
+            return self._answered(cursor, answer, credential)
 
     def set_stored_credential_description(
         self,
@@ -6444,29 +6713,45 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
         actor: str,
         now: datetime | None = None,
         event_for: Callable[[StoredCredential], AuditEvent] | None = None,
+        answer: ReceiptAnswer[StoredCredential] | None = None,
     ) -> StoredCredential:
         """Replace the description of a credential; its revision stays.
+
+        With ``answer``, the transaction first locks the claimed receipt and checks its claim time,
+        and at its end stores the answer, built from the returned credential, on the receipt
+        (spec 037).
 
         Raises:
             StoredCredentialInvalidError: the description is too long.
             StoredCredentialNotFoundError: no credential has this name.
+            ReceiptClaimLostError: ``answer`` is set and the receipt no longer holds its claim
+                time. Nothing was written.
         """
         with self._transaction() as cursor:
+            if answer is not None:
+                self._lock_claimed_receipt(cursor, answer)
             credential = credential_statements.set_description(
                 cursor, self._sql, name=name, description=description, actor=actor, now=_now(now)
             )
             if event_for is not None:
                 self._insert_event(cursor, event_for(credential))
-            return credential
+            return self._answered(cursor, answer, credential)
 
     def delete_stored_credential(
-        self, *, name: str, event_for: Callable[[StoredCredential], AuditEvent] | None = None
+        self,
+        *,
+        name: str,
+        event_for: Callable[[StoredCredential], AuditEvent] | None = None,
+        answer: ReceiptAnswer[StoredCredential] | None = None,
     ) -> StoredCredential:
         """Delete a credential that nothing current names, with its revisions and the event, in one transaction.
 
         The transaction locks the credential row first, as a registration that names the
         credential does, and as a schedule does that is created or changed to pin a version that
-        names it, so the two cannot both pass their check (research R8, critique E4).
+        names it, so the two cannot both pass their check (research R8, critique E4). With
+        ``answer``, it locks the claimed receipt before the credential row, checks its claim time,
+        and at its end stores the answer, built from the deleted credential, on the receipt
+        (spec 037).
 
         Returns:
             The credential as it was before the deletion.
@@ -6475,12 +6760,16 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
             StoredCredentialNotFoundError: no credential has this name.
             CredentialInUseError: the latest version of a configuration, or a schedule that is
                 not deleted, names the credential. Nothing was removed and no event was written.
+            ReceiptClaimLostError: ``answer`` is set and the receipt no longer holds its claim
+                time. Nothing was written.
         """
         with self._transaction() as cursor:
+            if answer is not None:
+                self._lock_claimed_receipt(cursor, answer)
             credential = credential_statements.delete_credential(cursor, self._sql, name)
             if event_for is not None:
                 self._insert_event(cursor, event_for(credential))
-            return credential
+            return self._answered(cursor, answer, credential)
 
     def lookup_stored_credential_revision(self, credential_id: str, revision: int) -> StoredCredentialRevision | None:
         """Return one revision of a credential, with its key identifier, nonce and ciphertext."""
@@ -6575,7 +6864,7 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
                 self._insert_event(cursor, event_for(change))
             return change
 
-    def remove_adapter_version(
+    def remove_adapter_version(  # pylint: disable=too-many-arguments
         self,
         adapter_name: str,
         adapter_version: str,
@@ -6583,19 +6872,29 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
         actor: str,
         now: datetime | None = None,
         event_for: Callable[[AdapterVersionChange], AuditEvent] | None = None,
+        answer: ReceiptAnswer[install_statements.AdapterRemoval] | None = None,
     ) -> AdapterVersionChange:
         """Remove an adapter version that is not active, with its stored source, and write the event, in one transaction.
 
         The transaction locks the adapter name, then the row of its active version, then the row
         of the version, as an install does. No history entry changes (FR-044).
 
+        With ``answer``, the transaction first locks the claimed receipt and checks its claim
+        time, and at its end stores the answer on the receipt (spec 037). The answer is built from
+        the change, the active version and the readiness rows that the transaction read.
+
         Raises:
             AdapterVersionNotFoundError: no row exists for the key.
             AdapterVersionActiveError: the version is the active version. Nothing was written.
+            ReceiptClaimLostError: ``answer`` is set and the receipt no longer holds its claim
+                time. Nothing was written.
         """
         with self._transaction() as cursor:
+            if answer is not None:
+                self._lock_claimed_receipt(cursor, answer)
             self._lock_adapter_name(cursor, adapter_name)
             active = install_statements.lock_active_version(cursor, self._sql, adapter_name)
+            active_version = None if active is None else active.adapter_version
             change = install_statements.remove_kept_version(
                 cursor,
                 self._sql,
@@ -6603,10 +6902,19 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
                 adapter_version,
                 actor=actor,
                 now=_now(now),
-                active_version=None if active is None else active.adapter_version,
+                active_version=active_version,
             )
             if event_for is not None and change.changed:
                 self._insert_event(cursor, event_for(change))
+            if answer is not None:
+                answered_at = _now(None)
+                readiness = readiness_statements.read_readiness(
+                    cursor,
+                    self._sql,
+                    fresh_after=answered_at - timedelta(seconds=readiness_statements.READINESS_STALE_SECONDS),
+                )
+                written = install_statements.AdapterRemoval(change, active_version, readiness)
+                self._store_receipt_answer(cursor, answer, written, updated_at=answered_at)
             return change
 
     def install_adapter_version(  # pylint: disable=too-many-arguments,too-many-locals
@@ -6625,6 +6933,7 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
         event_for: Callable[[AdapterAction], AuditEvent] | None = None,
         expired_event_for: Callable[[AdapterVersionChange], AuditEvent] | None = None,
         require_adapter_source: bool = False,
+        answer: ReceiptAnswer[AdapterAction] | None = None,
     ) -> AdapterAction:
         """Install one adapter version and make it active, in one transaction (FR-014, FR-051 to FR-055, FR-057).
 
@@ -6649,12 +6958,18 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
         With ``require_adapter_source``, step 1 first locks the adapter source that ``new`` names and
         checks that it still has the address that the install read (T270).
 
+        With ``answer``, the transaction first locks the claimed receipt and checks its claim
+        time, and at its end stores the answer, built from the returned action, on the receipt
+        (spec 037), also for the outcome ``unchanged``.
+
         Raises:
             StoredSourceTooLargeError: the stored source is larger than ``max_source_bytes``.
             StoredSourceChecksumError: the SHA-256 of the stored source is not ``new.sha256``.
             AdapterVersionExistsError: the name and the version are recorded with another checksum.
             AdapterSourceNotFoundError: with ``require_adapter_source``, the adapter source was
                 deleted, or created again with another address, since the install read it.
+            ReceiptClaimLostError: ``answer`` is set and the receipt no longer holds its claim
+                time. Nothing was written.
         """
         stored_source_statements.require_size(stored_source.size_bytes, max_source_bytes)
         if stored_source.sha256 != new.sha256:
@@ -6662,6 +6977,8 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
             raise stored_source_statements.StoredSourceChecksumError(msg)
         at = _now(now)
         with self._transaction() as cursor:
+            if answer is not None:
+                self._lock_claimed_receipt(cursor, answer)
             if require_adapter_source:
                 source_statements.lock_adapter_source(
                     cursor, self._sql, new.adapter_source_name, new.adapter_source_address
@@ -6684,7 +7001,7 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
                     declarations,
                     secrets,
                 )
-                return install_statements.AdapterAction(
+                unchanged = install_statements.AdapterAction(
                     adapter_name=new.adapter_name,
                     adapter_version=new.adapter_version,
                     sha256=new.sha256,
@@ -6698,9 +7015,10 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
                     validated=validated,
                     configurations_not_valid=invalid,
                 )
+                return self._answered(cursor, answer, unchanged)
             change = adapter_statements.register_adapter_version(cursor, self._sql, new, actor=actor, now=at)
             self._store_source(cursor, new, stored_source, at)
-            return self._make_active(
+            action = self._make_active(
                 cursor,
                 change.version,
                 _ActivationRequest(
@@ -6717,6 +7035,13 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
                 ),
                 active,
             )
+            return self._answered(cursor, answer, action)
+
+    def _answered(self, cursor: _Cursor, answer: ReceiptAnswer[_Written] | None, written: _Written) -> _Written:
+        """Store ``answer`` from ``written`` at the end of a write's transaction when it is set; return ``written``."""
+        if answer is not None:
+            self._store_receipt_answer(cursor, answer, written, updated_at=_now(None))
+        return written
 
     def _store_source(self, cursor: _Cursor, new: NewAdapterVersion, stored: StoredSource, at: datetime) -> None:
         """Store the source of the version of ``new`` when it has none, after its version row (FR-014, FR-091)."""
@@ -7338,7 +7663,7 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
         with self._reading() as cursor:
             return source_statements.list_adapter_sources(cursor, self._sql, dialect=self._dialect)
 
-    def create_adapter_source(
+    def create_adapter_source(  # pylint: disable=too-many-arguments
         self,
         *,
         name: str,
@@ -7347,16 +7672,28 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
         actor: str,
         now: datetime | None = None,
         event_for: Callable[[AdapterSource], AuditEvent] | None = None,
+        answer: ReceiptAnswer[AdapterSource] | None = None,
     ) -> AdapterSource:
-        """Create an adapter source, and write the event that ``event_for`` builds, in one transaction."""
+        """Create an adapter source, and write the event that ``event_for`` builds, in one transaction.
+
+        With ``answer``, the transaction first locks the claimed receipt and checks its claim time,
+        and at its end stores the answer, built from the created source, on the receipt (spec 037).
+
+        Raises:
+            AdapterSourceExistsError: an adapter source already has this name.
+            ReceiptClaimLostError: ``answer`` is set and the receipt no longer holds its claim
+                time. Nothing was written.
+        """
         try:
             with self._transaction() as cursor:
+                if answer is not None:
+                    self._lock_claimed_receipt(cursor, answer)
                 source = source_statements.create_adapter_source(
                     cursor, self._sql, name=name, address=address, token=token, actor=actor, now=_now(now)
                 )
                 if event_for is not None:
                     self._insert_event(cursor, event_for(source))
-                return source
+                return self._answered(cursor, answer, source)
         except source_statements.AdapterSourceExistsError:
             raise
         except Exception as exc:  # pylint: disable=broad-exception-caught
@@ -7366,7 +7703,7 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
                 raise
         raise source_statements.AdapterSourceExistsError(name)
 
-    def set_adapter_source_token(
+    def set_adapter_source_token(  # pylint: disable=too-many-arguments
         self,
         *,
         name: str,
@@ -7375,25 +7712,52 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
         actor: str,
         now: datetime | None = None,
         event_for: Callable[[AdapterSource], AuditEvent] | None = None,
+        answer: ReceiptAnswer[AdapterSource] | None = None,
     ) -> AdapterSource:
-        """Replace or remove the token of an adapter source, and write the event, in one transaction."""
+        """Replace or remove the token of an adapter source, and write the event, in one transaction.
+
+        With ``answer``, the transaction first locks the claimed receipt and checks its claim time,
+        and at its end stores the answer, built from the changed source, on the receipt (spec 037).
+
+        Raises:
+            AdapterSourceNotFoundError: no adapter source has this name and this address.
+            ReceiptClaimLostError: ``answer`` is set and the receipt no longer holds its claim
+                time. Nothing was written.
+        """
         with self._transaction() as cursor:
+            if answer is not None:
+                self._lock_claimed_receipt(cursor, answer)
             source = source_statements.set_adapter_source_token(
                 cursor, self._sql, name=name, address=address, token=token, actor=actor, now=_now(now)
             )
             if event_for is not None:
                 self._insert_event(cursor, event_for(source))
-            return source
+            return self._answered(cursor, answer, source)
 
     def delete_adapter_source(
-        self, *, name: str, event_for: Callable[[AdapterSource], AuditEvent] | None = None
+        self,
+        *,
+        name: str,
+        event_for: Callable[[AdapterSource], AuditEvent] | None = None,
+        answer: ReceiptAnswer[AdapterSource] | None = None,
     ) -> AdapterSource:
-        """Delete an adapter source that no build job in progress names, with the event, in one transaction."""
+        """Delete an adapter source that no build job in progress names, with the event, in one transaction.
+
+        With ``answer``, the transaction first locks the claimed receipt and checks its claim time,
+        and at its end stores the answer, built from the deleted source, on the receipt (spec 037).
+
+        Raises:
+            AdapterSourceNotFoundError: no adapter source has this name.
+            ReceiptClaimLostError: ``answer`` is set and the receipt no longer holds its claim
+                time. Nothing was written.
+        """
         with self._transaction() as cursor:
+            if answer is not None:
+                self._lock_claimed_receipt(cursor, answer)
             source = source_statements.delete_adapter_source(cursor, self._sql, name)
             if event_for is not None:
                 self._insert_event(cursor, event_for(source))
-            return source
+            return self._answered(cursor, answer, source)
 
     def record_results(self, run_id: str, results: Mapping[str, Any]) -> None:
         with self._transaction() as cursor:
@@ -7446,7 +7810,7 @@ class _RelationalRunStore:  # pylint: disable=too-many-public-methods
 class SQLiteRunStore(_RelationalRunStore):
     """SQLite relational provider rooted at an explicit cache location."""
 
-    def __init__(self, database: Path) -> None:
+    def __init__(self, database: Path, *, receipt_reclaim_age: timedelta = MUTATION_RECEIPT_RECLAIM_AGE) -> None:
         database.parent.mkdir(parents=True, exist_ok=True)
 
         def connect() -> DBAPIConnection:
@@ -7460,18 +7824,24 @@ class SQLiteRunStore(_RelationalRunStore):
             )
             return cast("DBAPIConnection", connection)
 
-        super().__init__(connect, placeholder="?", dialect="sqlite")
+        super().__init__(connect, placeholder="?", dialect="sqlite", receipt_reclaim_age=receipt_reclaim_age)
 
 
 class PostgreSQLRunStore(_RelationalRunStore):
     """PostgreSQL DB-API provider; the caller supplies its connection factory."""
 
-    def __init__(self, connect: Callable[[], DBAPIConnection]) -> None:
+    def __init__(
+        self,
+        connect: Callable[[], DBAPIConnection],
+        *,
+        receipt_reclaim_age: timedelta = MUTATION_RECEIPT_RECLAIM_AGE,
+    ) -> None:
         super().__init__(
             connect,
             placeholder="%s",
             dialect="postgresql",
             initialization_retry_codes=_POSTGRESQL_SCHEMA_INITIALIZATION_RETRY_CODES,
+            receipt_reclaim_age=receipt_reclaim_age,
         )
 
 
@@ -8184,10 +8554,13 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
         event: AuditEvent | None = None,
         events: Sequence[AuditEvent] = (),
         secrets: Sequence[str] = (),
+        claimed_at: str | None = None,
     ) -> MutationReceipt:
         """Persist the exact accepted HTTP response, Prefect identity and the decision's events together.
 
         ``event`` and then each event of ``events`` are saved in the transaction of the answer.
+        With ``claimed_at``, the answer is stored only while the receipt still holds that claim
+        time, and ``ReceiptClaimLostError`` is raised otherwise (spec 037).
         """
         sanitized = cast("Mapping[str, Any]", _redact_value(_normalize_mapping(response_body), secrets))
         return self._records.complete_mutation(
@@ -8198,15 +8571,33 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
             updated_at=datetime.now(UTC),
             event=_redacted_event(event, secrets),
             events=tuple(_redact_event(item, secrets) for item in events),
+            claimed_at=claimed_at,
         )
 
-    def claim_mutation(self, receipt_id: str, *, secrets: Sequence[str] = ()) -> bool:
-        """Atomically make one retryable receipt the sole in-flight service caller."""
+    def claim_mutation(self, receipt_id: str, *, secrets: Sequence[str] = ()) -> str | None:
+        """Make this request the one caller in progress of a receipt, and return the claim time, or None.
+
+        A receipt left ``processing`` longer than the reclaim age is claimed again (spec 037).
+        The caller keeps the claim time for ``release_mutation``, ``complete_mutation`` and a
+        ``ReceiptAnswer``.
+        """
         return self._records.claim_mutation(redact(receipt_id, secrets), updated_at=datetime.now(UTC))
 
-    def release_mutation(self, receipt_id: str, *, secrets: Sequence[str] = ()) -> None:
-        """Make a failed in-flight receipt available for a later retry."""
-        self._records.release_mutation(redact(receipt_id, secrets), updated_at=datetime.now(UTC))
+    def release_mutation(self, receipt_id: str, *, claimed_at: str, secrets: Sequence[str] = ()) -> None:
+        """Make a failed in-flight receipt available for a later retry, while it still holds ``claimed_at``."""
+        self._records.release_mutation(redact(receipt_id, secrets), claimed_at=claimed_at, updated_at=datetime.now(UTC))
+
+    def replace_accepted_response_body(
+        self, receipt_id: str, *, response_body: Mapping[str, Any], secrets: Sequence[str] = ()
+    ) -> MutationReceipt:
+        """Replace the stored body of an ``accepted`` receipt with ``response_body``, redacted with ``secrets``.
+
+        A schedule request calls it after the match with Prefect, so the stored answer says
+        whether Prefect matched (spec 037, research R5). A receipt in another state is left
+        unchanged. Returns the receipt as it is stored.
+        """
+        sanitized = cast("Mapping[str, Any]", _redact_value(_normalize_mapping(response_body), secrets))
+        return self._records.replace_accepted_response_body(redact(receipt_id, secrets), response_body=sanitized)
 
     def record_audit(self, event: AuditEvent, *, secrets: Sequence[str] = ()) -> None:
         """Append one immutable, secret-safe event that saves nothing else, such as a refusal."""
@@ -8235,11 +8626,17 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
         registered_without_validation: bool = False,
         secrets: Sequence[str] = (),
         declarations: DeclarationSource | None = None,
+        event_for: Callable[[ConfigurationVersion], AuditEvent] | None = None,
+        answer: ReceiptAnswer[tuple[ConfigurationVersion, ConfigurationSummary]] | None = None,
     ) -> ConfigurationVersion:
         """Validate, then durably register a brand-new configuration's first version.
 
         ``registered_by`` and ``registration_reason`` are recorded on the version with every
         value in ``secrets`` redacted, and ``registered_without_validation`` marks it.
+
+        The event that ``event_for`` builds and, with ``answer``, the answer of the request are
+        stored in the transaction of the registration, redacted with ``secrets`` (spec 037). The
+        builders run inside the open transaction and must make no store call.
 
         The source of the package is validated with the active version of its adapter, and the
         validation is recorded (spec 031, FR-022, FR-022a). A source whose adapter has no active
@@ -8253,6 +8650,8 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
             ConfigurationNameInUseError: Another configuration has the name of the package.
             ConfigurationAdapterChangedError: the active version of the adapter changed between
                 the validation and the registration. Nothing was written.
+            ReceiptClaimLostError: ``answer`` is set and a newer attempt claimed the receipt.
+                Nothing was written.
         """
         source = (
             declarations
@@ -8268,6 +8667,8 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
             registered_without_validation=registered_without_validation,
             declarations=source,
             validated=source.validated,
+            event_for=_redacted_event_for(event_for, secrets),
+            answer=_redacted_receipt_answer(answer, secrets),
         )
 
     def new_configuration_declarations(
@@ -8308,12 +8709,18 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
         registered_without_validation: bool = False,
         secrets: Sequence[str] = (),
         declarations: DeclarationSource | None = None,
+        event_for: Callable[[tuple[ConfigurationVersion, bool]], AuditEvent] | None = None,
+        answer: ReceiptAnswer[tuple[ConfigurationVersion, bool]] | None = None,
     ) -> tuple[ConfigurationVersion, bool]:
         """Validate, then atomically add a version to an existing configuration.
 
         ``registered_by`` and ``registration_reason`` are recorded on a created version with
         every value in ``secrets`` redacted, and ``registered_without_validation`` marks it;
         an identical existing version keeps its own values.
+
+        The event that ``event_for`` builds and, with ``answer``, the answer of the request are
+        stored in the transaction that adds or finds the version, redacted with ``secrets`` (spec
+        037). The builders run inside the open transaction and must make no store call.
 
         The source of the package is validated with the active version of the adapter that it
         names, which may be another adapter than the one of an earlier version, and the
@@ -8331,6 +8738,8 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
                 package whose checksum the configuration already has returns that version.
             ConfigurationAdapterChangedError: the active version of the adapter changed between
                 the validation and the registration. Nothing was written.
+            ReceiptClaimLostError: ``answer`` is set and a newer attempt claimed the receipt.
+                Nothing was written.
         """
         if isinstance(declarations, RegistryDeclarationSource):
             source = declarations
@@ -8350,6 +8759,8 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
             registered_without_validation=registered_without_validation,
             declarations=source,
             validated=source.validated,
+            event_for=_redacted_event_for(event_for, secrets),
+            answer=_redacted_receipt_answer(answer, secrets),
         )
 
     def lookup_configuration(self, config_id: str) -> LookupResult[ConfigurationSummary]:
@@ -8398,8 +8809,13 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
         events: Sequence[AuditEvent] = (),
         secrets: Sequence[str] = (),
         declarations: DeclarationSource | None = None,
+        answer: ReceiptAnswer[ScheduleRecord] | None = None,
     ) -> None:
         """Store a new active schedule and its secret-safe events in one transaction.
+
+        With ``answer``, the answer of the request is stored on its claimed receipt in the same
+        transaction, redacted with ``secrets`` (spec 037). Its ``body_for`` runs inside the open
+        transaction and must make no store call.
 
         The version of the schedule must be valid with the adapter version that the
         configuration uses, in the transaction of the insert (spec 031, FR-026b). ``declarations``
@@ -8413,6 +8829,8 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
             ScheduleVersionNotValidForAdapterError: The version has an error finding with the
                 active version of its adapter; the error holds the findings.
             VersionCredentialsMissingError: A stored credential the version names does not exist.
+            ReceiptClaimLostError: ``answer`` is set and a newer attempt claimed the receipt.
+                Nothing was written.
         """
         self._records.create_schedule(
             _redacted_schedule(schedule, secrets),
@@ -8420,6 +8838,7 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
             events=tuple(_redact_event(event, secrets) for event in events),
             declarations=PACKAGED_DECLARATIONS if declarations is None else declarations,
             secrets=secrets,
+            answer=_redacted_receipt_answer(answer, secrets),
         )
 
     def lookup_schedule(self, schedule_id: str) -> LookupResult[ScheduleRecord]:
@@ -8441,6 +8860,7 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
         events: Sequence[AuditEvent] = (),
         secrets: Sequence[str] = (),
         declarations: DeclarationSource | None = None,
+        answer: ReceiptAnswer[ScheduleRecord] | None = None,
     ) -> ScheduleRecord:
         """Save a change of a schedule with its secret-safe events, and return the stored schedule.
 
@@ -8449,12 +8869,15 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
         made from a schedule that changed since it was read. The store keeps
         ``last_start_at``, ``waiting_start_at`` and the count of failed runs as they are stored.
 
-        A change that pins another version validates it as ``create_schedule`` does.
+        A change that pins another version validates it as ``create_schedule`` does. With
+        ``answer``, the answer is stored on its claimed receipt in the same transaction, as for
+        ``create_schedule``.
 
         Raises:
             ScheduleNotFoundError, ScheduleDeletedError, ScheduleChangedError,
             ScheduleTransitionError, ValueError, ScheduleVersionNotValidForAdapterError,
-            VersionCredentialsMissingError: see `_RelationalRunStore.update_schedule`.
+            VersionCredentialsMissingError, ReceiptClaimLostError: see
+            `_RelationalRunStore.update_schedule`.
         """
         return self._records.update_schedule(
             _redacted_schedule(schedule, secrets),
@@ -8463,6 +8886,7 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
             events=tuple(_redact_event(event, secrets) for event in events),
             declarations=PACKAGED_DECLARATIONS if declarations is None else declarations,
             secrets=secrets,
+            answer=_redacted_receipt_answer(answer, secrets),
         )
 
     def record_schedule_prefect_sync(
@@ -8982,6 +9406,7 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
         actor: str,
         now: datetime | None = None,
         event_for: Callable[[StoredCredential], AuditEvent] | None = None,
+        answer: ReceiptAnswer[StoredCredential] | None = None,
         secrets: Sequence[str] = (),
     ) -> StoredCredential:
         """Create a credential and its revision 1 from the value ``encrypt`` encrypts.
@@ -8990,9 +9415,15 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
         ``encrypt`` is called with the new identifier and revision 1 inside the transaction, and
         the secret-safe event that ``event_for`` builds is written in the same transaction.
 
+        With ``answer``, the answer of the request is stored on its claimed receipt in the same
+        transaction, redacted with ``secrets`` (spec 037). Its ``body_for`` runs inside the open
+        transaction and must make no store call.
+
         Raises:
             StoredCredentialInvalidError: the name, the description or the set of fields breaks a rule.
             CredentialNameTakenError: a credential already has this name.
+            ReceiptClaimLostError: ``answer`` is set and a newer attempt claimed the receipt.
+                Nothing was written.
         """
         return self._records.create_stored_credential(
             name=name,
@@ -9002,6 +9433,7 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
             actor=actor,
             now=now,
             event_for=_redacted_event_for(event_for, secrets),
+            answer=_redacted_receipt_answer(answer, secrets),
         )
 
     def lookup_stored_credential(self, name: str) -> StoredCredential | None:
@@ -9021,15 +9453,22 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
         actor: str,
         now: datetime | None = None,
         event_for: Callable[[StoredCredential], AuditEvent] | None = None,
+        answer: ReceiptAnswer[StoredCredential] | None = None,
         secrets: Sequence[str] = (),
     ) -> StoredCredential:
         """Write the next revision of a credential with the whole new set of fields.
 
         ``encrypt`` is called with the identifier and the next revision once the row is locked.
 
+        With ``answer``, the answer of the request is stored on its claimed receipt in the same
+        transaction, redacted with ``secrets`` (spec 037). Its ``body_for`` runs inside the open
+        transaction and must make no store call.
+
         Raises:
             StoredCredentialInvalidError: the set of fields breaks a rule.
             StoredCredentialNotFoundError: no credential has this name.
+            ReceiptClaimLostError: ``answer`` is set and a newer attempt claimed the receipt.
+                Nothing was written.
         """
         return self._records.change_stored_credential_value(
             name=name,
@@ -9038,6 +9477,7 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
             actor=actor,
             now=now,
             event_for=_redacted_event_for(event_for, secrets),
+            answer=_redacted_receipt_answer(answer, secrets),
         )
 
     def set_stored_credential_description(
@@ -9048,13 +9488,20 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
         actor: str,
         now: datetime | None = None,
         event_for: Callable[[StoredCredential], AuditEvent] | None = None,
+        answer: ReceiptAnswer[StoredCredential] | None = None,
         secrets: Sequence[str] = (),
     ) -> StoredCredential:
         """Replace the description of a credential; its revision stays.
 
+        With ``answer``, the answer of the request is stored on its claimed receipt in the same
+        transaction, redacted with ``secrets`` (spec 037). Its ``body_for`` runs inside the open
+        transaction and must make no store call.
+
         Raises:
             StoredCredentialInvalidError: the description is too long.
             StoredCredentialNotFoundError: no credential has this name.
+            ReceiptClaimLostError: ``answer`` is set and a newer attempt claimed the receipt.
+                Nothing was written.
         """
         return self._records.set_stored_credential_description(
             name=name,
@@ -9062,6 +9509,7 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
             actor=actor,
             now=now,
             event_for=_redacted_event_for(event_for, secrets),
+            answer=_redacted_receipt_answer(answer, secrets),
         )
 
     def delete_stored_credential(
@@ -9069,11 +9517,16 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
         *,
         name: str,
         event_for: Callable[[StoredCredential], AuditEvent] | None = None,
+        answer: ReceiptAnswer[StoredCredential] | None = None,
         secrets: Sequence[str] = (),
     ) -> StoredCredential:
         """Delete a credential that nothing current names, with every revision (FR-010).
 
         The secret-safe event that ``event_for`` builds is written in the same transaction.
+
+        With ``answer``, the answer of the request is stored on its claimed receipt in the same
+        transaction, redacted with ``secrets`` (spec 037). Its ``body_for`` runs inside the open
+        transaction and must make no store call.
 
         Returns:
             The credential as it was before the deletion.
@@ -9082,8 +9535,14 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
             StoredCredentialNotFoundError: no credential has this name.
             CredentialInUseError: the latest version of a configuration, or a schedule that is
                 not deleted, names the credential.
+            ReceiptClaimLostError: ``answer`` is set and a newer attempt claimed the receipt.
+                Nothing was written.
         """
-        return self._records.delete_stored_credential(name=name, event_for=_redacted_event_for(event_for, secrets))
+        return self._records.delete_stored_credential(
+            name=name,
+            event_for=_redacted_event_for(event_for, secrets),
+            answer=_redacted_receipt_answer(answer, secrets),
+        )
 
     def lookup_stored_credential_revision(self, credential_id: str, revision: int) -> StoredCredentialRevision | None:
         """Return one revision of a credential, with its key identifier, nonce and ciphertext."""
@@ -9153,6 +9612,7 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
         actor: str,
         now: datetime | None = None,
         event_for: Callable[[AdapterVersionChange], AuditEvent] | None = None,
+        answer: ReceiptAnswer[install_statements.AdapterRemoval] | None = None,
         secrets: Sequence[str] = (),
     ) -> AdapterVersionChange:
         """Remove one adapter version that is not active (spec 031, decision of the product owner of 2026-12-08).
@@ -9170,10 +9630,16 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
         A version that is removed already is returned with the outcome ``unchanged``: no event
         is written.
 
+        With ``answer``, the answer of the request is stored on its claimed receipt in the same
+        transaction, redacted with ``secrets`` (spec 037). Its ``body_for`` runs inside the open
+        transaction and must make no store call.
+
         Raises:
             AdapterVersionNotFoundError: no row exists for the name and the version.
             AdapterVersionActiveError: the version is the active version of its adapter. Nothing
                 was written.
+            ReceiptClaimLostError: ``answer`` is set and a newer attempt claimed the receipt.
+                Nothing was written.
         """
         return self._records.remove_adapter_version(
             adapter_name,
@@ -9181,6 +9647,7 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
             actor=actor,
             now=now,
             event_for=_redacted_change_event_for(event_for, secrets),
+            answer=_redacted_receipt_answer(answer, secrets),
         )
 
     def install_adapter_version(  # pylint: disable=too-many-arguments
@@ -9199,6 +9666,7 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
         event_for: Callable[[AdapterAction], AuditEvent] | None = None,
         expired_event_for: Callable[[AdapterVersionChange], AuditEvent] | None = None,
         require_adapter_source: bool = False,
+        answer: ReceiptAnswer[AdapterAction] | None = None,
     ) -> AdapterAction:
         """Install one adapter version and make it active (spec 031, FR-014, FR-051 to FR-055, FR-057).
 
@@ -9233,6 +9701,10 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
         names and checks that it still has the address that the install read: no transaction is
         open during the fetch, so an administrator can delete it in the meantime (T270).
 
+        With ``answer``, the answer of the request is stored on its claimed receipt in the same
+        transaction, redacted with ``secrets`` (spec 037). Its ``body_for`` and ``status_for`` run
+        inside the open transaction and must make no store call.
+
         Raises:
             AdapterSourceNotFoundError: with ``require_adapter_source``, the adapter source was
                 deleted, or created again with another address. Nothing was written.
@@ -9242,6 +9714,8 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
                 Nothing was written.
             AdapterVersionExistsError: the name and the version are recorded with another
                 checksum, in any state. Nothing was written.
+            ReceiptClaimLostError: ``answer`` is set and a newer attempt claimed the receipt.
+                Nothing was written.
         """
         return self._records.install_adapter_version(
             new,
@@ -9257,6 +9731,7 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
             event_for=_redacted_action_event_for(event_for, secrets),
             expired_event_for=_redacted_change_event_for(expired_event_for, secrets),
             require_adapter_source=require_adapter_source,
+            answer=_redacted_receipt_answer(answer, secrets),
         )
 
     def check_adapter_declaration(  # pylint: disable=too-many-arguments
@@ -9514,12 +9989,19 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
         actor: str,
         now: datetime | None = None,
         event_for: Callable[[AdapterSource], AuditEvent] | None = None,
+        answer: ReceiptAnswer[AdapterSource] | None = None,
         secrets: Sequence[str] = (),
     ) -> AdapterSource:
         """Create an adapter source with its encrypted token, and the secret-safe event, in one transaction.
 
+        With ``answer``, the answer of the request is stored on its claimed receipt in the same
+        transaction, redacted with ``secrets`` (spec 037). Its ``body_for`` runs inside the open
+        transaction and must make no store call.
+
         Raises:
             AdapterSourceExistsError: an adapter source already has this name.
+            ReceiptClaimLostError: ``answer`` is set and a newer attempt claimed the receipt.
+                Nothing was written.
         """
         return self._records.create_adapter_source(
             name=name,
@@ -9528,6 +10010,7 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
             actor=actor,
             now=now,
             event_for=_redacted_event_for(event_for, secrets),
+            answer=_redacted_receipt_answer(answer, secrets),
         )
 
     def set_adapter_source_token(  # pylint: disable=too-many-arguments
@@ -9539,14 +10022,21 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
         actor: str,
         now: datetime | None = None,
         event_for: Callable[[AdapterSource], AuditEvent] | None = None,
+        answer: ReceiptAnswer[AdapterSource] | None = None,
         secrets: Sequence[str] = (),
     ) -> AdapterSource:
         """Replace the token of an adapter source, or remove it with ``token`` ``None``.
 
         ``address`` is the address the token was encrypted for; the row must still hold it.
 
+        With ``answer``, the answer of the request is stored on its claimed receipt in the same
+        transaction, redacted with ``secrets`` (spec 037). Its ``body_for`` runs inside the open
+        transaction and must make no store call.
+
         Raises:
             AdapterSourceNotFoundError: no adapter source has this name and this address.
+            ReceiptClaimLostError: ``answer`` is set and a newer attempt claimed the receipt.
+                Nothing was written.
         """
         return self._records.set_adapter_source_token(
             name=name,
@@ -9555,6 +10045,7 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
             actor=actor,
             now=now,
             event_for=_redacted_event_for(event_for, secrets),
+            answer=_redacted_receipt_answer(answer, secrets),
         )
 
     def delete_adapter_source(
@@ -9562,14 +10053,25 @@ class ProductProjection:  # pylint: disable=too-many-public-methods
         *,
         name: str,
         event_for: Callable[[AdapterSource], AuditEvent] | None = None,
+        answer: ReceiptAnswer[AdapterSource] | None = None,
         secrets: Sequence[str] = (),
     ) -> AdapterSource:
         """Delete an adapter source (FR-072). It is not refused while a version was installed from it (T270).
 
+        With ``answer``, the answer of the request is stored on its claimed receipt in the same
+        transaction, redacted with ``secrets`` (spec 037). Its ``body_for`` runs inside the open
+        transaction and must make no store call.
+
         Raises:
             AdapterSourceNotFoundError: no adapter source has this name.
+            ReceiptClaimLostError: ``answer`` is set and a newer attempt claimed the receipt.
+                Nothing was written.
         """
-        return self._records.delete_adapter_source(name=name, event_for=_redacted_event_for(event_for, secrets))
+        return self._records.delete_adapter_source(
+            name=name,
+            event_for=_redacted_event_for(event_for, secrets),
+            answer=_redacted_receipt_answer(answer, secrets),
+        )
 
     def record_results(
         self,
@@ -9969,6 +10471,20 @@ def _now(value: datetime | None) -> datetime:
     return datetime.now(UTC) if value is None else value
 
 
+def _receipt_time(value: datetime) -> str:
+    """Format a receipt's ``updated_at``, its claim time, in UTC with microseconds (spec 037).
+
+    Every value has the same length, so comparing the text in SQL compares the times, which
+    the reclaim cutoff relies on; a time whose microseconds are zero keeps them.
+    """
+    return value.astimezone(UTC).isoformat(timespec="microseconds")
+
+
+def receipt_claim_time(receipt: MutationReceipt) -> str:
+    """Return the claim time of a receipt that ``claim_mutation`` returned in its ``updated_at``."""
+    return _receipt_time(receipt.updated_at)
+
+
 def _utc_iso(value: datetime) -> str:
     """Format an aware timestamp in UTC, so that stored text order equals time order.
 
@@ -10354,7 +10870,7 @@ def _receipt_values(receipt: MutationReceipt) -> tuple[Any, ...]:
         None if receipt.response_body is None else _json(receipt.response_body),
         receipt.flow_run_id,
         receipt.created_at.isoformat(),
-        receipt.updated_at.isoformat(),
+        _receipt_time(receipt.updated_at),
     )
 
 
@@ -10539,6 +11055,29 @@ def _redact_event(event: AuditEvent, secrets: Sequence[str]) -> AuditEvent:
 
 def _redacted_event(event: AuditEvent | None, secrets: Sequence[str]) -> AuditEvent | None:
     return None if event is None else _redact_event(event, secrets)
+
+
+def _redacted_receipt_answer(
+    answer: ReceiptAnswer[_Written] | None, secrets: Sequence[str]
+) -> ReceiptAnswer[_Written] | None:
+    """Return ``answer`` with the request's secrets removed from its receipt, its body and its events.
+
+    The projection calls it before it passes an answer to a record-store write, as
+    ``complete_mutation`` redacts the answer that it stores (spec 037, FR-010).
+    """
+    if answer is None:
+        return None
+    body_for = answer.body_for
+
+    def redacted_body(written: _Written) -> Mapping[str, Any]:
+        return cast("Mapping[str, Any]", _redact_value(_normalize_mapping(body_for(written)), secrets))
+
+    return replace(
+        answer,
+        receipt_id=redact(answer.receipt_id, secrets),
+        body_for=redacted_body,
+        events=tuple(_redact_event(event, secrets) for event in answer.events),
+    )
 
 
 _Subject = TypeVar("_Subject")

@@ -1245,8 +1245,9 @@ class RunService:  # pylint: disable=too-many-public-methods  # the routes and t
                 run_id=run_id,
                 mutation_id=receipt.receipt_id,
             )
-        if receipt.state == "reserved" and not self._projection.claim_mutation(
-            receipt.receipt_id, secrets=self._secrets
+        if (
+            receipt.state == "reserved"
+            and self._projection.claim_mutation(receipt.receipt_id, secrets=self._secrets) is None
         ):
             completed = self._projection.lookup_mutation(receipt.actor, receipt.key_digest).value
             if completed is not None and completed.state == "accepted":
@@ -1363,7 +1364,13 @@ class RunService:  # pylint: disable=too-many-public-methods  # the routes and t
                     mutation_id=receipt.receipt_id,
                 )
             stored_ids = {event.event_id for event in self._projection.audit_events(run_id)}
-            if not any(event.event_id in stored_ids for event in refusal_events.values()):
+            if completed.response_status == 202:
+                # Another attempt with the same key acknowledged the cancellation first and wrote
+                # its accepted event, so this attempt returns that answer as a replay (spec 037 R6).
+                self._audit(
+                    run_id, actor=principal.actor, operation="cancel", reason=request.reason, outcome="replayed"
+                )
+            elif not any(event.event_id in stored_ids for event in refusal_events.values()):
                 # Another writer (the worker's result or the recovery deadline) answered the
                 # request first, so its refusal has no event yet.
                 self._audit(

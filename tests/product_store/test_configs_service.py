@@ -526,7 +526,7 @@ def test_a_well_typed_identifier_still_gets_the_stores_own_answer(tmp_path: Path
 # arm, which by definition no real dependency reaches, is driven by a monkeypatched raise.
 
 _DECLARED_FAMILIES = frozenset(
-    {"request", "validation", "not-found", "name-in-use", "adapter-version", "storage", "internal"}
+    {"request", "validation", "not-found", "name-in-use", "adapter-version", "claim-lost", "storage", "internal"}
 )
 
 # The text helpers on the service's public surface. Each transforms text the service itself

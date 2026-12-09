@@ -2561,6 +2561,28 @@ flow-run ID.
 Do not change the request body, including `reason`, while retrying. Use a new idempotency key
 for a new intent.
 
+A second request with the same key while the first one is still running is answered with
+`409 idempotency-in-progress`, with the `mutation_id` of the first request. If the Sync API
+stopped during a request, for example after a restart of its container, send the same request
+again with the same key:
+
+- When the stopped request had saved its change, the retry returns the stored answer, with the
+  same status and body as a request that was not interrupted. A schedule request is the
+  exception: its retry first matches the schedule with Prefect again, and answers
+  `503 orchestration-unavailable` while Prefect cannot be reached. The schedule and its answer
+  stay saved, and a retry with the same key once Prefect answers again returns the answer.
+- When the stopped request had saved nothing, the retry can answer
+  `409 idempotency-in-progress` for up to 15 minutes after the stopped request started. After
+  15 minutes, the retry runs the request as a first attempt.
+- When the first request is still running after 15 minutes, a retry with the same key also runs
+  the request. The first request then answers `409 idempotency-in-progress` and saves nothing.
+
+The change is made once, and one acceptance event is recorded, whatever the number of retries.
+A run cancel that was interrupted does not wait 15 minutes: when you send it again with the same
+key, it runs again at once. A run start (`plan`, `sync`), `verify`, `apply` and `runs resume`
+sent again with the same key are submitted again at once and find the same Prefect flow run, so
+no second run, stage or write starts.
+
 The first confirmed composed `sync` or reviewed `apply` permanently consumes that run's
 single write admission, including when the execution later fails, crashes, or is cancelled.
 Retry an uncertain request with its original idempotency key. To make another write attempt
