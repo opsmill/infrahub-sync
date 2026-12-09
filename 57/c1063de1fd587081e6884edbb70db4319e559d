@@ -1,0 +1,27 @@
+dev/specs/docs/integrations-infrahub.md
+  s_902467517a6b7a::t_00b8414939f5a9 220-222
+  s_902467517a6b7a::t_29b3c070274b0d 108-110
+  s_902467517a6b7a::t_dd82d827f2663d 36-49
+  s_902467517a6b7a::t_dd901401933807 187-194
+  s_902467517a6b7a::t_4fadee86d9ca8a 232-236
+  s_902467517a6b7a::t_48f6b29c26fda6 447-449
+  s_902467517a6b7a::t_96141e7bbf5d50 384-390
+  s_902467517a6b7a::t_eb9588535cf443 74-78
+  s_902467517a6b7a::t_fe268951ff7252 373,471
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "57c1063de1fd587081e6884edbb70db4319e559d",
+  "prompts": {},
+  "sessions": {
+    "s_902467517a6b7a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c2d4ca53-1788-4aa1-8861-dfc9f654507c",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
