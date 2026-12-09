@@ -22,7 +22,7 @@ token types are supported.
 Sources used throughout, with the commit each citation refers to:
 
 - Documentation plan (Notion, saved as text): [Infrahub Sync 3.0 documentation plan](https://app.notion.com/p/opsmill/Infrahub-Sync-3-0-documentation-plan-42a228b83025812a9d7cc04648eb4d93). Cited as "plan line N" (lines of the text export).
-- Adapter code: `infrahub-sync-adapter` repository at `68f8c6c` (local checkout of `BeArchiTek/infrahub-sync-adapter`), directory `adapters/netbox/`. Cited as `adapters/netbox/<file>:<line>`.
+- Adapter code: `opsmill/infrahub-sync-adapters`, `origin/main` at `ed49176` (declares version 1.0.1), directory `adapters/netbox/`. Cited as `adapters/netbox/<file>:<line>`. The line numbers cited below were re-checked against `origin/main` at drafting: `adapter.py` and the tests are identical to the copy read for the outline, and the declaration differs only in its version (1.0.0 → 1.0.1, line 4).
 - Sync code and docs: `opsmill/infrahub-sync` at `72e373027`. Cited as repository paths.
 - V2 page: `origin/main:docs/docs/adapters/netbox.mdx` (`dbb5c03a`). Cited as "V2 page line N".
 - NetBox REST API documentation: <https://netboxlabs.com/docs/netbox/integrations/rest-api/> (read 2026-12-09).
@@ -374,30 +374,39 @@ Links to this page at `72e373027`. A renamed `## Requirements` heading breaks th
 
 ## Open questions for the user
 
-1. Will a later version of the adapter write to NetBox, and in which release? Raised by plan line 1077
-   and open question 25 (plan line 4166); the declaration at `infrahub-sync-adapter.json:6-8` allows
-   the source role only.
-2. Which repository and tag do readers install from? The docs at `72e373027` name
-   `https://github.com/opsmill/infrahub-sync-adapters` (`managing-adapters.mdx:69-71, 86`;
-   `development-stack.mdx:491-499`, which says it is private), the current page links the branch
-   `001-adapters-workspace` (line 21), the local checkout is `BeArchiTek/infrahub-sync-adapter` with no
-   tags at `68f8c6c`, and the examples use tags of the form `netbox/v1.5.0`
-   (`reference/sync-http-api.mdx:542, 769`). The page's install command needs a real `--ref`.
-3. Does the page say that v1 tokens work? pynetbox sends them (`core/query.py:363-364`), NetBox
-   removes them in 5.0, and no Sync source says they were tested.
-4. Which ref do example links use after the release? Current links point at `feature/v3-develop`
-   (current page line 11; plan line 4107 lists branch names as text to remove).
+Answered by the user on 2026-12-09 (decisions applied in the draft):
+
+1. Destination role: the page describes the source role of version 1.0.1 from its declaration.
+   Peering Manager is the only adapter planned as a destination.
+2. Install source: `opsmill/infrahub-sync-adapters` becomes public; the page describes `main` at
+   `ed49176` (version 1.0.1). The tag is not published yet: the install command uses
+   `netbox/v1.0.1` with a `TODO(release)` comment. No branch is named.
+3. v1 tokens: whether they keep working with NetBox 5.0 is not known. Left out of the prose; TODO
+   comment on the page.
+6. NetBox 4.7 interface response: not decided. Left out of the prose; TODO comment on the page.
+8. Supported NetBox version: 4.6.10, stated as the version that was tested.
+
+Still open:
+
+4. Which ref do example links use after the release? They point at `feature/v3-develop` (plan line
+   4107 lists branch names as text to remove). The user said all examples will be redone and renamed
+   later, so the links stay for now.
 5. Which failure type does a run record when NetBox answers 404 for a misspelled endpoint such as
-   `dcim.site`? Not tested; related to plan line 2504.
-6. Does the NetBox 4.7 interface response (count instead of `ip_addresses`) belong on this page, or is
-   it a defect of the example to fix? `test_netbox_benchmark_changes.py:66-70`.
+   `dcim.site`? Not tested. TODO comment on the page.
 7. Is "a token with write disabled is enough" correct for every endpoint the example reads? Reasoned
-   from the source-only role; not tested.
-8. Which NetBox versions does 3.0 support? Only 4.6.10 is measured (`platforms-and-limits.mdx:30`).
+   from the NetBox REST API docs and from the adapter's read-only calls (`adapter.py:88, 103, 115`);
+   not tested against a running NetBox.
 
 ## Corrections ledger
 
-No corrections from the user yet in this session.
+Decisions from the user on 2026-12-09, recorded as rules for every revision:
+
+- Do not name a branch as an install source. Reason: a branch is never read by an install
+  (`managing-adapters.mdx:170`), and `001-adapters-workspace` goes away.
+- Do not mention environment variables the adapter reads outside a registered sync (`NETBOX_*`).
+  Reason: 3.0 does not support running an adapter outside the service.
+- A fact the user says is not known stays out of the prose, as a `{/* TODO: … */}` comment.
+- Do not cite the fork of the adapter repository; cite `opsmill/infrahub-sync-adapters` `origin/main`.
 
 ## Gate summaries
 
@@ -471,3 +480,54 @@ The user is not available; each gate is recorded here instead of being sent.
   (patterns not recommended); `03-patterns/comparison-page.md` (not a comparison page);
   `03-patterns/section-wide-migration.md` (one page). Draft-row and later files: not needed before
   drafting, which this brief excludes.
+
+### Step 4 to Step 8, drafting and build (no gate; recorded for the record)
+
+- Page rewritten: `docs/docs/integrations/netbox.mdx`, 236 lines (the plan's range is 80 to 150;
+  the Limits and Troubleshooting sections take about 70).
+- Changed from the outline while drafting:
+  - Section headings: "Stored credential" became "Store the NetBox token"; "Example mapping" became
+    "Map NetBox records".
+  - The NetBox 4.7 interface limit is a TODO comment, not prose (open question 6 not decided).
+  - The misspelled-endpoint failure type is a TODO comment (open question 5).
+  - Custom fields: "the adapter reads only the custom fields your mapping names" became "a sync
+    writes only the custom fields that your mapping names", because the adapter reads whole records.
+  - Optional missing peer: the plan keeps the record and lists a `peer_not_found_in_source` problem
+    (`infrahub_sync/plan/problems.py:430-451`; `infrahub_sync/adapters/references.py:8-20`).
+- Sidebar (Step 5): no change; the path did not change. Redirects (Step 7): the repository uses
+  `@docusaurus/plugin-client-redirects`; the existing `/adapters/netbox` redirect still applies; no
+  `redirects-pending` mechanism exists here. Cross-references (Step 8): the `#requirements` anchor is
+  kept, so the four inbound anchor links resolve; no other page changed.
+- File outside the page: `.vale/styles/Infrahub/sentence-case.yml`, `NetBox` added to the exceptions,
+  so headings that name NetBox pass the sentence-case rule.
+- Build (Step 6): `pnpm run build` in `docs/` passed; `docs/build` deleted afterwards.
+- Rules read since the last gate: `02-workflow/step-4-create-files.md`, `01-principles/voice-and-tone.md`, `01-principles/actors-and-causality.md`, `01-principles/right-altitude.md`, `01-principles/explain-and-describe.md`, `01-principles/steps-vs-sections.md`, `01-principles/failure-modes.md`, `01-principles/checking-prose.md`, `02-workflow/step-5-sidebar.md`, `02-workflow/step-6-build-verify.md`, `02-workflow/step-7-redirects.md`, `02-workflow/step-8-cross-reference.md`.
+
+### Step 9, pre-PR audit
+
+- Factual pass: each claim re-checked against the source in its final wording; the list with
+  sources is in `integrations-netbox.checks.md`, "Facts checked against the source in the final
+  text". Two corrections made during the pass: the filtered-peer sentence now separates relationships
+  with one peer (link unchanged) from those with several (`test_netbox_filtered_references.py:297-342`),
+  and the optional missing peer sentence (see above).
+- Placement pass: the file is at the agreed path, in Integrations, as a reference page.
+- Customer-data pass: no customer, prospect or person names, no real hostnames or addresses in the
+  page, the PR body or the commit; examples use `netbox.example.com` and `infrahub.example.com`.
+- Voice pass: subject walk 91 entries (73 sentences and list items, 12 table rows), 15 rewritten;
+  verb walk 45 verbs, 5 replaced; both in `integrations-netbox.checks.md`. Naturalness read: the page
+  read through once, continuously; three sentences re-wrapped and two page-as-actor links rewritten as
+  "see" links.
+- Terminology pass: "node", "peer", "sync configuration", "stored credential", "plan", "run" used as
+  the docs use them; identifiers checked against the declaration and `validation.py`.
+- Corrections-ledger sweep: no branch named as install source; no `NETBOX_*` variable; not-known
+  facts only in TODO comments; no fork cited.
+- Overview content: the first two sentences say what the adapter reads and when to choose it; links
+  at the end carry a description.
+- Thin input: the why-layer comes from the guides and the plan; no unsourced value claim.
+- Rules read since the last gate: `01-principles/audit-rigor.md`, `01-principles/spec-drift.md`, `02-workflow/step-9-pre-pr-audit.md`.
+
+### Step 10, PR description
+
+- Written to `dev/specs/docs/integrations-netbox.pr.md`; the repository has no PR template, so the
+  skill's headings are used. Not opened as a pull request.
+- Rules read since the last gate: `02-workflow/step-10-pr-description.md`, `02-workflow/step-11-lint-commit-push.md`.
