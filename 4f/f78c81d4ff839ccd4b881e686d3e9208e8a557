@@ -1,0 +1,33 @@
+frontend/src/features/schedules/ScheduleFormDialog.test.tsx
+  s_0d23ea8744f689::t_4f597718f4bb2a 30,51,75-78,81,180-211
+frontend/src/features/schedules/ScheduleFormDialog.tsx
+  s_0d23ea8744f689::t_8ea01a1b288e69 339,342-346,452
+frontend/src/features/schedules/form-rules.test.ts
+  s_902467517a6b7a::t_2d5850f54aba58 141,180-185,202-207
+frontend/src/features/schedules/form-rules.ts
+  s_0d23ea8744f689::t_2f046a5f3886d7 101-105,155-156
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "4ff78c81d4ff839ccd4b881e686d3e9208e8a557",
+  "prompts": {},
+  "sessions": {
+    "s_0d23ea8744f689": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5e430f5b-a0de-4ff1-8af8-4f2a92870eaa",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    },
+    "s_902467517a6b7a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c2d4ca53-1788-4aa1-8861-dfc9f654507c",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
