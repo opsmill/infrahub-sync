@@ -7,10 +7,10 @@
   ],
   "allowed_settings": [
     "branch",
+    "max_concurrent_execution",
     "owner",
     "pagination_size",
     "parallel_read_kinds",
-    "parallel_reads",
     "protect",
     "source",
     "token",

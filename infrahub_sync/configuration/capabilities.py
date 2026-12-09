@@ -154,9 +154,9 @@ class AdapterConfigurationCapabilities:
             raise ValueError(msg)
 
 
-# The page size of a full read of an Infrahub kind: the default, and the largest value accepted.
+# The page size of the reads of the Infrahub adapter when neither the setting nor INFRAHUB_PAGINATION_SIZE
+# sets it. The SDK default is 50; larger pages need fewer requests.
 INFRAHUB_PAGINATION_SIZE = 500
-INFRAHUB_MAX_PAGINATION_SIZE = 1000
 
 
 def infrahub_parallel_read_kinds(settings: Mapping[str, Any], mapped: Iterable[str]) -> frozenset[str]:
@@ -172,18 +172,16 @@ def infrahub_parallel_read_kinds(settings: Mapping[str, Any], mapped: Iterable[s
     return selected
 
 
-def infrahub_parallel_reads(value: object = True) -> bool:
-    """Return `parallel_reads`: whether full reads read their pages in parallel. Raises ValueError for a non-boolean."""
-    if not isinstance(value, bool):
-        msg = "parallel_reads must be true or false"
-        raise ValueError(msg)  # noqa: TRY004 -- a ValueError, as every other setting refusal
-    return value
+def infrahub_positive_int_setting(name: str, value: object) -> int | None:
+    """Return the integer setting `name` of the Infrahub adapter, or None when it is not set.
 
-
-def infrahub_pagination_size(value: object = INFRAHUB_PAGINATION_SIZE) -> int:
-    """Return `pagination_size`: the page size of a full read. Raises ValueError outside the integers 1 to 1000."""
-    if isinstance(value, bool) or not isinstance(value, int) or not 1 <= value <= INFRAHUB_MAX_PAGINATION_SIZE:
-        msg = f"pagination_size must be an integer from 1 to {INFRAHUB_MAX_PAGINATION_SIZE}"
+    Raises:
+        ValueError: The setting is not an integer of at least 1.
+    """
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+        msg = f"Infrahub adapter setting '{name}' must be an integer of at least 1, got {value!r}"
         raise ValueError(msg)
     return value
 
@@ -194,8 +192,16 @@ def _validate_infrahub_settings(package: ConfigurationPackage, role: AdapterRole
     settings = settings or {}
     mapped = (model.name for model in package.configuration.schema_mapping)
     checks: tuple[tuple[str, str, Callable[[], object]], ...] = (
-        ("parallel_reads", "invalid-parallel-reads", lambda: infrahub_parallel_reads(settings["parallel_reads"])),
-        ("pagination_size", "invalid-pagination-size", lambda: infrahub_pagination_size(settings["pagination_size"])),
+        (
+            "pagination_size",
+            "invalid-pagination-size",
+            lambda: infrahub_positive_int_setting("pagination_size", settings["pagination_size"]),
+        ),
+        (
+            "max_concurrent_execution",
+            "invalid-max-concurrent-execution",
+            lambda: infrahub_positive_int_setting("max_concurrent_execution", settings["max_concurrent_execution"]),
+        ),
         # A valid list of 3.0.0a7 registers and has no effect: an adapter validator reports errors only.
         ("parallel_read_kinds", "invalid-parallel-read-kinds", lambda: infrahub_parallel_read_kinds(settings, mapped)),
     )
