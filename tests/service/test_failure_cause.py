@@ -1017,6 +1017,31 @@ def test_a_validation_message_that_can_repeat_the_value_is_never_quoted(error_ty
     assert secret not in json.dumps(recorded)
 
 
+def test_a_secret_in_its_json_form_in_a_quoted_validation_message_is_redacted() -> None:
+    """The quoted message is redacted with the JSON string forms of the run's secrets, as `destination_response` is."""
+    secret = 'pm"secret\\canary-0042'  # noqa: S105 - a canary, not a credential
+    escaped = json.dumps(secret)[1:-1]
+    assert escaped != secret
+    invalid = InvalidRecord(
+        kind="InfraIXP",
+        field="slug",
+        error_type="string_type",
+        message=f"Input should be a valid string {escaped}",
+        count=1,
+    )
+
+    recorded = failure_record(
+        "plan",
+        _invalid_read(invalid, role="source"),
+        secrets=(secret,),
+        destination_adapter="peeringmanager",
+        declarations=PACKAGED_DECLARATIONS,
+    )
+
+    assert escaped not in recorded["cause"]
+    assert recorded["cause"].endswith("Input should be a valid string *** (string_type)")
+
+
 def test_a_read_failure_without_an_invalid_record_keeps_its_record() -> None:
     recorded = failure_record(
         "plan", _invalid_read(None), destination_adapter="peeringmanager", declarations=PACKAGED_DECLARATIONS
@@ -1113,6 +1138,29 @@ def test_the_body_of_a_refused_write_is_redacted_in_every_form_json_writes_a_sec
 
     assert "Wq7Zm" not in recorded["destination_response"]
     assert "refused" in recorded["destination_response"]
+
+
+@pytest.mark.parametrize(
+    ("prefix", "secret"),
+    [
+        pytest.param("token ", "Wq7Zm" + "k" * (20 * MAX_DESTINATION_RESPONSE_TEXT), id="long-secret"),
+        # Blank text is joined to one space after redaction, so a secret far into the body reaches the excerpt.
+        pytest.param(" " * (16 * MAX_DESTINATION_RESPONSE_TEXT - 11) + "token ", "Wq7Zm-secret", id="after-blank-text"),
+    ],
+)
+def test_a_secret_far_into_the_body_of_a_refused_write_is_redacted(prefix: str, secret: str) -> None:
+    body = f"{prefix}{secret} refused".encode()
+
+    recorded = failure_record(
+        "apply",
+        _refused_write(body),
+        secrets=(secret,),
+        destination_adapter="peeringmanager",
+        declarations=PACKAGED_DECLARATIONS,
+    )
+
+    assert "Wq7Zm" not in recorded["destination_response"]
+    assert recorded["destination_response"] == "token *** refused"
 
 
 def test_the_body_of_a_refused_write_is_capped_and_stripped_of_control_characters() -> None:

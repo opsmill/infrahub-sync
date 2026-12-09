@@ -285,17 +285,14 @@ def _http_status(link: BaseException, request_error_modules: tuple[str, ...]) ->
     return status if isinstance(status, int) and not isinstance(status, bool) else None
 
 
-# The most bytes of a destination's answer that are decoded to write `destination_response`. The
-# text is redacted before it is cut to `MAX_DESTINATION_RESPONSE_TEXT`, so a secret that the cut
-# would split is still found whole.
-_RESPONSE_READ_BYTES = 16 * MAX_DESTINATION_RESPONSE_TEXT
-
-
 def _response_body(response: object) -> str | None:
-    """The start of the body of `response`, decoded, else `None` when it has none or cannot be read.
+    """The whole body of `response`, decoded, else `None` when it has none or cannot be read.
 
-    Reads `content` only: never the request, its address or a header. A streamed `httpx` answer
-    that was never read raises here, and gives `None`.
+    The whole body, not its start: it is redacted before it is cut to
+    `MAX_DESTINATION_RESPONSE_TEXT`, and a start of any length could split a secret, whose
+    remaining prefix would then not match. Spaces are joined after redaction too, so text from
+    far into the body can reach the excerpt. Reads `content` only: never the request, its address
+    or a header. A streamed `httpx` answer that was never read raises here, and gives `None`.
     """
     try:
         content = getattr(response, "content", None)
@@ -303,7 +300,7 @@ def _response_body(response: object) -> str | None:
         return None
     if not isinstance(content, (bytes, bytearray)) or not content:
         return None
-    return bytes(content[:_RESPONSE_READ_BYTES]).decode("utf-8", errors="replace")
+    return bytes(content).decode("utf-8", errors="replace")
 
 
 def destination_response(
@@ -1200,7 +1197,15 @@ def failure_record(
         link=link,
     )
     if invalid is not None and cause is None:
-        cause, next_action = _invalid_read_template(invalid, fields["system"])
+        invalid_cause, next_action = _invalid_read_template(invalid, fields["system"])
+        # The quoted validation message can hold a value in the form a JSON string writes it
+        # (a quote or a backslash escaped), so it is redacted in those forms too, as
+        # `destination_response` is.
+        cause = (
+            redact(invalid_cause, json_string_forms((*secrets, *registered_secret_values())))
+            if invalid_cause
+            else invalid_cause
+        )
     recorded = dict(fields)
     # Set only when there is an answer to quote, as `cause` is: every key of `FAILURE_RECORD_KEYS`
     # is set on every record, and a record of any other failure keeps the keys it had.
