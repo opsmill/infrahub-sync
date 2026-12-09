@@ -102,3 +102,19 @@ Page: `docs/docs/guides/map-netbox-nautobot-data.mdx`. Plan entry: line 2462 of 
 ## Corrections ledger
 
 None. No user corrections in this session.
+
+## Draft gate summaries (Steps 9 and 10)
+
+### Pre-PR audit (Step 9)
+
+- Page written: `docs/docs/guides/map-netbox-nautobot-data.mdx` (263 lines, 4 TODO comments). Length is 263 lines against 100 to 150 proposed, because the YAML blocks are long. The reviewer decides whether to cut the NetBox ID recipe.
+- Factual pass: each product claim was re-checked against the rewritten adapter pages, the example packages and `examples/*/config.yml` files, and the adapter source in `opsmill/infrahub-sync-adapters` (`adapter.py` lines 107 and 136-146 for the one-request-per-mapping and response-key rules). Facts with no source are TODO comments, not prose.
+- Placement pass: the file is at the path the outline proposed. The sidebar entry is not added; it is listed in `dev/specs/docs/guides-b.pr.md`.
+- Customer-data pass: no customer names, people or real hostnames in the page; examples use `example.com` and the shipped example packages.
+- Voice failure-mode pass, terminology pass and corrections-ledger sweep: run; `guides-map-netbox-nautobot-data.checks.md` holds the two walks with their counts. Vale reported 0 errors and rumdl reported no issues.
+- Thin-input tell: where the situation is reasoned and not sourced, a TODO comment marks it for the product owner.
+- Rules read since the last gate: `01-principles/voice-and-tone.md`, `01-principles/actors-and-causality.md`, `01-principles/right-altitude.md`, `01-principles/explain-and-describe.md`, `01-principles/steps-vs-sections.md`, `01-principles/failure-modes.md`, `01-principles/checking-prose.md`, `02-workflow/step-4-create-files.md`, `02-workflow/step-6-build-verify.md`, `02-workflow/step-8-cross-reference.md`, `01-principles/audit-rigor.md`, `01-principles/spec-drift.md`, `02-workflow/step-9-pre-pr-audit.md`, `02-workflow/step-10-pr-description.md`, `02-workflow/step-11-lint-commit-push.md`. Not read, with reason: `02-workflow/step-5-sidebar.md` and `02-workflow/step-7-redirects.md` (the sidebar and the redirects are changed once at merge, per the drafting brief).
+
+### PR description (Step 10)
+
+Written once for the group at `dev/specs/docs/guides-b.pr.md`.
