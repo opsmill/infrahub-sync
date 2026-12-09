@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ast
+import re
 from inspect import signature
 from pathlib import Path
 from types import SimpleNamespace
@@ -373,3 +374,57 @@ def test_a_generic_peer_without_its_concrete_identifier_is_fetched_again(role: s
     # Missing from the store, the site is read by its concrete kind with its name; stored
     # without its name, it is fetched again once.
     assert fetched_again == (["site-1"] if stored else [])
+
+
+@pytest.mark.parametrize("name", ["infrahub_pagination_size", "Infrahub_Pagination_Size"])
+def test_the_page_size_variable_is_found_in_any_letter_case_as_the_sdk_finds_it(
+    monkeypatch: pytest.MonkeyPatch, name: str
+) -> None:
+    """The SDK reads its variables in any letter case, so the adapter's default must yield to them too."""
+    adapter = _configured(monkeypatch, {}, **{name: "75"})
+
+    assert adapter.client.pagination_size == 75
+
+
+def _paged_answers(kind: str, names: list[str]) -> Any:  # noqa: ANN401 -- the SDK's GraphQL stand-in
+    """Answer each page query of `kind` with the nodes at its offset, and each count query with the total."""
+
+    def answer(*, query: str, **_: Any) -> dict[str, Any]:  # noqa: ANN401 -- the keywords of the SDK
+        offset = int(match.group(1)) if (match := re.search(r"offset: (\d+)", query)) else 0
+        limit = int(match.group(1)) if (match := re.search(r"limit: (\d+)", query)) else len(names)
+        page = [
+            {
+                "node": {
+                    "id": f"{kind}-{name}",
+                    "__typename": kind,
+                    "display_label": name,
+                    "name": {"value": name},
+                    "bundles": {"count": 0, "edges": []},
+                }
+            }
+            for name in names[offset : offset + limit]
+        ]
+        return {kind: {"count": len(names), "edges": page}}
+
+    return answer
+
+
+@pytest.mark.parametrize("readers", [1, 3], ids=["sequential", "parallel"])
+@pytest.mark.parametrize("role", ["source", "destination"])
+def test_a_full_read_through_the_sdk_returns_the_nodes_of_every_page(role: str, readers: int) -> None:
+    """The real SDK reads seven pages of two nodes; no node of a later page may be lost."""
+    adapter = _adapter(role, limit=readers)
+    adapter.client.pagination_size = 2
+    names = [f"device-{number:02d}" for number in range(13)]
+
+    with (
+        patch.object(adapter.client.schema, "get", side_effect=lambda kind, **_: adapter.schema[kind]),
+        patch.object(adapter.client, "execute_graphql", side_effect=_paged_answers("BenchDevice", names)) as graphql,
+    ):
+        adapter.model_loader("BenchDevice", adapter.BenchDevice)  # ty: ignore[unresolved-attribute]
+
+    assert sorted(item.get_unique_id() for item in adapter.get_all("BenchDevice")) == names
+    pages = [call for call in graphql.call_args_list if "offset:" in call.kwargs["query"]]
+    assert len(pages) == 7
+    # A parallel read counts the nodes first, in one more request.
+    assert graphql.call_count == len(pages) + (1 if readers > 1 else 0)

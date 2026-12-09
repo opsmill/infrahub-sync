@@ -135,7 +135,8 @@ def _page_read_config(settings: Mapping[str, Any]) -> dict[str, int]:
     pagination_size = infrahub_positive_int_setting("pagination_size", settings.get("pagination_size"))
     if pagination_size is not None:
         config["pagination_size"] = pagination_size
-    elif "INFRAHUB_PAGINATION_SIZE" not in os.environ:
+    # The SDK reads its variables in any letter case (pydantic settings, `case_sensitive=False`).
+    elif not any(name.upper() == "INFRAHUB_PAGINATION_SIZE" for name in os.environ):
         config["pagination_size"] = INFRAHUB_PAGINATION_SIZE
     concurrency = infrahub_positive_int_setting("max_concurrent_execution", settings.get("max_concurrent_execution"))
     if concurrency is not None:
