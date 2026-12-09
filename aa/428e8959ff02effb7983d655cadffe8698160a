@@ -1,0 +1,72 @@
+tests/cli/test_failure_output.py
+  s_0d23ea8744f689::t_7dc5eaa285a7b3 192-272
+docs/docs/development/guidelines/secret-redaction.md
+  s_0d23ea8744f689::t_46a3771ed8afc1 62-71
+changelog/+failed-write-destination-response.fixed.md
+  s_0d23ea8744f689::t_e626da51bdadcc 1
+docs/docs/reference/sync-http-api.mdx
+  s_0d23ea8744f689::t_985feb49af78c5 1988-1993,1995-1997
+  s_0d23ea8744f689::t_bf1010eb7368e1 1998
+infrahub_sync/client/models.py
+  s_0d23ea8744f689::t_f4f9d2ef1f109c 39-41
+  s_0d23ea8744f689::t_9010b34e89c834 1543-1547
+  s_0d23ea8744f689::t_84362820b909db 1566-1569
+changelog/+failed-read-validation-cause.fixed.md
+  s_0d23ea8744f689::t_240d80ace13ddd 1
+infrahub_sync/service/flow.py
+  s_0d23ea8744f689::t_fff3aaa6de49c9 2213-2222
+  s_0d23ea8744f689::t_e91349e4b2924e 2184-2187
+infrahub_sync/service/failure_cause.py
+  s_0d23ea8744f689::t_515f6f00272522 271-279,282,286-339
+  s_0d23ea8744f689::t_cf25158e7c007b 1153-1157
+  s_0d23ea8744f689::t_af289a1714bf9b 1168-1169,1172,1174
+  s_0d23ea8744f689::t_59d0eaa1271f45 67
+  s_0d23ea8744f689::t_8938b493389878 1089-1122,1197
+  s_0d23ea8744f689::t_f0c537991eb73b 44,46
+  s_0d23ea8744f689::t_948800a7f433a5 1185,1194-1195
+  s_0d23ea8744f689::t_041391d5f06e1f 14-28
+  s_0d23ea8744f689::t_ad972db1eacd18 340-341
+  s_0d23ea8744f689::t_d1ba34067903be 1198-1200
+  s_a44b04da40083d::t_f4d241aa5205cd 1201
+tests/test_potenda_read_progress.py
+  s_0d23ea8744f689::t_f6214054b034b8 16,18
+  s_0d23ea8744f689::t_2d29d0885c2555 332-386
+infrahub_sync/potenda/__init__.py
+  s_0d23ea8744f689::t_15da4892113cda 13
+  s_0d23ea8744f689::t_93876cf056259a 884-886
+  s_0d23ea8744f689::t_8807f78ce8a2be 134-183,189-190,194,198,202,205-208
+  s_0d23ea8744f689::t_0630888cb1e19e 887
+dev/specs/036-write-non-infrahub-destinations/contracts/failure-types.md
+  s_0d23ea8744f689::t_a7b9c64b914f60 39-50
+infrahub_sync/cli.py
+  s_0d23ea8744f689::t_edae340ca13dff 2026-2029
+tests/service/test_failure_cause.py
+  s_0d23ea8744f689::t_c9f4f4bcd574e3 34
+  s_a44b04da40083d::t_262ee62531c250 12,25,951-1183
+dev/adr/0021-a-failure-record-holds-a-structured-cause.md
+  s_0d23ea8744f689::t_cc241263348799 4,137-167
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "aa428e8959ff02effb7983d655cadffe8698160a",
+  "prompts": {},
+  "sessions": {
+    "s_0d23ea8744f689": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5e430f5b-a0de-4ff1-8af8-4f2a92870eaa",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    },
+    "s_a44b04da40083d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d4e083ea-ff9a-4159-9929-798acce9907a",
+        "model": "unknown"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
