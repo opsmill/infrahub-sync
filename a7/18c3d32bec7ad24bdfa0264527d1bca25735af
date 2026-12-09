@@ -1,0 +1,60 @@
+dev/knowledge/plan-artifact.md
+  s_0d23ea8744f689::t_2bb66261b7e512 281
+changelog/+load-destination-adapter.added.md
+  s_0d23ea8744f689::t_b736c10fb5d968 1
+dev/adr/0069-the-infrahub-and-generic-rest-adapters-leave-the-sync-package.md
+  s_0d23ea8744f689::t_846540b6e95f1b 3-4
+  s_0d23ea8744f689::t_095557416be3ba 130-137
+dev/adr/0067-adapters-are-installed-from-git-and-stored-in-the-product-store.md
+  s_0d23ea8744f689::t_4e75b7f2ec71d5 166-173,176
+  s_0d23ea8744f689::t_3f78e72b108805 3-4
+  s_0d23ea8744f689::t_2a4e9fa823687e 174-175
+changelog/+destination-check-worker-job.changed.md
+  s_0d23ea8744f689::t_d34c55d4ccde4c 1
+changelog/+failed-write-destination-response.fixed.md
+  s_0d23ea8744f689::t_bea96a1c1ae918 1
+dev/guides/adding-an-adapter.md
+  s_0d23ea8744f689::t_d9e16259f47b36 46-49
+  s_0d23ea8744f689::t_1759d8c7759112 429-434
+dev/adr/0002-planned-write-destination-protocol.md
+  s_0d23ea8744f689::t_5c8c344065faf3 105-108
+dev/adr/0073-an-adapter-lock-may-take-another-directory-of-the-same-repository.md
+  s_0d23ea8744f689::t_5dd60b5cc882d7 10-13
+changelog/+adapter-directory-sources.added.md
+  s_0d23ea8744f689::t_65f25fa482d6ec 1
+changelog/+plan-records-destination-value.added.md
+  s_0d23ea8744f689::t_4d58df79ee45ae 1
+docs/superpowers/specs/2026-12-08-write-non-infrahub-destinations-design.md
+  s_0d23ea8744f689::t_b53cc3f66a811d 216-218
+  s_0d23ea8744f689::t_4187c0b87cfd32 219-220
+  s_0d23ea8744f689::t_9bd64fbe7bfe85 137-138
+changelog/+destination-declaration.added.md
+  s_0d23ea8744f689::t_3786c3f46a4490 1
+dev/adr/0014-v3-writes-through-saved-plan-apply.md
+  s_0d23ea8744f689::t_7f09866e03d26c 52-57
+changelog/+destination-active-version-check.changed.md
+  s_0d23ea8744f689::t_383951e2d00754 1
+dev/adr/README.md
+  s_0d23ea8744f689::t_873dfd3c1d4dd9 238,241-243
+  s_0d23ea8744f689::t_dc301e341e760e 63-66
+  s_0d23ea8744f689::t_1e92b0fdf9002e 229
+  s_0d23ea8744f689::t_e7f42947de5e3c 262
+changelog/+branchless-apply-dialog.fixed.md
+  s_0d23ea8744f689::t_d499c3598aa019 1
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "a718c3d32bec7ad24bdfa0264527d1bca25735af",
+  "prompts": {},
+  "sessions": {
+    "s_0d23ea8744f689": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5e430f5b-a0de-4ff1-8af8-4f2a92870eaa",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
