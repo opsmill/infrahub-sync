@@ -130,8 +130,8 @@ on a page. Writers and reviewers check pages against this list, and so does the 
 
 #### Resume
 
-- Meaning: apply the rest of a plan whose apply was interrupted before the end, starting from the last
-  saved position. A person resumes it after a verify that passes. When the setting
+- Meaning: apply the rest of a plan whose apply was interrupted before the end, continuing with the
+  operations after the last saved position. A person resumes it after a verify that passes. When the setting
   `INFRAHUB_SYNC_AUTOMATIC_RESUME` is turned on, Infrahub Sync verifies and resumes the apply by itself,
   but only when the worker stopped sending heartbeats or Prefect reported the flow run as crashed. A write
   that failed with its own failure record, or that a person cancelled, is not resumed automatically.
