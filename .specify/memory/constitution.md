@@ -1,1 +1,1 @@
-../../docs/docs/development/constitution.md
+../../dev/constitution.md

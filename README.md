@@ -22,7 +22,7 @@ command-line client sends requests to that service.
 - **V3 CLI:** install it from [PyPI](https://pypi.org/project/infrahub-sync/) at the version of
   your deployment: `uv tool install "infrahub-sync==<version>"`. Until version 3.0.0,
   PyPI holds only pre-releases of V3, which pip and uv install only when you name the version. See
-  [Install the CLI](https://feature-v3-develop.infrahub-sync.pages.dev/installation#install-the-cli).
+  [Install the CLI](https://feature-v3-develop.infrahub-sync.pages.dev/get-started/install#install-the-cli).
 - **V2** is the 2.x line on PyPI and on the `main` branch. Its documentation is at
   [docs.infrahub.app/sync](https://docs.infrahub.app/sync). To stay on V2, pin
   `infrahub-sync<3`.
@@ -62,7 +62,7 @@ Both run the same Sync service. A source build has passed the pull request check
 not the release checks that each published image passes.
 
 To run the container image, follow
-[Install Infrahub Sync](https://feature-v3-develop.infrahub-sync.pages.dev/installation).
+[Install Infrahub Sync](https://feature-v3-develop.infrahub-sync.pages.dev/get-started/install).
 To run from source, continue below.
 
 ---
@@ -180,7 +180,7 @@ your scheduler or runtime uses.
 **Failure handling.** After a failed write, inspect the run record and the destination,
 then create a fresh plan. A failed operation can have written part of its change, unless
 the run records that it wrote nothing. See
-[Run a sync](https://feature-v3-develop.infrahub-sync.pages.dev/running-a-sync) for
+[Run a sync](https://feature-v3-develop.infrahub-sync.pages.dev/plan-and-apply/running-a-sync) for
 recovery.
 
 **Deletes.** A plan records the destination objects that have no match in the source.
@@ -205,8 +205,8 @@ Apply never executes those deletes.
 | Webex | Webex → Infrahub |
 | Generic REST API | external system → Infrahub |
 
-The IP Fabric and Slurp'it adapters need a worker image that installs their SDKs. The
-default Sync image does not include them; see each adapter's page in the documentation.
+The Sync image carries no adapter. An Adapter Manager or an administrator installs each adapter version from a Git
+repository, and each sync worker installs the vendor SDK that the version locks.
 
 ### Choosing your adapter
 
@@ -214,9 +214,10 @@ default Sync image does not include them; see each adapter's page in the documen
 - If your source has a REST API but no dedicated adapter (ServiceNow, Infoblox, internal
   IPAM, and others), start with the Generic REST API adapter. The `examples/` directory
   includes Generic REST API configurations for LibreNMS, Observium, Device42, and PeeringDB.
-- A registered package must name an adapter bundled with Infrahub Sync. Running a custom
-  adapter from a registered package is not qualified in this release; see the
-  [local adapters guide](https://feature-v3-develop.infrahub-sync.pages.dev/adapters/local-adapters)
+- A package can use the built-in `infrahub` adapter. Every other source, the Generic REST API
+  adapter and a custom adapter included, needs an active version in the Sync API. The maintained
+  source adapters live in `opsmill/infrahub-sync-adapters` and are installed from Git. See the
+  [local adapters guide](https://feature-v3-develop.infrahub-sync.pages.dev/integrations/local-adapters)
   and the template at `examples/custom_adapter/`.
 
 ### Components
@@ -239,13 +240,12 @@ default Sync image does not include them; see each adapter's page in the documen
 |---|---|---|
 | CLI | Configuration registration, plan review, run admission, and reviewed-plan apply | Base installation and Sync API access |
 | Python client | Typed access to every shipped Sync API resource | Base installation and Sync API access |
-| Direct Prefect deployment | Starting and observing one read-only plan through Prefect's API | `prefect` extra and a Prefect server |
 | Sync HTTP API | Authenticated remote runs, durable records and artifacts, reviewed apply, idempotency, and cancellation | `service` extra, Prefect, a work pool, a worker, and shared durable storage |
 
-See the [Python API](https://feature-v3-develop.infrahub-sync.pages.dev/reference/python-api),
-[Prefect remote run](https://feature-v3-develop.infrahub-sync.pages.dev/reference/prefect-remote-run), and
+See the [Python API](https://feature-v3-develop.infrahub-sync.pages.dev/reference/python-api) and
 [Sync HTTP API](https://feature-v3-develop.infrahub-sync.pages.dev/reference/sync-http-api) references
-for their contracts and setup. For a live plan and apply from a checkout, follow
+for their contracts and setup. The direct Prefect deployment is retired in 3.0 and refuses every
+request; see Prefect remote run. For a live plan and apply from a checkout, follow
 [Run a first sync](https://feature-v3-develop.infrahub-sync.pages.dev/development-stack#run-a-first-sync),
 which imports the NetBox demo data into a local Infrahub.
 
@@ -255,11 +255,11 @@ which imports the NetBox demo data into a local Infrahub.
 
 | | |
 |---|---|
-| **Install and run** | [Install Infrahub Sync](https://feature-v3-develop.infrahub-sync.pages.dev/installation) · [Create a sync project](https://feature-v3-develop.infrahub-sync.pages.dev/creating-a-sync-project) · [Run a sync](https://feature-v3-develop.infrahub-sync.pages.dev/running-a-sync) |
+| **Install and run** | [Install Infrahub Sync](https://feature-v3-develop.infrahub-sync.pages.dev/get-started/install) · [Create a sync project](https://feature-v3-develop.infrahub-sync.pages.dev/mapping/write-a-configuration) · [Run a sync](https://feature-v3-develop.infrahub-sync.pages.dev/plan-and-apply/running-a-sync) |
 | **Full documentation** | [Infrahub Sync V3 docs](https://feature-v3-develop.infrahub-sync.pages.dev/) |
-| **All adapters** | [Choose an adapter](https://feature-v3-develop.infrahub-sync.pages.dev/adapters/choosing-an-adapter) |
+| **All adapters** | [Choose an adapter](https://feature-v3-develop.infrahub-sync.pages.dev/integrations/overview) |
 | **Configuration reference** | [Sync instance configuration](https://feature-v3-develop.infrahub-sync.pages.dev/reference/config) · [CLI reference](https://feature-v3-develop.infrahub-sync.pages.dev/reference/cli) |
-| **Custom CA certificates** | [Custom certificates guide](https://feature-v3-develop.infrahub-sync.pages.dev/custom-certificates) |
+| **Custom CA certificates** | [Custom certificates guide](https://feature-v3-develop.infrahub-sync.pages.dev/deploy/install/private-ca) |
 | **Contribute** | [Contributing guide](https://feature-v3-develop.infrahub-sync.pages.dev/contributing) — development environment, tests, code standards · [Local development stack](https://feature-v3-develop.infrahub-sync.pages.dev/development-stack) — both local stacks |
 
 ---

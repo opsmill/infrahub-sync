@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, ClassVar
 
@@ -92,7 +92,7 @@ def test_uses_incremental_when_prior_run_matches(tmp_path: Path) -> None:
         resource="InfraDevice",
         rows=[{"name": "leaf-existing", "description": "old"}],
         source_ids=["leaf-existing"],
-        extract_ts=datetime(2026, 5, 17, 10, tzinfo=timezone.utc),
+        extract_ts=datetime(2026, 5, 17, 10, tzinfo=UTC),
     )
 
     pot, src, _ = _make_potenda(tmp_path)
@@ -125,7 +125,7 @@ def test_side_full_extract_answers_per_side_on_a_mixed_run(tmp_path: Path) -> No
         resource="InfraDevice",
         rows=[{"name": "leaf-existing", "description": "old", "local_id": "dest-id-1"}],
         source_ids=["leaf-existing"],
-        extract_ts=datetime(2026, 5, 17, 10, tzinfo=timezone.utc),
+        extract_ts=datetime(2026, 5, 17, 10, tzinfo=UTC),
     )
 
     pot, src, dst = _make_potenda(tmp_path)
@@ -161,7 +161,7 @@ def test_cursor_persisted_after_load(tmp_path: Path) -> None:
         resource="InfraDevice",
         rows=[{"name": "leaf1", "description": "x"}],
         source_ids=["leaf1"],
-        extract_ts=datetime(2026, 5, 18, 11, tzinfo=timezone.utc),
+        extract_ts=datetime(2026, 5, 18, 11, tzinfo=UTC),
     )
     pot.persist_cursors_for_run(side="A")
 

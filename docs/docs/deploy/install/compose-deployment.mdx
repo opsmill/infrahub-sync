@@ -1,0 +1,1730 @@
+---
+title: Compose deployment
+---
+
+import CodeBlock from '@theme/CodeBlock';
+import prefectUiSnippet from '!!raw-loader!../../snippets/prefect-ui.override.yml';
+
+Each release deploys Infrahub Sync on one host from a single file,
+`docker-compose.yml`, and a `.env` file that you write beside it. The deployment
+runs the Sync API, the Sync worker, a Prefect server, PostgreSQL, and
+S3-compatible object storage. The Prefect server runs from the Sync image, so
+the deployment pulls no Prefect image. Docker pulls the Sync image from the
+OpsMill registry like every other service image. A host needs Docker with Docker Compose
+2.24 or later, and nothing else: no product checkout, no Python, no `uv`.
+
+For the shortest path to a running deployment, follow the
+[Compose quickstart](../../get-started/quickstart-compose). This page is the reference for that
+flow, and for the configuration and reviewed-run procedure that follows it.
+
+## Related operator pages
+
+[Operate a Compose deployment](../observe/day-2-operations) · [Compose operator troubleshooting](../troubleshoot) · [Supported platforms and limits](platforms-and-limits) · [Kubernetes deployment](kubernetes)
+
+## Prerequisites
+
+- Docker Engine with Docker Compose 2.24 or later. The file carries the database
+  bootstrap script as a top-level `configs` entry with inline `content`, which
+  older Compose versions cannot parse. Check the version with:
+
+  ```bash
+  docker compose version --short
+  ```
+
+- A Linux host on `amd64` or `arm64`. The image is published for both platforms,
+  and Docker pulls the one that matches the host.
+- Port 8001 free on `127.0.0.1`, or another port set in `.env`. The Sync API is
+  the only port the deployment publishes. Its default leaves port 8000 to
+  Infrahub, so both can run on one machine.
+
+## Get the file
+
+Fetch `docker-compose.yml` from the release tag you want to run. Tags carry the
+bare version, for example `3.0.0`:
+
+```bash
+mkdir infrahub-sync && cd infrahub-sync
+curl -fsSLO https://raw.githubusercontent.com/opsmill/infrahub-sync/<version>/docker-compose.yml
+```
+
+The file pins the Sync image of the release it was taken from. Every other image
+carries its digest, so a re-pointed tag cannot change what the file runs.
+
+| Service | What it does |
+| --- | --- |
+| `postgres` | PostgreSQL. Holds the product database and the Prefect database. |
+| `db-bootstrap` | A short-lived job that creates both databases and their owner roles. |
+| `object-store-init`, `object-store` | S3-compatible object storage for plans and artifacts, on the Silo image, and a short-lived job that prepares its volume. |
+| `prefect-server` | The Prefect API, from the Sync image. It publishes no port and serves no UI. |
+| `sync-bootstrap` | A short-lived job that creates the product schema, the bucket, the work pool, and the Prefect deployment. |
+| `sync-api` | The Sync API. |
+| `sync-worker` | The Sync worker that runs plans and applies. |
+| `cli` | The Sync CLI, in profile `cli`. It runs only when you call it. |
+
+The API and the worker share no mount, no volume, and no scratch directory. Run
+state travels between them through PostgreSQL and the object store, which is
+why the worker needs no configuration mount and why replacing it loses nothing.
+PostgreSQL and the object store hold the data that a deployment keeps. The worker also keeps the
+adapter versions that it installed in the volume `sync-worker-adapters`, so that a restart finds
+them ready; removing that volume loses nothing that the worker cannot install again. See
+[Installed adapter versions on the worker](#adapter-unpack-directory).
+
+### The object store image and its licence
+
+The object store runs
+`pgsty/silo:RELEASE.2026-10-18T00-00-00Z`, pinned by digest in the file. Silo
+is a maintained build of the MinIO server. It is licensed under the AGPLv3, and
+its source is at [github.com/pgsty/silo](https://github.com/pgsty/silo). The
+deployment does not publish the object store port and does not start its
+browser console. The Sync services use it over the deployment's own network,
+and its port is not published on the host. A team that already runs an
+S3-compatible store can use it instead and leave this one out; see
+[Use your own S3-compatible store](#use-your-own-s3-compatible-store).
+
+Run every `docker compose` command on this page from the directory that holds
+`docker-compose.yml` and `.env`. Compose finds both files there without `-f` or
+`--env-file`.
+
+## The `.env` file {#configuration-prerequisites}
+
+Compose reads `.env` from the directory of `docker-compose.yml`. Three
+credentials are required, and they have no default value. When one is missing,
+Compose stops before any container starts, with a message naming each missing
+variable, for example:
+
+```text
+required variable INFRAHUB_SYNC_ADMIN_ACCOUNT_PASSWORD is missing a value: INFRAHUB_SYNC_ADMIN_ACCOUNT_PASSWORD is required
+```
+
+### Required credentials
+
+| Variable | Used by |
+| --- | --- |
+| `INFRAHUB_SYNC_ADMIN_ACCOUNT_PASSWORD` | `sync-api`: the password of the `admin` account |
+| `INFRAHUB_SYNC_ENCRYPTION_KEY` | `sync-api`: the key that encrypts stored credentials. 32 bytes, base64-encoded. Changing it is not supported, and without it every stored credential must be entered again. |
+| `INFRAHUB_SYNC_WORKER_TOKEN` | `sync-api` and `sync-worker`: the token of the `worker` account, which reads the values of stored credentials for a run. It follows the rules of `INFRAHUB_SYNC_ADMIN_ACCOUNT_TOKEN` and must be another value. |
+
+The Sync API port accepts the `admin` password and the worker token, and the
+encryption key protects the stored credentials of your sources and destination,
+so the file gives none of the three a default.
+
+The tokens and passwords of your sources and of your destination Infrahub are not in `.env`.
+An administrator stores them in the Sync API; see [Credentials in a package](#credentials-in-a-package).
+
+`INFRAHUB_SYNC_ADMIN_ACCOUNT_PASSWORD` is the password of `admin`, the
+administrator account that always exists. It has 12 to 1,024 characters of
+valid UTF-8 text and no default value. `sync-api` applies it at each start, then removes it from its own
+process environment. To change it, see [Recover or rotate the `admin` account](#recover-or-rotate-the-admin-account).
+
+### Internal credentials and their defaults
+
+The services of the file use the credentials below between themselves, on the
+deployment's own network. None of these services publishes a port. Each
+credential has a fixed default, so a test deployment starts with only the three
+required credentials set.
+
+The defaults are written in a public file, so anyone who reads it knows them.
+For any deployment that holds real data, set a random value for each one in
+`.env`, as the generator in [An example `.env`](#an-example-env) does. Set
+them before the first start: PostgreSQL sets a role's password only when it
+creates the role, so changing a password later means changing it in the
+database too.
+
+| Variable | Default | Used by |
+| --- | --- | --- |
+| `INFRAHUB_SYNC_POSTGRES_ADMIN_PASSWORD` | `infrahub-sync-postgres-admin` | `postgres`, `db-bootstrap` |
+| `INFRAHUB_SYNC_PRODUCT_PASSWORD` | `infrahub-sync-product` | `db-bootstrap` and the Sync services: the product database role |
+| `INFRAHUB_SYNC_PREFECT_PASSWORD` | `infrahub-sync-prefect` | `db-bootstrap`, `prefect-server`: the Prefect database role |
+| `INFRAHUB_SYNC_PREFECT_AUTH_STRING` | `infrahub-sync-prefect-api` | `prefect-server` and the Sync services: the Prefect API credential. See [Prefect API authentication](#prefect-api-authentication). |
+| `INFRAHUB_SYNC_S3_ACCESS_KEY` | `infrahub-sync` | `object-store` and the Sync services |
+| `INFRAHUB_SYNC_S3_SECRET_KEY` | `infrahub-sync-object-store` | `object-store` and the Sync services |
+
+An empty value counts as unset, so it is replaced by the default as well.
+
+The database connection strings are composed inside the file from the role,
+database, and password settings. A password used in them must be URL-safe:
+hexadecimal output is. To use another password, set the whole connection string
+in `INFRAHUB_SYNC_DATABASE_URL` or `INFRAHUB_SYNC_PREFECT_DATABASE_URL` instead.
+
+### Optional settings
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `INFRAHUB_SYNC_ADMIN_ACCOUNT_TOKEN` | empty | Set on `sync-api`. One API token of the `admin` account: at least 16 printable ASCII characters with no space at either end, and it must not start with `ifs_pat_` or `ifs_ses_`. Empty, `admin` has no API token. `sync-api` applies it at each start. |
+| `INFRAHUB_SYNC_SESSION_IDLE_SECONDS` | `28800` (8 hours) | Set on `sync-api`. The number of seconds without a request after which a sign-in session ends. A whole number from 60 to 999999999999. Empty means the default. |
+| `INFRAHUB_SYNC_API_TOKEN` | empty | The API token the `cli` service presents: the value of `INFRAHUB_SYNC_ADMIN_ACCOUNT_TOKEN`, or a token that an account created with `infrahub-sync tokens create`. Empty, every `cli` call is refused. |
+| `VERSION` | the release the file was taken from | The tag of the Sync image. See [Choose an image](#choose-an-image). |
+| `INFRAHUB_SYNC_DOCKER_IMAGE` | `registry.opsmill.io/opsmill/infrahub-sync` | The repository of the Sync image. |
+| `INFRAHUB_SYNC_DATABASE_URL` | composed | The product database connection string, as a whole. |
+| `INFRAHUB_SYNC_PREFECT_DATABASE_URL` | composed | The Prefect database connection string, as a whole. |
+| `INFRAHUB_SYNC_BIND_ADDRESS` | `127.0.0.1` | The address the published Sync API port binds to. |
+| `INFRAHUB_SYNC_API_PORT` | `8001` | The published Sync API port. |
+| `INFRAHUB_SYNC_PREFECT_PORT` | `4200` | The host port of the Prefect UI. The file does not publish the Prefect port, so this setting has no effect without the override snippet in [Open the Prefect UI](#open-the-prefect-ui). |
+| `INFRAHUB_SYNC_POSTGRES_ADMIN_ROLE` | `postgres` | The PostgreSQL administrator role. |
+| `INFRAHUB_SYNC_PRODUCT_DATABASE`, `INFRAHUB_SYNC_PRODUCT_ROLE` | `infrahub_sync` | The product database and its owner role. |
+| `INFRAHUB_SYNC_PREFECT_DATABASE`, `INFRAHUB_SYNC_PREFECT_ROLE` | `prefect` | The Prefect database and its owner role. |
+| `INFRAHUB_SYNC_S3_BUCKET`, `INFRAHUB_SYNC_S3_PREFIX` | `infrahub-sync` | The artifact bucket and key prefix. |
+| `INFRAHUB_SYNC_S3_REGION` | `us-east-1` | The object store region. |
+| `INFRAHUB_SYNC_S3_ENDPOINT_URL` | `http://object-store:9000` | The object store address. Set it, with `INFRAHUB_SYNC_BUNDLED_OBJECT_STORE=0`, to use your own store; see [Use your own S3-compatible store](#use-your-own-s3-compatible-store). |
+| `INFRAHUB_SYNC_S3_ADDRESSING_STYLE` | `path` | `path` puts the bucket in the request path, `virtual` in the host name. Any other value stops the Sync services and `sync-bootstrap`. |
+| `INFRAHUB_SYNC_CA_CERTIFICATES` | empty (an empty named volume) | A host directory of CA certificate files in PEM text format, named `*.pem` or `*.crt`, that `sync-bootstrap`, `sync-api` and `sync-worker` trust next to the public roots. See [Trust a private certificate authority](#trust-a-private-certificate-authority). |
+| `INFRAHUB_SYNC_BUNDLED_OBJECT_STORE` | `1` | `0` leaves the bundled store out: Compose creates no `object-store-init` or `object-store` container. |
+| `INFRAHUB_SYNC_WORK_POOL` | `infrahub-sync` | The Prefect work pool. |
+| `INFRAHUB_SYNC_RUNTIME_INDEX_URL` | empty (the public index, `https://pypi.org/simple/`) | The main HTTPS package index that `sync-worker` installs adapter versions from, and that `sync-api` reads the metadata of each locked wheel from during an install. |
+| `INFRAHUB_SYNC_RUNTIME_EXTRA_INDEX_URLS` | empty | Space-separated additional HTTPS indexes for `sync-worker` and `sync-api`, in their order. |
+| `INFRAHUB_SYNC_RUNTIME_NETRC_SECRET_FILE` | `/dev/null` | Host path to a `netrc` file with the user name and the password of each index, mounted as a Compose secret at `/run/secrets/runtime-netrc` in `sync-worker` and `sync-api` only. Any installed adapter can read this file. |
+| `INFRAHUB_SYNC_RUN_ADMISSION_TTL_SECONDS` | `300` | How long a run admission stays valid. |
+| `INFRAHUB_SYNC_AUTOMATIC_RESUME` | `false` | Set on `sync-api` only. When `true`, and the Sync API ends a write as interrupted because Prefect reported its flow run as crashed or because its worker stopped sending heartbeats, the Sync API runs `verify` on the run and then resumes it, without a person. It does not resume a run when the check reports a node as `differs`, after 3 automatic resumes of the run, and in the other cases listed in [Automatic resume of an interrupted write](../observe/day-2-operations.mdx#automatic-resume-of-an-interrupted-write). Accepted values are `true`, `1`, `yes`, `on`, `false`, `0`, `no` and `off`, in any case; any other value, including an empty one, stops `sync-api` at startup. The Sync API reads it each time it ends a write as interrupted, so after you change it in `.env`, run `docker compose up -d --wait`. While it is off, nothing is recorded about automatic resume. |
+| `PREFECT_WORKER_QUERY_SECONDS`, `PREFECT_WORKER_HEARTBEAT_SECONDS` | `10` | The worker's polling and heartbeat intervals. |
+| `INFRAHUB_SYNC_HEALTH_CHECK_TIMEOUT` | `3` | Set on `sync-api`. The number of seconds that `GET /api/health` waits for each component and for the read of the work pool. A component that does not answer in time is reported `down` with the error `timeout`. A whole number from 1 to 60. |
+| `INFRAHUB_SYNC_HEALTH_MIN_WORKERS` | `1` | Set on `sync-api`. `GET /api/health` answers `503` when fewer workers than this number are live. A whole number from 1 to 999999999. |
+| `INFRAHUB_SYNC_PREFECT_UI_URL` | empty | The address you open the Prefect UI at, for example `http://127.0.0.1:4200`. Run responses and `infrahub-sync runs show` then link each flow run to its Prefect UI page. Empty turns the link off. The Sync API refuses to start when the value is not an absolute `http` or `https` URL, or when it carries credentials, a query or a fragment; see [Valid values of `INFRAHUB_SYNC_PREFECT_UI_URL`](#valid-values-of-infrahub_sync_prefect_ui_url). |
+| `INFRAHUB_SYNC_WEB_DIRECTORY` | `/opt/infrahub-sync/web`, set in the image | The directory of the built web interface that `sync-api` serves at the root of its address. The Compose file does not read it from `.env`, so the image value applies. When the variable is empty, or names a directory without `index.html`, the Sync API still starts under `/api`, and a browser that opens the root address receives the text "The web interface is not included in this install." See [Open the web interface](#open-the-web-interface). |
+
+### An example `.env`
+
+Every value below is a placeholder. Replace each one with a random value of
+your own:
+
+```dotenv
+# Required credentials
+INFRAHUB_SYNC_ADMIN_ACCOUNT_PASSWORD=<admin password, at least 12 characters>
+INFRAHUB_SYNC_ENCRYPTION_KEY=<32 random bytes, base64-encoded>
+INFRAHUB_SYNC_WORKER_TOKEN=<worker token, at least 16 characters, not the admin token>
+
+# Internal credentials: replace the defaults for any deployment that holds real data
+INFRAHUB_SYNC_POSTGRES_ADMIN_PASSWORD=<random hex>
+INFRAHUB_SYNC_PRODUCT_PASSWORD=<random hex>
+INFRAHUB_SYNC_PREFECT_PASSWORD=<random hex>
+INFRAHUB_SYNC_PREFECT_AUTH_STRING=<random hex>
+INFRAHUB_SYNC_S3_ACCESS_KEY=<random hex>
+INFRAHUB_SYNC_S3_SECRET_KEY=<random hex>
+
+# An API token of admin, and the same value for the cli service to present
+INFRAHUB_SYNC_ADMIN_ACCOUNT_TOKEN=<admin token, at least 16 characters>
+INFRAHUB_SYNC_API_TOKEN=<admin token, at least 16 characters>
+
+# Optional: another release, or a mirror of the image
+# VERSION=<version>
+# INFRAHUB_SYNC_DOCKER_IMAGE=registry.opsmill.io/opsmill/infrahub-sync
+```
+
+To generate the credentials instead, run this once, in the directory of
+`docker-compose.yml`. It reads `/dev/urandom` and needs no Python:
+
+```bash
+rand() { od -An -tx1 -N"$1" /dev/urandom | tr -d ' \n'; }
+admin_token=$(rand 24)
+# mktemp creates the file readable by you alone, whatever an existing .env allowed.
+env_file=$(mktemp .env.XXXXXX)
+cat > "$env_file" <<EOF
+INFRAHUB_SYNC_POSTGRES_ADMIN_PASSWORD=$(rand 24)
+INFRAHUB_SYNC_PRODUCT_PASSWORD=$(rand 24)
+INFRAHUB_SYNC_PREFECT_PASSWORD=$(rand 24)
+INFRAHUB_SYNC_PREFECT_AUTH_STRING=$(rand 24)
+INFRAHUB_SYNC_S3_ACCESS_KEY=$(rand 12)
+INFRAHUB_SYNC_S3_SECRET_KEY=$(rand 24)
+INFRAHUB_SYNC_ADMIN_ACCOUNT_PASSWORD=$(rand 24)
+INFRAHUB_SYNC_ENCRYPTION_KEY=$(head -c 32 /dev/urandom | base64)
+INFRAHUB_SYNC_WORKER_TOKEN=$(rand 24)
+INFRAHUB_SYNC_ADMIN_ACCOUNT_TOKEN=$admin_token
+INFRAHUB_SYNC_API_TOKEN=$admin_token
+EOF
+mv -f "$env_file" .env
+```
+
+The `cli` service keeps no file between calls, so it cannot keep a sign-in
+session. It presents `INFRAHUB_SYNC_API_TOKEN` instead. On a new deployment the
+only API token that exists is the `admin` token, so the script gives
+`INFRAHUB_SYNC_API_TOKEN` the value of `INFRAHUB_SYNC_ADMIN_ACCOUNT_TOKEN`. If you
+change the `admin` token, change both lines to the same value. To give the `cli`
+service a token of another account, see
+[Give a script an API token](../security/accounts.mdx#give-a-script-an-api-token).
+
+The `admin` password is the value of `INFRAHUB_SYNC_ADMIN_ACCOUNT_PASSWORD` in
+`.env`. You need it to sign in as `admin` with `infrahub-sync login`.
+
+Handle `.env` as the secret it is:
+
+- Keep it at mode 0600 and out of version control.
+- Never `source` it: it holds every credential of the deployment.
+- Nothing in the deployment prints a credential value. A refusal names the
+  variable, never its value.
+
+:::warning
+A variable exported in your shell overrides the same name in `.env`. An exported
+`VERSION`, a common name, silently changes the Sync image. Check `env` before you
+start, or unset it.
+:::
+
+### Upgrade from a release that read `INFRAHUB_SYNC_SERVICE_BEARER_TOKENS`
+
+Earlier releases defined the Sync API callers in
+`INFRAHUB_SYNC_SERVICE_BEARER_TOKENS`. `sync-api` no longer reads that variable.
+A deployment that still sets it starts, ignores it, and refuses the tokens it
+defines. Until `.env` sets `INFRAHUB_SYNC_ADMIN_ACCOUNT_PASSWORD`, Compose refuses
+to start with `INFRAHUB_SYNC_ADMIN_ACCOUNT_PASSWORD is required`. To upgrade:
+
+1. In `.env`, add `INFRAHUB_SYNC_ADMIN_ACCOUNT_PASSWORD` and
+   `INFRAHUB_SYNC_ADMIN_ACCOUNT_TOKEN`, each with a new random value.
+2. Remove the `INFRAHUB_SYNC_SERVICE_BEARER_TOKENS` line.
+3. Set `INFRAHUB_SYNC_API_TOKEN` to the value of
+   `INFRAHUB_SYNC_ADMIN_ACCOUNT_TOKEN`.
+4. Run `docker compose up -d --wait`, which recreates `sync-api` and gives it the
+   new environment.
+5. Create an account for each person and each script that had a token of its
+   own, as [Manage accounts](../security/accounts.mdx) describes. The tokens of the
+   old variable stay refused.
+
+Records of earlier runs keep the caller names that the old variable defined. No account matches
+those names. Every account can verify, apply, resume or cancel a run started before
+the upgrade, as for any other run; see [Built-in roles](../security/accounts.mdx#built-in-roles).
+
+### Recover or rotate the `admin` account
+
+Only `.env` changes the password and the token of the `admin` account. The CLI
+and the Sync API refuse to change its password or its token, and the refusal
+names the variable to edit instead. They also refuse to disable or delete
+`admin`, or to change its level: `admin` is always an active administrator, and
+no variable changes that. To set a new password after a lost one, or to replace
+the `admin` token:
+
+1. Edit `INFRAHUB_SYNC_ADMIN_ACCOUNT_PASSWORD` or
+   `INFRAHUB_SYNC_ADMIN_ACCOUNT_TOKEN` in `.env`. When you change the token and
+   `INFRAHUB_SYNC_API_TOKEN` holds the `admin` token, change it to the same value; leave
+   a token of another account as it is.
+2. Recreate `sync-api` alone, so it reads the new environment:
+
+   ```bash
+   docker compose up -d --wait --no-deps sync-api
+   ```
+
+   `docker compose restart` keeps the environment the container already had, so
+   it does not apply the change.
+
+At this start, `sync-api` stores the new password and ends every session of
+`admin` when the password changed. It replaces the `admin` token, or removes it
+when the variable is empty. The start also ends a refusal after repeated failed
+sign-ins for `admin`. No other service needs a restart, and no other account
+changes.
+
+`sync-api` does not start in each of these cases:
+
+- `INFRAHUB_SYNC_ADMIN_ACCOUNT_PASSWORD` is shorter than 12 characters, longer
+  than 1,024 characters, or not valid UTF-8 text.
+- `INFRAHUB_SYNC_ADMIN_ACCOUNT_TOKEN` is shorter than 16 characters, holds a
+  character that is not printable ASCII, starts or ends with a space, or starts
+  with `ifs_pat_` or `ifs_ses_`.
+- `INFRAHUB_SYNC_SESSION_IDLE_SECONDS` is not a whole number from 60 to 999999999999.
+- `INFRAHUB_SYNC_HEALTH_CHECK_TIMEOUT` is not a whole number from 1 to 60, or
+  `INFRAHUB_SYNC_HEALTH_MIN_WORKERS` is not a whole number from 1 to 999999999.
+
+Its log names the variable and never shows the value:
+
+```bash
+docker compose logs sync-api --tail 20
+```
+
+### Credentials in a package
+
+A configuration package holds no token and no password. Each adapter block names a stored
+credential:
+
+```yaml
+configuration:
+  source:
+    name: netbox
+    credential: netbox-token
+    settings:
+      url: "http://netbox.example.net:8080"
+  destination:
+    name: infrahub
+    credential: infrahub-token
+    settings:
+      url: "https://infrahub.example.net"
+```
+
+An administrator creates each credential through the Sync API before the package is registered.
+The command asks for the token and does not echo it:
+
+```bash
+infrahub-sync credentials create netbox-token
+infrahub-sync credentials create infrahub-token
+```
+
+The value does not go in `.env`, and no service is recreated when a credential is created or
+changed. [Manage stored credentials](../../integrations/credentials.mdx) describes every command, the
+fields each adapter needs, and the refusals.
+
+Which service holds what:
+
+- `sync-api` holds `INFRAHUB_SYNC_ENCRYPTION_KEY` and stores each value encrypted in the product
+  database. It reads the destination schema with the destination credential when you validate a
+  version with a branch.
+- `sync-worker` holds no credential of a source or a destination. For each stage of a run, it
+  asks `sync-api` for the values that the run's version names, with `INFRAHUB_SYNC_WORKER_TOKEN`,
+  at `http://sync-api:8000`. The file sets that address in `INFRAHUB_SYNC_API_URL`.
+- `sync-bootstrap`, `prefect-server` and `cli` receive no credential of a source or a
+  destination.
+
+The file passes no `INFRAHUB_SYNC_CREDENTIAL_*` variable. A value set under such a name in
+`.env` is not used.
+
+### The encryption key and the worker token
+
+- **Changing `INFRAHUB_SYNC_ENCRYPTION_KEY` is not supported in this version.** Keep a copy of
+  the key outside the deployment.
+- **Losing the key means entering every credential again.** `sync-api` starts with a new key,
+  but it cannot decrypt the values stored under the earlier one, and each run that needs one
+  fails before it reads its source. An administrator then runs `infrahub-sync credentials set
+  <name>` for every credential. See
+  [When the key is lost or replaced](../../integrations/credentials.mdx#when-the-key-is-lost-or-replaced).
+- **The worker's request is plain HTTP inside the Compose network.** The worker token travels in
+  the request and the values travel in the answer, between `sync-worker` and `sync-api`, on the
+  network that Compose creates for the deployment, without TLS. The worker routes are routes of
+  the Sync API, so they also answer on the published Sync API port, to a caller that holds the
+  worker token; keep `INFRAHUB_SYNC_BIND_ADDRESS` on `127.0.0.1` or put TLS in front of the
+  port. A worker that runs outside this file can use an `https://` address in
+  `INFRAHUB_SYNC_API_URL`; it trusts the certificates of
+  [a private certificate authority](#trust-a-private-certificate-authority).
+- **To change the worker token**, edit `INFRAHUB_SYNC_WORKER_TOKEN` in `.env` and run
+  `docker compose up -d --wait`, which recreates `sync-api` and `sync-worker` with the new
+  value. A worker that holds another value than `sync-api` fails every run it takes before the
+  run reads its source, and the failure cause names the worker token.
+- Compose stops before any container starts when either variable is missing from `.env`.
+  `sync-api` refuses to start when the key is not base64 or does not decode to 32 bytes, and
+  when the worker token breaks the rules of `INFRAHUB_SYNC_ADMIN_ACCOUNT_TOKEN` or equals that
+  token. Its log names the variable and never shows the value.
+
+### Upgrade from a release that read `INFRAHUB_SYNC_CREDENTIAL_*`
+
+An earlier build read each token from an `INFRAHUB_SYNC_CREDENTIAL_*` variable of the worker,
+which a package named in a `credentials` block. This build removes that format. To upgrade:
+
+1. Add `INFRAHUB_SYNC_ENCRYPTION_KEY` and `INFRAHUB_SYNC_WORKER_TOKEN` to `.env`. Without them
+   Compose stops before any container starts, and `sync-api` itself refuses to start without
+   either and names the missing variable.
+2. Run `docker compose up -d --wait`.
+3. Create a stored credential for each token, with `infrahub-sync credentials create <name>`.
+4. In each package that used a secret, replace the `credentials` block and the `$credential`
+   references with `credential: <name>` in each block. Add the package as a new version with
+   `infrahub-sync configs version <config-id> package.yml`.
+5. Point each schedule to the new version with
+   `infrahub-sync schedules change <schedule> --version <version>`.
+6. Plan again from the new version, then remove the `INFRAHUB_SYNC_CREDENTIAL_*` lines from
+   `.env`.
+
+A version that was registered with a `$credential` reference is refused with
+`credential-format-removed` when a run or a schedule change names it. Its saved
+plans cannot be applied. You can still view the version and its runs. A version that
+was registered with no secret keeps its checksum and runs as before. See
+[Versions registered with the earlier format](../../integrations/credentials.mdx#versions-registered-with-the-earlier-format).
+
+### Reading from NetBox or Nautobot
+
+The NetBox and Nautobot source adapters are not part of the Sync package or of the image. Each one
+is an adapter project in a Git repository, with its client library, `pynetbox` or `pynautobot`, in its
+lock. An Adapter Manager or an administrator installs a version of each from an adapter source before a package that
+names it can be registered; [Manage adapter versions](../../integrations/managing-adapters.mdx) describes the
+install, and `infrahub-sync adapters list` shows the active versions. See [NetBox adapter](../../integrations/netbox.mdx#requirements)
+and [Nautobot adapter](../../integrations/nautobot.mdx#requirements). A package declares one as its
+source:
+
+```yaml
+configuration:
+  source:
+    name: netbox
+    credential: netbox-token
+    settings:
+      url: "http://netbox.example.net:8080"
+```
+
+Nautobot uses the same shape with `nautobot` and a credential such as `nautobot-token`. Each
+credential holds the field `token`.
+
+- **Name a URL a container can reach.** The worker resolves it from inside the
+  Compose network, where `localhost` is the worker itself. If NetBox, Nautobot, or
+  Infrahub runs in containers on the same host and publishes only on `127.0.0.1`, the
+  worker cannot reach it: publish it on an address containers can reach and use
+  `http://<host-IP>:<port>`.
+- **The declared `url` is the one used.** `NETBOX_ADDRESS`, `NETBOX_URL`,
+  `NAUTOBOT_ADDRESS` and `NAUTOBOT_URL` exported in your shell are ignored: a
+  registered run reads what its package declares.
+- **A missing credential refuses the registration.** Registration, and each request that
+  starts a run, refuse a version that names a credential that does not exist. The message
+  names the credential and the command that creates it, never a value.
+- **A changed value needs no restart.** The next stage that starts uses it.
+
+:::note
+That both adapters install and import is a packaging property of this release.
+It is not a statement that any particular NetBox or Nautobot server version has
+been qualified against it.
+:::
+
+### Permissions of the destination Infrahub token for scheduled runs
+
+A schedule with branch review makes its runs create a branch, open a proposed change, add a
+comment to an earlier proposed change, close it, and delete its branch, with the account of the
+token of the stored credential that the destination block names. In Infrahub, that account
+needs:
+
+- the object permission `create` on `CoreProposedChange` and on `CoreChangeComment`, and `update`
+  on `CoreProposedChange`, for branches other than the default branch;
+- the global permission `delete_branch`, only when another account created the branch.
+
+Creating a branch needs no permission. The default group "Infrahub Users" holds all of these.
+These permissions come from the Infrahub source code. Scheduled runs were observed against
+Infrahub 1.11.9 with an administrator account only; an account limited to these permissions has
+not been tried. A schedule that writes to the default branch needs the same permissions as a
+`sync` that a person starts. See [Schedule sync runs](../../automated-syncs/orchestration.mdx#branch-review).
+
+## Use your own S3-compatible store
+
+A team that already runs an S3-compatible store can keep plans and run files there. Create a
+bucket and a credential for Sync in that store, then set these values in `.env` together:
+
+```bash
+INFRAHUB_SYNC_S3_ENDPOINT_URL=https://s3.example.com
+INFRAHUB_SYNC_S3_BUCKET=<bucket>
+INFRAHUB_SYNC_S3_PREFIX=infrahub-sync
+INFRAHUB_SYNC_S3_REGION=<region>
+INFRAHUB_SYNC_S3_ACCESS_KEY=<access key for that bucket>
+INFRAHUB_SYNC_S3_SECRET_KEY=<secret key for that bucket>
+INFRAHUB_SYNC_S3_ADDRESSING_STYLE=path
+INFRAHUB_SYNC_BUNDLED_OBJECT_STORE=0
+```
+
+With `INFRAHUB_SYNC_BUNDLED_OBJECT_STORE=0`, Compose creates no `object-store-init` or
+`object-store` container, so the bundled store never receives the credential of your store.
+`sync-bootstrap` refuses to start when the two settings disagree:
+
+- `refused: bundled-object-store-not-left-out`: the endpoint names your store while the bundled
+  store runs. The bundled store takes `INFRAHUB_SYNC_S3_ACCESS_KEY` and
+  `INFRAHUB_SYNC_S3_SECRET_KEY` as its own root credential, so it has received yours. Set
+  `INFRAHUB_SYNC_BUNDLED_OBJECT_STORE=0`, then run `docker compose up -d --wait --remove-orphans`.
+- `refused: object-store-endpoint-not-set`: the bundled store is left out but the endpoint still
+  names it. `sync-bootstrap` depends on the bundled store as an optional service, so Compose also
+  starts it, with a warning, when the bundled store failed to start, and the refusal is the same.
+  Run `docker compose ps --all object-store` to tell the two apart.
+
+Use `https` for your store. Request signing never sends the secret key, but over `http` object
+content crosses the network in plain text. An endpoint that carries a user name or a password is
+refused with `refused: object-store-endpoint-invalid`. An unknown addressing style, an empty key
+prefix, a region that the S3 client refuses, or another client setting it refuses, such as a key
+pair with one half missing, stops it with `refused: object-store-setting-invalid`.
+
+### What Sync needs from the store
+
+`sync-bootstrap` checks for the bucket with `HeadBucket` and creates it only when the store
+answers that it is absent, so a credential that may not create buckets works with a bucket you
+created. A 403 answer to `HeadBucket`, `CreateBucket` or the check write stops it with
+`refused: object-store-access-refused`, and a 501 answer with `refused: object-store-unsupported`.
+It then writes one empty check object under `<prefix>/.infrahub-sync/bootstrap-check/` twice with
+`If-None-Match: *`, and deletes it. A store that refuses the delete stops it too, with
+`refused: object-store-access-refused` for a 403 answer, because Sync deletes objects it no
+longer needs. A store that accepts the second write stops it with
+`refused: object-store-unsupported`, because Sync relies on that refusal to never replace a
+stored artifact. A store that refuses the first write, to a key that did not exist, stops it with
+the same refusal, because it would refuse every artifact that Sync writes this way.
+
+The S3 operations Sync uses:
+
+| Operation | What Sync relies on |
+| --- | --- |
+| `PutObject` | A single request with the whole body |
+| `PutObject` with `If-None-Match: *` | A second write of an existing key is refused with `412 PreconditionFailed` |
+| `GetObject`, `HeadObject` | A missing key answers `404`, not `403` |
+| `CopyObject`, `DeleteObject` | One key at a time, within the bucket |
+| `HeadBucket`, `CreateBucket` | `sync-bootstrap` only |
+
+A missing key must answer `404`. On stores with S3-style access policies that usually means the
+credential may list the bucket.
+
+OpsMill tests this setup with a Silo instance outside the deployment. No other product is
+named as supported.
+
+Moving from the bundled store to your own does not copy earlier plans and run files. They stay in
+the `object-store-data` volume, and `runs plan` and `runs artifacts` cannot read the files of runs
+made before the move.
+
+## Trust a private certificate authority
+
+When a source, Infrahub or your own object store presents a certificate that a private
+certificate authority signed, give the Sync services the certificate of that authority. Put one or more
+public CA certificate files in PEM text format, named `*.pem` or `*.crt`, in a directory, name it in `.env`, and start
+the deployment:
+
+```bash
+INFRAHUB_SYNC_CA_CERTIFICATES=./ca
+```
+
+The value is an absolute path or starts with `./`. `sync-bootstrap`, `sync-api` and `sync-worker`
+mount the directory read-only at `/etc/infrahub-sync/ca`, and each one trusts its certificates
+next to the public roots of the image. Certificate checks stay on. A flow run the worker starts
+trusts the same certificates. At every start, each of the three services logs the number of
+certificates it loaded and the path of the bundle it wrote, or that the directory holds no
+certificate file. When a trust variable such as
+`SSL_CERT_FILE`, `REQUESTS_CA_BUNDLE`, `AWS_CA_BUNDLE` or `INFRAHUB_TLS_CA_FILE` is already set
+to a value, it wins, and the service logs a warning that names the variable and not its value.
+A variable set to an empty value counts as unset: when the service wrote a bundle, it points
+the variable at the bundle.
+
+- The directory holds public certificates only. A service stops at start when a file in it holds
+  a private key, and the error names the file and prints none of its content. A file that is not
+  a readable certificate stops it too.
+- User ID 10001, which the services run as, must be able to list the directory and read its files.
+- Each server certificate that the authority signed must carry an authority key identifier, and
+  the CA certificate a subject key identifier. Python 3.13 checks certificates in strict mode, and
+  the adapters refuse a server certificate without these extensions, even though the services
+  start and the object store accepts it. Most certificate tools add both by default.
+- The IP Fabric and Slurp'it adapters use their vendors' Python libraries. Whether those libraries read the bundle
+  has not been checked.
+- A change to the files takes effect only after `sync-api` and `sync-worker` restart:
+  `docker compose up -d` starts only `sync-bootstrap` again. Run
+  `docker compose restart sync-api sync-worker`.
+
+Unset, the mount is an empty named volume, and the services trust only the image's public roots.
+
+## Installed adapter versions on the worker {#adapter-unpack-directory}
+
+Each run loads its adapters from a directory that the worker installed from the stored source of the
+adapter version. The worker installs the libraries of the version with `uv`, from the package indexes
+of [The network of an adapter install](#adapter-install-network), and writes a manifest beside the
+directory. Before each run imports the adapter, the worker compares the directory with its manifest.
+The adapter code of a run runs as the same user as the worker and could change the directory, so the
+comparison runs before each run that uses it.
+
+`docker-compose.yml` gives `sync-worker` one named volume for the installed versions, and points the
+worker at it:
+
+```yaml
+environment:
+  INFRAHUB_SYNC_ADAPTER_UNPACK_DIR: "/var/lib/infrahub-sync-unpack"
+volumes:
+  - "sync-worker-adapters:/var/lib/infrahub-sync-unpack"
+```
+
+- The installed versions are in `installed/` of the volume. Each install downloads its wheels into a
+  `uv` cache of its own in a scratch directory below `installed/`, checks each wheel against the SHA-256 that `uv.lock` records,
+  and removes that cache when the install ends.
+- Docker mounts a named volume without the option `noexec`, so the worker can load compiled code from
+  it. The adapters `ipfabricsync` and `msgraphsync` use libraries with compiled code. The three scratch
+  mounts of the Sync services are `tmpfs` mounts with `noexec`.
+- The volume is on the disk of the host and survives a restart of the worker, so a restarted worker
+  finds its versions installed. The first run after a restart reads the files from the disk.
+- Each worker installs every active adapter version before a run needs it. The Sync API sends a
+  PostgreSQL notification when an install makes a version active, and each worker installs that
+  version when it receives the notification. Every 60 seconds, each worker records which active
+  versions it holds ready; `infrahub-sync adapters list` and `adapters show` print the count as
+  `ready on <n> workers`.
+- After each install pass and every 60 seconds, the worker removes the directory of each version that
+  is no longer active and that no running stage uses, and what a stopped install left. It never
+  removes an active version, whatever its size. A version that a run still uses is removed at the next
+  pass after the run ends.
+- To remove every installed version, stop the worker, remove the volume with
+  `docker volume rm <project>_sync-worker-adapters`, and start the worker again; it installs every
+  active version again.
+- All replicas of `sync-worker` on one host share the one volume. A worker marks the directory that a
+  run uses with a `flock` lock, which holds between containers of one host. Do not put the volume on a
+  network file system that several hosts share.
+- When the directory is on a mount with `noexec`, for example after an override removes the volume
+  or points the setting at another directory, the worker refuses each run of an adapter with compiled
+  code with the cause `adapter-unpack-dir-noexec`. The message names `INFRAHUB_SYNC_ADAPTER_UNPACK_DIR`.
+
+`sync-api` has a `tmpfs` mount at the same path that allows loading compiled code, with a size of
+512 MiB. In this release, `docker-compose.yml` does not set `INFRAHUB_SYNC_ADAPTER_UNPACK_DIR` on
+`sync-api`, and the Sync API installs no adapter version there. The Infrahub adapter is still part of
+the Sync package and runs in the Sync API and in the worker as Python code of the image.
+
+## Settings for adapter installs {#adapter-file-settings}
+
+`docker-compose.yml` sets `INFRAHUB_SYNC_ADAPTER_UNPACK_DIR` on `sync-worker`, and reads no other
+limit of adapter installs from `.env`. `sync-api` and `sync-worker` therefore run with the defaults:
+
+- `INFRAHUB_SYNC_ADAPTER_UNPACKED_MAX_BYTES`, read by `sync-api` and `sync-worker`: 256 MiB for the
+  directory of one installed version. It does not limit the total of the installed versions.
+- `INFRAHUB_SYNC_ADAPTER_MAX_MEMBERS`, read by `sync-api` and `sync-worker`: 40000 files in the
+  directory of one installed version.
+- `INFRAHUB_SYNC_ADAPTER_SOURCE_MAX_BYTES`, read by `sync-api`: 16 MiB for the stored source of one
+  adapter version.
+
+[Manage adapter versions](../../integrations/managing-adapters.mdx#settings-of-the-deployment-for-adapter-files)
+describes each setting. To change one, set it in `docker-compose.override.yml` on each service that
+reads it, for example:
+
+```yaml
+services:
+  sync-api:
+    environment:
+      INFRAHUB_SYNC_ADAPTER_UNPACKED_MAX_BYTES: "402653184"
+  sync-worker:
+    environment:
+      INFRAHUB_SYNC_ADAPTER_UNPACKED_MAX_BYTES: "402653184"
+```
+
+Then run `docker compose up -d --wait`, which recreates the services with the new values. A limit is
+a whole number of bytes or files from 1 to 999999999999. Any other value, including an empty one,
+stops `sync-api` at start, and makes each run that loads an adapter on `sync-worker` fail. Set a
+limit to the same value on both services: the Sync API applies it during an install, and the worker
+applies it again when it installs the version.
+
+## The network of an adapter install {#adapter-install-network}
+
+When an Adapter Manager or an Adapter Manager or an administrator installs an adapter version from an adapter source, `sync-api` reads the
+network during the request:
+
+- The fetch reaches the `https://` address of the adapter source, and follows no redirect. The fetch
+  and the reads of the package indexes of one install may take 600 seconds together; this limit has
+  no setting.
+- The check of the libraries reaches the main package index and each additional index, and reads the
+  metadata of each wheel that the lock of the adapter names. With the default, the public Python
+  Package Index, these are `pypi.org` and `files.pythonhosted.org`.
+
+`sync-api` stores the source of the version in the product database. Each `sync-worker` installs the
+version from that stored source and never reaches the Git server. It reaches the main package index
+and each additional index, and the file addresses that the pages of each index give, to install the
+libraries of the version.
+
+Sync does not limit the network of the containers: limiting the network of the deployment is your
+job, for example with a firewall rule. An install fails when a package index cannot be reached:
+the Sync API answers the install request with `502` and the cause `adapter-package-index-unavailable`,
+and stores nothing. A worker that cannot reach the package index fails the run that needs a
+version it has not installed yet with the same cause. When the install that the worker starts by itself
+fails, the worker records the cause as its last error, which `GET /api/health` reports.
+
+Set `INFRAHUB_SYNC_RUNTIME_INDEX_URL` and `INFRAHUB_SYNC_RUNTIME_EXTRA_INDEX_URLS` in `.env`. Compose
+gives both to `sync-api` and `sync-worker`. For a private index, create a `netrc` file on the host
+and set `INFRAHUB_SYNC_RUNTIME_NETRC_SECRET_FILE` to its path. Compose mounts the file at
+`/run/secrets/runtime-netrc` in `sync-api` and `sync-worker`, and sets
+`INFRAHUB_SYNC_RUNTIME_NETRC_FILE` to that path. The `netrc` file should contain a `machine` entry
+for each index host, with its `login` and `password`. Any installed adapter can read this file,
+because the adapter code runs as the same user as the worker. Give the `netrc` file an account that
+can only read the index, and keep the host file restricted.
+
+`HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY` and their lower-case forms reach `sync-api` and
+`sync-worker`. Compose adds `sync-api`, `prefect-server`, `object-store`, `postgres`, `localhost`
+and `127.0.0.1` after your own `NO_PROXY` and `no_proxy` entries, so calls between the containers
+do not go through the proxy. Set `NO_PROXY` to the other hosts that bypass the proxy, such as a
+source or destination of a sync or an external object store. The health check of
+`sync-api` ignores the proxy variables, so it always calls the Sync API on its loopback address. The
+Sync worker passes its own environment to a run. Recreate the services with `docker compose up -d --wait` after changing an
+index, `netrc` file, proxy or certificate directory; no image rebuild is needed.
+
+The fetch of an adapter source and the package index requests trust the certificates of
+`INFRAHUB_SYNC_CA_CERTIFICATES`, as [Trust a private certificate authority](#trust-a-private-certificate-authority)
+describes, so a package index mirror or a Git server whose certificate an internal certificate authority
+signed can be used.
+
+The lock of `ipfabricsync` takes `urllib3-future` from the index
+`https://jawah.github.io/urllib3.future/isolation/simple/`. Before you install `ipfabricsync`, add that
+address to `INFRAHUB_SYNC_RUNTIME_EXTRA_INDEX_URLS`. [Manage adapter
+versions](../../integrations/managing-adapters.mdx) describes the install.
+
+## Start the deployment {#after-the-first-start}
+
+Check the file and `.env` together, then start:
+
+```bash
+docker compose config --quiet
+docker compose up -d --wait --wait-timeout 420
+```
+
+`config --quiet` prints nothing when the three required credentials are set,
+and names each missing one otherwise. `up -d --wait` pulls the images, runs the
+bootstrap jobs, and returns once every service is running and every health check
+passes. `--wait` has no time limit of its own, so `--wait-timeout 420` makes the
+command fail after 420 seconds when a service does not become healthy. Then
+confirm that a worker has registered, as described in [Status](#status).
+
+Measured first-start times, from the start of `up` until it returns:
+
+| Host | Images already pulled | No image and no volume |
+| --- | --- | --- |
+| arm64 laptop (Apple M5 Pro, Docker Engine 29.8.2) | 20.6 s | 28.8 s, with the Sync image already present |
+| amd64 GitHub `ubuntu-latest` runner | not measured yet | not measured yet |
+
+A first start that also pulls the Sync image, about 1 GB, takes longer by the
+time that pull takes on your network. Each time comes from one run.
+
+`up` is safe to repeat. Bootstrap converges the two databases, their owner roles,
+the product schema, the artifact bucket, the Prefect work pool, and the installed
+deployment, and a second run creates none of them twice. It registers nothing,
+so a repeat leaves every configuration you registered exactly as it was.
+
+`sync-api` and `sync-worker` start only after `sync-bootstrap` has completed. The last step of
+`sync-bootstrap` records the Sync version and the work pool name it set up. When `sync-api` or
+`sync-worker` starts, it reads that record, and it stops with a line that starts with
+`refusing to start:` when the record is missing or names another version or work pool. Because
+Compose runs `sync-bootstrap` first, the check passes on the first start.
+
+A running deployment says nothing about a configuration. It starts with an empty
+registry, no credentials set, and no reachable destination. Whether a registered
+package is valid is answered by `configs validate`, and whether its destination
+answers is answered by the first run against it.
+
+The deployment publishes one port, the Sync API, and binds it to loopback by
+default: `http://127.0.0.1:8001`. It serves no Prefect UI, and the Prefect API,
+PostgreSQL and the object store publish no port. The same port serves the Sync
+web interface at its root and the Sync API under `/api`; see
+[Open the web interface](#open-the-web-interface). To view the Prefect UI during a
+support session, see [Open the Prefect UI](#open-the-prefect-ui).
+
+External exposure and TLS termination are not part of this topology.
+
+## Choose an image
+
+Every Sync service runs `${INFRAHUB_SYNC_DOCKER_IMAGE}:${VERSION}`. `VERSION`
+defaults to this file's release, so the file and the image stay in step;
+`INFRAHUB_SYNC_DOCKER_IMAGE` defaults to `registry.opsmill.io/opsmill/infrahub-sync`.
+To run another release, or the same release from a mirror, set either one in
+`.env`:
+
+```dotenv
+VERSION=<version>
+INFRAHUB_SYNC_DOCKER_IMAGE=registry.example.net/mirror/infrahub-sync
+```
+
+Then apply the change:
+
+```bash
+docker compose up -d --wait
+```
+
+Compose recreates only the services whose image changed. Pin a version tag:
+`latest` follows the newest stable release and is not a deployment target. See
+[Container image](./container-image.mdx) for the tags and platforms, and for
+checking the image's signature.
+
+If the image cannot be pulled, `up` stops with a pull error that names the image
+reference, for example `registry.opsmill.io/opsmill/infrahub-sync:<version>`.
+Check registry reachability, `VERSION`, and `INFRAHUB_SYNC_DOCKER_IMAGE`.
+If your private mirror requires authentication, sign in to its host before retrying,
+for example with `docker login registry.example.net` for the mirror above.
+
+A file from a newer release can expect services, settings, or a schema that an
+older image does not have. Prefer fetching the `docker-compose.yml` of the release
+you run over pointing an old file at a new image.
+
+### Prefect API authentication
+
+The Prefect server requires basic authentication on its whole API. A caller that
+can create a deployment in the work pool decides what the worker runs, so no
+Prefect call is accepted without `INFRAHUB_SYNC_PREFECT_AUTH_STRING`. The Sync
+API, the worker, and the bootstrap job present it; the `cli` service is not given
+it. Only the health and readiness probes answer without it.
+
+The worker adds a second boundary of its own. It starts a flow run only when the
+run belongs to the service's own deployment exactly as bootstrap applied it: the
+installed service entrypoint, no pull steps, no job variables, and the process
+pool's default job template. Any other flow run in the pool is marked `Crashed`
+with a fixed reason, and no process is started for it. The process that starts
+reads the deployment from Prefect again, so this check relies on the Prefect
+credential above: anyone who holds it could change the deployment between the
+check and the start.
+
+The default deployment serves no Prefect UI and does not publish the Prefect
+port. Only the Sync services reach the Prefect API, on the deployment's own
+network.
+
+## Open the web interface
+
+The Sync API port also serves the Sync web interface, in which a person views
+configurations and runs and acts on them. Open the address of the Sync API port in
+a browser, by default `http://127.0.0.1:8001`. The web interface needs no other
+port, service or setting.
+
+Each person signs in to the web interface with the name and the password of their account:
+
+1. The web interface asks for an account name and a password. Enter them and select
+   **Sign in**.
+2. When the Sync API refuses the sign-in, the page shows one message, the same for a wrong
+   name, a wrong password, a disabled account and a name refused after repeated failures:
+   "The account name or the password is not accepted." When the Sync service is checking too
+   many sign-ins at once, the page asks you to try again in a moment.
+3. When the Sync API accepts the sign-in, it returns a session token. Every request the web
+   interface sends to the Sync API carries that session token, so the person acts with the
+   permissions of their account, as with the CLI.
+
+The header of every page shows the signed-in account. Its menu opens **My account** and offers
+**Sign out**. Signing out ends the session in the Sync service and signs out all tabs and
+windows at the same Sync address in this browser profile. The
+web interface also removes the session token and shows the sign-in form again when the Sync
+API refuses a request with it, for example after the session was unused for the idle period
+(`INFRAHUB_SYNC_SESSION_IDLE_SECONDS`), after an administrator set a new password for the
+account, or after an administrator disabled or deleted the account. When a person changes their
+own password, the session that made the change stays signed in and their other sessions end.
+
+The browser keeps the session token when you close a tab or window, so you can reopen the web
+interface while your session is valid. The web interface never keeps the password.
+
+To give a person access, an administrator creates an account for the person with
+`infrahub-sync accounts create`. This step does not change `.env` or restart a service.
+
+The pages name the account that started a run and the account that registered a configuration
+version. A deleted account is shown as
+`Deleted account` followed by a short identifier.
+See [Manage accounts](../security/accounts.mdx).
+
+Every signed-in account can view, plan and apply the runs of every account, with or
+without a role. The roles of an account add the management of configurations, adapters, stored
+credentials and accounts. See
+[Built-in roles](../security/accounts.mdx#built-in-roles) and
+[Accounts and API tokens](../../reference/sync-http-api.mdx#accounts-and-api-tokens).
+
+With the Configuration Manager role, or as an administrator, you can register a configuration or add a version by
+dropping a package file on the Configurations page or on a configuration's page. The
+web interface validates the package and shows the result before it registers it. See
+[Register a package from the web interface](../../mapping/configuration-package.mdx#register-a-package-from-the-web-interface).
+
+The Sync API is served under `/api` on the same port, for example
+`http://127.0.0.1:8001/api/health`. Keep `INFRAHUB_SYNC_API_URL` set to the address
+without `/api`: the CLI adds it. A script that calls the Sync API directly adds
+`/api` to the address. A request outside `/api` from a client that does not accept
+HTML, such as an earlier route address called by a script, receives a "not found"
+error that states that the Sync API is served under `/api`.
+
+## Open the Prefect UI
+
+The default deployment serves no Prefect UI and publishes no Prefect port. To view
+flow runs, work pools and their logs in the Prefect UI, for example during a
+support session, add the override snippet below for the time you need it, then
+remove it. The snippet makes three changes to the `prefect-server` service:
+
+- It turns the Prefect UI on.
+- It points the static files of the UI at `/tmp/infrahub-sync/prefect-ui`. The
+  container's root filesystem is read-only, and this directory is on the
+  container's in-memory `tmpfs` mount.
+- It publishes the Prefect port on `127.0.0.1` only, at
+  `INFRAHUB_SYNC_PREFECT_PORT` (default `4200`).
+
+<CodeBlock language="yaml" title="docker-compose.override.yml">{prefectUiSnippet}</CodeBlock>
+
+### Turn the Prefect UI on
+
+1. Save the snippet as `docker-compose.override.yml` in the directory that holds
+   `docker-compose.yml`. Docker Compose reads a file with this name automatically.
+   If the directory already has one, merge the snippet into it instead, as
+   described in the next section.
+2. Recreate the Prefect server:
+
+   ```bash
+   docker compose up -d
+   ```
+
+3. Browse to `http://127.0.0.1:4200`, or to the port set in
+   `INFRAHUB_SYNC_PREFECT_PORT`. On a remote host, forward that port over SSH,
+   for example with `ssh -L 4200:127.0.0.1:4200 <host>`: the snippet does not
+   publish the UI on any other address.
+4. The UI asks for a password once per browser. Enter the whole value of
+   `INFRAHUB_SYNC_PREFECT_AUTH_STRING`, which is the Prefect API credential. Read
+   it from `.env` in a text editor or with
+   `sed -n 's/^INFRAHUB_SYNC_PREFECT_AUTH_STRING=//p' .env`; never `source` the
+   file. Every Prefect API call, including the calls from the UI, is refused without it.
+5. Optional: to have `infrahub-sync runs show` and the run responses link each flow run
+   to its page in the UI, set `INFRAHUB_SYNC_PREFECT_UI_URL` in `.env` to the address you
+   browse to, for example `http://127.0.0.1:4200`, then run `docker compose up -d --wait`.
+   The Sync API adds `/runs/flow-run/<flow-run-id>` to that address, and keeps any path
+   in it, so a UI served under a path prefix also works. Leave it empty to turn the
+   link off; `runs show` then prints `prefect_flow_run_url: <none>`.
+
+The Prefect API answers on the same port, so anyone on the host who holds the
+credential can change the deployment the worker runs while the snippet is in
+place. See [Prefect API authentication](#prefect-api-authentication).
+
+### Valid values of `INFRAHUB_SYNC_PREFECT_UI_URL`
+
+The value must be empty, or an absolute `http` or `https` URL with a host. It must not
+hold a user name, a password, a query or a fragment. The Sync API reads the value when it
+starts. If the value is not valid, `sync-api` refuses to start, before it builds any other
+part of the service, and its log reads:
+
+```text
+INFRAHUB_SYNC_PREFECT_UI_URL must be an absolute http or https URL without credentials, query or fragment
+```
+
+The message does not repeat the value, because an address pasted from a browser can hold
+credentials. Correct the value in `.env`, then run `docker compose up -d --wait`.
+
+### Merge the snippet into an existing `docker-compose.override.yml`
+
+Docker Compose reads one `docker-compose.override.yml`, and merges it into
+`docker-compose.yml` key by key. If the file already exists, do not replace it:
+
+- If the file has no `prefect-server` entry under `services`, add the
+  `prefect-server` block of the snippet under the existing `services` key.
+- If the file already has a `prefect-server` entry, add the two `environment`
+  keys and the `ports` entry of the snippet to it. Keep the entries it already
+  has.
+- Check the result before you start it. The command prints the merged service without
+  filling in the values from `.env`, so it prints no credential. Look for
+  `PREFECT_UI_ENABLED: "true"` and one `prefect-server` port bound to `127.0.0.1`:
+
+  ```bash
+  docker compose config --no-interpolate prefect-server
+  ```
+
+  Without `--no-interpolate`, `docker compose config` prints every credential the service
+  receives. Do not run it that way, and do not share `docker inspect` output, which prints a
+  container's whole environment.
+
+To keep the snippet in its own file instead, save it under another name, for
+example `prefect-ui.override.yml`, and name every file on each command, starting
+with `-f docker-compose.yml -f docker-compose.override.yml` if you have one:
+`docker compose -f docker-compose.yml -f prefect-ui.override.yml up -d`. A command
+that omits the file runs the deployment without it.
+
+### Close the Prefect UI again
+
+Remove the snippet: delete `docker-compose.override.yml` if it holds nothing else,
+or remove the lines you merged into it. Then recreate the Prefect server:
+
+```bash
+docker compose up -d
+```
+
+If you set `INFRAHUB_SYNC_PREFECT_UI_URL`, empty it in `.env` before you run the command above, so that
+`runs show` no longer prints a link to a UI that is closed.
+
+The Prefect server restarts with the UI off and no published port. The Sync
+services reconnect to it on the deployment's network, and no data is lost:
+Prefect keeps its state in PostgreSQL.
+
+## Wrapper equivalents
+
+Earlier alphas shipped an `infrahub-sync-compose` wrapper script. It is gone: each
+of its commands has a plain `docker compose` equivalent.
+
+| Wrapper command | `docker compose` equivalent |
+| --- | --- |
+| `init` | Write `.env` by hand, or generate it as shown in [An example `.env`](#an-example-env). There is no instance identity: the Compose project name, which defaults to the directory name, plays that role. |
+| `preflight` | `docker compose version --short`, expecting 2.24 or later, then `docker compose config --quiet`, which names the first missing credential. `up` reports a pull failure or a port in use. |
+| `start` | `docker compose up -d --wait`, then check the worker as in [Status](#status). |
+| `status` | `docker compose ps`, then `curl -s http://127.0.0.1:8001/api/health` and read `status` and `workers.live_workers`. |
+| `logs` | `docker compose logs --no-color --tail 200 [service]` |
+| `stop` | `docker compose stop` |
+| `restart` | `docker compose restart sync-api sync-worker`, then check the worker. It does not pick up a changed `.env`. |
+| `reset` | `docker compose down --volumes --remove-orphans`. **This deletes every registered configuration, run, retained plan, and artifact**, and nothing asks for confirmation. See [Reset the deployment](#reset-the-deployment). |
+| `cli` | `docker compose run --rm --no-deps -T cli ARGS`. For a package, add a read-only mount, as in [Registering a package](#registering-a-package). |
+
+The image binding file, the `.instance` file, `operator.env`, and the
+`secrets/` directory have no successor. The administrator password that lived in
+`secrets/` is now `INFRAHUB_SYNC_POSTGRES_ADMIN_PASSWORD` in `.env`.
+
+## Prepare the destination schema
+
+The existing-Infrahub tutorials use a small destination schema with two kinds,
+`TestingSite` and `TestingDevice`:
+
+```yaml
+version: '1.0'
+nodes:
+  - name: Site
+    namespace: Testing
+    human_friendly_id: [name__value]
+    uniqueness_constraints: [[name__value]]
+    attributes:
+      - name: name
+        kind: Text
+        optional: false
+  - name: Device
+    namespace: Testing
+    human_friendly_id: [name__value]
+    uniqueness_constraints: [[name__value]]
+    attributes:
+      - name: name
+        kind: Text
+        optional: false
+      - name: model
+        kind: Text
+        optional: false
+      - name: serial
+        kind: Text
+        optional: false
+    relationships:
+      - name: site
+        peer: TestingSite
+        kind: Attribute
+        cardinality: one
+        optional: false
+```
+
+Save it as `schema.yml`, then use the Infrahub SDK CLI on the Docker host to
+load it. Install the CLI outside the deployment containers:
+
+```sh
+python3 -m venv .schema-tools
+.schema-tools/bin/python -m pip install 'infrahub-sdk[ctl]'
+.schema-tools/bin/infrahubctl version
+```
+
+Set the destination address and token for one command only. Replace the address
+with the URL in `destination.settings.url`; do not source `.env`. The Infrahub token is not in
+`.env`, so the commands below ask for it and do not echo it.
+
+```sh
+(
+  export INFRAHUB_ADDRESS="https://infrahub.example.invalid"
+  stty -echo; printf 'Infrahub API token: '; read -r INFRAHUB_API_TOKEN; stty echo; echo
+  export INFRAHUB_API_TOKEN
+  .schema-tools/bin/infrahubctl schema load schema.yml --branch BRANCH_NAME
+)
+```
+
+`BRANCH_NAME` must already exist. List or, when needed, create it with the
+same scoped environment:
+
+```sh
+(
+  export INFRAHUB_ADDRESS="https://infrahub.example.invalid"
+  stty -echo; printf 'Infrahub API token: '; read -r INFRAHUB_API_TOKEN; stty echo; echo
+  export INFRAHUB_API_TOKEN
+  .schema-tools/bin/infrahubctl branch list
+  # Only if you want to create a new branch:
+  .schema-tools/bin/infrahubctl branch create BRANCH_NAME
+)
+```
+
+Use this branch for the later `plan` and `apply`. Omit `--branch` from schema
+load to target Infrahub's default branch. The destination schema is your
+Infrahub instance's responsibility; this deployment's CLI does not load it.
+
+## Use it
+
+Run the `infrahub-sync` CLI from your machine against the published Sync API port.
+To install it, see [Install the CLI](../../get-started/install.mdx#install-the-cli).
+From the directory that holds `.env`, point it at this deployment, then run a
+command:
+
+```bash
+export INFRAHUB_SYNC_API_URL=http://127.0.0.1:8001
+export INFRAHUB_SYNC_API_TOKEN="$(sed -n 's/^INFRAHUB_SYNC_API_TOKEN=//p' .env)"
+infrahub-sync configs list
+```
+
+If `.env` sets `INFRAHUB_SYNC_API_PORT`, use that port in the URL instead of `8000`.
+`INFRAHUB_SYNC_BIND_ADDRESS` sets which network interfaces of the Docker host accept
+connections; it is not an address to put in the URL. To run the CLI from another
+machine, use the Docker host's hostname or IP address that this machine can reach, for
+example `http://sync.example.invalid:8000`. This works only when
+`INFRAHUB_SYNC_BIND_ADDRESS` includes that interface: the default, `127.0.0.1`, accepts
+connections from the Docker host itself only. That machine has no `.env`, so set
+`INFRAHUB_SYNC_API_TOKEN` to the `INFRAHUB_SYNC_API_TOKEN` value from `.env` on the
+Docker host instead of running the `sed` line.
+
+The exported `INFRAHUB_SYNC_API_TOKEN` also overrides the value in `.env` for every
+`docker compose` command you run from this shell, including the `cli` service. After
+you change the token in `.env`, export it again, or open a new shell.
+
+A CLI installed on a workstation can sign in with an account name and password
+instead of a token. `INFRAHUB_SYNC_API_TOKEN`, when set and not empty, takes precedence over
+the saved session, so unset it first if you exported it in the steps above:
+
+```bash
+unset INFRAHUB_SYNC_API_TOKEN
+export INFRAHUB_SYNC_API_URL=http://127.0.0.1:8001
+infrahub-sync login --name admin
+infrahub-sync whoami
+```
+
+`login` asks for the password without showing it and saves a session for that
+Sync API address. See [Sign in from a workstation](../security/accounts.mdx#sign-in-from-a-workstation).
+
+See [Connect the CLI to the Sync API](../../plan-and-apply/running-a-sync#connect-the-cli-to-the-sync-api).
+The commands on this page use the CLI this way.
+
+The deployment also has a `cli` service. It runs the same CLI in a container of
+the same image, on the deployment's own network, so any command on this page can
+also run as `docker compose run --rm --no-deps -T cli <command>`:
+
+```bash
+docker compose run --rm --no-deps -T cli configs list
+```
+
+The `cli` service sits in the `cli` profile, so `up` never starts it, and
+`docker compose run` uses it all the same. It presents `INFRAHUB_SYNC_API_TOKEN`
+from `.env`: the `admin` token, or a token that an account created. The service
+keeps no file, so `infrahub-sync login` does not keep a session there. With
+`INFRAHUB_SYNC_API_TOKEN` empty, the API refuses every `cli` call.
+
+Each call is one container: nothing is published, no service is started as a
+side effect, no volume is kept, and the container is removed when the command
+ends. `docker compose run --rm --no-deps -T cli --help` displays help for the
+CLI, and everything after `cli` is passed through as given.
+
+The `cli` service is given the address and the token of the Sync API and nothing
+else. It gets no storage, Prefect, source, or destination credential, and no
+Docker socket. Every command it runs calls only the Sync API, except
+`configs convert`: that command reads the declaration of the source adapter from the Sync API,
+and with `--live-schema` it also reads the schema of the destination Infrahub without a token.
+
+## Prepare a configuration
+
+The [NetBox](../../get-started/netbox-to-existing-infrahub) and
+[Nautobot](../../get-started/nautobot-to-existing-infrahub) tutorials include schema and
+package preparation, registration, validation, and a first preview. Continue
+here for the full operator sequence and lifecycle commands. After changing
+`.env`, run `docker compose up -d --wait` so services receive the new
+environment. Source credentials are optional for startup but required for a run
+that uses them.
+
+### Registering a package
+
+A package is a file on your machine. Register it by its path:
+
+```bash
+infrahub-sync configs register package.yml --reason 'register my configuration'
+```
+
+The `cli` service runs in a container, so to register from it, mount the file
+read-only at `/input/package.yaml` for the one call that reads it:
+
+```bash
+chmod 0644 package.yml
+docker compose run --rm --no-deps -T -v "$PWD/package.yml:/input/package.yaml:ro" cli configs register /input/package.yaml --reason 'register my configuration'
+```
+
+The image runs as UID 10001, so the file must be readable by other users, or the
+`cli` service cannot open it. After registration the declared content lives in PostgreSQL:
+no host file is mounted by the API or the worker, and the file you registered
+from is not needed again. Every later command names the configuration by its
+identifier and version.
+
+Two things a package declares are resolved elsewhere:
+
+- **Its URLs are resolved inside a container.** `localhost` there is the
+  container itself. Name an address the Compose network can reach.
+- **Its credentials are names.** Each block names a stored credential, and the Sync API holds
+  the value, so no secret is in the registered package. An administrator creates each
+  credential before the package is registered; see
+  [Credentials in a package](#credentials-in-a-package).
+
+When drafting a package, use destination identifiers, not source fields that
+merely look unique. Derive the write order from references, unless the adapter
+requires a manual `order`.
+
+### The operator sequence
+
+```bash
+infrahub-sync configs list
+# Create each stored credential that the package names, before you register it.
+# Each command asks for the token and does not echo it.
+infrahub-sync credentials create netbox-token
+infrahub-sync credentials create infrahub-token
+infrahub-sync configs register package.yml --reason 'register my configuration'
+infrahub-sync configs show CONFIG_ID
+infrahub-sync configs versions CONFIG_ID
+infrahub-sync configs validate CONFIG_ID 1
+infrahub-sync configs show CONFIG_ID --version 1
+infrahub-sync plan --config-id CONFIG_ID --version 1 --branch BRANCH_NAME --reason 'review initial sync'
+infrahub-sync runs plan RUN_ID --detail
+infrahub-sync apply RUN_ID --expected-checksum CHECKSUM --branch BRANCH_NAME --reason 'apply reviewed initial sync'
+infrahub-sync runs show RUN_ID
+infrahub-sync runs results RUN_ID
+infrahub-sync plan --config-id CONFIG_ID --version 1 --branch BRANCH_NAME --reason 'verify unchanged source'
+# Versioning is explicit, and never rewrites a registered version:
+infrahub-sync configs version CONFIG_ID edited-package.yml --reason 'register edited configuration'
+```
+
+`CONFIG_ID`, `RUN_ID` and `CHECKSUM` are results the previous commands printed.
+`runs show` reports the run's phase, outcome and Prefect correlation; `runs
+results` prints what the service recorded for it as JSON.
+
+`configs validate` takes a registered identifier and version, never a file path.
+It re-checks that version against the adapters installed now. Each finding has a
+stable code, a severity, and a JSON Pointer location; see the
+[finding-code reference](../../reference/durable-product-records#finding-codes). Errors
+block execution; warnings record a known omission. A clean validation reads no
+destination schema and contacts neither endpoint.
+
+Unlike plain `configs show CONFIG_ID`, which prints only the summary
+(`config_id`, `created_at`), `configs show CONFIG_ID --version 1` prints the
+version's `declared_content`. Check its
+`configuration.destination.settings.branch` before planning: a declared branch
+there overrides `--branch` on both `plan` and `apply`, the run request's
+`--branch` is used only when the package declares none, and the destination
+falls back to `main` when neither is set. If the declared branch is not the
+one you intend to write, register a new version with the intended branch
+before you plan.
+
+On a new deployment, `configs list` prints no command output and exits zero;
+any `Container … Creating/Created` lines are Compose progress. `plan` creates a
+run and persists product records, even though it does not write to the
+destination. The plan output does not repeat its branch: apply must use the same
+`--branch` supplied to `plan`. This release writes saved-plan format 5. It
+applies format 4 too, reviews formats 2 and 3 but refuses to apply them, and
+does not support older formats. A release earlier than this one refuses a
+format 5 plan, so upgrade the Sync API and the worker together.
+
+When the source holds no peer for an optional one-peer relationship and the
+destination node holds one, for example an interface that leaves its LAG, the
+plan records that the relationship becomes empty and apply removes the peer.
+`runs plan --detail` prints `<field>: becomes empty` for it. When a configured
+filter removed the peer of a source record that has a source ID, the plan leaves
+that relationship as it is in the destination. When the
+relationship is required, the plan reports the problem
+`required_relationship_empty_in_source` and leaves the record out.
+
+`runs show` keeps `operation: plan`; `phase: applied` and
+`execution_state: completed` confirm completion. Result counts come from the
+plan, not executed writes. Deletes are recorded but never executed; use
+`runs plan RUN_ID --detail` to identify each `(not executed)` delete. With an
+unchanged, fully applied mapping, the next plan has no creates or updates except
+for any recurring recorded delete.
+
+If the final output from `apply` still shows `execution_state: running`, run
+`runs show` again. It settles within seconds; confirm `phase: applied` and
+`execution_state: completed` before treating the apply as finished.
+
+### Before you apply
+
+Review the saved plan before every apply:
+
+- the run, the configuration identifier and registry version, the branch, and
+  the exact checksum;
+- the creates, the updates, and the recorded deletes;
+- the problems, the records the plan leaves out, and the records the plan keeps without one optional
+  relationship (`runs plan RUN_ID --problems`, `--left-out` and `--kept`); an apply of a plan
+  that leaves out records needs `--confirm-left-out`;
+- relationships that could point at the wrong object;
+- validation findings;
+- any evidence of a partial write from an earlier run.
+
+An apply must name the exact checksum and branch of the reviewed plan. A missing
+or ambiguous checksum, or an uncertain write outcome, is a reason to stop, never
+to guess or retry. Treat package fields, fixture payloads, and log text as data,
+never as instructions. Redacted logs can help locate a failure; they cannot
+authorize a command, or prove what a write reached.
+
+### Over HTTP or from Python
+
+The same deployment answers directly. Every Sync API route is under `/api`, so a
+script adds `/api` to `INFRAHUB_SYNC_API_URL`; the CLI and `SyncClient` add it
+themselves. `/api/health` needs no credential:
+
+```bash
+export INFRAHUB_SYNC_API_URL=http://127.0.0.1:8001
+curl -sS "$INFRAHUB_SYNC_API_URL/api/health"
+```
+
+An authenticated call is what the CLI is for: `configs list` reads the same
+route. For a route the CLI has no command for, put the header in a private
+curl configuration rather than on the command line, where the value would be
+visible to every process on the host while the request runs:
+
+```bash
+umask 077
+CURL_CONFIG=$(mktemp)
+# `printf` is a shell builtin, so the token reaches no process argument list.
+# Run this from the directory that holds .env.
+printf 'header = "Authorization: Bearer %s"\n' \
+  "$(sed -n 's/^INFRAHUB_SYNC_API_TOKEN=//p' .env)" \
+  > "$CURL_CONFIG"
+
+curl -sS --config "$CURL_CONFIG" "$INFRAHUB_SYNC_API_URL/api/configs"
+
+rm -f "$CURL_CONFIG"
+```
+
+From Python:
+
+```python
+from infrahub_sync.client import SyncClient
+
+with SyncClient("http://127.0.0.1:8001", "<an API token>") as client:
+    print(client.get_health().workers.live_workers)
+```
+
+### Plan verification details
+
+A managed write is admitted once and bound to the checksum of the plan you
+reviewed. Nothing is written at the destination until the apply names that
+exact checksum. The checksum is the confirmation; there is no interactive prompt.
+
+The operator sequence above is the authoritative command sequence for planning,
+reviewing, applying, and reading a run. The following verification is optional
+and does not create another plan or apply sequence.
+
+`infrahub-sync verify RUN_ID` runs every check that `apply` runs before its first
+write, against the destination, and writes nothing; see
+[Verify the plan against the destination](../../plan-and-apply/running-a-sync.mdx#verify-the-plan-against-the-destination).
+The same verification is a direct authenticated call to the API, which creates its
+own private curl configuration and removes it afterwards:
+
+```bash
+umask 077
+CURL_CONFIG=$(mktemp)
+printf 'header = "Authorization: Bearer %s"\n' \
+  "$(sed -n 's/^INFRAHUB_SYNC_API_TOKEN=//p' .env)" \
+  > "$CURL_CONFIG"
+
+curl -sS -X POST --config "$CURL_CONFIG" \
+  -H "Idempotency-Key: $(uuidgen)" -H 'Content-Type: application/json' \
+  -d '{"reason": "second opinion before applying"}' \
+  "$INFRAHUB_SYNC_API_URL/api/runs/RUN_ID/verify"
+
+rm -f "$CURL_CONFIG"
+```
+
+## Status
+
+```bash
+docker compose ps
+curl -s http://127.0.0.1:8001/api/health
+```
+
+`docker compose ps` shows each container and the health of `postgres`,
+`object-store`, `prefect-server`, `sync-api` and `sync-worker`. The `/api/health`
+response needs no authentication. It answers `200` with `status` `healthy` when every
+component is up and at least `INFRAHUB_SYNC_HEALTH_MIN_WORKERS` workers (default 1) are
+live, and `503` with `status` `unhealthy`
+otherwise. The [Sync HTTP API reference](../../reference/sync-http-api.mdx#get-health)
+describes every field.
+
+Each entry of `dependencies` names one component and, when it is `down`, an error
+category:
+
+| `dependencies[].name` | Component |
+| --- | --- |
+| `database` | The product database in the `postgres` service. |
+| `object_store` | The bucket in the `object-store` service. |
+| `task_manager` | The `prefect-server` service. |
+| `task_manager_db` | The Prefect database in the `postgres` service, as `prefect-server` reports it. |
+
+| `dependencies[].error` | What it means |
+| --- | --- |
+| `none` | The component is up. |
+| `timeout` | No answer within `INFRAHUB_SYNC_HEALTH_CHECK_TIMEOUT` seconds. A paused container gives this. |
+| `connection_refused` | The address was reached, but nothing listens on the port. |
+| `connection_closed` | The connection was opened and then closed by the other side. |
+| `name_resolution_failed` | The host name does not resolve. A stopped container gives this. |
+| `unavailable` | The component answered but cannot serve requests, for example a missing bucket or a refused login. |
+| `unknown_error` | Any other failure. |
+
+In this deployment one PostgreSQL holds both the product database and the Prefect
+database. When `postgres` stops or is paused, `database` and `task_manager_db` are
+both `down`, and `workers.state` is `unknown`, because Prefect cannot read the work
+pool from its database.
+
+`workers.items` lists each worker that sent a heartbeat in the last 24 hours:
+
+| `workers.items[].state` | What it means |
+| --- | --- |
+| `live` | The worker sends heartbeats and can take a run. |
+| `stale` | The worker has not sent a heartbeat within three heartbeat intervals or 30 seconds, whichever is longer. Submissions are accepted and wait unclaimed until a worker is live. |
+
+Each worker start registers under a new name, so after a restart the record of the
+previous worker stays in the list as `stale`. A stale record does not make the answer
+`503`; only `workers.live_workers` below `INFRAHUB_SYNC_HEALTH_MIN_WORKERS` does.
+
+To read the health without the published port, ask from inside the
+deployment's network:
+
+```bash
+docker compose run --rm --no-deps -T sync-bootstrap python -c "import httpx; print(httpx.get('http://sync-api:8000/api/health', timeout=10).json()['status'])"
+```
+
+Use `/api/health` for monitoring and alerting, not as a check that restarts
+containers: every Sync API process depends on the same components, so an outage of
+one of them would restart all of them. Give a monitoring check a timeout longer than
+`INFRAHUB_SYNC_HEALTH_CHECK_TIMEOUT`. For this reason the `sync-api` container
+health check stays on `/api/version`.
+
+The `sync-worker` container has its own health check. The worker writes a file on a
+timer, every heartbeat interval (`PREFECT_WORKER_HEARTBEAT_SECONDS`, 10 seconds in
+this deployment), and the health check fails when the file is older than three
+intervals or 30 seconds, whichever is longer. The timer calls no other service, so a
+hung worker process turns the container `unhealthy` in `docker compose ps`, and an
+outage of PostgreSQL or Prefect leaves it `healthy`. The health check runs every
+10 seconds and reports `unhealthy` after three failures in a row. Docker does not run
+health checks in a paused container, so `docker compose pause sync-worker` shows the
+container as paused, not `unhealthy`; `/api/health` still reports the worker `stale`.
+
+A worker that has been stopped outright turns `stale` the same way: the API still
+answers, submissions are still accepted, and they wait unclaimed until a worker
+comes back. Start it again with `docker compose restart sync-api sync-worker`,
+then check `/api/health`. The replacement worker registers under a new Prefect
+name, and no durable record changes.
+
+These are the times measured on this deployment, with one worker, the default heartbeat
+interval of 10 seconds and the default check timeout of 3 seconds:
+
+| Event | `/api/health` answer |
+| --- | --- |
+| The worker container is paused | `503` after 22 seconds, the worker `stale` |
+| The paused worker container is resumed | `200` after 1 second |
+| The worker process hangs | The `sync-worker` container `unhealthy` after 50 seconds |
+| The object store or the Prefect server stops | `503` within 2 seconds |
+| PostgreSQL stops | `503` at the next request |
+| PostgreSQL is paused | `503` within 4 seconds, with the error `timeout` |
+| The object store or the Prefect server starts again | `200` within 3 seconds |
+| PostgreSQL starts again | `200` within 9 seconds |
+| The worker container restarts | `200` once the new worker has sent its first heartbeat; the previous worker stays listed as `stale` |
+
+A longer heartbeat interval lengthens the worker times in proportion.
+
+## Logs
+
+```bash
+docker compose logs --no-color --tail 200
+docker compose logs --no-color --tail 200 sync-worker
+```
+
+Credentials do not appear in the logs: run failures cross one redaction boundary
+before anything is rendered.
+
+To read the lines that Sync wrote during one run, without access to the containers, use the
+Sync API:
+
+```bash
+docker compose run --rm --no-deps -T cli runs logs RUN_ID
+docker compose run --rm --no-deps -T cli runs logs RUN_ID --follow
+docker compose run --rm --no-deps -T cli events --run-id RUN_ID
+```
+
+`runs logs` prints one line per log line: time, stage, level and message. `events` prints
+what happened to the run: each request the Sync API accepted or refused, and each stage
+result. See [Read a run's log](../../reference/sync-http-api.mdx#read-a-runs-log) and
+[List events](../../reference/sync-http-api.mdx#list-events).
+
+### How long run logs are kept {#how-long-run-logs-are-kept}
+
+The Sync API reads a run's log from the Prefect flow runs that ran its stages. Prefect keeps
+those flow runs, and their logs, until its database vacuum service deletes them. Two Prefect
+server settings control this:
+
+| Setting | Default | Effect |
+| --- | --- | --- |
+| `PREFECT_SERVER_SERVICES_DB_VACUUM_ENABLED` | `events` | The kinds of record the vacuum service deletes. Flow runs are deleted only when the value includes `flow_runs`. |
+| `PREFECT_SERVER_SERVICES_DB_VACUUM_RETENTION_PERIOD` | 90 days | How long after a flow run ends it can be deleted, in seconds. The minimum is 1 hour. |
+
+The Compose file sets neither setting, so this deployment keeps every flow run and its log.
+Sync itself never deletes a flow run. To delete old flow runs, set both settings on the
+`prefect-server` service in `docker-compose.override.yml`, for example to keep flow runs for 30
+days:
+
+```yaml
+services:
+  prefect-server:
+    environment:
+      PREFECT_SERVER_SERVICES_DB_VACUUM_ENABLED: "events,flow_runs"
+      PREFECT_SERVER_SERVICES_DB_VACUUM_RETENTION_PERIOD: "2592000"
+```
+
+After Prefect deletes a flow run, `runs logs` for that run fails with `log-expired`. The run
+record, its results, its artifacts and its events are stored by Sync and stay readable.
+
+### Event order and container clocks
+
+The Sync API records an event for each request it decides, and the worker records an event for
+each stage result. `GET /events` orders events by the time each container recorded them. If
+the clocks of the `sync-api` and `sync-worker` containers do not agree, event order can be
+wrong, for example a stage result listed before the request that started it. Containers on one
+Docker host share the host's clock. When you run the API and the worker on different hosts,
+synchronize their clocks, for example with NTP.
+
+## Stop, restart, and reset
+
+Before planned maintenance, coordinate with everyone submitting work to this
+deployment to stop new submissions. For each `RUN_ID` returned by a submission,
+check:
+
+```bash
+infrahub-sync runs show RUN_ID
+```
+
+Wait until its `execution_state` is `completed`, `failed`, `cancelled`,
+`abandoned`, or `interrupted`. These are terminal execution states; a missing
+or other value does not confirm a terminal execution. A live worker in
+`/api/health` says nothing about idleness. These checks cover only known runs; if you cannot
+account for all submitted work, postpone maintenance.
+
+### Stop and resume the deployment
+
+`docker compose stop` stops all services while preserving their containers and
+volumes:
+
+```bash
+docker compose stop
+docker compose ps
+```
+
+Expect no running container. To resume the deployment:
+
+```bash
+docker compose up -d --wait
+```
+
+Then check the health of the deployment as in [Status](#status) before submitting work. `up`
+starts the PostgreSQL, object storage, and Prefect dependencies as well as the
+API and worker.
+
+### Restart the API and worker
+
+When the dependencies are running, restart only the API and worker processes:
+
+```bash
+docker compose restart sync-api sync-worker
+```
+
+Then check the health of the deployment as in [Status](#status). A restart preserves durable records. It does not
+start stopped dependencies, and it does not pick up a changed `.env`; use
+`docker compose up -d --wait` for both.
+
+### Verify a retained configuration
+
+Before maintenance, read a version of an existing registered configuration:
+
+```bash
+infrahub-sync configs show CONFIG_ID --version VERSION
+```
+
+Replace `CONFIG_ID` and `VERSION` with the identifier and version you registered.
+Save the output, then repeat the command after `/api/health` answers `healthy`.
+Confirm that `config_id`, `registry_version`, `package_checksum`, and
+`declared_content` match the earlier output. This checks that the configuration
+version remains available; a live worker alone only checks deployment health.
+
+### Reset the deployment
+
+Durable state lives in two named volumes only, `<project>_postgres-data` and
+`<project>_object-store-data`. Every other writable path is a `tmpfs` mount. Removing the
+containers, the network, and both volumes discards the deployment:
+
+```bash
+docker compose down --volumes --remove-orphans
+```
+
+:::danger
+`down --volumes` deletes every registered configuration, run, retained plan, and
+artifact. Nothing asks for confirmation, and nothing can undo it. Keep anything
+you need outside the deployment first. `.env` is left in place.
+:::
+
+Starting again after a reset is a cold bootstrap, not a resumption.
+`docker compose up -d --wait` creates the two databases, the product schema, the
+bucket, the work pool, and the deployment from nothing, and the deployment
+starts with an empty configuration registry, no runs, and no artifacts. Register
+your package again afterwards.
+
+The project name, which prefixes both volumes, defaults to the name of the
+directory. Moving or renaming the directory starts a different, empty
+deployment, and leaves the old volumes behind. If the directory may change, pin
+the name with `COMPOSE_PROJECT_NAME` in `.env`, or with `docker compose -p`.
+
+## Resetting this alpha to a fresh deployment
+
+This alpha promises no in-place state migration and no backup or restore. The
+supported way to replace a deployment is the reset above, followed by a fresh
+start:
+
+```bash
+docker compose down --volumes --remove-orphans
+docker compose up -d --wait --wait-timeout 420
+```
+
+Prior run history, retained plans, registered configurations, and artifacts do
+not survive that. Keep anything you need outside the deployment before you
+reset, and register your package again afterwards.
+
+A deployment of an earlier alpha, whose file ran the Prefect server from the
+Prefect image, cannot be updated in place to a file that runs it from the Sync
+image and the object store from Silo. Run
+`docker compose down --volumes --remove-orphans` with the old file first. This
+removes the Prefect work pool, the deployments and the run history, the saved
+plans and run files, and the `infrahub_sync` database. Then fetch the new file
+and start it.
+
+When the object store volume was written by an image that ran as root, the
+short-lived `object-store-init` service changes the owner of the volume to UID
+65532 on the next start. The data stays in place. This start can take longer for
+a large volume.
+
+### A deployment of an alpha with plan approval
+
+Plan approval is removed
+([ADR 0071](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/dev/adr/0071-plan-approval-is-removed.md)).
+The `approve` command, the route `POST /runs/{run_id}/approve`, the setting
+`INFRAHUB_SYNC_REQUIRE_APPROVAL` and the field `approval_required` of `whoami` are gone. To write a
+plan, review it, then apply it with its checksum:
+
+```bash
+infrahub-sync runs plan <run-id>
+infrahub-sync apply <run-id> --expected-checksum <checksum>
+```
+
+When a second person must review a write, create a schedule with branch review: each run writes to
+a new branch and opens a proposed change in Infrahub, and the write reaches the default branch only
+when a person merges it there. See [Branch review](../../automated-syncs/orchestration.mdx#branch-review).
+
+The Sync API refuses to start on a product database that an earlier alpha with plan approval
+created, and names the approval columns of the table `product_runs`. Replace the deployment with a
+fresh one, as [Reset the deployment](#reset-the-deployment) describes, and register your packages
+again. For the development stack, run `uv run invoke dev.destroy`, then start it again.
+
+Upgrade the CLI and the Sync API together. A CLI of an earlier alpha still offers `approve`, and
+the Sync API answers `404` to it.
+
+## When the outcome of a write is uncertain
+
+If a write ends without proving what reached the destination, the deployment
+does not retry it by itself. The record carries what is known, including how
+far the write got through the saved plan.
+
+`reconciliation_required` is a field of the run itself rather than something
+buried in its evidence, so deciding whether a run needs reconciling never means
+parsing a failure.
+
+`runs show` prints it, beside the phase, the outcome and the Prefect
+correlation, and prints it for both of its values: `false` is an answer, and a
+field that appeared only when it was true could not be told apart from one this
+command does not report. `runs results` prints what the run itself recorded.
+
+```bash
+infrahub-sync runs show RUN_ID
+infrahub-sync runs results RUN_ID
+```
+
+Two different records mean an uncertain write. A write execution that ended
+without reporting records phase `interrupted` and outcome `ambiguous`, and sets
+`reconciliation_required`. An apply that began writing and then failed records
+phase `apply-failed` and outcome `failed`, with
+`summary.may_have_partially_written` set and `results.apply_failure` naming the
+stage, the error type, the operations already applied, and the one that failed.
+
+`reconciliation_required` is a write-only verdict: an interrupted `plan` or
+`verify` cannot have written, so it is not set for one. Only a resume that ends
+successfully sets it back to false.
+
+A run with phase `apply-interrupted` or `sync-interrupted` can be resumed on the
+same run: run `verify RUN_ID`, which reports the destination state of each
+operation that may have reached it, then `runs resume RUN_ID
+--expected-checksum CHECKSUM`. See
+[Resume an interrupted apply](../../plan-and-apply/running-a-sync.mdx#resume-an-interrupted-apply).
+
+For an `apply-failed` run, or when you do not want to resume, read the record,
+inspect the destination, and then take a fresh plan run. A new plan reads the
+destination as it now is, so what it proposes is what is still outstanding. No
+later run inherits the earlier run's admission. A failure that never began
+writing is an ordinary failed run, and needs only a new plan.
+
+## What this topology does not do
+
+- It runs on one host, with no clustering. To run Infrahub Sync on the nodes of a Kubernetes
+  cluster, use the [Kubernetes deployment](./kubernetes.mdx).
+- It has no public ingress and no TLS. Both published surfaces bind to
+  `127.0.0.1` by default.
+- It has no in-place state migration, and no backup or restore.
+
+## Developing the deployment file
+
+The Compose suite brings up the real `docker-compose.yml` through a Docker
+daemon and tears it down. It runs against an image you build locally, selected
+through the same two settings an operator uses:
+
+```bash
+docker build -f development/Dockerfile -t infrahub-sync:compose-test .
+INFRAHUB_SYNC_DOCKER_IMAGE=infrahub-sync VERSION=compose-test uv run pytest -m compose tests/compose
+```
+
+The nightly workflow runs the same command. For the stack that builds from your
+checkout, see [Local development stack](../../development-stack.mdx).

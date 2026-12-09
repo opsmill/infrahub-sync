@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING
 from uuid import NAMESPACE_URL, uuid5
@@ -34,6 +34,7 @@ from infrahub_sync.service.service import PLAN_ARTIFACT_ID, RunService
 from tests.configuration.validation_packages import DESTINATION_CREDENTIAL, SOURCE_CREDENTIAL
 from tests.helpers.stored_credentials import create_stored_credential_names
 from tests.service.accounts import seed_accounts
+from tests.service.schedule_fixtures import ADMIN_TOKEN as SCHEDULE_ADMIN_TOKEN
 from tests.service.schedule_fixtures import OWNER_TOKEN as SCHEDULE_OWNER_TOKEN
 from tests.service.schedule_fixtures import WORKER_ID as SCHEDULE_WORKER_ID
 from tests.service.schedule_fixtures import NoDeploymentSchedules, schedule_api
@@ -45,7 +46,7 @@ if TYPE_CHECKING:
 
 OWNER_TOKEN = "events-owner-token-canary-0001"  # noqa: S105 - deliberate non-secret boundary canary.
 READ = {"Authorization": f"Bearer {OWNER_TOKEN}"}
-T0 = datetime(2026, 11, 6, 10, tzinfo=timezone.utc)
+T0 = datetime(2026, 11, 6, 10, tzinfo=UTC)
 _WORKER_ID = "0f4b8a8e-5d0c-4f0e-9b6a-3c1d2e4f5a6b"
 
 
@@ -106,7 +107,7 @@ def _package() -> ConfigurationPackage:
 @pytest.fixture
 def events_api(tmp_path: Path) -> tuple[TestClient, ProductProjection]:
     projection = local_product_projection(tmp_path.resolve())
-    resolver = seed_accounts(projection, {"owner": {"token": OWNER_TOKEN}}).resolver
+    resolver = seed_accounts(projection, {"owner": {"token": OWNER_TOKEN, "administrator": True}}).resolver
     service = RunService(projection, _FakeOrchestration(), secrets=resolver.secret_values)
     return TestClient(create_app(service, resolver)), projection
 
@@ -288,12 +289,12 @@ def test_order_desc_with_a_schedule_and_until_pages_without_overlap(
     for reason in ("first", "second", "third", "fourth"):
         action = "pause" if reason in {"first", "third"} else "resume"
         assert api.post(schedule_id, action, reason=reason).status_code == 200
-    read = {"Authorization": f"Bearer {SCHEDULE_OWNER_TOKEN}"}
+    read = {"Authorization": f"Bearer {SCHEDULE_ADMIN_TOKEN}"}
     newest = api.client.get("/events", headers=read, params={"related": f"schedule:{schedule_id}", "order": "desc"})
     every = [item["event_id"] for item in newest.json()["items"]]
     assert [item["reason"] for item in newest.json()["items"]] == ["fourth", "third", "second", "first", None]
     # ``until`` is exclusive: the time of the first read keeps every event recorded after it out.
-    until = datetime.now(timezone.utc).isoformat()
+    until = datetime.now(UTC).isoformat()
     assert api.post(schedule_id, "pause", reason="after the first read").status_code == 200
 
     pages = [
@@ -416,7 +417,7 @@ def _finish_open_execution(projection: ProductProjection, run_id: str, stage: st
         ExecutionMergeWriteback(results={"plan": {"outcome": "planned"}})
         if stage == "plan"
         else ExecutionFinishWriteback(
-            phase="applied", outcome="applied", finished_at=datetime.now(timezone.utc), summary={}, results={}
+            phase="applied", outcome="applied", finished_at=datetime.now(UTC), summary={}, results={}
         )
     )
     service_flow._commit_success(
@@ -459,7 +460,7 @@ def test_a_planned_and_applied_run_reads_back_its_timeline(events_api: tuple[Tes
     applied = client.post(
         f"/runs/{run_id}/apply",
         headers={**READ, "Idempotency-Key": "events-apply"},
-        json={"expected_checksum": "a" * 64, "reason": "approved", "confirm_writes": True},
+        json={"expected_checksum": "a" * 64, "reason": "reviewed", "confirm_writes": True},
     )
     assert applied.status_code == 202, applied.text
     _finish_open_execution(projection, run_id, "apply")
@@ -525,7 +526,7 @@ def test_related_schedule_returns_the_schedule_events_and_the_events_of_its_runs
 
     response = api.client.get(
         "/events",
-        headers={"Authorization": f"Bearer {SCHEDULE_OWNER_TOKEN}"},
+        headers={"Authorization": f"Bearer {SCHEDULE_ADMIN_TOKEN}"},
         params={"related": f"schedule:{schedule_id}"},
     )
 

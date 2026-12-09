@@ -23,7 +23,7 @@ released image.
 Run from source builds the image for your host's own architecture, so it runs on any platform
 Docker supports, including Apple Silicon. A source build has passed the pull request checks,
 but not the release checks that each published image passes; see
-[Install Infrahub Sync](./installation.mdx#two-ways-to-run-v3).
+[Install Infrahub Sync](./get-started/install.mdx#two-ways-to-run-v3).
 
 ### Get the source
 
@@ -53,8 +53,8 @@ server and the Sync services:
 | --- | --- | --- |
 | `sync` (default) | Nothing. The worker syncs into an Infrahub you already run, by default one on your machine at port 8000. | `uv run invoke dev.start` |
 | `infrahub` | A local Infrahub, which `dev.seed` and `dev.smoke` write to. | `uv run invoke dev.infrahub` or `uv run invoke dev.start --preset infrahub` |
-| `preview` | A local Infrahub and the local NetBox, and the smoke dataset loaded into that Infrahub. One command from a fresh clone to a stack you can try. | `uv run invoke dev.preview` or `uv run invoke dev.start --preset preview` |
-| `demo` | A local Infrahub and the local NetBox. A NetBox that does not exist yet gets the `demo` dataset. Nothing is written into Infrahub. `dev.demo` also loads the NetBox demo's schema and registers its configuration. | `uv run invoke dev.demo` or `uv run invoke dev.start --preset demo` |
+| `preview` | A local Infrahub, the local NetBox, and the smoke dataset loaded into that Infrahub. One command from a fresh clone to a stack you can try. | `uv run invoke dev.preview` or `uv run invoke dev.start --preset preview` |
+| `demo` | A local Infrahub and the local NetBox. A NetBox that does not exist yet gets the `demo` dataset. Nothing is written into Infrahub. `dev.demo` installs the NetBox adapter from `opsmill/infrahub-sync-adapters`, loads the NetBox demo's schema and registers its configuration. | `uv run invoke dev.demo` or `uv run invoke dev.start --preset demo` |
 
 `dev.deps` takes the same `--preset` option. To use one preset for every task in a shell,
 export `INFRAHUB_SYNC_DEV_PRESET`, for example `export INFRAHUB_SYNC_DEV_PRESET=infrahub`.
@@ -98,15 +98,15 @@ server containers, and the Infrahub and NetBox of the preset, and both end with 
 Sync processes use the store that `INFRAHUB_SYNC_S3_ENDPOINT_URL` names instead (see
 [Use an external object store or a private CA](#use-an-external-object-store-or-a-private-ca)).
 
-- Everything in containers (`dev.start`): the Sync API and the worker also run in containers.
+- Everything in containers (`dev.start`): the Sync API and the sync worker also run in containers.
   Use this mode to try a change the way an operator deployment runs it.
-- Sync API and worker on the host (`dev.deps`, then `dev.api` and `dev.worker`): the two Sync
-  processes run in your terminals, from your checkout's Python environment. Use this mode to
+- Sync processes on the host (`dev.deps`): run `dev.api` and `dev.worker` in separate terminals
+  from your checkout's Python environment. Use this mode to
   work on `infrahub_sync/service/` with a debugger or with log output in the foreground.
 
 Both modes publish the Sync API on the same port, so stop one mode before you start the
 other. To leave the container mode, run `uv run invoke dev.stop`. To leave the host mode, stop
-`dev.api` and `dev.worker` with Ctrl-C.
+each host process with Ctrl-C.
 
 ## Run everything in containers
 
@@ -137,7 +137,7 @@ already uses port 8000, export another port before you start the stack, for exam
 `export INFRAHUB_PORT=8090`. Every task reads the port from the resolved Compose file, so
 `dev.smoke` and `dev.seed` use the same value.
 
-The Sync API of this stack and of the [Compose deployment](./compose-deployment.mdx) both
+The Sync API of this stack and of the [Compose deployment](./deploy/install/compose-deployment.mdx) both
 default to host port 8001, which leaves port 8000 to Infrahub. To run that deployment and this
 stack at the same time, export another `SYNC_API_PORT` here or set `INFRAHUB_SYNC_API_PORT` in
 the deployment's `.env`.
@@ -178,7 +178,7 @@ uv run infrahub-sync login --name admin
 uv run infrahub-sync whoami
 ```
 
-To add accounts and tokens, see [Manage accounts](./guides/accounts.mdx).
+To add accounts and tokens, see [Manage accounts](./deploy/security/accounts.mdx).
 
 Run the smoke suite:
 
@@ -222,6 +222,9 @@ you pull a dependency update. A change to Python code alone never changes the ha
 To rebuild by hand, for example after a failed build, run `uv run invoke dev.build`. Add
 `--no-cache` to rebuild every layer.
 
+The image holds no adapter. The stack installs adapters from Git, as a deployment does: see
+[Install adapters on the stack](#install-adapters-on-the-stack).
+
 The image tag is `infrahub-sync:dev`. A second checkout on the same machine builds the same
 tag, so it replaces the image the first checkout runs. To keep the two apart, export
 `SYNC_IMAGE` with another tag, such as `infrahub-sync:my-branch`, in each shell that runs the
@@ -237,7 +240,7 @@ uv run invoke dev.deps --preset infrahub
 
 `dev.deps` rebuilds the image when its inputs changed, starts PostgreSQL, the object store, the
 Prefect server and the Infrahub and NetBox of the preset, and runs `sync-bootstrap` once to create the database, the bucket,
-the Prefect work pool and the deployment. It prints the addresses, including PostgreSQL on
+the Prefect work pools and their deployments. It prints the addresses, including PostgreSQL on
 `127.0.0.1:5440` (`STORAGE_POSTGRES_PORT`) and the object store on `http://127.0.0.1:9010`
 (`MINIO_PORT`), and then returns.
 
@@ -249,8 +252,8 @@ uv run invoke dev.api       # terminal 2
 uv run invoke dev.worker    # terminal 3
 ```
 
-`dev.api` listens on `127.0.0.1` at the Sync API port, 8001 by default. Both processes take the
-settings that the `sync-api` and `sync-worker` containers would get, with the addresses of
+`dev.api` listens on `127.0.0.1` at the Sync API port, 8001 by default. Each process takes its
+settings from the corresponding Compose service, with the addresses of
 PostgreSQL, the object store and the Prefect server moved to their loopback ports. No task
 starts a background process or writes a process ID file. After a code change, stop the process
 with Ctrl-C and run the task again.
@@ -259,7 +262,7 @@ with Ctrl-C and run the task again.
 `dev.worker` read that record when they start. They refuse to start when no record exists,
 because `dev.deps` has not run yet, or when it names another Sync version or work pool. Run
 `dev.deps` before you start them, and again when the version in `pyproject.toml` or the
-`WORK_POOL` setting changes.
+`WORK_POOL` or `BUILD_WORK_POOL` setting changes. The two pools must have distinct names.
 
 In the first terminal, run the smoke suite:
 
@@ -450,7 +453,7 @@ To use an S3-compatible store you run instead of the bundled one, set these vari
 
 The development stack reads the credentials from `MINIO_ACCESS_KEY` and `MINIO_SECRET_KEY`, not
 from the `INFRAHUB_SYNC_S3_ACCESS_KEY` and `INFRAHUB_SYNC_S3_SECRET_KEY` of the
-[Compose deployment](./compose-deployment.mdx). When they are unset, the Sync processes use the
+[Compose deployment](./deploy/install/compose-deployment.mdx). When they are unset, the Sync processes use the
 bundled store's development keys. `dev.deps` prints the endpoint as the object store. If
 `INFRAHUB_SYNC_BUNDLED_OBJECT_STORE=0` is set while the endpoint still names the bundled store,
 `dev.deps`, `dev.api` and `dev.worker` refuse to start and name both settings.
@@ -460,6 +463,44 @@ directory of CA certificate files. The containers mount it, and `dev.api` and `d
 it in place. A relative path is relative to the `development/` directory. When it is unset, the
 Sync processes trust no extra certificate.
 
+## Install adapters on the stack
+
+A deployment installs each adapter from a Git repository, an adapter source. The stack does the
+same: it serves no Git repository of its own. The maintained adapters are in
+[`opsmill/infrahub-sync-adapters`](https://github.com/opsmill/infrahub-sync-adapters). To install an
+adapter of your own, push its project to a repository that the stack reaches over HTTPS, then record
+that repository once as an adapter source and install a tag or a full commit SHA:
+
+```bash
+uv run infrahub-sync adapters sources create mine --address https://git.example.com/me/sync-adapters
+uv run infrahub-sync adapters install --source mine --ref <commit> --directory <project directory> --reason "try the adapter"
+```
+
+An adapter version does not change: an install of the same version with other files is refused with
+`409 adapter-version-exists`, so raise the version of the project in its `pyproject.toml` and
+`infrahub-sync-adapter.json` after a change. The Sync API reads the libraries that the `uv.lock` of the
+project records from the public Python Package Index, unless `INFRAHUB_SYNC_RUNTIME_INDEX_URL` names
+another main index. A lock that names another index, such as the index of `urllib3-future` that
+`ipfabricsync` uses, needs that index in `INFRAHUB_SYNC_RUNTIME_EXTRA_INDEX_URLS`, separated by
+spaces, before you start the stack.
+
+### The demo flow
+
+`uv run invoke dev.demo` starts the `demo` preset, and then:
+
+1. creates the adapter source `opsmill` for `https://github.com/opsmill/infrahub-sync-adapters.git`,
+   when it does not exist;
+2. installs `adapters/netbox` at a pinned commit of that repository, as the `admin` account; an
+   install of the version that is active already changes nothing;
+3. runs `infrahub-sync demo prepare netbox` on your computer, which loads the NetBox demo's
+   schema and registers its configuration.
+
+The Sync API of the stack fetches the commit from GitHub, so the stack needs access to the network.
+While `opsmill/infrahub-sync-adapters` is private, set `INFRAHUB_SYNC_DEV_ADAPTER_SOURCE_TOKEN` to a
+token that can read it before the first `dev.demo`; the task stores it as the token of the adapter
+source. When an adapter source named `opsmill` names another repository, the task stops and prints
+the command that deletes it.
+
 ## Run a first sync
 
 This path imports the official NetBox demo data from a local NetBox into a branch of a local
@@ -468,7 +509,7 @@ apply.
 
 `uv run invoke dev.demo` prepares the same import with one command, on the development stack's
 own Infrahub instead of the one that step 1 starts. To follow that path, read
-[Import NetBox demo data in one command](./tutorials/try-the-netbox-demo.mdx).
+[Import NetBox demo data in one command](./get-started/demo.mdx).
 
 1. Start a local Infrahub with Infrahub's own Compose file. Put it in a directory outside
    the checkout, because the checkout's root already holds a `docker-compose.yml`, the Sync
@@ -614,7 +655,7 @@ cd ~/infrahub-local && docker compose -p infrahub down --volumes
 Without `--volumes`, `docker compose -p infrahub down` stops Infrahub and keeps its data.
 
 To register your own package instead of the example, continue with
-[Create a sync project](./creating-a-sync-project.mdx) and [Run a sync](./running-a-sync.mdx).
+[Create a sync project](./mapping/write-a-configuration.mdx) and [Run a sync](./plan-and-apply/running-a-sync.mdx).
 Use the addresses the worker container can reach, as in step 6.
 
 ## Task reference
@@ -624,8 +665,8 @@ Use the addresses the worker container can reach, as in step 6.
 | `dev.build [--no-cache]` | Builds the image from your checkout and labels it with the hash of its build inputs. |
 | `dev.start [--preset NAME] [--infrahub-network NAME]` | Rebuilds the image when its inputs changed, then starts the containers of the preset and waits until they are healthy. The preset is `sync`, `infrahub`, `preview` or `demo`. |
 | `dev.infrahub` | `dev.start --preset infrahub`: the Sync services and a local Infrahub. |
-| `dev.preview` | `dev.start --preset preview`: a local Infrahub, the local NetBox and the smoke dataset in Infrahub. |
-| `dev.demo` | `dev.start --preset demo`, then `infrahub-sync demo prepare netbox` on your machine: loads the NetBox demo's schema into the local Infrahub and registers its configuration. A new NetBox gets the `demo` dataset; an existing NetBox keeps its data. Prints the web interface address, the configuration ID and the commands for a first plan. |
+| `dev.preview` | `dev.start --preset preview`: starts a local Infrahub and the local NetBox, and loads the smoke dataset in Infrahub. |
+| `dev.demo` | `dev.start --preset demo`, then installs the NetBox adapter from `opsmill/infrahub-sync-adapters` through the adapter source `opsmill`, and runs `infrahub-sync demo prepare netbox` on your machine: loads the NetBox demo's schema into the local Infrahub and registers its configuration. A new NetBox gets the `demo` dataset; an existing NetBox keeps its data. Prints the web interface address, the configuration ID and the commands for a first plan. |
 | `dev.restart` | Recreates the Sync containers so they run the mounted code. No rebuild. |
 | `dev.deps [--preset NAME] [--infrahub-network NAME]` | Rebuilds the image when its inputs changed, starts the containers the Sync processes depend on, prints the addresses and returns. |
 | `dev.api` | Runs the Sync API on the host, in the foreground. |

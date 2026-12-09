@@ -11,8 +11,7 @@ import inspect
 import json
 import sqlite3
 from collections.abc import Iterator, Mapping
-from dataclasses import replace
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from decimal import Decimal
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, cast
@@ -21,12 +20,10 @@ import pytest
 from pydantic import ValidationError
 
 from infrahub_sync.configuration import (
-    BUILTIN_ADAPTER_CAPABILITIES,
     ConfigurationPackage,
     ValidationFinding,
-    schema_validation,
 )
-from infrahub_sync.configuration.capabilities import DestinationSchemaReadError
+from infrahub_sync.configuration.capabilities import PACKAGED_DECLARATIONS, DestinationSchemaReadError
 from infrahub_sync.configuration.models import safe_pointer_component
 from infrahub_sync.configuration.schema_validation import DestinationSchemaOptions
 from infrahub_sync.configuration.validation import collect_findings
@@ -41,6 +38,7 @@ from tests.configuration.validation_packages import (
     package,
     package_data,
 )
+from tests.declaration_sources import InMemoryDeclarationSource, use_adapter_code
 from tests.helpers.stored_credentials import create_stored_credential_names
 
 if TYPE_CHECKING:
@@ -181,19 +179,16 @@ def test_create_version_refuses_an_unregistered_configuration(tmp_path: Path) ->
     assert raised.value.family == "not-found"
 
 
-def test_validate_reports_every_defect_of_a_registered_version_in_sorted_order(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_validate_reports_every_defect_of_a_registered_version_in_sorted_order(tmp_path: Path) -> None:
     projection = _store(tmp_path)
     registered = configs_service.register(package=credential_package_data(), projection=projection)
     # A registered package was valid when it was registered; re-validating it against a
     # different adapter set is the whole reason this surface exists.
-    monkeypatch.setattr("infrahub_sync.configuration.validation.BUILTIN_ADAPTER_CAPABILITIES", {})
-
     report = configs_service.validate(
         config_id=registered.version.config_id,
         registry_version=1,
         projection=projection,
+        declarations=InMemoryDeclarationSource(),
     )
 
     assert [(finding.code, finding.location) for finding in report.findings] == [
@@ -214,7 +209,7 @@ def test_validate_reports_no_findings_for_a_still_valid_version(tmp_path: Path) 
     )
 
     assert report.findings == ()
-    assert BUILTIN_ADAPTER_CAPABILITIES  # the real capability set was in play
+    assert PACKAGED_DECLARATIONS.names()  # the declarations of the Sync package were in play
 
 
 def test_validate_refuses_an_unregistered_version(tmp_path: Path) -> None:
@@ -271,9 +266,9 @@ def test_the_error_vocabulary_is_one_closed_family_set() -> None:
 # ``config_id`` tiebreak separates them) and a third row is registered last with the earliest
 # timestamp (only ordering by ``created_at`` puts it first).
 _OUT_OF_ORDER_REGISTRATIONS: tuple[tuple[str, datetime], ...] = (
-    ("config-b", datetime(2026, 8, 8, 12, 30, tzinfo=timezone.utc)),
-    ("config-a", datetime(2026, 8, 8, 12, 30, tzinfo=timezone.utc)),
-    ("config-z", datetime(2026, 8, 8, 12, 0, tzinfo=timezone.utc)),
+    ("config-b", datetime(2026, 8, 8, 12, 30, tzinfo=UTC)),
+    ("config-a", datetime(2026, 8, 8, 12, 30, tzinfo=UTC)),
+    ("config-z", datetime(2026, 8, 8, 12, 0, tzinfo=UTC)),
 )
 
 
@@ -297,9 +292,9 @@ def test_list_configs_returns_every_configuration_newest_first_with_a_config_id_
     listed = configs_service.list_configs(projection=projection)
 
     assert [(summary.config_id, summary.created_at) for summary in listed.items] == [
-        ("config-b", datetime(2026, 8, 8, 12, 30, tzinfo=timezone.utc)),
-        ("config-a", datetime(2026, 8, 8, 12, 30, tzinfo=timezone.utc)),
-        ("config-z", datetime(2026, 8, 8, 12, 0, tzinfo=timezone.utc)),
+        ("config-b", datetime(2026, 8, 8, 12, 30, tzinfo=UTC)),
+        ("config-a", datetime(2026, 8, 8, 12, 30, tzinfo=UTC)),
+        ("config-z", datetime(2026, 8, 8, 12, 0, tzinfo=UTC)),
     ]
     assert listed.has_more is False
     # Order determinism: a re-read of the same store returns the identical sequence.
@@ -530,7 +525,9 @@ def test_a_well_typed_identifier_still_gets_the_stores_own_answer(tmp_path: Path
 # raise cannot see which base class production code actually catches. Only the unforeseen
 # arm, which by definition no real dependency reaches, is driven by a monkeypatched raise.
 
-_DECLARED_FAMILIES = frozenset({"request", "validation", "not-found", "name-in-use", "storage", "internal"})
+_DECLARED_FAMILIES = frozenset(
+    {"request", "validation", "not-found", "name-in-use", "adapter-version", "claim-lost", "storage", "internal"}
+)
 
 # The text helpers on the service's public surface. Each transforms text the service itself
 # produced - or answers which rule governs one field of it - takes no store and no path, and
@@ -955,7 +952,7 @@ def _findings_for_declared_key(key: str) -> tuple[ValidationFinding, ...]:
         location=pointer,
         message=f"{pointer} is not a setting this adapter reads",
     )
-    return (*collect_findings(package(data)), from_a_validator)
+    return (*collect_findings(package(data), declarations=PACKAGED_DECLARATIONS), from_a_validator)
 
 
 @pytest.mark.parametrize("key", _ESCAPED_SECRET_KEYS)
@@ -1109,7 +1106,7 @@ def _two_truncated_pointers() -> tuple[ValidationFinding, ValidationFinding]:
     shared = "k" * 70
     data["configuration"]["source"]["settings"][f"{shared}a"] = 1
     data["configuration"]["source"]["settings"][f"{shared}b"] = 1
-    first, second = collect_findings(package(data))
+    first, second = collect_findings(package(data), declarations=PACKAGED_DECLARATIONS)
     return first, second
 
 
@@ -1732,11 +1729,7 @@ def _inject_destination_schema(monkeypatch: pytest.MonkeyPatch) -> list[str]:
         branches.append(branch)
         return _CHECK_SNAPSHOT
 
-    table = dict(BUILTIN_ADAPTER_CAPABILITIES)
-    table["infrahub"] = replace(
-        table["infrahub"], destination_schema_accessor=accessor, destination_access_accessor=None
-    )
-    monkeypatch.setattr(schema_validation, "BUILTIN_ADAPTER_CAPABILITIES", table)
+    use_adapter_code(monkeypatch, "infrahub", destination_schema_accessor=accessor, destination_access_accessor=None)
     return branches
 
 
@@ -1826,11 +1819,7 @@ def test_check_package_reports_a_failed_destination_read_by_its_reason(
         msg = "read failed"
         raise DestinationSchemaReadError(msg, reason=reason)
 
-    table = dict(BUILTIN_ADAPTER_CAPABILITIES)
-    table["infrahub"] = replace(
-        table["infrahub"], destination_schema_accessor=accessor, destination_access_accessor=None
-    )
-    monkeypatch.setattr(schema_validation, "BUILTIN_ADAPTER_CAPABILITIES", table)
+    use_adapter_code(monkeypatch, "infrahub", destination_schema_accessor=accessor, destination_access_accessor=None)
 
     checked = configs_service.check_package(
         package=package_data(), projection=_store(tmp_path), destination_schema=DestinationSchemaOptions(branch="main")
@@ -1845,14 +1834,12 @@ def test_check_package_reports_not_read_for_a_destination_without_a_schema_read(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A destination that declares no schema read is `not_read`, never `read`."""
-    table = dict(BUILTIN_ADAPTER_CAPABILITIES)
-    table["infrahub"] = replace(
-        table["infrahub"],
-        destination_schema_validation=False,
+    use_adapter_code(
+        monkeypatch,
+        "infrahub",
         destination_schema_accessor=None,
         destination_access_accessor=None,
     )
-    monkeypatch.setattr(schema_validation, "BUILTIN_ADAPTER_CAPABILITIES", table)
 
     checked = configs_service.check_package(
         package=package_data(), projection=_store(tmp_path), destination_schema=DestinationSchemaOptions(branch="main")

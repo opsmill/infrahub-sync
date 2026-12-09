@@ -15,7 +15,7 @@ No test puts a credential value in an assertion message.
 from __future__ import annotations
 
 import sqlite3
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
@@ -36,7 +36,7 @@ if TYPE_CHECKING:
     from infrahub_sync.configuration import ValidationFinding
     from tests.service.account_api import AccountApi
 
-_T0 = datetime(2026, 11, 20, 9, 0, tzinfo=timezone.utc)
+_T0 = datetime(2026, 11, 20, 9, 0, tzinfo=UTC)
 _ADMIN = "acct_" + "a" * 32
 SOURCE_CREDENTIAL = "netbox-lab"
 DESTINATION_CREDENTIAL = "infrahub-main"
@@ -119,7 +119,7 @@ def test_registration_refuses_a_credential_that_does_not_exist(projection: Produ
     assert finding.location == "/configuration/source/credential"
     # The message says who can correct it, and with which command (critique P5).
     assert f"{CREATE_COMMAND} {SOURCE_CREDENTIAL}" in finding.message
-    assert "administrator" in finding.message
+    assert "Credential Manager" in finding.message
     # The message names the fields the credential needs (spec 027, User Story 3).
     assert "it needs the field token" in finding.message
     assert refused.value.reason == "credential-not-found"
@@ -309,13 +309,13 @@ class Admission:
             run_id,
             flow_run_id,
             worker_id=worker_id,
-            terminal_at=datetime.now(timezone.utc),
+            terminal_at=datetime.now(UTC),
             terminal_state="completed",
             terminal_outcome="succeeded",
             writeback=ExecutionFinishWriteback(
                 phase="planned",
                 outcome="planned",
-                finished_at=datetime.now(timezone.utc),
+                finished_at=datetime.now(UTC),
                 summary={"sync_name": "from-netbox"},
                 results={"plan": {"outcome": "planned"}},
             ),
@@ -326,8 +326,6 @@ class Admission:
         body: dict[str, Any] = {}
         if operation in {"apply", "resume"}:
             body = {"expected_checksum": CHECKSUM, "confirm_writes": True}
-        if operation == "approve":
-            body = {"expected_checksum": CHECKSUM}
         return self.api.client.post(f"/runs/{run_id}/{operation}", headers=self.headers(), json=body)
 
     def delete(self, name: str) -> None:
@@ -381,27 +379,32 @@ def test_the_registration_route_names_each_credential_that_fails_and_its_fields(
     error = _refused(admission.register(package), "configs-validation")
 
     assert error["reason"] == "credential-field-missing"
-    assert error["details"] == {
-        "credentials": [
-            {
-                "block": "source",
-                "name": SOURCE_CREDENTIAL,
-                "code": "credential-field-missing",
-                "fields": ["password", "username"],
-            },
-            {"block": "destination", "name": "infrahub-other", "code": "credential-not-found", "fields": ["token"]},
-        ]
-    }
+    assert error["details"]["credentials"] == [
+        {
+            "block": "source",
+            "name": SOURCE_CREDENTIAL,
+            "code": "credential-field-missing",
+            "fields": ["password", "username"],
+        },
+        {"block": "destination", "name": "infrahub-other", "code": "credential-not-found", "fields": ["token"]},
+    ]
+    # The same two refusals as findings, in the order of a validation report (spec 031, FR-025).
+    assert [(finding["code"], finding["location"]) for finding in error["details"]["findings"]] == [
+        ("credential-not-found", "/configuration/destination/credential"),
+        ("credential-field-missing", "/configuration/source/credential"),
+    ]
 
 
-def test_a_registration_refused_for_another_reason_has_no_details(admission: Admission) -> None:
+def test_a_registration_refused_for_another_reason_names_no_credential_in_its_details(admission: Admission) -> None:
     package = _package()
     package["credentials"] = {}
 
     error = _refused(admission.register(package), "configs-validation")
 
     assert error["reason"] == "credential-format-removed"
-    assert "details" not in error
+    # The details hold the finding of the refusal, and no entry for a stored credential.
+    assert set(error["details"]) == {"findings"}
+    assert [finding["code"] for finding in error["details"]["findings"]] == ["credential-format-removed"]
 
 
 def test_an_account_that_is_not_an_administrator_cannot_register_a_package_that_names_a_credential(
@@ -423,7 +426,7 @@ def test_a_run_is_refused_before_it_starts_when_a_credential_was_deleted(admissi
     error = _refused(admission.create_run(operation), "credential-not-found")
 
     assert f"{CREATE_COMMAND} {SOURCE_CREDENTIAL}" in error["message"]
-    assert "administrator" in error["message"]
+    assert "Credential Manager" in error["message"]
     assert error["details"] == {"block": "source", "name": SOURCE_CREDENTIAL}
     assert admission.runs() == 0
 
@@ -439,7 +442,7 @@ def test_a_run_is_refused_before_it_starts_when_a_credential_lost_a_field(admiss
     assert admission.runs() == 0
 
 
-@pytest.mark.parametrize("operation", ["verify", "apply", "approve"])
+@pytest.mark.parametrize("operation", ["verify", "apply"])
 def test_a_stage_of_a_run_is_refused_when_the_destination_credential_was_deleted(
     admission: Admission, operation: str
 ) -> None:
@@ -454,7 +457,7 @@ def test_a_stage_of_a_run_is_refused_when_the_destination_credential_was_deleted
     assert len(stored.prefect_executions) == 1
 
 
-@pytest.mark.parametrize("operation", ["verify", "apply", "approve"])
+@pytest.mark.parametrize("operation", ["verify", "apply"])
 def test_a_stage_that_connects_to_the_destination_only_is_not_refused_for_the_source_credential(
     admission: Admission, operation: str
 ) -> None:

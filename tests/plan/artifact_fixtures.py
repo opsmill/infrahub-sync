@@ -196,7 +196,7 @@ def duplicated_key_manifest_bytes(
 
     `json.loads` keeps the last of two duplicate keys, so the collapsed parse is `mapping`
     itself and `plan_checksum` is repaired over exactly that. The artifact therefore verifies
-    as self-consistent and hashes to the value an operator would have approved: a duplicate
+    as self-consistent and hashes to the value an operator would have reviewed: a duplicate
     key has to be refused on its own, not caught by the checksum. Assembled at the byte level
     because no mapping can hold one key twice.
     """

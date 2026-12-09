@@ -169,13 +169,17 @@ class Deletion:
         run = self.api.store.lookup_run(run_id).value
         assert run is not None
         flow_run_id = run.prefect_executions[-1].flow_run_id
-        assert self.api.store.claim_execution(run_id, flow_run_id, worker_id=str(uuid4()))
+        assert self.api.store.claim_execution(
+            run_id, flow_run_id, worker_id=str(uuid4()), proof=self.api.proof(flow_run_id)
+        )
         return run_id, flow_run_id
 
     def release(self, run_id: str, flow_run_id: str) -> Response:
         """Ask for the values of one stage execution, as the worker of that stage does."""
         return self.api.client.post(
-            f"/worker/runs/{run_id}/credentials", headers=bearer(WORKER_TOKEN), json={"flow_run_id": flow_run_id}
+            f"/worker/runs/{run_id}/credentials",
+            headers=self.api.worker_headers(WORKER_TOKEN, flow_run_id),
+            json={"flow_run_id": flow_run_id},
         )
 
     def credentials_used(self, run_id: str) -> list[dict[str, Any]]:

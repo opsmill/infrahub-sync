@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any, cast
 from uuid import UUID, uuid4
@@ -23,7 +23,7 @@ from infrahub_sync.service.orchestration import (
     PrefectOrchestration,
 )
 
-T0 = datetime(2026, 11, 6, 10, tzinfo=timezone.utc)
+T0 = datetime(2026, 11, 6, 10, tzinfo=UTC)
 
 
 def _prefect_log(flow_run_id: UUID, index: int) -> SimpleNamespace:

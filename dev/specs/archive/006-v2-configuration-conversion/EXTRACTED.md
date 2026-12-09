@@ -16,22 +16,22 @@
 
 ## Knowledge Updated
 
-- `docs/docs/development/knowledge/v2-configuration-conversion.md`: new page on how
+- `dev/knowledge/v2-configuration-conversion.md`: new page on how
   `configs convert` is built (from R1 to R9 and `data-model.md`). It is listed in
-  `docs/docs/development/knowledge/index.md` and `docs/sidebars.ts`.
-- `docs/docs/development/knowledge/repository-tour.md`:
+  `dev/knowledge/index.md` and `docs/sidebars.ts`.
+- `dev/knowledge/repository-tour.md`:
     - section "The command-line client and its HTTP client": `configs convert` does not call the
       Sync API, and the list of commands is complete;
     - section "Configuration admission": the four `conversion` modules, and the schema read of
       `--live-schema`;
     - section "Tests": the fixture directories `tests/data/v2_examples/` and
       `tests/data/v2_gate/`.
-- `docs/docs/development/knowledge/schema-mapping.md`:
+- `dev/knowledge/schema-mapping.md`:
     - section "Fields": a `static` value with a `reference` names a peer that exists only in the
       destination (from `opsmill-implement-report.md`, section 9);
     - section "`identifiers` is not the convergence key": the paragraph on `IpamPrefix` and
       `IpamIPAddress` described identifiers that the NetBox example no longer has.
-- `dev/adr/README.md` and `docs/docs/development/adr-index.mdx` (ADR index)
+- `dev/adr/README.md` and `dev/adr/README.md` (ADR index)
 - `docs/docs/compose-deployment.mdx`, section "Use it": the page said "The CLI reaches the Sync
   API and nothing else". With `configs convert --live-schema` the CLI reads the schema of the
   destination Infrahub. The sentence now says what the `cli` service is given, and names the
@@ -39,12 +39,12 @@
 
 ## Guidelines Updated
 
-- `docs/docs/development/guidelines/secret-redaction.md`, section "Never chain a validation
+- `dev/guidelines/secret-redaction.md`, section "Never chain a validation
   library's raw detail": a parse error reports only the position (from R9)
-- `docs/docs/development/guidelines/testing-tiers.md`, section "The `v2-gate` suite": which
+- `dev/guidelines/testing-tiers.md`, section "The `v2-gate` suite": which
   records go on the reviewed lists, and when to review the lists (from FR-023 and
   `opsmill-implement-report.md`, section 10)
-- `docs/docs/development/guidelines/testing.md`, section "Pin a code constant to the deployment
+- `dev/guidelines/testing.md`, section "Pin a code constant to the deployment
   file it mirrors" (from R5): written with the extraction of spec 015, which changed the
   constant the example names. Nothing was added to it here; the new knowledge page links to it.
 
@@ -83,7 +83,7 @@ the plan were narrowed:
   `contracts/convert-command.md`): already in `docs/docs/reference/cli.mdx` and
   `docs/docs/v2-to-v3.mdx`.
 - The steps of the gate, its pass conditions and `gate-result.json` (FR-022 to FR-026): already
-  in `docs/docs/development/guidelines/testing-tiers.md` and `docs/docs/v2-to-v3.mdx`.
+  in `dev/guidelines/testing-tiers.md` and `docs/docs/v2-to-v3.mdx`.
 - Why the worker receives a fixed list of credential variables (R5): already ADR 0026.
 - How to copy the files of `tests/data/v2_examples/` again: already in
   `tests/data/v2_examples/README.md`.

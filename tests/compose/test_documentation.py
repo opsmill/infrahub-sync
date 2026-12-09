@@ -22,10 +22,10 @@ from typer.testing import CliRunner
 from infrahub_sync.client import SyncClient
 from tests.compose.conftest import REPO_ROOT
 
-DOCUMENT_ID = "compose-deployment"
+DOCUMENT_ID = "deploy/install/compose-deployment"
 PAGE = REPO_ROOT / "docs" / "docs" / f"{DOCUMENT_ID}.mdx"
-QUICKSTART = REPO_ROOT / "docs" / "docs" / "quickstart-compose.mdx"
-TROUBLESHOOTING = REPO_ROOT / "docs" / "docs" / "operations" / "compose-troubleshooting.mdx"
+QUICKSTART = REPO_ROOT / "docs" / "docs" / "get-started" / "quickstart-compose.mdx"
+TROUBLESHOOTING = REPO_ROOT / "docs" / "docs" / "deploy" / "troubleshoot.mdx"
 SIDEBAR = REPO_ROOT / "docs" / "sidebars.ts"
 API_REFERENCE = REPO_ROOT / "docs" / "docs" / "reference" / "sync-http-api.mdx"
 COMPOSE_FILE = REPO_ROOT / "docker-compose.yml"
@@ -507,7 +507,7 @@ PREFECT_UI_SNIPPET = REPO_ROOT / "docs" / "docs" / "snippets" / "prefect-ui.over
 PREFECT_UI_SECTION = "Open the Prefect UI"
 # The page loads the snippet file itself, so the rendered block is the file byte for byte.
 SNIPPET_IMPORT = re.compile(
-    r"^import (?P<name>\w+) from '!!raw-loader!\./snippets/prefect-ui\.override\.yml';$", re.MULTILINE
+    r"^import (?P<name>\w+) from '!!raw-loader!\.\./\.\./snippets/prefect-ui\.override\.yml';$", re.MULTILINE
 )
 
 
@@ -534,8 +534,8 @@ def test_the_prefect_ui_section_covers_merging_the_credential_and_closing_the_po
 # Spec 015 FR-017: no page tells an operator to run a command that prints interpolated
 # credential values. `docker compose config` prints them unless it runs with `--quiet` or
 # `--no-interpolate`; `docker inspect` prints a container's whole environment.
-OPERATOR_PAGES = sorted((REPO_ROOT / "docs" / "docs").glob("*.mdx")) + sorted(
-    (REPO_ROOT / "docs" / "docs" / "operations").glob("*.mdx")
+OPERATOR_PAGES = sorted(
+    path for path in (REPO_ROOT / "docs" / "docs").rglob("*.mdx") if "release-notes" not in path.parts
 )
 COMMAND_LINE = re.compile(r"^\s*(?:\$\s*)?docker\s+(compose\b.*\bconfig\b.*|inspect\b.*)$")
 

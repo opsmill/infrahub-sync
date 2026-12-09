@@ -3,7 +3,13 @@ import { Link } from "@tanstack/react-router";
 import { useEffect, useRef } from "react";
 import { cn } from "tailwind-variants";
 
-import { type CredentialFinding, credentialsQuery, describeError, meQuery } from "#/api/queries";
+import {
+  type CredentialFinding,
+  credentialsQuery,
+  describeError,
+  hasPermission,
+  meQuery,
+} from "#/api/queries";
 import type { DeclaredContent } from "#/api/types";
 import { FOCUS } from "#/components/classes";
 import { CheckIcon } from "#/components/icons";
@@ -28,16 +34,16 @@ const ACTION = cn(
 );
 
 /**
- * What the signed-in account can do about one finding. An administrator opens the Credentials page
+ * What the signed-in account can do about one finding. A Credential Manager opens the Credentials page
  * in a new tab, with the form for this credential open, so the package stays open in this tab.
  */
 function Remedy({
   finding,
-  administrator,
+  canManageCredentials,
   resolved,
 }: {
   finding: RefusedCredential;
-  administrator: boolean;
+  canManageCredentials: boolean;
   resolved: boolean;
 }) {
   const missing = refusedForMissingCredential(finding);
@@ -51,10 +57,10 @@ function Remedy({
       </span>
     );
   }
-  if (!administrator) {
+  if (!canManageCredentials) {
     return (
       <span className="text-foreground-muted">
-        Ask an administrator to {missing ? "create" : "change the value of"} the credential{" "}
+        Ask a Credential Manager to {missing ? "create" : "change the value of"} the credential{" "}
         <code className={CODE_CHIP}>{finding.name}</code>.
       </span>
     );
@@ -81,12 +87,12 @@ function Remedy({
  * disables Register, so the review offers "Validate again" next to these findings.
  */
 export function CheckedCredentialRemedy({ finding }: { finding: RefusedCredential }) {
-  const administrator = useQuery(meQuery()).data?.administrator === true;
+  const canManageCredentials = hasPermission(useQuery(meQuery()).data, "manage-credentials");
   const stored = useQuery(credentialsQuery()).data;
   return (
     <Remedy
       finding={finding}
-      administrator={administrator}
+      canManageCredentials={canManageCredentials}
       resolved={refusedCredentialResolved(finding, stored)}
     />
   );
@@ -95,8 +101,8 @@ export function CheckedCredentialRemedy({ finding }: { finding: RefusedCredentia
 /**
  * A registration that the Sync API refused because a stored credential that the package names does
  * not exist or lacks a field. The notice lists each block with the reason and what the signed-in
- * account can do. It reads the stored credentials again while it is open, so a credential that an
- * administrator creates or changes in another tab is marked here.
+ * account can do. It reads the stored credentials again while it is open, so a credential that a
+ * Credential Manager creates or changes in another tab is marked here.
  */
 export function CredentialRefusal({
   error,
@@ -105,7 +111,7 @@ export function CredentialRefusal({
   error: unknown;
   findings: CredentialFinding[];
 }) {
-  const administrator = useQuery(meQuery()).data?.administrator === true;
+  const canManageCredentials = hasPermission(useQuery(meQuery()).data, "manage-credentials");
   const stored = useQuery(credentialsQuery()).data;
   const codeLine = describeError(error).codeLine;
   return (
@@ -122,7 +128,7 @@ export function CredentialRefusal({
             </span>
             <Remedy
               finding={finding}
-              administrator={administrator}
+              canManageCredentials={canManageCredentials}
               resolved={refusedCredentialResolved(finding, stored)}
             />
           </li>
@@ -137,7 +143,7 @@ export function CredentialRefusal({
 /**
  * Runs the check again when a stored credential that one of its findings is about changes.
  *
- * A finding about a stored credential goes out of date when an administrator creates the
+ * A finding about a stored credential goes out of date when a Credential Manager creates the
  * credential or gives it a new value, in another tab or from the CLI. While such a finding is
  * shown, the stored credentials are read again at the interval of the Credentials page and when
  * the tab gets the focus back. The state at the time of the check is kept; when the revision of a

@@ -90,14 +90,14 @@ changed and some absent, run `verify`, and compare the report.
 ## Phase 6: Polish and cross-cutting
 
 - [X] T031 [P] Write `dev/adr/0027-an-interrupted-apply-resumes-from-its-saved-position.md`, replacing ADR 0010's "an uncertain run is terminal" and its rejected "write-attempt table" alternative for writes proven safe to repeat, and mark ADR 0010 as partly superseded
-- [X] T032 [P] Update `docs/docs/running-a-sync.mdx` (what to do after an interruption: `runs show`, `verify`, `runs resume`, and that a resume overwrites nodes reported as differs), `docs/docs/development/knowledge/planned-write-and-apply.md` (marker and resume), and regenerate the CLI and HTTP reference with `uv run invoke docs.generate`
+- [X] T032 [P] Update `docs/docs/running-a-sync.mdx` (what to do after an interruption: `runs show`, `verify`, `runs resume`, and that a resume overwrites nodes reported as differs), `dev/knowledge/planned-write-and-apply.md` (marker and resume), and regenerate the CLI and HTTP reference with `uv run invoke docs.generate`
 - [X] T033 [P] Add the changelog fragment `changelog/+resume-interrupted-apply.added.md`
 - [X] T034 Opt-in integration test (`-m integration`) against the development stack: kill `sync-worker` during an apply, `verify`, `runs resume`, then a new plan shows 0 creates and 0 updates (SC-001, SC-005)
   - Passed on 2026-11-13 (16:39:10Z to 16:41:45Z) on the development stack with `INFRAHUB_SYNC_SMOKE_STACK=dev`: `1 passed in 153.25s`. The worker was killed at marker position 500 of 1,688 operations. The resume wrote 1,187 operations and the run ended `applied`. The new plan held 0 creates, 0 updates and the 1 recorded delete. The first attempt found a test bug: the test waited for the phase `apply-interrupted`, but the liveness monitor ends a killed worker's run with `interrupted`. The test now accepts both phases.
   - Before the run, the test had not run because no stack was running. The test was written for the preview stack, which PR #412 removes. When #412 is merged into this branch, the test moves to `tests/dev_stack/smoke/test_resume_interrupted_apply.py`, uses the `smoke_env` fixture, keeps only the `sync-worker` container path (`docker compose --profile sync kill` and `start`), and skips on the `dev-deps` stack, where the worker runs on the host. It stays marked `integration`, not `smoke`, so `invoke dev.smoke` never kills the worker.
   - Steps after #412 is merged:
     1. Start the development stack: `uv run invoke dev.start`.
-    2. Seed NetBox with the pinned `demo` dataset and register the `from-netbox` package, as in "The `from-netbox` example check" in `docs/docs/development/guidelines/testing-tiers.md`. Note its `CONFIG_ID@VERSION`.
+    2. Seed NetBox with the pinned `demo` dataset and register the `from-netbox` package, as in "The `from-netbox` example check" in `dev/guidelines/testing-tiers.md`. Note its `CONFIG_ID@VERSION`.
     3. Run `INFRAHUB_SYNC_RESUME_CHECK_CONFIG="<config_id>@<version>" INFRAHUB_SYNC_CREDENTIAL_NETBOX_TOKEN="<token>" uv run pytest -m integration -rs tests/dev_stack/smoke/test_resume_interrupted_apply.py`.
     4. Remove the stack afterwards with `uv run invoke dev.destroy`, because the test writes to Infrahub.
 - [ ] T035 Measure SC-003 and SC-004 with the existing benchmark runner on tiers M and L, first without the marker and then with it on the same machine (critique E5), and record the results in the implementation report
@@ -154,7 +154,7 @@ Recorded on 2026-11-13, on Python 3.11.8 with the `dev`, `prefect` and `service`
 (`pytest -m integration`). It moved from `tests/preview/` when PR #412 removed the preview stack. To run it:
 
 1. Start the development stack (`invoke dev.start`) and follow steps 1 to 4 of "The `from-netbox` example
-   check" in `docs/docs/development/guidelines/testing-tiers.md` (local NetBox `demo` dataset, the schema
+   check" in `dev/guidelines/testing-tiers.md` (local NetBox `demo` dataset, the schema
    library, `configs register .netbox/from-netbox.local.yml`).
 2. Run:
 
@@ -171,7 +171,7 @@ Recorded on 2026-11-13, on Python 3.11.8 with the `dev`, `prefect` and `service`
 
 `bench.run` has no switch that turns the progress marker off, so the baseline runs on commit `5f005776`, the
 last commit before the marker, in a separate worktree on the same Linux host. Follow
-`docs/docs/development/guides/netbox-benchmark-runner.md` (seed and dump each tier, `dev.destroy` before each
+`dev/guides/netbox-benchmark-runner.md` (seed and dump each tier, `dev.destroy` before each
 cell, `INFRAHUB_SYNC_API_TOKEN` set). The runner reads the dumps from the checkout's `.netbox/dumps/`, so copy
 them into the baseline worktree:
 

@@ -55,6 +55,9 @@ pytestmark = pytest.mark.compose
 # Its own ports, so this deployment and the shared one can both be up.
 API_PORT = "8031"
 PREFECT_PORT = "4231"
+# The busy check and the write path both register the smoke configuration on this
+# module's deployment, and a name serves one configuration only.
+BUSY_CHECK_NAME = "compose-suite-busy-check"
 BUSY_OBSERVATION_SECONDS = 30
 # The tail an operator asks `docker compose logs` for, per service.
 LOG_TAIL = 200
@@ -256,7 +259,9 @@ def test_a_busy_worker_is_still_ready_at_the_deployment_level(started: Deploymen
     worker = started.container("sync-worker")
     with api_client(started, principal) as client:
         config_id, registry_version = register(
-            client, smoke_package(started.destination), "compose suite: configuration for the busy check"
+            client,
+            smoke_package(started.destination, BUSY_CHECK_NAME),
+            "compose suite: configuration for the busy check",
         )
         paused = docker(["pause", worker])
         assert paused.returncode == 0, paused.stderr
@@ -414,7 +419,7 @@ def test_restart_replaces_the_worker_identity_and_keeps_every_durable_record(sta
 def test_a_plan_apply_and_separate_sync_run_through_the_replacement_worker(
     started: Deployment, principal: str, infrahub_fixture: dict[str, str]
 ) -> None:
-    """The whole approved path, served by the worker that replaced the original.
+    """The whole plan-to-write path, served by the worker that replaced the original.
 
     Plan, review the retained artifact, verify it, apply it against the real
     destination behind the reviewed checksum, and then run a separate managed
@@ -423,7 +428,7 @@ def test_a_plan_apply_and_separate_sync_run_through_the_replacement_worker(
     planted = plant_pending_update(infrahub_fixture)
     with api_client(started, principal) as client:
         config_id, registry_version = register(
-            client, smoke_package(started.destination), "compose suite: configuration for the approved path"
+            client, smoke_package(started.destination), "compose suite: configuration for the write path"
         )
         run_id = submit(client, config_id, registry_version, "plan", "compose suite: plan after restart")
         await_phase(client, run_id, "planned")
@@ -459,7 +464,7 @@ def test_a_plan_apply_and_separate_sync_run_through_the_replacement_worker(
         await_phase(client, run_id, "applied")
 
         sync_id = submit(client, config_id, registry_version, "sync", "compose suite: separate sync after apply")
-        # A managed sync ends in the same durable phase an approved apply does.
+        # A managed sync ends in the same durable phase an apply by checksum does.
         await_phase(client, sync_id, "applied")
 
     assert destination_device_type(infrahub_fixture) == planted
@@ -519,6 +524,8 @@ def test_the_next_up_after_down_volumes_is_a_cold_bootstrap(started: Deployment)
 
         state = probe_json(started, DURABLE_STATE)
         assert state["runs"] == 0, state["runs"]
+        # No object at all: the image carries no adapter (spec 031, T222), and nothing that a run
+        # wrote survived.
         assert state["objects"] == [], state["objects"]
         assert state["configuration_versions"] == [], state["configuration_versions"]
         assert volume_exists(foreign), "the cold start took a volume this project does not own"

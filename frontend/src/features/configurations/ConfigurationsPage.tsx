@@ -1,4 +1,5 @@
 import { Button, Card, Label, Select, SelectItem, SelectList, SelectTrigger } from "@infrahub/ui";
+import { useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import {
   type KeyboardEvent,
@@ -12,7 +13,7 @@ import {
 } from "react";
 import { cn } from "tailwind-variants";
 
-import { describeError } from "#/api/queries";
+import { describeError, hasPermission, meQuery } from "#/api/queries";
 import type { Run } from "#/api/types";
 import { ChevronRightIcon, STATE_TEXT, StateIcon } from "#/components/icons";
 import {
@@ -182,7 +183,7 @@ function RowAction({
 }: {
   row: ConfigurationRow;
   name: string;
-  onStart: (t: StartRunTarget) => void;
+  onStart?: (t: StartRunTarget) => void;
 }) {
   const id = row.summary.config_id;
   const forName = <span className="sr-only"> for {name}</span>;
@@ -211,7 +212,7 @@ function RowAction({
       </Link>
     );
   }
-  if (action?.target === "plan" && version !== undefined) {
+  if (action?.target === "plan" && version !== undefined && onStart) {
     return (
       <button
         type="button"
@@ -221,6 +222,7 @@ function RowAction({
             configId: id,
             name,
             version,
+            planOnly: true,
             branch: row.prefill?.branch,
             branchFromRunId: row.prefill?.runId,
           })
@@ -242,7 +244,7 @@ function Row({
 }: {
   row: ConfigurationRow;
   hint?: MatchHint;
-  onStart: (t: StartRunTarget) => void;
+  onStart?: (t: StartRunTarget) => void;
 }) {
   const id = row.summary.config_id;
   const name = configName(row);
@@ -516,6 +518,7 @@ export function ConfigurationsPage({
     configsTruncated,
     refetch,
   } = useConfigurationRows();
+  const canPlan = hasPermission(useQuery(meQuery()).data, "plan");
   const navigate = useNavigate();
   const [starting, setStarting] = useState<StartRunTarget | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
@@ -715,7 +718,7 @@ export function ConfigurationsPage({
                             key={row.summary.config_id}
                             row={row}
                             hint={hint}
-                            onStart={setStarting}
+                            onStart={canPlan ? setStarting : undefined}
                           />
                         ))}
                       </Group>
@@ -727,7 +730,9 @@ export function ConfigurationsPage({
           </>
         )}
       </div>
-      {starting && <StartRunDialog target={starting} onClose={() => setStarting(null)} />}
+      {starting && canPlan && (
+        <StartRunDialog target={starting} onClose={() => setStarting(null)} />
+      )}
     </>
   );
 }

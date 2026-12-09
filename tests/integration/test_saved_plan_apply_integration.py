@@ -1,107 +1,96 @@
-"""Phase H — the criteria and half-criteria that need a running Infrahub, on a keyed slice.
+"""The saved-plan checks that need a running Infrahub, on a plan that a registered run made.
 
-**Re-derived for the fail-closed write contract.** The slice this module qualifies through is
-now all-direct: `BuiltinTag`, `LocationSite`, `LocationRack`, `OrganizationManufacturer`,
-`DcimPlatform`, `DcimDeviceType` are seeded, and `DcimDevice` is the kind under test. Every one
-of them declares `human_friendly_id: ['name__value']`, so every planned write here renders a key
-the client can form.
+**The plan comes from the Sync API.** Until specification 031 this module planned and applied in
+the test process, and found the source adapter `netbox` by its name. The source adapters left the
+Sync package, and a run finds its source adapter in the registry (decision of 2026-11-29). So the
+fixture now registers a bounded package with the Sync API of a running stack, and the worker of
+that stack plans and applies it with the registered NetBox adapter file. The test process resolves
+no source adapter; it reads the plan through the Sync API and reads the destination with the
+Infrahub SDK.
 
-The earlier slice also qualified through `InterfaceLag` and `InterfacePhysical`, both
-`['device__name__value', 'name__value']`. Such a key cannot be rendered client-side, but it does
-not need to be: the destination converges on the complete HFID components in `data`, so those
-kinds are written like any other (AD067 closed). This slice simply no longer carries one, which
-keeps its identity assertions direct. **SC-008's relationship-crossing peer arm moved rather
-than being retired**, together with the nested `<rel>__<attr>__value` filter spelling it was the
-only live evidence for: both are qualified directly by
-`tests/integration/test_infrahub_keyed_write_integration.py`, which writes that shape live,
-converges it, and resolves a peer through the nested filter. AD043's nested identity walk stays
-covered offline too. Everything else the criteria asked for is preserved and runs live.
+**What this module still checks, on a keyed slice:**
 
-**Expected result: six passed, one skipped.** The skip is SC-016's live half, and it is the
-AD092 precondition skip rather than a missing environment. It is now *structural* on a keyed
-slice: every kind in a supported slice is keyed all-direct on `name__value`, so the resolver
-filters it on exactly the component its uniqueness constraint pins, and the destination refuses
-a second matching object with `Violates uniqueness constraint` (HTTP 422). The skip message
-names every candidate kind, the filters it is queried with, and the constraint covering each.
-Nothing in that test is weakened: it runs in full against any schema whose referenced kinds
-leave a filtered component free.
+- the plan that a registered run makes carries a plain create, an update, a delete, and
+  reference-bearing creates with both a cardinality-one and a cardinality-many reference (the
+  preconditions of the fixture);
+- the apply commits every create and every update and applies no delete;
+- SC-002: after the apply, each written operation resolves to exactly one destination object,
+  and a new plan of the same configuration version holds no create and no update;
+- SC-008: the peer sets at the destination match the references of the plan, for peers that
+  the plan does not create.
 
-**Amended by AD090: "authored, not satisfied" was too weak a claim.** The first live run errored
-in fixture setup on every test here, because the fixture wrote its bounded configuration into a
-workspace and never generated the adapter code `import_adapter` resolves per-kind model classes
-from. These tests were not merely unexecuted — they were **non-functional**, and only executing
-them could reveal that. A test that has never run is not evidence of anything, including of its
-own validity. `_generate_adapters` closes that gap; nothing else about the paragraph above
-changes, and no assertion below was touched.
+**What it no longer checks, because the instrument needs the apply in the test process.** A
+worker in a container runs none of the code that a test patches, so three checks are removed.
+Each is a named gap in `dev/specs/031-registered-adapters/handoff.md`:
 
-**Amended by AD092: SC-016's live half is guarded, not left erroring.**
-`test_an_ambiguous_peer_refuses_the_operation` now states its unsatisfiability as a precondition
-checked against the destination schema — `_ambiguous_peer_or_skip`, over
-`covering_uniqueness_constraint` — so on a destination where no referenced peer kind admits an
-ambiguity it **skips** naming the covering uniqueness constraint that establishes it, instead of
-erroring on a clone the schema was always going to refuse. Nothing in the test body is weakened,
-mocked or deleted: the check is over the schema as data, and a schema declaring a referenced kind
-whose constraints leave a filtered component free runs the whole test rather than skipping it.
+- SC-001: that an apply calls no extraction and no comparison (patches on `Adapter.diff_from`,
+  `Adapter.sync_from` and `DiffSyncMixin.load`);
+- SC-003: that a crash injected before or after the write of one chosen operation leaves the
+  destination convergent after a new apply (a patch on `InfrahubAdapter.apply_planned_operation`);
+- the spy of SC-008 that recorded the query the peer resolver sent. The comparison of the peer
+  sets stays, and it covers peers that only a destination query can find.
 
-A local, disposable source NetBox for this test — seeded with exactly the dataset below — is
-provisioned by `development/netbox/` (see `development/README.md` and
-[Testing tiers](../../docs/docs/development/guidelines/testing-tiers.md#integration)):
+SC-016's live half, the refusal of an ambiguous peer, is also removed. On a keyed slice it could
+not run: every referenced kind declares a uniqueness constraint that the resolver's filters pin,
+so the destination refuses a second matching object. `covering_uniqueness_constraint` stays,
+because `tests/test_live_fixture_preconditions.py` checks it offline.
 
-    uv run invoke netbox.seed        # starts NetBox, resets it, and loads the `seed` dataset
+The two reasons why an apply in the test process is not possible with a plan of the worker: the
+Sync API returns a review document and not the plan files that an apply reads, and an apply
+refuses a plan whose recorded destination address differs from its own (the worker names Infrahub
+by its Compose service, the test process by a host address).
 
-Export the printed URL and token as `NETBOX_URL` and `NETBOX_TOKEN`, then run them with a
-reachable destination::
+**The slice.** `BuiltinTag`, `LocationSite`, `LocationRack`, `OrganizationManufacturer`,
+`DcimPlatform` and `DcimDeviceType` are seeded, and `DcimDevice` is the kind under test. Every one
+of them declares `human_friendly_id: ['name__value']`, so every planned write renders a key the
+destination can match. The slice is the **reference closure** of `DcimDevice`. The shape whose
+key crosses a relationship is qualified by
+`tests/integration/test_infrahub_keyed_write_integration.py`.
 
-    export INFRAHUB_ADDRESS="http://localhost:8000"
+**What the stack needs.** A development stack with a local Infrahub that holds the schema
+snapshot `tests/data/nightly_schema`, and the local NetBox with the `seed` dataset
+(`uv run invoke netbox.seed`): sites `site-a`/`site-b`/`site-c`, racks `rack-site-<x>-<n>`,
+devices `dev-01`…`dev-40`, tags `tag-01`…`tag-10`. `ADDED_FILTERS` bounds the run to `site-a`.
+The Sync API must hold the stored credentials `netbox-token` and `infrahub-token`, which the
+shipped package names; `invoke dev.infrahub` stores both while the local NetBox runs. See
+[Testing tiers](../../dev/guidelines/testing-tiers.md#integration). Then::
+
+    export INFRAHUB_ADDRESS="http://127.0.0.1:8000"
     export INFRAHUB_API_TOKEN="<token>"
+    export INFRAHUB_SYNC_API_URL="http://127.0.0.1:8001"
+    export INFRAHUB_SYNC_API_TOKEN="<token>"
     export NETBOX_URL="<netbox>"
     export NETBOX_TOKEN="<token>"
     uv run pytest -m integration tests/integration/test_saved_plan_apply_integration.py
 
-The destination needs the pinned schema library loaded (see the NetBox tutorial). The source
-needs the deterministic seeded dataset: sites `site-a`/`site-b`/`site-c`, racks
-`rack-site-<x>-<n>`, devices `dev-01`…`dev-40`, tags `tag-01`…`tag-10` — exactly what
-`uv run invoke netbox.seed` loads. `ADDED_FILTERS` bounds the run to `site-a`; the fixture
-raises a named setup error if that bounding stops matching.
+`NETBOX_URL` and `NETBOX_TOKEN` are not read for a connection: the worker reads NetBox at
+`WORKER_NETBOX_URL` with the stored credential, and Infrahub at `WORKER_INFRAHUB_URL`, the two
+addresses of the development stack (`tasks/netbox.py`). The two variables stay required, because
+they say that the seeded NetBox exists, and the suites that must skip this module leave them out.
 
-**These tests write to the destination and do not clean up after themselves.** SC-002 and
-SC-003 measure convergence, which is not observable without writing, so point them at a
-disposable Infrahub — the same posture
-`tests/integration/test_infrahub_node_to_diffsync_integration.py` already takes when it
-loads a throwaway schema and creates nodes against it.
+**These tests write to the destination's default branch and do not clean up.** Point them at a
+disposable Infrahub.
 
-**One run per destination.** The fixture perturbs the destination with a per-run canary tag and
-then asserts the derived plan carries the create, update and delete those perturbations imply.
-A second run against the same instance sees the first run's canary still present, so its plan
-carries a *delete* of the old canary instead of the expected create, and every test here fails
-in setup naming the operation it wanted. That is destination state, not a defect: reset the
-instance (`invoke dev.destroy`, `dev.start`, reload the pinned schema library)
-between runs. Cleaning up inside the fixture is not equivalent — the plan is derived from the
-destination's state, so what must be fresh is the whole instance, not the objects this module
-happens to know it created.
+**One run per destination.** The fixture changes the destination with a canary tag that is named
+for the run, and then requires that the plan carries the create, the update and the delete that
+its changes imply. A second run against the same instance finds the first run's canary, and the
+fixture fails naming the operation it wanted. Reset the instance between runs
+(`invoke dev.destroy`, `dev.infrahub`, load the schema snapshot again).
 
-The fixture runs the qualified path (`examples/netbox_to_infrahub/config.yml`, NetBox →
-Infrahub) narrowed to the seven schema-mapping entries of the keyed slice, copied **verbatim**
-apart from the documented field removal (`DROPPED_FIELDS`) and the documented source-side
-bounding filter (`ADDED_FILTERS`): `BuiltinTag`, `LocationSite`, `LocationRack`,
-`OrganizationManufacturer`, `DcimPlatform`, `DcimDeviceType` and both `DcimDevice` entries. The
-slice is the **reference closure** of `DcimDevice`, so no kind outside it is needed to resolve a
-peer, and it carries every shape this phase can still measure: a create with no references
-(`BuiltinTag`), an update (`LocationSite`), and a reference-bearing kind with a cardinality-one
-**and** a cardinality-many reference (`DcimDevice` — `location`, `tags`).
+The fixture runs the shipped package (`examples/netbox_to_infrahub/package.yml`) narrowed to the
+seven schema-mapping entries of the slice, copied **verbatim** apart from the documented field
+removal (`DROPPED_FIELDS`) and the documented source-side bounding filter (`ADDED_FILTERS`).
 
-The plan under test is built in two phases, because three of its properties cannot be
-arranged after it exists:
+The plan under test is built in three steps, because three of its properties cannot be arranged
+after it exists:
 
 1. a **seed** run applies every kind except `DcimDevice`, so the racks, sites, device types,
-   platforms and tags a device references already exist at the destination *and no operation in
-   the plan under test creates them* — without which dependency-tier ordering fills the
-   resolver's memo from the plan's own creates and the destination-query path under test never
-   runs;
-2. the destination is then perturbed three ways — one unreferenced tag removed, one site's
-   description changed, one tag created that the source does not have — so the plan under
-   test carries a plain create, an update and a delete;
-3. the plan under test is derived over all seven entries, which adds the reference-bearing
+   platforms and tags that a device references already exist at the destination *and no
+   operation in the plan under test creates them*;
+2. the destination is then changed three ways — one unreferenced tag removed, one site's
+   description changed, one tag created that the source does not have — so the plan under test
+   carries a plain create, an update and a delete;
+3. the plan under test is made over all seven entries, which adds the reference-bearing
    `DcimDevice` creates.
 """
 
@@ -109,51 +98,42 @@ from __future__ import annotations
 
 import os
 import uuid
-from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
-from unittest.mock import patch
 
 import pytest
 import yaml
-from diffsync import Adapter
 
-from infrahub_sync import DiffSyncMixin
-from infrahub_sync.adapters.infrahub import InfrahubAdapter
-from infrahub_sync.plan import read_saved_plan
-from infrahub_sync.plan.errors import OperationApplyFailedError, PeerAmbiguousError
-from infrahub_sync.utils import get_potenda_from_instance, render_adapter
-from tests.plan.ownership_fixtures import granted_ownership
-from tests.sync_instances import find_missing_schema_model, get_instance
+from infrahub_sync.client import SyncClient
+from infrahub_sync.client.errors import RunTerminalError, SyncClientError
+from infrahub_sync.client.models import ApplyRunRequest, ConfigMutationRequest, CreateRunRequest
+from infrahub_sync.plan.models import PlannedOperation
+from tasks.netbox import WORKER_INFRAHUB_URL, WORKER_NETBOX_URL
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Mapping, Sequence
 
-    from infrahub_sync import SyncInstance
-    from infrahub_sync.plan.models import PlannedOperation, RelationshipReference
-    from infrahub_sync.plan.review import SavedPlan
+    from infrahub_sync.client.models import RunResource
+    from infrahub_sync.plan.models import RelationshipReference
 
 pytestmark = pytest.mark.integration
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-QUALIFIED_CONFIG = REPO_ROOT / "examples" / "netbox_to_infrahub" / "config.yml"
+QUALIFIED_PACKAGE = REPO_ROOT / "examples" / "netbox_to_infrahub" / "package.yml"
 
 DESTINATION_BRANCH = "main"
 
-# The bounded slice of the qualified configuration, and the role each kind plays.
+# The bounded slice of the shipped package, and the role each kind plays.
 TAG_KIND = "BuiltinTag"
 SITE_KIND = "LocationSite"
 RACK_KIND = "LocationRack"
 DEVICE_KIND = "DcimDevice"
 
 # Every kind in the slice declares an all-direct destination human-friendly ID
-# (`['name__value']`), which keeps this slice's identities direct and its assertions simple. The
-# two interface kinds the earlier slice carried — `InterfaceLag` and `InterfacePhysical`, both
-# `['device__name__value', 'name__value']` — are supported again: the server matches a
-# relationship-crossing human-friendly ID on the components in the payload.
-# `tests/integration/test_infrahub_keyed_write_integration.py` qualifies that convergence
-# directly, so nothing here needs to depend on such a kind reaching the destination.
+# (`['name__value']`), which keeps this slice's identities direct and its assertions simple.
+# `tests/integration/test_infrahub_keyed_write_integration.py` qualifies the shape whose
+# human-friendly ID crosses a relationship.
 SEED_KINDS = (
     TAG_KIND,
     SITE_KIND,
@@ -163,50 +143,51 @@ SEED_KINDS = (
     "DcimDeviceType",
 )
 # `DcimDevice` is the kind under test: it is keyed, and it carries both a cardinality-one
-# reference whose peer identity nests (`location`) and a cardinality-many one (`tags`), so the
-# reference-resolution and replace-set paths are exercised by a supported kind.
+# reference (`location`) and a cardinality-many one (`tags`), so the reference-resolution and
+# replace-set paths are exercised by a supported kind.
 KINDS_UNDER_TEST = (*SEED_KINDS, DEVICE_KIND)
 
-# The first departure from copying the qualified configuration verbatim, and why. Every dropped
-# field references `IpamIPAddress` or `IpamVLAN`, whose own closures pull in `IpamVRF`,
-# `IpamRouteTarget`, `IpamVLANGroup` and, on the NetBox demo data, some thousands of addresses —
-# none of which any of these six criteria measures. Dropping them bounds the live run; every
-# reference that carries SC-008's nested peer identity — `DcimDevice.location`,
-# `DcimDevice.device_type`, `InterfacePhysical.device` and `InterfacePhysical.bundle` — is
-# untouched.
+# The first departure from copying the shipped package verbatim, and why. Every dropped field
+# references `IpamIPAddress` or `IpamVLAN`, whose own closures pull in `IpamVRF`,
+# `IpamRouteTarget`, `IpamVLANGroup` and many addresses, none of which this module measures.
+# Dropping them bounds the live run.
 DROPPED_FIELDS: Mapping[str, tuple[str, ...]] = {
     DEVICE_KIND: ("primary_address",),
 }
 
-# The second departure, and why (AD091). It has two independent grounds, and the second is a
-# defect the first live run exposed rather than a matter of run time.
+# The second departure, and why (AD091). It has two independent grounds.
 #
-# **Ground one — size.** The source dataset carries 42 devices across three sites, and the tests
-# below apply the plan between one and six times each. Bounding to one site keeps the live run in
-# seconds while leaving every shape these criteria measure in scope.
+# **Ground one — size.** The source dataset carries 42 devices across three sites. Bounding to
+# one site keeps the live run short while leaving every shape this module measures in scope.
 #
-# **Ground two — `LocationRack` is not convergent across sites on the qualified path, and that is
-# a separate recorded finding rather than something this fixture may assert away.** Destination
+# **Ground two — `LocationRack` is not convergent across sites on the shipped package, and that
+# is a separate recorded finding rather than something this fixture may assert away.** Destination
 # `LocationRack` declares `human_friendly_id: ['name__value']` — keyed on the rack name **alone**
 # — while the configuration's identity for it is `identifiers: ["name", "site"]`. Two racks that
 # share a name in different sites would converge onto one destination object whose `site` is
-# whichever operation wrote last. Note which way the mismatch runs: FR-024's warning fires when
-# the destination's key is **coarser than the plan can key on** (`constraint <= identity` is what
-# `warn_missing_convergence_key` tests), and here the constraint *is* a subset of the identity, so
-# both of its arms stay silent. Bounding to one site keeps the racks in scope distinctly named,
+# whichever operation wrote last. Bounding to one site keeps the racks in scope distinctly named,
 # which converges. The defect is not fixed here and not hidden.
 #
-# Same species of documented departure as `DROPPED_FIELDS`, and asserted the same way: a filter
-# that stops matching leaves the plan with no operation for the kind under test, which is a loud
-# setup error in `live_plan`.
+# A filter that stops matching leaves the plan with no operation for the kind under test, which
+# is a loud setup error in `live_plan`.
 BOUNDING_SITE = "site-a"
 ADDED_FILTERS: Mapping[str, tuple[dict[str, Any], ...]] = {
     RACK_KIND: ({"field": "site.slug", "operation": "==", "value": BOUNDING_SITE},),
     DEVICE_KIND: ({"field": "site.slug", "operation": "==", "value": BOUNDING_SITE},),
 }
 
-# The environment both sides of the qualified path need. Missing any one of them skips.
-REQUIRED_ENVIRONMENT = ("INFRAHUB_ADDRESS", "INFRAHUB_API_TOKEN", "NETBOX_URL", "NETBOX_TOKEN")
+# The environment that opts this module in. Missing any one of them skips.
+REQUIRED_ENVIRONMENT = (
+    "INFRAHUB_ADDRESS",
+    "INFRAHUB_API_TOKEN",
+    "INFRAHUB_SYNC_API_URL",
+    "INFRAHUB_SYNC_API_TOKEN",
+    "NETBOX_URL",
+    "NETBOX_TOKEN",
+)
+REQUEST_TIMEOUT_SECONDS = 30.0
+RUN_TIMEOUT_SECONDS = 900.0
+POLL_INTERVAL_SECONDS = 3.0
 
 _COMPONENT_SEPARATOR = "__"
 _VALUE_SUFFIX = "value"
@@ -222,14 +203,6 @@ class LivePlanPreconditionError(Exception):
     like a product bug, so the state that would cause them is reported as a broken fixture
     and never as a broken feature.
     """
-
-
-class ExtractionCalledError(AssertionError):
-    """A comparison-engine or adapter load call was made on the apply path (FR-012, SC-001)."""
-
-
-class InjectedCrashError(RuntimeError):
-    """SC-003's crash window: raised inside the apply loop at a chosen point."""
 
 
 # ---------------------------------------------------------------------------------------
@@ -259,32 +232,34 @@ def _destination_client(environment: Mapping[str, str]) -> Any:  # noqa: ANN401 
 
 
 # ---------------------------------------------------------------------------------------
-# The qualified configuration, bounded
+# The shipped package, bounded
 # ---------------------------------------------------------------------------------------
 
 
-def _write_bounded_config(path: Path, *, name: str, kinds: Sequence[str], environment: Mapping[str, str]) -> Path:
-    """Write the qualified configuration narrowed to `kinds`, pointed at the live systems.
+def _bounded_package(*, name: str, kinds: Sequence[str]) -> dict[str, Any]:
+    """The shipped package narrowed to `kinds`, with the addresses the worker reaches.
 
     The retained `schema_mapping` entries are copied **verbatim** apart from `DROPPED_FIELDS`
-    and `ADDED_FILTERS`; only `name` and the two `settings` blocks are rewritten, so the
-    mappings under test are the shipped ones rather than a paraphrase. The name is unique per
-    run, so this cache root cannot collide with an operator's own `from-netbox` runs.
+    and `ADDED_FILTERS`; only `name` and the two `url` settings are rewritten, so the mappings
+    under test are the shipped ones rather than a paraphrase. The two stored credential names
+    stay as the package ships them. The name is unique per run, because the Sync API refuses a
+    second configuration with a name that exists.
 
     A dropped field that is not there to drop is a setup error rather than a silent no-op: if
-    the qualified configuration renames it, the slice quietly stops being bounded and the live
-    run pulls in a closure this phase never intended to write.
+    the shipped package renames it, the slice quietly stops being bounded and the live run
+    pulls in a closure this module never intended to write.
 
     A bounding filter is **appended** to whatever filters the shipped entry already declares,
     never substituted for them, so the entry keeps every exclusion it ships with (AD091).
     """
-    document = yaml.safe_load(QUALIFIED_CONFIG.read_text(encoding="utf-8"))
-    entries = [entry for entry in document["schema_mapping"] if entry["name"] in kinds]
+    document = yaml.safe_load(QUALIFIED_PACKAGE.read_text(encoding="utf-8"))
+    configuration = document["configuration"]
+    entries = [entry for entry in configuration["schema_mapping"] if entry["name"] in kinds]
     absent = sorted(set(kinds) - {entry["name"] for entry in entries})
     if absent:
         msg = (
-            f"The qualified configuration at {QUALIFIED_CONFIG} declares no schema-mapping entry for "
-            f"{', '.join(absent)}, so the bounded slice this phase runs against cannot be built."
+            f"The shipped package at {QUALIFIED_PACKAGE} declares no schema-mapping entry for "
+            f"{', '.join(absent)}, so the bounded slice this module runs against cannot be built."
         )
         raise LivePlanPreconditionError(msg)
     for entry in entries:
@@ -292,76 +267,21 @@ def _write_bounded_config(path: Path, *, name: str, kinds: Sequence[str], enviro
             retained = [item for item in entry["fields"] if item["name"] != field]
             if len(retained) == len(entry["fields"]):
                 msg = (
-                    f"The {entry['name']!r} schema-mapping entry declares no field {field!r}, which this phase "
+                    f"The {entry['name']!r} schema-mapping entry declares no field {field!r}, which this module "
                     "drops to bound the live run. The bounding is stale — re-derive DROPPED_FIELDS against the "
-                    "qualified configuration."
+                    "shipped package."
                 )
                 raise LivePlanPreconditionError(msg)
             entry["fields"] = retained
         added = ADDED_FILTERS.get(entry["name"], ())
         if added:
             entry["filters"] = [*(entry.get("filters") or ()), *(dict(item) for item in added)]
-    document["name"] = name
-    document["source"]["settings"] = {"url": environment["NETBOX_URL"], "token": environment["NETBOX_TOKEN"]}
-    document["destination"]["settings"] = {
-        "url": environment["INFRAHUB_ADDRESS"],
-        "token": environment["INFRAHUB_API_TOKEN"],
-        "branch": DESTINATION_BRANCH,
-    }
-    document["schema_mapping"] = entries
-    path.write_text(yaml.safe_dump(document, sort_keys=False), encoding="utf-8")
-    return path
-
-
-def _generate_adapters(config_path: Path, destination_schema: Any) -> None:  # noqa: ANN401 — SDK schema mapping
-    """Render the sync adapters the bounded configuration needs, beside it in the workspace.
-
-    Without this step nothing in this module can run at all (AD090). `import_adapter`
-    (`infrahub_sync/utils.py:72-98`) resolves the per-kind model classes from **generated** code
-    at `<config directory>/<adapter name>/sync_adapter.py`, and when that file is absent it falls
-    back to the plugin loader and returns a bare adapter carrying no per-kind attributes — so
-    `DiffSyncMixin.load` fails on the first kind with `'NetboxAdapter' object has no attribute
-    'BuiltinTag'`. Pointing the fixture at the adapters checked in under
-    `examples/netbox_to_infrahub/` is not the alternative: those are stale, and declare kinds the
-    qualified `config.yml` no longer maps.
-
-    In process rather than through a subprocess: this is the same pair of calls the `generate`
-    command makes once it holds a schema (`infrahub_sync/cli.py:781-787`), and the fixture already
-    holds the destination schema, so shelling out would only add a second schema round trip and
-    replace a typed precondition error with an exit code to parse.
-
-    Rendered from the **widest** slice this module uses, `KINDS_UNDER_TEST`, and shared by the seed
-    configuration: the retained schema-mapping entries are copied verbatim, so every kind the seed
-    maps renders identically from either configuration, and an adapter class carrying model classes
-    a configuration does not map is inert — `DiffSyncMixin.load` walks the configuration's own
-    `top_level`, never the class's attributes. Rendering per configuration would instead be
-    actively wrong: the generated adapter reaches its models through `from .sync_models import ...`,
-    so the first import caches `<adapter>.sync_models` in `sys.modules` and a later re-render of the
-    same package is never seen — the widened import fails, `import_adapter` swallows it as a
-    warning, and the bare-adapter fallback returns with the original defect restored silently.
-    """
-    sync_instance = _sync_instance(config_path)
-    missing_models = find_missing_schema_model(sync_instance=sync_instance, schema=destination_schema)
-    if missing_models:
-        msg = (
-            f"The destination schema declares no kind for {', '.join(sorted(missing_models))}, which the bounded "
-            f"configuration at {config_path} maps, so no adapter can be generated for it. The bounded slice is stale "
-            "against this destination — re-derive KINDS_UNDER_TEST against the qualified configuration."
-        )
-        raise LivePlanPreconditionError(msg)
-
-    render_adapter(sync_instance=sync_instance, schema=destination_schema)
-
-    for adapter_name in (sync_instance.source.name, sync_instance.destination.name):
-        generated = config_path.parent / adapter_name / "sync_adapter.py"
-        if not generated.is_file():
-            msg = (
-                f"Generating the sync adapters for {config_path} produced no {generated}. `import_adapter` resolves "
-                f"the per-kind model classes from that path and, when it is absent, silently falls back to a bare "
-                f"{adapter_name!r} adapter that carries none of them — which fails inside `DiffSyncMixin.load` on the "
-                "first kind. Nothing below could measure the apply path."
-            )
-            raise LivePlanPreconditionError(msg)
+    configuration["name"] = name
+    # The addresses that the worker of the development stack reaches, not the host's.
+    configuration["source"]["settings"]["url"] = WORKER_NETBOX_URL
+    configuration["destination"]["settings"]["url"] = WORKER_INFRAHUB_URL
+    configuration["schema_mapping"] = entries
+    return document
 
 
 # ---------------------------------------------------------------------------------------
@@ -510,8 +430,11 @@ def covering_uniqueness_constraint(
     `device`, two interfaces could match, and the ambiguity would be seedable after all.
 
     Pure — no destination is contacted — so it is exercisable, and is exercised, offline in
-    `tests/test_live_fixture_preconditions.py`: the check that decides whether SC-016's live
-    half runs or skips is not itself carried only by the runs it guards.
+    `tests/test_live_fixture_preconditions.py`.
+
+    No fixture of this module calls it any more: SC-016's live half, whose skip it decided, was
+    removed when the plan and the apply moved to the worker (spec 031, T112). The function stays
+    with its offline cases, so that the check can come back with them.
     """
     return _covering_constraint(destination_schema, kind, {tuple(_component_path(name)) for name in filters})
 
@@ -554,7 +477,7 @@ def assert_convergence_key_is_supplied(
        nesting for a component that crosses a relationship.
 
     Without both, the convergent upsert goes out unkeyed, the destination accepts a second
-    object on the second apply, and SC-002 and SC-003 fail as though convergence were broken
+    object on the second apply, and the convergence checks fail as though convergence were broken
     when the real fault is a schema the plan cannot key against (FR-024, AD017, V15). That
     reads as a product bug, so it is refused as a fixture error before a single assertion runs.
 
@@ -595,8 +518,21 @@ def assert_convergence_key_is_supplied(
 
 
 # ---------------------------------------------------------------------------------------
-# The seeded live plan, and reading the destination back
+# The plan of a registered run, and reading the destination back
 # ---------------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class ReviewedPlan:
+    """The plan under test as the Sync API returns it: its run, its checksum and its operations."""
+
+    run_id: str
+    checksum: str
+    planned: tuple[PlannedOperation, ...]
+
+    def operations(self, kind: str | None = None) -> list[PlannedOperation]:
+        """Every operation of the plan, or the ones of one kind."""
+        return [operation for operation in self.planned if kind is None or operation.kind == kind]
 
 
 @dataclass(frozen=True)
@@ -604,12 +540,11 @@ class LivePlan:
     """Everything a test in this module needs about the seeded live plan."""
 
     environment: dict[str, str]
-    config_path: Path
-    sync_name: str
-    run_id: str
-    run_dir: Path
-    plan: SavedPlan
+    config_id: str
+    registry_version: int
+    plan: ReviewedPlan
     client: Any
+    sync: SyncClient
     schemas: Mapping[str, Any]
 
 
@@ -706,58 +641,102 @@ def _expected_peer_sets(live: LivePlan, operations: Sequence[PlannedOperation]) 
 
 
 # ---------------------------------------------------------------------------------------
-# Seeding
+# Registered runs through the Sync API
 # ---------------------------------------------------------------------------------------
 
 
-def _sync_instance(config_path: Path) -> SyncInstance:
-    """The parsed bounded configuration; an unparseable one is a setup error, not a failure."""
-    instance = get_instance(config_file=str(config_path))
-    if instance is None:
-        msg = f"The bounded configuration at {config_path} could not be loaded."
-        raise LivePlanPreconditionError(msg)
-    return instance
+def _key() -> str:
+    """A fresh idempotency key for each request, so a later run never replays an earlier answer."""
+    return f"saved-plan-{uuid.uuid4()}"
 
 
-def _plan_run(config_path: Path) -> tuple[str, Path]:
-    """Run the qualified path's `diff` in process and return `(run_id, run_dir)`.
+def _register(sync: SyncClient, package: dict[str, Any], *, role: str) -> tuple[str, int]:
+    """Register one bounded package and return its configuration and version.
 
-    The same three calls `diff_cmd` makes — load both sides, diff, write the plan — with a
-    forced full destination extract, because FR-015 derives deletes only from a full one and
-    SC-007's live half needs the plan to carry one.
+    A refusal is a setup error: it means that the stack lacks a stored credential, a registered
+    NetBox adapter or a kind of the schema snapshot, and the message of the Sync API names which.
     """
-    potenda = get_potenda_from_instance(sync_instance=_sync_instance(config_path))
-    potenda.force_full_extract = True
-    if potenda.run_dir is None or potenda.run_id is None:
-        msg = "get_potenda_from_instance allocated no run directory for the plan run."
-        raise LivePlanPreconditionError(msg)
-    potenda.load_both_sides()
-    potenda.write_plan(potenda.diff())
-    return potenda.run_id, potenda.run_dir
+    try:
+        registered = sync.register_config(
+            ConfigMutationRequest(package=package, reason=f"saved-plan integration: register the {role} package"),
+            _key(),
+        )
+    except SyncClientError as exc:
+        msg = f"The Sync API refused the {role} package, so no plan can be made from it: {exc}"
+        raise LivePlanPreconditionError(msg) from exc
+    return registered.version.config_id, registered.version.registry_version
 
 
-def _potenda_for_apply(live: LivePlan) -> Any:  # noqa: ANN401 — Potenda is imported lazily by the CLI too
-    """A `Potenda` bound to the stored run, constructed exactly as `apply_cmd` constructs it."""
-    return get_potenda_from_instance(sync_instance=_sync_instance(live.config_path), run_id=live.run_id)
+def _wait(sync: SyncClient, accepted: RunResource) -> RunResource:
+    """Follow one accepted run to its end and return it, whether it succeeded or not."""
+    try:
+        return sync.wait_for_run(accepted, timeout=RUN_TIMEOUT_SECONDS, poll_interval=POLL_INTERVAL_SECONDS)
+    except RunTerminalError:
+        return sync.get_run(accepted.run.run_id)
 
 
-def _seed_the_peer_kinds(workspace: Path, environment: Mapping[str, str], suffix: str) -> None:
-    """Converge every kind a physical interface references, so its peers pre-exist the plan under test.
+def _plan_run(sync: SyncClient, config_id: str, registry_version: int, *, role: str) -> ReviewedPlan:
+    """Make one plan through the Sync API and return it as the API serves it for review.
 
-    Runs against the adapters `_generate_adapters` has already rendered into `workspace` from the
-    wider `KINDS_UNDER_TEST` slice, which is why this writes its configuration into the same
-    directory and generates nothing of its own — see that function for why one render is shared.
+    The worker of the stack plans with a full read of the destination, which is what lets the
+    plan record a delete (FR-015).
     """
-    seed_config = _write_bounded_config(
-        workspace / "seed-config.yml",
-        name=f"live-apply-seed-{suffix}",
-        kinds=SEED_KINDS,
-        environment=environment,
+    accepted = sync.plan(
+        CreateRunRequest(
+            operation="plan",
+            config_id=config_id,
+            registry_version=registry_version,
+            branch=DESTINATION_BRANCH,
+            reason=f"saved-plan integration: plan the {role} package",
+        ),
+        _key(),
     )
-    run_id, _ = _plan_run(seed_config)
-    get_potenda_from_instance(sync_instance=_sync_instance(seed_config), run_id=run_id).apply_plan(
-        ownership=granted_ownership()
+    finished = _wait(sync, accepted)
+    if finished.run.phase != "planned":
+        msg = (
+            f"The plan run {finished.run.run_id} of the {role} package ended in the phase "
+            f"{finished.run.phase!r} with the outcome {finished.run.outcome!r}, not 'planned'."
+        )
+        raise LivePlanPreconditionError(msg)
+    review = sync.get_plan(finished.run.run_id)
+    if not review.checksum_ok:
+        msg = f"The Sync API reports that the checksum of the plan of run {review.run_id} does not hold."
+        raise LivePlanPreconditionError(msg)
+    return ReviewedPlan(
+        run_id=review.run_id,
+        checksum=review.checksum,
+        planned=tuple(
+            PlannedOperation.model_validate(operation.model_dump(mode="json")) for operation in review.operations
+        ),
     )
+
+
+def _seed_the_peer_kinds(sync: SyncClient, suffix: str) -> None:
+    """Write every kind a device references, so its peers exist before the plan under test.
+
+    One registered `sync` run of the package narrowed to `SEED_KINDS`.
+    """
+    config_id, registry_version = _register(
+        sync, _bounded_package(name=f"live-apply-seed-{suffix}", kinds=SEED_KINDS), role="seed"
+    )
+    accepted = sync.sync(
+        CreateRunRequest(
+            operation="sync",
+            config_id=config_id,
+            registry_version=registry_version,
+            branch=DESTINATION_BRANCH,
+            confirm_writes=True,
+            reason="saved-plan integration: write the peer kinds",
+        ),
+        _key(),
+    )
+    finished = _wait(sync, accepted)
+    if finished.run.phase != "applied":
+        msg = (
+            f"The seed run {finished.run.run_id} ended in the phase {finished.run.phase!r} with the outcome "
+            f"{finished.run.outcome!r}, not 'applied', so the peers of the kind under test do not exist."
+        )
+        raise LivePlanPreconditionError(msg)
 
 
 def _unreferenced_tag(client: Any, schemas: Mapping[str, Any]) -> Any:  # noqa: ANN401 — SDK client and nodes
@@ -779,8 +758,7 @@ def _unreferenced_tag(client: Any, schemas: Mapping[str, Any]) -> Any:  # noqa: 
             return tag
     msg = (
         "Every destination tag is referenced by something already seeded, so none can be removed to make the "
-        "plan under test carry a plain create. Point these tests at a destination seeded from the NetBox demo "
-        "data."
+        "plan under test carry a plain create. Point these tests at a NetBox that holds the `seed` dataset."
     )
     raise LivePlanPreconditionError(msg)
 
@@ -818,7 +796,7 @@ def _perturb_the_destination(client: Any, schemas: Mapping[str, Any], suffix: st
     }
 
 
-def _require_operation(plan: SavedPlan, *, kind: str, action: str, name: str, role: str) -> PlannedOperation:
+def _require_operation(plan: ReviewedPlan, *, kind: str, action: str, name: str, role: str) -> PlannedOperation:
     """The plan's `action` on `kind` whose identity name is `name`, or a setup error."""
     for operation in plan.operations(kind=kind):
         if operation.action == action and operation.identity.get("name") == name:
@@ -832,7 +810,7 @@ def _require_operation(plan: SavedPlan, *, kind: str, action: str, name: str, ro
 
 
 def _referenced_peers_absent_from_the_plan(
-    plan: SavedPlan,
+    plan: ReviewedPlan,
     operations: Sequence[PlannedOperation],
 ) -> list[tuple[str, dict[str, Any]]]:
     """Every `(peer kind, peer identity)` the given operations reference that the plan does not create.
@@ -850,7 +828,7 @@ def _referenced_peers_absent_from_the_plan(
     ]
 
 
-def _require_preexisting_peer(plan: SavedPlan, operations: Sequence[PlannedOperation]) -> tuple[str, dict[str, Any]]:
+def _require_preexisting_peer(plan: ReviewedPlan, operations: Sequence[PlannedOperation]) -> tuple[str, dict[str, Any]]:
     """A referenced peer that pre-exists at the destination and that the plan does not create.
 
     Load-bearing for the peer-resolution path: with every peer created by the same plan, tier
@@ -879,11 +857,11 @@ def _identity_key(identity: Mapping[str, Any]) -> str:
 
 
 @pytest.fixture(scope="module")
-def live_plan(tmp_path_factory: pytest.TempPathFactory) -> Iterator[LivePlan]:
-    """T074 — the shared fixture: a stored plan on the qualified path, and its preconditions.
+def live_plan() -> Iterator[LivePlan]:
+    """T074 — the shared fixture: the plan of a registered run, and its preconditions.
 
-    Module-scoped because seeding it extracts NetBox twice; every test below applies the same
-    stored plan, which is convergent by design, so they do not disturb one another.
+    Module-scoped because seeding it reads NetBox twice, and because the Sync API applies one
+    plan once: every test below reads the same plan and the same apply.
 
     Before yielding, the plan is checked against `assert_convergence_key_is_supplied` and
     against the shape every test depends on. Both raise `LivePlanPreconditionError`, so a
@@ -891,56 +869,41 @@ def live_plan(tmp_path_factory: pytest.TempPathFactory) -> Iterator[LivePlan]:
     kind and the missing component — never as a test failure (FR-024, AD017, V15).
     """
     environment = _env_or_skip()
-    workspace = tmp_path_factory.mktemp("saved-plan-apply")
-    monkeypatch = pytest.MonkeyPatch()
-    monkeypatch.setenv("INFRAHUB_SYNC_CACHE_DIR", str(workspace / "cache"))
-    try:
-        suffix = uuid.uuid4().hex[:8]
-        client = _destination_client(environment)
-        schemas = client.schema.all(branch=DESTINATION_BRANCH)
+    suffix = uuid.uuid4().hex[:8]
+    client = _destination_client(environment)
+    schemas = client.schema.all(branch=DESTINATION_BRANCH)
 
-        sync_name = f"live-apply-{suffix}"
-        config_path = _write_bounded_config(
-            workspace / "config.yml",
-            name=sync_name,
-            kinds=KINDS_UNDER_TEST,
-            environment=environment,
-        )
-        # Before anything constructs a `Potenda` over this workspace, including the seed run
-        # below: without the generated adapters every load in this module fails on its first
-        # kind (AD090).
-        _generate_adapters(config_path, schemas)
-
-        _seed_the_peer_kinds(workspace, environment, suffix)
+    with SyncClient(
+        environment["INFRAHUB_SYNC_API_URL"], environment["INFRAHUB_SYNC_API_TOKEN"], timeout=REQUEST_TIMEOUT_SECONDS
+    ) as sync:
+        _seed_the_peer_kinds(sync, suffix)
         perturbations = _perturb_the_destination(client, schemas, suffix)
 
-        run_id, run_dir = _plan_run(config_path)
-        plan = read_saved_plan(
-            sync_name=sync_name,
-            run_id=run_id,
-            config=_sync_instance(config_path),
+        config_id, registry_version = _register(
+            sync, _bounded_package(name=f"live-apply-{suffix}", kinds=KINDS_UNDER_TEST), role="plan under test"
         )
+        plan = _plan_run(sync, config_id, registry_version, role="plan under test")
 
         assert_convergence_key_is_supplied(operations=plan.operations(), destination_schema=schemas)
         _require_operation(
-            plan, kind=TAG_KIND, action="create", name=perturbations["created_tag_name"], role="SC-003's create class"
+            plan, kind=TAG_KIND, action="create", name=perturbations["created_tag_name"], role="the plain create"
         )
         _require_operation(
-            plan, kind=SITE_KIND, action="update", name=perturbations["updated_site_name"], role="SC-003's update class"
+            plan, kind=SITE_KIND, action="update", name=perturbations["updated_site_name"], role="the update"
         )
         _require_operation(
-            plan, kind=TAG_KIND, action="delete", name=perturbations["delete_canary_name"], role="SC-007's live half"
+            plan, kind=TAG_KIND, action="delete", name=perturbations["delete_canary_name"], role="the delete"
         )
         # Non-vacuity: the kind under test must actually be in the plan, carrying both a
-        # cardinality-one reference whose peer identity nests and a cardinality-many one. A
-        # bounding filter that stops matching, or a mapping that drops a reference, would
-        # otherwise leave every assertion below true of an empty set.
+        # cardinality-one reference and a cardinality-many one. A bounding filter that stops
+        # matching, or a mapping that drops a reference, would otherwise leave every assertion
+        # below true of an empty set.
         device_operations = [operation for operation in plan.operations(kind=DEVICE_KIND) if operation.relationships]
         if not device_operations:
             msg = (
                 f"The plan under test holds no reference-bearing operation on {DEVICE_KIND!r}, so the "
                 f"reference-resolution and replace-set paths would measure nothing. The slice is bounded to "
-                f"site {BOUNDING_SITE!r} (ADDED_FILTERS); if the qualified configuration or the source data no "
+                f"site {BOUNDING_SITE!r} (ADDED_FILTERS); if the shipped package or the source data no "
                 "longer carries devices there, re-derive the bounding against them."
             )
             raise LivePlanPreconditionError(msg)
@@ -954,239 +917,133 @@ def live_plan(tmp_path_factory: pytest.TempPathFactory) -> Iterator[LivePlan]:
                 "(peer-set replacement) are different code, and one of them would go unmeasured."
             )
             raise LivePlanPreconditionError(msg)
+        # A referenced peer that the plan does not create: only a query of the destination can
+        # find it during the apply, which is what the peer-set comparison below then covers.
+        _require_preexisting_peer(plan, device_operations)
 
         yield LivePlan(
             environment=environment,
-            config_path=config_path,
-            sync_name=sync_name,
-            run_id=run_id,
-            run_dir=run_dir,
+            config_id=config_id,
+            registry_version=registry_version,
             plan=plan,
             client=client,
+            sync=sync,
             schemas=schemas,
         )
-    finally:
-        monkeypatch.undo()
 
 
-# ---------------------------------------------------------------------------------------
-# Apply-path instrumentation
-# ---------------------------------------------------------------------------------------
+@pytest.fixture(scope="module")
+def applied_run(live_plan: LivePlan) -> RunResource:
+    """Apply the plan under test once, through the Sync API, and return the run as it ended.
 
-
-@contextmanager
-def _extraction_forbidden() -> Iterator[list[str]]:
-    """Fail if the apply path extracts either side or runs the comparison engine (FR-012).
-
-    Both halves are recorded **and** raised: raising is what stops a stray call being written
-    into the destination behind the assertion, and the record is what makes the failure legible
-    wherever the raise is caught and re-raised as something else on the way out.
+    Module-scoped: the Sync API applies one plan once. Nothing is asserted here, so that an
+    apply that fails is reported by the tests below as a failure and not as a setup error.
     """
-    calls: list[str] = []
-
-    def forbid(name: str) -> Any:  # noqa: ANN401 — patched onto arbitrary signatures
-        def call(*_args: Any, **_kwargs: Any) -> Any:  # noqa: ANN401
-            calls.append(name)
-            msg = (
-                f"{name} was called while applying a saved plan. A saved-plan apply re-runs no extraction and "
-                "no comparison (FR-012, SC-001)."
-            )
-            raise ExtractionCalledError(msg)
-
-        return call
-
-    with (
-        patch.object(Adapter, "diff_from", forbid("Adapter.diff_from")),
-        patch.object(Adapter, "sync_from", forbid("Adapter.sync_from")),
-        patch.object(DiffSyncMixin, "load", forbid("DiffSyncMixin.load")),
-    ):
-        yield calls
+    accepted = live_plan.sync.apply(
+        live_plan.plan.run_id,
+        ApplyRunRequest(
+            expected_checksum=live_plan.plan.checksum,
+            confirm_writes=True,
+            branch=DESTINATION_BRANCH,
+            reason="saved-plan integration: apply the plan under test",
+        ),
+        _key(),
+    )
+    return _wait(live_plan.sync, accepted)
 
 
-@contextmanager
-def _destination_queries_recorded(live: LivePlan) -> Iterator[list[dict[str, Any]]]:
-    """Record every peer query the resolver issues, and let it through."""
-    recorded: list[dict[str, Any]] = []
-    client_type = type(live.client)
-    real = client_type.filters
-
-    def spy(self: Any, *args: Any, **kwargs: Any) -> Any:  # noqa: ANN401
-        recorded.append(dict(kwargs))
-        return real(self, *args, **kwargs)
-
-    with patch.object(client_type, "filters", spy):
-        yield recorded
+def _require_applied(applied: RunResource) -> None:
+    """Fail when the apply of the plan under test did not end applied."""
+    assert applied.run.phase == "applied", (
+        f"The apply of run {applied.run.run_id} ended in the phase {applied.run.phase!r} with the outcome "
+        f"{applied.run.outcome!r}, not 'applied'."
+    )
 
 
-@contextmanager
-def _crash_at(operation_id: str, *, before_the_write: bool) -> Iterator[None]:
-    """SC-003's two crash windows, injected inside the apply loop.
+# ---------------------------------------------------------------------------------------
+# The apply commits every write and applies no delete
+# ---------------------------------------------------------------------------------------
 
-    `before_the_write=True` raises before the destination write is issued;
-    `before_the_write=False` raises after it has committed and before the loop advances,
-    which is the window a partial apply leaves the destination in.
+
+def test_the_apply_commits_every_create_and_update_and_applies_no_delete(
+    live_plan: LivePlan, applied_run: RunResource
+) -> None:
+    """Every create and every update of the plan is committed, and the recorded delete is not applied.
+
+    What is left of SC-001 and of SC-007's live half. That the apply calls no extraction and no
+    comparison is no longer checked: the worker runs in a container, and the patches that
+    proved it need the apply in the test process.
     """
-    real = InfrahubAdapter.apply_planned_operation
-
-    def wrapper(self: InfrahubAdapter, *, operation: PlannedOperation, peers: Any) -> str:  # noqa: ANN401
-        if operation.operation_id != operation_id:
-            return real(self, operation=operation, peers=peers)
-        if before_the_write:
-            msg = f"Injected crash before the destination write of {operation_id!r}."
-            raise InjectedCrashError(msg)
-        real(self, operation=operation, peers=peers)
-        msg = f"Injected crash after the destination write of {operation_id!r} committed."
-        raise InjectedCrashError(msg)
-
-    with patch.object(InfrahubAdapter, "apply_planned_operation", wrapper):
-        yield
-
-
-def _all_operation_ids(live: LivePlan) -> set[str]:
-    """Every operation identifier the plan contains."""
-    return {operation.operation_id for operation in live.plan.operations()}
-
-
-# ---------------------------------------------------------------------------------------
-# T075 — SC-001: applying a stored plan re-runs no extraction
-# ---------------------------------------------------------------------------------------
-
-
-def test_applying_a_stored_plan_runs_no_extraction(live_plan: LivePlan) -> None:
-    """SC-001: the apply completes, and neither side is extracted nor compared (FR-012).
-
-    `diff_from` and `sync_from` are the comparison engine's two entry points and
-    `DiffSyncMixin.load` is what every adapter in this repository extracts through, so
-    patching all three to fail covers "no source or destination extraction ran" rather than
-    only the fork-wide rewrite the criterion also rules out.
-    """
-    with _extraction_forbidden() as calls:
-        record = _potenda_for_apply(live_plan).apply_plan(ownership=granted_ownership())
-
-    assert calls == [], f"The apply path called {calls}, so it re-ran extraction or comparison."
-    assert record.applied_operations, "The apply completed without applying a single operation."
-    assert set(record.applied_operations) | set(record.skipped_delete_operations) == _all_operation_ids(live_plan)
-
-
-# ---------------------------------------------------------------------------------------
-# T076 — SC-002: re-applying an identical plan converges
-# ---------------------------------------------------------------------------------------
-
-
-def test_re_applying_an_identical_plan_converges(live_plan: LivePlan) -> None:
-    """SC-002: the same object, the same identity, no duplicate, for every kind in the plan.
-
-    A destination kind whose convergence key crosses a relationship converges like any other:
-    the server matches on the human-friendly-ID components the payload carries, so no key on
-    the wire is needed. This slice happens to hold only all-direct kinds, which keeps its
-    identity assertions simple; the crossing shape is qualified directly by
-    `tests/integration/test_infrahub_keyed_write_integration.py`.
-    """
+    _require_applied(applied_run)
     writes = [operation for operation in live_plan.plan.operations() if operation.action != "delete"]
+    deletes = [operation for operation in live_plan.plan.operations() if operation.action == "delete"]
+    assert writes, "The plan under test holds no create and no update."
+    assert deletes, "The plan under test holds no delete."
 
-    _potenda_for_apply(live_plan).apply_plan(ownership=granted_ownership())
-    first_counts = _counts_by_kind(live_plan)
-    first_identities = _identities_by_operation(live_plan, writes)
-
-    _potenda_for_apply(live_plan).apply_plan(ownership=granted_ownership())
-    second_counts = _counts_by_kind(live_plan)
-    second_identities = _identities_by_operation(live_plan, writes)
-
-    assert second_counts == first_counts, (
-        f"Per-kind destination counts changed across a second apply of the identical plan: "
-        f"{first_counts} then {second_counts}."
-    )
-    assert second_identities == first_identities, (
-        "A second apply of the identical plan moved at least one operation's identity to a different "
-        "destination object, so the write is not convergent."
-    )
-    unresolved = sorted(op_id for op_id, node_id in second_identities.items() if node_id is None)
-    assert not unresolved, f"These operations left no object at the destination after applying twice: {unresolved}."
-
-
-# ---------------------------------------------------------------------------------------
-# T077 — SC-003: the per-class conformance matrix
-# ---------------------------------------------------------------------------------------
-
-WRITE_CLASSES = ("create", "update", "relationship")
-
-
-def _members(live: LivePlan, write_class: str) -> list[PlannedOperation]:
-    """Every operation of one write class.
-
-    The three classes are not disjoint by construction — SC-003 names "the create and update
-    write classes, and the class of operations whose payload carries relationship references"
-    — so a create that carries references belongs to two of them and is measured under both.
-    """
-    if write_class == "relationship":
-        return [operation for operation in live.plan.operations() if operation.relationships]
-    return [operation for operation in live.plan.operations() if operation.action == write_class]
-
-
-def _representative(live: LivePlan, write_class: str) -> PlannedOperation:
-    """One operation of the requested write class, to inject a crash into.
-
-    Prefers a member that belongs to *only* this class, so the crash windows exercise the
-    class rather than an operation that happens to sit in two of them.
-    """
-    members = _members(live, write_class)
-    assert members, f"The plan under test holds no operation of write class {write_class!r}."
-    exclusive = [operation for operation in members if bool(operation.relationships) == (write_class == "relationship")]
-    return (exclusive or members)[0]
-
-
-def _observation(live: LivePlan, write_class: str) -> Any:  # noqa: ANN401 — one of two comparable shapes
-    """The destination state this write class is measured by.
-
-    Counts and identities for create and update; the peer-set comparison for the relationship
-    class, because an object created with its peers unlinked leaves the counts correct and the
-    relationships wrong (SC-003, measured through SC-008).
-    """
-    members = _members(live, write_class)
-    if write_class == "relationship":
-        return _observed_peer_sets(live, members)
-    counts = {kind: live.client.count(kind=kind, branch=DESTINATION_BRANCH) for kind in {op.kind for op in members}}
-    return {"counts": dict(sorted(counts.items()))} | _identities_by_operation(live, members)
-
-
-@pytest.mark.parametrize("write_class", WRITE_CLASSES)
-def test_the_write_class_conformance_matrix(live_plan: LivePlan, write_class: str) -> None:
-    """SC-003: create, update and the relationship-bearing class across four scenarios.
-
-    Apply-once fixes the clean-single-run state; apply-twice, a crash injected **after** the
-    destination write commits and before the loop advances, and one injected **before** the
-    write is issued each have to leave the destination back at that same state once the plan
-    is applied again. Delete is excluded because applying deletes is out of scope.
-
-    Same AD080 caveat as SC-002: the relationship class is the one whose recovery behaviour this
-    slice cannot observe, because it carries no relationship-crossing convergence key — not
-    because such a key is unsupported. The live coverage for that shape is in
-    `tests/integration/test_infrahub_keyed_write_integration.py`.
-    """
-    operation = _representative(live_plan, write_class)
-
-    _potenda_for_apply(live_plan).apply_plan(ownership=granted_ownership())
-    clean = _observation(live_plan, write_class)
-
-    _potenda_for_apply(live_plan).apply_plan(ownership=granted_ownership())
-    assert _observation(live_plan, write_class) == clean, f"apply-twice moved the {write_class} class off its counts."
-
-    for before_the_write in (False, True):
-        window = "before" if before_the_write else "after"
-        with (
-            # The injected crash escapes as **itself**: it is outside the engine's operational
-            # boundary, which is what keeps a defect from being reported as a destination
-            # refusal. What this case measures is unaffected — the destination's
-            # state after re-applying, in either crash window.
-            pytest.raises(InjectedCrashError),
-            _crash_at(operation.operation_id, before_the_write=before_the_write),
-        ):
-            _potenda_for_apply(live_plan).apply_plan(ownership=granted_ownership())
-        _potenda_for_apply(live_plan).apply_plan(ownership=granted_ownership())
-        assert _observation(live_plan, write_class) == clean, (
-            f"A crash injected {window} the destination write of {operation.operation_id!r} left the "
-            f"{write_class} class off its clean-single-run state after re-applying."
+    # The run reports each operation that the apply passed, a recorded delete included, so the
+    # count of a kind is at least its creates and updates. What reached the destination is read
+    # from the destination below.
+    progress = applied_run.apply_progress
+    assert progress is not None, f"The run {applied_run.run.run_id} reports no apply progress."
+    assert all(entry.uncertain == 0 and entry.not_reached == 0 for entry in progress.by_kind), progress.by_kind
+    committed = {entry.kind: entry.committed for entry in progress.by_kind}
+    for kind in _plan_kinds(live_plan):
+        written = sum(1 for operation in writes if operation.kind == kind)
+        assert committed.get(kind, 0) >= written, (
+            f"The run reports {committed.get(kind, 0)} committed operations of {kind!r}; the plan holds {written} "
+            "creates and updates of that kind."
         )
+
+    unresolved = sorted(
+        operation_id for operation_id, node_id in _identities_by_operation(live_plan, writes).items() if node_id is None
+    )
+    assert not unresolved, f"These written operations left no object at the destination: {unresolved}."
+    still_there = sorted(
+        operation_id for operation_id, node_id in _identities_by_operation(live_plan, deletes).items() if node_id
+    )
+    assert still_there == sorted(operation.operation_id for operation in deletes), (
+        "An apply does not execute a delete, so every object that the plan records a delete for must still exist. "
+        f"Still at the destination: {still_there}."
+    )
+
+
+# ---------------------------------------------------------------------------------------
+# T076 — SC-002: the apply is convergent
+# ---------------------------------------------------------------------------------------
+
+
+def test_a_new_plan_after_the_apply_holds_no_create_and_no_update(
+    live_plan: LivePlan, applied_run: RunResource
+) -> None:
+    """SC-002: one object for each identity, and nothing left to write for the same source.
+
+    Before specification 031 this test applied the same plan twice in the test process. The
+    Sync API applies one plan once (a second apply of the same run is refused with
+    `run-execution-conflict`), so convergence is now read from a second plan of the same
+    configuration version: after the apply it must hold no create and no update. The delete
+    that an apply does not execute is still recorded.
+    """
+    _require_applied(applied_run)
+    writes = [operation for operation in live_plan.plan.operations() if operation.action != "delete"]
+    counts = _counts_by_kind(live_plan)
+    # `_identities_by_operation` fails when one identity matches more than one object.
+    identities = _identities_by_operation(live_plan, writes)
+    unresolved = sorted(operation_id for operation_id, node_id in identities.items() if node_id is None)
+    assert not unresolved, f"These operations left no object at the destination after the apply: {unresolved}."
+
+    again = _plan_run(live_plan.sync, live_plan.config_id, live_plan.registry_version, role="plan under test, again")
+
+    remaining = sorted(
+        f"{operation.action} {operation.kind} {operation.identity.get('name')!r}"
+        for operation in again.operations()
+        if operation.action != "delete"
+    )
+    assert remaining == [], (
+        f"A new plan of the same configuration version, made after the apply, still holds writes: {remaining}. "
+        "The apply did not converge the destination on the source."
+    )
+    assert _counts_by_kind(live_plan) == counts
+    assert _identities_by_operation(live_plan, writes) == identities
 
 
 # ---------------------------------------------------------------------------------------
@@ -1194,215 +1051,29 @@ def test_the_write_class_conformance_matrix(live_plan: LivePlan, write_class: st
 # ---------------------------------------------------------------------------------------
 
 
-def test_reference_peer_sets_match_the_plan(live_plan: LivePlan) -> None:
+def test_reference_peer_sets_match_the_plan(live_plan: LivePlan, applied_run: RunResource) -> None:
     """Peer sets compared as unordered `(peer kind, peer identity)` pairs (AD043).
 
-    Two things are asserted that a peer-set comparison alone would not reach:
+    The fixture requires a referenced peer that the plan does not create. During the apply the
+    worker can find such a peer only by a query of the destination, so a matching peer set for
+    it shows that the query path of the peer resolver worked. The spy that recorded the query
+    itself is gone: it patched the client in the test process, and the apply now runs in the
+    worker.
 
-    - the **destination-query path ran** for a peer the plan does not create. With every peer
-      created by the same plan, dependency-tier ordering fills the resolver's memo and the
-      query path never runs, so the comparison would pass while apply-time peer resolution is
-      broken. The seed phase guarantees such a peer exists; here the query it forces is
-      asserted to have been issued.
-    - the peer sets the destination actually holds afterwards.
-
-    **SC-008's relationship-crossing arm is not measured here.** It required a pre-existing
-    peer whose destination human-friendly ID crosses a relationship, so that resolving it
-    exercised PD-004's nested `<rel>__<attr>__value` filter spelling. This slice carries no
-    such kind, so the arm moved rather than disappeared:
+    **SC-008's relationship-crossing arm is not measured here.** This slice carries no peer
+    whose destination human-friendly ID crosses a relationship;
     `tests/integration/test_infrahub_keyed_write_integration.py` writes that shape live and
-    resolves a peer through the nested filter. AD043's nested identity walk is also covered
-    offline.
+    resolves a peer through the nested filter.
     """
+    _require_applied(applied_run)
     operations = [operation for operation in live_plan.plan.operations(kind=DEVICE_KIND) if operation.relationships]
     assert operations, f"The plan holds no reference-bearing {DEVICE_KIND} operation."
-
-    peer_kind, peer_identity = _require_preexisting_peer(live_plan.plan, operations)
-    expected_filters = _identity_filters(live_plan.schemas, peer_kind, peer_identity)
-
-    with _extraction_forbidden() as calls, _destination_queries_recorded(live_plan) as queries:
-        _potenda_for_apply(live_plan).apply_plan(ownership=granted_ownership())
-    assert calls == [], f"The apply path called {calls}, so the no-comparison-store precondition does not hold."
-
-    matching = [
-        query
-        for query in queries
-        if query.get("kind") == peer_kind and all(query.get(name) == value for name, value in expected_filters.items())
-    ]
-    assert matching, (
-        f"No destination query resolved the pre-existing peer {peer_kind!r} {peer_identity!r} with "
-        f"{expected_filters}. The resolver answered it from its memo instead, so apply-time peer resolution was "
-        f"never exercised. Queries issued: {queries}"
-    )
+    preexisting = _referenced_peers_absent_from_the_plan(live_plan.plan, operations)
+    assert preexisting, "Every peer that the plan references is also created by the plan."
 
     observed = _observed_peer_sets(live_plan, operations)
     expected = _expected_peer_sets(live_plan, operations)
     assert observed == expected, (
         "The destination's peer sets do not match the plan's reference lists as unordered sets of "
         f"(peer kind, peer identity) pairs. Observed {observed}, expected {expected}."
-    )
-
-
-# ---------------------------------------------------------------------------------------
-# T080 — SC-016's live half: a genuinely ambiguous peer refuses the operation
-# ---------------------------------------------------------------------------------------
-
-
-def _clone_node(live: LivePlan, kind: str, node_id: str) -> Any:  # noqa: ANN401 — SDK node
-    """A second destination object carrying the same attribute values as an existing one.
-
-    Cloning rather than constructing: the clone inherits whatever mandatory attributes and
-    cardinality-one relationships the kind declares, so this works for any peer kind the plan
-    happens to reference, and it is guaranteed to match the very filter the resolver builds.
-    """
-    node_schema = live.schemas[kind]
-    original = live.client.get(kind=kind, id=node_id, branch=DESTINATION_BRANCH)
-    data: dict[str, Any] = {}
-    for attribute in node_schema.attributes:
-        if attribute.read_only:
-            continue
-        value = getattr(original, attribute.name).value
-        if value is not None:
-            data[attribute.name] = value
-    for relationship in node_schema.relationships:
-        if relationship.cardinality != "one" or relationship.optional:
-            continue
-        related = getattr(original, relationship.name)
-        if related is not None and related.id is not None:
-            data[relationship.name] = related.id
-    clone = live.client.create(kind=kind, branch=DESTINATION_BRANCH, data=data)
-    try:
-        clone.save()
-    # Any destination refusal here means the seed is impossible, not that a test failed, so
-    # the whole class of them is converted into the precondition error.
-    except Exception as exc:
-        msg = (
-            f"The destination refused a second {kind!r} carrying the same identity as {node_id!r}, so no "
-            f"genuinely ambiguous peer can be seeded for it: {exc}. SC-016's live half needs a referenced peer "
-            "kind whose uniqueness constraints do not cover the components the resolver filters on."
-        )
-        raise LivePlanPreconditionError(msg) from exc
-    return clone
-
-
-@dataclass(frozen=True)
-class AmbiguousPeer:
-    """The seeded ambiguity: which peer it is, and how many destination objects really match it."""
-
-    kind: str
-    identity: dict[str, Any]
-    filters: dict[str, Any]
-    match_count: int
-
-
-def _ambiguous_peer_or_skip(live: LivePlan) -> tuple[str, dict[str, Any], dict[str, Any]]:
-    """A referenced peer whose ambiguity this destination schema admits, or skip saying why (AD092).
-
-    SC-016's live half needs two destination objects that both match the query the resolver
-    issues for one peer identity. Whether that state is reachable at all is a property of the
-    **destination schema**: a kind declaring a uniqueness constraint every component of which
-    those filters pin cannot hold a second matching object, and the destination answers the
-    attempt with `Violates uniqueness constraint`, HTTP 422.
-
-    So every peer the plan references and does not create is checked against the schema, and
-    the first candidate whose constraints leave a filtered component free is returned. When
-    none does, that is neither a missing environment nor a product defect but a verifiable,
-    reproducible fact about this schema, so it skips with the constraint that establishes it in
-    the message. The same skip pattern as `_env_or_skip`: a checked precondition, reported as a
-    skip naming what could not be established, rather than the setup error
-    `LivePlanPreconditionError` raises for a fixture that *should* have been satisfiable.
-    """
-    referencing = [operation for operation in live.plan.operations() if operation.relationships]
-    candidates = _referenced_peers_absent_from_the_plan(live.plan, referencing)
-    refused: dict[str, str] = {}
-    for kind, identity in candidates:
-        try:
-            filters = _identity_filters(live.schemas, kind, identity)
-        except LivePlanPreconditionError:
-            # Nothing about this candidate is queryable, so it can be neither resolved nor made
-            # ambiguous. Another candidate may be.
-            continue
-        covering = covering_uniqueness_constraint(destination_schema=live.schemas, kind=kind, filters=filters)
-        if covering is None:
-            return kind, identity, filters
-        refused[kind] = f"filtered on {sorted(filters)}, covered by uniqueness constraint {covering}"
-    pytest.skip(
-        "This destination's schema admits no genuinely ambiguous peer, so SC-016's live half cannot be seeded: "
-        "every peer kind the plan references declares a uniqueness constraint every component of which the "
-        "filters the resolver queries it with pin, so the destination refuses a second matching object with "
-        "`Violates uniqueness constraint` (HTTP 422). Candidate peer kinds, their resolver filters and the "
-        f"constraint covering each: {'; '.join(f'{kind} — {reason}' for kind, reason in sorted(refused.items()))}. "
-        "Every assertion in the test is unchanged and runs as soon as a referenced kind's uniqueness "
-        "constraints leave one of those filtered components free."
-    )
-
-
-@pytest.fixture
-def ambiguous_peer(live_plan: LivePlan) -> Iterator[AmbiguousPeer]:
-    """Seed a genuinely ambiguous peer and yield it with the **real** number of matches.
-
-    Function-scoped and torn down, because the ambiguity breaks every other test in this
-    module by construction: it is a destination state, not a fixture of the plan.
-
-    Which peer is seeded is decided by `_ambiguous_peer_or_skip` against the destination
-    schema, so a schema that admits no ambiguity for any referenced peer skips here with that
-    reason rather than erroring on a clone the destination was always going to refuse (AD092).
-    """
-    kind, identity, filters = _ambiguous_peer_or_skip(live_plan)
-    original_id = _resolve_exactly_one(live_plan, kind, identity)
-    clone = _clone_node(live_plan, kind, original_id)
-    try:
-        matches = _matching_node_ids(live_plan, kind, identity)
-        if len(matches) < 2:
-            msg = (
-                f"Seeding a second {kind!r} left {len(matches)} object(s) matching the peer identity "
-                f"{identity!r}, so the peer is not genuinely ambiguous and SC-016's live half would measure "
-                "a refusal that never happens."
-            )
-            raise LivePlanPreconditionError(msg)
-        yield AmbiguousPeer(kind=kind, identity=identity, filters=filters, match_count=len(matches))
-    finally:
-        clone.delete()
-
-
-def test_an_ambiguous_peer_refuses_the_operation(live_plan: LivePlan, ambiguous_peer: AmbiguousPeer) -> None:
-    """SC-016 live half: the refusal names the peer kind, the peer identity and the real count.
-
-    "Refused rather than skipped" is asserted from the partial record the failure carries: the
-    referring operation appears in neither the applied set nor the skipped-delete set, so the
-    apply stopped at it instead of stepping over it.
-
-    The peer under test is the one the `ambiguous_peer` fixture actually seeded, which is any
-    referenced peer this destination's schema admits an ambiguity for (AD092) — not necessarily
-    the pre-existing crossing peer T079 uses.
-    """
-    kind, identity = ambiguous_peer.kind, ambiguous_peer.identity
-    referrers = [
-        operation
-        for operation in live_plan.plan.operations()
-        for reference in operation.relationships or ()
-        if reference.peer_kind == kind
-        and any(_identity_key(peer) == _identity_key(identity) for peer in reference.peers)
-    ]
-    assert referrers, f"No operation in the plan references the seeded ambiguous peer {kind!r} {identity!r}."
-    referring = referrers[0]
-
-    with pytest.raises(OperationApplyFailedError) as caught:
-        _potenda_for_apply(live_plan).apply_plan(ownership=granted_ownership())
-
-    cause = caught.value.__cause__
-    assert isinstance(cause, PeerAmbiguousError), f"The apply failed with {cause!r}, not a multi-match refusal."
-    message = str(cause)
-    assert kind in message, f"The refusal does not name the peer kind {kind!r}: {message}"
-    assert str(ambiguous_peer.match_count) in message, (
-        f"The refusal does not name the real match count {ambiguous_peer.match_count}: {message}"
-    )
-    for value in ambiguous_peer.filters.values():
-        assert str(value) in message, f"The refusal does not name the peer identity value {value!r}: {message}"
-
-    record = caught.value.apply_record
-    assert referring.operation_id not in record.applied_operations
-    assert referring.operation_id not in record.skipped_delete_operations, (
-        "The operation whose peer is ambiguous was recorded as skipped. It must be refused, which stops the "
-        "apply, rather than stepped over."
     )

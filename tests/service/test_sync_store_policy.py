@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Literal
 
 import pytest
@@ -42,7 +42,9 @@ def test_worker_refuses_a_previously_registered_store_before_external_reads(
     content["configuration"]["store"] = {"type": "redis"}
     # Model a version admitted before the V3 storage policy changed.
     with monkeypatch.context() as before_policy:
-        before_policy.setattr("infrahub_sync.product_store.store.validate_package_credentials", lambda _package: None)
+        before_policy.setattr(
+            "infrahub_sync.product_store.store.validate_package_credentials", lambda _package, **_declarations: None
+        )
         version = projection.create_configuration(credential_package(content))
     binding = (version.config_id, version.registry_version, version.package_checksum)
     projection.create_run(
@@ -54,7 +56,7 @@ def test_worker_refuses_a_previously_registered_store_before_external_reads(
             registry_version=version.registry_version,
             package_checksum=version.package_checksum,
             actor="test",
-            started_at=datetime.now(timezone.utc),
+            started_at=datetime.now(UTC),
             phase="accepted",
         )
     )
@@ -108,7 +110,7 @@ def test_http_refusal_returns_the_store_message(
     else:
         with monkeypatch.context() as before_policy:
             before_policy.setattr(
-                "infrahub_sync.product_store.store.validate_package_credentials", lambda _package: None
+                "infrahub_sync.product_store.store.validate_package_credentials", lambda _package, **_declarations: None
             )
             version = projection.create_configuration(credential_package(content))
         path = "/runs"
@@ -129,7 +131,7 @@ def test_http_refusal_returns_the_store_message(
                 config_id=version.config_id,
                 registry_version=version.registry_version,
                 package_checksum=version.package_checksum,
-                started_at=datetime.now(timezone.utc),
+                started_at=datetime.now(UTC),
                 phase="planned",
             )
         )
@@ -156,7 +158,9 @@ def test_validation_reports_the_store_finding_for_a_previously_registered_versio
     content = credential_package_data()
     content["configuration"]["store"] = {"type": "redis"}
     with monkeypatch.context() as before_policy:
-        before_policy.setattr("infrahub_sync.product_store.store.validate_package_credentials", lambda _package: None)
+        before_policy.setattr(
+            "infrahub_sync.product_store.store.validate_package_credentials", lambda _package, **_declarations: None
+        )
         version = projection.create_configuration(credential_package(content))
 
     report = configs.validate(
@@ -183,7 +187,9 @@ def test_legacy_store_receipts_replay_only_completed_responses(
     content = credential_package_data()
     content["configuration"]["store"] = {"type": "redis"}
     with monkeypatch.context() as before_policy:
-        before_policy.setattr("infrahub_sync.product_store.store.validate_package_credentials", lambda _package: None)
+        before_policy.setattr(
+            "infrahub_sync.product_store.store.validate_package_credentials", lambda _package, **_declarations: None
+        )
         version = projection.create_configuration(credential_package(content))
     resolver = seed_accounts(
         projection, {"test": {"token": "store-policy-test-canary", "administrator": True}}
@@ -198,7 +204,7 @@ def test_legacy_store_receipts_replay_only_completed_responses(
         config_id=version.config_id,
         registry_version=version.registry_version,
         package_checksum=version.package_checksum,
-        started_at=datetime.now(timezone.utc),
+        started_at=datetime.now(UTC),
         phase="planned",
     )
     if operation in {"plan", "sync"}:
@@ -229,7 +235,7 @@ def test_legacy_store_receipts_replay_only_completed_responses(
         run_id=run.run_id,
         body=body,
         reason=request.reason,
-        now=datetime.now(timezone.utc),
+        now=datetime.now(UTC),
     )
     projection.reserve_mutation(
         receipt, run=run if target is None else None, admit_write=operation in {"apply", "sync"}

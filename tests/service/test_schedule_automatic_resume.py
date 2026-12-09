@@ -10,7 +10,7 @@ submitted executions as a worker does.
 from __future__ import annotations
 
 import asyncio
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING
 from uuid import uuid4
 
@@ -32,7 +32,7 @@ from infrahub_sync.product_store.models import ExecutionFinishWriteback
 from infrahub_sync.service.app import create_app
 from infrahub_sync.service.liveness import automatic_resume_key
 from infrahub_sync.service.service import RunService
-from infrahub_sync.service.settings import AUTOMATIC_RESUME_ENV, REQUIRE_APPROVAL_ENV
+from infrahub_sync.service.settings import AUTOMATIC_RESUME_ENV
 from tests.configuration.validation_packages import DESTINATION_CREDENTIAL, SOURCE_CREDENTIAL
 from tests.helpers.stored_credentials import create_stored_credential_names
 from tests.service.accounts import seed_accounts
@@ -65,7 +65,6 @@ _FAILED_RUNS_BEFORE = 2
 @pytest.fixture(autouse=True)
 def _automatic_resume_on(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv(AUTOMATIC_RESUME_ENV, "true")
-    monkeypatch.delenv(REQUIRE_APPROVAL_ENV, raising=False)
 
 
 @pytest.fixture
@@ -74,7 +73,10 @@ def api(tmp_path: Path) -> _StepAPI:
     projection = local_product_projection(tmp_path.resolve())
     resolver = seed_accounts(
         projection,
-        {"owner": {"token": OWNER_TOKEN}, "admin": {"token": ADMIN_TOKEN, "administrator": True}},
+        {
+            "owner": {"token": OWNER_TOKEN},
+            "admin": {"token": ADMIN_TOKEN, "administrator": True},
+        },
         environment_token=True,
     ).resolver
     orchestration = _LiveOrchestration()
@@ -95,7 +97,7 @@ def _scheduled_sync(api: _StepAPI, *, branch_review: bool = False) -> tuple[str,
     version = client.app.state.run_binding
     owner = projection.lookup_account_by_name("owner")
     assert owner is not None
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     start = now.replace(minute=0, second=0, microsecond=0)
     schedule_id = f"s-{uuid4().hex}"
     projection.create_schedule(
@@ -166,7 +168,7 @@ def _failures(projection: ProductProjection, schedule_id: str) -> int:
 
 def _end(projection: ProductProjection, run_id: str, flow_run_id: str, *, applied: bool) -> None:
     """End the claimed automatic resume as its worker does: applied, or with a failure it reports."""
-    at = datetime.now(timezone.utc)
+    at = datetime.now(UTC)
     assert projection.commit_claimed_execution(
         run_id,
         flow_run_id,
@@ -329,26 +331,6 @@ def test_an_automatic_resume_that_ends_before_the_move_counts_once(
     assert _failures(projection, schedule_id) == failures
 
 
-def test_an_automatic_resume_interrupted_before_the_move_counts_once_when_the_next_record_ends(
-    api: _StepAPI, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The resume is interrupted before the move and the next record ends at once: the move counts one failed run."""
-    projection = api[1]
-    schedule_id, run_id = _scheduled_sync(api)
-    _rule_8(api)
-    _resume_submitted_before_the_move(api, run_id)
-    monkeypatch.setenv(REQUIRE_APPROVAL_ENV, "true")
-    _rule_8(api)
-    before_the_move = _failures(projection, schedule_id)
-
-    _step(api)
-    _step(api)
-
-    assert before_the_move == _FAILED_RUNS_BEFORE
-    assert _rows(api, run_id) == [("ended", "resume", None), ("ended", "no-resume", "approval-missing")]
-    assert _failures(projection, schedule_id) == _FAILED_RUNS_BEFORE + 1
-
-
 def test_an_automatic_resume_interrupted_before_the_move_waits_for_the_next_record(api: _StepAPI) -> None:
     """The next record waits for its check: the move counts nothing, and the next automatic resume counts the run."""
     projection = api[1]
@@ -361,7 +343,7 @@ def test_an_automatic_resume_interrupted_before_the_move_waits_for_the_next_reco
         operation_id=f"op_{position:016x}",
         total=_STEP_TOTAL,
         start_after=_STEP_MARKER,
-        saved_at=datetime.now(timezone.utc),
+        saved_at=datetime.now(UTC),
     )
     assert projection.record_apply_progress(run_id, first, marker) == "saved"
     _rule_8(api)

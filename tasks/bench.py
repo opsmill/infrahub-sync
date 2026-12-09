@@ -10,7 +10,6 @@ import os
 import re
 import shlex
 import shutil
-import sys
 import time
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -382,10 +381,7 @@ class CellStack:
 
 def v2_environment(ref: str) -> tuple[Path, str, str]:
     """Build one isolated release worktree/environment and record its immutable identity."""
-    if sys.version_info < (3, 11):
-        msg = "benchmark runner requires Python 3.11 to 3.13"
-        raise BenchmarkError(msg)
-    import tomllib  # noqa: PLC0415 -- benchmark requires Python 3.11; Invoke still loads on 3.10
+    import tomllib  # noqa: PLC0415 -- the tasks load without a TOML library (test_invoke_tasks_load_without_toml)
 
     output(["git", "fetch", "origin", "main", "--tags"], cwd=ROOT)
     commit = output(["git", "rev-parse", "--verify", f"{ref}^{{commit}}"], cwd=ROOT)
@@ -596,10 +592,7 @@ def run_cell(  # noqa: PLR0913, PLR0917, PLR0912, PLR0914, PLR0915 -- one record
     infrahub_url: str = "",
 ) -> None:
     """Run a destructive, manual cell, restoring both databases for every repetition."""
-    if sys.version_info < (3, 11):
-        msg = "benchmark runner requires Python 3.11 to 3.13"
-        raise BenchmarkError(msg)
-    import tomllib  # noqa: PLC0415 -- benchmark requires Python 3.11; Invoke still loads on 3.10
+    import tomllib  # noqa: PLC0415 -- the tasks load without a TOML library (test_invoke_tasks_load_without_toml)
 
     cell_options(line, tier, scenario, variant, repetitions, v2_ref)
     STATE.mkdir(parents=True, exist_ok=True)

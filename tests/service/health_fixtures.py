@@ -5,7 +5,7 @@ No check reaches a real component: each one returns, or raises the error a clien
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING
 
 from infrahub_sync.service.health import DEPENDENCY_NAMES, DependencyCheck, HealthChecker
@@ -58,7 +58,7 @@ def fake_health_checker(*, healthy: bool = True) -> HealthChecker:
         DependencyCheck(name, _refused if not healthy and name == "database" else _up) for name in DEPENDENCY_NAMES
     ]
     return HealthChecker(
-        checks=checks, pool_reader=_pool, minimum=1, check_timeout=3, wall_clock=lambda: datetime.now(timezone.utc)
+        checks=checks, pool_reader=_pool, minimum=1, check_timeout=3, wall_clock=lambda: datetime.now(UTC)
     )
 
 

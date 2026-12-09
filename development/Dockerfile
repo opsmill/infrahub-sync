@@ -29,12 +29,21 @@ RUN apt-get update \
  && rm -f /usr/local/bin/pip /usr/local/bin/pip3 /usr/local/bin/pip3.13
 
 # ---------------------------------------------------------------------------
-# Build stage: resolve nothing, install the committed lock, keep uv out of the
-# runtime image.
+# The uv program, at one fixed version. The build stage installs the committed
+# lock with it, and the runtime stage carries the same program (FR-079). Both
+# copy it from this one stage, so the two cannot differ.
+# ---------------------------------------------------------------------------
+FROM ghcr.io/astral-sh/uv:0.9.7@sha256:ba4857bf2a068e9bc0e64eed8563b065908a4cd6bfb66b531a9c424c8e25e142 AS uv
+
+# ---------------------------------------------------------------------------
+# Build stage: install the committed lock.
+# The third-party libraries of Sync come from `uv.lock`. The build backend that
+# builds the Sync wheel, `hatchling`, is not in that lock: `[build-system]` of
+# `pyproject.toml` names it with no version, so uv takes the newest release.
 # ---------------------------------------------------------------------------
 FROM base AS build
 
-COPY --from=ghcr.io/astral-sh/uv:0.9.7@sha256:ba4857bf2a068e9bc0e64eed8563b065908a4cd6bfb66b531a9c424c8e25e142 /uv /usr/local/bin/uv
+COPY --from=uv /uv /usr/local/bin/uv
 
 ENV UV_PROJECT_ENVIRONMENT=/opt/infrahub-sync/venv \
     UV_COMPILE_BYTECODE=1 \
@@ -117,8 +126,8 @@ FROM base AS runtime
 ARG VERSION
 ARG REVISION
 ARG CREATED
-# The SHA-256 of `development/Dockerfile`, `pyproject.toml`, `uv.lock` and the web interface's
-# build inputs under `frontend/`, set only by the development build. The
+# The SHA-256 of `development/Dockerfile`, `pyproject.toml`, `uv.lock` and the web
+# interface's build inputs under `frontend/`, set only by the development build. The
 # development tasks compare it with the checkout to decide whether the image
 # needs a rebuild. Release builds leave it empty.
 ARG BUILD_INPUTS=""
@@ -131,16 +140,18 @@ LABEL org.opsmill.infrahub-sync.build-inputs="${BUILD_INPUTS}" \
       org.opencontainers.image.licenses="Apache-2.0" \
       org.opencontainers.image.created="${CREATED}"
 
-# The three directories below are the only paths any command in this image
-# writes to, so a deployment can mount them and leave the root filesystem
-# read-only. Everything else — the interpreter, the installed distribution, and
+# The directories below are the only paths any command in this image writes
+# to, so a deployment can mount them and leave the root filesystem read-only.
+# The fourth holds the adapter versions that a sync worker installs; Docker
+# copies its owner to the volume that the Compose files mount there. Everything else — the interpreter, the installed distribution, and
 # the recorded lock — stays owned by root and unwritable by the runtime user.
 RUN groupadd --system --gid 10001 infrahub-sync \
  && useradd --system --uid 10001 --gid 10001 --no-create-home --home-dir /var/lib/infrahub-sync infrahub-sync \
  && install -d -o 10001 -g 10001 -m 0755 \
       /var/lib/infrahub-sync \
       /var/lib/infrahub-sync/prefect \
-      /tmp/infrahub-sync
+      /tmp/infrahub-sync \
+      /var/lib/infrahub-sync-unpack
 
 # tini is the first process (PID 1) of every container started from this image.
 # The kernel delivers no signal to PID 1 that has no handler, and PID 1 must
@@ -148,9 +159,18 @@ RUN groupadd --system --gid 10001 infrahub-sync \
 # SIGTERM on to the command (`-g`: to its whole process group, so the child
 # process of each run receives it too) and removes finished orphans. Same
 # entrypoint as the Infrahub image.
+#
+# The runtime image also holds the `git` and `uv` programs, each at a fixed
+# version (FR-079). Sync calls the programs; it depends on no Git library in
+# Python. The Debian release of `git` is pinned here, and `uv` comes from the
+# `uv` stage above, pinned by its digest.
 RUN apt-get update \
- && apt-get install --yes --no-install-recommends tini=0.19.0-1+b3 \
+ && apt-get install --yes --no-install-recommends \
+    tini=0.19.0-1+b3 \
+    git=1:2.39.5-0+deb12u3 \
  && rm -rf /var/lib/apt/lists/*
+
+COPY --from=uv /uv /usr/local/bin/uv
 
 COPY --from=build --chown=0:0 /opt/infrahub-sync/venv /opt/infrahub-sync/venv
 COPY --chown=0:0 pyproject.toml uv.lock /opt/infrahub-sync/

@@ -75,7 +75,7 @@ left-out and kept lists and counts, and no write.
 - [X] T031 [US1] Print the summary lines, the "deletes not computed" lines and the first 20 problems after `plan`, and add `--problems`, `--left-out`, `--kept` and `--type` to `runs plan`, in `infrahub_sync/cli.py` (contracts/cli.md)
 - [X] T032 [P] [US1] Write `dev/adr/0020-records-with-problems-are-left-out-of-a-plan.md` and `dev/adr/0022-saved-plan-format-4.md` from research R11, R14 and R9, and list them in `dev/adr/README.md`
 - [X] T081 [US1] Route warm incremental reads through the same admission step: `infrahub_sync/cache/incremental.py` still stores rows with `update_or_add_model_instance`, so on a warm NetBox or Nautobot read a duplicate source identity merges without a report entry and a wrong value type stops the read. Make cached rows pass through `load_record` (or an equivalent shared step) so a warm read reports the same problems as a cold read, and test both paths on the problem fixture (found in chunk 4, 2026-11-11; design in research R22, ADR 0025)
-- [X] T082 [P] [US1] Update the developer docs and example for the adapter contract change (`model_loader` and `*_obj_to_diffsync` replaced by `list_records` and `record_to_data`; `continue_on_error` removed from the factory): `docs/docs/development/knowledge/adapter-anatomy.md`, `docs/docs/development/guides/adding-an-adapter.md`, the adapter testing guides and `examples/custom_adapter`; add a `removed` changelog fragment for `continue_on_error` (found in chunk 4, 2026-11-11)
+- [X] T082 [P] [US1] Update the developer docs and example for the adapter contract change (`model_loader` and `*_obj_to_diffsync` replaced by `list_records` and `record_to_data`; `continue_on_error` removed from the factory): `dev/knowledge/adapter-anatomy.md`, `dev/guides/adding-an-adapter.md`, the adapter testing guides and `examples/custom_adapter`; add a `removed` changelog fragment for `continue_on_error` (found in chunk 4, 2026-11-11)
 
 **Checkpoint**: T009 to T016 pass; T003 passes with only the format version and the empty report changed.
 
@@ -136,7 +136,7 @@ This phase does not depend on Phases 3 and 4 and can run in parallel with them a
 - [X] T054 [US3] Call `failure_record` from `_failure_evidence`, add `operations_total` and `failed_operation_detail` from the plan, and rewrite the comment at `flow.py:834-836` to the rule of ADR 0021, in `infrahub_sync/service/flow.py`
 - [X] T055 [US3] Print the new fields in `_echo_failure_record`, in `infrahub_sync/cli.py` (contracts/cli.md)
 - [X] T056 [P] [US3] Write `dev/adr/0021-a-failure-record-holds-a-structured-cause.md` from research R14, and list it in `dev/adr/README.md`
-- [X] T057 [P] [US3] Update `docs/docs/development/guidelines/secret-redaction.md` to the allowlist rule of ADR 0021, stating that the masking pass is unchanged and that the worker and Prefect logs keep masked error text until 3.0
+- [X] T057 [P] [US3] Update `dev/guidelines/secret-redaction.md` to the allowlist rule of ADR 0021, stating that the masking pass is unchanged and that the worker and Prefect logs keep masked error text until 3.0
 
 **Checkpoint**: T046 to T050 pass.
 
@@ -193,7 +193,7 @@ the register response holds no redacted content (FR-034 to FR-038).
 
 - [X] T074 [P] Update the user guide for reviewing problems, confirming left-out records, the stopped `sync`, and reading a failure, in `docs/docs/` (the plan-and-apply guide), and regenerate the CLI and HTTP API references with `uv run invoke docs.generate`
 - [X] T075 [P] Add to the upgrade documentation and a changelog fragment that plans saved in format 3 before the upgrade must be planned again before apply, and that the new `worker_environments` table stays unused after a rollback (critique P3, E6)
-- [X] T076 [P] Update `docs/docs/development/knowledge/orchestration-prefect.md` and `docs/docs/development/knowledge/repository-tour.md` for the new modules, the stopped `sync` and the artifact lines
+- [X] T076 [P] Update `dev/knowledge/orchestration-prefect.md` and `dev/knowledge/repository-tour.md` for the new modules, the stopped `sync` and the artifact lines
 - [X] T079 [P] Find the tests on `feature/v3-develop` that prove old FR-004 (a plan writes nothing to the destination) and old FR-013 (a rejected write stops the apply); if a case has no test, add one
 - [X] T080 SIGN-OFF gate (merge blocker, not implementation work): the product owner accepts ADR 0020, ADR 0021 and ADR 0022, written with the status Proposed (decision 3 of 2026-11-11). Leave unticked until that sign-off is recorded
 - [X] T077 Run the full quickstart (offline and live), the required workflow of AGENTS.md, and the CLI sanity commands; record results in `dev/specs/007-plan-problem-reporting/opsmill-implement-report.md`

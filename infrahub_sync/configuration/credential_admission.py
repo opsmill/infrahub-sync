@@ -18,7 +18,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final, Literal
 
-from .capabilities import BUILTIN_ADAPTER_CAPABILITIES, UnknownCredentialMethodError, credential_field_map
+from infrahub_sync.adapter_files.declaration import declared_credential_field_map
+
+from .capabilities import UnknownCredentialMethodError
 from .conversion_credentials import create_command, ordered_fields, set_command
 from .credentials import CredentialConfigurationError
 from .models import ValidationFinding
@@ -26,6 +28,7 @@ from .models import ValidationFinding
 if TYPE_CHECKING:
     from collections.abc import Callable, Collection, Iterable
 
+    from .capabilities import DeclarationSource
     from .models import ConfigurationPackage
 
 CredentialBlock = Literal["source", "destination"]
@@ -38,13 +41,11 @@ STORED_CREDENTIAL_CODES: Final = frozenset({CREDENTIAL_NOT_FOUND, CREDENTIAL_FIE
 
 CREDENTIAL_BLOCKS: Final[tuple[CredentialBlock, ...]] = ("source", "destination")
 # The blocks each stage connects to (research R5). An apply, a resume and a verify build the
-# destination only. An approval starts no stage; it precedes an apply, so it checks what the
-# apply needs.
+# destination only.
 STAGE_CREDENTIAL_BLOCKS: Final[dict[str, tuple[CredentialBlock, ...]]] = {
     "plan": CREDENTIAL_BLOCKS,
     "sync": CREDENTIAL_BLOCKS,
     "verify": ("destination",),
-    "approve": ("destination",),
     "apply": ("destination",),
     "resume": ("destination",),
 }
@@ -111,11 +112,12 @@ def stored_credential_findings(
     stored_fields: Callable[[str], Collection[str] | None],
     *,
     blocks: Iterable[CredentialBlock] = CREDENTIAL_BLOCKS,
+    declarations: DeclarationSource,
 ) -> tuple[StoredCredentialFinding, ...]:
     """Return one finding for each of ``blocks`` whose named stored credential cannot serve it.
 
     - ``credential-not-found``: no credential has the name. The message names the fields the
-      credential needs and the command that creates it, and says that an administrator runs it.
+      credential needs and the command that creates it, and says that a Credential Manager runs it.
     - ``credential-field-missing``: the credential does not hold a field that the block's
       adapter and ``auth_method`` need. The message names the fields.
     - ``credential-method-unknown``: the block's ``auth_method`` is not one its adapter
@@ -126,15 +128,17 @@ def stored_credential_findings(
     reports the last two (``missing-adapter``, ``credential-not-used``).
 
     ``stored_fields`` is called once for each block that needs a credential, in the order of
-    ``blocks``.
+    ``blocks``. ``declarations`` gives the declaration of the adapter of each block, which states
+    the fields that the block needs.
     """
     findings: list[StoredCredentialFinding] = []
     for block, name in named_credentials(package, blocks).items():
         adapter = getattr(package.configuration, block)
-        if adapter.name not in BUILTIN_ADAPTER_CAPABILITIES:
+        declaration = declarations.get(adapter.name)
+        if declaration is None:
             continue
         try:
-            needed = credential_field_map(adapter.name, adapter.settings or {}).fields
+            needed = declared_credential_field_map(declaration, adapter.settings or {}).fields
         except UnknownCredentialMethodError:
             message = (
                 f"{block} names the stored credential {name!r}, and its auth_method is not one that "
@@ -150,7 +154,7 @@ def stored_credential_findings(
             listed = ordered_fields(needed)
             message = (
                 f"{block} names the stored credential {name!r}, which does not exist; it needs the "
-                f"field{'' if len(listed) == 1 else 's'} {', '.join(listed)}; an administrator "
+                f"field{'' if len(listed) == 1 else 's'} {', '.join(listed)}; a Credential Manager "
                 f"can create it with `{create_command(name, needed)}`"
             )
             findings.append(StoredCredentialFinding(CREDENTIAL_NOT_FOUND, block, name, message, needed_fields=needs))
@@ -159,7 +163,7 @@ def stored_credential_findings(
         if missing:
             message = (
                 f"the stored credential {name!r} that {block} names does not hold the fields "
-                f"{', '.join(missing)}, which adapter {adapter.name!r} needs; an administrator can set "
+                f"{', '.join(missing)}, which adapter {adapter.name!r} needs; a Credential Manager can set "
                 f"them with `{set_command(name, needed)}`"
             )
             findings.append(

@@ -402,7 +402,7 @@ else.
     - Uninstall, and what happens to the volume claims
     - What this deployment does not do: the web interface (issue #421); more than one replica,
       not tested; OpenShift, not tested; backups
-  - Follow `S/docs/docs/development/` writing guidance if it exists, and the organization writing
+  - Follow `S/dev/` writing guidance if it exists, and the organization writing
     rules: plain words and the most specific term.
 - [X] T031 [P] Update the existing documentation in `S/`:
   - In `docs/sidebars.ts`, add `'kubernetes-deployment'` after `'compose-deployment'`.

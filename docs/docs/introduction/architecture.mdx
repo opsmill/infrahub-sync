@@ -1,0 +1,51 @@
+---
+title: Architecture
+---
+
+Infrahub Sync is a set of services. The Sync API, the worker, the Prefect server, the bootstrap job and the CLI run from one container image, and PostgreSQL and S3-compatible object storage hold the data that survives a restart. Before you install, read the sections below to find which container needs network access to the source system and to Infrahub, and which container trusts a private certificate authority.
+
+{/* TODO: the adapter install path is left out: the Sync API reads the Git server and the package indexes during an install, and the worker reads the package indexes. A maintainer decides whether this page carries a section on adapters (dev/specs/docs/introduction-architecture.md, question 1). */}
+
+## The services
+
+```text
+web interface / CLI / Python client --> Sync API --> PostgreSQL (product and Prefect databases)
+                                           |   \---> object storage (plans, artifacts)
+                                           |   \---> Infrahub (validation against a branch)
+                                           v
+                                     Prefect server <--- worker ---> source system
+                                                           |  \----> Infrahub (read and write)
+                                                           \-------> PostgreSQL, object storage,
+                                                                     Sync API (credentials)
+```
+
+**Sync API.** The Sync API accepts configuration packages and run requests, and returns plans and results. The Docker Compose installation publishes one port, the Sync API port: `8001` on the loopback address `127.0.0.1` by default, over plain HTTP. On that port, the Sync API serves the web interface at the root and its own routes under `/api` ([Compose deployment](../deploy/install/compose-deployment.mdx#open-the-web-interface)). The Sync API also connects to Infrahub: `configs validate` with `--branch` reads that branch with the stored credential of the destination block ([Run a sync](../plan-and-apply/running-a-sync.mdx#validate-the-registered-version)).
+
+{/* TODO: the Kubernetes deployment page says that installation has no web interface (issue 421), while the Compose installation serves it from the Sync API port. A maintainer states whether the Kubernetes release serves the web interface (dev/specs/docs/introduction-architecture.md, question 2). */}
+
+**Worker.** The worker receives each stage of a run from Prefect and executes it as a process. It connects to the source system and to Infrahub. An address that works from your computer can fail from the worker, because `localhost` and `127.0.0.1` inside the worker container mean that container. Use an address the worker container can reach ([NetBox to an existing Infrahub](../get-started/netbox-to-existing-infrahub.mdx)). The worker asks the Sync API for the values of the stored credentials that a run names, and it uses them for that stage only.
+
+**CLI.** The CLI sends requests to the Sync API. It does not load adapters, read the source system or connect to Infrahub to run a sync. In the Docker Compose file it is a service in the profile `cli`, which runs only when you call it.
+
+**Prefect server.** Prefect schedules the stages and records their execution state. It runs from the Sync image. The Docker Compose installation publishes no Prefect port and serves no Prefect UI. Direct submission of a run to Prefect is retired in 3.0 and refuses every request, so you start and follow syncs through the Sync API and its clients. For a support session, you can turn the Prefect UI on temporarily ([Compose deployment](../deploy/install/compose-deployment.mdx#open-the-prefect-ui)).
+
+{/* TODO: a maintainer confirms the statement that Prefect is not an interface for readers (open question 11 of the plan, answered "removed"). The plan quotes a Notion Architecture page that was not checked (dev/specs/docs/introduction-architecture.md, question 5). Where "Open the Prefect UI" and "Find a run's flow runs in Prefect" move is also not decided (question 3). */}
+
+**PostgreSQL and object storage.** PostgreSQL holds two databases, the product database and Prefect's own. Object storage holds plans, artifacts and the plan checkpoints that a resume needs. Only these two keep data across a restart, apart from a volume on which each worker keeps the adapter versions it installed. The API and the worker share no filesystem: they exchange run state through PostgreSQL and object storage ([Compose deployment](../deploy/install/compose-deployment.mdx)).
+
+{/* TODO: a maintainer states whether the page may list accounts, schedules and encrypted credentials as records in the product database. The sources read name only configurations, runs and results (dev/specs/docs/introduction-architecture.md, question 4). */}
+
+**Bootstrap job.** Before the Sync API and the worker start, a short-lived job prepares the databases, the object storage bucket, the Prefect work pool and the service deployment, and it records the Sync version and the work pool name last. It registers no configuration. The Sync API and the worker stop at start with `refusing to start:` when that record is missing or names another version or work pool.
+
+## Credentials and certificates
+
+The Sync API stores each credential value encrypted, and gives values only to the `worker` account, for a run in progress ([Manage stored credentials](../integrations/credentials.mdx)). A source or destination that presents a certificate from a private certificate authority needs that authority trusted where the connection starts. The worker and the Sync API trust the certificates in the directory that `INFRAHUB_SYNC_CA_CERTIFICATES` names. The computer where you run the CLI trusts only the certificate of the Sync API address ([Use custom CA certificates](../deploy/install/private-ca.mdx)).
+
+## Installation methods
+
+Docker Compose installs every service on one host, with no clustering, no public ingress and no TLS. It has no backup or restore. The `infrahub-sync` Helm chart in the `opsmill/infrahub-helm` repository installs the same services in a Kubernetes cluster. See [Install Infrahub Sync](../get-started/install.mdx), the [Compose deployment](../deploy/install/compose-deployment.mdx) and the [Kubernetes deployment](../deploy/install/kubernetes.mdx).
+
+## Where to go next
+
+- Read [How Infrahub Sync works](./how-it-works.mdx) for the stages of one sync.
+- Read [Ways to work with Infrahub Sync](./interfaces.mdx) to choose between the four interfaces to the Sync API.

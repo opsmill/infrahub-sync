@@ -1,0 +1,30 @@
+---
+title: Guides
+---
+
+A guide goes through one complete situation, such as moving away from NetBox or keeping Infrahub current from a system that another team runs. It links to the task pages it uses, and the commands and settings stay on those pages.
+
+{/* TODO: link "Run your first sync" here for a reader who has not synced any data yet. The page is planned and does not exist yet. */}
+If you have not synced any data yet, start with the first-sync page in Get started. If you first need to know whether Infrahub Sync can read your system, see [Choose an adapter](../integrations/overview.mdx).
+
+## NetBox and Nautobot
+
+These guides follow the stages a team goes through: run both systems side by side, which is often the first step; migrate one data model at a time while the old system keeps running; and keep both in sync on a schedule when another team owns NetBox or Nautobot.
+
+- [Run Infrahub alongside NetBox or Nautobot](./netbox-nautobot-side-by-side.mdx): one team uses Infrahub while other teams or scripts still read NetBox or Nautobot, and you decide which system holds which data.
+- [Migrate from NetBox or Nautobot](./migrate-from-netbox-nautobot.mdx): move your data one model at a time while the old system keeps running.
+- {/* TODO: link when the page exists (guides/map-netbox-nautobot-data.mdx). */}Map NetBox and Nautobot data: map your models, including custom fields, IP addresses and VRFs, to your Infrahub schema.
+- {/* TODO: link when the page exists (guides/netbox-feature-equivalents.mdx). */}NetBox features and their Infrahub equivalents: the NetBox or Nautobot features that have no direct equivalent in Infrahub, and what to do instead.
+- {/* TODO: this line describes a planned guide. Confirm at release whether it is published, and link it. */}Start from a ready-made Infrahub schema: the NetBox schema is published in the Schema Marketplace. For Nautobot, only example sync configurations exist.
+
+## Other source systems
+
+- [Keep Infrahub current from a system another team owns](./keep-in-sync.mdx): another team runs the system your data comes from, and Infrahub must stay current without anyone starting each sync.
+- [Build inventory from IP Fabric or Slurp'it](./inventory-from-discovery.mdx): a discovery tool finds the devices and interfaces on your network, and you want Infrahub to hold them.
+- {/* TODO: link when the page exists (guides/rest-api-without-adapter.mdx). */}Sync from a system with a REST API and no adapter: check whether the Generic REST API adapter can read your system, and sync it.
+
+## Production
+
+- [Best practices for running syncs in production](./best-practices.mdx): the choices you make when a team relies on a sync, such as which system owns which data, how often to sync and what to monitor.
+
+If no guide matches your situation, read the section for the task you are doing: Integrations for the system you read from, Mapping for the sync configuration, Plan and apply for reviewing and writing changes, and Automated syncs for schedules.

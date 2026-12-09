@@ -19,7 +19,7 @@ this spec wrote, was amended:
 
 ## Knowledge Updated
 
-- `docs/docs/development/knowledge/planned-write-and-apply.md`, section "The progress marker and
+- `dev/knowledge/planned-write-and-apply.md`, section "The progress marker and
   resume":
     - the apply stops when `record_apply_progress` answers `ended` (from R4);
     - which destination read errors `verify` reports as `DestinationReadError`, and which it
@@ -35,7 +35,7 @@ this spec wrote, was amended:
 None. The rule that an error outside the known operational failures is a defect is already in
 `planned-write-and-apply.md` ("The operational exception boundary"), and failure records that
 name the error class only are already required by
-`docs/docs/development/guidelines/secret-redaction.md`.
+`dev/guidelines/secret-redaction.md`.
 
 ## Not extracted
 

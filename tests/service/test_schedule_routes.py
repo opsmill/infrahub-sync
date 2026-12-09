@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import sqlite3
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, cast
 
@@ -14,9 +14,9 @@ pytest.importorskip("fastapi")
 
 from infrahub_sync.configuration import ConfigurationPackage
 from infrahub_sync.configuration.removed_credential_format import STORED_VERSION_FORMAT_REMOVED_MESSAGE
+from infrahub_sync.product_store import ExecutionFinishWriteback
 from infrahub_sync.service import serve
 from infrahub_sync.service.schedule_cadence import next_start
-from infrahub_sync.service.settings import REQUIRE_APPROVAL_ENV
 from tests.helpers.removed_credential_format import (
     REMOVED_IDENTIFIER,
     REMOVED_REFERENCE_NAME,
@@ -28,6 +28,7 @@ from tests.service.schedule_fixtures import (
     ADMIN_TOKEN,
     OTHER_TOKEN,
     OWNER_TOKEN,
+    WORKER_ID,
     ScheduleApi,
     headers,
     package,
@@ -44,6 +45,7 @@ if TYPE_CHECKING:
 READ = {"Authorization": f"Bearer {OWNER_TOKEN}"}
 # The fields of the schedule resource before user story 3 is delivered.
 RESOURCE_FIELDS = {
+    "operation",
     "schedule_id",
     "name",
     "config_id",
@@ -66,6 +68,8 @@ RESOURCE_FIELDS = {
     "prefect_synced",
     "consecutive_failures",
     "open_branch",
+    "waiting_for_adapter_action",
+    "refused_for_adapter",
     "created_at",
     "updated_at",
 }
@@ -81,7 +85,7 @@ def _error(response: Response) -> dict[str, Any]:
 
 
 def _time(value: str) -> datetime:
-    return datetime.fromisoformat(value.replace("Z", "+00:00"))
+    return datetime.fromisoformat(value)
 
 
 # ---------------------------------------------------------------------------
@@ -181,7 +185,7 @@ def test_the_served_api_delivers_both_write_targets(monkeypatch: pytest.MonkeyPa
 
 
 def test_create_applies_the_defaults_and_returns_the_next_start(api: ScheduleApi) -> None:
-    before = datetime.now(timezone.utc)
+    before = datetime.now(UTC)
 
     response = api.client.post(
         "/schedules",
@@ -223,7 +227,7 @@ def test_create_applies_the_defaults_and_returns_the_next_start(api: ScheduleApi
 
 
 def test_create_computes_the_next_start_in_the_time_zone_of_the_schedule(api: ScheduleApi) -> None:
-    before = datetime.now(timezone.utc)
+    before = datetime.now(UTC)
 
     body = api.create(cron="0 2 * * *", timezone="Europe/Paris")
 
@@ -352,7 +356,7 @@ def test_view_returns_the_resource_and_an_unknown_schedule_is_not_found(api: Sch
 def test_view_holds_the_fields_that_schedules_show_prints(api: ScheduleApi) -> None:
     """The state and its reason, the most recent run, the task manager flag and the count of failed runs."""
     created = api.create()
-    run_id = api.scheduled_run(created["schedule_id"], datetime(2026, 11, 17, 1, tzinfo=timezone.utc))
+    run_id = api.scheduled_run(created["schedule_id"], datetime(2026, 11, 17, 1, tzinfo=UTC))
 
     body = api.get(created["schedule_id"])
 
@@ -426,7 +430,7 @@ def test_the_owner_changes_the_version_and_the_cadence(api: ScheduleApi) -> None
     created = api.create()
     _version, added = api.projection.add_configuration_version(api.config_id, package("from-netbox-renamed"))
     assert added
-    before = datetime.now(timezone.utc)
+    before = datetime.now(UTC)
 
     response = api.post(created["schedule_id"], "change", registry_version=2, cron="30 3 * * *", timezone="UTC")
 
@@ -649,16 +653,12 @@ def test_a_request_does_not_overwrite_a_stop_that_was_saved_while_it_was_process
 @pytest.mark.parametrize(
     ("action", "body"), [("change", {"cron": "0 3 * * *"}), ("pause", {}), ("resume", {}), ("delete", {})]
 )
-def test_another_actor_who_is_not_an_administrator_is_refused(
-    api: ScheduleApi, action: str, body: dict[str, Any]
-) -> None:
+def test_another_actor_without_a_role_acts_on_the_schedule(api: ScheduleApi, action: str, body: dict[str, Any]) -> None:
     created = api.create()
 
     response = api.post(created["schedule_id"], action, OTHER_TOKEN, **body)
 
-    assert response.status_code == 403, response.text
-    assert _error(response)["code"] == "forbidden"
-    assert api.get(created["schedule_id"]) == created
+    assert response.status_code == 200, response.text
 
 
 def test_another_actor_views_and_lists_a_schedule(api: ScheduleApi) -> None:
@@ -669,14 +669,14 @@ def test_another_actor_views_and_lists_a_schedule(api: ScheduleApi) -> None:
     assert api.client.get("/schedules", headers=other).json()["items"] == [created]
 
 
-def test_an_administrator_acts_on_a_schedule_of_another_owner_and_the_owner_stays(api: ScheduleApi) -> None:
+def test_an_administrator_re_enables_a_schedule_under_their_own_identity(api: ScheduleApi) -> None:
     created = api.create()
     schedule_id = created["schedule_id"]
 
     assert api.post(schedule_id, "pause", ADMIN_TOKEN).json()["state"] == "paused"
     assert api.post(schedule_id, "resume", ADMIN_TOKEN).json()["state"] == "active"
     changed = api.post(schedule_id, "change", ADMIN_TOKEN, cron="0 4 * * *").json()
-    assert (changed["cron"], changed["owner"]) == ("0 4 * * *", "owner")
+    assert (changed["cron"], changed["owner"]) == ("0 4 * * *", "admin")
     assert api.post(schedule_id, "delete", ADMIN_TOKEN).json()["state"] == "deleted"
 
 
@@ -765,7 +765,11 @@ def test_the_events_of_a_schedule_are_listed_by_its_related_resource(api: Schedu
     created = api.create()
     api.post(created["schedule_id"], "pause")
 
-    response = api.client.get("/events", headers=READ, params={"related": f"schedule:{created['schedule_id']}"})
+    response = api.client.get(
+        "/events",
+        headers={"Authorization": f"Bearer {ADMIN_TOKEN}"},
+        params={"related": f"schedule:{created['schedule_id']}"},
+    )
 
     assert response.status_code == 200, response.text
     assert [item["event_type"] for item in response.json()["items"]] == [
@@ -775,12 +779,10 @@ def test_the_events_of_a_schedule_are_listed_by_its_related_resource(api: Schedu
 
 
 def test_each_refused_request_writes_one_refused_event(api: ScheduleApi) -> None:
-    created = api.create()
-    schedule_id = created["schedule_id"]
+    api.create()
 
     api.client.post("/schedules", json=api.body(name="another"), headers=headers())
     api.client.post("/schedules", json=api.body(cron="0 2 * *", name="another"), headers=headers())
-    api.post(schedule_id, "pause", OTHER_TOKEN)
     api.post("s-" + "0" * 32, "pause")
 
     refused = [event for event in api.projection.audit_events() if event.event_type == "infrahub_sync.schedule.refused"]
@@ -788,7 +790,6 @@ def test_each_refused_request_writes_one_refused_event(api: ScheduleApi) -> None
     assert [(event.operation, event.outcome, event.actor) for event in refused] == [
         ("schedule-create", "refused-schedule-exists-for-configuration", api.account_id("owner")),
         ("schedule-create", "refused-schedule-cron-invalid", api.account_id("owner")),
-        ("schedule-pause", "refused-authorization", api.account_id("other")),
         ("schedule-pause", "refused-schedule-not-found", api.account_id("owner")),
     ]
     assert api.event_types().count("infrahub_sync.schedule.created") == 1
@@ -852,7 +853,7 @@ def test_a_credential_in_a_setting_is_refused_and_not_stored(api: ScheduleApi, f
 def _open_branch(api: ScheduleApi, schedule_id: str) -> dict[str, Any]:
     """Store a run with branch review that opened a proposed change, and return the open branch it leaves."""
     branch = "sync/from-netbox-nightly-20261117-a1b2c3"
-    run_id = api.scheduled_run(schedule_id, datetime(2026, 11, 17, 1, tzinfo=timezone.utc), branch=branch)
+    run_id = api.scheduled_run(schedule_id, datetime(2026, 11, 17, 1, tzinfo=UTC), branch=branch)
     row = api.projection.lookup_schedule_branch(run_id).value
     assert row is not None
     api.projection.update_schedule_branch(row.model_copy(update={"state": "open", "proposed_change_id": "pc-1"}))
@@ -881,13 +882,16 @@ def test_a_change_to_the_default_branch_answers_with_the_open_branch(api: Schedu
     assert changed.json()["open_branch"] == expected
 
 
-def test_a_schedule_that_writes_to_the_default_branch_is_created_when_approval_is_not_required(
+def test_create_default_branch_schedule_when_old_setting_is_set(
     api: ScheduleApi, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """User story 2, scenario 1: the write target is an explicit choice, and its runs have no branch row."""
-    monkeypatch.delenv(REQUIRE_APPROVAL_ENV, raising=False)
+    """The write target is an explicit choice, the removed approval setting is ignored, and runs have no branch row."""
+    monkeypatch.setenv("INFRAHUB_SYNC_REQUIRE_APPROVAL", "true")
 
-    created = api.create(write_target="default-branch")
+    response = api.client.post("/schedules", json=api.body(write_target="default-branch"), headers=headers())
+
+    assert response.status_code == 201, response.text
+    created = response.json()
 
     assert (created["state"], created["write_target"], created["write_when_left_out"]) == (
         "active",
@@ -896,7 +900,7 @@ def test_a_schedule_that_writes_to_the_default_branch_is_created_when_approval_i
     )
     assert created["open_branch"] is None
     assert api.orchestration.by_slug(created["schedule_id"]).active is True
-    run_id = api.scheduled_run(created["schedule_id"], datetime(2027, 1, 1, 1, tzinfo=timezone.utc))
+    run_id = api.scheduled_run(created["schedule_id"], datetime(2027, 1, 1, 1, tzinfo=UTC))
     assert api.projection.lookup_schedule_branch(run_id).value is None
     assert api.get(created["schedule_id"])["open_branch"] is None
 
@@ -947,3 +951,111 @@ def test_create_and_change_accept_a_version_stored_with_an_empty_credentials_blo
 
     assert changed.status_code == 200, changed.text
     assert changed.json()["cron"] == "30 3 * * *"
+
+
+# ---------------------------------------------------------------------------
+# A schedule whose runs are refused for their adapter (spec 031)
+# ---------------------------------------------------------------------------
+
+_START = datetime(2026, 11, 18, 1, tzinfo=UTC)
+
+
+def _end_sync(api: ScheduleApi, run_id: str, failure: dict[str, Any]) -> None:
+    """End the ``sync`` of a scheduled run as failed, with its failure record, as the worker does."""
+    assert api.projection.commit_claimed_execution(
+        run_id,
+        f"flow-{run_id}",
+        worker_id=WORKER_ID,
+        terminal_at=_START,
+        terminal_state="failed",
+        terminal_outcome="failed",
+        writeback=ExecutionFinishWriteback(
+            phase="sync-failed",
+            outcome="failed",
+            finished_at=_START,
+            summary={},
+            results={"sync_failure": {**failure, "flow_run_id": f"flow-{run_id}"}},
+        ),
+    )
+
+
+_REFUSAL = {
+    "failure_type": "adapter_unavailable",
+    "reason": "adapter-version-removed",
+    "adapter": {"name": "netbox", "version": "1.0.0"},
+}
+
+
+@pytest.mark.parametrize(("reason", "version"), [("adapter-version-removed", "1.0.0"), ("adapter-not-installed", None)])
+def test_the_resource_shows_that_the_schedule_waits_for_an_adapter_action(
+    api: ScheduleApi, reason: str, version: str | None
+) -> None:
+    """A cause of the repair list: an install repairs it (FR-026c, decision 2)."""
+    schedule_id = api.create()["schedule_id"]
+    run_id = api.scheduled_run(schedule_id, _START)
+
+    _end_sync(api, run_id, {**_REFUSAL, "reason": reason, "adapter": {"name": "netbox", "version": version}})
+
+    body = api.get(schedule_id)
+    assert body["waiting_for_adapter_action"] == {
+        "run_id": run_id,
+        "config_id": api.config_id,
+        "configuration_name": "from-netbox",
+        "reason": reason,
+        "adapter_name": "netbox",
+        "adapter_version": version,
+    }
+    assert body["refused_for_adapter"] is None
+    assert (body["state"], body["consecutive_failures"], body["last_run_id"]) == ("active", 0, run_id)
+    listed = api.client.get("/schedules", headers=READ).json()["items"]
+    assert [item["waiting_for_adapter_action"] for item in listed] == [body["waiting_for_adapter_action"]]
+    assert all("waiting_for_adapter_move" not in item for item in listed)
+
+
+def test_a_paused_schedule_does_not_wait_for_an_adapter_action(api: ScheduleApi) -> None:
+    schedule_id = api.create()["schedule_id"]
+    _end_sync(api, api.scheduled_run(schedule_id, _START), _REFUSAL)
+
+    paused = api.post(schedule_id, "pause")
+
+    assert paused.status_code == 200, paused.text
+    assert (paused.json()["waiting_for_adapter_action"], paused.json()["refused_for_adapter"]) == (None, None)
+
+
+@pytest.mark.parametrize(
+    "reason", ["adapter-unpack-dir-noexec", "adapter-checksum-mismatch", "adapter-version-not-validated", None]
+)
+def test_a_refusal_that_no_adapter_action_repairs_does_not_say_that_the_schedule_waits_for_one(
+    api: ScheduleApi, reason: str | None
+) -> None:
+    schedule_id = api.create()["schedule_id"]
+    run_id = api.scheduled_run(schedule_id, _START)
+
+    _end_sync(api, run_id, {**_REFUSAL, "reason": reason})
+
+    body = api.get(schedule_id)
+    assert body["waiting_for_adapter_action"] is None
+    assert body["refused_for_adapter"] == {
+        "run_id": run_id,
+        "config_id": api.config_id,
+        "configuration_name": "from-netbox",
+        "reason": reason,
+        "adapter_name": "netbox",
+        "adapter_version": "1.0.0",
+    }
+    assert body["consecutive_failures"] == 0
+
+
+def test_a_schedule_whose_last_run_failed_for_another_cause_does_not_wait_for_an_adapter_action(
+    api: ScheduleApi,
+) -> None:
+    schedule_id = api.create()["schedule_id"]
+    _end_sync(api, api.scheduled_run(schedule_id, _START), {"failure_type": "record_load_failed"})
+
+    body = api.get(schedule_id)
+
+    assert (body["waiting_for_adapter_action"], body["refused_for_adapter"], body["consecutive_failures"]) == (
+        None,
+        None,
+        1,
+    )

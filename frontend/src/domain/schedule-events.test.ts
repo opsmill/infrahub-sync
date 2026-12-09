@@ -58,12 +58,6 @@ describe("eventText", () => {
     ],
     [
       "start_skipped",
-      "skipped-approval-required",
-      "schedule-start",
-      "Start skipped: this Sync API requires an approved plan before a write to the default branch",
-    ],
-    [
-      "start_skipped",
       "skipped-owner-not-found",
       "schedule-start",
       "Start skipped: the owner's account is disabled or deleted",
@@ -86,12 +80,6 @@ describe("eventText", () => {
       "owner-not-found",
       "schedule-start",
       "Stopped: The account that owns this schedule is disabled or deleted.",
-    ],
-    [
-      "stopped",
-      "approval-required",
-      "schedule-start",
-      "Stopped: This schedule writes to the default branch, and this Sync API requires an approved plan before every write to the default branch.",
     ],
     [
       "stopped",
@@ -252,6 +240,23 @@ describe("eventText of a change", () => {
     expect(changed({ changes: [] })).toEqual({
       text: "Settings changed",
       detail: "No setting changed: each value sent was already set",
+    });
+  });
+
+  it("writes a change between plan only and plan and write, with no write target for a plan", () => {
+    expect(
+      changed({
+        changes: [
+          { field: "operation", before: "sync", after: "plan" },
+          { field: "write_target", before: "branch-review", after: null },
+        ],
+      })
+    ).toEqual({
+      text: "Settings changed",
+      changes: [
+        "Each run: plan and write → plan only",
+        "Write target: branch review → none, plan only",
+      ],
     });
   });
 

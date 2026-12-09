@@ -1,0 +1,84 @@
+---
+title: Update a sync configuration
+---
+
+import Tabs from '@theme/Tabs';
+import TabItem from '@theme/TabItem';
+
+A registered version of a sync configuration never changes. To change the mapping, you register a new version of the same configuration. A schedule keeps starting the version it names until you change it to the new one, so scheduled syncs use the new mapping only after that step.
+
+While setting up a sync, a team often changes its Infrahub schema, and you then change the mapping to match it. This page covers both triggers: a change you make to the mapping, and a change to the Infrahub schema.
+
+## Change the mapping
+
+The order of these steps matters: each one needs the one before it.
+
+1. Edit the file and register it as a new version of the same configuration.
+
+   <Tabs groupId="method" queryString>
+   <TabItem value="web" label="Web interface" default>
+
+   Open the page of the configuration and drop the file on **Add a version**. Select **Register** when the review step shows "Valid against branch B". See [Register and validate a sync configuration](./register-and-validate.mdx).
+
+   </TabItem>
+   <TabItem value="cli" label="CLI">
+
+   ```shell
+   infrahub-sync configs version CONFIG_ID package.yml --reason "update the device mapping"
+   ```
+
+   Do not use `configs register` for an edited file. It creates a separate configuration with a new `config_id`.
+
+   </TabItem>
+   </Tabs>
+
+2. Validate the new version against the branch that the sync writes to, and fix each finding by registering another version:
+
+   ```shell
+   infrahub-sync configs validate CONFIG_ID NEW_VERSION --branch BRANCH_NAME
+   ```
+
+3. Create a plan from the new version and read it. Set `--version` to the new version number. See [Run a sync](../plan-and-apply/running-a-sync.mdx#create-a-plan).
+
+   ```shell
+   infrahub-sync plan --config-id CONFIG_ID --version NEW_VERSION --reason "review the new mapping"
+   ```
+
+4. Change each schedule that uses the configuration to the new version.
+
+   <Tabs groupId="method" queryString>
+   <TabItem value="web" label="Web interface" default>
+
+   Open the page of the schedule and select **Change to version N**. The button appears when a newer version of the configuration is registered.
+
+   </TabItem>
+   <TabItem value="cli" label="CLI">
+
+   ```shell
+   infrahub-sync schedules change SCHEDULE --version NEW_VERSION
+   ```
+
+   </TabItem>
+   </Tabs>
+
+   While a schedule names an older version, `schedules list` and `schedules show` print `warning: a newer version of this configuration exists: <config_id> version <n>`.
+
+## After a change of the Infrahub schema
+
+A plan that was saved before the schema change is refused when you apply it, with the error `PlanSchemaChangedError`: the destination schema changed after the plan was saved. Create and review a new plan.
+
+To find out whether the mapping still fits the changed schema, validate the current version against the branch. If it reports findings, change the mapping as in the steps above.
+
+{/* TODO: state whether existing sync configurations need any other step after a schema change, because each sync reads the Infrahub schema when it starts, and that a mapping that no longer fits stops the sync with an error (INFP-652). Only the product capabilities page and the roadmap say this; a maintainer can confirm it and name the code. */}
+
+## Check the result
+
+Every schedule that uses the configuration names the new version, and `schedules list` prints no warning. Every plan you apply was created after the last schema change.
+
+Next:
+
+- [Register and validate a sync configuration](./register-and-validate.mdx), for the findings of a validation.
+- [Schedules](../automated-syncs/orchestration.mdx), for the other settings of a schedule.
+- [Resume an interrupted apply](../plan-and-apply/running-a-sync.mdx#resume-an-interrupted-apply), when applying stopped partway because the schema changed.
+
+{/* TODO: re-point the links to "Manage schedules" and "Recover a failed sync" when those pages exist. */}

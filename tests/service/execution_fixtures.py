@@ -11,7 +11,7 @@ Not a test module: no assertions live here.
 from __future__ import annotations
 
 import json
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from hashlib import sha256
 from itertools import count
 from pathlib import Path
@@ -28,6 +28,7 @@ from infrahub_sync.product_store.bundle import BUNDLE_MEDIA_TYPE, PLAN_CHECKPOIN
 from infrahub_sync.service import credential_client
 from infrahub_sync.service.checkpoints import publish_plan_checkpoint
 from infrahub_sync.service.settings import WorkerSettings
+from tests.helpers.write_account import write_account
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -52,11 +53,11 @@ def append_execution(
     """Reserve the receipt that owns this append, then append `link` through it."""
     ordinal = next(_ORDINAL)
     receipt_id = f"m-fixture-{ordinal}"
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     reserved, _created = projection.reserve_mutation(
         MutationReceipt(
             receipt_id=receipt_id,
-            actor="owner",
+            actor=write_account(projection) if link.purpose in _WRITE_PURPOSES else "owner",
             key_digest=sha256(f"fixture-key-{ordinal}".encode()).hexdigest(),
             operation=link.purpose,
             target_run_id=run_id,

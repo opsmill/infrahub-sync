@@ -1,10 +1,11 @@
 from __future__ import annotations
 
 import ipaddress
+import os
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from functools import lru_cache
 from inspect import signature
 from typing import TYPE_CHECKING, Any, TypeAlias
@@ -28,7 +29,7 @@ from infrahub_sync import (
     SyncConfig,
 )
 from infrahub_sync.cache.cursors import CursorState, CursorTier
-from infrahub_sync.configuration.capabilities import infrahub_parallel_read_kinds
+from infrahub_sync.configuration.capabilities import INFRAHUB_PAGINATION_SIZE, infrahub_positive_int_setting
 from infrahub_sync.configuration.credentials import (
     is_registered_context,
     pin_infrahub_sdk_authority,
@@ -76,7 +77,9 @@ logger = structlog.get_logger(__name__)
 
 # SDK 1.24 added exact field selection. Older SDKs retain the additive query.
 _SDK_SUPPORTS_ONLY = "only" in signature(InfrahubClientSync.all).parameters
-_MAX_PAGE_READERS = 4
+# A parallel read fetches the pages of a kind at the same time, at most `max_concurrent_execution`
+# at once (the SDK default is 5).
+_SDK_SUPPORTS_PARALLEL = "parallel" in signature(InfrahubClientSync.all).parameters
 
 
 def resolved_endpoint(settings: Mapping[str, Any], branch: str | None) -> tuple[str | None, str | None]:
@@ -109,10 +112,36 @@ def infrahub_sdk_config(settings: Mapping[str, Any], *, url: str, token: str, br
     verify_ssl = settings.get("verify_ssl")
     if verify_ssl is not None:
         sdk_config["tls_insecure"] = not verify_ssl
+    sdk_config.update(_page_read_config(settings))
     if is_registered_context(settings):
         # Direct use keeps the SDK's `INFRAHUB_*` fallbacks; a registered package does not.
         sdk_config = pin_infrahub_sdk_authority(sdk_config)
     return sdk_config
+
+
+def _page_read_config(settings: Mapping[str, Any]) -> dict[str, int]:
+    """Return the SDK configuration of the page size and of the number of pages read at the same time.
+
+    A setting takes precedence over the SDK's environment variable (INFRAHUB_PAGINATION_SIZE,
+    INFRAHUB_MAX_CONCURRENT_EXECUTION), which takes precedence over the default: a page size of
+    500, and the SDK's concurrency of 5. An empty INFRAHUB_PAGINATION_SIZE is left for the SDK
+    to refuse. A registered package's address and credentials do not follow this rule: no
+    environment variable replaces them.
+
+    Raises:
+        ValueError: a setting is not an integer of at least 1.
+    """
+    config: dict[str, int] = {}
+    pagination_size = infrahub_positive_int_setting("pagination_size", settings.get("pagination_size"))
+    if pagination_size is not None:
+        config["pagination_size"] = pagination_size
+    # The SDK reads its variables in any letter case (pydantic settings, `case_sensitive=False`).
+    elif not any(name.upper() == "INFRAHUB_PAGINATION_SIZE" for name in os.environ):
+        config["pagination_size"] = INFRAHUB_PAGINATION_SIZE
+    concurrency = infrahub_positive_int_setting("max_concurrent_execution", settings.get("max_concurrent_execution"))
+    if concurrency is not None:
+        config["max_concurrent_execution"] = concurrency
+    return config
 
 
 # GraphQL filter kwarg for timestamp-based incremental queries.
@@ -932,7 +961,7 @@ def _edge_last_change(edge: RelatedNodeSync) -> LastChange:
 _FRACTIONAL_SECONDS = re.compile(r"(?<=:\d\d)\.(\d+)")
 
 # The key of a missing or unparsable `updated_at`: before every recorded change.
-_EARLIEST = (datetime.min.replace(tzinfo=timezone.utc), 0)
+_EARLIEST = (datetime.min.replace(tzinfo=UTC), 0)
 
 
 def _change_time(change: LastChange) -> tuple[datetime, int]:
@@ -954,7 +983,7 @@ def _change_time(change: LastChange) -> tuple[datetime, int]:
         parsed = datetime.fromisoformat(text)
     except ValueError:
         return _EARLIEST
-    return (parsed if parsed.tzinfo is not None else parsed.replace(tzinfo=timezone.utc), int(fraction[6:9]))
+    return (parsed if parsed.tzinfo is not None else parsed.replace(tzinfo=UTC), int(fraction[6:9]))
 
 
 def _latest_change(changes: Iterable[LastChange]) -> LastChange:
@@ -1005,7 +1034,6 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):
     # Cache state: absent means hydration has not been attempted; None means
     # one attempt was exhausted; a string is the resolved DiffSync identity.
     _peer_unique_ids: dict[tuple[str, str], str | None]
-    parallel_read_kinds: frozenset[str] = frozenset()
 
     def __init__(
         self,
@@ -1035,12 +1063,7 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):
 
         sdk_config = infrahub_sdk_config(settings, url=infrahub_url, token=infrahub_token, branch=infrahub_branch)
         self.client = InfrahubClientSync(address=infrahub_url, config=Config(**sdk_config))
-        if target == "destination" and "parallel_read_kinds" in settings:
-            self.parallel_read_kinds = infrahub_parallel_read_kinds(
-                settings, (model.name for model in config.schema_mapping)
-            )
-            if self.parallel_read_kinds and _SDK_SUPPORTS_ONLY:
-                self.client.max_concurrent_execution = min(self.client.max_concurrent_execution, _MAX_PAGE_READERS)
+        # `parallel_read_kinds` of 3.0.0a7 has no effect: a valid list registers and is ignored.
 
         # Parsed here, resolved against the destination by `resolve_lineage` at the start of
         # each plan and each apply. Nothing is read from the destination for lineage now.
@@ -1297,11 +1320,7 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):
             raise NotImplementedError(msg)
 
         fields = identifier_and_attribute_fields(model_cls)
-        nodes = self.client.all(
-            kind=model_name,
-            include=fields or None,
-            populate_store=False,
-        )
+        nodes = self._read_all(model_name, include=fields or None, populate_store=False)
         for node in nodes:
             payload = self.infrahub_node_to_diffsync(node=node)
             yield model_cls(**payload).get_unique_id()
@@ -1351,19 +1370,41 @@ class InfrahubAdapter(DiffSyncMixin, Adapter):
         self, kind: str, model: type[InfrahubModel], mapped: dict[str, MappedFields]
     ) -> list[InfrahubNodeSync]:
         fields = identifier_and_attribute_fields(model)
-        schema = self.schema.get(kind) if self.target == "destination" else None
-        selection = _field_selection(schema, fields)
+        # On the source as on the destination: the source's filters and transforms read the
+        # converted record, so the read needs no field beyond those the mapping converts.
+        selection = _field_selection(self.schema.get(kind), fields)
         relationships: list[tuple[RelationshipSchemaAPI, MainSchemaTypesAPI]] = []
         if "only" in selection:
             attributes, relationships = self._mapped_fields(kind, mapped)
             # Conversion and edge metadata also read mapped components outside the DiffSync attributes.
             selection["only"] = list(dict.fromkeys([*fields, *attributes, *(rel.name for rel, _ in relationships)]))
-            if kind in self.parallel_read_kinds and self.client.max_concurrent_execution > 1:
-                selection["parallel"] = True
-        nodes = self.client.all(kind=kind, populate_store=True, include_metadata=self.metadata_read, **selection)
+        nodes = self._read_all(kind, populate_store=True, include_metadata=self.metadata_read, **selection)
         if relationships:
             self._load_missing_peers(nodes, relationships)
         return nodes
+
+    @property
+    def parallel_reads(self) -> bool:
+        """Whether a full read fetches its pages in parallel: `max_concurrent_execution` above 1."""
+        return _SDK_SUPPORTS_PARALLEL and self.client.max_concurrent_execution > 1
+
+    def _read_all(self, kind: str, **kwargs: Any) -> list[InfrahubNodeSync]:
+        """Read every node of `kind`, with its pages in parallel when `parallel_reads` is set.
+
+        The one full read of the adapter, on both sides. The SDK yields the pages in their order, so
+        a parallel read returns the nodes in the same order as a sequential one. A parallel read
+        ignores `limit` and `offset` and fetches every page (opsmill/infrahub-sdk-python#1583), so
+        this method refuses them.
+
+        Raises:
+            ValueError: `limit` or `offset` was given for a parallel read.
+        """
+        if not self.parallel_reads:
+            return self.client.all(kind=kind, **kwargs)
+        if kwargs.get("limit") is not None or kwargs.get("offset") is not None:
+            msg = "A parallel read of Infrahub nodes cannot use limit or offset"
+            raise ValueError(msg)
+        return self.client.all(kind=kind, **kwargs, parallel=True)
 
     def _load_missing_peers(
         self,

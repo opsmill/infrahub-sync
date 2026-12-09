@@ -22,7 +22,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from pathlib import Path
 from types import SimpleNamespace
@@ -54,6 +54,7 @@ from infrahub_sync.product_store import (
     ProductRun,
     local_product_projection,
 )
+from infrahub_sync.product_store.claim_proof import ReleaseClaim, current_claim_proof, verifier
 from infrahub_sync.service import flow as service_flow
 from infrahub_sync.service.app import create_app
 from infrahub_sync.service.apply_progress import StoreApplyProgressObserver
@@ -67,9 +68,9 @@ from infrahub_sync.service.service import (
     RunService,
     _PlanLayoutCache,  # noqa: PLC2701  # the cache under test
 )
-from infrahub_sync.service.settings import REQUIRE_APPROVAL_ENV
 from tests.configuration.validation_packages import DESTINATION_CREDENTIAL, SOURCE_CREDENTIAL, package
 from tests.helpers.stored_credentials import create_stored_credential_names
+from tests.helpers.write_account import write_account
 from tests.plan.artifact_fixtures import CONFIG_VERSION, operation_record, write_artifact
 from tests.service.accounts import account_identifier, seed_accounts
 from tests.service.execution_fixtures import bind_granting_guard
@@ -176,13 +177,12 @@ def _latest_flow_run_id(projection: ProductProjection, run_id: str) -> str:
     return run.prefect_executions[-1].flow_run_id
 
 
-def _interrupted_run(  # noqa: PLR0913  # pylint: disable=too-many-arguments
+def _interrupted_run(
     api: _API,
     *,
     total: int = _TOTAL,
     marker: int | None = _MARKER,
     left_out: int = 0,
-    approve: bool = False,
     automatic_resume: bool = False,
 ) -> str:
     """A planned run whose apply saved `marker` and was then interrupted by the liveness monitor.
@@ -193,14 +193,7 @@ def _interrupted_run(  # noqa: PLR0913  # pylint: disable=too-many-arguments
     client, projection, _orchestration = api
     run_id = _create(client).json()["run"]["run_id"]
     _publish_plan(projection, run_id, total=total, left_out=left_out)
-    if approve:
-        _finish_planned(projection, run_id)
     _settle_open_executions(projection, run_id)
-    if approve:
-        approved = client.post(
-            f"/runs/{run_id}/approve", headers=_headers("approve-key"), json={"expected_checksum": _CHECKSUM}
-        )
-        assert approved.status_code == 200, approved.json()
     applied = client.post(
         f"/runs/{run_id}/apply",
         headers=_headers("apply-key"),
@@ -218,12 +211,12 @@ def _interrupted_run(  # noqa: PLR0913  # pylint: disable=too-many-arguments
                     position=marker,
                     operation_id=_operation_id(marker),
                     total=total,
-                    saved_at=datetime(2026, 11, 12, 10, 15, tzinfo=timezone.utc),
+                    saved_at=datetime(2026, 11, 12, 10, 15, tzinfo=UTC),
                 ),
             )
             == "saved"
         )
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     record = (
         AutomaticResume(
             run_id=run_id,
@@ -244,20 +237,20 @@ def _interrupted_run(  # noqa: PLR0913  # pylint: disable=too-many-arguments
 
 
 def _finish_planned(projection: ProductProjection, run_id: str) -> None:
-    """Finish the plan stage with phase `planned`, as its worker does, so the run can be approved."""
+    """Finish the plan stage with phase `planned`, as its worker does."""
     flow_run_id = _latest_flow_run_id(projection, run_id)
     assert projection.claim_execution(run_id, flow_run_id, worker_id=_PLAN_WORKER_ID)
     assert projection.commit_claimed_execution(
         run_id,
         flow_run_id,
         worker_id=_PLAN_WORKER_ID,
-        terminal_at=datetime.now(timezone.utc),
+        terminal_at=datetime.now(UTC),
         terminal_state="completed",
         terminal_outcome="succeeded",
         writeback=ExecutionFinishWriteback(
             phase="planned",
             outcome="planned",
-            finished_at=datetime.now(timezone.utc),
+            finished_at=datetime.now(UTC),
             summary={"sync_name": "registered-inventory"},
             results={"plan": {"outcome": "planned"}},
         ),
@@ -337,7 +330,7 @@ def test_an_accepted_resume_adds_an_execution_and_records_actor_time_and_reason(
     client, projection, orchestration = service_api
     run_id = _interrupted_run(service_api)
     _verified(service_api, run_id)
-    before = datetime.now(timezone.utc)
+    before = datetime.now(UTC)
 
     response = _resume(client, run_id, reason=reason) if reason is not None else _resume(client, run_id)
 
@@ -425,7 +418,7 @@ def test_a_resume_of_a_cancelled_run_is_refused_with_run_not_resumable(service_a
             registry_version=version.registry_version,
             package_checksum=version.package_checksum,
             actor=account_identifier(projection, "owner"),
-            started_at=datetime.now(timezone.utc),
+            started_at=datetime.now(UTC),
             phase="cancelled",
         )
     )
@@ -498,169 +491,18 @@ def test_a_resume_of_a_plan_that_leaves_out_records_needs_the_confirmation(servi
     assert _resume_outcomes(projection, run_id) == ["refused-left-out-not-confirmed", "accepted"]
 
 
-def test_a_site_that_requires_approval_refuses_a_resume_of_a_run_with_no_approval(
-    service_api: _API, monkeypatch: pytest.MonkeyPatch
-) -> None:
+@pytest.mark.parametrize(("token", "actor"), [(OTHER_TOKEN, "other"), (ADMIN_TOKEN, "admin")])
+def test_another_account_and_an_administrator_resume_the_run(service_api: _API, token: str, actor: str) -> None:
     client, projection, orchestration = service_api
     run_id = _interrupted_run(service_api)
     _verified(service_api, run_id)
-    monkeypatch.setenv(REQUIRE_APPROVAL_ENV, "true")
 
-    response = _resume(client, run_id)
+    accepted = _resume(client, run_id, key=f"{actor}-key", token=token)
 
-    assert response.status_code == 409
-    assert _error_code(response) == "approval-required"
-    assert _resume_submissions(orchestration) == []
-    assert _resume_outcomes(projection, run_id) == ["refused-approval-required"]
-
-
-def test_a_site_that_requires_approval_refuses_a_resume_of_another_checksum_than_the_approved_one(
-    service_api: _API, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    client, projection, _orchestration = service_api
-    run_id = _interrupted_run(service_api, approve=True)
-    _verified(service_api, run_id)
-    monkeypatch.setenv(REQUIRE_APPROVAL_ENV, "true")
-
-    # The approval check comes before the checksum check, as for `apply`.
-    refused = _resume(client, run_id, key="resume-other", expected_checksum=_OTHER_CHECKSUM)
-    accepted = _resume(client, run_id, key="resume-approved")
-
-    assert refused.status_code == 409
-    assert _error_code(refused) == "approval-checksum-mismatch"
     assert accepted.status_code == 202, accepted.json()
-    assert _resume_outcomes(projection, run_id) == ["refused-approval-required", "accepted"]
-
-
-def _approve(client: TestClient, run_id: str, key: str = "approve-after-interruption", **body: object) -> Response:
-    request = {"expected_checksum": _CHECKSUM, **body}
-    return client.post(f"/runs/{run_id}/approve", headers=_headers(key), json=request)
-
-
-@pytest.mark.parametrize("operation", ["apply", "sync"])
-def test_an_interrupted_run_that_was_never_approved_is_approved_and_then_resumed(
-    service_api: _API, monkeypatch: pytest.MonkeyPatch, operation: str
-) -> None:
-    """Spec 016 FR-019: the approval-required refusal names `approve`, and `approve` accepts the run."""
-    client, projection, orchestration = service_api
-    run_id = _interrupted_run(service_api) if operation == "apply" else _interrupted_sync_run(service_api)
-    _verified(service_api, run_id)
-    monkeypatch.setenv(REQUIRE_APPROVAL_ENV, "true")
-
-    refused = _resume(client, run_id, key="resume-unapproved")
-    approved = _approve(client, run_id)
-    accepted = _resume(client, run_id, key="resume-approved")
-
-    assert refused.status_code == 409
-    assert _error_code(refused) == "approval-required"
-    assert f"infrahub-sync approve {run_id} --expected-checksum {_CHECKSUM}" in refused.json()["error"]["message"]
-    assert approved.status_code == 200, approved.json()
-    assert approved.json()["run"]["approval"]["plan_checksum"] == _CHECKSUM
-    assert approved.json()["run"]["phase"] == "interrupted"
-    assert accepted.status_code == 202, accepted.json()
+    assert accepted.json()["resumes"][0]["actor"] == actor
     assert len(_resume_submissions(orchestration)) == 1
-    assert _resume_outcomes(projection, run_id) == ["refused-approval-required", "accepted"]
-
-
-def test_an_approval_of_an_interrupted_run_needs_the_checksum_of_its_saved_plan(service_api: _API) -> None:
-    client, projection, _orchestration = service_api
-    run_id = _interrupted_run(service_api)
-
-    response = _approve(client, run_id, expected_checksum=_OTHER_CHECKSUM)
-
-    assert response.status_code == 409
-    assert _error_code(response) == "checksum-mismatch"
-    stored = projection.lookup_run(run_id).value
-    assert stored is not None
-    assert stored.approval is None
-
-
-def test_an_approval_recorded_before_the_interruption_stays_valid_for_the_resume(
-    service_api: _API, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A second approval is refused with the existing one, which still admits the resume."""
-    client, projection, _orchestration = service_api
-    run_id = _interrupted_run(service_api, approve=True)
-    _verified(service_api, run_id)
-    monkeypatch.setenv(REQUIRE_APPROVAL_ENV, "true")
-
-    again = _approve(client, run_id)
-    accepted = _resume(client, run_id)
-
-    assert again.status_code == 409
-    assert _error_code(again) == "already-approved"
-    assert again.json()["error"]["details"]["approval"]["plan_checksum"] == _CHECKSUM
-    assert accepted.status_code == 202, accepted.json()
     assert _resume_outcomes(projection, run_id) == ["accepted"]
-
-
-def test_an_interrupted_run_is_not_approvable_while_its_verify_runs(service_api: _API) -> None:
-    client, projection, _orchestration = service_api
-    run_id = _interrupted_run(service_api)
-    verify = client.post(f"/runs/{run_id}/verify", headers=_headers("verify-running"), json={})
-    assert verify.status_code == 202, verify.json()
-
-    response = _approve(client, run_id)
-
-    assert response.status_code == 409
-    assert _error_code(response) == "run-not-approvable"
-    assert "a verify execution is in progress" in response.json()["error"]["message"]
-    stored = projection.lookup_run(run_id).value
-    assert stored is not None
-    assert stored.approval is None
-
-
-def test_a_resumed_run_that_ended_applied_is_not_approvable(service_api: _API) -> None:
-    """Approval accepts only a planned or a resumable run; an applied run is neither."""
-    client, projection, _orchestration = service_api
-    run_id = _create(client).json()["run"]["run_id"]
-    _publish_plan(projection, run_id, total=_TOTAL)
-    _finish_planned(projection, run_id)
-    applied = client.post(
-        f"/runs/{run_id}/apply",
-        headers=_headers("apply-to-end"),
-        json={"expected_checksum": _CHECKSUM, "confirm_writes": True},
-    )
-    assert applied.status_code == 202, applied.json()
-    flow_run_id = _latest_flow_run_id(projection, run_id)
-    assert projection.claim_execution(run_id, flow_run_id, worker_id=_WORKER_ID)
-    assert projection.commit_claimed_execution(
-        run_id,
-        flow_run_id,
-        worker_id=_WORKER_ID,
-        terminal_at=datetime.now(timezone.utc),
-        terminal_state="completed",
-        terminal_outcome="succeeded",
-        writeback=ExecutionFinishWriteback(
-            phase="applied",
-            outcome="applied",
-            finished_at=datetime.now(timezone.utc),
-            summary={"sync_name": "registered-inventory"},
-            results={},
-        ),
-    )
-
-    response = _approve(client, run_id)
-
-    assert response.status_code == 409
-    assert _error_code(response) == "run-not-approvable"
-    assert "'applied'" in response.json()["error"]["message"]
-
-
-def test_only_the_runs_actor_or_an_administrator_may_resume_it(service_api: _API) -> None:
-    client, projection, orchestration = service_api
-    run_id = _interrupted_run(service_api)
-    _verified(service_api, run_id)
-
-    forbidden = _resume(client, run_id, key="other-key", token=OTHER_TOKEN)
-    accepted = _resume(client, run_id, key="admin-key", token=ADMIN_TOKEN)
-
-    assert forbidden.status_code == 403
-    assert _error_code(forbidden) == "forbidden"
-    assert accepted.status_code == 202, accepted.json()
-    assert accepted.json()["resumes"][0]["actor"] == "admin"
-    assert len(_resume_submissions(orchestration)) == 1
-    assert _resume_outcomes(projection, run_id) == ["refused-authorization", "accepted"]
 
 
 # --- an interrupted `sync` run (user story 3, FR-017) ----------------------------------------
@@ -702,7 +544,7 @@ def _interrupted_sync_run(api: _API) -> str:
                 position=_MARKER,
                 operation_id=_operation_id(_MARKER),
                 total=_TOTAL,
-                saved_at=datetime(2026, 11, 12, 10, 15, tzinfo=timezone.utc),
+                saved_at=datetime(2026, 11, 12, 10, 15, tzinfo=UTC),
             ),
         )
         == "saved"
@@ -760,13 +602,13 @@ def test_a_sync_run_that_failed_in_its_plan_part_is_refused_with_run_not_resumab
         run_id,
         flow_run_id,
         worker_id=_WORKER_ID,
-        terminal_at=datetime.now(timezone.utc),
+        terminal_at=datetime.now(UTC),
         terminal_state="failed",
         terminal_outcome="failed",
         writeback=ExecutionFinishWriteback(
             phase="sync-failed",
             outcome="failed",
-            finished_at=datetime.now(timezone.utc),
+            finished_at=datetime.now(UTC),
             summary={"failed_stage": "sync"},
             results={"sync_failure": {"error_type": "AdapterLoadError"}},
         ),
@@ -890,13 +732,13 @@ def test_a_verify_of_a_sync_stopped_after_its_plan_still_reads_the_plan_first(
         run_id,
         flow_run_id,
         worker_id=_WORKER_ID,
-        terminal_at=datetime.now(timezone.utc),
+        terminal_at=datetime.now(UTC),
         terminal_state="completed",
         terminal_outcome="succeeded",
         writeback=ExecutionFinishWriteback(
             phase="planned",
             outcome="planned",
-            finished_at=datetime.now(timezone.utc),
+            finished_at=datetime.now(UTC),
             summary={"sync_name": "registered-inventory"},
             results={"sync": {"outcome": "planned"}},
             release_write_admission=True,
@@ -997,11 +839,11 @@ def test_the_window_after_a_successful_save_counts_500_commits_not_positions(
 # --- the worker and the engine ----------------------------------------------------------------
 
 
-def _receipt(run_id: str, name: str, operation: str) -> MutationReceipt:
-    now = datetime.now(timezone.utc)
+def _receipt(projection: ProductProjection, run_id: str, name: str, operation: str) -> MutationReceipt:
+    now = datetime.now(UTC)
     return MutationReceipt(
         receipt_id=f"m-{name}",
-        actor="owner",
+        actor=write_account(projection),
         key_digest=sha256(f"{name}:{run_id}".encode()).hexdigest(),
         operation=operation,
         target_run_id=run_id,
@@ -1015,7 +857,9 @@ def _receipt(run_id: str, name: str, operation: str) -> MutationReceipt:
     )
 
 
-def _start(projection: ProductProjection, run_id: str, receipt: MutationReceipt, purpose: str) -> str:
+def _start(
+    projection: ProductProjection, run_id: str, receipt: MutationReceipt, purpose: str, *, claim: bool = True
+) -> str:
     """Append, answer and claim the receipt's execution, as the Sync API and the worker do."""
     flow_run_id = f"flow-{receipt.receipt_id}"
     projection.add_prefect_execution(
@@ -1027,7 +871,8 @@ def _start(projection: ProductProjection, run_id: str, receipt: MutationReceipt,
     projection.complete_mutation(
         receipt.receipt_id, response_status=202, response_body={"accepted": True}, flow_run_id=flow_run_id
     )
-    assert projection.claim_execution(run_id, flow_run_id, worker_id=_WORKER_ID)
+    if claim:
+        assert projection.claim_execution(run_id, flow_run_id, worker_id=_WORKER_ID)
     return flow_run_id
 
 
@@ -1043,7 +888,7 @@ def _store_run(tmp_path: Path, run_id: str) -> ProductProjection:
             registry_version=version.registry_version,
             package_checksum=version.package_checksum,
             actor="owner",
-            started_at=datetime.now(timezone.utc),
+            started_at=datetime.now(UTC),
             phase="accepted",
             summary={"sync_name": "inventory"},
         )
@@ -1055,30 +900,30 @@ def _store_run(tmp_path: Path, run_id: str) -> ProductProjection:
 
 def _admit_apply(projection: ProductProjection, run_id: str, purpose: str = "apply") -> str:
     """Admit and claim the run's write execution: an `apply`, or a `sync` (user story 3)."""
-    reserved, _created = projection.reserve_mutation(_receipt(run_id, purpose, purpose), admit_write=True)
+    reserved, _created = projection.reserve_mutation(_receipt(projection, run_id, purpose, purpose), admit_write=True)
     assert reserved.state == "reserved"
     return _start(projection, run_id, reserved, purpose)
 
 
 def _pass_verify(projection: ProductProjection, run_id: str) -> None:
-    reserved, _created = projection.reserve_mutation(_receipt(run_id, "verify", "verify"))
+    reserved, _created = projection.reserve_mutation(_receipt(projection, run_id, "verify", "verify"))
     assert reserved.state == "reserved"
     flow_run_id = _start(projection, run_id, reserved, "verify")
     assert projection.commit_claimed_execution(
         run_id,
         flow_run_id,
         worker_id=_WORKER_ID,
-        terminal_at=datetime.now(timezone.utc),
+        terminal_at=datetime.now(UTC),
         terminal_state="completed",
         terminal_outcome="succeeded",
         writeback=ExecutionMergeWriteback(results={"verification": {"outcome": "verified"}}),
     )
 
 
-def _admit_resume(projection: ProductProjection, run_id: str, name: str = "resume") -> str:
-    reserved, _created = projection.reserve_resume(run_id, _receipt(run_id, name, "resume"))
+def _admit_resume(projection: ProductProjection, run_id: str, name: str = "resume", *, claim: bool = True) -> str:
+    reserved, _created = projection.reserve_resume(run_id, _receipt(projection, run_id, name, "resume"))
     assert reserved.state == "reserved", reserved.response_body
-    return _start(projection, run_id, reserved, "resume")
+    return _start(projection, run_id, reserved, "resume", claim=claim)
 
 
 class _KillableDestination:
@@ -1191,11 +1036,11 @@ def test_an_interrupted_apply_resumes_after_its_marker_and_the_run_ends_applied(
         run_id,
         resume_flow_run_id,
         worker_id=_WORKER_ID,
-        terminal_at=datetime.now(timezone.utc),
+        terminal_at=datetime.now(UTC),
         terminal_state="completed",
         terminal_outcome="succeeded",
         writeback=ExecutionFinishWriteback(
-            phase="applied", outcome="applied", finished_at=datetime.now(timezone.utc), summary={}, results={}
+            phase="applied", outcome="applied", finished_at=datetime.now(UTC), summary={}, results={}
         ),
     )
 
@@ -1367,7 +1212,13 @@ def test_a_destination_not_found_on_an_id_keyed_update_stops_the_resume_and_name
 # --- the `resume` stage of the service worker -----------------------------------------------
 
 
-def _instance(configuration: Any, *, directory: str, resolve_source_credentials: bool = True) -> SimpleNamespace:  # noqa: ANN401
+def _instance(
+    configuration: Any,  # noqa: ANN401
+    *,
+    directory: str,
+    resolve_source_credentials: bool = True,
+    **_declarations: object,
+) -> SimpleNamespace:
     del directory
     # A resume never reads the source, so it never resolves a source credential (FR-010).
     assert resolve_source_credentials is False
@@ -1390,16 +1241,18 @@ def resume_worker(
             run_id,
             apply_flow_run_id,
             ApplyProgress(
-                position=_MARKER, operation_id=_operation_id(_MARKER), total=_TOTAL, saved_at=datetime.now(timezone.utc)
+                position=_MARKER, operation_id=_operation_id(_MARKER), total=_TOTAL, saved_at=datetime.now(UTC)
             ),
         )
         == "saved"
     )
     assert projection.interrupt_execution(run_id, apply_flow_run_id)
     _pass_verify(projection, run_id)
-    resume_flow_run_id = _admit_resume(projection, run_id)
+    resume_flow_run_id = _admit_resume(projection, run_id, claim=False)
     monkeypatch.setattr(service_flow, "_runtime", lambda: projection)
-    monkeypatch.setattr(service_flow, "_claim_current_execution", lambda *_args: (resume_flow_run_id, _WORKER_ID))
+    monkeypatch.setenv("PREFECT__WORKER_ID", _WORKER_ID)
+    monkeypatch.setattr(service_flow, "_prefect_flow_run_id", lambda: resume_flow_run_id)
+    monkeypatch.setattr(service_flow, "_require_current_worker_identity", lambda *_args: None)
     bind_granting_guard(monkeypatch, service_flow)
     monkeypatch.setattr(service_flow, "_run_logger", lambda: (logging.getLogger("test-resume"), False))
     monkeypatch.setattr(service_flow, "resolve_runtime_instance", _instance)
@@ -1438,6 +1291,10 @@ def test_the_resume_stage_applies_from_the_runs_position_and_settles_the_run(
 
     def apply(instance: object, **kwargs: Any) -> RunResult:  # noqa: ANN401
         del instance
+        proof = current_claim_proof()
+        assert proof is not None
+        claim = ReleaseClaim(run_id, _WORKER_ID, verifier(proof), resume_flow_run_id)
+        assert projection.authorize_credential_release(claim)
         calls.append(kwargs)
         return RunResult(
             sync_name="inventory",
@@ -1572,7 +1429,10 @@ def takeover_api(tmp_path: Path) -> _TakeOverAPI:
     projection = local_product_projection(tmp_path.resolve())
     resolver = seed_accounts(
         projection,
-        {"owner": {"token": OWNER_TOKEN}, "admin": {"token": ADMIN_TOKEN, "administrator": True}},
+        {
+            "owner": {"token": OWNER_TOKEN},
+            "admin": {"token": ADMIN_TOKEN, "administrator": True},
+        },
         environment_token=True,
     ).resolver
     orchestration = _FakeOrchestration()
@@ -1596,7 +1456,7 @@ def _move_row(projection: ProductProjection, run_id: str, to_state: AutomaticRes
         row.interrupted_flow_run_id,
         from_state=row.state,
         to_state=to_state,
-        updated_at=datetime.now(timezone.utc),
+        updated_at=datetime.now(UTC),
         **fields,
     )
 

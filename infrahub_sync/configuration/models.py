@@ -47,7 +47,9 @@ A source or destination block names one with ``credential``; the stored credenti
 Sync API use the same pattern, so a name a block can declare is a name the API can store.
 """
 CREDENTIAL_SETTING_NAMES = frozenset({"api_key", "auth", "password", "token", "username"})
-"""Every setting a bundled adapter declares as credential-bearing.
+"""Every setting that the Infrahub adapter or a maintained source adapter declares as credential-bearing.
+
+The Microsoft Graph adapter is the exception: parsing does not refuse its ``client_secret``.
 
 A block that names a stored credential receives these values from it, so it may not also
 declare them in ``settings``. Kept here rather than read from the adapter capabilities, which
@@ -226,9 +228,10 @@ def _raise_unsupported_adapter_spec(*, location: str) -> None:
 def _require_installed_adapter_spec(value: Any, *, location: str) -> None:
     """Refuse a declared source adapter a registered worker could not safely resolve.
 
-    Registered execution resolves through installed-only loading, so a declaration is
-    admitted when it names a dotted import target or an entry point and refused when it
-    names anything on a filesystem.
+    A declaration is admitted when it names a dotted import target or an entry point, and
+    refused when it names anything on a filesystem. Validation refuses every declared
+    adapter with `adapter-override-not-supported`, and since spec 031 (T073) no run
+    resolves one.
     """
     if type(value) is not str or _INSTALLED_ADAPTER_SPEC.fullmatch(value) is None:  # pylint: disable=unidiomatic-typecheck
         _raise_unsupported_adapter_spec(location=location)
@@ -268,9 +271,10 @@ def _require_strict_model(value: Any, model: type[BaseModel], *, location: str) 
     if model is SyncConfig and value.get("adapters_path") is not None:
         _raise_unsupported_declared_fields(location=location, fields=("adapters_path",))
     if model is SyncAdapter and value.get("adapter") is not None:
-        # The source may name an installed adapter; the destination may not, because the
+        # Parsing lets the source name an installed adapter; validation then refuses it with
+        # `adapter-override-not-supported`. The destination may not name one, because the
         # destination owns the schema-discovery and saved-plan write seams this release
-        # qualifies only for the bundled Infrahub adapter.
+        # qualifies only for the Infrahub adapter of the Sync package.
         if location != _SOURCE_LOCATION:
             _raise_unsupported_declared_fields(location=location, fields=("adapter",))
         _require_installed_adapter_spec(value["adapter"], location=f"{location}.adapter")

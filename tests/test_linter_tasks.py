@@ -59,27 +59,12 @@ def test_ruff_tasks_run_from_the_repository_root(
     assert commands == [expected_command]
 
 
-def test_ty_check_command_excludes_service_on_python_310() -> None:
-    assert linter._ty_check_command(3, 10) == (
-        "uv run ty check --exclude infrahub_sync/service --exclude tests/service "
-        "--exclude infrahub_sync/testcontainers --exclude tests/testcontainers ."
-    )
+def test_ty_check_command_checks_every_tree() -> None:
+    assert linter._ty_check_command() == "uv run ty check ."
 
 
-def test_ty_check_command_checks_service_on_supported_python() -> None:
-    assert linter._ty_check_command(3, 11) == "uv run ty check ."
-    assert linter._ty_check_command(3, 13) == "uv run ty check ."
-
-
-def test_pylint_command_excludes_service_on_python_310() -> None:
-    assert linter._pylint_command(3, 10) == (
-        "pylint --output-format=json2 --ignore-paths='^infrahub_sync/(service|testcontainers)/' infrahub_sync/"
-    )
-
-
-def test_pylint_command_checks_service_on_supported_python() -> None:
-    assert linter._pylint_command(3, 11) == "pylint --output-format=json2 infrahub_sync/"
-    assert linter._pylint_command(3, 13) == "pylint --output-format=json2 infrahub_sync/"
+def test_pylint_command_checks_every_tree_of_the_package() -> None:
+    assert linter._pylint_command() == "pylint --output-format=json2 infrahub_sync/"
 
 
 def test_pylint_regression_locations_reports_only_regressed_codes(monkeypatch: pytest.MonkeyPatch) -> None:

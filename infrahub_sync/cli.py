@@ -28,11 +28,12 @@ import typer
 import yaml
 from pydantic import ValidationError
 
-from infrahub_sync import cli_accounts, cli_credentials, cli_session
+from infrahub_sync import cli_accounts, cli_adapters, cli_credentials, cli_session
+from infrahub_sync.account_roles import permission_requirement
+from infrahub_sync.adapter_files.declaration import AdapterDeclarationError
 from infrahub_sync.client import (
     APIError,
     ApplyRunRequest,
-    ApproveRunRequest,
     AutomaticResumeResource,
     CancelRunRequest,
     ChangeScheduleRequest,
@@ -47,6 +48,7 @@ from infrahub_sync.client import (
     PackageCheckResource,
     PlanResource,
     ProtocolError,
+    RefusedFinding,
     RegisteredConfigurationResource,
     RegisteredVersionResource,
     ResumeRunRequest,
@@ -54,10 +56,12 @@ from infrahub_sync.client import (
     RunTerminalError,
     RunWaitTimeoutError,
     ScheduleActionRequest,
+    ScheduleAdapterRefusalResource,
     ScheduleResource,
     SyncClient,
     SyncClientError,
     TransportError,
+    ValidationFindingResource,
     ValidationReportResource,
     VerifyRunRequest,
 )
@@ -79,7 +83,14 @@ from infrahub_sync.configuration.conversion import (
     ConversionInputError,
     ConversionResult,
     convert_v2_configuration,
+    v2_source_name,
     visible_v2_variables,
+)
+from infrahub_sync.configuration.conversion_declarations import (
+    ConversionDeclarations,
+    NoSupportedAdapterVersionError,
+    declarations_from_api,
+    needs_declaration,
 )
 from infrahub_sync.configuration.conversion_report import next_step_lines, refusal_lines, report_lines
 from infrahub_sync.configuration.removed_credential_format import (
@@ -87,6 +98,7 @@ from infrahub_sync.configuration.removed_credential_format import (
     CREDENTIAL_FORMAT_REMOVED_REASON,
     STORED_VERSION_FORMAT_REMOVED_MESSAGE,
 )
+from infrahub_sync.configuration.runtime import effective_destination_branch
 from infrahub_sync.configuration.storage import UNSUPPORTED_STORE_MESSAGE, UNSUPPORTED_STORE_REASON
 from infrahub_sync.demo import prepare as demo_prepare
 from infrahub_sync.demo.errors import DemoError
@@ -95,6 +107,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 
     from infrahub_sync.client.models import (
+        AdapterVersionRefResource,
         ArtifactReferenceResource,
         ConfigurationSummaryResource,
         ConfigurationVersionReferenceResource,
@@ -127,6 +140,7 @@ _REQUEST_ARG = "request"
 _PACKAGE_ARG = "package"
 # The client operation that `configs check` reports when the Sync API breaks the paging contract.
 _CHECK_PACKAGE = "check_package"
+_GET_ADAPTER_VERSION = "get_adapter_version"
 _KIND_ARG = "kind"
 _ACTION_ARG = "action"
 _JSON_ARG = "json"
@@ -143,15 +157,14 @@ _WRITE_WHEN_LEFT_OUT_HELP = (
     "instead of stopping after the plan. Applies only to a schedule that writes to the default branch; the Sync "
     "API refuses it for branch review."
 )
+_PLAN_ONLY_HELP = "Each run saves a plan for review and writes nothing: no branch, no proposed change."
 _WRITE_TO_DEFAULT_BRANCH_HELP = (
     "Write each run to the branch that a sync run of the configuration writes to, with no proposed change. "
-    "Without this option each run writes to a new branch and opens a proposed change for review. A Sync API "
-    "that requires an approved plan refuses it."
+    "Without this option each run writes to a new branch and opens a proposed change for review."
 )
 _WRITE_TARGET_CHANGE_HELP = (
     "Change where each run writes: to the branch that a sync run of the configuration writes to, or to a new "
-    "branch with a proposed change for review. A Sync API that requires an approved plan refuses the default "
-    "branch."
+    "branch with a proposed change for review."
 )
 # Characters a terminal acts on or a reader cannot see: every code point in the Unicode
 # categories Cc (C0 and C1 controls, DEL), Cf (bidirectional overrides and isolates,
@@ -364,6 +377,9 @@ def _error_fields(error: SyncClientError) -> tuple[str, tuple[tuple[str, object]
                 ("family", error.family),
                 ("reason", error.reason),
                 ("mutation_id", error.mutation_id),
+                # The findings of a package that validation refused, one line each, in the form
+                # of the findings of `configs check` (spec 031, contracts/cli.md).
+                *(("finding", _finding_text(finding)) for finding in error.findings),
             ),
         )
     elif isinstance(error, APIError):
@@ -424,6 +440,7 @@ def _error_fields(error: SyncClientError) -> tuple[str, tuple[tuple[str, object]
         *_account_message(error),
         *cli_credentials.in_use_fields(error),
         *cli_credentials.refused_credential_fields(error),
+        *cli_adapters.error_fields(error),
     )
 
 
@@ -462,9 +479,15 @@ def _account_message(error: SyncClientError) -> tuple[tuple[str, object], ...]:
     """Return the fixed message of a refusal of an account or credential route, as one more error field."""
     if not isinstance(error, APIError) or isinstance(error, ConfigsAPIError):
         return ()
-    message = cli_accounts.ACCOUNT_ERROR_MESSAGES.get(error.code) or cli_credentials.error_message(
-        error.status, error.code
-    )
+    if error.required_permissions:
+        return (("message", permission_requirement(error.required_permissions)),)
+    if error.status == 403 and error.code == "forbidden" and error.details:
+        permission = error.details.get("permission")
+        if permission == "manage-credentials":
+            return (("message", "this action requires the Credential Manager role or an administrator"),)
+        if permission == "manage-adapters":
+            return (("message", "this action requires the Adapter Manager role or an administrator"),)
+    message = cli_accounts.error_message(error) or cli_credentials.error_message(error.status, error.code)
     return () if message is None else (("message", message),)
 
 
@@ -605,6 +628,7 @@ _COMMAND_SUPPORT = cli_accounts.CommandSupport(
 )
 cli_accounts.register(app, _COMMAND_SUPPORT)
 cli_credentials.register(app, _COMMAND_SUPPORT)
+cli_adapters.register(app, _COMMAND_SUPPORT)
 
 
 def _is_not_found(error: SyncClientError) -> bool:
@@ -680,6 +704,12 @@ def _echo_blocks(resources: Iterable[_Resource], echo: Callable[[_Resource], Non
         echo(resource)
 
 
+def _adapter_versions(*adapters: AdapterVersionRefResource | None) -> str | None:
+    """Describe adapter versions as `<name> <version>`, separated by commas, or `None` for none."""
+    named = [f"{adapter.name} {adapter.version}" for adapter in adapters if adapter is not None]
+    return ", ".join(named) or None
+
+
 def _echo_config_summary(resource: ConfigurationSummaryResource) -> None:
     _echo_fields(
         (
@@ -687,6 +717,9 @@ def _echo_config_summary(resource: ConfigurationSummaryResource) -> None:
             ("name", resource.name),
             ("latest_version", resource.latest_version),
             ("created_at", resource.created_at.isoformat()),
+            # The active version of the adapter that the source names (spec 031). <none> for a
+            # source that names the Infrahub adapter, and for an adapter with no active version.
+            ("adapter", _adapter_versions(resource.adapter)),
         )
     )
 
@@ -713,6 +746,7 @@ def _echo_config_version_summary(resource: ConfigurationVersionSummaryResource) 
             ("registered_by", resource.registered_by),
             ("registration_reason", resource.registration_reason),
             ("registered_without_validation", resource.registered_without_validation),
+            ("validated_with", _adapter_versions(*resource.validated_with)),
             ("latest_run", _run_reference(resource.latest_run)),
             ("latest_applied_run", _run_reference(resource.latest_applied_run, applied=True)),
         )
@@ -729,6 +763,8 @@ def _echo_config_version_reference(
             ("package_checksum", resource.package_checksum),
             ("created_at", resource.created_at.isoformat()),
             ("registered_without_validation", resource.registered_without_validation),
+            # Each adapter version that the configuration version was validated with (spec 031).
+            ("validated_with", _adapter_versions(*resource.validated_with)),
         )
     )
 
@@ -781,14 +817,14 @@ def _echo_package_check(resource: PackageCheckResource) -> None:
     _echo_findings(resource)
 
 
+def _finding_text(finding: ValidationFindingResource | RefusedFinding) -> str:
+    """Return one finding as the line `finding:` prints it, without the label."""
+    return f"code={finding.code} severity={finding.severity} location={finding.location} message={finding.message}"
+
+
 def _echo_findings(resource: ValidationReportResource | PackageCheckResource) -> None:
     for finding in resource.findings:
-        typer.echo(
-            _display(
-                "finding: "
-                f"code={finding.code} severity={finding.severity} location={finding.location} message={finding.message}"
-            )
-        )
+        typer.echo(_display(f"finding: {_finding_text(finding)}"))
 
 
 @configs_app.command("register")
@@ -946,7 +982,7 @@ def configs_validate(
         raise typer.Exit(code=1)
 
 
-# --- configs convert: a local command that needs no Sync API ------------------------------
+# --- configs convert: reads the source adapter's declaration from the Sync API or a file ------
 
 
 def _stdin_is_terminal() -> bool:
@@ -1043,17 +1079,47 @@ def _is_same_file(first: Path, second: Path) -> bool:
         return False
 
 
-def _with_live_schema(path: Path, result: ConversionResult) -> tuple[ConversionResult, Mapping[str, Any]]:
+def _with_live_schema(
+    path: Path, result: ConversionResult, declarations: ConversionDeclarations
+) -> tuple[ConversionResult, Mapping[str, Any]]:
     """Fill IP namespaces from the live Infrahub schema; a filled package that fails a check is refused."""
     # Imported here: the schema reader pulls in the Infrahub SDK, which no other convert path needs.
     # pylint: disable-next=import-outside-toplevel
     from infrahub_sync.configuration.conversion_live_schema import with_live_schema
 
-    filled = with_live_schema(result)
+    filled = with_live_schema(result, declarations=declarations)
     if filled.package is None:
         _echo_lines(refusal_lines(path.name, filled.refusals), err=True)
         raise typer.Exit(1)
     return filled, filled.package
+
+
+def _v2_source(path: Path, data: object) -> str:
+    """Return the source adapter name of a v1 or v2 configuration; other input exits 2."""
+    try:
+        return v2_source_name(data)
+    except ConversionInputError as error:
+        _convert_fail(f"error: {path.name} cannot be converted: {error}", 2)
+
+
+def _conversion_declarations(ctx: typer.Context, source_name: str) -> ConversionDeclarations:
+    """Return the declarations that the conversion reads (spec 031, research R18).
+
+    The declaration of the source adapter comes from the Sync API, except for the adapters that are
+    part of Sync: their declarations always come from the Sync package (FR-022b). The option
+    ``--adapter-file`` is removed with the adapter file (T220, T222).
+    """
+    if not needs_declaration(source_name):
+        return ConversionDeclarations()
+    hint = f"configs convert reads the declaration of the {source_name} adapter from the Sync API"
+    with _client_errors(hint=lambda _: hint):
+        client = _client(ctx)
+        try:
+            return declarations_from_api(client, source_name)
+        except AdapterDeclarationError:
+            raise ProtocolError(_GET_ADAPTER_VERSION) from None
+        except NoSupportedAdapterVersionError as error:
+            _convert_fail(f"error: {error}", 1)
 
 
 @configs_app.command("check")
@@ -1105,7 +1171,8 @@ def _has_error_finding(report: PackageCheckResource) -> bool:
 
 
 @configs_app.command("convert")
-def configs_convert(
+def configs_convert(  # pylint: disable=too-many-arguments
+    ctx: typer.Context,
     path: Path = typer.Argument(..., help="The v1 or v2 config.yml to read."),
     *,
     output: Path | None = typer.Option(
@@ -1125,22 +1192,31 @@ def configs_convert(
         help="Read the Infrahub schema, without a token, and map an unmapped IP namespace to 'default'.",
     ),
 ) -> None:
-    """Convert a v1 or v2 config.yml into a V3 configuration package. Needs no Sync API.
+    """Convert a v1 or v2 config.yml into a V3 configuration package.
 
     \b
-    The command never prints or reads a credential value. It opens no network
-    connection unless --live-schema is given; then it reads the Infrahub schema
-    without a token and maps each IP namespace that a uniqueness constraint
-    needs and config.yml does not map to the 'default' namespace, where v2
-    wrote it. It prints a report, asks before it writes, and writes nothing
-    without a terminal unless --yes is given.
+    The command reads the declaration of the source adapter, which states the
+    settings the adapter accepts and its credentials: the declaration of the
+    active version of the adapter in the Sync API, read with the address and
+    the token of every other command. The Infrahub adapter is part of Sync: a
+    configuration whose source is Infrahub needs no Sync API. A source adapter
+    that has no active version in the Sync API is refused. An Adapter Manager
+    can install it with `infrahub-sync adapters install`.
+
+    \b
+    The command never prints or reads a credential value. With --live-schema
+    it also reads the Infrahub schema without a token and maps each IP
+    namespace that a uniqueness constraint needs and config.yml does not map
+    to the 'default' namespace, where v2 wrote it. It prints a report, asks
+    before it writes, and writes nothing without a terminal unless --yes is
+    given.
 
     \b
     The package names one stored credential in each block that uses
     authentication, with `credential: <name>`, and holds no credential setting.
     The report lists each stored credential to create, with the fields it needs
     (a token, or a username and a password) and its command, for example
-    `infrahub-sync credentials create netbox-token`. An administrator runs each
+    `infrahub-sync credentials create netbox-token`. A Credential Manager runs each
     command before the package is registered; the command asks for the value.
     The report also lists each address with its origin (a flag, a v2 variable,
     or config.yml), each dropped key with its reason, and notes. It warns when
@@ -1149,10 +1225,10 @@ def configs_convert(
 
     \b
     Exit status 1, nothing written, when the configuration has any of:
-    - a source or destination name that is not a bundled adapter
+    - a source or destination name that is not a registered adapter
     - a custom adapter (INFP-654, planned for 3.0)
     - a destination other than Infrahub
-    - a setting the bundled adapter does not accept
+    - a setting the registered adapter does not accept
     - an `auth_method` value v2 did not accept
     - a placeholder v2 did not read
     - an address with a user name or password
@@ -1166,6 +1242,9 @@ def configs_convert(
     - --output names the input file, even with --force
     - there is no terminal and --yes is not given
     - the package cannot be written
+    - the Sync API cannot be reached or refuses the request
+    - no registered version of the source adapter supports the version of the
+      Sync API
 
     \b
     Exit status 2 when:
@@ -1173,8 +1252,10 @@ def configs_convert(
     - PATH is not valid YAML
     - PATH is not a v1 or v2 configuration
     - the directory of the output file does not exist
+    - the Sync API address or token is missing or invalid
     """
     data = _read_v2_configuration(path)
+    source_name = _v2_source(path, data)
     target = output if output is not None else path.parent / "package.yml"
     if not target.parent.is_dir():
         _convert_fail(f"error: the directory of {target} does not exist", 2)
@@ -1184,12 +1265,14 @@ def configs_convert(
         _convert_fail(f"error: --output {target} is the input file {path}; choose another path", 1)
     if target.exists() and not force:
         _convert_fail(f"{target} exists; pass --force to replace it", 1)
+    declarations = _conversion_declarations(ctx, source_name)
     try:
         result = convert_v2_configuration(
             cast("Mapping[str, Any]", data),
             visible_v2_variables(os.environ),
             source_url=source_url,
             destination_url=destination_url,
+            declarations=declarations,
         )
     except ConversionInputError as error:
         _convert_fail(f"error: {path.name} cannot be converted: {error}", 2)
@@ -1198,7 +1281,7 @@ def configs_convert(
         raise typer.Exit(1)
     package = result.package
     if live_schema:
-        result, package = _with_live_schema(path, result)
+        result, package = _with_live_schema(path, result, declarations)
     _echo_lines([*report_lines(path.name, cast("dict[str, Any]", data)["name"], result), ""])
     if not yes:
         if not _stdin_is_terminal():
@@ -1243,15 +1326,17 @@ def _echo_run(resource: RunResource) -> None:
             ("prefect_flow_run_url", selected.prefect_flow_run_url if selected is not None else None),
         )
     )
-    # Printed only for an approved run: an unapproved run has no approval lines at all.
-    if run.approval is not None:
-        _echo_fields(
-            (
-                ("approved_by", run.approval.approved_by),
-                ("approved_at", run.approval.approved_at.isoformat()),
-                ("approved_checksum", run.approval.plan_checksum),
-            )
-        )
+    # Printed only for a run that loaded a source adapter (spec 031, FR-023): the name, the
+    # version, the checksum, the commit SHA and the SHA-256 of the lock that the run recorded
+    # (T245). They stay after the version is removed. A run recorded before T245 has no commit.
+    adapter = resource.adapter or run.adapter
+    if adapter is not None:
+        line = f"{adapter.name} {adapter.version} sha256={adapter.sha256}"
+        if adapter.commit is not None:
+            line += f" commit={adapter.commit}"
+        if adapter.lock_sha256 is not None:
+            line += f" lock_sha256={adapter.lock_sha256}"
+        _echo_fields((("adapter", line),))
 
 
 def _echo_reads(resource: RunResource) -> None:
@@ -1585,7 +1670,7 @@ def _operation_detail(operation: PlanOperationResource, last_changes: Sequence[P
     identity = _operation_identity_text(operation.identity)
     typer.echo(_display(f"{operation.operation_id} {operation.action} {operation.kind} {identity}{marker}"))
     # Only an update carries one, and it is what the apply will key that write by, so a
-    # reviewer sees which destination object the operation names before approving it.
+    # reviewer sees which destination object the operation names before applying the plan.
     if operation.destination_id is not None:
         typer.echo(f"  destination id: {_display(operation.destination_id)}")
     payload = operation.payload
@@ -1880,12 +1965,16 @@ _LEFT_OUT_CONFIRMATION_REQUIRED = "left-out-confirmation-required"
 _RUN_EXECUTION_CONFLICT = "run-execution-conflict"
 _VERIFY_REQUIRED = "verify-required"
 _CHECKSUM_CONFLICT = "checksum-conflict"
-_APPROVAL_REQUIRED = "approval-required"
+# The refusal of a verify, an apply or a resume of a plan whose adapter version an administrator
+# removed (spec 031, decision of the product owner of 2026-12-08).
+_ADAPTER_VERSION_REMOVED = "adapter-version-removed"
+_ADAPTER_VERSION_REMOVED_HINT = (
+    "the adapter version that this plan was made with was removed; create and review a new plan with "
+    "`infrahub-sync plan`"
+)
 _RESUME_REFUSAL_HINTS = {
     _VERIFY_REQUIRED: "run infrahub-sync verify {run_id} first",
-    # An interrupted run that was never approved, a `sync` run for example, is approved like a
-    # planned one (spec 016 FR-019).
-    _APPROVAL_REQUIRED: "run infrahub-sync approve {run_id} --expected-checksum {expected_checksum} first",
+    _ADAPTER_VERSION_REMOVED: _ADAPTER_VERSION_REMOVED_HINT,
 }
 # The CLI does not know here whether the run can be resumed, so the hint names the line of
 # `runs show` that tells (spec 016): a resumable run continues with `verify` and `runs resume`.
@@ -1895,6 +1984,13 @@ _RUN_EXECUTION_CONFLICT_NEXT_ACTION = (
     "then `infrahub-sync runs resume RUN_ID --expected-checksum CHECKSUM`; otherwise create and review a new plan with "
     "`infrahub-sync plan`. If a stage of this run is still running, wait for it to finish."
 )
+
+
+def _removed_adapter_version_hint(error: SyncClientError) -> str | None:
+    """The next step of a verify or an apply refused because the adapter version of its plan was removed."""
+    if isinstance(error, APIError) and error.code == _ADAPTER_VERSION_REMOVED:
+        return _ADAPTER_VERSION_REMOVED_HINT
+    return None
 
 
 def _echo_left_out_stop(failure: Mapping[str, Any], *, stage: str, err: bool) -> bool:
@@ -1995,9 +2091,12 @@ def _admit_run(
     wait: bool,
     wait_timeout: float,
     poll_interval: float,
+    confirm: Callable[[SyncClient, str], None] | None = None,
 ) -> tuple[SyncClient, RunResource]:
     client = _waiting_client(ctx, wait_timeout=wait_timeout, poll_interval=poll_interval)
     config_id = _config_id(ctx, config)
+    if confirm is not None:
+        confirm(client, config_id)
 
     def submit(key: str) -> RunResource:
         request = _operation_request(
@@ -2022,6 +2121,28 @@ def _admit_run(
         _echo_stage_failure(client, error.run_id, stage=operation)
         raise
     return client, completed
+
+
+def _sync_confirmation(client: SyncClient, config_id: str, version: int, branch: str | None) -> str:
+    """Name the destination and the branch that a sync of this version writes to, as the web interface does.
+
+    The branch resolves as the worker resolves it: the branch the version declares, then --branch,
+    then ``main``.
+    """
+    declared = client.get_config_version(config_id, version).declared_content
+    configuration = declared.get("configuration")
+    destination = configuration.get("destination") if isinstance(configuration, dict) else None
+    destination = destination if isinstance(destination, dict) else {}
+    settings = destination.get("settings")
+    settings = settings if isinstance(settings, dict) else {}
+    target = effective_destination_branch(settings, branch)
+    name = destination.get("name") or "the destination"
+    address = settings.get("url") or settings.get("base_url")
+    where = f"{name} at {address}" if isinstance(address, str) and address else str(name)
+    return (
+        f"Write to branch {_display(target)} of {_display(where)}? "
+        "The sync plans and writes in one run, with no review of the plan."
+    )
 
 
 @app.command("plan")
@@ -2081,8 +2202,24 @@ def sync_cmd(
     wait: bool = typer.Option(True, "--wait/--no-wait", help="Wait for this run's execution."),  # noqa: FBT003
     wait_timeout: float = typer.Option(DEFAULT_WAIT_TIMEOUT, "--wait-timeout", help="Bounded wait in seconds."),
     poll_interval: float = typer.Option(DEFAULT_POLL_INTERVAL, "--poll-interval", help="Poll interval in seconds."),
+    yes: bool = typer.Option(False, "--yes", help="Write without asking for confirmation."),  # noqa: FBT003
 ) -> None:
-    """Create a confirmed synchronization run."""
+    """Plan and write to the destination in one run, after a confirmation that names the destination branch."""
+
+    def confirm(client: SyncClient, config_id: str) -> None:
+        if yes:
+            return
+        if not _stdin_is_interactive():
+            typer.echo(
+                "error: sync needs --yes when standard input is not interactive, "
+                "because it writes to the destination without a reviewed plan",
+                err=True,
+            )
+            raise typer.Exit(2)
+        if not typer.confirm(_sync_confirmation(client, config_id, version, branch), default=False):
+            typer.echo("nothing written", err=True)
+            raise typer.Exit(1)
+
     with _client_errors():
         client, completed = _admit_run(
             ctx,
@@ -2095,6 +2232,7 @@ def sync_cmd(
             wait=wait,
             wait_timeout=wait_timeout,
             poll_interval=poll_interval,
+            confirm=confirm,
         )
         if wait:
             _echo_run(completed)
@@ -2126,7 +2264,7 @@ def apply_cmd(
     poll_interval: float = typer.Option(DEFAULT_POLL_INTERVAL, "--poll-interval", help="Poll interval in seconds."),
 ) -> None:
     """Apply a service-owned plan after binding its reviewed checksum."""
-    with _client_errors():
+    with _client_errors(hint=_removed_adapter_version_hint):
         client = _waiting_client(ctx, wait_timeout=wait_timeout, poll_interval=poll_interval)
 
         def submit(key: str) -> RunResource:
@@ -2178,39 +2316,6 @@ def apply_cmd(
             _echo_completed_destination_branch(client, completed.run.run_id)
 
 
-@app.command("approve")
-def approve_cmd(
-    ctx: typer.Context,
-    *,
-    run_id: str = typer.Argument(..., help="Service-issued run ID whose saved plan was reviewed."),
-    expected_checksum: str = typer.Option(..., "--expected-checksum", help="Checksum printed by `runs plan`."),
-    reason: str | None = typer.Option(None, "--reason", help="Optional audit reason for the approval."),
-    idempotency_key: str | None = typer.Option(None, "--idempotency-key", help="Retry key."),
-) -> None:
-    """Record approval of the named run's saved plan without applying it.
-
-    The run is in phase `planned`, or its write stopped part-way and it can be resumed: a site that
-    requires approval then approves it before `runs resume`, for example a `sync` run.
-    """
-    with _client_errors():
-        client = _client(ctx)
-        request = cast(
-            "ApproveRunRequest", _request(ApproveRunRequest, expected_checksum=expected_checksum, reason=reason)
-        )
-        key = _idempotency_key(idempotency_key)
-        _echo_idempotency_key(key)
-        # Approval completes in the request, so there is no execution to wait for.
-        approved = client.approve(run_id, request, key)
-        _echo_run(approved)
-        _echo_fields(
-            (
-                ("approved_creates", approved.plan_summary.creates),
-                ("approved_updates", approved.plan_summary.updates),
-                ("approved_deletes_recorded", approved.plan_summary.deletes_recorded),
-            )
-        )
-
-
 @app.command("verify")
 def verify_cmd(
     ctx: typer.Context,
@@ -2223,7 +2328,7 @@ def verify_cmd(
     poll_interval: float = typer.Option(DEFAULT_POLL_INTERVAL, "--poll-interval", help="Poll interval in seconds."),
 ) -> None:
     """Check that the named run's saved plan would apply now, without writing."""
-    with _client_errors():
+    with _client_errors(hint=_removed_adapter_version_hint):
         client = _waiting_client(ctx, wait_timeout=wait_timeout, poll_interval=poll_interval)
         try:
             # Only the wait raises RunTerminalError; submitting the verification cannot.
@@ -2284,16 +2389,25 @@ def _echo_verification_operations(verification: dict[str, Any]) -> None:
 
 @app.command("whoami")
 def whoami_cmd(ctx: typer.Context) -> None:
-    """Show the account that the API token or the saved session belongs to, whether it is an administrator, and whether approval is required."""
+    """Show the account of the API token or the saved session, and the settings of the Sync API that it reads.
+
+    The command prints the account and whether it is an administrator.
+    """
     with _client_errors():
         principal = _client(ctx).me()
         _echo_fields(
             (
                 ("actor", principal.actor),
                 ("administrator", principal.administrator),
-                ("approval_required", principal.approval_required),
+                ("roles", ", ".join(role.value for role in principal.roles) or "none"),
+                ("permissions", ", ".join(permission.value for permission in principal.permissions) or "none"),
+                *cli_accounts.handoff_fields(principal.handoff_required_for),
             )
         )
+
+
+# The failure type of a run that could not load its adapter (spec 031).
+_ADAPTER_UNAVAILABLE = "adapter_unavailable"
 
 
 def _run_row(run: PublicRunResource) -> str:
@@ -2311,7 +2425,25 @@ def _run_row(run: PublicRunResource) -> str:
     # Only a run that Sync resumed without a person has the column (spec 030).
     if run.automatic_resume_count:
         columns = (*columns, f"auto resumes: {run.automatic_resume_count}")
+    # Only a run refused because it could not load its adapter has the column (spec 031, FR-026c).
+    reason = _adapter_refusal_reason(run.results)
+    if reason is not None:
+        columns = (*columns, f"reason: {reason}")
     return _display("  ".join(columns))
+
+
+def _adapter_refusal_reason(results: Mapping[str, Any]) -> str | None:
+    """Return the cause code of a run refused because it could not load its adapter, or ``None``.
+
+    The code is the ``reason`` of the ``plan_failure`` or ``sync_failure`` record with the failure
+    type ``adapter_unavailable``, for example ``adapter-checksum-mismatch``. Only a plan and a sync
+    load the source adapter, and a run whose stage failed that way does not continue.
+    """
+    for stage in ("plan", "sync"):
+        record = stage_failure_resource(results.get(f"{stage}_failure"))
+        if record is not None and record.failure_type == _ADAPTER_UNAVAILABLE and record.reason:
+            return record.reason[:MAX_FAILURE_CAUSE_TEXT]
+    return None
 
 
 class TriggerTypeOption(str, Enum):
@@ -2339,6 +2471,7 @@ def runs_list(  # pylint: disable=too-many-arguments
     """List runs, newest first: run, configuration@version, branch, trigger type, phase, outcome, actor, start time.
 
     A run that Sync resumed without a person adds `auto resumes: N`, the number of automatic resumes.
+    A run refused because it could not load its adapter adds `reason: CODE`, the cause code.
     """
     with _client_errors():
         if version is not None and config is None:
@@ -2395,7 +2528,7 @@ def runs_cancel(
     idempotency_key: str | None = typer.Option(None, "--idempotency-key", help="Retry key."),
     yes: bool = typer.Option(False, "--yes", help="Cancel without asking for confirmation."),  # noqa: FBT003
 ) -> None:
-    """Cancel a run. Cancelling a finished plan withdraws it so it cannot be approved or applied;
+    """Cancel a run. Cancelling a finished plan withdraws it so it cannot be applied;
     cancelling a write can leave its outcome ambiguous.
     """
     with _client_errors():
@@ -2525,6 +2658,9 @@ def runs_show(
     person: whether it started, its cause, the result of its check, where it resumed, and why it did not start.
     Then `trigger_type` is `manual` for a run a person started and `scheduled` for a run a schedule started; a
     scheduled run also shows its `schedule_id` and `scheduled_start_at`, the start time of the cadence.
+    A run that loaded the adapter of its source adds an `adapter:` line after `prefect_flow_run_url`, with the
+    name, the version and the SHA-256 of the installed adapter directory that the run verified. The line stays as it is after
+    the adapter version is removed.
     A run with a stage that received the values of a stored credential adds a `Credentials used:` section, with one
     line per stage and block: `<stage> <block>: <name> revision <number>`. The name and the revision are the ones
     recorded when the stage received the values, so a plan and its apply can show two revisions of one credential,
@@ -2844,12 +2980,8 @@ def events_cmd(
 # The action each reason of a stopped schedule needs (data-model.md, state transitions).
 _STOPPED_ACTIONS = {
     "owner-not-found": (
-        "an administrator takes the schedule over with `schedules take-over`, or enables the owner's account "
-        "and the schedule is resumed"
-    ),
-    "approval-required": (
-        "change the write target to branch review with `schedules change SCHEDULE --write-to-branch-review`; "
-        "the schedule is then active again"
+        "another account takes the schedule over with `schedules take-over`; or an administrator or an Account "
+        "Manager enables the owner's account and the schedule is resumed"
     ),
     "repeated-failures": "check the last runs of the schedule, then resume it",
 }
@@ -2959,7 +3091,77 @@ def _echo_schedule(schedule: ScheduleResource) -> None:
         ("start_late_by_at_most_seconds", schedule.start_late_by_at_most_seconds),
         ("waiting_start_at", _time(schedule.waiting_start_at)),
     )
-    _echo_fields((*fields, *((name, value) for name, value in optional if value is not None)))
+    _echo_fields(
+        (*fields, *((name, value) for name, value in optional if value is not None), *_refusal_fields(schedule))
+    )
+
+
+def _refusal_fields(schedule: ScheduleResource) -> tuple[tuple[str, object], ...]:
+    """Return the lines of a schedule whose runs are refused for their adapter; none when they are not (spec 031)."""
+    wait = schedule.waiting_for_adapter_action
+    if wait is not None:
+        return (
+            ("waiting_for_adapter_action", wait.configuration_name or wait.config_id),
+            ("adapter_action_adapter", _adapter_label(wait)),
+            ("adapter_action_reason", wait.reason),
+            ("adapter_action_refused_run_id", wait.run_id),
+        )
+    refused = schedule.refused_for_adapter
+    if refused is not None:
+        return (
+            ("refused_for_adapter", refused.configuration_name or refused.config_id),
+            ("adapter_refusal_adapter", _adapter_label(refused)),
+            ("adapter_refusal_reason", refused.reason),
+            ("adapter_refusal_run_id", refused.run_id),
+        )
+    return ()
+
+
+def _adapter_label(wait: ScheduleAdapterRefusalResource) -> str | None:
+    """Return the adapter that a refused run could not load: its name, and its version when it has one."""
+    if wait.adapter_name is None:
+        return None
+    return f"{wait.adapter_name} {wait.adapter_version}" if wait.adapter_version else wait.adapter_name
+
+
+def _refusal_text(refusal: ScheduleAdapterRefusalResource) -> str:
+    """Return which configuration's runs are refused, and for which adapter and cause."""
+    configuration = (
+        f"{refusal.configuration_name} ({refusal.config_id})"
+        if refusal.configuration_name is not None
+        else refusal.config_id
+    )
+    adapter = _adapter_label(refusal)
+    refused = f"the adapter {adapter}" if adapter is not None else "their adapter"
+    reason = f" ({refusal.reason})" if refusal.reason is not None else ""
+    return (
+        f"the runs of the configuration {configuration} are refused because they cannot load {refused}{reason}; "
+        "these runs do not count as failed runs"
+    )
+
+
+def _adapter_refusal_warnings(refusal: ScheduleAdapterRefusalResource) -> list[str]:
+    """Return the warning and the hint of a schedule whose runs are refused for a cause that no adapter action repairs.
+
+    For ``adapter-version-not-validated``, the hint also names `configs version` and
+    `schedules change`: a corrected configuration version, named by the schedule, repairs it.
+    """
+    hint = f"hint: `infrahub-sync runs show {refusal.run_id}` gives the cause and the next action"
+    if refusal.reason == "adapter-version-not-validated":
+        hint += (
+            "; register a corrected configuration version with `infrahub-sync configs version`, and change the "
+            "schedule to it with `infrahub-sync schedules change`"
+        )
+    return [f"warning: the runs of this schedule are refused for their adapter: {_refusal_text(refusal)}", hint]
+
+
+def _adapter_action_warnings(wait: ScheduleAdapterRefusalResource) -> list[str]:
+    """Return the warning and the hint of a schedule whose runs wait for an install (spec 031, FR-026c)."""
+    return [
+        f"warning: this schedule waits for an install of its adapter: {_refusal_text(wait)}",
+        f"hint: `infrahub-sync runs show {wait.run_id}` gives the cause and the next action; an Adapter Manager "
+        "installs another version, or an earlier version again, with `infrahub-sync adapters install`",
+    ]
 
 
 def _echo_schedule_warnings(schedule: ScheduleResource, *, name_it: bool = False) -> None:
@@ -2975,6 +3177,10 @@ def _echo_schedule_warnings(schedule: ScheduleResource, *, name_it: bool = False
         action = _STOPPED_ACTIONS.get(schedule.state_reason or "")
         if action is not None:
             warnings.append(f"hint: {action}")
+    if schedule.waiting_for_adapter_action is not None:
+        warnings.extend(_adapter_action_warnings(schedule.waiting_for_adapter_action))
+    elif schedule.refused_for_adapter is not None:
+        warnings.extend(_adapter_refusal_warnings(schedule.refused_for_adapter))
     if not schedule.prefect_synced:
         warnings.append("warning: this schedule is not yet handed to the task manager")
     if warnings and name_it:
@@ -3011,6 +3217,11 @@ def schedules_create(  # pylint: disable=too-many-arguments
     version: int = typer.Option(..., "--version", min=1, help="The configuration version each run synchronizes."),
     cron: str = typer.Option(..., "--cron", help='Cron expression with five fields, such as "0 2 * * *".'),
     timezone: str = typer.Option("UTC", "--timezone", help="Time zone of the cron expression, such as Europe/Paris."),
+    plan_only: bool = typer.Option(
+        False,  # noqa: FBT003
+        "--plan-only",
+        help=_PLAN_ONLY_HELP,
+    ),
     write_to_default_branch: bool = typer.Option(
         False,  # noqa: FBT003
         "--write-to-default-branch",
@@ -3030,9 +3241,17 @@ def schedules_create(  # pylint: disable=too-many-arguments
 
     By default each run writes to a new branch and opens a proposed change for review in Infrahub.
     With `--write-to-default-branch`, each run writes to the branch that a `sync` run of the
-    configuration writes to; a Sync API that requires an approved plan refuses it. The Sync API
+    configuration writes to. With `--plan-only`,
+    each run saves a plan and writes nothing, and the command takes no write option. The Sync API
     validates the cron expression and the time zone. The output shows the schedule with `next_start_at`.
     """
+    if plan_only and (write_to_default_branch or write_when_left_out is not None):
+        typer.echo(
+            "error: --plan-only takes no --write-to-default-branch, --write-when-left-out or "
+            "--no-write-when-left-out, because a plan schedule writes nothing",
+            err=True,
+        )
+        raise typer.Exit(2)
     with _client_errors():
         client = _client(ctx)
         config_id = _config_id(ctx, config)
@@ -3040,6 +3259,7 @@ def schedules_create(  # pylint: disable=too-many-arguments
         given: dict[str, object] = {
             name: value
             for name, value in (
+                ("operation", "plan" if plan_only else None),
                 ("write_target", "default-branch" if write_to_default_branch else None),
                 ("write_when_left_out", write_when_left_out),
                 ("overlap_policy", None if overlap_policy is None else overlap_policy.value),
@@ -3067,28 +3287,39 @@ def schedules_create(  # pylint: disable=too-many-arguments
 
 
 @schedules_app.command("list")
-def schedules_list(
+def schedules_list(  # pylint: disable=too-many-arguments
     ctx: typer.Context,
+    *,
     config: str | None = typer.Option(None, "--config", help=f"Only schedules of this configuration. {_CONFIG_HELP}"),
     state: str | None = typer.Option(
         None, "--state", help="Only schedules in this state: active, paused, stopped or deleted."
+    ),
+    plan_only: bool | None = typer.Option(
+        None,
+        "--plan-only/--plan-and-write",
+        help="Only plan schedules, or only write schedules. Without either, every schedule the account may view.",
     ),
     limit: int | None = typer.Option(None, "--limit", min=1, max=MAX_LIMIT, help=_LIMIT_HELP),
     all_pages: bool = typer.Option(False, "--all", help=_ALL_HELP),  # noqa: FBT003
 ) -> None:
     """List schedules, newest first: schedule, name, configuration@version, state, cron, time zone, next start.
 
-    Deleted schedules are left out unless `--state deleted` is given. A schedule that is stopped, or not yet
-    handed to the task manager, adds warning lines on standard error.
+    Deleted schedules are left out unless `--state deleted` is given. A schedule that is stopped, whose runs are
+    refused for their adapter, or that is not yet handed to the task manager adds warning lines on standard error.
     """
+    operation = None if plan_only is None else ("plan" if plan_only else "sync")
     with _client_errors():
         client = _client(ctx)
         config_id = _config_id(ctx, config) if config is not None else None
         _echo_list(
             "schedules",
             all_pages=all_pages,
-            every_item=lambda: client.iter_schedules(config_id=config_id, state=state, limit=limit),
-            first_page=lambda: client.list_schedules(config_id=config_id, state=state, limit=limit),
+            every_item=lambda: client.iter_schedules(
+                config_id=config_id, state=state, operation=operation, limit=limit
+            ),
+            first_page=lambda: client.list_schedules(
+                config_id=config_id, state=state, operation=operation, limit=limit
+            ),
             write=_echo_schedule_rows,
         )
 
@@ -3099,7 +3330,9 @@ def schedules_show(
     schedule: str = typer.Argument(..., metavar="SCHEDULE", help=_SCHEDULE_HELP),
 ) -> None:
     """Show every field of a schedule: its state, the reason of a stopped schedule, its last run and the count of
-    consecutive failed runs. A stopped schedule adds a warning with the action its reason needs.
+    consecutive failed runs. A stopped schedule adds a warning with the action its reason needs. A schedule whose
+    latest run was refused for its adapter adds a warning that names the configuration and the cause, and says
+    that the schedule waits for an install when an install repairs that cause.
     """
     with _client_errors():
         resource = _resolve_schedule(_client(ctx), schedule)
@@ -3115,6 +3348,14 @@ def schedules_change(  # pylint: disable=too-many-arguments
     version: int | None = typer.Option(None, "--version", min=1, help="The configuration version each run uses."),
     cron: str | None = typer.Option(None, "--cron", help="New cron expression with five fields."),
     timezone: str | None = typer.Option(None, "--timezone", help="New time zone of the cron expression."),
+    plan_only: bool | None = typer.Option(
+        None,
+        "--plan-only/--plan-and-write",
+        help=(
+            "Make each run save a plan only, or plan and write (needs a write target: "
+            "--write-to-branch-review or --write-to-default-branch)."
+        ),
+    ),
     write_to_default_branch: bool | None = typer.Option(
         None, "--write-to-default-branch/--write-to-branch-review", help=_WRITE_TARGET_CHANGE_HELP
     ),
@@ -3128,8 +3369,12 @@ def schedules_change(  # pylint: disable=too-many-arguments
     reason: str | None = typer.Option(None, "--reason", help=_REASON_HELP),
     idempotency_key: str | None = typer.Option(None, "--idempotency-key", help=_IDEMPOTENCY_KEY_HELP),
 ) -> None:
-    """Change one or more settings of a schedule. The output shows the schedule with its new `next_start_at`."""
+    """Change one or more settings of a schedule. The output shows the schedule with its new `next_start_at`.
+
+    A change makes you the owner: the next runs record you as their actor.
+    """
     changes = {
+        "operation": None if plan_only is None else ("plan" if plan_only else "sync"),
         "registry_version": version,
         "cron": cron,
         "timezone": timezone,
@@ -3143,7 +3388,8 @@ def schedules_change(  # pylint: disable=too-many-arguments
     }
     if all(value is None for value in changes.values()):
         typer.echo(
-            "error: schedules change needs at least one of --version, --cron, --timezone, "
+            "error: schedules change needs at least one of --plan-only or --plan-and-write, --version, --cron, "
+            "--timezone, "
             "--write-to-default-branch or --write-to-branch-review, "
             "--write-when-left-out or --no-write-when-left-out, --overlap-policy and --start-late-by-at-most",
             err=True,
@@ -3248,8 +3494,9 @@ def schedules_take_over(
     reason: str | None = typer.Option(None, "--reason", help=_REASON_HELP),
     idempotency_key: str | None = typer.Option(None, "--idempotency-key", help=_IDEMPOTENCY_KEY_HELP),
 ) -> None:
-    """Become the owner of a schedule; only an administrator may. Its runs then record you as their actor.
+    """Become the owner of a schedule.
 
+    Its runs then record you as their actor, and the Sync API checks at each start that your account is active.
     A schedule that stopped because its owner's account is disabled or deleted becomes active again.
     """
     with _client_errors():
@@ -3314,11 +3561,17 @@ def demo_prepare_netbox_cmd(
 ) -> None:
     """Prepare the NetBox demo import: load its schema, create the import branch, register `from-netbox`.
 
-    Before you run it, an administrator stores the credentials that the configuration names:
+    Before you run it, a Credential Manager stores the credentials that the configuration names:
 
     infrahub-sync credentials create netbox-token
 
     infrahub-sync credentials create infrahub-token
+
+    An administrator also installs the NetBox adapter from an adapter source, for example:
+
+    infrahub-sync adapters install --source <adapter source> --ref <tag or commit> --directory adapters/netbox --reason "NetBox demo"
+
+    The registration of the configuration is refused while no version of the NetBox adapter is installed.
 
     Use an Infrahub that holds no other schema.
 
@@ -3334,7 +3587,7 @@ def demo_prepare_netbox_cmd(
 
     Add `host.docker.internal:host-gateway` to the worker's `extra_hosts`, or give an address the worker resolves.
 
-    A second run with the same addresses changes nothing. It never plans, applies or approves.
+    A second run with the same addresses changes nothing. It never plans or applies.
     """
     token = os.environ.get(INFRAHUB_TOKEN_VARIABLE, "")
     if not token:

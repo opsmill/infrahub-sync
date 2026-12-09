@@ -10,24 +10,24 @@
 
 ## Knowledge Updated
 
-- `docs/docs/development/knowledge/planned-write-and-apply.md` (new subsection "Source, owner
+- `dev/knowledge/planned-write-and-apply.md` (new subsection "Source, owner
   and protection of a write", under "Applying one operation"; from R-3, R-4, R-6)
-- `docs/docs/development/knowledge/incremental-and-cache.md`, section "Cursor safety and current
+- `dev/knowledge/incremental-and-cache.md`, section "Cursor safety and current
   reachability": why a plan that reads who last changed each value reads the Infrahub
   destination in full (from R-2)
-- `dev/adr/README.md` and `docs/docs/development/adr-index.mdx` (ADR index)
+- `dev/adr/README.md` and `dev/adr/README.md` (ADR index)
 
 ## Guidelines Updated
 
 None. The opt-in integration test and its permissions are already in
-`docs/docs/development/guidelines/testing-tiers.md`, and the text of a 403 answer that a failure
-record may hold is already in `docs/docs/development/guidelines/secret-redaction.md`.
+`dev/guidelines/testing-tiers.md`, and the text of a 403 answer that a failure
+record may hold is already in `dev/guidelines/secret-redaction.md`.
 
 ## Not extracted
 
 - R-1 (the metadata read needs Infrahub 1.7.0; the plan continues without it otherwise):
   already in `docs/docs/adapters/infrahub.mdx` ("Who last changed a value") and
-  `docs/docs/development/knowledge/plan-artifact.md`.
+  `dev/knowledge/plan-artifact.md`.
 - R-2 measurements (what Infrahub 1.10.6 and 1.11.9 return, and the read times): they describe
   one machine and two Infrahub versions, and stay in `research.md`.
 - R-3 and decision D-7 (a node named as `{kind, name}`, the allowed kinds, the stop with no
@@ -36,7 +36,7 @@ record may hold is already in `docs/docs/development/guidelines/secret-redaction
 - R-4 (the third plan file and the manifest fields `lineage` and `last_changes`): already in
   `plan-artifact.md`, ADR 0001 and ADR 0022.
 - R-5 (a missing permission and a refused token): already in ADR 0021,
-  `docs/docs/development/knowledge/repository-tour.md` and `docs/docs/adapters/infrahub.mdx`.
+  `dev/knowledge/repository-tour.md` and `docs/docs/adapters/infrahub.mdx`.
 - R-6, what a person who uses the import views (owner, protection, values written before,
   resource-pool allocations): already in `docs/docs/adapters/infrahub.mdx`.
 - R-7 (the permissions of the import account): already in `docs/docs/adapters/infrahub.mdx`
@@ -60,7 +60,7 @@ record may hold is already in `docs/docs/development/guidelines/secret-redaction
 - An update sends every source attribute, not only the fields the plan changes, so an unchanged
   value also gets the import's source, not tracked. The product owner decided on 2026-10-23 that
   an update should send only the changed fields. This is not implemented
-  (`docs/docs/development/knowledge/plan-artifact.md`, "The last-change file").
+  (`dev/knowledge/plan-artifact.md`, "The last-change file").
 - The constitution asks for `structlog`, and the code uses the standard `logging` module, not
   tracked. Whether to change the code or the constitution is not decided.
 - A draft bug report for the Infrahub project exists outside this repository, not tracked. On

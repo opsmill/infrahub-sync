@@ -1,0 +1,60 @@
+---
+title: Use custom CA certificates
+---
+
+For sync sources or destinations that use TLS certificates signed by an internal CA — common in enterprise networks — the CA has to be trusted by whichever process actually opens that connection. The V3 CLI does not connect to sources or destinations itself; it submits a run to the Sync API and waits. The Sync worker opens the source and destination connections, so a custom CA has to be trusted there. When an adapter source or a package index uses a certificate signed by an internal CA, the Sync API and the worker must trust it too: see [The connections of an adapter install](#trusting-the-connections-of-an-adapter-install).
+
+## Trusting the CLI-to-API connection
+
+The one TLS connection the CLI host makes is to the Sync API (`INFRAHUB_SYNC_API_URL`). The CLI's HTTP client is `httpx`, not `requests`, so it does not honor `REQUESTS_CA_BUNDLE`. If that API is served behind a certificate signed by an internal CA, install the CA in the system trust store of the shell that runs `infrahub-sync`, then point `httpx` (via the standard `ssl` module) at that store:
+
+```bash
+sudo mkdir /usr/local/share/ca-certificates/custom-ca
+sudo cp customRCA.crt /usr/local/share/ca-certificates/custom-ca/
+sudo update-ca-certificates
+export SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt
+```
+
+The exact paths above are for Debian/Ubuntu systems. On other distributions the trust store lives elsewhere (`/etc/pki/ca-trust/source/anchors/` on RHEL/Fedora, for example) — adapt accordingly, and use `SSL_CERT_DIR` instead of `SSL_CERT_FILE` if the distribution keeps the trust anchors as a directory of individual certificates. This setting affects only the CLI host; it has no effect on the worker that runs the sync.
+
+## Trusting the source and destination connections
+
+The worker opens the connections that matter for a sync: to the source (NetBox, Nautobot, or another adapter) and to the Infrahub destination. Set these in the worker's own environment, not the CLI host's:
+
+- `REQUESTS_CA_BUNDLE` covers only the `requests`-based adapters (NetBox, Nautobot, and the other `requests`-backed adapters); it has no effect on the Infrahub destination, which connects through the Infrahub SDK rather than through `requests`.
+- `INFRAHUB_TLS_CA_FILE` sets the CA file the Infrahub SDK uses for the destination connection directly.
+- `SSL_CERT_FILE` (or `SSL_CERT_DIR`) is the fallback for the Infrahub destination when `INFRAHUB_TLS_CA_FILE` is unset: the SDK's default SSL context consults it the same way the CLI-to-API connection does.
+
+### A custom CA on a Compose deployment
+
+Name a host directory of public CA certificate files in `.env` with
+`INFRAHUB_SYNC_CA_CERTIFICATES`. `sync-bootstrap`, `sync-api` and `sync-worker` mount it
+read-only and trust its certificates next to the image's public roots. Each certificate file must
+hold PEM text and be named `*.pem` or `*.crt`: a `*.pem` or `*.crt` file that holds DER content is
+refused. Files with other names are not trusted, but a private key in any file stops the service.
+The certificates are trusted for Infrahub, the object store and the sources of the ACI, Generic
+REST API, Nautobot, NetBox, Peering Manager and Prometheus adapters. The IP Fabric and Slurp'it
+adapters use their vendors' Python libraries, and whether those libraries read the certificates
+has not been checked. The
+development stack in `development/docker-compose.yml` reads the same
+setting. See [Trust a private certificate authority](./compose-deployment.mdx#trust-a-private-certificate-authority)
+for the rules: no private key in the directory, read access for user ID 10001, and a restart of
+`sync-api` and `sync-worker` after a change.
+
+## Trusting the connections of an adapter install
+
+An install of an adapter version opens connections from two services. The Sync API fetches the
+adapter source from its Git server over HTTPS, and reads the metadata of each locked wheel from the
+package indexes. Each worker installs the libraries of the version from the same package indexes.
+On a Compose deployment, both services trust the certificates of `INFRAHUB_SYNC_CA_CERTIFICATES`,
+so a Git server or a package index mirror whose certificate an internal CA signed can be used. The
+fetch from Git has no option to turn off the certificate check. See
+[The network of an adapter install](./compose-deployment.mdx#adapter-install-network).
+
+## Turning off verification
+
+`verify_ssl: false` turns off verification for the Infrahub destination and for adapters that
+support that setting. It does not establish trust, so use it only for development. When
+`INFRAHUB_SYNC_CA_CERTIFICATES` names a directory that holds certificates, the services set
+`REQUESTS_CA_BUNDLE`. A NetBox or Nautobot source with `verify_ssl: false` still skips the
+certificate check.

@@ -34,32 +34,197 @@ const config: Config = {
         redirects: [
           {
             from: '/guides/installation',
-            to: '/installation',
+            to: '/get-started/install',
           },
           {
             from: '/guides/creation',
-            to: '/creating-a-sync-project',
+            to: '/mapping/write-a-configuration',
           },
           {
             from: '/guides/run',
-            to: '/running-a-sync',
+            to: '/plan-and-apply/running-a-sync',
           },
           {
             from: '/guides/custom-certificates',
-            to: '/custom-certificates',
+            to: '/deploy/install/private-ca',
           },
           {
             from: '/development',
             to: '/contributing',
           },
+          {
+            from: '/guides/web-interface',
+            to: '/introduction/web-interface',
+          },
+          {
+            from: '/tutorials/try-the-netbox-demo',
+            to: '/get-started/demo',
+          },
+          {
+            from: '/installation',
+            to: '/get-started/install',
+          },
+          {
+            from: '/tutorials/nautobot-to-existing-infrahub',
+            to: '/get-started/nautobot-to-existing-infrahub',
+          },
+          {
+            from: '/tutorials/netbox-to-existing-infrahub',
+            to: '/get-started/netbox-to-existing-infrahub',
+          },
+          {
+            from: '/quickstart-compose',
+            to: '/get-started/quickstart-compose',
+          },
+          {
+            from: '/adapters/aci',
+            to: '/integrations/aci',
+          },
+          {
+            from: '/adapters/authoring-adapters',
+            to: '/integrations/authoring-adapters',
+          },
+          {
+            from: '/guides/credentials',
+            to: '/integrations/credentials',
+          },
+          {
+            from: '/adapters/device42',
+            to: '/integrations/device42',
+          },
+          {
+            from: '/adapters/genericrestapi',
+            to: '/integrations/genericrestapi',
+          },
+          {
+            from: '/adapters/git-runtime',
+            to: '/integrations/git-runtime',
+          },
+          {
+            from: '/adapters/infrahub',
+            to: '/integrations/infrahub',
+          },
+          {
+            from: '/adapters/ipfabric',
+            to: '/integrations/ipfabric',
+          },
+          {
+            from: '/adapters/librenms',
+            to: '/integrations/librenms',
+          },
+          {
+            from: '/adapters/local-adapters',
+            to: '/integrations/local-adapters',
+          },
+          {
+            from: '/adapters/managing-adapters',
+            to: '/integrations/managing-adapters',
+          },
+          {
+            from: '/adapters/msgraphsync',
+            to: '/integrations/msgraph',
+          },
+          {
+            from: '/adapters/nautobot',
+            to: '/integrations/nautobot',
+          },
+          {
+            from: '/adapters/netbox',
+            to: '/integrations/netbox',
+          },
+          {
+            from: '/adapters/observium',
+            to: '/integrations/observium',
+          },
+          {
+            from: '/adapters/choosing-an-adapter',
+            to: '/integrations/overview',
+          },
+          {
+            from: '/adapters/peering-manager',
+            to: '/integrations/peering-manager',
+          },
+          {
+            from: '/adapters/peeringdb',
+            to: '/integrations/peeringdb',
+          },
+          {
+            from: '/adapters/prometheus',
+            to: '/integrations/prometheus',
+          },
+          {
+            from: '/adapters/slurpit',
+            to: '/integrations/slurpit',
+          },
+          {
+            from: '/adapters/webex',
+            to: '/integrations/webex',
+          },
+          {
+            from: '/configuration-package',
+            to: '/mapping/configuration-package',
+          },
+          {
+            from: '/creating-a-sync-project',
+            to: '/mapping/write-a-configuration',
+          },
+          {
+            from: '/running-a-sync',
+            to: '/plan-and-apply/running-a-sync',
+          },
+          {
+            from: '/orchestration',
+            to: '/automated-syncs/orchestration',
+          },
+          {
+            from: '/migrating-from-netbox-or-nautobot',
+            to: '/guides/migrate-from-netbox-nautobot',
+          },
+          {
+            from: '/using-netbox-or-nautobot-with-infrahub',
+            to: '/guides/netbox-nautobot-side-by-side',
+          },
+          {
+            from: '/compose-deployment',
+            to: '/deploy/install/compose-deployment',
+          },
+          {
+            from: '/container-image',
+            to: '/deploy/install/container-image',
+          },
+          {
+            from: '/kubernetes-deployment',
+            to: '/deploy/install/kubernetes',
+          },
+          {
+            from: '/operations/supported-platforms-and-limits',
+            to: '/deploy/install/platforms-and-limits',
+          },
+          {
+            from: '/custom-certificates',
+            to: '/deploy/install/private-ca',
+          },
+          {
+            from: '/v2-to-v3',
+            to: '/deploy/maintain/v2-to-v3',
+          },
+          {
+            from: '/operations/day-2-operations',
+            to: '/deploy/observe/day-2-operations',
+          },
+          {
+            from: '/guides/accounts',
+            to: '/deploy/security/accounts',
+          },
+          {
+            from: '/operations/compose-troubleshooting',
+            to: '/deploy/troubleshoot',
+          },
+          {
+            from: '/use-with-an-ai-agent',
+            to: '/automate/ai-agent',
+          },
         ],
-        // The developer pages moved from /develop/ to /development/; keep the old URLs working.
-        createRedirects(existingPath: string) {
-          if (existingPath.startsWith('/development/')) {
-            return [existingPath.replace('/development/', '/develop/')];
-          }
-          return undefined;
-        },
       },
     ],
   ],

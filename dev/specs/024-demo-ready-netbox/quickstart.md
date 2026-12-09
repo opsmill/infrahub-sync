@@ -75,6 +75,6 @@ destination schema next to it and registered the configuration.
 
 ## Scenario 5: pre-release image (US3)
 
-Follow `docs/docs/development/guides/publishing-an-image.md` with `ref: feature/v3-develop` and a tag
+Follow `dev/guides/publishing-an-image.md` with `ref: feature/v3-develop` and a tag
 such as `3.0.0-rc.1`. Expected: both platforms, signature, SBOM; `latest` unchanged. This is a
 maintainer action; agents do not dispatch it.

@@ -1,0 +1,135 @@
+---
+title: Read logs
+---
+
+import Tabs from '@theme/Tabs';
+import TabItem from '@theme/TabItem';
+
+Infrahub Sync keeps two kinds of log. The log of one sync shows what happened in that sync, and you
+read it in every interface. The logs of the services show why a service stopped; they cover the Sync
+API, the workers, the Prefect server, PostgreSQL and the object storage, and the container platform
+keeps them.
+
+Syncs run on schedules with nobody watching, so after a sync failed or a component showed `down` on
+the [Health page](./health.mdx), start with the log that answers your question: what happened in one
+sync, or why a service stopped. OpsMill support asks for the same logs.
+{/* TODO: confirm the paragraph above with the page owner. It is reasoned from the Comprehensive Discovery Brief (https://app.notion.com/p/f73228b8302583f5b07d01653a5f5871), row "No durable history, audit, or clear failure state". */}
+
+## Read the log of one sync
+
+<Tabs groupId="method" queryString>
+  <TabItem value="web" label="Web interface" default>
+
+    Open the sync. Its page shows the log of each step.
+
+  </TabItem>
+  <TabItem value="cli" label="CLI">
+
+    Print the log of a sync:
+
+    ```bash
+    infrahub-sync runs logs RUN_ID
+    ```
+
+    Each line shows the time, the stage, the level and the message. Add `--follow` to print new
+    lines as they arrive.
+
+    List what happened to the sync, meaning each request that the Sync API accepted or refused and
+    each stage result:
+
+    ```bash
+    infrahub-sync events --run-id RUN_ID
+    ```
+
+    With Docker Compose, run these commands through the `cli` service, for example
+    `docker compose run --rm --no-deps -T cli runs logs RUN_ID`.
+
+  </TabItem>
+  <TabItem value="api" label="HTTP API">
+
+    Send a `GET` request to `/runs/{run_id}/logs`. The answer holds only the lines that Infrahub
+    Sync wrote, not those of Prefect. See
+    [Read a run's log](../../reference/sync-http-api.mdx#read-a-runs-log).
+
+  </TabItem>
+</Tabs>
+
+This log needs no access to the containers.
+
+## Read the logs of a service
+
+<Tabs groupId="platform" queryString>
+  <TabItem value="compose" label="Docker Compose" default>
+
+    Print the last 200 lines of every service, or of one service:
+
+    ```bash
+    docker compose logs --no-color --tail 200
+    docker compose logs --no-color --tail 200 sync-worker
+    ```
+
+  </TabItem>
+  <TabItem value="kubernetes" label="Kubernetes">
+
+    Read the log of a pod with `kubectl`. After a restart, add `--previous` to read the log of the
+    container that stopped:
+
+    ```bash
+    kubectl -n infrahub-sync logs <pod name> --previous
+    ```
+    {/* TODO: the Kubernetes procedure for reading service logs beyond `--previous`. the Kubernetes guide documents only that command (line 73 of kubernetes.mdx). Who can supply it: a maintainer of the Helm chart. */}
+
+  </TabItem>
+</Tabs>
+
+Infrahub Sync writes its own lines as text, not as JSON, in this form:
+
+```text
+LEVEL | infrahub-sync | event key=value
+```
+
+Check this format before you send these lines to another tool.
+
+## What the logs hide
+
+Infrahub Sync removes credentials from sync failures before it writes anything. A value shorter than
+six characters is not removed and still appears in the logs. Check a log for such values before you
+share it with a colleague or with OpsMill support.
+{/* TODO: SYNC-82 (hiding values of any length) is planned. Say whether it ships before 3.0. Who can supply it: the product owner. */}
+
+## How long the log of a sync is kept
+
+The Sync API reads the log of a sync from the Prefect flow runs of that sync. Prefect keeps a flow
+run, and its log, until its vacuum service deletes it. The Docker Compose file sets neither
+setting below, so this deployment keeps every flow run. Infrahub Sync never deletes a flow run itself.
+
+To delete old flow runs, set both settings on the `prefect-server` service in
+`docker-compose.override.yml`:
+
+| Setting | Effect |
+| --- | --- |
+| `PREFECT_SERVER_SERVICES_DB_VACUUM_ENABLED` | The kinds of record that the vacuum service deletes. Include `flow_runs`. |
+| `PREFECT_SERVER_SERVICES_DB_VACUUM_RETENTION_PERIOD` | How long after a flow run ends it can be deleted, in seconds. |
+
+```yaml
+services:
+  prefect-server:
+    environment:
+      PREFECT_SERVER_SERVICES_DB_VACUUM_ENABLED: "events,flow_runs"
+      PREFECT_SERVER_SERVICES_DB_VACUUM_RETENTION_PERIOD: "2592000"
+```
+
+After Prefect deletes a flow run, `runs logs` for that sync fails with `log-expired`. The record of
+the sync, its results, its files and its events stay.
+{/* TODO: whether a Kubernetes installation keeps flow runs the way the Compose file does. Not known. Who can supply it: a maintainer of the Helm chart. */}
+
+## Clocks on separate hosts
+
+`GET /events` orders events by the time that each container recorded. Containers on one Docker host
+share its clock. When the Sync API and the workers run on different hosts, synchronize their clocks,
+for example with NTP. Otherwise a stage result can be listed before the request that started it.
+
+## Related pages
+
+- [Check health](./health.mdx): find which component is down first.
+- [Compose deployment guide](../install/compose-deployment.mdx#logs): the full procedure.

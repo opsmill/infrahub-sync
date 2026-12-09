@@ -3,7 +3,6 @@
 - `runs resume` sends `confirm_writes=true` itself, the checksum, the left-out confirmation and
   the optional reason, and prints the run, the position it starts after and the new execution;
 - a `verify-required` refusal prints the error lines and `hint: run infrahub-sync verify RUN_ID first`;
-- an `approval-required` refusal prints `hint: run infrahub-sync approve RUN_ID --expected-checksum CHECKSUM first`;
 - refusals and failures exit with the codes `apply` uses;
 - `runs show` prints the progress, resumable, per-kind and resume lines, and nothing from the plan;
 - `runs show` prints one block per automatic resume record, and `runs list` its count (spec 030 T025).
@@ -11,7 +10,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
 import pytest
@@ -43,8 +42,8 @@ if TYPE_CHECKING:
     from unittest.mock import MagicMock
 
 _RUN_ID = "service-run-1"
-_SAVED_AT = datetime(2026, 11, 12, 10, 15, tzinfo=timezone.utc)
-_REQUESTED_AT = datetime(2026, 11, 12, 11, 2, tzinfo=timezone.utc)
+_SAVED_AT = datetime(2026, 11, 12, 10, 15, tzinfo=UTC)
+_REQUESTED_AT = datetime(2026, 11, 12, 11, 2, tzinfo=UTC)
 
 
 def _interrupted(*, verify_required: bool, resumes: tuple[ResumeResource, ...] = ()) -> RunResource:
@@ -134,18 +133,6 @@ def test_a_verify_required_refusal_prints_the_hint_and_exits_1(client: MagicMock
     assert "error: api" in result.output
     assert "code: verify-required" in result.output
     assert f"hint: run infrahub-sync verify {_RUN_ID} first" in result.output
-    client.wait_for_run.assert_not_called()
-
-
-def test_an_approval_required_refusal_prints_the_approve_hint_and_exits_1(client: MagicMock) -> None:  # noqa: F811
-    """Spec 016 FR-019: a run that was never approved, a `sync` run for example, is approved with `approve`."""
-    client.resume.side_effect = APIError(409, "approval-required", run_id=_RUN_ID, mutation_id="m-1")
-
-    result = _invoke(client, *_resume_arguments())
-
-    assert result.exit_code == 1, result.output
-    assert "code: approval-required" in result.output
-    assert f"hint: run infrahub-sync approve {_RUN_ID} --expected-checksum {CHECKSUM} first" in result.output
     client.wait_for_run.assert_not_called()
 
 
@@ -333,7 +320,7 @@ def test_runs_show_prints_no_progress_lines_for_a_run_without_a_write(client: Ma
 
 # --- the automatic resume records (spec 030 T025, contracts/cli-and-web.md) ------------------
 
-_DECIDED_AT = datetime(2026, 11, 23, 21, 4, 11, tzinfo=timezone.utc)
+_DECIDED_AT = datetime(2026, 11, 23, 21, 4, 11, tzinfo=UTC)
 _WORKER_CAUSE = "the worker infrahub-sync-service-3b2f stopped sending heartbeats"
 _CRASH_CAUSE = "Prefect reported the flow run as crashed"
 
@@ -552,7 +539,7 @@ def _not_started(reason: str, **changes: object) -> AutomaticResumeResource:
     return _automatic("ended", decision="no-resume", reason=reason, reason_text=f"the reason {reason}", **changes)
 
 
-@pytest.mark.parametrize("reason", ["check-found-differs", "approval-missing", "person-took-over", "limit-reached"])
+@pytest.mark.parametrize("reason", ["check-found-differs", "no-progress", "person-took-over", "limit-reached"])
 def test_runs_show_prints_the_next_line_under_the_latest_record_that_did_not_start(
     client: MagicMock,  # noqa: F811
     reason: str,

@@ -130,7 +130,7 @@ def test_persist_then_load_roundtrip(tmp_path: Path) -> None:
 # ---------------------------------------------------------------------------
 # Task 5: hydrate_from_parquet
 # ---------------------------------------------------------------------------
-from datetime import datetime, timezone  # noqa: E402
+from datetime import UTC, datetime  # noqa: E402
 
 from infrahub_sync.cache.incremental import hydrate_from_parquet  # noqa: E402
 from infrahub_sync.cache.parquet_io import write_resource_side  # noqa: E402
@@ -138,7 +138,7 @@ from infrahub_sync.cache.parquet_io import write_resource_side  # noqa: E402
 
 def test_hydrate_replays_prior_rows(tmp_path: Path) -> None:
     run_dir = tmp_path
-    extract_ts = datetime(2026, 5, 18, 11, tzinfo=timezone.utc)
+    extract_ts = datetime(2026, 5, 18, 11, tzinfo=UTC)
     write_resource_side(
         run_dir=run_dir,
         side="A",

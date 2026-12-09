@@ -8,10 +8,10 @@ identity, and delegates execution to a separate Prefect deployment. Sync owns th
 authorization, plan, result, artifact, audit, and idempotency contracts. Prefect owns live
 execution state, workers, retries, logs, and cancellation.
 
-The [direct Prefect remote run](./prefect-remote-run.mdx) remains a
-separate four-parameter deployment. Use the Sync API when a trusted automation client
-needs reviewed-plan apply, durable results, artifact retrieval, or actor-scoped mutation
-control.
+The direct Prefect remote run is retired in 3.0: its
+four-parameter deployment refuses every request. Use the Sync API when a trusted automation
+client needs a plan, reviewed-plan apply, durable results, artifact retrieval, or actor-scoped
+mutation control.
 
 Every route in this document is relative to `/api` on the address of the Sync service. For
 example, `GET /runs` is `http://127.0.0.1:8000/api/runs`, the interactive documentation is at
@@ -46,9 +46,12 @@ the API host and on every worker that can run its deployment:
 uv sync --extra dev --extra prefect --extra service
 ```
 
-The profile directly installs FastAPI, HTTPX, Uvicorn, Prefect 3.8.6, Psycopg, and Boto3. It also installs
-the client libraries of the bundled NetBox and Nautobot adapters and `prometheus-client`. On Python 3.11 to 3.13 the
-`dev` extra installs `infrahubctl`; the `service` extra and the image do not. The OpsMill
+The profile directly installs FastAPI, HTTPX, Uvicorn, Prefect 3.8.6, Psycopg, and Boto3.
+The NetBox and Nautobot client libraries are not part of it: the locks of the NetBox and Nautobot
+adapters name them, and a worker installs them with the adapter. The profile no longer names
+`prometheus-client`, but Prefect requires it, so the profile still installs it and the lock of the
+Prometheus adapter does not name it. On Python 3.11 to 3.13 the `dev`
+extra installs `infrahubctl`; the `service` extra and the image do not. The OpsMill
 Prefect Extras integration ships with the package itself as a vendored copy of upstream
 commit `97465e75137f6121d0377cd637383cfb3530d734`. The base installation does not import
 any of these modules. Ordinary CLI and Python API imports remain Prefect-free.
@@ -87,7 +90,8 @@ and never shows the value. The API and the CLI refuse every change to the passwo
 the level or the state of `admin`, and its deletion: its password and its token change only
 through these variables and a restart of the API. An administrator can end a refusal after
 repeated failed sign-ins for any account, `admin` included, with `POST /accounts/{name}/unlock`;
-a restart of the API also ends it for `admin`.
+a restart of the API also ends it for `admin`. An Account Manager can end it for an account that
+the Account Manager can manage.
 
 `INFRAHUB_SYNC_SERVICE_BEARER_TOKENS`, which defined the callers in earlier releases, is no
 longer read. A process that still has it starts and ignores it.
@@ -96,15 +100,62 @@ Inject these values through your deployment's secret mechanism. Do not put a rea
 token in a shell history, Sync configuration, idempotency key, or Prefect parameter, or in a
 request body other than the password fields of the sign-in and password routes below. The API returns a token value only once, in the answer that creates it.
 
-Any account can create and inspect a run. Only the account that created a run, or an
-administrator, can verify, approve, apply, or cancel it. Every accepted mutation and
-authorization refusal records secret-safe actor, reason, and outcome evidence. The `actor` of a
-run is the name of the account.
+### Roles and permissions
+
+Every account other than `worker` holds the permissions below, with or without a role. They let
+an account view everything that is not the value of a stored credential, and run syncs on the
+runs and schedules of every account:
+
+- the views `read-configurations`, `read-runs`, `read-plans`, `read-results`, `read-logs`,
+  `read-artifacts`, `read-plan-schedules`, `read-write-schedules`, `read-adapters`,
+  `read-credentials` and `read-events`;
+- the run operations `plan`, `verify`, `sync`, `apply`, `resume`, `cancel-plan`, `cancel-verify`
+  and `cancel-write`;
+- the schedule operations `manage-plan-schedules` and `manage-write-schedules`.
+
+Each account other than `admin` and `worker` also holds a set of built-in roles. Each role adds a
+fixed set of permissions. The Sync API checks the roles of the account at each request, so a
+change applies from the next request of an existing session or API token. The roles, with their
+keys:
+
+| Role | Key | Permissions added |
+| --- | --- | --- |
+| Configuration Manager | `configuration-manager` | `manage-configurations` |
+| Adapter Manager | `adapter-manager` | `manage-adapters` |
+| Credential Manager | `credential-manager` | `manage-credentials` |
+| Account Manager | `account-manager` | `manage-accounts`, `request-roles` |
+
+An administrator holds every permission. Only an administrator holds `decide-role-requests`,
+`promote-administrators`, `manage-adapter-sources`, `delete-adapter-versions` and
+`handoff-account`. Every account except `worker` can also call `GET /me`, the `/me/tokens` and `/me/password`
+routes, and `POST /auth/sign-out`. The `worker` account holds no role and no permission; it calls
+only the [worker routes](#worker-routes).
+
+A request without the permission of its route answers `403`, code `forbidden`, and the message
+names the roles that allow it, for example
+`this operation requires Configuration Manager or an administrator`.
+The Sync API checks the permission before it reads the destination, reuses an idempotent answer
+or submits work.
+
+When a worker picks up a queued apply, resume or `sync` stage, the Sync API checks that the
+account that sent it is still active. When the account was disabled or deleted, the stage ends
+`abandoned` before any write. A run whose first apply or whose `sync` stage ends this way is in
+phase `abandoned`; a run whose resume ends this way stays `interrupted` and resumable. A stage
+that a worker already started finishes after the account is disabled.
+
+Every accepted mutation and authorization refusal records secret-safe actor, reason, and outcome
+evidence. The `actor` of a run is the name of the account.
+
+An upgrade to a release with roles assigns no role and removes no permission: every account
+starts with no role and keeps viewing and running syncs. A role change stays in force after a
+restart. An account created later also has no role.
 
 ### Sign-in, sign-out and account routes
 
-These routes take no `Idempotency-Key`. Each mutation except sign-in and sign-out accepts an
-optional `reason` of at most 512 characters. A mutation that changes something records it in
+These routes take no `Idempotency-Key`, except `POST /accounts/{name}/role-changes` and
+`POST /role-requests/{request_id}/decision`, which require it. Each mutation except sign-in,
+sign-out, a role change and a role decision accepts an optional `reason` of at most 512
+characters. A mutation that changes something records it in
 the audit history; a `PATCH` that changes nothing records nothing. The `DELETE` routes take it as a query
 parameter; the other routes take it in the JSON body.
 
@@ -116,15 +167,24 @@ parameter; the other routes take it in the JSON body.
 | `GET /me/tokens` | any account | Lists the API tokens of the account, without their values. |
 | `POST /me/tokens` | any account | Takes `{"name", "expires_at"?}` and returns the new token value once. |
 | `DELETE /me/tokens/{token_id}` | any account | Deletes one API token of the account. |
-| `GET /accounts` | administrator | Lists accounts. Query `state=active`, `disabled` or `all` (the default). |
-| `POST /accounts` | administrator | Takes `{"name", "password", "administrator"?}` and creates an account. |
-| `GET /accounts/{name}` | administrator | Returns one account. |
-| `PATCH /accounts/{name}` | administrator | Takes `{"disabled"?, "administrator"?}`, at least one of the two. `disabled`: `true` disables the account, `false` enables it; disabling deletes the API tokens of the account and ends its sessions. `administrator` sets the level, which applies from the next request of the account. A value the account already has changes nothing and writes no audit event. |
-| `PUT /accounts/{name}/password` | administrator | Takes `{"new_password"}`. Every session of the account ends. |
-| `POST /accounts/{name}/unlock` | administrator | Ends a refusal after repeated failed sign-ins. Accepted for `admin` too. |
-| `DELETE /accounts/{name}` | administrator | Deletes the account and returns `{"placeholder": "Deleted account <short identifier>"}`. Cannot be reversed. See [Deleting an account](#deleting-an-account). |
-| `GET /accounts/{name}/tokens` | administrator | Lists the API tokens of the account, without their values. |
-| `DELETE /accounts/{name}/tokens/{token_id}` | administrator | Deletes one API token of the account. |
+| `GET /accounts` | Account Manager or administrator | Lists accounts. Query `state=active`, `disabled` or `all` (the default). |
+| `POST /accounts` | Account Manager or administrator | Takes `{"name", "password", "administrator"?}` and creates an account. Only an administrator sets `administrator` to `true`. |
+| `GET /accounts/{name}` | Account Manager or administrator | Returns one account, with `roles` and `handoff_required_for`. |
+| `POST /accounts/{name}/role-changes` | Account Manager or administrator | Takes `{"role", "action"}`, with `action` `grant` or `revoke`, and an `Idempotency-Key` header. Answers `200` with `"state": "applied"` when the change took effect, or `202` with `"state": "pending"` and a `request_id` when an administrator must decide it. See [Role changes and requests](#role-changes-and-requests). |
+| `GET /role-requests` | Account Manager or administrator | Lists role requests: every request for an administrator, the caller's own requests for an Account Manager. Query `cursor` and `limit` (1 to 100, default 50). Returns `{"items": [...], "next_cursor"}`. |
+| `POST /role-requests/{request_id}/decision` | administrator | Takes `{"decision"}`, `approve` or `decline`, and an `Idempotency-Key` header. Returns the request with its decision. |
+| `POST /accounts/{name}/handoff` | administrator | Takes `{"new_password", "reason"?}`. Replaces the password, ends every session and deletes every API token of the account. See [Role changes and requests](#role-changes-and-requests). |
+| `PATCH /accounts/{name}` | Account Manager or administrator; `administrator` by an administrator only | Takes `{"disabled"?, "administrator"?}`, at least one of the two. `disabled`: `true` disables the account, `false` enables it; disabling deletes the API tokens of the account and ends its sessions. `administrator` sets the level, which applies from the next request of the account. A value the account already has changes nothing and writes no audit event. |
+| `PUT /accounts/{name}/password` | Account Manager or administrator | Takes `{"new_password"}`. Every session of the account ends. When an Account Manager sends it, every API token of the account is also deleted. |
+| `POST /accounts/{name}/unlock` | Account Manager or administrator | Ends a refusal after repeated failed sign-ins. Accepted for `admin` too, from an administrator. |
+| `DELETE /accounts/{name}` | Account Manager or administrator | Deletes the account and returns `{"placeholder": "Deleted account <short identifier>"}`. Cannot be reversed. See [Deleting an account](#deleting-an-account). |
+| `GET /accounts/{name}/tokens` | Account Manager or administrator | Lists the API tokens of the account, without their values. |
+| `DELETE /accounts/{name}/tokens/{token_id}` | Account Manager or administrator | Deletes one API token of the account. |
+
+An Account Manager can act with `PATCH`, `PUT .../password`, `POST .../unlock`, `DELETE` and the
+`/tokens` routes only on an account that is not an administrator, not `admin` or `worker`, not the
+Account Manager's own account, and whose role permissions are all held by the Account Manager.
+For another account, these routes answer `403`, code `forbidden`.
 
 The refusals of these routes:
 
@@ -155,8 +215,9 @@ The refusals of these routes:
   code `account-name-taken`.
 - A token name that the account already uses answers `409`, code `token-name-taken`. An
   `expires_at` that is not in the future answers `422`, code `expiry-in-the-past`.
-- A caller that is not an administrator receives `403`, code `forbidden`, on the `/accounts`
-  routes. So an account cannot raise its own level. A body that is not valid JSON is read before
+- A caller that is neither an administrator nor an Account Manager receives `403`, code
+  `forbidden`, on the `/accounts` and `/role-requests` routes. Only an administrator changes a
+  level, so an account cannot raise its own level. A body that is not valid JSON is read before
   the token and the level are checked: it answers `422`, code `request-invalid`, whatever the
   caller.
 - An unknown or deleted account name answers `404`, code `account-not-found`.
@@ -185,28 +246,66 @@ A request with no token, an unknown or deleted token, or a token of a disabled a
 `DELETE /accounts/{name}` empties the name, the password and the lower-case name of the account
 row, deletes its API tokens, its sessions and its record of failed sign-ins, and writes the
 audit event `infrahub_sync.account.deleted`, in one database transaction. The row keeps the
-account identifier and an 8-character short identifier. No run, approval, mutation receipt,
+account identifier and an 8-character short identifier. No run, mutation receipt,
 audit event or configuration version changes:
 
-- Every answer shows `Deleted account <short identifier>` in the `actor`, `approved_by` and
-  `registered_by` fields, and in each related resource of kind `account`, that refer to the
+- Every answer shows `Deleted account <short identifier>` in the `actor` and
+  `registered_by` fields, and in the other fields that name an account, and in each related resource of kind `account`, that refer to the
   deleted account. Answers replayed from a mutation receipt show it too.
-- An approval of the deleted account stays valid. A run of the account that is in progress
-  continues. An administrator can act on both.
+- A plan of the deleted account stays, and every other account can apply it. A run of the
+  account that is in progress continues, and every other account can act on it.
 - A `reason` that a person typed keeps the name if it holds it. Log lines are not rewritten.
-- The name is free again. A new account with that name has a new identifier and no right over
-  the runs of the deleted account.
+- The name is free again. A new account with that name has a new identifier, no role, no role
+  request of the deleted account, and no right over the runs of the deleted account.
 
 An administrator can delete their own account; the next request of that account is refused.
 Deleting an account that is already deleted answers `404`, code `account-not-found`.
 
-For the CLI commands that call these routes, see [Manage accounts](../guides/accounts.mdx).
+### Role changes and requests
+
+`POST /accounts/{name}/role-changes` applies the change at once when the caller is an
+administrator, or when the caller is an Account Manager who holds the role and the account is not
+their own. Otherwise it records a pending request, which changes nothing until an administrator
+decides it: a role that the Account Manager does not hold, or any change to their own roles.
+
+The role routes answer these refusals:
+
+| Status | Code | When |
+| --- | --- | --- |
+| 403 | `forbidden` | The account is an administrator, `admin`, `worker`, or disabled; for a decision, approval only. The decider is the account that asked or the account that the request changes. Approval only: the account that asked is no longer an active Account Manager or administrator. |
+| 404 | `account-not-found` | No account that is not deleted has the name. |
+| 404 | `role-request-not-found` | No role request has the identifier. |
+| 409 | `role-request-conflict` | The change is already in effect (for a decision, approval only), or the request already has the other decision. |
+| 409 | `account-handoff-required` | The grant, the approval or the administrator level would give the account a permission that an Account Manager who set its password does not hold. |
+| 409 | `idempotency-conflict` | The `Idempotency-Key` already identifies a different change or decision. |
+| 409 | `handoff-password-unchanged` | `POST /accounts/{name}/handoff` received the current password. |
+| 409 | `handoff-password-changed` | The password changed during the handoff. Send the handoff again. |
+| 422 | `request-invalid` | The role key is unknown, or the body does not match the route. |
+
+When an Account Manager creates an account or sets its password, the Sync API records the Account
+Manager as a holder of the account's sign-in, together with the earlier holders. A grant, an
+approved request or `administrator: true` is refused with `account-handoff-required` while one of
+these holders lacks a permission that the change gives, or is disabled or deleted. The account
+resource and `GET /me` list the blocked roles, and `administrator`, in `handoff_required_for`.
+`POST /accounts/{name}/handoff` from an administrator other than the account replaces the password,
+ends every session, deletes every API token and removes the holders, in one transaction; the
+refused change can then be sent again.
+
+Each role change, each request and each decision writes an audit event:
+`infrahub_sync.account.role_changed`, `infrahub_sync.account.role_requested` and
+`infrahub_sync.account.role_decided`. A refusal with the code `forbidden`, `account-handoff-required`,
+`role-request-conflict`, `role-request-not-found`, `idempotency-conflict` or `handoff-password-changed`
+writes `infrahub_sync.account.refused`. A refusal with `account-not-found` for an account name, with
+`handoff-password-unchanged` or with `request-invalid` writes no event. No event holds a password or a
+token.
+
+For the CLI commands that call these routes, see [Manage accounts](../deploy/security/accounts.mdx).
 
 ## Stored credentials
 
-An administrator stores the tokens and passwords of sources and destinations as stored
-credentials. A configuration package names one in each adapter block with `credential: <name>`.
-[Manage stored credentials](../guides/credentials.mdx) describes the CLI commands.
+A Credential Manager or an administrator stores the tokens and passwords of sources and
+destinations as stored credentials. A configuration package names one in each adapter block with `credential: <name>`.
+[Manage stored credentials](../integrations/credentials.mdx) describes the CLI commands.
 
 A credential resource holds no value:
 
@@ -229,12 +328,12 @@ A credential resource holds no value:
 
 | Method and path | Who | Request and answer |
 | --- | --- | --- |
-| `GET /credentials` | every signed-in account | Query `offset` and `limit`. Returns `{"items": [...], "next_offset"}`, sorted by name. `next_offset` is `null` on the last page. |
-| `GET /credentials/{name}` | every signed-in account | Returns one credential. `404`, code `credential-not-found`, when no credential has the name. |
-| `POST /credentials` | administrator | Takes `{"name", "description"?, "username"?, "password"?, "token"?}`. Returns `201` and the credential at revision 1. |
-| `PUT /credentials/{name}/value` | administrator | Takes `{"username"?, "password"?, "token"?}`, the whole new set of fields. Returns the credential with its revision raised by one. |
-| `PATCH /credentials/{name}` | administrator | Takes `{"description"}`. Returns the credential with the same revision. |
-| `DELETE /credentials/{name}` | administrator | Takes no body. Returns `204` with no body. `404`, code `credential-not-found`, when no credential has the name. `409`, code `credential-in-use`, while something current names the credential. |
+| `GET /credentials` | Every account except `worker` | Query `offset` and `limit`. Returns `{"items": [...], "next_offset"}`, sorted by name. `next_offset` is `null` on the last page. |
+| `GET /credentials/{name}` | Every account except `worker` | Returns one credential. `404`, code `credential-not-found`, when no credential has the name. |
+| `POST /credentials` | Credential Manager or administrator | Takes `{"name", "description"?, "username"?, "password"?, "token"?}`. Returns `201` and the credential at revision 1. |
+| `PUT /credentials/{name}/value` | Credential Manager or administrator | Takes `{"username"?, "password"?, "token"?}`, the whole new set of fields. Returns the credential with its revision raised by one. |
+| `PATCH /credentials/{name}` | Credential Manager or administrator | Takes `{"description"}`. Returns the credential with the same revision. |
+| `DELETE /credentials/{name}` | Credential Manager or administrator | Takes no body. Returns `204` with no body. `404`, code `credential-not-found`, when no credential has the name. `409`, code `credential-in-use`, while something current names the credential. |
 
 - The four changing routes need an `Idempotency-Key` header. The stored answer of a repeated
   request is the credential resource, which holds no value. A repeated deletion with the same key
@@ -243,8 +342,8 @@ A credential resource holds no value:
   Each value is 1 to 4,096 characters with no control character. Another set or value answers
   `422`, code `credential-fields-invalid`.
 - A second creation with the same name answers `409`, code `credential-exists`.
-- A caller that is not an administrator receives `403`, code `forbidden`, on the four changing
-  routes. The checks name the permission `manage-credentials`, which administrators hold.
+- The four changing routes return `403 forbidden` unless the caller has `manage-credentials`
+  through the Credential Manager role or administrator level.
 - A `422` answer never repeats the submitted body.
 - The Sync API does not start without `INFRAHUB_SYNC_ENCRYPTION_KEY`; see
   [Start the API](#start-the-api).
@@ -287,12 +386,15 @@ the credential:
 ### Worker routes
 
 The `worker` account is defined by `INFRAHUB_SYNC_WORKER_TOKEN` on the Sync API. It can call
-only the two routes below; every other route answers `403`, code `forbidden`, to it. Both routes
-answer `403` to every other account, including an administrator. Neither takes an
+the run and schedule worker routes. These routes answer `403 forbidden` to every other
+account, including an administrator. None takes an
 `Idempotency-Key` or writes a mutation receipt.
 
 `POST /worker/runs/{run_id}/credentials` returns the values that one stage of a run needs. The
-body is `{"flow_run_id": "<uuid>"}`. It is the only route whose answer holds a value:
+body is `{"flow_run_id": "<uuid>"}`. The worker sends its execution secret in the
+`X-Sync-Claim-Proof` header alongside its worker bearer. A scheduled run and each resume
+claim a fresh secret. The worker can retry with the same proof until the execution ends or
+cancellation begins. A successful response contains the credential fields for the stage.
 
 ```json
 {
@@ -307,6 +409,7 @@ body is `{"flow_run_id": "<uuid>"}`. It is the only route whose answer holds a v
 - The answer holds only the blocks that the stage needs: an apply, a verify and a resume get
   the destination only. A block that names no credential is absent.
 - Refusals, each with no value:
+    - `403 claim-proof-refused` when the claim proof is missing, invalid or revoked
     - `404 run-not-found`
     - `409 execution-not-in-progress`: no claimed, unfinished execution has this run and flow run
     - `422 credential-not-found`, `422 credential-field-missing`, `422 credential-method-unknown`
@@ -379,11 +482,16 @@ route releases the values to that stage.
   of the error holds `credentials`, a list with one entry for each such block: `block`
   (`source` or `destination`), `name`, `code` and `fields`. `fields` lists every field the
   block needs when the credential does not exist, and the fields the credential lacks
-  otherwise. No entry holds a value. An error with another reason has no `details` field.
+  otherwise. No entry holds a value.
+- Every `422 configs-validation` answer of these two routes and of `POST /configs/validate`
+  holds the findings of the refused package in `details.findings`, in the order of a validation
+  report. Each finding has `code`, `severity`, `location` and `message`, and holds no value of a
+  setting. An administrator reads there why the package was refused, for example
+  `missing-adapter` or `adapter-override-not-supported`.
 - The same two routes refuse a package that holds a `credentials` key, empty or not, or a
   `$credential` reference, with the reason `credential-format-removed`. The message names
   `credential: <name>`.
-- The routes that start a plan, a sync, a verify, an apply, an approval or a resume refuse with
+- The routes that start a plan, a sync, a verify, an apply or a resume refuse with
   `422` and the code `credential-not-found`, `credential-field-missing`,
   `credential-method-unknown` or `credential-format-removed`, before they start anything.
 - `POST /schedules` and `POST /schedules/{schedule_id}/change` answer
@@ -396,6 +504,399 @@ route releases the values to that stage.
   keeps its checksum. A version stored with an entry in that block, or with a `$credential`
   reference, is refused as above; the routes that read it, its runs, their results, artifacts
   and logs still answer `200`.
+
+## Registered adapters
+
+An adapter version is the source of one version of a source adapter, read from a Git repository
+that an adapter source records, at a tag or a commit. An Adapter Manager or an administrator installs a version, and the
+installed version becomes the active version of the adapter for every configuration. The Sync API
+stores the source of the version in the product database; each worker installs it, with its
+libraries, before a run uses it. Every account except `worker` can list the adapters, view an adapter
+and one of its versions, and read the history of an adapter. Removing a version that is not active,
+and reading and changing the adapter sources, need an administrator.
+
+| Method and path | Who | What it does |
+| --- | --- | --- |
+| `GET /adapters` | Every account except `worker` | Lists the adapters, one item for each adapter. Query `name`, `limit` and `cursor`. Returns `{"items": [...], "next_cursor"}`, ordered by name. |
+| `GET /adapters/{name}` | Every account except `worker` | Returns the item of one adapter with `versions`, each version that Sync has known, and `configurations_not_valid`. `404 adapter-not-found` when the adapter has no version. |
+| `GET /adapters/{name}/versions/{version}` | Every account except `worker` | Returns one adapter version, also a removed one, with `declaration`. `404 adapter-version-not-found`. |
+| `GET /adapters/{name}/history` | Every account except `worker` | Returns the history of the adapter, newest first. Query `limit` and `cursor`. |
+| `POST /adapters/install/adapter-source` | Adapter Manager or administrator | Reads an adapter source at a tag or a commit, checks it and installs it, during the request. |
+| `DELETE /adapters/{name}/versions/{version}` | administrator | Removes a version that is not active, with its stored source. Optional query `reason`, and header `Idempotency-Key`. See [Removal of an adapter version by an administrator](#removal-of-an-adapter-version-by-an-administrator). |
+| `GET /adapter-sources`, `GET /adapter-sources/{name}` | administrator | Lists the adapter sources, or returns one. |
+| `POST /adapter-sources`, `POST /adapter-sources/{name}/token`, `DELETE /adapter-sources/{name}` | administrator | Creates an adapter source, changes or removes its token, and deletes it. |
+
+No route makes an earlier version active. To go back to an earlier version, an administrator
+installs its tag or its commit again.
+
+An adapter item of `GET /adapters`:
+
+```json
+{
+  "name": "netbox",
+  "active": {
+    "version": "1.5.0",
+    "sha256": "…",
+    "origin": "api",
+    "origin_text": "installed through the Sync API",
+    "source": {"kind": "adapter-source", "adapter_source": "private", "address": "https://git.example.com/adapters.git", "reference": "netbox/v1.5.0", "directory": "adapters/netbox", "commit": "…"},
+    "supports_this_sync_version": true,
+    "activated_by": "admin",
+    "activated_at": "2026-11-30T10:00:00Z",
+    "ready_workers": 2
+  },
+  "kept_versions": ["1.4.0", "1.5.0"],
+  "configurations": 40,
+  "pending_install": null
+}
+```
+
+- `sha256` is the checksum of the stored source of the version.
+- `origin` is `api`, and `origin_text` is `installed through the Sync API`.
+- `source.kind` is `adapter-source`. `adapter_source`, `address`, `reference`, `directory` and `commit`
+  are the adapter source, its address when the version was installed, the tag or commit that the
+  request named, the directory of the project and the commit that Sync read. `source` holds no token.
+  They stay after the adapter source is deleted.
+- `activated_by` is the name of the account that installed the active version, or `Sync (start)` for
+  an install that the Sync API made at start from the list of maintained adapters of the Sync release.
+- `ready_workers` is the number of workers that recorded, in the last 180 seconds, that they hold the
+  version installed with its checksum. A worker records it after each install pass and every 60 seconds.
+- `kept_versions` lists the versions whose stored source is present.
+- `configurations` counts the configurations whose latest configuration version names the adapter.
+- `pending_install` is `null`, or the install of a version of the list of maintained adapters that a
+  start of the Sync API could not make:
+  `{"kind", "version", "tag", "commit", "cause", "recorded_at"}`. `kind` is `install` for a first
+  install and `migration` for the replacement of an active version that cannot run. `cause` is the
+  cause code of the last attempt, or the class name of an error. The Sync API tries again every 300
+  seconds, and an install of any version of the adapter through the Sync API ends it. The list of
+  maintained adapters of this release is empty, so a start installs nothing.
+
+An adapter version resource:
+
+```json
+{
+  "name": "netbox",
+  "version": "1.5.0",
+  "state": "registered",
+  "kept": true,
+  "active": true,
+  "origin": "api",
+  "sha256": "…",
+  "sync_versions": ">=3.0.0a1,<4",
+  "supports_this_sync_version": true,
+  "registered_by": "admin",
+  "registered_at": "2026-11-24T10:00:00Z",
+  "ready_workers": 2
+}
+```
+
+- `state` is `registered` or `removed`. `kept` is `true` while the stored source of the version is
+  present. A removed version keeps its record; see
+  [Removal of the stored source of a version](#removal-of-the-stored-source-of-a-version).
+- `supports_this_sync_version` is `true` when `sync_versions` includes the version of the Sync API
+  that answers.
+- `registered_by` is an account name, as the Sync API returns account names elsewhere.
+- `ready_workers` is the number of workers that hold the version ready, as in the adapter item.
+- `declaration`, in `GET /adapters/{name}/versions/{version}`, is the declaration of the project,
+  `infrahub-sync-adapter.json`.
+
+A history entry of `GET /adapters/{name}/history` holds `history_id`, `action` (`install` or
+`start`), `version`, `previous_version`, `sha256`, `actor`, `recorded_at`, `reason`, `source` (as
+above), `invalid_configurations` and `file_kept`. For `start`, `actor` is `Sync (start)`.
+`reason` is `null` for an install whose request gave no reason.
+`file_kept` is `false` once the stored source of the version was removed; the entry stays.
+
+### Removal of the stored source of a version
+
+In the transaction of each install that makes a version active, Sync removes the stored source of each other version of the same adapter that is not active
+and that no unfinished run uses:
+
+- A run is unfinished while it has not ended, while its saved plan can still be applied, and while its
+  interrupted write can still be resumed.
+- Sync sets the version to `removed`, keeps its record and its history entries, and writes
+  `infrahub_sync.adapter.removed` with the actor `sync:expiry`, the adapter version and the checksum.
+- An earlier run still returns its `adapter` with the name, the version, the checksum, the commit and
+  the SHA-256 of the lock, and an earlier configuration version still returns the adapter version in
+  `validated_with`.
+- The source of a version whose last unfinished run ends after an install stays until the next
+  install of that adapter that makes a version active.
+- An install of the same name, version and checksum stores the source again and sets the version back
+  to `registered`.
+
+Workers remove the installed directory of a version that is not active and that no running stage
+uses; see [Installed adapter versions on the worker](../deploy/install/compose-deployment.mdx#adapter-unpack-directory).
+
+### Removal of an adapter version by an administrator
+
+`DELETE /adapters/{name}/versions/{version}` removes any version that is not the active version:
+
+- The query parameter `reason` is optional, and the request takes `Idempotency-Key`. Without a
+  reason, `adapter.removed` records no reason.
+- `200` returns the version with `"state": "removed"`. Sync removes its stored source, keeps its
+  record and its history entries, and writes `infrahub_sync.adapter.removed` with the account and the
+  reason. Removing a removed version returns `200` and changes nothing.
+- `409 adapter-version-active` when the version is the active version: nothing changes. Install
+  another version first.
+- `404 adapter-version-not-found`, `403 forbidden` with `details.permission` `delete-adapter-versions` for an account that is not an administrator, and
+  `422 secret-parameter-refused` for a reason that holds a secret. Each refusal writes
+  `infrahub_sync.adapter.removal_refused` with its code.
+- A saved plan or an interrupted write of the version does not refuse the removal. A later
+  `POST /runs/{run_id}/verify`, `POST /runs/{run_id}/apply` or `POST /runs/{run_id}/resume` of that
+  run is refused with `409 adapter-version-removed`, and the message says to create and review a new
+  plan.
+- A stage that is running finishes with the installed directory that it loaded.
+
+### The adapter version of a configuration
+
+A configuration holds no adapter version of its own. A run of the configuration reads its source
+with the version of the adapter that is active when the run starts.
+
+- `GET /configs` and `GET /configs/{config_id}` return `adapter`, an object with `name` and
+  `version`, the active version of the adapter that the source names. It is `null` when the source
+  names `infrahub`, which is part of Sync, and when the adapter has no active version.
+- A configuration version returns `validated_with`, the list of the adapter versions that Sync
+  validated it with, each with `name` and `version`. The registration answers, the version list
+  and `GET /configs/{config_id}/versions/{registry_version}` hold it.
+- `POST /configs`, `POST /configs/{config_id}/versions` and `POST /configs/validate` validate the
+  package with the active version of the adapter that its source names. When the adapter has no
+  active version, the package is refused with the finding `missing-adapter`.
+- A request names no adapter version. A body of `POST /configs/{config_id}/versions` with
+  `adapter_version` is refused with `422 request-invalid`. A new configuration version may name
+  another adapter than the earlier version.
+- `POST /configs/{config_id}/versions/{registry_version}/validate` validates the stored version
+  with the active version of its adapter.
+- A package that sets `source.adapter` is refused with the finding
+  `adapter-override-not-supported`. A package that sets `destination.adapter` is refused when it
+  is read, with `400 configs-request`, as before.
+
+`POST /configs` and `POST /configs/{config_id}/versions` refuse with these codes, and store
+nothing. The same `Idempotency-Key` can be sent again after each of them.
+
+| Status | Code | Meaning |
+| --- | --- | --- |
+| 409 | `config-adapter-changed` | An install through the Sync API or by a start changed the active version of the adapter between the validation and the registration. Send the request again. |
+
+`POST /schedules`, and a `POST /schedules/{schedule_id}/change` that names a configuration
+version, validate that version with the active version of its adapter, and record the validation.
+A version with an error finding is refused with `422 schedule-version-not-valid-for-adapter`, and
+`details.findings` holds the findings. The write of the schedule checks the version again with the
+version that is active at that moment, so an install during the request gives the
+same refusal.
+
+### The adapter that a run loads
+
+A `plan` and a `sync` load the active version of the adapter that their source names when the stage
+starts.
+The worker does this after it verified the checksum of the configuration package and before it
+asks the Sync API for the stored credentials, so a run that cannot load its adapter receives no
+credential value and reads nothing from the source. An `apply`, a `resume` and a `verify` load no
+source adapter.
+
+When the worker has not installed the version yet, the run installs it from the stored source and
+the package indexes of the worker. Before the import, the worker compares the installed directory
+with the manifest that it wrote at the install, and records the adapter version for the run.
+
+- `GET /runs/{run_id}` returns `adapter`, an object with `name`, `version`, `sha256`, `commit` and
+  `lock_sha256`: the adapter version that the run loaded, the checksum of its stored source, the
+  commit that Sync read and the SHA-256 of the lock of the project. `commit` and `lock_sha256` are
+  `null` for a run recorded before they existed. `run.adapter` holds the same value, and each item of
+  `GET /runs` holds it too.
+- `adapter` is `null` for a run that loaded no source adapter: a run whose source names
+  `infrahub`, a run whose adapter has no active version, and a run that was refused before the
+  worker read the adapter version.
+- The values are copies. They stay as they are after the stored source of the version is removed.
+- `infrahub-sync runs show RUN_ID` prints them in the line `adapter:`.
+
+```json
+"adapter": {
+  "name": "netbox",
+  "version": "1.5.0",
+  "sha256": "9f2c…",
+  "commit": "4b1d…",
+  "lock_sha256": "c07a…"
+}
+```
+
+When the configuration version of the run has no recorded validation with the active version of
+its adapter, the run validates it first. A version with no error finding is
+recorded in `validated_with` and the run goes on. A version with an error finding fails the run.
+
+A run that cannot load its adapter fails its stage with the failure type `adapter_unavailable`
+(see [Read why a stage failed](#read-why-a-stage-failed)). `reason` of the failure record holds one
+of these codes:
+
+| Code | Meaning |
+| --- | --- |
+| `adapter-override-not-supported` | The stored configuration version sets `source.adapter`. Register a new version without it. |
+| `adapter-not-installed` | The adapter that the source names has no active version. Install a version of the adapter. When a start of the Sync API could not install a version of the list of maintained adapters, the failure record adds `pending_install` with the cause of that install. |
+| `adapter-version-not-validated` | The validation at the start of the run has an error finding. `findings` of the failure record holds the `code` and the `location` of each finding, and no message. |
+| `adapter-version-removed` | The stored source of the version was removed between the read of the active version and the install by the run. |
+| `adapter-declaration-unreadable` | The stored declaration of the adapter version cannot be read. Install another version of the adapter. |
+| `adapter-sync-version-unsupported` | The adapter version does not support this Sync version. |
+| `adapter-library-version` | The adapter requires a version of a library that this Sync release does not provide. |
+| `adapter-library-provided` | The adapter carries a library that this Sync release provides itself. |
+| `adapter-library-missing` | The adapter requires a library that neither its lock nor this Sync release has. |
+| `adapter-checksum-mismatch` | The installed directory differs from its manifest while another stage uses it, so the worker cannot install it again; or the stored source has another SHA-256 than the version. |
+| `adapter-package-index-unavailable` | The worker cannot reach a package index to install the libraries of the version, or the index refuses the user name and password of the `netrc` file. |
+| `adapter-library-hash-mismatch` | A wheel from the package index has another SHA-256 than the lock records. |
+| `adapter-library-no-wheel` | The lock records no wheel of a library for the processor type of the worker. |
+| `adapter-unpack-dir-noexec` | The adapter uses compiled code, and the worker installs adapter versions into a directory on a mount with the option `noexec`. The worker log names the setting. Set `INFRAHUB_SYNC_ADAPTER_UNPACK_DIR` on every worker to a directory on a mount that allows loading compiled code. |
+| `adapter-unpack-dir-error` | The directory of the installed versions gives a disk error, for example because the disk is full. `cause_type` holds the class of the error, and the record holds no text of it. Check the free space and the permissions of that directory on every worker. |
+| `adapter-load-failed` | The adapter raised an error when the worker imported it. |
+| `adapter-version-changed` | An earlier execution of the run recorded another adapter version than the one that is active now. The Sync API does not start a plan or a sync of a run again, so this cause is a safeguard. Plan again. |
+
+The failure record names the adapter in `adapter` (`name`, and `version` when the adapter has an
+active version). For `adapter-load-failed`, `error_type_of_import` holds the class name of the error.
+It holds no content of the adapter and no value of a setting.
+
+A store error, a database error or an internal Sync error during the loading step is not an
+`adapter_unavailable` failure. The run fails with the failure type `internal_error`; `cause_type` of the
+record holds the class of the error, and neither the record nor the run log holds its text. A version
+that does not fit the Python version or the processor type of the worker, and an installed directory
+that a check of its content refuses, also fail the loading step with no cause code.
+
+A run of a configuration whose source is not `infrahub` and whose adapter has no active version is
+refused with `adapter-not-installed`.
+
+### Install from an adapter source
+
+An Adapter Manager or an administrator installs from a Git repository that an adapter source records with
+`POST /adapters/install/adapter-source`, or with
+`infrahub-sync adapters install --source NAME --ref REFERENCE --directory PATH`. The request needs an
+`Idempotency-Key` header. The body names the adapter source, never a token or an address:
+
+```json
+{"adapter_source": "private", "reference": "netbox/v1.5.0", "directory": "adapters/netbox", "reason": "NetBox adapter fix", "check": false}
+```
+
+- `reference` is a tag name or a full commit SHA of 40 lower-case hexadecimal characters. A
+  reference of 40 hexadecimal characters is read as a commit; any other reference must be a tag of
+  the repository, not a branch.
+- `directory` is required: the relative path of the project in the repository.
+- `reason` is optional. When present and not `null`, it is 1 to 512 printable characters, with no
+  space at either end. Without one, the history entry and the event record no reason.
+- The body refuses any other field with `422 request-invalid`.
+
+During the request, the Sync API:
+
+1. reads the repository with `git` at the address stored with the adapter source, with its token,
+   and follows no redirect. The fetch and the reads of step 3 have a time limit of 600 seconds
+   together, which no setting changes;
+2. takes the files of the directory at the commit: `pyproject.toml`, `uv.lock`,
+   `infrahub-sync-adapter.json` and the package of the adapter, and checks them as data. It runs no
+   code of the project or of a library;
+3. reads the metadata of each wheel that the lock names, for `linux/amd64` and `linux/arm64`, from
+   the package indexes of the Sync API;
+4. writes the stored source, the version, the history entry, the change of the active version and
+   the audit event in one transaction. On PostgreSQL, the transaction notifies the workers, and each
+   worker installs the version.
+
+The Sync API keeps answering other requests during the fetch. `infrahub-sync adapters install` waits
+660 seconds for the answer.
+
+- `201` with the answer of an install when the active version changed.
+- `200` with the answer of an install when the version was active already, and for a check.
+- With `"check": true`, the Sync API fetches the source and runs every check, and stores no version,
+  no source and no history entry. `history_id` and `adapter.sha256` are `null`.
+- An install of a known name and version with the same checksum makes it the active version again,
+  and stores its source again when it was removed.
+
+The answer of an install:
+
+```json
+{
+  "adapter": {"name": "netbox", "version": "1.5.0", "sha256": "…"},
+  "previous_version": "1.4.0",
+  "check": false,
+  "history_id": "…",
+  "configurations_not_valid": [
+    {
+      "config_id": "…",
+      "name": "netbox-lab",
+      "versions": [
+        {"registry_version": 3, "latest": true, "schedules": []},
+        {"registry_version": 2, "latest": false, "schedules": [{"schedule_id": "…", "name": "nightly"}]}
+      ],
+      "findings": [{"registry_version": 3, "severity": "error", "code": "unknown-setting", "location": "/configuration/source/settings/x"}]
+    }
+  ],
+  "summary": {"validated": 40, "not_valid": 1},
+  "libraries_checked": true
+}
+```
+
+- The install validates the latest version of each configuration whose source names the adapter,
+  and each configuration version that a schedule that is not deleted names. It makes the version
+  active whatever the findings.
+- `configurations_not_valid` lists each configuration with a version that has an error finding.
+  `versions` lists those versions, the highest first. A finding holds no message and no value of a
+  setting.
+- `libraries_checked` is `true`: the install and the check read the metadata of each locked wheel.
+
+Sync refuses the request with these codes, stores nothing, and writes
+`infrahub_sync.adapter.install_refused` with the code in `details.cause`:
+
+| Status | Code | Cause |
+| --- | --- | --- |
+| 403 | `forbidden` | The caller needs the Adapter Manager role or administrator level. The Sync API answers before it reads the body. |
+| 404 | `adapter-source-not-found` | No adapter source has this name, or the adapter source was deleted, or created again with another address, during the fetch. |
+| 409 | `adapter-version-exists` | The name and the version are installed with another checksum. An adapter version does not change. |
+| 409 | `idempotency-conflict` | The `Idempotency-Key` was sent before with another body. |
+| 422 | `request-invalid` | The body holds another field, or the reference, the directory or the reason breaks a rule above. |
+| 422 | `secret-parameter-refused` | The reason, the reference or the directory holds a secret of the Sync API or the start of a token. |
+| 422 | `adapter-git-reference-not-found` | The tag or the commit does not exist in the repository. |
+| 422 | `adapter-source-directory-not-found` | The directory is not a directory of the commit. |
+| 422 | `adapter-source-invalid` | The files break a rule of an adapter project. `details.field` names the file or the rule. |
+| 422 | `adapter-source-too-large` | The stored source would be larger than `INFRAHUB_SYNC_ADAPTER_SOURCE_MAX_BYTES` (16 MiB unless set), or the project unpacks to more than the limits on the unpacked size or on the number of files. |
+| 422 | `adapter-source-lock-missing` | The project holds no `uv.lock`. |
+| 422 | `adapter-source-lock-unreadable` | `uv.lock` cannot be read, or does not agree with `pyproject.toml`. |
+| 422 | `adapter-source-local-path` | The lock takes a library from a local path, a Git repository or an address. `details.library` names it. Publish the library to the package index and lock the project again. |
+| 422 | `adapter-source-installer-arguments` | The project states `installer-arguments`. |
+| 422 | `adapter-source-compiled-code` | The package of the adapter holds compiled code. |
+| 422 | `adapter-declaration-missing`, `adapter-declaration-invalid`, `adapter-format-unsupported` | The declaration is missing, breaks a rule of its format, or has a format version that this Sync release does not read. |
+| 422 | `adapter-name-reserved` | The declaration names `infrahub`, which is part of Sync. |
+| 422 | `adapter-sync-version-unsupported` | `sync_versions` does not include the version of the Sync API. |
+| 422 | `adapter-library-provided`, `adapter-library-version`, `adapter-library-missing` | A library of the lock is provided by Sync, a requirement is not met, or a requirement names a library that is neither provided nor locked. |
+| 422 | `adapter-module-collision` | A module of the project has the name of a module of Sync, of a provided library or of the Python standard library. |
+| 422 | `adapter-library-no-wheel`, `adapter-library-no-hash`, `adapter-library-hash-mismatch` | The package index holds no wheel of a locked library for a processor type, the lock records a library with no SHA-256, or a wheel has another SHA-256 than the lock. |
+| 422 | `adapter-library-metadata-unreadable` | The metadata of a locked wheel cannot be read, or names another library. |
+| 500 | `adapter-access-undecryptable` | The token of the adapter source was written under another encryption key. |
+| 502 | `adapter-git-unavailable` | The repository cannot be read, refuses the token, answers with a redirect, or the fetch passed 600 seconds. |
+| 502 | `adapter-package-index-unavailable` | A package index cannot be reached, directly or through the proxy, refuses the user name and password of the `netrc` file, or the reads passed the time limit of the install. The message names the address of the index, never the proxy. |
+| 503 | `credential-key-not-configured` | The Sync API has no encryption key for the token of the adapter source. |
+
+A message names the adapter, a library, a module, a path or a version. It holds no other content of
+the source.
+
+- An install writes the audit event `infrahub_sync.adapter.installed`, with the adapter version and
+  the checksum of the stored source.
+- A request repeated with the same `Idempotency-Key` and the same body receives the stored answer.
+  A refused request can be sent again with the same `Idempotency-Key`.
+- The Sync API does not start when `INFRAHUB_SYNC_ADAPTER_UNPACKED_MAX_BYTES`,
+  `INFRAHUB_SYNC_ADAPTER_MAX_MEMBERS` or `INFRAHUB_SYNC_ADAPTER_SOURCE_MAX_BYTES` holds a value that
+  is not accepted.
+
+### Adapter sources
+
+An adapter source is a Git repository that an install reads: a name, an `https://` address and an
+optional access token. Only an administrator reads and changes them.
+
+- `GET /adapter-sources` and `GET /adapter-sources/{name}` return items with `name`, `address`,
+  `token_set`, `created_by`, `created_at`, `updated_by` and `updated_at`. No answer holds a token.
+- `POST /adapter-sources` takes `{"name": "...", "address": "https://...", "token": null}` and answers
+  `201` with the item. `409 adapter-source-exists` for a known name;
+  `422 adapter-source-address-invalid` for an address that is not HTTPS, or that holds a user, a
+  password, a query or a fragment.
+- `POST /adapter-sources/{name}/token` takes `{"token": "..."}`, or `{"token": null}` to remove it,
+  and answers `200` with the item. The address never changes.
+- `DELETE /adapter-sources/{name}` answers `204`. The deletion is not refused while an active version
+  was installed from the adapter source: the version runs from its stored source, and its record and
+  its history keep the name and the address of the adapter source. An install that is reading the
+  adapter source when it is deleted answers `404 adapter-source-not-found` and stores nothing.
+- The token is encrypted with the key of the stored credentials. It never leaves the Sync API: the
+  Sync API uses it only in the `git` processes of an install, for the address stored with it.
+- Each change writes `infrahub_sync.adapter.source_created`, `source_token_changed` or
+  `source_deleted`, with no token.
 
 ## Deploy the service flow
 
@@ -477,7 +978,7 @@ Configure the worker environment before it starts:
 | `INFRAHUB_SYNC_S3_ENDPOINT_URL` | Optional absolute `http` or `https` URL with no userinfo. The value reaches Boto3 unchanged; Boto3 owns any narrower SDK compatibility. |
 | `INFRAHUB_SYNC_S3_REGION` | Optional region passed to Boto3. |
 | `INFRAHUB_SYNC_S3_ADDRESSING_STYLE` | Optional: `path` puts the bucket in the request path, `virtual` in the host name. Unset, it is `path` when an endpoint URL is set, and Boto3 chooses when none is. Any other value stops the process. |
-| `INFRAHUB_SYNC_CA_DIRECTORY` | Optional directory of PEM CA certificate files, named `*.pem` or `*.crt`, that the process trusts next to the public roots of `certifi`. A file that holds a private key or is not a readable certificate stops the process. See [Trust a private certificate authority](../compose-deployment.mdx#trust-a-private-certificate-authority). |
+| `INFRAHUB_SYNC_CA_DIRECTORY` | Optional directory of PEM CA certificate files, named `*.pem` or `*.crt`, that the process trusts next to the public roots of `certifi`. A file that holds a private key or is not a readable certificate stops the process. See [Trust a private certificate authority](../deploy/install/compose-deployment.mdx#trust-a-private-certificate-authority). |
 | `INFRAHUB_SYNC_SERVICE_WORK_POOL` | Name of the existing Prefect pool used by the deployment, worker, and API reconciliation. It is never returned by the API. |
 | `INFRAHUB_SYNC_RUN_ADMISSION_TTL_SECONDS` | Optional decimal integer from 1 through 86400; defaults to 300. An unclaimed execution becomes abandoned at this inclusive deadline. |
 | `PREFECT_WORKER_QUERY_SECONDS` | Prefect worker polling interval. It must be a finite positive decimal no greater than 3600; the API derives its liveness thresholds from the same value. |
@@ -580,8 +1081,10 @@ claimed compatibility range.
 ### `GET /health`
 
 `GET /health` reports whether the Sync API can serve requests: it checks the four components
-that the Sync API depends on and reads the work pool. It takes no parameter, no body and no
-token. `GET /api` and `GET /api/` redirect to it with `307`.
+that the Sync API depends on and reads the work pool. It also reports the check `adapters`, which
+does not change the status code. It takes no parameter and no body, and needs no token: with the
+token of an account, the check `adapters` also names the adapters, their versions and the cause
+codes. `GET /api` and `GET /api/` redirect to it with `307`.
 
 | Status | When |
 | --- | --- |
@@ -624,7 +1127,15 @@ OpenAPI document lists only `GET`.
       }
     ]
   },
-  "timestamp": "2026-11-23T10:15:09Z"
+  "timestamp": "2026-11-23T10:15:09Z",
+  "adapters": {
+    "status": "ok",
+    "versions_that_cannot_run": 0,
+    "configurations_not_valid": 0,
+    "workers_reporting": 1,
+    "workers_with_preheat_error": 0,
+    "pending_installs": 0
+  }
 }
 ```
 
@@ -648,6 +1159,7 @@ The fields of the report:
 | `workers.items[].state` | `live` when the Prefect server reports the worker online and its last heartbeat is no older than `max(3 × heartbeat interval, 30 seconds)`; `stale` otherwise. |
 | `workers.items[].last_heartbeat` | The time of the worker's last heartbeat. |
 | `timestamp` | When the round of checks started. |
+| `adapters` | The check on the active adapter versions; see [The check `adapters`](#the-check-adapters). It does not change `status` or the status code. |
 
 The error categories of `dependencies[].error`:
 
@@ -660,6 +1172,91 @@ The error categories of `dependencies[].error`:
 | `name_resolution_failed` | The host name does not resolve. A stopped Compose container gives this. |
 | `unavailable` | The component answered but cannot serve requests: a Prefect `503`, a missing bucket, refused object-store credentials or a refused database login. |
 | `unknown_error` | Any other failure. |
+
+#### The check `adapters`
+
+The check `adapters` reports these facts about the active adapter versions and the workers:
+
+- an active version that cannot run under this Sync release: after an upgrade of Sync, its declaration
+  does not include the new Sync version, or it requires a library version that the new release does not
+  provide. A run of a configuration whose source names the adapter is then refused when it starts;
+- the configurations that are not valid with the active version of their adapter;
+- how many workers recorded their installed versions in the last 180 seconds, how many of each active
+  version they hold ready, and the last error of each worker when it installed an active version by
+  itself;
+- each install of a version of the list of maintained adapters that a start of the Sync API could not
+  make.
+
+Without a token, the check shows only its status and the counts:
+
+```json
+"adapters": {
+  "status": "degraded",
+  "versions_that_cannot_run": 1,
+  "configurations_not_valid": 3,
+  "workers_reporting": 2,
+  "workers_with_preheat_error": 1,
+  "pending_installs": 0
+}
+```
+
+With the token of an account, it adds the names, the versions and the cause codes:
+
+```json
+"adapters": {
+  "status": "degraded",
+  "versions_that_cannot_run": 1,
+  "configurations_not_valid": 3,
+  "workers_reporting": 2,
+  "workers_with_preheat_error": 1,
+  "pending_installs": 0,
+  "versions": [
+    {"name": "netbox", "version": "1.4.0", "causes": ["adapter-library-version"], "configurations": 3}
+  ],
+  "ready": [{"name": "netbox", "version": "1.4.0", "workers": 1}],
+  "preheat_errors": [
+    {"worker": "sync-worker-2", "adapter": "netbox", "version": "1.4.0", "code": "adapter-package-index-unavailable", "recorded_at": "2026-12-07T10:00:00Z"}
+  ],
+  "pending": []
+}
+```
+
+A token that is missing, unknown or expired gives the answer without a token. The route does not
+refuse it and does not record it.
+
+| Field | Meaning |
+| --- | --- |
+| `adapters.status` | `degraded` when `versions_that_cannot_run`, `configurations_not_valid`, `workers_with_preheat_error` or `pending_installs` is above zero; `ok` otherwise; `unknown` when the product database could not be read within the time limit. |
+| `adapters.versions_that_cannot_run` | The number of active versions that a run would refuse under this Sync release. `null` when the status is `unknown`. |
+| `adapters.configurations_not_valid` | The number of configurations that the install of the active version of their adapter listed as not valid, and that were not validated with that version since then. `null` when the status is `unknown`. |
+| `adapters.workers_reporting` | The number of workers that recorded their installed versions in the last 180 seconds. A worker records them after each install pass and every 60 seconds. |
+| `adapters.workers_with_preheat_error` | How many of those workers have a last install error. |
+| `adapters.pending_installs` | The number of installs of a listed version that a start could not make. The list of maintained adapters of this release is empty, so it is `0`. |
+| `adapters.versions` | With a token only. Each active version that a run would refuse, by adapter name. Empty when the status is `unknown`. |
+| `adapters.versions[].causes` | The cause codes, as the failure of a run states them: `adapter-sync-version-unsupported`, `adapter-library-version`, `adapter-library-provided` or `adapter-library-missing`. |
+| `adapters.versions[].configurations` | The number of configurations whose source names the adapter. It can be `0`. |
+| `adapters.ready` | With a token only. For each active version, `workers` is the number of reporting workers that hold it ready. |
+| `adapters.preheat_errors` | With a token only. The last install error of each worker: `worker` is the host name of the worker, and `code` is a cause code or the class name of the error, never its text. A later install pass with no error clears it. |
+| `adapters.pending` | With a token only. Each pending install: `name`, `kind` (`install` or `migration`), `version`, `cause` and `recorded_at`. The Sync API tries again every 300 seconds; an install of the adapter through the Sync API ends it. A pending install of an adapter with no version shows only here, not in `GET /adapters`. |
+
+- To repair a version that cannot run, an Adapter Manager or an administrator installs another version of the adapter with
+  `infrahub-sync adapters install`. To repair a configuration that is not valid, register a fixed
+  configuration version with `infrahub-sync configs version`.
+- The check does not make the answer `503`: a restart of the Sync API does not repair what it
+  reports.
+- A run that is refused for its adapter does not count toward the five failed runs in a row that
+  stop a schedule. The schedule then shows `waiting_for_adapter_action`, or `refused_for_adapter` for a
+  cause that no install repairs, until another version is active. An install does not start a
+  stopped schedule again: resume it with `infrahub-sync schedules resume`.
+- The check shows no identifier and no name of a configuration, with or without a token.
+- The check reads the product database only. It does not check the processor type of the workers;
+  a run checks it when it starts.
+- The field is `null` for a Sync API that does not report the check.
+
+The Sync API also writes these facts to its log when it starts: one warning for each active version
+that cannot run, with its causes and the number of configurations; one warning for each adapter with
+a newer maintained version; and one warning with the number of configurations that are not valid. A
+start with nothing to report writes no line.
 
 Two settings of the API process control the checks. A value outside its range stops the Sync
 API at start with a message that names the variable.
@@ -917,15 +1514,15 @@ returned unchanged.
 
 | Route | Behavior |
 | --- | --- |
-| `POST /configs` | Register a new configuration package as version 1. Administrator only. The body holds exactly one of `package`, a JSON object, or `document`, the text of a YAML or JSON file, which the service parses and refuses as `POST /configs/validate` does: 400 `request` with the reason `invalid_package`, or 422 `validation` with the reason `v2_configuration`. Both or neither gets 400 `request`. The CLI sends `package`; the web interface sends `document`, so the stored package and its checksum are those of the file that was checked. For idempotency, a `document` is compared as text, and it differs from any `package`. The response names the version by `config_id`, `registry_version`, `package_checksum`, `created_at` and `registered_without_validation`, without its package content. Refused with `409 configuration-name-in-use` when another configuration already has the name of the package. |
-| `POST /configs/{config_id}/versions` | Register a new version of an existing configuration. Administrator only. The body holds `package` or `document` as for `POST /configs`. The response names the version as `POST /configs` does, without its package content. A new version can keep the configuration's name or rename it, and is refused with `409 configuration-name-in-use` when another configuration already has its name. |
-| `GET /me` | Return the actor that the bearer token authenticates as, its administrator flag, and whether the service requires approval. |
+| `POST /configs` | Register a new configuration package as version 1. Configuration Manager or administrator. The body holds exactly one of `package`, a JSON object, or `document`, the text of a YAML or JSON file, which the service parses and refuses as `POST /configs/validate` does: 400 `request` with the reason `invalid_package`, or 422 `validation` with the reason `v2_configuration`. Both or neither gets 400 `request`. The CLI sends `package`; the web interface sends `document`, so the stored package and its checksum are those of the file that was checked. For idempotency, a `document` is compared as text, and it differs from any `package`. The response names the version by `config_id`, `registry_version`, `package_checksum`, `created_at` and `registered_without_validation`, without its package content. Refused with `409 configuration-name-in-use` when another configuration already has the name of the package. |
+| `POST /configs/{config_id}/versions` | Register a new version of an existing configuration. Configuration Manager or administrator. The body holds `package` or `document` as for `POST /configs`. The response names the version as `POST /configs` does, without its package content. A new version can keep the configuration's name or rename it, and is refused with `409 configuration-name-in-use` when another configuration already has its name. The body can also hold `adapter_version`: see [The adapter version of a configuration](#the-adapter-version-of-a-configuration). |
+| `GET /me` | Return the actor that the bearer token authenticates as, its administrator flag, and its roles and permissions. Every account can call it. |
 | `GET /configs` | List registered configurations, newest first, one page at a time. Filter by exact `name`. |
 | `GET /configs/{config_id}` | Return one registered configuration's summary, with its `name` and `latest_version`. |
 | `GET /configs/{config_id}/versions` | List a configuration's version summaries, newest first, one page at a time. |
 | `GET /configs/{config_id}/versions/{registry_version}` | Return one registered version, with its package content. |
 | `POST /configs/{config_id}/versions/{registry_version}/validate` | Re-check a registered version against the adapter declarations installed now. With `branch=<name>`, also check the mapping, the import account's permissions and the named `source` and `owner` against that Infrahub branch; the Sync API reads Infrahub with the destination's stored credential. Every call also checks that each stored credential a block names exists and holds the fields the block needs. It does not check whether a source accepts a credential's value. |
-| `POST /configs/validate` | Check a package that is not registered, with the checks of the route above, and store nothing. Administrator only; a request refused because the token is not an administrator's is recorded in the audit history with the operation `check-config-package`. No other request to this route, accepted or refused, is recorded. The body holds exactly one of `package`, a JSON object, or `document`, the text of a YAML or JSON file, which the service parses. A `document` that is not a mapping with string keys, or that holds more than 1,000,000 values once its YAML aliases are expanded, gets 400 `request` with the reason `invalid_package`. Takes `branch` as the route above does. `offset`, `0` by default, and `limit`, `256` by default and at most `256`, select the page of findings that the response holds. The response holds `package_checksum`, `name`, `declared_content`, `destination_read`, `destination_schema_fingerprint` and one page of findings. A package that registration refuses gets the same refusal; a v2 `config.yml` gets 422 `validation` with the reason `v2_configuration`. |
+| `POST /configs/validate` | Check a package that is not registered, with the checks of the route above, and store nothing. Configuration Manager or administrator; a request refused because the account holds neither is recorded in the audit history with the operation `check-config-package`. No other request to this route, accepted or refused, is recorded. The body holds exactly one of `package`, a JSON object, or `document`, the text of a YAML or JSON file, which the service parses. A `document` that is not a mapping with string keys, or that holds more than 1,000,000 values once its YAML aliases are expanded, gets 400 `request` with the reason `invalid_package`. Takes `branch` as the route above does. `offset`, `0` by default, and `limit`, `256` by default and at most `256`, select the page of findings that the response holds. The response holds `package_checksum`, `name`, `declared_content`, `destination_read`, `destination_schema_fingerprint` and one page of findings. A package that registration refuses gets the same refusal; a v2 `config.yml` gets 422 `validation` with the reason `v2_configuration`. |
 | `GET /runs` | List runs, newest first, one page at a time. Filter by `config_id`, `registry_version`, `trigger_type` and `schedule_id`. |
 | `POST /runs` | Create one Sync run and accept `plan` or confirmed composed `sync`. |
 | `GET /runs/{run_id}` | Return the durable product record, with current linked Prefect detail for non-terminal executions. |
@@ -937,17 +1534,16 @@ returned unchanged.
 | `GET /runs/{run_id}/artifacts` | List immutable run-owned artifact references. |
 | `GET /runs/{run_id}/artifacts/{artifact_id}` | Return verified artifact bytes with their media type and `Digest` header. |
 | `GET /runs/{run_id}/logs` | Return the log lines that Sync wrote during the run's stages, oldest first, one page at a time. |
-| `GET /events` | List typed events about runs, configurations and schedules, oldest first, one page at a time. |
-| `POST /schedules` | Create a schedule that starts a `sync` run of one configuration version on a cron cadence; see [Schedules](#schedules). |
+| `GET /events` | List typed events about runs, configurations and schedules, oldest first, one page at a time. Every account except `worker`. |
+| `POST /schedules` | Create a schedule that starts a `sync` run or a plan run of one configuration version on a cron cadence, with `operation: sync` or `operation: plan`; see [Schedules](#schedules). |
 | `GET /schedules` | List schedules, newest first, one page at a time. Filter by `config_id` and `state`. |
 | `GET /schedules/{schedule_id}` | Return one schedule, also a deleted one. |
-| `POST /schedules/{schedule_id}/change` | Change one or more settings of a schedule. Owner or administrator only. |
-| `POST /schedules/{schedule_id}/pause` | Pause a schedule. Owner or administrator only. |
-| `POST /schedules/{schedule_id}/resume` | Make a paused schedule active, or a stopped schedule whose reason no longer holds. Owner or administrator only. |
-| `POST /schedules/{schedule_id}/delete` | Delete a schedule and keep its record. Owner or administrator only. |
-| `POST /schedules/{schedule_id}/take-over` | Make the calling administrator the owner of a schedule. Administrator only. |
+| `POST /schedules/{schedule_id}/change` | Change one or more settings of a schedule. |
+| `POST /schedules/{schedule_id}/pause` | Pause a schedule. |
+| `POST /schedules/{schedule_id}/resume` | Make a paused schedule active, or a stopped schedule whose reason no longer holds, and make the caller its owner. |
+| `POST /schedules/{schedule_id}/delete` | Delete a schedule and keep its record. |
+| `POST /schedules/{schedule_id}/take-over` | Make the caller the owner of a schedule. |
 | `POST /runs/{run_id}/verify` | Accept a verification that runs every pre-write check of `apply` against the destination, except the left-out confirmation, writes nothing, and does not change the run's phase. |
-| `POST /runs/{run_id}/approve` | Record approval of the run's saved plan for the exact retained checksum. Writes nothing and submits no execution. |
 | `POST /runs/{run_id}/apply` | Accept a confirmed apply for the exact retained reviewed checksum. |
 | `POST /runs/{run_id}/resume` | Accept a confirmed resume of an interrupted run: apply the rest of its saved plan, after its saved position, on the same run. |
 | `POST /runs/{run_id}/cancel` | Ask Prefect to cancel only the latest active linked execution, or, when the run has no active execution and is in phase `planned`, withdraw its plan. |
@@ -973,7 +1569,6 @@ value up as a name. A name belongs to one configuration only.
 | `infrahub-sync plan` | `POST /runs` with `operation: plan` |
 | `infrahub-sync sync` | `POST /runs` with `operation: sync` |
 | `infrahub-sync verify RUN_ID` | `POST /runs/{run_id}/verify` |
-| `infrahub-sync approve RUN_ID` | `POST /runs/{run_id}/approve` |
 | `infrahub-sync apply RUN_ID` | `POST /runs/{run_id}/apply` |
 | `infrahub-sync runs resume RUN_ID` | `POST /runs/{run_id}/resume` |
 | `infrahub-sync runs list` | `GET /runs` |
@@ -994,6 +1589,16 @@ value up as a name. A name belongs to one configuration only.
 | `infrahub-sync credentials set NAME` | `PUT /credentials/{name}/value` |
 | `infrahub-sync credentials describe NAME TEXT` | `PATCH /credentials/{name}` |
 | `infrahub-sync credentials delete NAME` | `DELETE /credentials/{name}` |
+| `infrahub-sync adapters list` | `GET /adapters` |
+| `infrahub-sync adapters show NAME` | `GET /adapters/{name}` |
+| `infrahub-sync adapters show NAME VERSION` | `GET /adapters/{name}/versions/{version}` |
+| `infrahub-sync adapters history NAME` | `GET /adapters/{name}/history` |
+| `infrahub-sync adapters install --source NAME --ref REFERENCE --directory PATH` | `POST /adapters/install/adapter-source` |
+| `infrahub-sync adapters sources list` | `GET /adapter-sources` |
+| `infrahub-sync adapters sources show NAME` | `GET /adapter-sources/{name}` |
+| `infrahub-sync adapters sources create [NAME]` | `POST /adapter-sources` |
+| `infrahub-sync adapters sources set-token NAME` | `POST /adapter-sources/{name}/token` |
+| `infrahub-sync adapters sources delete NAME` | `DELETE /adapter-sources/{name}` |
 | `infrahub-sync runs list --trigger-type TYPE --schedule SCHEDULE` | `GET /runs?trigger_type=TYPE&schedule_id=SCHEDULE_ID` |
 | `infrahub-sync events --schedule SCHEDULE` | `GET /events?related=schedule:SCHEDULE_ID` |
 | `infrahub-sync schedules create` | `POST /schedules` |
@@ -1038,8 +1643,7 @@ in the same envelope:
   `prefect_executions` are always empty. The list has no `orchestration` field. Read the run
   itself for those values. `destination_branch` is the branch the run writes to. It is
   `null` for runs created before the field existed. Without filters, the list also includes
-  legacy runs that have no `config_id`. `approval` is the run's approval, or `null` when the
-  run has none; see [Approve the reviewed plan](#approve-the-reviewed-plan).
+  legacy runs that have no `config_id`.
   `trigger_type` is `scheduled` for a run that a schedule started, with its `schedule_id` and
   `scheduled_start_at`, the start time of the cadence in UTC. It is `manual` for every other run,
   and `schedule_id` and `scheduled_start_at` are then `null`. A scheduled run records the
@@ -1066,15 +1670,19 @@ Both configuration lists previously returned a bare array and accepted `offset`.
 return the envelope above. `offset` is removed: the service ignores it, so a client that
 pages with `offset` reads the first page again.
 
-`GET /me` returns the actor that the token authenticates as:
+`GET /me` returns the actor that the token authenticates as, with its roles and permissions:
 
 ```json
-{"actor": "automation@example.com", "administrator": false, "approval_required": true}
+{"actor": "automation@example.com", "administrator": false, "handoff_required_for": [], "roles": ["configuration-manager"], "permissions": ["apply", "cancel-plan", "cancel-verify", "cancel-write", "manage-configurations", "manage-plan-schedules", "manage-write-schedules", "plan", "read-adapters", "read-artifacts", "read-configurations", "read-credentials", "read-events", "read-logs", "read-plan-schedules", "read-plans", "read-results", "read-runs", "read-write-schedules", "resume", "sync", "verify"]}
 ```
 
-`approval_required` is `true` when the service runs with `INFRAHUB_SYNC_REQUIRE_APPROVAL` on;
-see [Require an approved plan](#require-an-approved-plan). It performs no other action. Use it
-to check a token, and whether `apply` needs an approval, before you submit a run.
+For an account with no role, `roles` is an empty list and `permissions` holds the permissions of
+every account, without `manage-configurations` in this example; see
+[Roles and permissions](#roles-and-permissions). `handoff_required_for`
+lists the roles that wait for a credential handoff; see
+[Role changes and requests](#role-changes-and-requests).
+
+The request performs no other action. Use it to check a token before you submit a run or an adapter install.
 
 ### Find a run's flow runs in Prefect
 
@@ -1149,7 +1757,7 @@ The orchestrator keeps the log of a flow run for as long as it keeps the flow ru
 longer holds a flow run that the run record names, the route returns `410 log-expired`. When
 it cannot be reached, the route returns `503 log-unavailable`; `GET /runs/{run_id}`,
 `GET /runs/{run_id}/results` and `GET /events` keep answering. The deployment page explains
-[how long Prefect keeps flow runs](../compose-deployment.mdx#how-long-run-logs-are-kept).
+[how long Prefect keeps flow runs](../deploy/install/compose-deployment.mdx#how-long-run-logs-are-kept).
 
 ### List events
 
@@ -1243,6 +1851,7 @@ that the event does not use is `null`, and an event that records no fact has `de
 | `cause` | A refusal code or a failure class, never text from Infrahub. For an automatic resume, `rule-6` (Prefect reported the flow run as crashed) or `rule-8` (the worker stopped sending heartbeats). | `start_failed`, `proposed_change_failed`, `automatic_resume_started` and `automatic_resume_not_started`. |
 | `reason`, `reason_detail` | The reason code of an automatic resume that did not start, and its codes and counts: `differs` for `check-found-differs`, `cause` for `check-failed`, `code` for `refused`. | `infrahub_sync.run.automatic_resume_not_started`. |
 | `start_after`, `operations_not_checked`, `resume_flow_run_id` | The position an automatic resume starts after, the uncertain operations its check did not read, and the resume's flow run. | `infrahub_sync.run.automatic_resume_started`. |
+| `adapter_version`, `sha256`, `from_adapter_version` | The version of a registered adapter, the SHA-256 of its stored source, and the version that was active before an install. | The `infrahub_sync.adapter.*` events. An install writes `infrahub_sync.adapter.installed` and `infrahub_sync.adapter.install_refused`. The removal of a stored source by an install writes `infrahub_sync.adapter.removed` with the actor `sync:expiry`; see [Removal of the stored source of a version](#removal-of-the-stored-source-of-a-version). |
 | `changes` | The settings whose stored value the change altered: one `{field, before, after}` entry per setting, described below. | `infrahub_sync.schedule.changed`. An event recorded before this key existed has `changes: null`. |
 
 Each entry of `changes` names a setting by its field of `POST /schedules/{schedule_id}/change`
@@ -1268,7 +1877,7 @@ The event types are:
 
 | Event type | Recorded when |
 | --- | --- |
-| `infrahub_sync.run.accepted` | The Sync API accepted a plan, sync, verify, approve or apply request, or a cancel request. For a cancel request, `operation` is `cancel`; for a cancel that withdrew a finished plan, `outcome` is `accepted-withdrawn`. |
+| `infrahub_sync.run.accepted` | The Sync API accepted a plan, sync, verify or apply request, or a cancel request. For a cancel request, `operation` is `cancel`; for a cancel that withdrew a finished plan, `outcome` is `accepted-withdrawn`. |
 | `infrahub_sync.run.replayed` | A retry with the same idempotency key received the stored answer. |
 | `infrahub_sync.run.refused` | The Sync API refused a run request. `outcome` names the reason, for example `refused-checksum`. |
 | `infrahub_sync.run.unavailable` | The orchestrator could not confirm a submission or a cancellation request. |
@@ -1287,11 +1896,11 @@ The event types are:
 | `infrahub_sync.config.refused`, `.replayed`, `.unavailable` | The same decisions as for a run, on a configuration request. |
 | `infrahub_sync.schedule.created`, `.changed`, `.paused`, `.resumed`, `.deleted`, `.taken_over` | The Sync API accepted a request on a schedule. `operation` is `schedule-create`, `schedule-change`, `schedule-pause`, `schedule-resume`, `schedule-delete` or `schedule-take-over`. |
 | `infrahub_sync.schedule.refused`, `.replayed` | The Sync API refused a request on a schedule, or a retry with the same idempotency key received the stored answer. `outcome` names the cause of a refusal. |
-| `infrahub_sync.schedule.start_skipped` | A start created no run, because a run of the configuration was in progress, a proposed change of the schedule was approved and not merged, another start was waiting, the schedule writes to the default branch while the worker's `INFRAHUB_SYNC_REQUIRE_APPROVAL` is on, or the owner's account is disabled or deleted. `outcome` is `skipped-run-in-progress`, `skipped-approved-change-open`, `skipped-start-waiting`, `skipped-approval-required` or `skipped-owner-not-found`; `run_id` names the run in progress, or the run that opened the approved proposed change. After `skipped-approval-required` or `skipped-owner-not-found`, the schedule is stopped. |
+| `infrahub_sync.schedule.start_skipped` | A start created no run, because a run of the configuration was in progress, a proposed change of the schedule was approved and not merged, another start was waiting, or the owner's account is disabled or deleted. `outcome` is `skipped-run-in-progress`, `skipped-approved-change-open`, `skipped-start-waiting` or `skipped-owner-not-found`; `run_id` names the run in progress, or the run that opened the approved proposed change. After `skipped-owner-not-found`, the schedule is stopped. |
 | `infrahub_sync.schedule.start_queued` | A start waits for the run in progress to end, under the `queue` policy. `outcome` is `queued`. |
 | `infrahub_sync.schedule.start_missed` | A start passed while the worker or the task manager was not running. `outcome` is `missed-started-late` when a late run started, with its `run_id`, and `missed-skipped` otherwise. |
 | `infrahub_sync.schedule.start_failed` | A start created no run, for example because the configuration version can no longer be run. `outcome` is `failed` and `details.cause` holds the reason. |
-| `infrahub_sync.schedule.stopped` | A schedule moved to the state `stopped`. `outcome` is the reason: `owner-not-found`, `approval-required` or `repeated-failures`. Recorded when the Sync API starts, by a resume or a take-over that found the reason, by the worker when it handles a start of a schedule that writes to the default branch while approval is required or whose owner's account is disabled or deleted, or with the end of the fifth failed run in a row, whose `run_id` it names. |
+| `infrahub_sync.schedule.stopped` | A schedule moved to the state `stopped`. `outcome` is the reason: `owner-not-found` or `repeated-failures`. Recorded when the Sync API starts, by a resume or a take-over that found the reason, by the worker when it handles a start of a schedule whose owner's account is disabled or deleted, or with the end of the fifth failed run in a row, whose `run_id` it names. |
 | `infrahub_sync.schedule.proposed_change_opened` | A run with branch review opened its proposed change. `outcome` is `opened`. |
 | `infrahub_sync.schedule.proposed_change_replaced` | A run closed an earlier proposed change of the schedule, or deleted an earlier branch that had none. One event for each. `outcome` is `replaced`. |
 | `infrahub_sync.schedule.proposed_change_kept` | An earlier proposed change was left in place because a person merged, closed, deleted or approved it. `outcome` is `kept-merged`, `kept-closed`, `kept-missing` or `kept-approved`. |
@@ -1329,6 +1938,9 @@ is `null` or absent:
       `system_timeout`, `token_rejected`, `permission_missing`, `tls_certificate_rejected`,
       `credential_missing`, `credential_unavailable` (the stage could not get the stored credentials of
       its run from the Sync API);
+    - the registered adapter of the source: `adapter_unavailable` (the run could not load the adapter
+      version that its configuration uses; see
+      [The adapter that a run loads](#the-adapter-that-a-run-loads));
     - reading a source record: `record_load_failed`, `transform_failed`;
     - the destination's answer: `destination_rejected_write`, `destination_peer_missing`,
       `destination_peer_ambiguous`, `lineage_refused`, `destination_schema_unavailable`;
@@ -1350,6 +1962,9 @@ is `null` or absent:
   load or transform failure names.
 - `operations_total` and `failed_operation_detail`: for a stopped apply, the number of
   operations in the plan, and the `action`, `kind` and `identity` of the failed operation.
+- `reason`, `adapter` and `findings`: for `adapter_unavailable`, the cause code, the adapter
+  (`name` and `version`), and the `code` and `location` of each finding of the validation at the
+  start of the run.
 - `active_run_id`: for `write_guard_contended`, the ID of the Sync run named by the label
   (`application_name`) of the database session that held the configuration's write guard when
   the wait ended. Sync keeps it only when its run records hold a run with that ID for the same
@@ -1396,8 +2011,9 @@ curl --request POST http://127.0.0.1:8000/api/runs \
 `branch` and `confirm_writes` are also accepted. `POST /runs` accepts only this registered
 form — `config_id`, `registry_version`, `branch`, `confirm_writes`, and `reason` — and
 forbids extra fields; it does not accept a `sync_name` or `configuration_reference` form.
-A legacy, directory-resolved configuration runs through the
-[direct Prefect deployment](./prefect-remote-run.mdx) instead.
+A legacy, directory-resolved configuration has no route: the
+direct Prefect deployment that ran one is retired in 3.0. Convert it
+with `infrahub-sync configs convert` and register the package.
 
 Acceptance returns `202` with the durable `ProductRun` and its first orchestration link.
 The `run_id` in that response is the identity for every later stage, result, artifact, and
@@ -1450,7 +2066,7 @@ Verification runs, against the destination, every check that `apply` runs before
 write, and writes nothing. The worker reads the live destination schema for it, with the
 credentials and network access that `apply` uses, and the service passes the run's
 `destination_branch` as the branch. Verification does not take the configuration's write
-guard, does not change the run's phase, and does not approve the plan. It does not check the
+guard, and does not change the run's phase. It does not check the
 confirmation that the left-out records were reviewed: only an apply request carries it
 (`confirm_left_out`, described under the apply request):
 
@@ -1504,59 +2120,6 @@ failed read of those nodes does: the failure record names its cause by the error
 as an unreachable destination or a refused token. For a failure that names a system or a
 credential, the record's `next_action` ends with running `verify` again, then `runs resume`.
 
-### Approve the reviewed plan
-
-Approval records that the reviewed plan is accepted, bound to its checksum. It writes nothing
-to the destination and submits no execution:
-
-```bash
-curl --request POST \
-  http://127.0.0.1:8000/api/runs/20260810T1500-0123abcd/approve \
-  --header "Authorization: Bearer $SYNC_API_TOKEN" \
-  --header "Idempotency-Key: approve-20260810T1500-0123abcd" \
-  --header "Content-Type: application/json" \
-  --data '{
-    "expected_checksum": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
-    "reason": "reviewed by the network team"
-  }'
-```
-
-`reason` is optional. Only the actor who created the run, or an administrator, can approve it.
-The service evaluates the request in this order:
-
-1. Authorization (`403 forbidden`), then a replay of the same idempotency key.
-2. A run in phase `cancelled` is refused with `409 run-cancelled`. A run that is neither in
-   phase `planned` nor resumable, or that has an execution in progress, is refused with
-   `409 run-not-approvable`; the message names the phase or the stage that is running. A run
-   is resumable when its write stopped part-way; see
-   [Resume an interrupted run](#resume-an-interrupted-run). The store checks this again when it
-   stores the approval, so no approval is stored while a verification or a resume runs.
-3. The saved plan is read as for `GET /runs/{run_id}/plan` (`404 run-not-found`,
-   `410 artifact-expired`, `503 plan-unavailable`).
-4. A plan whose checksum could not be confirmed is refused with `409 plan-checksum-unverified`.
-5. An `expected_checksum` that differs from the plan's checksum is refused with
-   `409 checksum-mismatch`; the message shows both checksums.
-6. A run that already has an approval is refused with `409 already-approved`. The error's
-   `details` carry the existing approval.
-
-A refused approval stores no approval on the run. The service records the refusal in the
-audit history as an `infrahub_sync.run.refused` event. On success, the service answers `200` with the run
-resource, which now carries `approval`, and `plan_summary` with the counts of the plan
-approved: `creates`, `updates` and `deletes_recorded`. The response is stored with the
-mutation receipt, so a retry with the same key returns it unchanged. The run's `approval` is:
-
-```json
-"approval": {
-  "approved_by": "alice",
-  "approved_at": "2026-11-10T14:03:11Z",
-  "plan_checksum": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
-  "reason": "reviewed by the network team"
-}
-```
-
-Approval is not a phase: an approved run stays in the phase it was in. Approval does not run the
-destination checks; `apply` runs them, and `verify` reports their result beforehand.
-
 ### Apply the reviewed plan
 
 Apply requires the exact retained checksum and explicit write confirmation:
@@ -1570,7 +2133,7 @@ curl --request POST \
   --data '{
     "expected_checksum": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
     "confirm_writes": true,
-    "reason": "change approved"
+    "reason": "plan reviewed by the network team"
   }'
 ```
 
@@ -1597,8 +2160,7 @@ destination write. Create a new plan against the current schema, review its
 `schema_fingerprint`, operations, and checksum, then apply that new plan. There is no
 schema-drift override.
 
-The service refuses to apply a run in phase `cancelled` with `409 run-cancelled`, whatever the
-approval setting, before it reserves the mutation receipt. The store's write admission refuses
+The service refuses to apply a run in phase `cancelled` with `409 run-cancelled` before it reserves the mutation receipt. The store's write admission refuses
 it too, so a cancel and an apply of the same run cannot both succeed. This applies to every
 cancelled run, including a run whose `verify` stage was cancelled while it ran.
 
@@ -1700,8 +2262,8 @@ curl --request POST \
   }'
 ```
 
-`reason` is optional, and `confirm_left_out` works as for `apply`. Only the actor who created the
-run, or an administrator, can resume it (`403 forbidden`). The service answers `202` with the
+`reason` is optional, and `confirm_left_out` works as for `apply`. Every account except `worker`
+can resume the run of any account. The service answers `202` with the
 run. It refuses a resume before any write:
 
 | Status | Code | When |
@@ -1710,7 +2272,6 @@ run. It refuses a resume before any write:
 | 409 | `run-not-resumable` | The run is not interrupted, is cancelled, saved no plan, or has an unfinished execution. This includes an applied run, a run whose apply failed before its first write, a run that was never applied, a `sync` run that stopped after its plan, and a `sync` run whose worker was killed before it saved its plan. The message says which; for a run that saved no plan, it says that a new `plan` or `sync` run is the next step. |
 | 409 | `checksum-conflict` | `expected_checksum` differs from the saved plan's checksum. |
 | 409 | `left-out-confirmation-required` | The plan leaves out records and `confirm_left_out` is not `true`. |
-| 409 | `approval-required` / `approval-checksum-mismatch` | The service requires approval and the run has none for this checksum. The `approval-required` message names `infrahub-sync approve RUN_ID --expected-checksum CHECKSUM`; an interrupted run can be approved. |
 | 409 | `verify-required` | No verification passed on the run after its latest interruption. |
 | 409 | `run-execution-conflict` | Another resume of the run is unfinished, or the service is submitting, or runs, the automatic check or resume of the run. |
 | 410 / 503 | `artifact-expired` / `plan-unavailable` | The saved plan expired or cannot be read. |
@@ -1729,7 +2290,7 @@ When the service runs with `INFRAHUB_SYNC_AUTOMATIC_RESUME` set to `true`, `1`, 
 interrupted because Prefect reported the flow run as crashed or because the claiming worker
 stopped sending heartbeats. It waits for a live worker, runs a verification, and, when the
 verification passes and reports no operation as `differs`, submits a resume. The setting is off
-by default, accepts the same values as `INFRAHUB_SYNC_REQUIRE_APPROVAL`, and any other value stops
+by default. It also accepts `false`, `0`, `no` and `off`, in any case, and any other value stops
 the service at startup. While it is off, the service records nothing about automatic resume.
 
 `GET /runs/{run_id}` returns one entry under `automatic_resumes` for each interrupted write that
@@ -1772,9 +2333,9 @@ concerns, `automatic_resumes` is an empty list and `automatic_resume_count` is `
 | `check_flow_run_id`, `resume_flow_run_id` | The flow runs of the check and of the resume, once submitted. |
 | `decided_at`, `updated_at` | When the service recorded the entry, and when the entry last changed. |
 
-The reason codes are `not-resumable`, `approval-missing`, `no-progress`, `limit-reached`,
+The reason codes are `not-resumable`, `no-progress`, `limit-reached`,
 `check-failed`, `check-found-differs`, `not-picked-up`, `refused` and `person-took-over`; see
-[Automatic resume of an interrupted write](../operations/day-2-operations.mdx#automatic-resume-of-an-interrupted-write).
+[Automatic resume of an interrupted write](../deploy/observe/day-2-operations.mdx#automatic-resume-of-an-interrupted-write).
 The fields are plain strings, so a client also reads a code that a later release adds.
 
 The check and the resume run with the actor `sync:automatic-resume`, which every answer shows as
@@ -1791,32 +2352,6 @@ that is refused, such as a resume refused with `409 verify-required`, leaves the
 entry, or while an entry is `checking` or `resuming`, the request is refused with
 `409 run-execution-conflict`.
 
-### Require an approved plan
-
-When the service runs with `INFRAHUB_SYNC_REQUIRE_APPROVAL` set to `true`, `1`, `yes` or `on`
-(in any case), it adds these refusals. The setting is off by default, and any value other than
-those and `false`, `0`, `no` or `off` stops the service at startup.
-
-- `POST /runs/{run_id}/apply` on a run with no approval: `409 approval-required`. The message
-  says to approve the plan with `approve RUN_ID --expected-checksum ...`.
-- `POST /runs/{run_id}/apply` with an `expected_checksum` that differs from the approved
-  checksum: `409 approval-checksum-mismatch`. The message shows both checksums.
-- `POST /runs` with `operation: sync`: `409 approval-required-for-sync`, before the run record
-  is created. The message says to run `plan`, `approve` and `apply` instead. `operation: plan`
-  is not affected.
-- `POST /schedules`, or `POST /schedules/{schedule_id}/change`, with `write_target:
-  default-branch`: `409 approval-required-for-schedule`. The message names
-  `INFRAHUB_SYNC_REQUIRE_APPROVAL`. A schedule with branch review is not affected: its runs write
-  to a branch that Sync created for the run, and need no approval.
-
-When the service starts with the setting on, it stops each active schedule that writes to the
-default branch, with the reason `approval-required`; see [Schedules](#schedules).
-
-The apply refusals are evaluated after authorization and idempotency replay, and before the
-mutation receipt is reserved. The service reads the setting for each request. When the
-setting is off, `apply` does not read approvals, and approvals stay recorded on their runs.
-`GET /me` reports the setting as `approval_required`.
-
 ### Withdraw a plan by cancelling its run
 
 `POST /runs/{run_id}/cancel` takes the same request as before: an optional `reason` and a
@@ -1827,21 +2362,22 @@ required `Idempotency-Key`. After authorization and a replay of the same key:
 2. A run with no active execution in phase `planned`: the service withdraws the plan. In one
    store transaction it checks again that no write was admitted and no other stage is
    reserved or running, sets the phase and the outcome to `cancelled`, and completes the
-   receipt. It answers `200` with the run resource, which keeps its `approval`, if any. Nothing
+   receipt. It answers `200` with the run resource. Nothing
    is sent to Prefect. When the check fails, it answers `409 run-execution-conflict`.
 3. A run with no active execution in phase `cancelled`: `409 run-already-cancelled`.
 4. A run with no active execution in any other phase, such as `applied` or `plan-failed`:
    `409 execution-terminal`, as before.
 
-After a withdrawal, `approve` and `apply` refuse the run with `409 run-cancelled`. Create a new
+After a withdrawal, `apply` refuses the run with `409 run-cancelled`. Create a new
 plan run to try again.
 
 ### Schedules
 
-A schedule starts a `sync` run of one configuration version on a cron cadence, with the
-schedule's owner as the run's actor. [Schedule sync runs](../orchestration.mdx) describes how a
+A schedule starts a `sync` run, or a plan run, of one configuration version on a cron cadence,
+with the schedule's owner as the run's actor. Every account except `worker` can create, view and
+change schedules of both operations, with or without a role. [Schedule sync runs](../automated-syncs/orchestration.mdx) describes how a
 team uses it. Both write targets are turned on in this build: the default `branch-review`, and
-`default-branch` on a Sync API that does not require approval.
+`default-branch`.
 
 `POST /schedules` takes these fields:
 
@@ -1851,14 +2387,16 @@ team uses it. Both write targets are turned on in this build: the default `branc
 | `config_id`, `registry_version` | yes | | A registered configuration version. A configuration has at most one schedule that is not deleted. |
 | `cron` | yes | | A cron expression with five fields. |
 | `timezone` | no | `UTC` | A time zone name, such as `Europe/Paris`. |
-| `write_target` | no | `branch-review` | `branch-review` or `default-branch`. |
-| `write_when_left_out` | no | `false` | `true` is accepted only with `default-branch`. |
+| `operation` | no | `sync` | `sync` plans and writes; `plan` saves a plan and writes nothing. |
+| `write_target` | no | `branch-review` | `branch-review` or `default-branch`. A `plan` schedule refuses it with `422 schedule-plan-write-settings`. |
+| `write_when_left_out` | no | `false` | `true` is accepted only with `default-branch`. A `plan` schedule refuses it with `422 schedule-plan-write-settings`. |
 | `overlap_policy` | no | `reject` | `reject` or `queue`. |
 | `start_late_by_at_most_seconds` | no | `3600` | From 60 to 604800. |
 | `reason` | no | | |
 
 `POST /schedules/{schedule_id}/change` takes the same fields except `name` and `config_id`, and
-at least one of them. A field that is absent keeps its value. `pause`, `resume`, `delete` and
+at least one of them. A field that is absent keeps its value, `operation` included. When the
+schedule is active, a change of a setting makes the caller its owner. `pause`, `resume`, `delete` and
 `take-over` take only an optional `reason`. A pause of a paused schedule, a resume of an active
 schedule and a second deletion answer `200` and change nothing.
 
@@ -1888,6 +2426,8 @@ Each route answers with the schedule resource:
   "prefect_synced": true,
   "consecutive_failures": 0,
   "open_branch": null,
+  "waiting_for_adapter_action": null,
+  "refused_for_adapter": null,
   "created_at": "2026-11-17T09:12:00Z",
   "updated_at": "2026-11-17T09:12:00Z"
 }
@@ -1897,19 +2437,32 @@ Each route answers with the schedule resource:
   `registry_version`, else `null`. The schedule still runs `registry_version`.
 - `left_out_set_by` and `left_out_set_at` name the actor who last turned `write_when_left_out`
   on, and when.
-- `state` is `active`, `paused`, `stopped` or `deleted`. `state_reason` is `owner-not-found`,
-  `approval-required` or `repeated-failures` for a stopped schedule, else `null`.
+- `state` is `active`, `paused`, `stopped` or `deleted`. `state_reason` is `owner-not-found`
+  or `repeated-failures` for a stopped schedule, else `null`.
+- `operation` is `sync` or `plan`. A `plan` schedule has `write_target` `null`.
 - `next_start_at` is computed from `cron` and `timezone` each time the schedule is returned. It
   is `null` when the schedule is not active.
 - `waiting_start_at` is the start that waits for a run in progress, under the `queue` policy.
 - `last_run_id` is the schedule's most recent run. `GET /runs/{run_id}` holds its outcome.
 - `prefect_synced` is `false` while the Sync API has not confirmed that the task manager matches the schedule as it is stored; for a deleted schedule, that the task manager holds no schedule for it. The task manager may then still hold the schedule as it was before the last change, and starts runs with what it holds.
 - `consecutive_failures` is the count of runs in a row that failed, were interrupted or ended
-  ambiguous. At 5, the schedule stops with the reason `repeated-failures`.
+  ambiguous. At 5, the schedule stops with the reason `repeated-failures`. A run refused for its
+  adapter (failure type `adapter_unavailable`) is left out: it does not add one and does not set
+  the count to zero.
 - `open_branch` is the schedule's most recent branch whose proposed change is open, with
   `run_id`, `branch` and `proposed_change_id`, else `null`. A deletion, or a change of the write
   target to `default-branch`, leaves that branch and proposed change in Infrahub and names them
   here.
+- `waiting_for_adapter_action` and `refused_for_adapter` describe a schedule whose runs are refused
+  for their adapter. One of them is set while the schedule is active, its latest run was refused for
+  its adapter, and the version that the run could not load is still the active version of the
+  adapter. Each holds `run_id` (the refused run), `config_id`, `configuration_name` (`null` when the
+  package declares no name), `reason` (the cause code of the refusal), `adapter_name` and
+  `adapter_version` (`null` when the adapter has no active version).
+  `waiting_for_adapter_action` is set when an install of an adapter version repairs the cause: `adapter-not-installed`, `adapter-declaration-unreadable`, `adapter-version-removed`, `adapter-sync-version-unsupported`, `adapter-library-version`, `adapter-library-provided`, `adapter-library-missing` and `adapter-load-failed`.
+  `refused_for_adapter` is set for every other cause, `adapter-version-not-validated` included,
+  whose next action in the failure record of the run is not an install. Both are
+  `null` in every other case, and after an install makes another version active.
 - All times are in UTC.
 
 `GET /schedules` lists schedules newest first, by `created_at`, in the envelope of
@@ -1921,12 +2474,10 @@ The schedule routes answer these refusals:
 
 | Status | Code | When |
 | --- | --- | --- |
-| 403 | `forbidden` | The caller is neither the owner nor an administrator, or is not an administrator for a take-over. |
 | 404 | `schedule-not-found` | No schedule has that identifier. |
 | 404 | `configuration-version-not-found` | The configuration or the version is not registered. |
 | 409 | `schedule-name-in-use` | A schedule that is not deleted has that name. |
 | 409 | `schedule-exists-for-configuration` | The configuration already has a schedule that is not deleted. The message names it. |
-| 409 | `approval-required-for-schedule` | `write_target` is `default-branch` and the Sync API requires approval. |
 | 409 | `schedule-branch-declared` | `write_target` is `branch-review` and the configuration version declares its own destination branch. |
 | 409 | `schedule-deleted` | A change, pause, resume or take-over of a deleted schedule. |
 | 409 | `schedule-stopped` | A resume of a stopped schedule whose reason still holds, or of a paused or stopped schedule that the resume stopped for another reason. The message names the reason and the action it needs. |
@@ -1943,17 +2494,15 @@ The schedule routes answer these refusals:
 | 503 | `orchestration-unavailable` | The schedule is stored, and either the task manager could not be reached or the product database failed while the Sync API matched the task manager to the stored schedules; the message says which. The task manager may then still hold the schedule as it was before the change, also after a deletion, and starts runs with what it holds. The next change to any schedule, or a restart of the Sync API, matches the task manager to the stored schedules again, which removes the task manager's schedule of a deleted schedule, and records the match. |
 
 A resume of a paused schedule, or of a stopped schedule whose reason no longer holds (also
-`repeated-failures`), whose owner's account is disabled or deleted, or that writes to the default branch
-while the service requires approval, stores the schedule as stopped with that reason and answers
-`409 schedule-stopped`. A take-over of a schedule stopped for
-`owner-not-found` makes it active, unless it writes to the default branch while the service
-requires approval: it then stays stopped with the reason `approval-required`.
+`repeated-failures`) whose owner's account is disabled or deleted, stores the schedule as stopped
+with the reason `owner-not-found` and answers `409 schedule-stopped`. A take-over of a schedule
+stopped for `owner-not-found` makes it active.
 
 #### Next start times of a cron expression
 
 `POST /schedules/next-starts` returns the next start times of a cron expression in a time zone,
 computed by the code that computes a schedule's `next_start_at`. The schedule forms of the web
-interface call it while a person types a cadence. Any authenticated account can call it. It
+interface call it while a person types a cadence. Every account except `worker` can call it. It
 stores nothing, records no event, also when it refuses a request, and takes no
 `Idempotency-Key`. The values travel in a JSON body, not in the query string, so a credential
 typed into a field by mistake does not reach the access log.
@@ -2012,6 +2561,28 @@ flow-run ID.
 Do not change the request body, including `reason`, while retrying. Use a new idempotency key
 for a new intent.
 
+A second request with the same key while the first one is still running is answered with
+`409 idempotency-in-progress`, with the `mutation_id` of the first request. If the Sync API
+stopped during a request, for example after a restart of its container, send the same request
+again with the same key:
+
+- When the stopped request had saved its change, the retry returns the stored answer, with the
+  same status and body as a request that was not interrupted. A schedule request is the
+  exception: its retry first matches the schedule with Prefect again, and answers
+  `503 orchestration-unavailable` while Prefect cannot be reached. The schedule and its answer
+  stay saved, and a retry with the same key once Prefect answers again returns the answer.
+- When the stopped request had saved nothing, the retry can answer
+  `409 idempotency-in-progress` for up to 15 minutes after the stopped request started. After
+  15 minutes, the retry runs the request as a first attempt.
+- When the first request is still running after 15 minutes, a retry with the same key also runs
+  the request. The first request then answers `409 idempotency-in-progress` and saves nothing.
+
+The change is made once, and one acceptance event is recorded, whatever the number of retries.
+A run cancel that was interrupted does not wait 15 minutes: when you send it again with the same
+key, it runs again at once. A run start (`plan`, `sync`), `verify`, `apply` and `runs resume`
+sent again with the same key are submitted again at once and find the same Prefect flow run, so
+no second run, stage or write starts.
+
 The first confirmed composed `sync` or reviewed `apply` permanently consumes that run's
 single write admission, including when the execution later fails, crashes, or is cancelled.
 Retry an uncertain request with its original idempotency key. To make another write attempt
@@ -2053,7 +2624,7 @@ destination. Only a resume that ends `succeeded` sets it back to `false`; see
 | A destination-sensitive check failed under the guard | The existing specific refusal; nothing was written | Fix the cause and create a new plan |
 | The adapter failed after the first operation was dispatched | `interrupted` / `ambiguous`, `reconciliation_required: true`, with the partial `ApplyRecord` in the retained results | Verify the run, then resume it or create a new plan |
 | You cancelled a run whose worker already held the write | `interrupted` / `ambiguous`, `reconciliation_required: true`; the cancel request answers `409 cancellation-ambiguous` | Verify the run, then resume it or create a new plan |
-| You cancelled a finished plan before applying it | `cancelled` / `cancelled`; nothing was written, and `approve` and `apply` now answer `409 run-cancelled` | Create a new plan run if you still want the change |
+| You cancelled a finished plan before applying it | `cancelled` / `cancelled`; nothing was written, and `apply` now answers `409 run-cancelled` | Create a new plan run if you still want the change |
 | The worker or its guard session was lost | `interrupted` / `ambiguous`, `reconciliation_required: true` | Verify the run, then resume it or create a new plan |
 | The run completed normally | The existing succeeded result | Nothing; this run accepts no further write |
 
@@ -2095,16 +2666,16 @@ Every error uses the same envelope:
 }
 ```
 
-A refusal that has structured context also carries `details`, such as the existing approval
-of `already-approved`, or the `config_id` and `name` of the configuration that already has the
-name of a package in `configuration-name-in-use`. Other errors have no `details` field.
+A refusal that has structured context also carries `details`, such as the `config_id` and `name` of the configuration that already has the
+name of a package in `configuration-name-in-use`, or the findings of a package that validation
+refused. Other errors have no `details` field.
 
 | Status | Meaning |
 | --- | --- |
 | `401` | Missing or invalid authentication. |
-| `403` | The actor does not own the mutation or the schedule and is not an administrator. |
+| `403` | The account lacks the permission of the request (`forbidden`), or does not own the mutation. The message names the roles that allow the request. |
 | `404` | The Sync run, schedule (`schedule-not-found`) or run-owned artifact does not exist, or a list filter names an unknown configuration (`configuration-not-found`) or configuration version (`configuration-version-not-found`). |
-| `409` | Idempotency conflict, missing confirmation, an apply of a plan that leaves out records without `confirm_left_out` (`left-out-confirmation-required`), stale checksum, non-cancellable execution, a run that cannot admit another stage (`run-execution-conflict`), or a cancelled write whose outcome is uncertain (`cancellation-ambiguous`). For a registration or a new version: a package whose name another configuration already has (`configuration-name-in-use`). For approval: a run that cannot be approved (`run-not-approvable`), a plan whose checksum is unconfirmed (`plan-checksum-unverified`), a checksum that differs from the plan's (`checksum-mismatch`), or a second approval (`already-approved`). When the service requires approval: an apply without an approval (`approval-required`) or with a different checksum (`approval-checksum-mismatch`), or a `sync` (`approval-required-for-sync`). For a cancelled run: an `approve` or `apply` (`run-cancelled`), or a second cancel (`run-already-cancelled`). A verify, apply or resume of a scheduled run with branch review (`scheduled-run-not-appliable`). The refusals of a schedule request are listed in [Schedules](#schedules). |
+| `409` | Idempotency conflict, missing confirmation, an apply of a plan that leaves out records without `confirm_left_out` (`left-out-confirmation-required`), stale checksum, non-cancellable execution, a run that cannot admit another stage (`run-execution-conflict`), or a cancelled write whose outcome is uncertain (`cancellation-ambiguous`). For a registration or a new version: a package whose name another configuration already has (`configuration-name-in-use`). For a cancelled run: an `apply` (`run-cancelled`), or a second cancel (`run-already-cancelled`). A verify, apply or resume of a scheduled run with branch review (`scheduled-run-not-appliable`). The refusals of a schedule request are listed in [Schedules](#schedules). |
 | `410` | The retained plan or artifact has expired, or the orchestrator no longer holds a flow run whose log `GET /runs/{run_id}/logs` reads (`log-expired`). |
 | `422` | Invalid request schema or query parameter (`request-invalid`), a list cursor that does not decode or was issued for another list or other filters (`invalid-cursor`), missing idempotency key, or a secret-bearing flow parameter. |
 | `503` | Submission, live orchestration detail, or retained data cannot be confirmed or retrieved, or the orchestrator cannot be reached to read a run's log (`log-unavailable`). For the account routes: a password check or hash that waited more than 5 seconds for a place, or for another check of the same account name (`sign-in-busy`). |
@@ -2119,5 +2690,5 @@ has its own overlap policy, which applies only to its starts; see [Schedules](#s
 ## Related
 
 - [Durable product records](./durable-product-records.mdx)
-- [Saved-plan review and apply](../running-a-sync.mdx)
-- [Prefect remote run](./prefect-remote-run.mdx)
+- [Saved-plan review and apply](../plan-and-apply/running-a-sync.mdx)
+- Prefect remote run

@@ -9,7 +9,7 @@ store question of research R7 with one that answers "no run" from then on.
 from __future__ import annotations
 
 import logging
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
@@ -39,8 +39,8 @@ if TYPE_CHECKING:
     from collections.abc import Iterator
     from pathlib import Path
 
-CREATED = datetime(2026, 3, 2, 1, 30, tzinfo=timezone.utc)
-T0 = datetime(2026, 3, 2, 2, tzinfo=timezone.utc)
+CREATED = datetime(2026, 3, 2, 1, 30, tzinfo=UTC)
+T0 = datetime(2026, 3, 2, 2, tzinfo=UTC)
 HOUR = timedelta(hours=1)
 ON_TIME = timedelta(seconds=10)
 MISSED = "infrahub_sync.schedule.start_missed"
@@ -83,7 +83,7 @@ def _schedule(
 def _succeeded(run_id: str, stage: str, *_args: object, **_kwargs: object) -> tuple[dict[str, Any], Any]:
     result = {"run_id": run_id, "stage": stage, "outcome": "applied"}
     return result, ExecutionFinishWriteback(
-        phase="applied", outcome="applied", finished_at=datetime.now(timezone.utc), summary={}, results=result
+        phase="applied", outcome="applied", finished_at=datetime.now(UTC), summary={}, results=result
     )
 
 
@@ -427,7 +427,7 @@ def test_prefect_keeps_the_state_that_runs_a_waiting_start_again(
     _run_in_progress, _switch = in_progress
     schedule_id = _schedule(api, overlap_policy="queue")
     # Two minutes in the past, so the time of the next attempt has passed and a worker may take it.
-    now = datetime.now(timezone.utc) - timedelta(minutes=2)
+    now = datetime.now(UTC) - timedelta(minutes=2)
     start = now.replace(minute=0, second=0, microsecond=0)
     _start(monkeypatch, api, schedule_id, start, now)  # applies the replacements; the start waits
     monkeypatch.setattr(service_flow, "_run_again_later", _RUN_AGAIN_LATER)
@@ -464,7 +464,7 @@ def _destination(monkeypatch: pytest.MonkeyPatch, reason: str | None) -> list[st
     """
     read: list[str] = []
 
-    def read_schema(_package: object, branch: str) -> dict[str, Any]:
+    def read_schema(_package: object, branch: str, **_declarations: object) -> dict[str, Any]:
         read.append(branch)
         if reason is not None:
             message = "the destination schema read failed"
@@ -559,24 +559,6 @@ def test_a_paused_schedule_does_not_read_its_destination(monkeypatch: pytest.Mon
     assert state.is_completed()
     assert read == []
     assert _runs(api, schedule_id) == []
-
-
-def test_a_default_branch_start_while_approval_is_required_is_stopped_without_waiting_for_its_destination(
-    monkeypatch: pytest.MonkeyPatch, api: ScheduleApi
-) -> None:
-    """The admission stops such a schedule, so an outage of its destination must not delay the stop."""
-    schedule_id = _schedule(api)
-    read = _destination(monkeypatch, "unreachable")
-    monkeypatch.setenv("INFRAHUB_SYNC_REQUIRE_APPROVAL", "true")
-
-    state = _start(monkeypatch, api, schedule_id, T0, T0 + ON_TIME)
-
-    assert isinstance(state, State)
-    assert state.is_completed()
-    assert read == []
-    assert _runs(api, schedule_id) == []
-    stored = api.stored(schedule_id)
-    assert (stored.state, stored.state_reason) == ("stopped", "approval-required")
 
 
 def test_each_admission_attempt_checks_the_destination_of_the_schedule_it_read(

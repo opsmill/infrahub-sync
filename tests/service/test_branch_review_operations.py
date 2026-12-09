@@ -24,6 +24,7 @@ from infrahub_sdk.exceptions import (
 )
 
 from infrahub_sync.client.models import FAILURE_TYPES
+from infrahub_sync.configuration.capabilities import PACKAGED_DECLARATIONS
 from infrahub_sync.configuration.credentials import CredentialConfigurationError
 from infrahub_sync.service import branch_review
 from infrahub_sync.service.branch_review import (
@@ -145,7 +146,7 @@ def _ok(key: str) -> Callable[[dict[str, Any]], dict[str, Any]]:
 
 def _assert_no_infrahub_text(exc: BaseException) -> None:
     """The typed error and the failure record hold no text from Infrahub and no token."""
-    record = failure_record("sync", exc, secrets=())
+    record = failure_record("sync", exc, secrets=(), declarations=PACKAGED_DECLARATIONS)
     cause = operator_cause(exc, secrets=())
     rendered = json.dumps(record) + json.dumps(cause) + str(exc) + repr(exc)
     assert INFRAHUB_TEXT not in rendered
@@ -194,7 +195,7 @@ def test_build_client_without_a_token_is_a_missing_credential(monkeypatch: pytes
     with pytest.raises(CredentialConfigurationError) as caught:
         build_client(settings, RUN_BRANCH)
 
-    assert failure_class(caught.value) == "credential_missing"
+    assert failure_class(caught.value, declarations=PACKAGED_DECLARATIONS) == "credential_missing"
 
 
 # --- The default branch of the destination ---------------------------------------------------
@@ -214,7 +215,7 @@ def test_default_branch_other_than_main_fails_with_its_own_class() -> None:
     with pytest.raises(DestinationDefaultBranchNotMainError) as caught:
         check_default_branch_is_main(_sdk(client))
 
-    assert failure_class(caught.value) == "destination_default_branch_not_main"
+    assert failure_class(caught.value, declarations=PACKAGED_DECLARATIONS) == "destination_default_branch_not_main"
     _assert_no_infrahub_text(caught.value)
 
 
@@ -225,7 +226,7 @@ def test_destination_without_a_main_branch_fails_with_the_same_class() -> None:
     with pytest.raises(DestinationDefaultBranchNotMainError) as caught:
         check_default_branch_is_main(_sdk(client))
 
-    assert failure_class(caught.value) == "destination_default_branch_not_main"
+    assert failure_class(caught.value, declarations=PACKAGED_DECLARATIONS) == "destination_default_branch_not_main"
     _assert_no_infrahub_text(caught.value)
 
 
@@ -235,7 +236,7 @@ def test_default_branch_check_that_cannot_reach_infrahub_is_a_transport_failure(
     with pytest.raises(ServerNotReachableError) as caught:
         check_default_branch_is_main(_sdk(client))
 
-    assert failure_class(caught.value) == "system_unreachable"
+    assert failure_class(caught.value, declarations=PACKAGED_DECLARATIONS) == "system_unreachable"
 
 
 # --- Create a branch -------------------------------------------------------------------------
@@ -268,7 +269,7 @@ def test_create_branch_refused_maps_to_its_class() -> None:
     with pytest.raises(BranchCreateFailedError) as caught:
         create_branch(_sdk(client), RUN_BRANCH)
 
-    assert failure_class(caught.value) == "branch_create_failed"
+    assert failure_class(caught.value, declarations=PACKAGED_DECLARATIONS) == "branch_create_failed"
     _assert_no_infrahub_text(caught.value)
 
 
@@ -346,7 +347,7 @@ def test_delete_branch_refused_maps_to_its_class() -> None:
     with pytest.raises(BranchDeleteFailedError) as caught:
         delete_branch(_sdk(client), RUN_BRANCH)
 
-    assert failure_class(caught.value) == "branch_delete_failed"
+    assert failure_class(caught.value, declarations=PACKAGED_DECLARATIONS) == "branch_delete_failed"
     _assert_no_infrahub_text(caught.value)
 
 
@@ -392,7 +393,7 @@ def test_open_proposed_change_refused_maps_to_its_class() -> None:
     with pytest.raises(ProposedChangeOpenFailedError) as caught:
         open_proposed_change(_sdk(client), branch=RUN_BRANCH, title="t", description="d")
 
-    assert failure_class(caught.value) == "proposed_change_open_failed"
+    assert failure_class(caught.value, declarations=PACKAGED_DECLARATIONS) == "proposed_change_open_failed"
     _assert_no_infrahub_text(caught.value)
 
 
@@ -481,7 +482,7 @@ def test_read_proposed_change_failure_maps_to_its_class(handler: Callable[[dict[
     with pytest.raises(ProposedChangeReadFailedError) as caught:
         read_proposed_change(_sdk(client), PROPOSED_CHANGE_ID)
 
-    assert failure_class(caught.value) == "proposed_change_read_failed"
+    assert failure_class(caught.value, declarations=PACKAGED_DECLARATIONS) == "proposed_change_read_failed"
     _assert_no_infrahub_text(caught.value)
 
 
@@ -508,7 +509,7 @@ def test_a_branch_list_that_infrahub_answers_out_of_shape_maps_to_its_class(answ
     with pytest.raises(BranchListFailedError) as caught:
         check_default_branch_is_main(_sdk(client))
 
-    assert failure_class(caught.value) == "branch_list_failed"
+    assert failure_class(caught.value, declarations=PACKAGED_DECLARATIONS) == "branch_list_failed"
 
 
 def test_a_create_whose_branch_list_is_out_of_shape_maps_to_the_create_class() -> None:
@@ -580,7 +581,7 @@ def test_close_failure_maps_to_its_class(failing: str) -> None:
     with pytest.raises(ProposedChangeCloseFailedError) as caught:
         close_proposed_change(_sdk(client), PROPOSED_CHANGE_ID, "Replaced by pc-2 (run r-2)")
 
-    assert failure_class(caught.value) == "proposed_change_close_failed"
+    assert failure_class(caught.value, declarations=PACKAGED_DECLARATIONS) == "proposed_change_close_failed"
     _assert_no_infrahub_text(caught.value)
 
 
@@ -623,7 +624,7 @@ def test_transport_failure_of_an_operation_keeps_the_transport_class(error: Base
     with pytest.raises(BranchCreateFailedError) as caught:
         create_branch(_sdk(client), RUN_BRANCH)
 
-    assert failure_class(caught.value) == expected
+    assert failure_class(caught.value, declarations=PACKAGED_DECLARATIONS) == expected
 
 
 def test_every_operation_class_is_a_failure_type() -> None:
@@ -644,7 +645,7 @@ def test_failure_record_of_an_operation_names_the_destination_and_a_template() -
     with pytest.raises(BranchCreateFailedError) as caught:
         create_branch(_sdk(client), RUN_BRANCH)
 
-    record = failure_record("sync", caught.value)
+    record = failure_record("sync", caught.value, declarations=PACKAGED_DECLARATIONS)
 
     assert record["failure_type"] == "branch_create_failed"
     assert record["system"] == {"role": "destination", "adapter": "infrahub"}

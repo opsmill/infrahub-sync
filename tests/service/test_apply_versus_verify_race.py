@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import asyncio
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from hashlib import sha256
 from threading import Barrier, Lock
 from typing import TYPE_CHECKING, Any
@@ -53,7 +53,7 @@ if TYPE_CHECKING:
 # only the rows it wrote even when several sessions share one server.
 _SESSION = uuid4().hex[:10]
 _CONFLICT_CODE = "run-execution-conflict"
-_STARTED_AT = datetime(2026, 9, 3, 9, tzinfo=timezone.utc)
+_STARTED_AT = datetime(2026, 9, 3, 9, tzinfo=UTC)
 
 
 _postgresql_schema = postgresql_schema_fixture("the admission race's PostgreSQL parameter")

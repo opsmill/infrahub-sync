@@ -7,7 +7,7 @@ These steps check the pages against the development stack, with the NetBox demo 
 
 1. Start NetBox with the `demo` dataset, the development stack with a local Infrahub, the schema
    library and the `from-netbox` package, as
-   [The `from-netbox` example check](../../../docs/docs/development/guidelines/testing-tiers.md#the-from-netbox-example-check)
+   [The `from-netbox` example check](../../../dev/guidelines/testing-tiers.md#the-from-netbox-example-check)
    describes (steps 1 to 4).
 2. Create a second account that is not an administrator:
 

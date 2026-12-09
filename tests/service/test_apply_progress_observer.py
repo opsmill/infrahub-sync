@@ -7,7 +7,7 @@ swallows observer errors, so it cannot show what the observer logs.
 from __future__ import annotations
 
 import logging
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, cast
 
 from infrahub_sync.service.apply_progress import (
@@ -25,7 +25,7 @@ if TYPE_CHECKING:
 _LOGGER_NAME = "infrahub_sync.service.apply_progress"
 _CANARY = "db.internal.example:5432 password=ZZ-PROGRESS-CANARY"
 _TOTAL = 2_000
-_SAVED_AT = datetime(2026, 11, 12, 9, 30, tzinfo=timezone.utc)
+_SAVED_AT = datetime(2026, 11, 12, 9, 30, tzinfo=UTC)
 
 
 class _Clock:

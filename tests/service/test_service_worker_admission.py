@@ -32,6 +32,7 @@ from prefect.client.schemas.objects import StateType, WorkerStatus
 from prefect.testing.utilities import prefect_test_harness
 from prefect.workers.process import ProcessWorker
 
+from infrahub_sync.service import worker as worker_module
 from infrahub_sync.service.orchestration import SERVICE_DEFINITION
 from infrahub_sync.service.worker import ServiceFlowRunRefusedError, ServiceProcessWorker, service_worker_name
 from tests.service.prefect_launch import LaunchRecorder
@@ -131,6 +132,7 @@ def _flow_run(
     deployment_id: UUID | None = SERVICE_DEPLOYMENT_ID,
     flow_id: UUID = SERVICE_FLOW_ID,
     job_variables: dict[str, Any] | None = None,
+    parameters: dict[str, Any] | None = None,
 ) -> FlowRun:
     return cast(
         "FlowRun",
@@ -141,6 +143,7 @@ def _flow_run(
             deployment_id=deployment_id,
             parent_task_run_id=None,
             job_variables={} if job_variables is None else job_variables,
+            parameters={} if parameters is None else parameters,
         ),
     )
 
@@ -166,14 +169,36 @@ def _refused(worker: ServiceProcessWorker, runner: LaunchRecorder, result: objec
     return message
 
 
-async def test_the_service_deployment_as_applied_is_started() -> None:
+@pytest.mark.parametrize("parameters", [{}, {"stage": "plan", "run_id": "run-1"}])
+async def test_the_service_deployment_as_applied_is_started(parameters: dict[str, object]) -> None:
     worker, runner = await _worker(_service_deployment())
 
-    result, _status = await _submit(worker, _flow_run())
+    result, _status = await _submit(worker, _flow_run(parameters=parameters))
 
     assert not isinstance(result, Exception)
     assert len(runner.starters) == 1
     cast("AsyncMock", worker._propose_crashed_state).assert_not_awaited()
+
+
+# --- The worker has one role (spec 031, T246; FR-068c removed) ------------------------------------
+
+
+def test_the_worker_has_no_role() -> None:
+    """The build worker is removed, so a worker takes no `--role` and has no role to choose."""
+    with pytest.raises(TypeError):
+        ServiceProcessWorker(work_pool_name=POOL_NAME, name="service-a", role="sync")  # ty: ignore[unknown-argument]
+    with pytest.raises(SystemExit):
+        worker_module._arguments(["--pool", POOL_NAME, "--role", "build"])
+    assert not hasattr(worker_module, "build_settings_refusal")
+
+
+async def test_a_flow_run_of_the_former_build_deployment_is_refused() -> None:
+    """The build deployment is removed; a flow run of a deployment named `build` is a foreign deployment."""
+    worker, runner = await _worker(_service_deployment(name="build"))
+
+    result, status = await _submit(worker, _flow_run(parameters={"build_job_id": "build-1"}))
+
+    assert "flow run is not a run of the service deployment" in _refused(worker, runner, result, status)
 
 
 async def test_a_flow_run_without_a_deployment_is_refused() -> None:

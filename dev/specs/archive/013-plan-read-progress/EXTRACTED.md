@@ -10,15 +10,15 @@
 
 ## Knowledge Updated
 
-- `docs/docs/development/knowledge/sync-architecture.md` (new subsection "Read state of each
+- `dev/knowledge/sync-architecture.md` (new subsection "Read state of each
   side of a plan", after "One registered run"; from R1, R2, R3, R4, R6, R7, R9, R10)
-- `docs/docs/development/knowledge/repository-tour.md`, section "The Sync service and its
+- `dev/knowledge/repository-tour.md`, section "The Sync service and its
   worker": `read_progress.py` (from R10)
-- `dev/adr/README.md` and `docs/docs/development/adr-index.mdx` (ADR index)
+- `dev/adr/README.md` and `dev/adr/README.md` (ADR index)
 
 ## Guidelines Updated
 
-- `docs/docs/development/guidelines/secret-redaction.md` (new subsection "Store only the error's
+- `dev/guidelines/secret-redaction.md` (new subsection "Store only the error's
   class name in a progress document"; from R8)
 
 ## Not extracted
@@ -34,7 +34,7 @@
   `docs/docs/running-a-sync.mdx`.
 - The rule "an observer's failure never changes the result", as a guideline: it is in ADR 0035
   and in `sync-architecture.md`. The same rule for the apply observer is already in
-  `docs/docs/development/knowledge/planned-write-and-apply.md`.
+  `dev/knowledge/planned-write-and-apply.md`.
 - The node-count measurement (`opsmill-implement-report.md`, "Node counting"): one measurement
   with the in-memory store; no rule follows from it.
 - `plan.md`, `quickstart.md`, `tasks.md`, `checklists/`, `critiques/`, `alignment-check.md` and

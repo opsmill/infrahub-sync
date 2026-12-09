@@ -1,4 +1,6 @@
-from infrahub_sync.adapters.slurpitsync import SlurpitsyncAdapter
+from __future__ import annotations
+
+from infrahub_sync.plugin_loader import PluginLoader
 
 from .sync_models import (
     ChoiceDeviceType,
@@ -16,10 +18,15 @@ from .sync_models import (
 )
 
 
+# Load adapter class dynamically at runtime
+
+_AdapterBaseClass = PluginLoader().resolve("slurpitsync")
+
+
 # -------------------------------------------------------
 # Generated file - do not edit.
 # -------------------------------------------------------
-class SlurpitsyncSync(SlurpitsyncAdapter):
+class SlurpitsyncSync(_AdapterBaseClass):
     InfraDevice = InfraDevice
     InfraHardwareInfo = InfraHardwareInfo
     InfraIPAddress = InfraIPAddress

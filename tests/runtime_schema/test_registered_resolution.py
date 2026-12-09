@@ -1,4 +1,7 @@
-"""F2: registered resolution cannot reach filesystem plugins, by construction."""
+"""F2: installed-only resolution cannot reach filesystem plugins, by construction.
+
+Registered runs no longer resolve through it since spec 031 (T073).
+"""
 
 from __future__ import annotations
 

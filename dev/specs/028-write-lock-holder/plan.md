@@ -101,9 +101,9 @@ frontend/src/features/runs/run-notices.tsx  # "Open run" link to the named run i
 frontend/src/domain/run-state.test.ts     # new Vitest cases for activeRunId
 .github/workflows/workflow-tests.yml      # set APPLY_GUARD_TEST_POSTGRESQL_DSN in the PostgreSQL job
 tasks/tests.py                            # add the write-lock integration tests to tests-product-store-postgresql
-docs/docs/development/guidelines/testing-tiers.md
-docs/docs/development/knowledge/apply-guard.md
-docs/docs/development/guidelines/secret-redaction.md
+dev/guidelines/testing-tiers.md
+dev/knowledge/apply-guard.md
+dev/guidelines/secret-redaction.md
 docs/docs/running-a-sync.mdx
 dev/adr/0021-a-failure-record-holds-a-structured-cause.md   # decision recorded in research R7
 changelog/+write-guard-names-active-run.changed.md          # reworded

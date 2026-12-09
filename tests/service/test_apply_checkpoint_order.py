@@ -13,12 +13,14 @@ from __future__ import annotations
 import json
 import zipfile
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from io import BytesIO
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import pytest
+
+from infrahub_sync.configuration.capabilities import PACKAGED_DECLARATIONS
 
 pytest.importorskip("prefect")
 pytest.importorskip("opsmill_prefect_extras")
@@ -171,23 +173,24 @@ def harness(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> _Harness:
             registry_version=binding[1],
             package_checksum=binding[2],
             actor="owner",
-            started_at=datetime.now(timezone.utc),
+            started_at=datetime.now(UTC),
             phase="planned",
         )
     )
     append_execution(
         inner,
         run_id,
-        PrefectExecutionLink(
-            flow_run_id=FLOW_RUN_ID, purpose="apply", attempt=1, submitted_at=datetime.now(timezone.utc)
-        ),
+        PrefectExecutionLink(flow_run_id=FLOW_RUN_ID, purpose="apply", attempt=1, submitted_at=datetime.now(UTC)),
     )
 
     # The plan was computed on a worker that is gone; only its checkpoint survives.
     stored = inner.lookup_configuration_version(binding[0], binding[1]).value
     assert stored is not None
     runtime = resolve_runtime_instance(
-        ConfigurationPackage.model_validate(stored.declared_content), directory=str(tmp_path), released=RELEASED
+        ConfigurationPackage.model_validate(stored.declared_content),
+        directory=str(tmp_path),
+        released=RELEASED,
+        declarations=PACKAGED_DECLARATIONS,
     )
     runtime._configuration_binding = binding
     authored = tmp_path / "planning-worker" / runtime.name / run_id
@@ -358,16 +361,14 @@ def test_a_missing_plan_checkpoint_refuses_before_the_destination_is_constructed
             registry_version=harness.binding[1],
             package_checksum=harness.binding[2],
             actor="owner",
-            started_at=datetime.now(timezone.utc),
+            started_at=datetime.now(UTC),
             phase="planned",
         )
     )
     append_execution(
         harness.projection,
         other,
-        PrefectExecutionLink(
-            flow_run_id=FLOW_RUN_ID, purpose="apply", attempt=1, submitted_at=datetime.now(timezone.utc)
-        ),
+        PrefectExecutionLink(flow_run_id=FLOW_RUN_ID, purpose="apply", attempt=1, submitted_at=datetime.now(UTC)),
     )
 
     with pytest.raises(RuntimeError, match=PLAN_CHECKPOINT_ARTIFACT_ID):

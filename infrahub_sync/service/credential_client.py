@@ -4,6 +4,9 @@ A stage execution calls ``release_run_credentials`` after it claimed its executi
 answers with the values of the stored credentials that the blocks of the stage name
 (``POST /api/worker/runs/{run_id}/credentials``, contracts/http-api.md).
 
+The call that released the token of an adapter source to a build job is removed with the build
+worker: that token never leaves the Sync API (spec 031, FR-069, T247).
+
 The admission of a scheduled start calls ``read_schedule_proposed_change_states`` before its run
 exists (``POST /api/worker/schedules/{schedule_id}/proposed-change-states``). The Sync API reads
 Infrahub itself and answers with the state of each earlier proposed change. That answer holds no
@@ -42,12 +45,15 @@ import structlog
 
 from infrahub_sync.client.models import FAILURE_TYPES
 from infrahub_sync.execution import register_secret_values
+from infrahub_sync.product_store.claim_proof import CLAIM_HEADER, CLAIM_PROOF_REFUSED, current_claim_proof
 
 from .branch_review import PROPOSED_CHANGE_STATES
 from .settings import WorkerSettings, worker_settings
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
+
+    from pydantic import SecretStr
 
 logger = structlog.get_logger(__name__)
 
@@ -81,6 +87,7 @@ CredentialUnavailableReason = Literal[
 ]
 
 _API_UNREACHABLE: Final[CredentialUnavailableReason] = "api-unreachable"
+_WORKER_TOKEN_REFUSED: Final[CredentialUnavailableReason] = "worker-token-refused"
 _RELEASE_REFUSED: Final[CredentialUnavailableReason] = "release-refused"
 
 # The refusal codes of the worker route that have a reason of their own (research R6).
@@ -173,6 +180,7 @@ def release_run_credentials(
     run_id: str,
     flow_run_id: str,
     *,
+    proof: SecretStr | None = None,
     settings: WorkerSettings | None = None,
     sleep: Callable[[float], object] = time.sleep,
     transport: httpx.BaseTransport | None = None,
@@ -195,6 +203,7 @@ def release_run_credentials(
     request = _Request(
         path=f"/worker/runs/{quote(run_id, safe='')}/credentials",
         body={"flow_run_id": flow_run_id},
+        proof=proof or current_claim_proof(),
         context={"run_id": run_id, "flow_run_id": flow_run_id},
     )
     response = _post(request, settings, sleep, transport)
@@ -252,6 +261,8 @@ class _Request:
     path: str
     body: dict[str, str] | None
     context: dict[str, str]
+    proof: SecretStr | None = field(default=None, repr=False)
+    timeout: float = TIMEOUT_SECONDS
 
 
 def _post(
@@ -275,7 +286,7 @@ def _post(
         logger.warning("credential.release_unreachable", **request.context, error_type=type(error).__name__)
         raise CredentialUnavailableError(_API_UNREACHABLE) from None
     with httpx.Client(
-        timeout=httpx.Timeout(TIMEOUT_SECONDS),
+        timeout=httpx.Timeout(request.timeout),
         verify=verify,
         transport=transport,
         follow_redirects=False,
@@ -293,10 +304,15 @@ def _send(
         CredentialUnavailableError: ``api-unreachable`` after the last attempt.
     """
     code: str | None = None
+    headers = {"Authorization": f"Bearer {token}"}
+    if request.proof is not None:
+        raw_proof = request.proof.get_secret_value()
+        register_secret_values((raw_proof,))
+        headers[CLAIM_HEADER] = raw_proof
     for delay in _delays():
         code = None
         try:
-            response = client.post(url, headers={"Authorization": f"Bearer {token}"}, json=request.body)
+            response = client.post(url, headers=headers, json=request.body)
         except httpx.TransportError as error:
             # Only the class is logged: the text of a transport error names the address.
             failure = type(error).__name__
@@ -345,7 +361,7 @@ def _refusal(response: httpx.Response) -> CredentialUnavailableError:
     block = details.get("block")
     name = details.get("name")
     fields = details.get("fields")
-    refused_token = response.status_code in {_UNAUTHENTICATED, _FORBIDDEN}
+    refused_token = response.status_code in {_UNAUTHENTICATED, _FORBIDDEN} and code != CLAIM_PROOF_REFUSED
     reason = "worker-token-refused" if refused_token else _REASON_OF_CODE.get(code or "", _RELEASE_REFUSED)
     return CredentialUnavailableError(
         reason,

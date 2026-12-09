@@ -560,6 +560,8 @@ def test_dev_smoke_with_the_sync_containers_skips_the_host_process_check(
 
 def test_the_dev_namespace_holds_the_dependencies_mode_tasks() -> None:
     assert {"deps", "api", "worker"} <= set(dev.ns.task_names)
+    # The build worker is removed (spec 031, T248), and so is the task that ran it on the computer.
+    assert "build-worker" not in dev.ns.task_names
 
 
 def test_dev_deps_with_the_sync_preset_starts_the_core_services_only(context: Context, fake: FakeDocker) -> None:
@@ -581,7 +583,7 @@ def test_dev_deps_with_the_preview_preset_starts_netbox_and_seeds_infrahub(
     _body(dev.dev_deps)(context, preset="preview")
 
     assert events == ["netbox", "seed"]
-    assert fake.compose_commands()[0].startswith("docker compose --profile infrahub ")
+    assert fake.compose_commands()[0].startswith("docker compose --profile infrahub --project-name ")
 
 
 def test_dev_deps_with_the_demo_preset_starts_netbox_and_seeds_nothing(
@@ -594,4 +596,4 @@ def test_dev_deps_with_the_demo_preset_starts_netbox_and_seeds_nothing(
     _body(dev.dev_deps)(context, preset="demo")
 
     assert events == ["netbox"]
-    assert fake.compose_commands()[0].startswith("docker compose --profile infrahub ")
+    assert fake.compose_commands()[0].startswith("docker compose --profile infrahub --project-name ")

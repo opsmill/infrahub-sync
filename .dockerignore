@@ -29,6 +29,9 @@
 
 # Build outputs of the allowed trees; nothing here belongs in an image.
 **/__pycache__
+**/.venv
+**/.pytest_cache
+**/.ruff_cache
 **/*.pyc
 **/.DS_Store
 **/node_modules

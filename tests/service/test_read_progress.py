@@ -7,7 +7,7 @@ stage wiring (research R4, R9).
 from __future__ import annotations
 
 import logging
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, cast
 
@@ -36,7 +36,7 @@ _FLOW_RUN_ID = "flow-plan-1"
 _SECRET_DETAIL = "db.internal.example:5432 password=ZZ-READ-CANARY"  # noqa: S105 — a canary, not a credential
 _STARTED = "2026-11-09T10:00:01+00:00"
 _ENDED = "2026-11-09T10:00:13+00:00"
-_TERMINAL_AT = datetime(2026, 11, 9, 10, 5, tzinfo=timezone.utc)
+_TERMINAL_AT = datetime(2026, 11, 9, 10, 5, tzinfo=UTC)
 
 
 class _RecordingProjection:

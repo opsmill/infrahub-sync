@@ -1,10 +1,10 @@
+# pylint: disable=too-many-lines  # the stored credential routes, and the releases to the worker of a run
 """The requests, answers and actions of the stored credential routes (spec 027, contracts/http-api.md).
 
 ``credential_routes`` mounts the routes; each route calls one method of ``CredentialActions``.
 ``credential_models`` holds the request and answer models, which this module exports again.
 
-Rights: every check names one permission, ``manage-credentials``, which administrators hold
-(FR-015). A later version can give it to a role without changing the routes. The check runs in a
+Credential mutations require ``manage-credentials``. The check runs in a
 route dependency, so a caller without it is refused before the request body is checked.
 
 Values: a request that creates a credential or changes its value holds secrets. The action adds
@@ -16,7 +16,12 @@ transaction; the store keeps the ciphertext only.
 Idempotency: a mutating request takes ``Idempotency-Key``. Its receipt stores the answer, the
 credential resource, which holds no value, and a keyed fingerprint of the request
 (``CredentialCipher.request_fingerprint``): an unkeyed digest of a short password could be
-reversed by trying candidates.
+reversed by trying candidates. The transaction of the change also stores the answer on the
+receipt (spec 037), so a repeat with the same key returns that answer, also after the process
+stopped before it answered, and a value change writes one revision, not two. A process that stops
+before the commit leaves the receipt claimed: once the claim is older than the reclaim age, a
+repeat claims it again and makes the change. A first attempt that reaches its transaction after
+such a reclaim writes nothing and answers ``409 idempotency-in-progress``.
 
 Audit: each accepted change writes one event in the transaction of the change
 (``credential.created``, ``credential.value_changed``, ``credential.updated``,
@@ -35,6 +40,9 @@ not ended, reads which credential each block of the run's stored version names, 
 block the stage needs, and only then decrypts. It writes the ``run_credential_uses`` rows and
 the ``credential.released`` event in one transaction, and takes no ``Idempotency-Key``: a
 receipt would store the answer, which holds the values.
+
+The release of the token of an adapter source to a build job is removed with the build worker: the
+token never leaves the Sync API (spec 031, FR-069, T247).
 
 Earlier proposed changes of a schedule: ``CredentialActions.proposed_change_states`` answers the
 second worker route. A scheduled start with branch review reads these states before its run
@@ -56,9 +64,11 @@ from uuid import uuid4
 
 import structlog
 
+from infrahub_sync.account_roles import Permission
 from infrahub_sync.client.models import DEFAULT_LIMIT
 from infrahub_sync.configuration import ConfigurationPackageParseError, parse_stored_configuration_package
 from infrahub_sync.configuration.capabilities import (
+    PACKAGED_DECLARATIONS,
     DestinationSchemaReadError,
     UnknownCredentialMethodError,
     credential_field_map,
@@ -73,10 +83,14 @@ from infrahub_sync.product_store import (
     CredentialNameTakenError,
     CredentialUse,
     MutationReceipt,
+    ReceiptAnswer,
+    ReceiptClaimLostError,
     StoredCredential,
     StoredCredentialInvalidError,
     StoredCredentialNotFoundError,
 )
+from infrahub_sync.product_store.adapter_versions import declarations_of_configuration
+from infrahub_sync.product_store.claim_proof import CLAIM_PROOF_REFUSED, ReleaseClaim, verifier
 from infrahub_sync.product_store.models import is_credential_field_set
 
 from . import branch_review
@@ -106,11 +120,17 @@ from .service import ServiceAPIError, stored_version_refusal
 from .settings import ENCRYPTION_KEY_ENV
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Mapping, Sequence
     from datetime import datetime
 
+    from pydantic import SecretStr
+
     from infrahub_sync.configuration import ConfigurationPackage
-    from infrahub_sync.product_store import AuditEvent, PrefectExecutionLink, ProductRun
+    from infrahub_sync.product_store import (
+        AuditEvent,
+        PrefectExecutionLink,
+        ProductRun,
+    )
     from infrahub_sync.product_store.models import CredentialBlock, CredentialStage
 
     from .auth import Principal
@@ -119,8 +139,7 @@ if TYPE_CHECKING:
 
 logger = structlog.get_logger(__name__)
 
-# The one permission of the credential checks (FR-015). Administrators hold it.
-MANAGE_CREDENTIALS: Final = "manage-credentials"
+MANAGE_CREDENTIALS: Final = Permission.MANAGE_CREDENTIALS.value
 CREDENTIAL_VALUE_MAX_LENGTH: Final = 4096
 CREATE_OPERATION: Final = "credential-create"
 SET_VALUE_OPERATION: Final = "credential-set-value"
@@ -136,7 +155,7 @@ STAGE_BLOCKS: Final[dict[str, tuple[CredentialBlock, ...]]] = {
     for stage in ("plan", "sync", "apply", "resume", "verify")
 }
 
-FORBIDDEN_MESSAGE = f"this action needs the {MANAGE_CREDENTIALS} permission, which administrators hold"
+FORBIDDEN_MESSAGE = "this action requires the Credential Manager role or an administrator"
 KEY_NOT_CONFIGURED_MESSAGE = (
     f"{ENCRYPTION_KEY_ENV} is not set, so the Sync API cannot store a credential value; "
     "the operator of the Sync API sets it"
@@ -166,8 +185,11 @@ _PROPOSED_CHANGE_READ_FAILED_MESSAGE = (
 _EARLIER_BRANCH_STATES: Final = ("pending", "open")
 # A registered package reads nothing from a directory (`flow._NO_CONFIGURATION_DIRECTORY`).
 _NO_CONFIGURATION_DIRECTORY: Final = ""
+# The declarations that this module gives to each reader of adapter facts: the ones stored in the
+# Sync package. This module is an entry point, so it names the source; no reader names one.
+_DECLARATIONS = PACKAGED_DECLARATIONS
 _BLOCK_CREDENTIAL_NOT_FOUND_MESSAGE = (
-    "the {block} names the stored credential {name!r}, which does not exist; an administrator creates it "
+    "the {block} names the stored credential {name!r}, which does not exist; a Credential Manager creates it "
     "with `infrahub-sync credentials create {name}`"
 )
 _FIELD_MISSING_MESSAGE = "the stored credential {name!r} of the {block} does not hold: {fields}"
@@ -258,15 +280,17 @@ class CredentialActions:
     def require_permission(self, principal: Principal, permission: str, operation: str) -> None:
         """Refuse a caller that does not hold ``permission``, and record the refusal.
 
-        Administrators hold ``manage-credentials``, the only permission of these routes.
+        Credential Managers and administrators may change stored credentials.
 
         Raises:
             ServiceAPIError: ``403 forbidden``.
         """
-        if permission == MANAGE_CREDENTIALS and principal.administrator:
+        if permission == MANAGE_CREDENTIALS and Permission.MANAGE_CREDENTIALS in principal.permissions:
             return
         self._record_refusal(principal, operation, outcome="refused-authorization", cause=permission)
-        raise ServiceAPIError(403, "forbidden", FORBIDDEN_MESSAGE)
+        raise ServiceAPIError(
+            403, "forbidden", FORBIDDEN_MESSAGE, details={"permission": Permission.MANAGE_CREDENTIALS.value}
+        )
 
     # ------------------------------------------------------------------
     # Reads
@@ -315,7 +339,7 @@ class CredentialActions:
             {"name": request.name, "description": request.description, **values},
         )
 
-        def act(now: datetime) -> StoredCredential:
+        def act(now: datetime, answer: ReceiptAnswer[StoredCredential]) -> StoredCredential:
             return self._access.projection.create_stored_credential(
                 name=request.name,
                 description=request.description,
@@ -324,6 +348,7 @@ class CredentialActions:
                 actor=principal.actor,
                 now=now,
                 event_for=_accepted(CREDENTIAL_CREATED, principal, CREATE_OPERATION, now),
+                answer=answer,
                 secrets=self._process_secrets,
             )
 
@@ -344,7 +369,7 @@ class CredentialActions:
         _require_field_set(values)
         mutation = _Mutation(principal, idempotency_key, SET_VALUE_OPERATION, name, dict(values))
 
-        def act(now: datetime) -> StoredCredential:
+        def act(now: datetime, answer: ReceiptAnswer[StoredCredential]) -> StoredCredential:
             return self._access.projection.change_stored_credential_value(
                 name=name,
                 fields=tuple(values),
@@ -352,6 +377,7 @@ class CredentialActions:
                 actor=principal.actor,
                 now=now,
                 event_for=_accepted(CREDENTIAL_VALUE_CHANGED, principal, SET_VALUE_OPERATION, now),
+                answer=answer,
                 secrets=self._process_secrets,
             )
 
@@ -370,13 +396,14 @@ class CredentialActions:
         self._require_safe_description(principal, DESCRIBE_OPERATION, name, request.description)
         mutation = _Mutation(principal, idempotency_key, DESCRIBE_OPERATION, name, {"description": request.description})
 
-        def act(now: datetime) -> StoredCredential:
+        def act(now: datetime, answer: ReceiptAnswer[StoredCredential]) -> StoredCredential:
             return self._access.projection.set_stored_credential_description(
                 name=name,
                 description=request.description,
                 actor=principal.actor,
                 now=now,
                 event_for=_accepted(CREDENTIAL_UPDATED, principal, DESCRIBE_OPERATION, now),
+                answer=answer,
                 secrets=self._process_secrets,
             )
 
@@ -395,20 +422,31 @@ class CredentialActions:
         cipher = self._require_cipher()
         mutation = _Mutation(principal, idempotency_key, DELETE_OPERATION, name, {})
 
-        def act(now: datetime) -> StoredCredential:
+        def act(now: datetime, answer: ReceiptAnswer[StoredCredential]) -> StoredCredential:
             return self._access.projection.delete_stored_credential(
                 name=name,
                 event_for=_accepted(CREDENTIAL_DELETED, principal, DELETE_OPERATION, now),
+                answer=answer,
                 secrets=self._process_secrets,
             )
 
-        return self._mutate(cipher, mutation, 204, act, answer=_no_content)
+        return self._mutate(cipher, mutation, 204, act, body_for=_no_content)
 
     # ------------------------------------------------------------------
     # Release to a worker
     # ------------------------------------------------------------------
 
-    def release(self, principal: Principal, run_id: str, request: ReleaseCredentialsRequest) -> ReleasedCredentials:
+    def _authorize_release(
+        self, claim: ReleaseClaim, *, uses: Sequence[CredentialUse] = (), event: AuditEvent | None = None
+    ) -> None:
+        if not self._access.projection.authorize_credential_release(
+            claim, uses=uses, event=event, secrets=self._process_secrets
+        ):
+            raise ServiceAPIError(403, CLAIM_PROOF_REFUSED, "This credential release requires the active claim proof.")
+
+    def release(
+        self, principal: Principal, run_id: str, request: ReleaseCredentialsRequest, *, proof: SecretStr | None = None
+    ) -> ReleasedCredentials:
         """Return the values of the blocks that the stage of one claimed execution needs.
 
         The caller is the ``worker`` account: the route checks it. Every check of every block
@@ -429,6 +467,11 @@ class CredentialActions:
         if run is None:
             raise ServiceAPIError(404, "run-not-found", _RUN_NOT_FOUND_MESSAGE)
         execution = _execution_in_progress(run, request.flow_run_id)
+        assert execution.claiming_worker_id is not None
+        claim = ReleaseClaim(
+            run_id, execution.claiming_worker_id, verifier(proof) if proof else None, request.flow_run_id
+        )
+        self._authorize_release(claim)
         stage = cast("CredentialStage", execution.purpose)
         named = list(starmap(self._checked_block, self._named(run, stage)))
         named = [entry for entry in named if entry is not None]
@@ -469,7 +512,7 @@ class CredentialActions:
         # The rows and the event hold names, identifiers and revisions only. They are redacted
         # with the secrets of the process, not with the values just decrypted: a name that
         # equals a value, such as a username, must stay intact.
-        projection.record_credential_uses(uses, event=event, secrets=self._process_secrets)
+        self._authorize_release(claim, uses=uses, event=event)
         logger.info(
             "credential.released",
             run_id=run_id,
@@ -536,6 +579,7 @@ class CredentialActions:
                 directory=_NO_CONFIGURATION_DIRECTORY,
                 resolve_source_credentials=False,
                 released={"destination": fields},
+                declarations=_DECLARATIONS,
             )
             client = branch_review.build_client(instance.destination.settings or {}, branch_review.DEFAULT_BRANCH)
             for row in branches:
@@ -545,7 +589,7 @@ class CredentialActions:
                 )
         except (*branch_review.BRANCH_REVIEW_ERRORS, CredentialConfigurationError) as error:
             # Only the class leaves this function: the text of the error can name the address.
-            failure = failure_class(error)
+            failure = failure_class(error, declarations=_DECLARATIONS)
             logger.warning(
                 "schedule.proposed_change_read_failed",
                 schedule_id=schedule_id,
@@ -567,8 +611,10 @@ class CredentialActions:
 
     def _named(
         self, run: ProductRun, stage: CredentialStage
-    ) -> list[tuple[CredentialBlock, str, ConfigurationPackage]]:
+    ) -> list[tuple[CredentialBlock, str, ConfigurationPackage, str]]:
         """Return the blocks of the stage that name a credential, read from the run's stored version.
+
+        Each entry holds the block, the credential name, the package and the run.
 
         The stored version is the source: the names are part of its declared content, which the
         package checksum covers. A run without a registered version names no stored credential.
@@ -583,17 +629,28 @@ class CredentialActions:
         except ConfigurationPackageParseError as error:
             # The parse error can quote the declared content; the answer names the fact only.
             raise stored_version_refusal(error, _VERSION_UNAVAILABLE_MESSAGE) from None
-        named: list[tuple[CredentialBlock, str, ConfigurationPackage]] = []
+        named: list[tuple[CredentialBlock, str, ConfigurationPackage, str]] = []
         for block in STAGE_BLOCKS[stage]:
             name = getattr(package.configuration, block).credential
             if name is not None:
-                named.append((block, name, package))
+                named.append((block, name, package, run.run_id))
         return named
 
     def _checked_block(
-        self, block: CredentialBlock, name: str, package: ConfigurationPackage
+        self,
+        block: CredentialBlock,
+        name: str,
+        package: ConfigurationPackage,
+        run_id: str | None = None,
     ) -> _BlockCredential | None:
         """Return the block with its credential and the fields it needs, or ``None`` when it needs none.
+
+        The fields come from the declaration of the adapter version that the run ``run_id``
+        recorded when it loaded its adapter (spec 031, research R12), through
+        ``declarations_of_configuration``. The worker loads the adapter before it asks for the
+        credentials, so a release for a plan or a sync reads the declaration of the adapter
+        version that the run uses. Without ``run_id``, and for a run that recorded none, the
+        fields come from the adapter version that the configuration ``config_id`` uses.
 
         Raises:
             ServiceAPIError: ``422 credential-not-found``, ``422 credential-field-missing`` or
@@ -601,8 +658,11 @@ class CredentialActions:
                 and the missing fields, never a value.
         """
         adapter = getattr(package.configuration, block)
+        declarations = declarations_of_configuration(
+            self._access.projection, package.configuration.source.name, run_id=run_id, fallback=_DECLARATIONS
+        )
         try:
-            needed = credential_field_map(adapter.name, adapter.settings or {}).fields
+            needed = credential_field_map(adapter.name, adapter.settings or {}, declarations=declarations).fields
         except UnknownCredentialMethodError:
             # An adapter without a capability declaration is not caught: registration refuses
             # it, so a stored version cannot name one.
@@ -713,13 +773,16 @@ class CredentialActions:
         cipher: CredentialCipher,
         mutation: _Mutation,
         status: int,
-        act: Callable[[datetime], StoredCredential],
+        act: Callable[[datetime, ReceiptAnswer[StoredCredential]], StoredCredential],
         *,
-        answer: Callable[[StoredCredential], dict[str, Any]] | None = None,
+        body_for: Callable[[StoredCredential], Mapping[str, Any]] | None = None,
     ) -> tuple[int, dict[str, Any]]:
         """Run one change under its idempotency key and return its answer, or the stored answer of a repeat.
 
-        The answer is the credential resource, or what ``answer`` builds from the credential.
+        The answer is the credential resource, or what ``body_for`` builds from the credential; it
+        holds no value. ``act`` passes the answer to the store write, whose transaction stores it on
+        the receipt (spec 037); ``body_for`` runs inside that transaction and makes no store call. A
+        first attempt whose claim a newer attempt took answers ``409 idempotency-in-progress``.
         """
         projection = self._access.projection
         secrets = self._process_secrets
@@ -748,19 +811,46 @@ class CredentialActions:
                 return existing.response_status, existing.response_body
         stored, _created = projection.reserve_mutation(receipt, secrets=secrets)
         _require_matching(stored, receipt)
-        if stored.state == "accepted" or not projection.claim_mutation(stored.receipt_id, secrets=secrets):
+        if stored.state == "accepted":
+            # The first attempt stored its answer after the lookup above (FR-005).
+            assert stored.response_status is not None
+            assert stored.response_body is not None
+            return stored.response_status, stored.response_body
+        claimed_at = projection.claim_mutation(stored.receipt_id, secrets=secrets)
+        if claimed_at is None:
             raise ServiceAPIError(409, "idempotency-in-progress", _IN_PROGRESS_MESSAGE, mutation_id=stored.receipt_id)
+        answer = ReceiptAnswer(
+            receipt_id=stored.receipt_id,
+            claimed_at=claimed_at,
+            status=status,
+            body_for=body_for or _resource_answer,
+        )
+        # The receipt is released on every exit but an answer, a stop that is not an `Exception`
+        # included, so a retry with the same key runs again instead of answering
+        # `409 idempotency-in-progress` (issue 469). The release names the claim time: after the
+        # transaction that stored the answer the receipt is `accepted`, and after a lost claim a newer
+        # attempt holds it, so in both cases the release changes nothing.
+        answered = False
         try:
-            credential = act(now)
+            credential = act(now, answer)
+            answered = True
+        except ReceiptClaimLostError:
+            # A newer attempt holds the receipt: the release in `finally` leaves its claim in place.
+            logger.warning(
+                "credential change claim lost",
+                operation=mutation.operation,
+                credential=mutation.name,
+                mutation_id=stored.receipt_id,
+            )
+            raise ServiceAPIError(
+                409, "idempotency-in-progress", _IN_PROGRESS_MESSAGE, mutation_id=stored.receipt_id
+            ) from None
         except CredentialNameTakenError:
-            projection.release_mutation(stored.receipt_id, secrets=secrets)
             raise ServiceAPIError(409, "credential-exists", _EXISTS_MESSAGE.format(name=mutation.name)) from None
         except StoredCredentialNotFoundError:
-            projection.release_mutation(stored.receipt_id, secrets=secrets)
             raise _not_found(mutation.name) from None
         except CredentialInUseError as in_use:
             # The receipt is released, so the same key deletes once nothing names the credential.
-            projection.release_mutation(stored.receipt_id, secrets=secrets)
             raise ServiceAPIError(
                 409,
                 "credential-in-use",
@@ -769,24 +859,18 @@ class CredentialActions:
             ) from None
         except StoredCredentialInvalidError:
             # The checks above hold every rule of the store; this answers a rule added there later.
-            projection.release_mutation(stored.receipt_id, secrets=secrets)
             raise ServiceAPIError(422, "credential-fields-invalid", FIELDS_INVALID_MESSAGE) from None
-        except Exception:
-            projection.release_mutation(stored.receipt_id, secrets=secrets)
-            raise
-        completed = projection.complete_mutation(
-            stored.receipt_id,
-            response_status=status,
-            response_body=(answer or _resource_answer)(credential),
-            flow_run_id=None,
-            secrets=secrets,
-        )
+        finally:
+            if not answered:
+                projection.release_mutation(stored.receipt_id, claimed_at=claimed_at, secrets=secrets)
+        completed = projection.lookup_mutation(stored.actor, stored.key_digest).value
         logger.info(
             "credential changed",
             operation=mutation.operation,
             credential=credential.name,
             revision=credential.current_revision,
         )
+        assert completed is not None
         assert completed.response_status is not None
         assert completed.response_body is not None
         return completed.response_status, completed.response_body

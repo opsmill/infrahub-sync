@@ -10,7 +10,7 @@ facts that fake assumes — that a session-level `lock_timeout` bounds
 from __future__ import annotations
 
 import traceback
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, NamedTuple, cast
 
 import pytest
@@ -423,7 +423,7 @@ def test_a_lock_timeout_records_the_time_taken_immediately_before_the_lock_reque
     """
     session = _FakeSession(holder_rows=[(f"{GUARD_LABEL_PREFIX}{_OTHER_RUN_ID}",)])
     session.failures["pg_advisory_lock"] = psycopg.errors.LockNotAvailable("timed out")
-    stamped = datetime(2026, 11, 23, 9, 30, tzinfo=timezone.utc)
+    stamped = datetime(2026, 11, 23, 9, 30, tzinfo=UTC)
 
     def clock() -> datetime:
         session.sequence.append(_CLOCK_READ)

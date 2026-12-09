@@ -577,6 +577,7 @@ def _guard_verdicts(step: dict) -> tuple[int, int]:
         with tempfile.TemporaryDirectory() as scratch:
             return subprocess.run(  # noqa: S603
                 [bash, "-c", script],
+                stdin=subprocess.DEVNULL,
                 env={RELEASE_BRANCH_ENV: release_branch, DISPATCHED_REF: ref},
                 cwd=scratch,
                 capture_output=True,
@@ -888,6 +889,53 @@ def test_the_sync_filter_routes_the_examples_tree() -> None:
     )
 
 
+TESTS_WORKFLOW = WORKFLOWS / "workflow-tests.yml"
+ADAPTER_PROJECTS = REPO_ROOT / "adapters"
+
+
+def test_this_repository_holds_no_adapter_project() -> None:
+    """Spec 031, T284: the adapter projects are in `opsmill/infrahub-sync-adapters`, and no filter names them."""
+    assert not ADAPTER_PROJECTS.exists()
+    assert "adapters/**" not in (REPO_ROOT / ".github" / "file-filters.yml").read_text(encoding="utf-8")
+
+
+VENDOR_CLIENT_TEST = "tests/image/test_no_vendor_client.py"
+BASE_INSTALL_JOB = "base-install-tests"
+
+
+def test_the_base_install_job_checks_for_vendor_clients_without_docker() -> None:
+    """Spec 031 SC-007: the base install has no vendor client of a moved source adapter and imports none.
+
+    The image suite runs the same file with Docker; this job has no image, so it deselects those cases.
+    """
+    steps = job_of(TESTS_WORKFLOW, BASE_INSTALL_JOB)["steps"]
+    install = next(index for index, step in enumerate(steps) if "uv sync" in str(step.get("run", "")))
+    checks = [index for index, step in enumerate(steps) if VENDOR_CLIENT_TEST in str(step.get("run", "")).split()]
+
+    assert len(checks) == 1, f"{len(checks)} steps of {BASE_INSTALL_JOB} run {VENDOR_CLIENT_TEST}"
+    command = str(steps[checks[0]]["run"])
+    assert command.startswith("uv run --no-sync pytest "), command
+    assert '-m "not docker"' in command, command
+    assert install < checks[0], "the vendor client check runs before the job installs the environment"
+
+
+def test_no_job_tests_or_builds_an_adapter_project() -> None:
+    """T284: the `adapters` job goes with the projects; no workflow calls the removed build command."""
+    assert "adapters" not in jobs(TESTS_WORKFLOW)
+    for path in sorted(WORKFLOWS.glob("*.yml")):
+        text = path.read_text(encoding="utf-8")
+        assert "infrahub-sync adapters build" not in text, path.name
+        assert "tests/adapters_parity" not in text, path.name
+
+
+def test_the_image_does_not_build_copy_or_list_adapters() -> None:
+    """T222, T284: the image carries no adapter and no `image_adapters.json`."""
+    dockerfile = DOCKERFILE.read_text()
+    assert "FROM build AS adapter-files" not in dockerfile
+    assert "COPY adapters " not in dockerfile
+    assert "image_adapters" not in dockerfile
+
+
 # The SDK update workflow runs unattended: it checks a branch out, moves the locked
 # infrahub-sdk version and opens a pull request back to that same branch. All three
 # parts read `matrix.branch-name`, so they have to keep agreeing, and the update has
@@ -947,6 +995,97 @@ def test_the_sdk_update_pull_request_targets_the_matrix_branch() -> None:
 
     assert create_pr["env"]["MATRIX_BRANCH"] == SDK_MATRIX_BRANCH
     assert '--base "${MATRIX_BRANCH}"' in create_pr["run"]
+
+
+# --------------------------------------------------------------------------
+# Files that depend on the version and the lock of the repository root
+# --------------------------------------------------------------------------
+# `infrahub_sync/provided_libraries.json` states the version and the locked service
+# libraries; tests/test_provided_libraries.py compares it with `uv.lock`. A workflow
+# that changes the root version or lock refreshes the file and commits it, or its pull
+# request fails CI. The adapter projects and their locks are in
+# `opsmill/infrahub-sync-adapters` (spec 031, T284), so no workflow locks them here.
+VERSION_WRITE = re.compile(r"\buv version\s+(?!-)")
+ROOT_LOCK_WRITE = re.compile(r"\buv lock\b(?!\s+--check)")
+REMOVED_TASKS = ("adapters.lock", "adapters.build-all", "adapters.publish-local")
+PROVIDED_LIBRARIES_TASK = "adapters.provided-libraries"
+PROVIDED_LIBRARIES_FILE = "infrahub_sync/provided_libraries.json"
+RELEASE_PREPARATION = WORKFLOWS / "trigger-push-stable.yml"
+RELEASE_PREPARATION_JOB = "prepare_release"
+
+
+def _runs(step: dict) -> str:
+    return str(step.get("run", ""))
+
+
+def _first(steps: list[dict], matches: Callable[[dict], bool]) -> int | None:
+    return next((index for index, step in enumerate(steps) if matches(step)), None)
+
+
+def _runs_task(task: str) -> Callable[[dict], bool]:
+    return lambda step: task in INVOKE_TASK.findall(_runs(step))
+
+
+def root_writing_jobs() -> list[tuple[Path, str]]:
+    """Every job of a workflow that writes the root version or the root lock."""
+    return [
+        (path, name)
+        for path in sorted(WORKFLOWS.glob("*.yml"))
+        for name, job in jobs(path).items()
+        if any(
+            VERSION_WRITE.search(_runs(step)) or ROOT_LOCK_WRITE.search(_runs(step)) for step in job.get("steps") or []
+        )
+    ]
+
+
+def test_the_case_below_finds_the_release_preparation_and_the_sdk_update() -> None:
+    """Without this the case below would pass on a repository whose patterns match no workflow."""
+    found = {(path.name, name) for path, name in root_writing_jobs()}
+
+    assert (RELEASE_PREPARATION.name, RELEASE_PREPARATION_JOB) in found
+    assert (SDK_UPDATE_WORKFLOW.name, SDK_UPDATE_JOB) in found
+
+
+@pytest.mark.parametrize(("workflow", "job"), root_writing_jobs(), ids=_identify)
+def test_a_job_that_writes_the_root_refreshes_what_depends_on_it(workflow: Path, job: str) -> None:
+    """The provided libraries follow any root write, and no step runs a removed task of the adapter projects."""
+    steps = job_of(workflow, job)["steps"]
+    version = _first(steps, lambda step: bool(VERSION_WRITE.search(_runs(step))))
+    lock = _first(steps, lambda step: bool(ROOT_LOCK_WRITE.search(_runs(step))))
+    last_write = max(index for index in (version, lock) if index is not None)
+
+    libraries = _first(steps, _runs_task(PROVIDED_LIBRARIES_TASK))
+    assert libraries is not None, f"{workflow.name} {job} does not run `invoke {PROVIDED_LIBRARIES_TASK}`"
+    assert libraries > last_write, f"{workflow.name} {job} writes the provided libraries before the root"
+    for removed in REMOVED_TASKS:
+        assert _first(steps, _runs_task(removed)) is None, f"{workflow.name} {job} runs `invoke {removed}`"
+
+
+def test_the_release_preparation_refreshes_after_installing_invoke_and_commits_the_result() -> None:
+    """`invoke` comes with the dev extra, and a refreshed file left out of `git add` is lost."""
+    steps = job_of(RELEASE_PREPARATION, RELEASE_PREPARATION_JOB)["steps"]
+    installs = _first(steps, lambda step: "uv sync --frozen --extra dev" in _runs(step))
+    refresh = _first(steps, _runs_task(PROVIDED_LIBRARIES_TASK))
+    commit = _first(steps, lambda step: "git add " in _runs(step))
+
+    assert installs is not None
+    assert refresh is not None
+    assert commit is not None
+    assert installs <= refresh < commit
+    assert "uv run --no-sync invoke" in _runs(steps[refresh])
+    staged = _runs(steps[commit])
+    assert "adapters/" not in staged
+    assert PROVIDED_LIBRARIES_FILE in staged
+
+
+def test_the_sdk_update_installs_invoke_and_commits_the_provided_libraries() -> None:
+    """The job runs a bare `uv sync`, so each step installs the dev extra itself."""
+    libraries = _one_step("write the provided libraries", _runs_task(PROVIDED_LIBRARIES_TASK))
+    commit = _one_step("commit the update", lambda step: "files" in (step.get("with") or {}))
+
+    assert "--extra=dev" in _runs(libraries)
+    assert PROVIDED_LIBRARIES_FILE in commit["with"]["files"].split()
+    assert not [path for path in commit["with"]["files"].split() if path.startswith("adapters/")]
 
 
 # --------------------------------------------------------------------------
@@ -1104,6 +1243,13 @@ def test_the_smoke_test_runs_against_the_loaded_image() -> None:
     assert len(smoke) == 1
     repository, _, tag = SMOKE_IMAGE.partition(":")
     assert smoke[0]["env"] == {"INFRAHUB_SYNC_DOCKER_IMAGE": repository, "VERSION": tag}
+
+
+def test_the_smoke_test_checks_that_the_image_holds_no_vendor_client() -> None:
+    """Spec 031 SC-007: outside adapter files, the image holds no maintained source adapter and no vendor client."""
+    smoke = next(step for step in docker_image_build_steps() if SMOKE_COMMAND in str(step.get("run", "")))
+
+    assert VENDOR_CLIENT_TEST in str(smoke["run"]).split()
 
 
 def test_the_smoke_test_comes_before_any_login_or_push() -> None:
@@ -1311,6 +1457,7 @@ def _tag_guard_exit(publish: str, tags: str, harbor_host: str = "registry.exampl
     with tempfile.TemporaryDirectory() as scratch:
         result = subprocess.run(  # noqa: S603
             [bash, "-c", str(step["run"])],
+            stdin=subprocess.DEVNULL,
             env={"PUBLISH": publish, "TAGS": tags, "HARBOR_HOST": harbor_host},
             cwd=scratch,
             capture_output=True,
@@ -1451,6 +1598,12 @@ def _run_step(
     Each name in `stubs` records its argv (`ARGV_STUB`); `uv` and `git` are always
     stubbed with `STUB_SCRIPTS`, so nothing reaches the network or the repository.
     `files` are written into the scratch directory, which is the script's cwd.
+
+    Every bash of this module reads `/dev/null` as its input. Bash reads `~/.bashrc`, even
+    with `-c` and an empty environment, when its input is a network socket, as it is under
+    some terminal and agent harnesses; a `~/.bashrc` that puts a directory with a real `git`
+    before the stubs on `PATH` then runs the real `git` in the scratch directory, which
+    fails with "not a git repository" depending only on how the test run was started.
     """
     bash = shutil.which("bash")
     assert bash, "a POSIX shell is needed to run the step the way the runner does"
@@ -1465,11 +1618,13 @@ def _run_step(
             stub.write_text(content, encoding="utf-8")
             stub.chmod(0o755)
         for name, content in (files or {}).items():
+            (work / name).parent.mkdir(parents=True, exist_ok=True)
             (work / name).write_text(content, encoding="utf-8")
         output = root / "github-output"
         output.touch()
         result = subprocess.run(  # noqa: S603
             [bash, "-c", script],
+            stdin=subprocess.DEVNULL,
             env={
                 "STUB_PYTHON": sys.executable,
                 **env,
@@ -1554,15 +1709,44 @@ def test_the_prerelease_flag_follows_packaging_version(version: str, expected: s
     ],
     ids=["prerelease", "prerelease-older", "stable-newest", "stable-backport"],
 )
+@pytest.mark.skipif(
+    shutil.which("jq") is None, reason="the step reads the provided libraries with jq, as the runner does"
+)
 def test_the_release_is_created_under_the_bare_version_with_its_prerelease_flags(
     prerelease: str, newest: str, flags: list[str]
 ) -> None:
     _index, step = create_release_step()
 
-    argv, _outputs = _run_with_stub(str(step["run"]), {"VERSION": "3.0.0", "PRERELEASE": prerelease, "NEWEST": newest})
+    run = _run_step(
+        str(step["run"]),
+        {"VERSION": "3.0.0", "PRERELEASE": prerelease, "NEWEST": newest, "PROVIDED_LIBRARIES": PROVIDED_NAME},
+        files={PROVIDED_NAME: '{"sync_version": "3.0.0", "libraries": []}'},
+    )
 
+    assert run.returncode == 0, run.output
+    argv = run.argv
     assert argv[:3] == ["release", "create", "3.0.0"], "the tag is the bare version, with no `v`"
     assert [arg for arg in argv if arg.startswith("--latest") or arg == "--prerelease"] == flags
+
+
+# The list of the provided libraries and their versions (spec 031, FR-006), attached to each release.
+PROVIDED_NAME = "provided_libraries.json"
+
+
+@pytest.mark.skipif(shutil.which("jq") is None, reason="the step reads the file with jq, as the runner does")
+def test_the_release_attaches_the_provided_libraries_of_its_version() -> None:
+    _index, step = create_release_step()
+    env = {"VERSION": "3.0.0", "PRERELEASE": "false", "NEWEST": "true", "PROVIDED_LIBRARIES": PROVIDED_NAME}
+
+    attached = _run_step(str(step["run"]), env, files={PROVIDED_NAME: '{"sync_version": "3.0.0", "libraries": []}'})
+    other = _run_step(str(step["run"]), env, files={PROVIDED_NAME: '{"sync_version": "2.9.0", "libraries": []}'})
+
+    assert step["env"]["PROVIDED_LIBRARIES"] == "infrahub_sync/provided_libraries.json"
+    assert attached.returncode == 0, attached.output
+    assert attached.argv[-1] == PROVIDED_NAME, "the file is attached to the release"
+    assert other.returncode != 0
+    assert "states the version 2.9.0, not 3.0.0" in other.output
+    assert other.argv == [], "no release is created with the list of another version"
 
 
 @pytest.mark.parametrize(
@@ -1949,6 +2133,7 @@ def _required_check_exit(changes: str, image: str, fast: dict[str, str] | None =
     with tempfile.TemporaryDirectory() as scratch:
         result = subprocess.run(  # noqa: S603
             [bash, "-c", script],
+            stdin=subprocess.DEVNULL,
             env={key: results.get(str(value), str(value)) for key, value in env.items()},
             cwd=scratch,
             capture_output=True,
@@ -2101,6 +2286,7 @@ def test_the_image_filter_covers_the_smoke_suite_and_its_image_helper() -> None:
 
     assert routed(REPO_ROOT / "tests" / "docker_image.py", patterns)
     assert routed(REPO_ROOT / "tests" / "image" / "test_image_artifact.py", patterns)
+    assert routed(REPO_ROOT / VENDOR_CLIENT_TEST, patterns)
 
 
 def test_the_filter_job_reads_the_image_inputs_filter_and_the_version() -> None:
@@ -2123,11 +2309,6 @@ def test_the_tier_decision_and_its_label_triggers_are_gone() -> None:
     assert "qualification" not in develop_jobs()
     assert not [name for name, job in develop_jobs().items() if "qualify" in (job.get("outputs") or {})]
     assert not {"labeled", "unlabeled"} & set(declared.get("types") or ())
-
-
-# The guard reads pyproject.toml with tomllib and runs on Python 3.13; the uv stub
-# runs it on this interpreter, where a refusal on 3.10 would only mean a failed import.
-NEEDS_TOMLLIB = pytest.mark.skipif(sys.version_info < (3, 11), reason="the guard step runs on Python 3.13 (tomllib)")
 
 
 def _refuse_untaggable_publish(version: str, declared: str = "3.0.0a6") -> StepRun:
@@ -2153,14 +2334,12 @@ def test_the_version_guard_runs_before_anything_is_uploaded() -> None:
     assert guard < upload
 
 
-@NEEDS_TOMLLIB
 def test_the_version_guard_accepts_the_declared_version() -> None:
     run = _refuse_untaggable_publish("3.0.0a6")
 
     assert run.returncode == 0, run.output
 
 
-@NEEDS_TOMLLIB
 @pytest.mark.parametrize("version", ["", "3.0.0a5", "v3.0.0a6", "3.0.0a6+local"])
 def test_the_version_guard_refuses_a_version_the_image_cannot_carry(version: str) -> None:
     """An empty, mismatched, prefixed or local version would upload a package and then fail the image."""
@@ -2176,7 +2355,9 @@ def test_the_version_guard_refuses_a_version_the_image_cannot_carry(version: str
 # ---------------------------------------------------------------------------
 
 RELEASE_IDENTITY = r"^https://github\.com/opsmill/infrahub-sync/\.github/workflows/ci-docker-image\.yml@refs/tags/"
-CONTAINER_IMAGE_PAGE = Path(__file__).resolve().parents[1] / "docs" / "docs" / "container-image.mdx"
+CONTAINER_IMAGE_PAGE = (
+    Path(__file__).resolve().parents[1] / "docs" / "docs" / "deploy" / "install" / "container-image.mdx"
+)
 STUB_GH = """#!/bin/sh
 case "$1 $2" in
   "release view") cat "$STUB_BODY" ;;
@@ -2187,7 +2368,7 @@ esac
 """
 
 
-def test_only_the_record_image_job_of_the_publish_workflow_writes() -> None:
+def test_only_the_job_that_edits_the_release_notes_of_the_publish_workflow_writes() -> None:
     job = job_of(PUBLISH_WORKFLOW, "record_image")
 
     assert job["needs"] == "publish_docker_image"
@@ -2195,6 +2376,7 @@ def test_only_the_record_image_job_of_the_publish_workflow_writes() -> None:
     # `cosign` commands refuse, so only a run for a tag records the image.
     assert job["if"] == "inputs.publish && inputs.version != '' && startsWith(github.ref, 'refs/tags/')"
     assert job_permissions(PUBLISH_WORKFLOW, "record_image") == {"contents": "write"}
+    assert "record_adapters" not in jobs(PUBLISH_WORKFLOW)
     assert permissions(PUBLISH_WORKFLOW) == {"contents": "read"}
     writers = [
         name
@@ -2228,7 +2410,13 @@ def _record_image(tmp_path: Path, body: str, digest: str) -> subprocess.Complete
     bash = shutil.which("bash")
     assert bash is not None
     return subprocess.run(  # noqa: S603 -- the workflow's own step, against a stub gh
-        [bash, "-c", step["run"]], cwd=tmp_path, env=environment, capture_output=True, text=True, check=False
+        [bash, "-c", step["run"]],
+        stdin=subprocess.DEVNULL,
+        cwd=tmp_path,
+        env=environment,
+        capture_output=True,
+        text=True,
+        check=False,
     )
 
 
@@ -2260,3 +2448,36 @@ def test_the_documented_identity_is_the_release_notes_identity() -> None:
     text = CONTAINER_IMAGE_PAGE.read_text(encoding="utf-8")
 
     assert re.findall(r"--certificate-identity-regexp '([^']+)'", text) == [RELEASE_IDENTITY] * 3
+
+
+# --------------------------------------------------------------------------
+# no release of an adapter from this repository (spec 031, T284)
+# --------------------------------------------------------------------------
+# The adapters are released in `opsmill/infrahub-sync-adapters`. This repository
+# releases Sync and its image only.
+ADAPTER_RELEASE_WORKFLOW = WORKFLOWS / "trigger-adapter-release.yml"
+CI_IMAGE_WORKFLOW = WORKFLOWS / "ci-docker-image.yml"
+PUSH_STABLE_WORKFLOW = WORKFLOWS / "trigger-push-stable.yml"
+PREVIOUS_SYNC_TAG_PATTERN = "[0-9]*"
+
+
+def test_no_workflow_releases_an_adapter() -> None:
+    assert not ADAPTER_RELEASE_WORKFLOW.exists()
+    for event in ("workflow_dispatch", "workflow_call"):
+        assert "adapter" not in (triggers_of(PUBLISH_WORKFLOW)[event].get("inputs") or {})
+    assert "publish_adapter_packages" not in jobs(PUBLISH_WORKFLOW)
+    assert "if" not in job_of(TRIGGER_RELEASE_WORKFLOW, "publish")
+
+
+def test_the_previous_tag_of_sync_starts_with_a_digit() -> None:
+    steps = job_of(PUSH_STABLE_WORKFLOW, "prepare_release")["steps"]
+    (step,) = [step for step in steps if step.get("id") == "previoustag"]
+
+    assert step["with"]["pattern"] == PREVIOUS_SYNC_TAG_PATTERN
+    assert fnmatch("3.0.0", PREVIOUS_SYNC_TAG_PATTERN)
+
+
+def test_no_workflow_reads_or_attaches_an_adapter_list_of_the_image() -> None:
+    """T222: the image holds no `image_adapters.json`, so no step copies it out or attaches it."""
+    for path in (CI_IMAGE_WORKFLOW, PUBLISH_WORKFLOW):
+        assert "image_adapters" not in path.read_text(encoding="utf-8"), path.name

@@ -1,9 +1,15 @@
-"""The health settings accept only whole numbers in their range and refuse others by name, never by value."""
+"""The health settings accept only whole numbers in their range and refuse others by name, never by value.
+
+The settings of the removed build worker are not read.
+"""
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 
+from infrahub_sync.service import settings as settings_module
 from infrahub_sync.service.settings import (
     HEALTH_CHECK_TIMEOUT_ENV,
     HEALTH_MIN_WORKERS_ENV,
@@ -85,3 +91,33 @@ def test_validate_settings_accepts_the_health_defaults(monkeypatch: pytest.Monke
     monkeypatch.delenv(HEALTH_MIN_WORKERS_ENV, raising=False)
 
     validate_settings()
+
+
+def test_service_starts_with_old_setting_invalid_value(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Spec 035: the removed plan approval setting is not read, so no value of it stops the service."""
+    monkeypatch.setenv("INFRAHUB_SYNC_REQUIRE_APPROVAL", "maybe")
+    monkeypatch.delenv(HEALTH_CHECK_TIMEOUT_ENV, raising=False)
+    monkeypatch.delenv(HEALTH_MIN_WORKERS_ENV, raising=False)
+
+    validate_settings()
+
+
+# The settings of the build worker, removed with it (spec 031, T247).
+REMOVED_BUILD_SETTINGS = (
+    "INFRAHUB_SYNC_BUILD_TIMEOUT_SECONDS",
+    "INFRAHUB_SYNC_BUILD_WORK_POOL",
+    "INFRAHUB_SYNC_BUILD_INDEX_URL",
+    "INFRAHUB_SYNC_BUILD_EXTRA_INDEX_URLS",
+    "INFRAHUB_SYNC_BUILD_NETRC_FILE",
+)
+
+
+@pytest.mark.parametrize("name", REMOVED_BUILD_SETTINGS)
+def test_a_removed_build_setting_is_not_read(monkeypatch: pytest.MonkeyPatch, name: str) -> None:
+    """A value that the build worker refused no longer stops the service, and no module of the service names it."""
+    monkeypatch.setenv(name, "not-accepted")
+
+    validate_settings()
+
+    service = Path(settings_module.__file__).parent
+    assert not [path.name for path in service.rglob("*.py") if name in path.read_text(encoding="utf-8")]

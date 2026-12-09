@@ -58,7 +58,7 @@ unchanged data holds zero operations.
 - [X] T016 [US1] Skip a node of the built-in set in the unmatched branch of `derive_deletes` (`infrahub_sync/plan/derive.py:748-750`), log one `info` line with the count, and pass the destination set from `infrahub_sync/potenda/__init__.py:969-978`
 - [X] T017 [US1] Remove the `builtin_deletes` field and its name-based exclusion from `tasks/bench.py:480-494` and `development/bench/records.py:245`, and update `tests/test_benchmark_runner.py:173, 418, 483, 614` (FR-004)
 - [X] T018 [US1] Remove the `IpamNamespace name=default` entry from `tests/data/v2_gate/expected_deletes.yml`, keep the file and its loader in `.github/scripts/nightly_e2e.py`, and update `tests/test_nightly_v2_gate.py` so the gate fails on that delete (FR-024)
-- [X] T019 [P] [US1] Remove the `default` namespace delete from "Current limitations" in `examples/netbox_to_infrahub/README.md` and from `docs/docs/development/guides/netbox-benchmark-runner.md:153-170`
+- [X] T019 [P] [US1] Remove the `default` namespace delete from "Current limitations" in `examples/netbox_to_infrahub/README.md` and from `dev/guides/netbox-benchmark-runner.md:153-170`
 - [X] T020 [P] [US1] Write ADR 0047 "A plan leaves out the deletes of nodes that Infrahub creates itself" in `dev/adr/0047-a-plan-leaves-out-the-deletes-of-nodes-that-infrahub-creates-itself.md` with the probe result of T002, add a one-line note pointing to it in `dev/adr/0041-an-unmapped-ip-namespace-converts-to-the-default-namespace.md` and `dev/adr/0042-the-v2-gate-passes-on-no-creates-and-reviewed-lists.md`, and list it in `dev/adr/README.md`
 
 **Checkpoint**: A second plan on unchanged data is empty.
@@ -90,7 +90,7 @@ unchanged data holds zero operations.
 - [X] T031a [US2] Add the problem type `required_relationship_empty_in_source` to `ProblemType` and `_REASON_TEMPLATES`, raise it when the source holds no peer for a required one-peer relationship, and leave the record out of the plan with its destination node kept, as `required_peer_excluded_by_filter` does (FR-013a; research R6, last paragraph). First test what the current code does for that case, in `infrahub_sync/plan/models.py`, `infrahub_sync/plan/problems.py` and the source-read path that raises `required_peer_excluded_by_filter`
 - [X] T032 [US2] Write an emptied one-peer relationship in `apply_planned_operation`: no entry in the create data for it, the destination id in the create data for that operation only, the field set to `None`, and the rendered-input guard extended, in `infrahub_sync/adapters/infrahub.py:1852-1937`
 - [X] T033 [US2] Print `<field>: becomes empty` in `_operation_detail`, in `infrahub_sync/cli.py:1075-1094`
-- [X] T034 [P] [US2] Describe format 5 and the emptied one-peer reference in `docs/docs/development/knowledge/plan-artifact.md`
+- [X] T034 [P] [US2] Describe format 5 and the emptied one-peer reference in `dev/knowledge/plan-artifact.md`
 - [X] T035 [P] [US2] Write ADR 0046 "Saved plan format 5 records an emptied one-peer relationship" in `dev/adr/0046-saved-plan-format-5-records-an-emptied-one-peer-relationship.md` and list it in `dev/adr/README.md`
 - [X] T036 [P] [US2] Add the news fragment `changelog/387.fixed.md`: a plan now records and apply now writes an emptied one-peer relationship; plans are saved in format 5; upgrade the API and the worker together
 
@@ -143,9 +143,9 @@ tiers S and M.
 
 - [X] T051 [US4] Add the new fields to `ResultRecord` in `development/bench/records.py`
 - [X] T052 [US4] Fill the new fields from the run response, the plan review artifact and `operations_digest`, replace the `warm` check with `summary.total == 0`, and handle a plan with records left out, in `tasks/bench.py`
-- [X] T053 [P] [US4] Update the record description in `docs/docs/development/guides/netbox-benchmark-runner.md`
+- [X] T053 [P] [US4] Update the record description in `dev/guides/netbox-benchmark-runner.md`
 - [ ] T054 [US4] On the benchmark machine, run tiers S and M, scenarios `cold`, `warm` and `changed`, three repetitions each, on the code of this feature before any speed change (FR-031, FR-033; `quickstart.md` section 4). If the machine is not available, leave this task open and say so in the final report
-- [ ] T055 [US4] Write `docs/docs/development/guides/netbox-benchmark-results.md` from the 18 records (FR-032; `contracts/benchmark-record.md`), link it from `netbox-benchmark-runner.md`, `netbox-benchmark-tiers.md` and `docs/docs/development/guides/index.md`, and add it to the docs sidebar and to the page list of `tests/test_developer_pages_sidebar.py:68-73`
+- [ ] T055 [US4] Write `dev/guides/netbox-benchmark-results.md` from the 18 records (FR-032; `contracts/benchmark-record.md`), link it from `netbox-benchmark-runner.md`, `netbox-benchmark-tiers.md` and `dev/guides/index.md`, and add it to the docs sidebar and to the page list of `tests/test_developer_pages_sidebar.py:68-73`
 
 **Checkpoint**: The measurements are committed.
 
@@ -157,7 +157,7 @@ tiers S and M.
 
 **Independent Test**: The verdict section of the results page.
 
-- [ ] T056 [US5] Compare the median plan time of the `warm` and `changed` scenarios with the `cold` scenario at tier M, and write the verdict in `docs/docs/development/guides/netbox-benchmark-results.md` (FR-034)
+- [ ] T056 [US5] Compare the median plan time of the `warm` and `changed` scenarios with the `cold` scenario at tier M, and write the verdict in `dev/guides/netbox-benchmark-results.md` (FR-034)
 - [ ] T057 [US5] If FR-034 is not met and one part accounts for the difference, change that part, measure again, and confirm the operations digests are unchanged (FR-035). If no single part accounts for it, or the change needs work beyond this feature, open a GitHub issue that links the results page and record it on the page (FR-036)
 
 ---

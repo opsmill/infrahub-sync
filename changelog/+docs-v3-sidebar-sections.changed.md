@@ -1,0 +1,1 @@
+The V3 documentation pages moved into new sidebar sections: Introduction, Get started, Tutorials, Integrations, Mapping, Plan and apply, Automated syncs, Guides, Deployment & management, Development resources, Reference, Release notes and Contribute. Pages that moved have new addresses, and their old addresses redirect to them. The Prefect remote run reference page is removed.

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import httpx
 import pytest
@@ -10,7 +10,7 @@ import pytest
 import infrahub_sync.client.client as client_module
 from infrahub_sync.client import ProtocolError, RunResource, RunTerminalError, RunWaitTimeoutError, SyncClient
 
-NOW = datetime(2026, 8, 30, 12, tzinfo=timezone.utc).isoformat()
+NOW = datetime(2026, 8, 30, 12, tzinfo=UTC).isoformat()
 
 
 class FakeClock:

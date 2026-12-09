@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, cast
@@ -107,7 +107,7 @@ def _run(run_id: str, link: PrefectExecutionLink) -> ProductRun:
         configuration_reference="sha256:configuration",
         actor="operator@example.com",
         audit_links=("ticket:42",),
-        started_at=datetime(2026, 8, 29, tzinfo=timezone.utc),
+        started_at=datetime(2026, 8, 29, tzinfo=UTC),
         phase="planning",
         prefect_executions=(link,),
     )
@@ -128,7 +128,7 @@ def test_newest_nonterminal_execution_owns_cancellation_selection(
     expected_flow_run_id: str | None,
 ) -> None:
     """An unmatched intent on the newest link cannot expose an older link."""
-    now = datetime(2026, 8, 29, 12, tzinfo=timezone.utc)
+    now = datetime(2026, 8, 29, 12, tzinfo=UTC)
 
     def link(flow_run_id: str, cancellation_receipt_id: str | None) -> PrefectExecutionLink:
         return PrefectExecutionLink(
@@ -198,7 +198,7 @@ def _request_cancellation(projection, run_id: str, flow_run_id: str, now: dateti
 
 def test_reconciler_orders_clean_cancellation_before_inclusive_expiry(tmp_path) -> None:
     """Durable acknowledged terminal-cancelled observation wins the deadline race."""
-    now = datetime(2026, 8, 29, 12, tzinfo=timezone.utc)
+    now = datetime(2026, 8, 29, 12, tzinfo=UTC)
     projection = local_product_projection(tmp_path)
     projection.create_run(
         _run(
@@ -236,7 +236,7 @@ def test_reconciler_orders_clean_cancellation_before_inclusive_expiry(tmp_path) 
 
 def test_reconciler_expires_unacknowledged_external_cancel_at_equality(tmp_path) -> None:
     """External cancelled state is ambiguous without acknowledgement at the fixed deadline."""
-    now = datetime(2026, 8, 29, 12, tzinfo=timezone.utc)
+    now = datetime(2026, 8, 29, 12, tzinfo=UTC)
     projection = local_product_projection(tmp_path)
     projection.create_run(
         _run(
@@ -273,7 +273,7 @@ def test_reconciler_expires_unacknowledged_external_cancel_at_equality(tmp_path)
 
 def test_claimed_execution_requires_its_exact_fresh_owner(tmp_path) -> None:
     """A dead owner is interrupted even when an unrelated worker is fresh."""
-    now = datetime(2026, 8, 29, 12, tzinfo=timezone.utc)
+    now = datetime(2026, 8, 29, 12, tzinfo=UTC)
     owner = str(uuid4())
     projection = local_product_projection(tmp_path)
     projection.create_run(
@@ -315,7 +315,7 @@ def test_claimed_execution_requires_its_exact_fresh_owner(tmp_path) -> None:
 
 def test_owner_boundaries_and_clock_reversal_do_not_interrupt_early(tmp_path) -> None:
     """A fresh exact owner and a reversed clock retain the claimed execution."""
-    now = datetime(2026, 8, 29, 12, tzinfo=timezone.utc)
+    now = datetime(2026, 8, 29, 12, tzinfo=UTC)
     owner = str(uuid4())
     projection = local_product_projection(tmp_path)
     projection.create_run(
@@ -364,7 +364,7 @@ def test_custom_named_terminal_prefect_states_interrupt_a_claimed_execution(
     """Terminal StateType remains authoritative when Prefect supplies a custom name."""
     from infrahub_sync.service.orchestration import PrefectOrchestration
 
-    now = datetime(2026, 8, 29, 12, tzinfo=timezone.utc)
+    now = datetime(2026, 8, 29, 12, tzinfo=UTC)
     owner_id = uuid4()
     flow_run_id = uuid4()
 
@@ -441,7 +441,7 @@ def test_custom_named_nonterminal_prefect_observation_preserves_its_name() -> No
 
 def test_restarted_worker_identity_and_unavailable_pool_do_not_conflate_owners(tmp_path) -> None:
     """A new live UUID cannot revive the old owner, while unavailable detail remains conservative."""
-    now = datetime(2026, 8, 29, 12, tzinfo=timezone.utc)
+    now = datetime(2026, 8, 29, 12, tzinfo=UTC)
     old_owner, new_owner = str(uuid4()), str(uuid4())
     projection = local_product_projection(tmp_path)
     for run_id, owner in (("run-restarted", old_owner), ("run-unavailable", old_owner)):
@@ -494,7 +494,7 @@ def test_restarted_worker_identity_and_unavailable_pool_do_not_conflate_owners(t
 
 def test_duplicate_reconcilers_converge_through_execution_cas(tmp_path) -> None:
     """Two instances reaching the admission boundary leave one terminal verdict."""
-    now = datetime(2026, 8, 29, 12, tzinfo=timezone.utc)
+    now = datetime(2026, 8, 29, 12, tzinfo=UTC)
     projection = local_product_projection(tmp_path)
     projection.create_run(
         _run(
@@ -582,7 +582,7 @@ def test_pool_parsing_reports_a_ready_worker_when_freshness_is_exactly_at_the_bo
     from infrahub_sync.service.health import workers_health
     from infrahub_sync.service.orchestration import PrefectOrchestration
 
-    now = datetime(2026, 8, 29, 12, tzinfo=timezone.utc)
+    now = datetime(2026, 8, 29, 12, tzinfo=UTC)
 
     class _PoolClient:
         def __init__(self, interval: object) -> None:
@@ -617,7 +617,7 @@ def test_pool_parsing_reports_a_ready_worker_when_freshness_is_exactly_at_the_bo
 )
 def test_pool_status_bounds_heartbeat_interval_to_the_usable_datetime_age(interval: int, expected_state: str) -> None:
     """Three heartbeat intervals must fit within the representable datetime age."""
-    now = datetime(2026, 8, 29, 12, tzinfo=timezone.utc)
+    now = datetime(2026, 8, 29, 12, tzinfo=UTC)
 
     class _PoolClient:
         async def read_workers_for_work_pool(self, _pool: str):  # noqa: PLR6301
@@ -639,9 +639,7 @@ def test_pool_status_bounds_heartbeat_interval_to_the_usable_datetime_age(interv
 
     if expected_state == "available":
         assert snapshot.detail_available
-        assert timedelta(seconds=3 * interval) <= datetime.max.replace(tzinfo=timezone.utc) - datetime.min.replace(
-            tzinfo=timezone.utc
-        )
+        assert timedelta(seconds=3 * interval) <= datetime.max.replace(tzinfo=UTC) - datetime.min.replace(tzinfo=UTC)
     else:
         assert snapshot == PoolStatus(detail_available=False, queue_depth=None, observed_at=None)
 
@@ -649,7 +647,7 @@ def test_pool_status_bounds_heartbeat_interval_to_the_usable_datetime_age(interv
 @pytest.mark.parametrize("status", ["ONLINE", "online", "OFFLINE", "offline"])
 def test_pool_status_accepts_only_the_pinned_worker_status_vocabulary(status: str) -> None:
     """Exact string doubles model only values shipped by Prefect's WorkerStatus enum."""
-    now = datetime(2026, 8, 29, 12, tzinfo=timezone.utc)
+    now = datetime(2026, 8, 29, 12, tzinfo=UTC)
 
     class _PoolClient:
         async def read_workers_for_work_pool(self, _pool: str):  # noqa: PLR6301
@@ -666,7 +664,7 @@ def test_pool_status_accepts_only_the_pinned_worker_status_vocabulary(status: st
 
 @pytest.mark.parametrize("status", ["idle", "online ", " ONLINE", "unknown", 1, True])
 def test_pool_status_malformed_status_makes_the_whole_snapshot_unavailable(status: object) -> None:
-    now = datetime(2026, 8, 29, 12, tzinfo=timezone.utc)
+    now = datetime(2026, 8, 29, 12, tzinfo=UTC)
 
     class _PoolClient:
         async def read_workers_for_work_pool(self, _pool: str):  # noqa: PLR6301
@@ -684,7 +682,7 @@ def test_pool_status_malformed_status_makes_the_whole_snapshot_unavailable(statu
 @pytest.mark.parametrize("scheduled", [{}, (), {"flow": object()}])
 def test_pool_status_rejects_non_list_scheduled_run_shapes(scheduled: object) -> None:
     """Only the pinned Prefect list response can supply a public queue count."""
-    now = datetime(2026, 8, 29, 12, tzinfo=timezone.utc)
+    now = datetime(2026, 8, 29, 12, tzinfo=UTC)
 
     class _PoolClient:
         async def read_workers_for_work_pool(self, _pool: str):  # noqa: PLR6301
@@ -702,7 +700,7 @@ def test_pool_status_rejects_non_list_scheduled_run_shapes(scheduled: object) ->
 @pytest.mark.parametrize("workers", [{}, (), {"worker": object()}])
 def test_pool_status_rejects_non_list_worker_shapes(workers: object) -> None:
     """Only the pinned Prefect list response can supply worker evidence."""
-    now = datetime(2026, 8, 29, 12, tzinfo=timezone.utc)
+    now = datetime(2026, 8, 29, 12, tzinfo=UTC)
 
     class _PoolClient:
         async def read_workers_for_work_pool(self, _pool: str):  # noqa: PLR6301
@@ -746,7 +744,7 @@ def test_duplicate_worker_uuid_snapshot_is_unavailable_and_cannot_drive_reconcil
     from infrahub_sync.service.health import workers_health
     from infrahub_sync.service.orchestration import PrefectOrchestration
 
-    now = datetime(2026, 8, 29, 12, tzinfo=timezone.utc)
+    now = datetime(2026, 8, 29, 12, tzinfo=UTC)
     worker_id = uuid4()
     workers = [
         SimpleNamespace(id=worker_id, status="ONLINE", last_heartbeat_time=now, heartbeat_interval_seconds=10),
@@ -812,7 +810,7 @@ def test_duplicate_worker_uuid_snapshot_is_unavailable_and_cannot_drive_reconcil
     ),
 )
 def test_pool_status_refuses_every_malformed_nested_worker_field(field: str, value: object) -> None:
-    now = datetime(2026, 8, 29, 12, tzinfo=timezone.utc)
+    now = datetime(2026, 8, 29, 12, tzinfo=UTC)
     worker: dict[str, object] = {
         "worker_id": "8c1da53d-0e6b-4d3d-a0f1-97b6a9ccebf0",
         "status": "online",
@@ -847,7 +845,7 @@ def test_malformed_pool_snapshot_is_unavailable_and_causes_no_liveness_transitio
     """Provider-supplied invalid worker detail cannot drive status or product state."""
     from infrahub_sync.service.health import workers_health
 
-    now = datetime(2026, 8, 29, 12, tzinfo=timezone.utc)
+    now = datetime(2026, 8, 29, 12, tzinfo=UTC)
     worker: dict[str, object] = {
         "worker_id": "8c1da53d-0e6b-4d3d-a0f1-97b6a9ccebf0",
         "status": "online",
@@ -903,12 +901,12 @@ def test_malformed_pool_snapshot_is_unavailable_and_causes_no_liveness_transitio
 @pytest.mark.parametrize(
     "snapshot",
     [
-        {"detail_available": True, "queue_depth": -1, "observed_at": datetime(2026, 8, 29, tzinfo=timezone.utc)},
+        {"detail_available": True, "queue_depth": -1, "observed_at": datetime(2026, 8, 29, tzinfo=UTC)},
         {"detail_available": True, "queue_depth": 0, "observed_at": None},
         {
             "detail_available": False,
             "queue_depth": 0,
-            "observed_at": datetime(2026, 8, 29, tzinfo=timezone.utc),
+            "observed_at": datetime(2026, 8, 29, tzinfo=UTC),
         },
     ],
 )
@@ -925,7 +923,7 @@ def test_request_time_reconciliation_terminalizes_each_pending_link(tmp_path) ->
     from infrahub_sync.service.auth import Principal, Resolution
     from infrahub_sync.service.service import RunService
 
-    now = datetime(2026, 8, 29, 12, tzinfo=timezone.utc)
+    now = datetime(2026, 8, 29, 12, tzinfo=UTC)
     projection = local_product_projection(tmp_path)
     projection.create_run(
         _run(
@@ -969,7 +967,7 @@ def test_a_lost_write_worker_leaves_durable_reconciliation_evidence(tmp_path, pu
     nothing by construction, so the same interrupted verdict carries no such evidence —
     which is what makes the record worth reading.
     """
-    now = datetime(2026, 9, 3, 12, tzinfo=timezone.utc)
+    now = datetime(2026, 9, 3, 12, tzinfo=UTC)
     owner = str(uuid4())
     run_id = f"run-lost-{purpose}-worker"
     projection = local_product_projection(tmp_path)
@@ -1039,7 +1037,7 @@ def test_live_workers_keeps_only_online_workers_with_a_recent_heartbeat(
     from infrahub_sync.service.liveness import live_workers
     from infrahub_sync.service.orchestration import worker_is_live
 
-    now = datetime(2026, 11, 23, 12, tzinfo=timezone.utc)
+    now = datetime(2026, 11, 23, 12, tzinfo=UTC)
     heartbeat = None if heartbeat_age is None else now - timedelta(seconds=heartbeat_age)
     worker = PoolWorker(str(uuid4()), status, heartbeat, interval)
 
@@ -1050,7 +1048,7 @@ def test_live_workers_keeps_only_online_workers_with_a_recent_heartbeat(
 def test_live_workers_returns_every_live_worker_in_pool_order() -> None:
     from infrahub_sync.service.liveness import live_workers
 
-    now = datetime(2026, 11, 23, 12, tzinfo=timezone.utc)
+    now = datetime(2026, 11, 23, 12, tzinfo=UTC)
     first = PoolWorker(str(uuid4()), "online", now, 10.0)
     offline = PoolWorker(str(uuid4()), "offline", now, 10.0)
     second = PoolWorker(str(uuid4()), "online", now - timedelta(seconds=5), 10.0)
@@ -1062,7 +1060,7 @@ def test_an_unavailable_pool_snapshot_has_no_live_worker() -> None:
     """A snapshot without worker detail counts as no live worker (critique E3)."""
     from infrahub_sync.service.liveness import live_workers
 
-    now = datetime(2026, 11, 23, 12, tzinfo=timezone.utc)
+    now = datetime(2026, 11, 23, 12, tzinfo=UTC)
 
     assert live_workers(PoolStatus(detail_available=False, queue_depth=None, observed_at=None), now) == ()
 
@@ -1076,7 +1074,7 @@ def test_pool_status_keeps_a_worker_name_only_when_it_is_text(name: object, expe
     """A worker name that is not a non-empty string is no name; it does not make the snapshot unavailable."""
     from infrahub_sync.service.orchestration import PrefectOrchestration
 
-    now = datetime(2026, 11, 23, 12, tzinfo=timezone.utc)
+    now = datetime(2026, 11, 23, 12, tzinfo=UTC)
 
     class _PoolClient:
         async def read_workers_for_work_pool(self, _pool: str):  # noqa: PLR6301 - protocol fake.

@@ -186,7 +186,7 @@ _GATE_FAILURES: dict[
     "config_version": (None, RecordingDestination, {"config_version": "another-configuration"}, PlanVerificationError, ("config_version",)),
     "torn_operations": (_tear, RecordingDestination, {}, PlanVerificationError, ("torn_operations",)),
     "write_surface": (None, SurfacelessDestination, {}, PlanVerificationError, ("write_surface",)),
-    "approval": (None, RecordingDestination, {"expected_checksum": "0" * 64}, PlanVerificationError, ()),
+    "expected_checksum": (None, RecordingDestination, {"expected_checksum": "0" * 64}, PlanVerificationError, ()),
     "format_version": (_unapplyable_format, RecordingDestination, {}, PlanFormatApplyUnsupportedError, ("format_version",)),
     "planned_fields": (None, lambda: _infrahub_destination(missing_field=True), {}, ReviewedPayloadFieldMissingError, ("planned_fields",)),
     "lineage": (None, lambda: LineageDestination(refuse=True), {}, ImportAccountMismatchError, ("lineage",)),

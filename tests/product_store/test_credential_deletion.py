@@ -16,7 +16,7 @@ statements on SQLite, and a PostgreSQL server when ``PRODUCT_STORE_TEST_POSTGRES
 from __future__ import annotations
 
 import threading
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
@@ -41,7 +41,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
     from pathlib import Path
 
-_T0 = datetime(2026, 11, 21, 9, 0, tzinfo=timezone.utc)
+_T0 = datetime(2026, 11, 21, 9, 0, tzinfo=UTC)
 _ADMIN = "acct_" + "a" * 32
 CREDENTIAL = "netbox-lab"
 EVENT_TYPE = "infrahub_sync.credential.deleted"

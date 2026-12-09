@@ -127,7 +127,7 @@ Browser (headless Chrome 148 driven through the DevTools protocol, one context p
 
 ### Live tiers (run after the report, 2026-11-16)
 
-Run as `docs/docs/development/guidelines/testing-tiers.md` describes. Every request to an `/api`
+Run as `dev/guidelines/testing-tiers.md` describes. Every request to an `/api`
 address worked. No failure comes from this branch, and no code changed.
 
 | Tier | Command | Result | Failures |

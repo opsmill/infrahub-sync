@@ -4,7 +4,8 @@
 services under the `sync` profile, and the Infrahub services, included from
 `docker-compose.infrahub.yml`, under the `infrahub` profile. A developer who runs the
 Sync API and the worker on the host leaves `sync` off; one who syncs into another
-Infrahub leaves `infrahub` off.
+Infrahub leaves `infrahub` off. The stack serves no Git repository: it installs the
+adapters from `opsmill/infrahub-sync-adapters` (spec 031, T285).
 
 Every case reads the model Compose resolves, which needs the Compose CLI but no daemon.
 """
@@ -69,7 +70,11 @@ def test_without_profiles_only_the_core_services_resolve() -> None:
 
 
 def test_the_sync_profile_adds_the_sync_services_only() -> None:
-    assert set(_services(("sync",))) - CORE_SERVICES == {"sync-bootstrap", "sync-api", "sync-worker"}
+    assert set(_services(("sync",))) - CORE_SERVICES == {
+        "sync-bootstrap",
+        "sync-api",
+        "sync-worker",
+    }
 
 
 def test_the_infrahub_profile_adds_the_included_infrahub_services() -> None:
@@ -118,7 +123,12 @@ def _sync_image_services() -> list[str]:
 
 
 def test_the_sync_image_services_are_the_prefect_server_and_the_sync_services() -> None:
-    assert _sync_image_services() == ["prefect-server", "sync-api", "sync-bootstrap", "sync-worker"]
+    assert _sync_image_services() == [
+        "prefect-server",
+        "sync-api",
+        "sync-bootstrap",
+        "sync-worker",
+    ]
 
 
 @pytest.mark.parametrize("service", ["prefect-server", "sync-api", "sync-bootstrap", "sync-worker"])

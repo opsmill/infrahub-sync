@@ -1,10 +1,12 @@
 """Public declared-configuration contracts for Infrahub Sync v3."""
 
 from .capabilities import (
-    BUILTIN_ADAPTER_CAPABILITIES,
+    PACKAGED_DECLARATIONS,
     AdapterConfigurationCapabilities,
     AdapterRole,
     ConfigurationValidator,
+    DeclarationSource,
+    PackagedDeclarationSource,
     UnknownAdapterCapabilitiesError,
     WriteOperation,
     get_adapter_capabilities,
@@ -25,7 +27,7 @@ from .stored_package import StoredConfigurationPackage, parse_stored_configurati
 from .validation import collect_findings, validate_package_credentials
 
 __all__ = [
-    "BUILTIN_ADAPTER_CAPABILITIES",
+    "PACKAGED_DECLARATIONS",
     "AdapterConfigurationCapabilities",
     "AdapterRole",
     "ConfigurationPackage",
@@ -33,6 +35,8 @@ __all__ = [
     "ConfigurationPackageParseError",
     "ConfigurationValidator",
     "CredentialConfigurationError",
+    "DeclarationSource",
+    "PackagedDeclarationSource",
     "RemovedCredentialFormatError",
     "StoredConfigurationPackage",
     "UnknownAdapterCapabilitiesError",

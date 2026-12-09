@@ -64,5 +64,10 @@ def test_the_build_context_holds_only_what_the_image_needs(tmp_path: Path) -> No
         found = docker(["run", "--rm", AUDIT_TAG, "find", "/context/examples", "/context/tests", "-type", "f"])
         assert found.returncode == 0, found.stderr
         assert set(found.stdout.split()) == demo_asset_files()
+        generic = docker(["run", "--rm", AUDIT_TAG, "ls", "/context/infrahub_sync/adapters"])
+        assert generic.returncode == 0, generic.stderr
+        # The generic REST API adapter left the Sync package (T282); the Infrahub adapter stays.
+        assert not {"genericrestapi.py", "genericrestapi.adapter.json"} & set(generic.stdout.split())
+        assert {"infrahub.py", "infrahub.adapter.json"} <= set(generic.stdout.split())
     finally:
         docker(["image", "rm", "--force", AUDIT_TAG])

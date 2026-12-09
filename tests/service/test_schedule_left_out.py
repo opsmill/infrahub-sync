@@ -9,7 +9,7 @@ of delivered write targets.
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -19,7 +19,6 @@ pytest.importorskip("fastapi")
 
 from infrahub_sync.product_store import AuditEvent, ProductRun, RunFilters, ScheduleRecord
 from infrahub_sync.service.flow import service_sync_run
-from infrahub_sync.service.settings import REQUIRE_APPROVAL_ENV
 from tests.service.schedule_fixtures import ADMIN_TOKEN, BOTH_WRITE_TARGETS, ScheduleApi, headers, schedule_api
 from tests.service.test_schedule_branch_review import (
     SCHEDULE_ID,
@@ -34,12 +33,14 @@ from tests.service.test_sync_left_out_stop import _RUN_ID, _harness, _report
 if TYPE_CHECKING:
     from pathlib import Path
 
+# NetBox is only the example source here; the loading step is not under test (tests/conftest.py).
+pytestmark = pytest.mark.usefixtures("netbox_runs_without_adapter_row")
+
 _STOP_OUTCOME = "left-out-review-required"
 
 
 @pytest.fixture
 def api(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> ScheduleApi:
-    monkeypatch.delenv(REQUIRE_APPROVAL_ENV, raising=False)
     return schedule_api(monkeypatch, tmp_path, delivered=BOTH_WRITE_TARGETS)
 
 
@@ -117,7 +118,7 @@ def test_with_the_setting_on_the_run_writes_the_remaining_records_and_records_th
     assert event.details is not None
     assert event.details.left_out == 2
     listed = api.client.get(
-        "/events", params={"related": f"schedule:{SCHEDULE_ID}"}, headers={"Authorization": headers()["Authorization"]}
+        "/events", params={"related": f"schedule:{SCHEDULE_ID}"}, headers={"Authorization": f"Bearer {ADMIN_TOKEN}"}
     )
     assert listed.status_code == 200, listed.text
     (synced,) = [item for item in listed.json()["items"] if item["event_type"] == "infrahub_sync.run.synced"]
@@ -329,4 +330,4 @@ def test_a_change_to_the_default_branch_keeps_the_setting_off_until_it_is_turned
         "owner",
     )
     assert body["left_out_set_at"] is not None
-    assert datetime.fromisoformat(body["left_out_set_at"]).tzinfo == timezone.utc
+    assert datetime.fromisoformat(body["left_out_set_at"]).tzinfo == UTC

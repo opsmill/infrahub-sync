@@ -150,6 +150,14 @@ SYNC_SCRATCH_ROOTS = (
     "/tmp/infrahub-sync",  # noqa: S108 -- the image's own fixed scratch root, not a shared /tmp path
 )
 SCRATCH_OPTIONS = "uid=10001,gid=10001,mode=0700"
+# Spec 031, FR-030a: where a Sync service installs adapter versions. It allows loading compiled
+# code. The sync worker mounts the disk volume `sync-worker-adapters` there, which Docker mounts
+# without `noexec` (T256); the Sync API has one more tmpfs there, with `exec` (a tmpfs mount is
+# `noexec` by default) and a size limit, for the Infrahub adapter that it installs (T224).
+ADAPTER_UNPACK_ROOT = "/var/lib/infrahub-sync-unpack"
+ADAPTER_UNPACK_OPTIONS = f"{SCRATCH_OPTIONS},exec,size=512m"
+ADAPTER_UNPACK_SETTING = "INFRAHUB_SYNC_ADAPTER_UNPACK_DIR"
+ADAPTER_VOLUME = "sync-worker-adapters"
 
 # Non-secret stand-ins for every operator input the file requires. They only
 # have to be well formed: the contract suite never starts a container, so no
@@ -247,7 +255,7 @@ def resolve_privately(environment: Mapping[str, str], *, files: Sequence[Path] =
     result = compose(["config", "--format", "json"], environment=environment, files=files)
     if result.returncode != 0:
         pytest.fail(f"docker compose config refused the file: {result.stderr.strip()}")
-    return json.loads(result.unredacted())
+    return json.loads(result.unredacted_stdout())
 
 
 @lru_cache(maxsize=1)

@@ -7,8 +7,7 @@ from .sync_models import (
 )
 
 # Load adapter class dynamically at runtime
-
-_loader = PluginLoader()
+_loader = PluginLoader.from_env_and_args(adapter_paths=[])
 _AdapterBaseClass = _loader.resolve("examples.custom_adapter.custom_adapter_src.custom_adapter:MockdbAdapter")
 
 

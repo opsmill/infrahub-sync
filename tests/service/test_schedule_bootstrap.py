@@ -43,7 +43,7 @@ def _bootstrap(api: ScheduleApi, monkeypatch: pytest.MonkeyPatch) -> list[str]:
         steps.append("deployment")
         return 0
 
-    async def converge_pool(_name: str) -> bool:  # noqa: RUF029 - replaces a coroutine function.
+    async def converge_pool(*_names: str) -> bool:  # noqa: RUF029 - replaces a coroutine function.
         return False
 
     @asynccontextmanager

@@ -19,7 +19,7 @@ import json
 import os
 import subprocess  # noqa: S404 — a new process is the point: SC-009 measures reading after the producer exited
 import sys
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -393,7 +393,7 @@ def test_review_writes_nothing_even_when_the_plan_fails_verification(tmp_path: P
 # FR-010's source-snapshot binding, on the review path
 # ======================================================================================
 
-_EXTRACT_TS = datetime(2026, 7, 26, 18, 4, 11, tzinfo=timezone.utc)
+_EXTRACT_TS = datetime(2026, 7, 26, 18, 4, 11, tzinfo=UTC)
 
 SNAPSHOT_ROWS: list[dict[str, Any]] = [
     {"name": "prod", "description": "production"},

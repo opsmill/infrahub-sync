@@ -204,11 +204,13 @@ function SystemValue({ system }: { system: System }) {
 export function Details({
   run,
   name,
+  canReadConfig,
   source,
   destination,
 }: {
   run: Run;
   name: string;
+  canReadConfig: boolean;
   source?: System;
   destination?: System;
 }) {
@@ -223,7 +225,7 @@ export function Details({
     [
       "Configuration",
       <span className="[overflow-wrap:anywhere]">
-        {run.config_id ? (
+        {canReadConfig && run.config_id ? (
           <Link
             to="/configs/$configId"
             params={{ configId: run.config_id }}
@@ -264,12 +266,6 @@ export function Details({
     ]);
   } else if (run.actor) {
     rows.push(["Started by", <span className="[overflow-wrap:anywhere]">{run.actor}</span>]);
-  }
-  if (run.approval) {
-    rows.push([
-      "Plan approved by",
-      <span className="[overflow-wrap:anywhere]">{run.approval.approved_by}</span>,
-    ]);
   }
   rows.push(["Finished", run.finished_at ? formatAbsolute(run.finished_at) : "Not finished"]);
   if (run.finished_at) {

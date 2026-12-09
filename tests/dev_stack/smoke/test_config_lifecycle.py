@@ -240,7 +240,8 @@ def test_the_python_client_drives_the_registry_and_both_public_resources(  # noq
         assert [entry.registry_version for entry in versions.items] == [2, 1]
         assert versions.next_cursor is None
         fetched = client.get_config_version(config_id, 1)
-        assert fetched == registered.version
+        # A registration answers with a reference to the version, without its package (spec 007).
+        assert fetched.model_dump(include=set(type(registered.version).model_fields)) == registered.version.model_dump()
 
         report = client.validate_config(config_id, 1)
         assert report.findings == ()
@@ -269,6 +270,12 @@ def test_the_python_client_drives_the_registry_and_both_public_resources(  # noq
         )
         == []
     )
+
+
+def _assert_reference_of(version: dict[str, Any], reference: dict[str, Any]) -> None:
+    """A registration answers with a reference to the version, without its package (spec 007)."""
+    assert {key: version[key] for key in reference} == reference
+    assert "declared_content" in version
 
 
 def test_raw_http_drives_the_registry_and_records_the_transcript(smoke_env: dict[str, Any], evidence_dir: Path) -> None:
@@ -311,7 +318,7 @@ def test_raw_http_drives_the_registry_and_records_the_transcript(smoke_env: dict
         assert client.get(f"/configs/{config_id}").json()["config_id"] == config_id
         versions = client.get(f"/configs/{config_id}/versions").json()["items"]
         assert [entry["registry_version"] for entry in versions] == [2, 1]
-        assert client.get(f"/configs/{config_id}/versions/1").json() == registered.json()["version"]
+        _assert_reference_of(client.get(f"/configs/{config_id}/versions/1").json(), registered.json()["version"])
 
         validated = client.post(f"/configs/{config_id}/versions/1/validate")
         assert validated.status_code == 200, validated.text

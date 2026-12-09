@@ -72,7 +72,7 @@ uv run invoke tests.tests-unit
 
 **Goal**: maintainers know how to publish a pre-release image; no code (research R-6).
 
-- [X] T023 [US3] Check that `docs/docs/development/guides/publishing-an-image.md` covers a dispatch from `feature/v3-develop` with a tag such as `3.0.0-rc.1`, both platforms, signature, SBOM, and `latest` unchanged; add only what is missing. Do not dispatch the workflow
+- [X] T023 [US3] Check that `dev/guides/publishing-an-image.md` covers a dispatch from `feature/v3-develop` with a tag such as `3.0.0-rc.1`, both platforms, signature, SBOM, and `latest` unchanged; add only what is missing. Do not dispatch the workflow
 
 ## Phase 6: User Story 4 - Read how to try the demo and where to send feedback (P3)
 

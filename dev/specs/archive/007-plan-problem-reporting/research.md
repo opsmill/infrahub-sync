@@ -290,7 +290,7 @@ pull request, and 0018 is next to it, so both are left free. This feature writes
   rule "a class name, never a message" of `flow.py:834-836`. Context: spec 012 already records
   template texts and a quoted 403 message, so the code no longer matches the comment. Decision:
   FR-014, FR-019; Infrahub's own message is recorded for a rejected write; no other error text.
-  Consequences: the comment and `docs/docs/development/guidelines/secret-redaction.md` change; the
+  Consequences: the comment and `dev/guidelines/secret-redaction.md` change; the
   worker and Prefect logs keep the error text (3.0 follow-up).
 - **0022 Saved plan format 4.** Decision: R9. Consequences: format 3 apply is refused.
 

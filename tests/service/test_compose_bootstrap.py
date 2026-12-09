@@ -12,7 +12,9 @@ empty and an operator registers through the API.
 from __future__ import annotations
 
 import logging
+import runpy
 import sqlite3
+import warnings
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
@@ -804,3 +806,25 @@ def test_an_endpoint_the_s3_client_refuses_is_reported_without_its_value(
     assert "refused: object-store-endpoint-invalid" in caplog.text
     assert endpoint not in caplog.text
     assert "bad_host" not in caplog.text
+
+
+def test_run_as_a_module_the_bootstrap_logs_under_the_package_logger(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """`python -m` names the module `__main__`, and its lines still come from the package logger.
+
+    The Compose file runs the bootstrap that way. A logger named `__main__` is outside the
+    `infrahub_sync` logger that `configure_service_logging` sets to INFO, so every progress
+    line of a bootstrap that completed, `bucket present` among them, was dropped.
+    """
+    monkeypatch.setenv("INFRAHUB_SYNC_S3_ENDPOINT_URL", "http://bad_host:9000")
+
+    with warnings.catch_warnings(), caplog.at_level("ERROR"):
+        # The module is imported already; running it again as `__main__` is the point.
+        warnings.simplefilter("ignore", RuntimeWarning)
+        with pytest.raises(SystemExit) as exited:
+            runpy.run_module("infrahub_sync.service.bootstrap", run_name="__main__", alter_sys=False)
+
+    assert exited.value.code == 1
+    refusals = [record for record in caplog.records if record.getMessage().startswith("refused: ")]
+    assert [record.name for record in refusals] == ["infrahub_sync.service.bootstrap"]

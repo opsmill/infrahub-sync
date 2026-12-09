@@ -4,15 +4,14 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
-from typing import TYPE_CHECKING, Literal, cast
+from typing import TYPE_CHECKING, Literal, Self, cast
 from uuid import UUID
 
 import httpx
 import pytest
-from typing_extensions import Self
 
 pytest.importorskip("prefect")
 
@@ -82,7 +81,7 @@ def _current_prefect_worker(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def _projection(tmp_path: Path, *, submitted_at: datetime | None = None):
     projection = local_product_projection(tmp_path)
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     effective_submitted_at = now if submitted_at is None else submitted_at
     projection.create_run(
         ProductRun(
@@ -136,7 +135,7 @@ def test_worker_claims_canonical_prefect_execution_before_runtime_work(
     monkeypatch.setenv("PREFECT__WORKER_ID", WORKER_ID)
     monkeypatch.setattr(service_flow, "_prefect_flow_run_id", lambda: FLOW_ID)
 
-    service_flow._claim_current_execution(projection, "run-worker-claim")
+    service_flow._claim_current_execution(projection, "run-worker-claim", "plan")
 
     link = projection.lookup_run("run-worker-claim").value.prefect_executions[0]  # type: ignore[union-attr]
     assert link.claiming_worker_id == WORKER_ID
@@ -159,7 +158,7 @@ def test_worker_registry_failure_is_value_free_and_does_not_claim(
     monkeypatch.setattr(service_flow, "_prefect_flow_run_id", lambda: FLOW_ID)
 
     with pytest.raises(RuntimeError) as caught:
-        service_flow._claim_current_execution(projection, "run-worker-claim")
+        service_flow._claim_current_execution(projection, "run-worker-claim", "plan")
 
     assert str(caught.value) == "service worker execution identity is unavailable"
     assert canary not in repr(caught.value)
@@ -174,7 +173,7 @@ def test_expired_worker_claim_refusal_precedes_all_stage_runtime_construction(
     stage: Literal["plan", "verify", "apply", "sync"],
 ) -> None:
     """An expired admission cannot enter registry, package, adapter, cache, or artifact work."""
-    projection = _projection(tmp_path, submitted_at=datetime.now(timezone.utc) - timedelta(seconds=2))
+    projection = _projection(tmp_path, submitted_at=datetime.now(UTC) - timedelta(seconds=2))
     constructed: list[str] = []
     monkeypatch.setenv("PREFECT__WORKER_ID", WORKER_ID)
     monkeypatch.setenv("INFRAHUB_SYNC_RUN_ADMISSION_TTL_SECONDS", "1")
@@ -313,7 +312,7 @@ def test_worker_identity_rejects_noncanonical_values(
     monkeypatch.setattr(service_flow, "_prefect_flow_run_id", lambda: FLOW_ID)
 
     with pytest.raises(RuntimeError, match="service worker execution identity is invalid"):
-        service_flow._claim_current_execution(projection, "run-worker-claim")
+        service_flow._claim_current_execution(projection, "run-worker-claim", "plan")
     assert projection.lookup_run("run-worker-claim").value.prefect_executions[0].claimed_at is None  # type: ignore[union-attr]
 
 
@@ -332,7 +331,7 @@ class _ScheduledFlowRunClient(_PrefectWorkerClient):
         return flow_run
 
 
-_START = datetime(2026, 3, 2, 2, tzinfo=timezone.utc)
+_START = datetime(2026, 3, 2, 2, tzinfo=UTC)
 
 
 @pytest.mark.parametrize(

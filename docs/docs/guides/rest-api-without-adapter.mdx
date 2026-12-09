@@ -1,0 +1,136 @@
+---
+title: Sync from a system with a REST API and no adapter
+---
+
+To sync a system that has a REST API and no adapter of its own, such as an in-house inventory service,
+check its API against three conditions, then describe the API in a sync configuration for the
+[Generic REST API adapter](../integrations/genericrestapi.mdx). You create, review and apply the plan
+as for any other source. If the API fails a condition, the system needs an adapter of its own.
+
+{/* TODO: the situation above is reasoned from the documentation plan (systems with a REST API and no adapter, such as in-house tools, IPAM systems and vendor inventory APIs). The product owner confirms or replaces it. */}
+
+## Check whether the adapter reads your API
+
+For each `schema_mapping` entry, the adapter sends one `GET` request to
+`<url>/<api_endpoint>/<mapping>` and reads the records from that one response. It follows no link to a next
+page and sends no query parameter. The adapter reads your API when all three of these are true:
+
+- The API returns all the records of one kind in one JSON response, as a JSON object with the records
+  under one top-level key.
+- The API accepts one of the authentication methods of the adapter, or no authentication.
+- Each record has an `id`, or another key whose name ends in `_id`.
+
+An API that splits its records into pages gives the sync only the first page. To check, send the request
+the adapter sends and compare the number of records in the response with the number the system holds. This
+request uses the `token` method:
+
+```bash
+curl -H "Accept: application/json" -H "Authorization: Token <token>" \
+  https://inventory.example.com/api/v1/devices
+```
+
+{/* TODO: whether the APIs of ServiceNow, Infoblox and typical internal IPAM systems return paged responses is not known. The product owner confirms before the page names any system as a fit. */}
+
+For the authentication methods and the limits, see
+[What the adapter reads, and when to use it](../integrations/genericrestapi.mdx#what-the-adapter-reads-and-when-to-use-it).
+
+### When the system needs an adapter
+
+The system needs an adapter of its own when one of these is true:
+
+- The API is not REST.
+- The API needs custom authentication or a session.
+- The API returns its records over several pages.
+- The records need transformations that Jinja cannot express.
+
+{/* TODO: how a team adds an adapter of its own, and whether "Write an adapter" (authoring-adapters.mdx) is released for 3.0, is not known. The product owner confirms; then this section links to it. */}
+
+## Prepare
+
+1. Install the `genericrestapi` adapter. An Adapter Manager or an administrator installs it from the
+   `opsmill/infrahub-sync-adapters` repository. Replace `<source>` with the name of the adapter source:
+
+   {/* TODO(release): confirm the tag name of this adapter version in opsmill/infrahub-sync-adapters */}
+
+   ```bash
+   infrahub-sync adapters install --source <source> --ref genericrestapi/v1.0.1 --directory adapters/genericrestapi \
+     --reason "Generic REST API adapter 1.0.1"
+   ```
+
+2. Store the credential of the API. The fields of the credential depend on `auth_method`. A Credential
+   Manager or an administrator creates it, and the command asks for the value without echoing it:
+
+   ```bash
+   infrahub-sync credentials create inventory-token
+   ```
+
+3. Load an Infrahub schema that holds the kinds your mapping writes to.
+
+See [Install the adapter](../integrations/genericrestapi.mdx#requirements),
+[The fields of the stored credential](../integrations/genericrestapi.mdx#the-fields-of-the-stored-credential)
+and [Manage stored credentials](../integrations/credentials.mdx).
+
+## Write the sync configuration
+
+Consider an API that answers `GET https://inventory.example.com/api/v1/devices` with the devices under the
+`devices` key, and `GET https://inventory.example.com/api/v1/sites` with the sites under the `sites` key.
+Each record has an `id`. This sync configuration writes a `LocationSite` node for each site and an
+`InfraDevice` node for each device, and links each device to its site:
+
+```yaml
+format_version: 1
+configuration:
+  name: from-inventory
+  source:
+    name: genericrestapi
+    credential: inventory-token
+    settings:
+      url: "https://inventory.example.com"
+      api_endpoint: "api/v1"
+      auth_method: "token"
+  destination:
+    name: infrahub
+    credential: infrahub-token
+    settings:
+      url: "http://localhost:8000"
+  schema_mapping:
+    - name: LocationSite
+      mapping: sites
+      identifiers: ["name"]
+      fields:
+        - name: name
+          mapping: name
+    - name: InfraDevice
+      mapping: devices
+      identifiers: ["name"]
+      fields:
+        - name: name
+          mapping: hostname
+        - name: site
+          mapping: site
+          reference: LocationSite
+```
+
+Set `response_key_pattern` only when the records are under a key other than the last part of the mapping
+path. Each setting, and where the adapter reads the records, are described on the
+[Generic REST API adapter page](../integrations/genericrestapi.mdx#configuration-parameters).
+
+{/* TODO: this example was not registered or run. A maintainer runs it against a test API, or the page uses the PeeringDB package in examples/genericrestapi_to_infrahub/ as its registrable example. */}
+
+## Register, plan and review
+
+Register the sync configuration, create a plan, review it and apply it. The steps are in
+[Run a sync](../plan-and-apply/running-a-sync.mdx); the first plan is the check of your mapping. In this
+case, look for two signs:
+
+- The plan holds fewer nodes than the system holds records. The API probably returns its records over
+  several pages, or a filter removed them.
+- The plan fails with `No suitable identifier key found in object`. A record has no `id` and no key that
+  ends in `_id`, so read that resource with an adapter of its own.
+
+## Related pages
+
+- [Example mappings for the Generic REST API adapter](../integrations/rest-api-examples.mdx): source
+  settings for PeeringDB, LibreNMS, Observium and Device42.
+- [Choose an adapter](../integrations/overview.mdx): which adapter reads which system.
+- [Generic REST API adapter](../integrations/genericrestapi.mdx): settings, limits and troubleshooting.

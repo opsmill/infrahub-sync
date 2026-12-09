@@ -1,0 +1,173 @@
+---
+title: Service settings
+description: Every setting of an Infrahub Sync installation, with its accepted values, its default and the container that reads it.
+---
+
+This page lists the settings that an administrator sets when installing, configuring or changing Infrahub Sync. Find the group that holds the setting, then read its default, the values that it accepts and the container that reads it. [Install Infrahub Sync with Docker Compose](../deploy/install/compose-deployment.mdx) describes the steps of an installation.
+
+{/* TODO: add the Helm value that sets each variable, as a column of each table, once the Helm chart ships. The Kubernetes page says its pull request (opsmill/infrahub-helm 129) is not merged. Who can supply it: the maintainers. */}
+
+## Where to set a setting and when a change applies
+
+A Docker Compose installation reads `.env` from the directory of `docker-compose.yml`. A change in `.env` applies after you recreate the containers with `docker compose up -d --wait`. `docker compose restart` keeps the environment that the container already had, so it keeps the old value.
+
+A value outside the accepted values stops `sync-api` at startup. When a value breaks a rule, the message names the variable and never shows the value.
+
+Some names differ between `.env` and the container that reads the value. The Compose file passes these values on:
+
+| Set in `.env` | Reaches the container as | Used by |
+| --- | --- | --- |
+| `INFRAHUB_SYNC_WORK_POOL` | `INFRAHUB_SYNC_SERVICE_WORK_POOL` | The Sync services |
+| `INFRAHUB_SYNC_S3_ACCESS_KEY` | `AWS_ACCESS_KEY_ID` | The Sync services and the object store |
+| `INFRAHUB_SYNC_CA_CERTIFICATES` | `INFRAHUB_SYNC_CA_DIRECTORY` | `sync-bootstrap`, `sync-api` and `sync-worker` |
+| `INFRAHUB_SYNC_RUNTIME_NETRC_SECRET_FILE` | `INFRAHUB_SYNC_RUNTIME_NETRC_FILE` | `sync-api` and `sync-worker` |
+
+Each row of the tables below gives the name that you set in `.env`.
+
+## Required secrets
+
+Three credentials have no default value. When one is missing, Compose stops before any container starts, with a message that names each missing variable.
+
+| Variable | Read by | What it sets |
+| --- | --- | --- |
+| `INFRAHUB_SYNC_ADMIN_ACCOUNT_PASSWORD` | `sync-api` | The password of the `admin` account. 12 to 1,024 characters of valid UTF-8 text. |
+| `INFRAHUB_SYNC_ENCRYPTION_KEY` | `sync-api` | The key that encrypts stored credentials. 32 bytes, base64-encoded. |
+| `INFRAHUB_SYNC_WORKER_TOKEN` | `sync-api` and `sync-worker` | The token of the `worker` account, which reads the values of stored credentials for a run. It follows the rules of `INFRAHUB_SYNC_ADMIN_ACCOUNT_TOKEN` and must be another value. |
+
+Changing `INFRAHUB_SYNC_ENCRYPTION_KEY` is not supported, and without the key every stored credential must be entered again. The tokens and passwords of your sources and of your destination Infrahub are not in `.env`: an administrator stores them in the Sync API.
+
+`sync-api` applies the `admin` password at each start and then removes it from its own process environment. To change it, see [Recover or rotate the `admin` account](../deploy/install/compose-deployment.mdx#recover-or-rotate-the-admin-account).
+
+## Internal credentials
+
+The services of the Compose file use these credentials between themselves, on the deployment's own network. An empty value counts as unset and takes the default.
+
+| Variable | Default | Read by |
+| --- | --- | --- |
+| `INFRAHUB_SYNC_POSTGRES_ADMIN_PASSWORD` | `infrahub-sync-postgres-admin` | `postgres`, `db-bootstrap` |
+| `INFRAHUB_SYNC_PRODUCT_PASSWORD` | `infrahub-sync-product` | `db-bootstrap` and the Sync services: the product database role |
+| `INFRAHUB_SYNC_PREFECT_PASSWORD` | `infrahub-sync-prefect` | `db-bootstrap`, `prefect-server`: the Prefect database role |
+| `INFRAHUB_SYNC_PREFECT_AUTH_STRING` | `infrahub-sync-prefect-api` | `prefect-server` and the Sync services: the Prefect API credential |
+| `INFRAHUB_SYNC_S3_ACCESS_KEY` | `infrahub-sync` | `object-store` and the Sync services |
+| `INFRAHUB_SYNC_S3_SECRET_KEY` | `infrahub-sync-object-store` | `object-store` and the Sync services |
+
+The defaults are written in a public file. For a deployment that holds real data, set a random value for each one before the first start, because PostgreSQL sets the password of a role only when it creates the role. A password that is part of a connection string must be URL-safe. Hexadecimal output is URL-safe. To use another password, set the whole connection string in `INFRAHUB_SYNC_DATABASE_URL` or `INFRAHUB_SYNC_PREFECT_DATABASE_URL`.
+
+## Address and ports
+
+| Variable | Default | What it sets |
+| --- | --- | --- |
+| `INFRAHUB_SYNC_BIND_ADDRESS` | `127.0.0.1` | The address that the published Sync API port binds to. |
+| `INFRAHUB_SYNC_API_PORT` | `8001` | The published Sync API port. |
+| `INFRAHUB_SYNC_PREFECT_PORT` | `4200` | The host port of the Prefect UI. The Compose file does not publish the Prefect port, so this setting has no effect without the override snippet in [Open the Prefect UI](../deploy/install/compose-deployment.mdx#open-the-prefect-ui). |
+| `INFRAHUB_SYNC_PREFECT_UI_URL` | empty | The address that you open the Prefect UI at, for example `http://127.0.0.1:4200`. Run responses and `infrahub-sync runs show` then link each flow run to its Prefect UI page. Empty turns the links off. The Sync API refuses to start when the value is not an absolute `http` or `https` URL, or when it contains credentials, a query or a fragment. |
+
+## Accounts and sessions
+
+| Variable | Default | What it sets |
+| --- | --- | --- |
+| `INFRAHUB_SYNC_ADMIN_ACCOUNT_TOKEN` | empty | Read by `sync-api`. One API token of the `admin` account: at least 16 printable ASCII characters with no space at either end, not starting with `ifs_pat_` or `ifs_ses_`. Empty means `admin` has no API token. `sync-api` applies it at each start. |
+| `INFRAHUB_SYNC_SESSION_IDLE_SECONDS` | `28800` (8 hours) | Read by `sync-api`. The number of seconds without a request after which a sign-in session ends. A whole number from 60 to 999999999999. Empty means the default. |
+
+`INFRAHUB_SYNC_SERVICE_BEARER_TOKENS`, which defined the callers in earlier releases, is no longer read. A process that still has it starts and ignores it.
+
+The API and the CLI refuse every change to the password, the tokens, the level or the state of `admin`. Its password and its token change only through the variables above and a restart of the API.
+
+## Database and object store
+
+| Variable | Default | What it sets |
+| --- | --- | --- |
+| `INFRAHUB_SYNC_DATABASE_URL` | composed from the role, database and password settings | The product database connection string, as a whole. A PostgreSQL connection string that Psycopg accepts. |
+| `INFRAHUB_SYNC_PREFECT_DATABASE_URL` | composed | The Prefect database connection string, as a whole. |
+| `INFRAHUB_SYNC_POSTGRES_ADMIN_ROLE` | `postgres` | The PostgreSQL administrator role. |
+| `INFRAHUB_SYNC_PRODUCT_DATABASE`, `INFRAHUB_SYNC_PRODUCT_ROLE` | `infrahub_sync` | The product database and its owner role. |
+| `INFRAHUB_SYNC_PREFECT_DATABASE`, `INFRAHUB_SYNC_PREFECT_ROLE` | `prefect` | The Prefect database and its owner role. |
+| `INFRAHUB_SYNC_S3_BUCKET` | `infrahub-sync` | The bucket for immutable artifacts. Not empty. |
+| `INFRAHUB_SYNC_S3_PREFIX` | `infrahub-sync` | The object key prefix. |
+| `INFRAHUB_SYNC_S3_REGION` | `us-east-1` | The object store region. |
+| `INFRAHUB_SYNC_S3_ENDPOINT_URL` | `http://object-store:9000` | The object store address. An absolute `http` or `https` URL with no user information. Set it together with `INFRAHUB_SYNC_BUNDLED_OBJECT_STORE=0` to use your own store. |
+| `INFRAHUB_SYNC_S3_ADDRESSING_STYLE` | `path` | `path` puts the bucket in the request path, `virtual` in the host name. Any other value stops the Sync services and `sync-bootstrap`. |
+| `INFRAHUB_SYNC_BUNDLED_OBJECT_STORE` | `1` | `0` leaves the bundled store out: Compose creates no `object-store-init` or `object-store` container. |
+| `INFRAHUB_SYNC_DOCKER_IMAGE` | `registry.opsmill.io/opsmill/infrahub-sync` | The repository of the Sync image. |
+| `VERSION` | the release that the file was taken from | The tag of the Sync image. |
+
+The service reads no access key or secret key of its own for the object store. It uses the standard credential chain of Boto3. The Compose file maps `INFRAHUB_SYNC_S3_ACCESS_KEY` to `AWS_ACCESS_KEY_ID` for this reason. When a Sync service starts, it creates the PostgreSQL schema, so the database role needs the privileges to create the product tables and to read and write their rows.
+
+See [Use your own S3-compatible store](../deploy/install/compose-deployment.mdx#use-your-own-s3-compatible-store).
+
+## Automatic resume and run admission
+
+| Variable | Default | What it sets |
+| --- | --- | --- |
+| `INFRAHUB_SYNC_AUTOMATIC_RESUME` | `false` | Read by `sync-api` only. When `true`, and the Sync API ends a write as interrupted because Prefect reported its flow run as crashed or because its worker stopped sending heartbeats, the Sync API runs `verify` on the run and then resumes it, without a person. Accepted values: `true`, `1`, `yes`, `on`, `false`, `0`, `no`, `off`, in any case. Any other value, including an empty one, stops `sync-api` at startup. |
+| `INFRAHUB_SYNC_RUN_ADMISSION_TTL_SECONDS` | `300` | How long a run admission stays valid. A whole number from 1 to 86400. An execution that no worker claimed by this deadline becomes abandoned. |
+
+The Sync API reads `INFRAHUB_SYNC_AUTOMATIC_RESUME` each time it ends a write as interrupted. After you change it in `.env`, run `docker compose up -d --wait`. The cases in which the Sync API does not resume a run are in [Automatic resume of an interrupted write](../deploy/observe/day-2-operations.mdx#automatic-resume-of-an-interrupted-write), which also describes how to [turn it on](../deploy/observe/day-2-operations.mdx#turn-automatic-resume-on).
+
+## Health
+
+| Variable | Default | What it sets |
+| --- | --- | --- |
+| `INFRAHUB_SYNC_HEALTH_CHECK_TIMEOUT` | `3` | Read by `sync-api`. The number of seconds that `GET /api/health` waits for each component and for the read of the work pool. A component that does not answer in time is reported `down` with the error `timeout`. A whole number from 1 to 60. |
+| `INFRAHUB_SYNC_HEALTH_MIN_WORKERS` | `1` | Read by `sync-api`. `GET /api/health` answers `503` when fewer workers than this number are live. A whole number from 1 to 999999999. |
+
+[Check health and status](../deploy/observe/day-2-operations.mdx#check-health-and-status) describes the health report.
+
+## Prefect and workers
+
+| Variable | Default | What it sets |
+| --- | --- | --- |
+| `INFRAHUB_SYNC_WORK_POOL` | `infrahub-sync` | The name of the existing Prefect work pool. It is never returned by the API. |
+| `PREFECT_WORKER_QUERY_SECONDS` | `10` | The polling interval of the worker. A finite positive decimal no greater than 3600. The API derives its liveness thresholds from the same value. |
+| `PREFECT_WORKER_HEARTBEAT_SECONDS` | `10` | The heartbeat interval of the worker. |
+| `PREFECT_API_URL` | set in the Compose file | The Prefect API that the deployment and the worker use. |
+
+A worker also reads these values, which the Compose file sets for the worker:
+
+| Variable | What it sets |
+| --- | --- |
+| `INFRAHUB_SYNC_API_URL` | The address of the Sync API that the worker asks for the stored credential values of each stage. An `http://` or `https://` address with a host and no user name or password. In the Compose file it is `http://sync-api:8000`. |
+| `INFRAHUB_SYNC_WORKER_TOKEN` | The token of the `worker` account, the same value as on the Sync API. |
+
+## Adapter installs and package indexes
+
+These settings control how `sync-api` and `sync-worker` install adapter versions. The Compose file sets only `INFRAHUB_SYNC_ADAPTER_UNPACK_DIR` on `sync-worker` and reads no other adapter limit from `.env`, so the services run with the defaults below. To change a limit, set it in `docker-compose.override.yml` on each service that reads it, and set the same value on both services. [Manage adapter versions](../integrations/managing-adapters.mdx#settings-of-the-deployment-for-adapter-files) describes each setting.
+
+| Variable | Default | Read by | What it sets |
+| --- | --- | --- | --- |
+| `INFRAHUB_SYNC_ADAPTER_UNPACKED_MAX_BYTES` | 256 MiB | `sync-api`, `sync-worker` | The size limit for the directory of one installed adapter version. It does not limit the total of the installed versions. |
+| `INFRAHUB_SYNC_ADAPTER_MAX_MEMBERS` | 40000 | `sync-api`, `sync-worker` | The limit on the number of files in the directory of one installed version. |
+| `INFRAHUB_SYNC_ADAPTER_SOURCE_MAX_BYTES` | 16 MiB | `sync-api` | The size limit for the stored source of one adapter version. |
+| `INFRAHUB_SYNC_ADAPTER_UNPACK_DIR` | unset: the scratch directory of each run | `sync-worker` | The absolute path of the directory that holds installed adapter versions. |
+| `INFRAHUB_SYNC_RUNTIME_INDEX_URL` | empty: the public index, `https://pypi.org/simple/` | `sync-api`, `sync-worker` | The main HTTPS package index that the worker installs adapter versions from, and that `sync-api` reads the metadata of each locked wheel from during an install. |
+| `INFRAHUB_SYNC_RUNTIME_EXTRA_INDEX_URLS` | empty | `sync-api`, `sync-worker` | Additional HTTPS indexes, separated by spaces, in their order. |
+| `INFRAHUB_SYNC_RUNTIME_NETRC_SECRET_FILE` | `/dev/null` | `sync-api`, `sync-worker` | The host path of a `netrc` file with the user name and the password of each index, mounted as a Compose secret. Any installed adapter can read this file. |
+
+A limit is a whole number from 1 to 999999999999. Any other value, including an empty one, stops `sync-api` at start and makes each run that loads an adapter on `sync-worker` fail.
+
+## Certificates
+
+| Variable | Default | What it sets |
+| --- | --- | --- |
+| `INFRAHUB_SYNC_CA_CERTIFICATES` | empty (an empty named volume) | A host directory of CA certificate files in PEM text format, named `*.pem` or `*.crt`, that `sync-bootstrap`, `sync-api` and `sync-worker` trust next to the public roots. A file that holds a private key or is not a readable certificate stops the process. |
+
+See [Trust a private certificate authority](../deploy/install/private-ca.mdx).
+
+## Web interface
+
+| Variable | Default | What it sets |
+| --- | --- | --- |
+| `INFRAHUB_SYNC_WEB_DIRECTORY` | `/opt/infrahub-sync/web`, set in the image | The directory of the built web interface that `sync-api` serves at the root of its address. The Compose file does not read it from `.env`, so the image value applies. When the variable is empty, or names a directory without `index.html`, the Sync API still starts under `/api`. |
+
+## Settings of the CLI and the Python client
+
+These settings are not service settings. Set them on every machine that calls the Sync service.
+
+| Variable | Default | What it sets |
+| --- | --- | --- |
+| `INFRAHUB_SYNC_API_URL` | not known | The address of the Sync service. The CLI and `SyncClient.from_environment()` add `/api` to it. |
+| `INFRAHUB_SYNC_API_TOKEN` | empty | The API token that the caller presents. In the Compose file, the `cli` service presents it; when it is empty, every `cli` call is refused. |
+
+`INFRAHUB_SYNC_API_URL` has a second use: each `sync-worker` reads it to reach the Sync API. The row above describes the setting for a person or a script.
+
+{/* TODO: confirm the default of INFRAHUB_SYNC_API_URL for the CLI (not read in this page's sources). Who can supply it: the maintainers. */}

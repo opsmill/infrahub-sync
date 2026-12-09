@@ -77,7 +77,7 @@ their values.
 - The masking pass is neither extended nor removed (FR-030). The worker log and the Prefect
   logs keep the masked error text until version 3.0.
 - The comment in `_failure_evidence` and the
-  [secret redaction guideline](../../docs/docs/development/guidelines/secret-redaction.md)
+  [secret redaction guideline](../../dev/guidelines/secret-redaction.md)
   state this rule.
 - An adapter error that the classification table does not name records `internal_error`, with
   the system set when the error happened while one side was read. Adding a failure type means

@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import ast
 import json
-from dataclasses import replace
-from datetime import datetime, timedelta, timezone
+from contextlib import suppress
+from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from pathlib import Path
 from threading import Event, Thread
@@ -14,13 +14,15 @@ from typing import TYPE_CHECKING, cast
 import pytest
 import yaml
 
+from infrahub_sync.configuration.capabilities import PACKAGED_DECLARATIONS
+from tests.declaration_sources import use_adapter_code
+
 pytest.importorskip("fastapi")
 
 from fastapi.testclient import TestClient
 
 from infrahub_sync.client import RegisteredConfigurationResource, RegisteredVersionResource
-from infrahub_sync.configuration import schema_validation
-from infrahub_sync.configuration.capabilities import BUILTIN_ADAPTER_CAPABILITIES, DestinationSchemaReadError
+from infrahub_sync.configuration.capabilities import DestinationSchemaReadError
 from infrahub_sync.configuration.models import ValidationFinding
 from infrahub_sync.configuration.validation import collect_findings
 from infrahub_sync.plan.canonical import canonical_json_bytes
@@ -150,6 +152,7 @@ def test_configuration_routes_use_the_injected_projection_for_services_receipts_
     replayed = client.post("/configs", headers=headers, json=body)
     config_id = registered.json()["configuration"]["config_id"]
     listed = client.get("/configs", headers={"Authorization": f"Bearer {bearer}"})
+    shown = client.get(f"/configs/{config_id}", headers={"Authorization": f"Bearer {bearer}"})
     validated = client.post(
         f"/configs/{config_id}/versions/1/validate",
         headers={"Authorization": f"Bearer {bearer}"},
@@ -157,12 +160,12 @@ def test_configuration_routes_use_the_injected_projection_for_services_receipts_
 
     assert registered.status_code == replayed.status_code == 201
     assert replayed.json() == registered.json()
-    assert listed.status_code == validated.status_code == 200
+    assert listed.status_code == shown.status_code == validated.status_code == 200
     assert {
         "reserve_mutation",
         "claim_mutation",
         "create_configuration",
-        "complete_mutation",
+        "lookup_mutation",
         "list_configuration_page",
         "lookup_configuration",
         "lookup_configuration_version",
@@ -285,7 +288,7 @@ def test_configuration_http_provider_errors_preserve_storage_and_internal_famili
         "reserve_mutation",
         "claim_mutation",
         "release_mutation",
-        "complete_mutation",
+        "lookup_mutation",
         "record_audit",
     ],
 )
@@ -467,25 +470,28 @@ def test_configuration_mutation_audits_accepted_replayed_and_refused_idempotency
 
 
 @pytest.mark.parametrize(
-    ("error_type", "status", "released"),
+    ("error_type", "status"),
     [
-        (configs_service.ConfigsRequestError, 400, True),
-        (configs_service.ConfigsValidationError, 422, True),
-        (configs_service.ConfigsNotFoundError, 404, True),
-        (configs_service.ConfigsStorageError, 503, False),
-        (configs_service.ConfigsInternalError, 503, False),
-        (configs_service.ConfigsError, 503, False),
-        (_UnknownConfigsError, 503, False),
+        (configs_service.ConfigsRequestError, 400),
+        (configs_service.ConfigsValidationError, 422),
+        (configs_service.ConfigsNotFoundError, 404),
+        (configs_service.ConfigsStorageError, 503),
+        (configs_service.ConfigsInternalError, 503),
+        (configs_service.ConfigsError, 503),
+        (_UnknownConfigsError, 503),
     ],
 )
-def test_configuration_mutation_releases_only_proven_pre_effect_error_families(
+def test_configuration_mutation_releases_its_receipt_on_every_error_family(
     tmp_path: Path,
     error_type: type[configs_service.ConfigsError],
     *,
     status: int,
-    released: bool,
 ) -> None:
-    """Only declared pre-effect families make a configuration receipt retryable."""
+    """Every refusal releases the receipt, so the same key runs again at once (spec 037, research R4).
+
+    The write stores the answer in its own transaction, so a failure has stored nothing that a
+    retry could repeat.
+    """
     bearer = "admin-token-canary-0003"
     resolver = seed_accounts(
         local_product_projection(tmp_path), {"admin": {"token": bearer, "administrator": True}}
@@ -529,17 +535,15 @@ def test_configuration_mutation_releases_only_proven_pre_effect_error_families(
 
     assert refused.status_code == status
     assert reserved is not None
-    assert reserved.state == ("reserved" if released else "processing")
-    assert retry.status_code == (status if released else 409)
-    assert service.calls == (2 if released else 1)
-    assert [event.outcome for event in projection.audit_events()] == (
-        ["unavailable", "unavailable"] if released else ["unavailable", "refused-idempotency-in-progress"]
-    )
+    assert reserved.state == "reserved"
+    assert retry.status_code == status
+    assert service.calls == 2
+    assert [event.outcome for event in projection.audit_events()] == ["unavailable", "unavailable"]
     assert all(bearer not in event.model_dump_json() for event in projection.audit_events())
 
 
-def test_post_commit_readback_failure_blocks_same_key_retry_without_a_second_configuration(tmp_path: Path) -> None:
-    """Contain an unknown post-commit outcome; this is not crash recovery or exactly-once execution."""
+def test_post_commit_readback_failure_replays_the_stored_answer_without_a_second_configuration(tmp_path: Path) -> None:
+    """A read of the configuration after the commit fails: the first attempt answers what is stored (spec 037)."""
     projection = local_product_projection(tmp_path)
     writes = 0
 
@@ -569,20 +573,20 @@ def test_post_commit_readback_failure_blocks_same_key_retry_without_a_second_con
         "reason": "prove conservative containment",
     }
 
-    with pytest.raises(ConfigurationAPIError) as first:
-        routes.mutate(**request)
-    with pytest.raises(ServiceAPIError) as retry:
-        routes.mutate(**request)
+    first = routes.mutate(**request)
+    first_outcomes = sorted(event.outcome for event in projection.audit_events())
+    status, body = routes.mutate(**request)
 
     receipt = projection.lookup_mutation("admin", sha256(b"post-commit-readback-failure").hexdigest()).value
-    assert first.value.status == 503
-    assert first.value.family == "storage"
-    assert retry.value.code == "idempotency-in-progress"
     assert receipt is not None
-    assert receipt.state == "processing"
+    assert receipt.state == "accepted"
+    assert first == (receipt.response_status, receipt.response_body)
+    assert (status, body) == first
+    assert status == 201
     assert writes == 1
     assert len(projection.list_configurations()) == 1
-    assert [event.outcome for event in projection.audit_events()] == ["unavailable", "refused-idempotency-in-progress"]
+    assert first_outcomes == ["accepted"]
+    assert sorted(event.outcome for event in projection.audit_events()) == ["accepted", "replayed"]
 
 
 def test_concurrent_configuration_mutation_does_not_invoke_service_twice(tmp_path: Path) -> None:
@@ -631,7 +635,13 @@ def test_concurrent_configuration_mutation_does_not_invoke_service_twice(tmp_pat
             reason="test concurrent receipt",
         )
 
-    first = Thread(target=mutate)
+    def first_mutate() -> None:
+        # The double stores no answer, so the first request ends with `503 internal`; only the
+        # number of service calls matters here.
+        with suppress(ConfigurationAPIError):
+            mutate()
+
+    first = Thread(target=first_mutate)
     first.start()
     assert started.wait(timeout=5)
     with pytest.raises(ServiceAPIError) as raised:
@@ -1315,7 +1325,7 @@ def test_configuration_mutation_without_a_reason_replays_by_reason(
 
 # Discoverable configurations (US2): paged lists with names, versions and their latest runs.
 
-_DISCOVERY_T0 = datetime(2026, 11, 4, 9, tzinfo=timezone.utc)
+_DISCOVERY_T0 = datetime(2026, 11, 4, 9, tzinfo=UTC)
 
 
 def _discovery_client(tmp_path: Path) -> tuple[TestClient, ProductProjection]:
@@ -1527,9 +1537,7 @@ def test_a_cursor_is_refused_by_another_filter_configuration_or_list(tmp_path: P
 
     # A name is unique, so a name filter returns one page; the cursor is the one it would issue.
     alpha_created = client.get(f"/configs/{alpha}").json()["created_at"]
-    name_cursor = timestamp_cursor(
-        datetime.fromisoformat(alpha_created.replace("Z", "+00:00")), alpha, {"list": "configs", "name": "alpha"}
-    )
+    name_cursor = timestamp_cursor(datetime.fromisoformat(alpha_created), alpha, {"list": "configs", "name": "alpha"})
     version_cursor = client.get(f"/configs/{alpha}/versions", params={"limit": 1}).json()["next_cursor"]
     configs_cursor = client.get("/configs", params={"limit": 1}).json()["next_cursor"]
     runs_cursor = client.get("/runs", params={"limit": 1}).json()["next_cursor"]
@@ -1552,7 +1560,11 @@ def _event_client(tmp_path: Path) -> tuple[TestClient, ProductProjection]:
     """Return a client that holds no token, and the projection both route families use."""
     projection = local_product_projection(tmp_path)
     resolver = seed_accounts(
-        projection, {"admin": {"token": ADMIN_TOKEN, "administrator": True}, "viewer": {"token": OTHER_TOKEN}}
+        projection,
+        {
+            "admin": {"token": ADMIN_TOKEN, "administrator": True},
+            "viewer": {"token": OTHER_TOKEN},
+        },
     ).resolver
     client = TestClient(
         create_app(
@@ -1698,11 +1710,7 @@ def _spied_schema_reads(monkeypatch: pytest.MonkeyPatch) -> list[str]:
         branches.append(branch)
         return _BRANCH_SNAPSHOT
 
-    table = dict(BUILTIN_ADAPTER_CAPABILITIES)
-    table["infrahub"] = replace(
-        table["infrahub"], destination_schema_accessor=accessor, destination_access_accessor=None
-    )
-    monkeypatch.setattr(schema_validation, "BUILTIN_ADAPTER_CAPABILITIES", table)
+    use_adapter_code(monkeypatch, "infrahub", destination_schema_accessor=accessor, destination_access_accessor=None)
     return branches
 
 
@@ -1789,7 +1797,10 @@ def test_validate_without_a_branch_reads_no_schema_and_is_unchanged(
     assert branches == []
     body = response.json()
     assert body["destination_schema_fingerprint"] is None
-    assert body["findings"] == [finding.model_dump(mode="json") for finding in collect_findings(package(data))]
+    assert body["findings"] == [
+        finding.model_dump(mode="json")
+        for finding in collect_findings(package(data), declarations=PACKAGED_DECLARATIONS)
+    ]
 
 
 def _without_content(body: object) -> bool:
@@ -1879,7 +1890,9 @@ def test_an_administrator_checks_a_package_and_registers_nothing(tmp_path: Path)
     assert body["name"] == "from-netbox"
     assert body["destination_read"] == "not_requested"
     assert body["destination_schema_fingerprint"] is None
-    assert body["findings"] == [finding.model_dump(mode="json") for finding in collect_findings(checked)]
+    assert body["findings"] == [
+        finding.model_dump(mode="json") for finding in collect_findings(checked, declarations=PACKAGED_DECLARATIONS)
+    ]
     assert body["offset"] == 0
     assert body["total_findings"] == len(body["findings"])
     assert body["next_offset"] is None
@@ -2086,11 +2099,7 @@ def _failing_schema_reads(monkeypatch: pytest.MonkeyPatch, reason: str, detail: 
         msg = "the destination schema could not be read"
         raise DestinationSchemaReadError(msg, reason=reason, detail=detail)
 
-    table = dict(BUILTIN_ADAPTER_CAPABILITIES)
-    table["infrahub"] = replace(
-        table["infrahub"], destination_schema_accessor=accessor, destination_access_accessor=None
-    )
-    monkeypatch.setattr(schema_validation, "BUILTIN_ADAPTER_CAPABILITIES", table)
+    use_adapter_code(monkeypatch, "infrahub", destination_schema_accessor=accessor, destination_access_accessor=None)
 
 
 @pytest.mark.parametrize("reason", _READ_FAILURE_REASONS)

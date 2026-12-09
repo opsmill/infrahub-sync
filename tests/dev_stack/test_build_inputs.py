@@ -1,6 +1,6 @@
 """The development tasks rebuild `infrahub-sync:dev` only when its build inputs change.
 
-The image carries the SHA-256 of `development/Dockerfile`, `pyproject.toml`, `uv.lock` and the web
+The image carries the SHA-256 of `development/Dockerfile`, `pyproject.toml`, `uv.lock`, the web
 interface's build inputs under `frontend/` as the label
 `org.opsmill.infrahub-sync.build-inputs`. The tasks compare that label with the
 checkout: a missing image, a missing label or a different value means a build, an equal
@@ -80,6 +80,53 @@ def frontend(checkout: Path) -> Path:
     _write(checkout / "frontend" / "src" / "main.tsx", "export const value = 1;\n")
     _write(checkout / "frontend" / "vendor" / "infrahub" / "frontend" / "packages" / "ui" / "package.json", "{}\n")
     return checkout
+
+
+@pytest.fixture
+def adapters(checkout: Path) -> Path:
+    """The checkout with one small adapter project."""
+    _write(checkout / "adapters" / "sample" / "pyproject.toml", '[project]\nname = "sample"\n')
+    _write(checkout / "adapters" / "sample" / "infrahub_sync_sample" / "adapter.py", "VALUE = 1\n")
+    return checkout
+
+
+def test_editing_a_git_adapter_does_not_invalidate_the_worker_image(adapters: Path) -> None:
+    dockerfile = (REPO_ROOT / "development/Dockerfile").read_text()
+    assert "COPY adapters ./adapters" not in dockerfile
+    before = dev.build_inputs_hash(adapters)
+    _write(adapters / "adapters/sample/infrahub_sync_sample/adapter.py", "VALUE = 2")
+    assert dev.build_inputs_hash(adapters) == before
+
+
+@pytest.mark.parametrize(
+    "ignored",
+    [
+        pytest.param("adapters/sample/.venv/lib/site.py", id="virtual-environment"),
+        pytest.param("adapters/sample/.pytest_cache/README.md", id="pytest-cache"),
+        pytest.param("adapters/sample/.ruff_cache/content", id="ruff-cache"),
+        pytest.param("adapters/sample/dist/sample.adapter.zip", id="build-output"),
+        pytest.param("adapters/sample/infrahub_sync_sample/__pycache__/adapter.pyc", id="python-cache"),
+        pytest.param("adapters/sample/.env", id="environment-file"),
+        pytest.param("adapters/sample/.coverage", id="coverage-data"),
+        pytest.param("adapters/sample/build/lib/infrahub_sync_sample/adapter.py", id="build-directory"),
+        pytest.param("adapters/sample/infrahub_sync_sample.egg-info/PKG-INFO", id="egg-info"),
+        pytest.param("adapters/sample/tests/uv.lock", id="lock-below-the-tests-of-a-project"),
+        pytest.param("adapters/sample/README.md", id="project-readme"),
+        pytest.param("adapters/sample/tests/test_adapter.py", id="project-tests"),
+        pytest.param("adapters/sample/changelog/+x.added.md", id="project-changelog"),
+        pytest.param("adapters/README.md", id="directory-readme"),
+        pytest.param("adapters/notes.json", id="file-beside-the-projects"),
+    ],
+)
+def test_the_hash_ignores_what_the_build_context_leaves_out_of_an_adapter_project(adapters: Path, ignored: str) -> None:
+    dockerignore = (REPO_ROOT / ".dockerignore").read_text(encoding="utf-8").splitlines()
+    before = dev.build_inputs_hash(adapters)
+    _write(adapters / ignored, "local\n")
+
+    assert dev.build_inputs_hash(adapters) == before
+    assert {f"**/{name}" for name in (".venv", ".pytest_cache", ".ruff_cache", "dist", "__pycache__")} <= set(
+        dockerignore
+    )
 
 
 def test_the_frontend_paths_are_the_paths_the_web_stage_copies() -> None:

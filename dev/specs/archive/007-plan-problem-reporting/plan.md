@@ -140,7 +140,7 @@ infrahub_sync/
 
 examples/netbox_to_infrahub/package.yml, README.md   # status translation (R18)
 dev/adr/0020-*.md, 0021-*.md, 0022-*.md
-docs/docs/development/guidelines/secret-redaction.md
+dev/guidelines/secret-redaction.md
 docs/docs/ (user guides and generated references)
 changelog/  # one fragment per delivered part
 ```

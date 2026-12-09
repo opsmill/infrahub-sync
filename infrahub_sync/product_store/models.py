@@ -4,13 +4,18 @@
 
 from __future__ import annotations
 
+import json
+from collections.abc import Mapping
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Annotated, Any, Generic, Literal, TypeAlias, TypeVar
 from uuid import UUID
 
+from packaging.specifiers import InvalidSpecifier, SpecifierSet
+from packaging.version import InvalidVersion, Version
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, StrictStr, field_validator, model_validator
 
+from infrahub_sync.account_roles import Permission, Role, effective_permissions
 from infrahub_sync.configuration.capabilities import (
     CredentialField,  # noqa: TC001 - Pydantic resolves this annotation at runtime.
 )
@@ -19,7 +24,7 @@ from infrahub_sync.execution import Operation  # noqa: TC001 - Pydantic resolves
 from infrahub_sync.plan.identity import OPERATION_ID_PATTERN
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
+    from collections.abc import Callable, Iterable, Sequence
 
 _IDENTIFIER_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
 # A schedule's generated identifier: ``s-`` and 32 hexadecimal characters.
@@ -32,10 +37,6 @@ MAX_REGISTRY_VERSION = 2**63 - 1
 # Equal to the Sync API's ``DEFAULT_LIMIT``; the store does not import the client package.
 DEFAULT_LIMIT = 50
 _INVALID_SERVICE_WORKER_ID = "service worker identity is invalid"
-# Run mutations the service answers in the request itself, without submitting a flow run:
-# their accepted receipt stores a success response with no flow-run ID. The receipt's
-# ``operation`` column is plain text, so this set is the only place an operation is named.
-SERVICE_ANSWERED_OPERATIONS = frozenset({"approve"})
 # The status of a ``cancel`` receipt that withdrew a finished plan (spec 014, User Story 4).
 WITHDRAWN_CANCEL_STATUS = 200
 _LEGAL_EXECUTION_VERDICTS = {
@@ -127,6 +128,9 @@ class ApplyProgress(BaseModel):
 ApplyProgressSave: TypeAlias = Literal["saved", "ended", "unknown"]
 
 
+AUTOMATIC_RESUME_ACTOR = "sync:automatic-resume"
+
+
 class PrefectExecutionLink(BaseModel):
     """Historical correlation to one purpose-labelled Prefect flow execution."""
 
@@ -138,7 +142,7 @@ class PrefectExecutionLink(BaseModel):
     attempt: int = Field(ge=1)
     last_observed_state: str | None = None
     last_observed_at: datetime | None = None
-    submitted_at: datetime | None = Field(default_factory=lambda: datetime.now(timezone.utc))
+    submitted_at: datetime | None = Field(default_factory=lambda: datetime.now(UTC))
     claimed_at: datetime | None = None
     claiming_worker_id: str | None = None
     stalled_at: datetime | None = None
@@ -238,116 +242,8 @@ class PrefectExecutionLink(BaseModel):
         return self
 
 
-class RunApproval(BaseModel):
-    """The one recorded approval of a run's published plan.
-
-    Stored at most once per run and never changed or removed. ``approved_by``,
-    ``approved_at`` and ``plan_checksum`` are required together, so a partial approval
-    cannot be built; ``reason`` is the optional audit reason of the approve request.
-    """
-
-    model_config = ConfigDict(frozen=True, extra="forbid")
-
-    approved_by: str = Field(min_length=1)
-    approved_at: datetime
-    plan_checksum: str = Field(pattern=r"^[0-9a-f]{64}$")
-    reason: str | None = None
-
-    @field_validator("approved_at")
-    @classmethod
-    def _require_timezone(cls, value: datetime) -> datetime:
-        if value.utcoffset() is None:
-            msg = "approval timestamps must include a timezone"
-            raise ValueError(msg)
-        return value
-
-    @classmethod
-    def from_columns(
-        cls,
-        approved_by: str | None,
-        approved_at: str | datetime | None,
-        approved_checksum: str | None,
-        approval_reason: str | None,
-    ) -> RunApproval | None:
-        """Build the approval from its four stored columns, or ``None`` when none is stored.
-
-        ``approved_at`` may be the stored ISO 8601 text; Pydantic parses it.
-
-        Raises:
-            ValueError: Some but not all of the required columns are present, or a reason
-                is stored without an approval.
-        """
-        required = (approved_by, approved_at, approved_checksum)
-        if all(value is None for value in required):
-            if approval_reason is not None:
-                msg = "an approval reason requires a stored approval"
-                raise ValueError(msg)
-            return None
-        if any(value is None for value in required):
-            msg = "approval columns must be all absent or all present"
-            raise ValueError(msg)
-        return cls.model_validate(
-            {
-                "approved_by": approved_by,
-                "approved_at": approved_at,
-                "plan_checksum": approved_checksum,
-                "reason": approval_reason,
-            }
-        )
-
-
-RUN_CANCELLED_MESSAGE = (
-    "the run was cancelled, so its plan cannot be approved or applied; create a new plan run to try again"
-)
+RUN_CANCELLED_MESSAGE = "the run was cancelled, so its plan cannot be applied; create a new plan run to try again"
 RUN_ALREADY_CANCELLED_MESSAGE = "the run is already cancelled"
-
-
-def not_approvable_message(phase: str, active_stage: str | None = None) -> str:
-    """Say why a run cannot be approved: the stage still running, or the run's phase."""
-    if active_stage is not None:
-        return f"the run cannot be approved while a {active_stage} execution is in progress"
-    return (
-        f"the run cannot be approved in phase {phase!r}; only a run in phase 'planned', or a run whose "
-        "write stopped part-way and can be resumed, can be approved"
-    )
-
-
-def approval_error_body(
-    status: int,
-    code: str,
-    message: str,
-    *,
-    run_id: str,
-    mutation_id: str | None,
-    details: dict[str, Any] | None = None,
-) -> dict[str, Any]:
-    """Return the error envelope of a refused approval, as the Sync API sends and a receipt stores it."""
-    error: dict[str, Any] = {
-        "code": code,
-        "message": message,
-        "status": status,
-        "run_id": run_id,
-        "mutation_id": mutation_id,
-    }
-    if details is not None:
-        error["details"] = details
-    return {"error": error}
-
-
-def already_approved_body(approval: RunApproval, *, run_id: str, mutation_id: str | None) -> dict[str, Any]:
-    """Return the ``already-approved`` refusal, carrying the approval the run already has.
-
-    The message names no account: ``approved_by`` holds an account identifier, which the API
-    shows as a name only in the approval of the details.
-    """
-    return approval_error_body(
-        409,
-        "already-approved",
-        "the run's plan was already approved",
-        run_id=run_id,
-        mutation_id=mutation_id,
-        details={"approval": approval.model_dump(mode="json")},
-    )
 
 
 class ProductRun(BaseModel):
@@ -380,10 +276,6 @@ class ProductRun(BaseModel):
     # The effective Infrahub branch the run writes to, recorded when the run is created.
     # ``None`` for runs created before the store recorded it.
     destination_branch: str | None = None
-    # The run's one approval of its published plan, or ``None`` when it was never approved.
-    # Approval is not a phase: an approved run keeps its phase, ``planned`` or the phase of a
-    # run whose write stopped part-way and that is approved before its resume (spec 016).
-    approval: RunApproval | None = None
     # What started the run. A run of ``POST /runs`` holds ``manual``.
     trigger_type: TriggerType = "manual"
     # The schedule that started the run, and the start time of its cadence. Both are set for
@@ -481,7 +373,7 @@ class BootstrapRecord(BaseModel):
     @classmethod
     def _aware(cls, value: datetime) -> datetime:
         """Read a time without a zone as UTC."""
-        return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value
+        return value.replace(tzinfo=UTC) if value.tzinfo is None else value
 
 
 class ExecutionFinishWriteback(BaseModel):
@@ -539,7 +431,17 @@ class MutationReceipt(BaseModel):
     target_run_id: str | None = Field(default=None, pattern=_IDENTIFIER_PATTERN)
     request_fingerprint: str = Field(pattern=r"^[0-9a-f]{64}$")
     reason: str | None = Field(min_length=1)
-    resource_kind: Literal["run", "configuration", "configuration-registry", "schedule", "credential"] = "run"
+    resource_kind: Literal[
+        "run",
+        "configuration",
+        "configuration-registry",
+        "schedule",
+        "credential",
+        "adapter_version",
+        "adapter_install",
+        "adapter_source",
+        "account-role",
+    ] = "run"
     resource_id: str = Field(min_length=1)
     run_id: str | None = Field(default=None, pattern=_IDENTIFIER_PATTERN)
     prefect_key: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
@@ -564,26 +466,27 @@ class MutationReceipt(BaseModel):
         if self.resource_kind == "run" and (self.run_id is None or self.prefect_key is None):
             msg = "a run mutation receipt requires its run and Prefect identifiers"
             raise ValueError(msg)
-        # A receipt of a configuration, schedule or credential route names no run: a schedule
+        # A receipt of a configuration, schedule, credential or adapter route names no run: a schedule
         # request creates none, and a scheduled run's own receipt has the resource kind ``run``.
         if self.resource_kind != "run" and any(
             value is not None for value in (self.run_id, self.prefect_key, self.flow_run_id, self.target_run_id)
         ):
             resource = self.resource_kind if self.resource_kind in {"schedule", "credential"} else "configuration"
             msg = f"a {resource} mutation receipt cannot carry run or Prefect identifiers"
+            if self.resource_kind in {"adapter_version", "adapter_install"}:
+                msg = "an adapter version mutation receipt cannot carry run or Prefect identifiers"
+            if self.resource_kind == "adapter_source":
+                msg = "an adapter source mutation receipt cannot carry run or Prefect identifiers"
             raise ValueError(msg)
         if self.state == "accepted" and (self.response_status is None or self.response_body is None):
             msg = "an accepted mutation receipt requires its stored status and response"
             raise ValueError(msg)
         # A run receipt answered with a refusal never reached Prefect, so it has no
-        # flow-run ID to carry; only an accepted submission does. An operation the
-        # service answers itself, such as ``approve``, never submits a flow run.
+        # flow-run ID to carry; only an accepted submission does.
         # A ``cancel`` that withdraws a finished plan is answered ``200`` by the service, with no
         # execution to target; a ``cancel`` of an active execution is answered ``202`` and names it.
         withdrawal = self.operation == "cancel" and self.response_status == WITHDRAWN_CANCEL_STATUS
-        submits_flow_run = (
-            self.resource_kind == "run" and self.operation not in SERVICE_ANSWERED_OPERATIONS and not withdrawal
-        )
+        submits_flow_run = self.resource_kind == "run" and not withdrawal
         if (
             self.state == "accepted"
             and submits_flow_run
@@ -599,6 +502,15 @@ class MutationReceipt(BaseModel):
         return self
 
 
+class AdapterVersionRef(BaseModel):
+    """The name and the version of one registered adapter version (spec 031)."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    name: str = Field(min_length=1)
+    version: str = Field(min_length=1)
+
+
 class ConfigurationSummary(BaseModel):
     """Registry identity for one configuration's version lineage."""
 
@@ -612,6 +524,10 @@ class ConfigurationSummary(BaseModel):
     # The highest registered ``registry_version``. ``None`` only for a summary built without
     # reading the versions.
     latest_version: int | None = Field(default=None, ge=1)
+    # The active version of the adapter that the source of the latest version names (spec 031,
+    # FR-022). ``None`` when the source is the Infrahub adapter, when the adapter has no active
+    # version, and for a latest version that was never validated with a version of its adapter.
+    adapter: AdapterVersionRef | None = None
 
     @field_validator("created_at")
     @classmethod
@@ -675,6 +591,8 @@ class ConfigurationVersionSummary(BaseModel):
     registration_reason: str | None = None
     # ``True`` when the registration request said the package was not validated (spec 025).
     registered_without_validation: bool = False
+    # Each adapter version that this configuration version was validated with (spec 031, FR-022a).
+    validated_with: tuple[AdapterVersionRef, ...] = ()
     latest_run: RunReference | None = None
     latest_applied_run: RunReference | None = None
 
@@ -703,6 +621,8 @@ class ConfigurationVersion(BaseModel):
     created_at: datetime
     # ``True`` when the registration request said the package was not validated (spec 025).
     registered_without_validation: bool = False
+    # Each adapter version that this configuration version was validated with (spec 031, FR-022a).
+    validated_with: tuple[AdapterVersionRef, ...] = ()
 
     @field_validator("created_at")
     @classmethod
@@ -751,10 +671,33 @@ class RunFilters(BaseModel):
 RunPage: TypeAlias = StorePage[ProductRun]
 
 
+# The name of an adapter, as its declaration states it (``adapter_files/declaration.py``), with a
+# bound on its length: the name is part of an object key.
+ADAPTER_NAME_PATTERN = r"^[a-z][a-z0-9_-]{0,127}$"
+ADAPTER_VERSION_MAX_LENGTH = 64
+SHA256_PATTERN = r"^[0-9a-f]{64}$"
+# A Git commit identifier: 40 hexadecimal characters for SHA-1, 64 for SHA-256 repositories.
+GIT_COMMIT_PATTERN = r"^(?:[0-9a-f]{40}|[0-9a-f]{64})$"
+# How an adapter version reached the store: an install through the Sync API. The origin ``image``
+# is removed with the adapters of the Sync image (spec 031, T222).
+AdapterOrigin: TypeAlias = Literal["api"]
+AdapterVersionState: TypeAlias = Literal["registered", "removed"]
+
+
 # An event's dotted type, ``infrahub_sync.<resource>.<action>`` (spec 012, FR-012).
-EVENT_TYPE_PATTERN = r"^infrahub_sync\.(run|config|schedule|account|credential)\.[a-z_]+$"
+EVENT_TYPE_PATTERN = r"^infrahub_sync\.(run|config|schedule|account|credential|adapter)\.[a-z_]+$"
 # The kinds of resource an event names besides its primary resource, in the order an event lists them.
-RelatedResourceKind: TypeAlias = Literal["account", "config", "config_version", "schedule", "branch", "credential"]
+# An ``adapter_version`` is named ``<adapter name>@<adapter version>``, as a ``config_version`` is.
+RelatedResourceKind: TypeAlias = Literal[
+    "account",
+    "config",
+    "config_version",
+    "schedule",
+    "branch",
+    "credential",
+    "adapter_version",
+    "adapter_source",
+]
 _RELATED_KIND_ORDER: dict[str, int] = {
     "account": 0,
     "config": 1,
@@ -762,14 +705,18 @@ _RELATED_KIND_ORDER: dict[str, int] = {
     "schedule": 3,
     "branch": 4,
     "credential": 5,
+    "adapter_version": 6,
+    "adapter_source": 7,
 }
 
 
 class RelatedResource(BaseModel):
     """One resource an event names besides its primary resource.
 
-    The resource is the actor's account, a configuration, a version, a schedule, a branch or a
-    stored credential, which an event names by its name.
+    The resource is the actor's account, a configuration, a version, a schedule, a branch, a
+    stored credential, which an event names by its name, an adapter version, which an event
+    names by the adapter name and the version, or an adapter source, which an event names by its
+    name. A related resource never holds an access token.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -792,13 +739,14 @@ ScheduleSettingName: TypeAlias = Literal[
     "registry_version",
     "cron",
     "timezone",
+    "operation",
     "write_target",
     "write_when_left_out",
     "overlap_policy",
     "start_late_by_at_most_seconds",
 ]
 # The stored value of one setting. Strict, so ``True`` and ``1`` read back as they were stored.
-ScheduleSettingValue: TypeAlias = StrictBool | StrictInt | StrictStr
+ScheduleSettingValue: TypeAlias = StrictBool | StrictInt | StrictStr | None
 
 
 class ScheduleSettingChange(BaseModel):
@@ -807,8 +755,10 @@ class ScheduleSettingChange(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     field: ScheduleSettingName
-    before: ScheduleSettingValue
-    after: ScheduleSettingValue
+    # ``None`` when the setting had no value, such as the write target of a plan schedule. The
+    # stored details leave out empty values, so a missing key reads back as ``None``.
+    before: ScheduleSettingValue = None
+    after: ScheduleSettingValue = None
 
 
 class EventDetails(BaseModel):
@@ -849,6 +799,19 @@ class EventDetails(BaseModel):
     start_after: int | None = Field(default=None, ge=0)
     operations_not_checked: int | None = Field(default=None, ge=0)
     resume_flow_run_id: str | None = Field(default=None, min_length=1)
+    # The events of an adapter version (spec 031): the version and the checksum of the adapter
+    # file. The administrator's reason for an action is the ``reason`` of the event, and the code
+    # of a refusal is ``cause``.
+    adapter_version: str | None = Field(default=None, min_length=1, max_length=ADAPTER_VERSION_MAX_LENGTH)
+    sha256: str | None = Field(default=None, pattern=SHA256_PATTERN)
+    from_adapter_version: str | None = Field(default=None, min_length=1, max_length=ADAPTER_VERSION_MAX_LENGTH)
+    # The events of an install and of an install by a start (spec 031, phase 11):
+    # the kind of source of the file, the commit SHA that the install read, and the
+    # number of configurations that the warning of the action listed. ``from_adapter_version`` is
+    # then the version that was active before. No key holds a token or a password.
+    source_kind: Literal["adapter-source"] | None = None
+    git_commit: str | None = Field(default=None, pattern=r"^[0-9a-f]{40}([0-9a-f]{24})?$")
+    invalid_configurations: int | None = Field(default=None, ge=0)
 
     @field_validator("start_at", "first_start_at", "last_start_at")
     @classmethod
@@ -957,6 +920,21 @@ def _require_aware(value: datetime | None) -> datetime | None:
     return value
 
 
+class AccountRoleRequest(BaseModel):
+    """A single delegated change bound to immutable requester, subject and reviewer identities."""
+
+    model_config = ConfigDict(frozen=True)
+    request_id: str
+    requester_id: str
+    target_id: str
+    role: Role
+    action: Literal["grant", "revoke"]
+    state: Literal["pending", "approved", "declined"] = "pending"
+    created_at: datetime
+    decider_id: str | None = None
+    decided_at: datetime | None = None
+
+
 class Account(BaseModel):
     """One local account of the Sync API.
 
@@ -967,6 +945,8 @@ class Account(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     account_id: str = Field(pattern=ACCOUNT_ID_PATTERN)
+    roles: tuple[Role, ...] = ()
+    custodian_id: str | None = Field(default=None, pattern=ACCOUNT_ID_PATTERN)
     short_id: str = Field(pattern=_ACCOUNT_SHORT_ID_PATTERN)
     name: str | None = None
     # The lower-case name. Unique among the accounts that have one.
@@ -983,6 +963,17 @@ class Account(BaseModel):
     deleted_at: datetime | None = None
 
     _aware = field_validator("created_at", "updated_at", "password_changed_at", "deleted_at")(_require_aware)
+
+    def allows(self, permission: Permission) -> bool:
+        """Check a current human permission, including account status and the worker exception."""
+        return (
+            not self.disabled
+            and self.deleted_at is None
+            and permission
+            in effective_permissions(
+                self.roles, administrator=self.administrator, worker=self.environment_managed and self.name == "worker"
+            )
+        )
 
 
 class AccountToken(BaseModel):
@@ -1146,11 +1137,121 @@ class CredentialUse(BaseModel):
 StoredCredentialPage: TypeAlias = StorePage[StoredCredential]
 
 
+def normalized_adapter_version(value: str) -> str:
+    """Return the form in which the store holds an adapter version: ``str(Version(value))``.
+
+    Raises:
+        ValueError: the text is not a version that can be ordered, or its normal form is longer
+            than 64 characters.
+    """
+    try:
+        normalized = str(Version(value))
+    except InvalidVersion:
+        msg = "an adapter version must be a version that can be ordered"
+        raise ValueError(msg) from None
+    if len(normalized) > ADAPTER_VERSION_MAX_LENGTH:
+        msg = f"an adapter version must hold at most {ADAPTER_VERSION_MAX_LENGTH} characters"
+        raise ValueError(msg)
+    return normalized
+
+
+class NewAdapterVersion(BaseModel):
+    """What an install records of one adapter version fetched from an adapter source (spec 031, data-model.md).
+
+    ``adapter_version`` is held normalized. ``declaration`` is the declaration read from the adapter
+    directory. ``libraries`` is the JSON text of ``adapter_files.libraries.stored_libraries``.
+    ``sha256`` is the SHA-256 of the stored source (FR-013, FR-091); the table
+    ``adapter_version_sources`` holds the source. The other facts are copies of what the install
+    fetched (FR-013): the adapter source and its address, the tag or commit of the request, the
+    directory of the repository, the commit SHA and the SHA-256 of ``uv.lock``.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    adapter_name: str = Field(pattern=ADAPTER_NAME_PATTERN)
+    adapter_version: str
+    sha256: str = Field(pattern=SHA256_PATTERN)
+    declaration: dict[str, Any]
+    sync_versions: str = Field(min_length=1)
+    libraries: str = Field(min_length=1)
+    origin: AdapterOrigin
+    adapter_source_name: str = Field(min_length=1)
+    adapter_source_address: str = Field(min_length=1)
+    git_reference: str = Field(min_length=1)
+    directory: str = Field(min_length=1)
+    git_commit: str = Field(pattern=GIT_COMMIT_PATTERN)
+    lock_sha256: str = Field(pattern=SHA256_PATTERN)
+
+    @field_validator("adapter_version")
+    @classmethod
+    def _normalize_version(cls, value: str) -> str:
+        return normalized_adapter_version(value)
+
+    @field_validator("sync_versions")
+    @classmethod
+    def _require_specifier(cls, value: str) -> str:
+        try:
+            SpecifierSet(value)
+        except InvalidSpecifier:
+            msg = "sync_versions must be a version specifier"
+            raise ValueError(msg) from None
+        return value
+
+    @field_validator("libraries")
+    @classmethod
+    def _require_json_object(cls, value: str) -> str:
+        try:
+            document = json.loads(value)
+        except ValueError:
+            document = None
+        if not isinstance(document, dict):
+            msg = "libraries must be the text of a JSON object"
+            raise ValueError(msg)  # noqa: TRY004 - Pydantic turns a ValueError into a validation error.
+        return value
+
+    def supports_sync_version(self, sync_version: str) -> bool:
+        """Return whether ``sync_versions`` includes one Sync version; a pre-release counts as a version.
+
+        The rule is the one of ``adapter_files.libraries.check_sync_versions``.
+        """
+        try:
+            return SpecifierSet(self.sync_versions).contains(Version(sync_version), prereleases=True)
+        except (InvalidSpecifier, InvalidVersion):
+            return False
+
+
+class AdapterVersion(NewAdapterVersion):
+    """One registered version of an adapter. The row is never deleted (spec 031, research R7).
+
+    ``state`` moves ``registered`` → ``removed`` → ``registered``. ``sha256`` never changes.
+    ``registered_by`` and ``removed_by`` are account identifiers, or the reserved actor of
+    bootstrap.
+    """
+
+    state: AdapterVersionState
+    registered_by: str = Field(min_length=1)
+    registered_at: datetime
+    removed_by: str | None = Field(default=None, min_length=1)
+    removed_at: datetime | None = None
+
+    @field_validator("registered_at", "removed_at")
+    @classmethod
+    def _require_adapter_timezone(cls, value: datetime | None) -> datetime | None:
+        if value is not None and value.utcoffset() is None:
+            msg = "adapter version timestamps must include a timezone"
+            raise ValueError(msg)
+        return value
+
+
+# One page of adapter versions, by adapter name and then by the text of the version.
+AdapterVersionPage: TypeAlias = StorePage[AdapterVersion]
+
+
 ScheduleWriteTarget: TypeAlias = Literal["branch-review", "default-branch"]
 ScheduleOverlapPolicy: TypeAlias = Literal["reject", "queue"]
 ScheduleState: TypeAlias = Literal["active", "paused", "stopped", "deleted"]
 # Why a schedule is in the state ``stopped``.
-ScheduleStateReason: TypeAlias = Literal["owner-not-found", "approval-required", "repeated-failures"]
+ScheduleStateReason: TypeAlias = Literal["owner-not-found", "repeated-failures"]
 ScheduleBranchState: TypeAlias = Literal["pending", "open", "removed", "replaced", "kept"]
 # The fewest and the most seconds a scheduled run may start after its start time.
 MIN_START_LATE_SECONDS = 60
@@ -1179,7 +1280,8 @@ class ScheduleRecord(BaseModel):
     # Sync API checks them before it saves the schedule.
     cron: str = Field(min_length=1)
     timezone: str = Field(default="UTC", min_length=1)
-    write_target: ScheduleWriteTarget = "branch-review"
+    operation: Literal["plan", "sync"] = "sync"
+    write_target: ScheduleWriteTarget | None = "branch-review"
     write_when_left_out: bool = False
     # The actor who last turned ``write_when_left_out`` on, and when. Both are ``None`` while
     # it is off.
@@ -1214,6 +1316,11 @@ class ScheduleRecord(BaseModel):
 
     @model_validator(mode="after")
     def _require_consistent_settings(self) -> ScheduleRecord:
+        if (self.operation == "plan") != (self.write_target is None) or (
+            self.operation == "plan" and self.write_when_left_out
+        ):
+            msg = "only a sync schedule has write settings"
+            raise ValueError(msg)
         if (self.state == "stopped") is (self.state_reason is None):
             msg = "a schedule holds a state reason only in the state stopped, and always there"
             raise ValueError(msg)
@@ -1321,7 +1428,9 @@ class ScheduleFilters(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     config_id: str | None = Field(default=None, pattern=_IDENTIFIER_PATTERN)
+    prefect_synced: bool | None = None
     state: ScheduleState | None = None
+    operation: Literal["plan", "sync"] | None = None
 
 
 # One page of schedules, newest first.
@@ -1329,6 +1438,29 @@ SchedulePage: TypeAlias = StorePage[ScheduleRecord]
 
 # The count of failed runs in a row at which a schedule stops (spec 021, FR-032).
 MAX_CONSECUTIVE_FAILURES = 5
+# The failure type of a run that could not load the registered adapter version of its
+# configuration (spec 031). Such a run does not count toward ``MAX_CONSECUTIVE_FAILURES``.
+ADAPTER_REFUSAL_FAILURE_TYPE = "adapter_unavailable"
+
+
+def sync_adapter_refusal(results: Mapping[str, Any], flow_run_id: str | None = None) -> Mapping[str, Any] | None:
+    """Return the ``sync_failure`` record of a run whose ``sync`` was refused for its adapter, or ``None``.
+
+    A scheduled run executes the stage ``sync``, and that stage loads the adapter before any
+    read (spec 031, research R14). Its failure record holds the failure type
+    ``adapter_unavailable``. With ``flow_run_id``, the record must name that execution: the
+    results of a run are merged over its earlier results, so a record of an earlier execution
+    stays in them. Only the ``sync`` stage is read: a refused automatic resume of an interrupted
+    write is not this case, and the interruption still counts.
+    """
+    record = results.get("sync_failure")
+    if not isinstance(record, Mapping) or record.get("failure_type") != ADAPTER_REFUSAL_FAILURE_TYPE:
+        return None
+    if flow_run_id is not None and record.get("flow_run_id") != flow_run_id:
+        return None
+    return record
+
+
 # The event that records a schedule moving to the state ``stopped``, and the operation of an
 # event of a scheduled start. The store writes this event itself when the fifth failed run in a
 # row ends, so the two names live here; ``infrahub_sync.service.events`` uses the same values.
@@ -1343,9 +1475,6 @@ ScheduledStartNotRunCause: TypeAlias = Literal[
     "skipped-start-waiting",
     "queued",
     "failed",
-    # The worker's own check of research R6: the schedule writes to the default branch while the
-    # Sync API requires approval. The admission also stops the schedule with this reason.
-    "approval-required",
     # The owner's account is disabled or deleted, so no run can act as the owner. The admission
     # also stops the schedule with this reason.
     "owner-not-found",
@@ -1386,10 +1515,11 @@ class _ScheduledStartFacts(BaseModel):
 class ScheduledStartRun(_ScheduledStartFacts):
     """The decision that a scheduled start runs: the run to create, and whether it has branch review.
 
-    The run is a ``sync`` run with the trigger type ``scheduled``, not finished, with no artifact
-    reference and no execution: the store adds its one execution, already claimed. With
-    ``branch_review`` the run's destination branch is the derived branch name, and the store
-    writes a ``schedule_branches`` row in the state ``pending`` for it.
+    The run is a ``plan`` run of a ``plan`` schedule or a ``sync`` run of a ``sync`` schedule, with the
+    trigger type ``scheduled``, not finished, with no artifact reference and no execution: the store
+    adds its one execution, already claimed. With ``branch_review``, only for a ``sync`` run, the
+    run's destination branch is the derived branch name, and the store writes a ``schedule_branches``
+    row in the state ``pending`` for it.
     """
 
     kind: Literal["started"] = "started"
@@ -1399,8 +1529,8 @@ class ScheduledStartRun(_ScheduledStartFacts):
     @model_validator(mode="after")
     def _require_a_new_scheduled_sync(self) -> ScheduledStartRun:
         run = self.run
-        if run.trigger_type != "scheduled" or run.operation != "sync":
-            msg = "a scheduled start creates a sync run with the trigger type scheduled"
+        if run.trigger_type != "scheduled" or run.operation not in {"plan", "sync"}:
+            msg = "a scheduled start creates a plan or sync run with the trigger type scheduled"
             raise ValueError(msg)
         if run.finished_at is not None or run.outcome is not None or run.artifact_refs or run.prefect_executions:
             msg = "the run of a scheduled start must be unfinished, with no artifact reference and no execution"
@@ -1408,7 +1538,7 @@ class ScheduledStartRun(_ScheduledStartFacts):
         if run.configuration_binding is None or run.actor is None:
             msg = "the run of a scheduled start requires its configuration version and its actor"
             raise ValueError(msg)
-        if self.branch_review and run.destination_branch is None:
+        if self.branch_review and (run.operation != "sync" or run.destination_branch is None):
             msg = "a run with branch review requires its branch"
             raise ValueError(msg)
         return self
@@ -1461,7 +1591,6 @@ AutomaticResumeDecision: TypeAlias = Literal["resume", "no-resume"]
 # Why an interrupted run was not resumed automatically (spec 030, FR-016).
 AutomaticResumeReason: TypeAlias = Literal[
     "not-resumable",
-    "approval-missing",
     "no-progress",
     "limit-reached",
     "check-failed",
@@ -1558,3 +1687,32 @@ class LookupResult(Generic[T]):
         if (self.value is None) is (self.reason is None):
             msg = "a lookup result requires exactly one of value or reason"
             raise ValueError(msg)
+
+
+@dataclass(frozen=True, slots=True)
+class ReceiptAnswer(Generic[T]):
+    """The answer that a store write saves on its claimed receipt, in the write's own transaction (spec 037).
+
+    The write checks at the start of its transaction that the receipt is still ``processing``
+    with ``claimed_at``, the claim time that ``claim_mutation`` returned, and stores the
+    answer at its end. A newer attempt that reclaimed the receipt makes the write raise
+    ``ReceiptClaimLostError`` and roll back.
+
+    ``body_for`` builds the answer body from the value that the transaction wrote, such as
+    the stored credential. It runs inside the open transaction, so it must make no store call:
+    another store call opens another connection, which does not see the uncommitted row. When
+    the answer needs more than the written value, the store method reads it with its own
+    cursor and passes it in.
+
+    ``status_for``, when set, gives the status from the written value in place of ``status``,
+    for a request whose status depends on what the transaction found: an adapter install
+    answers ``201`` when the active version changed and ``200`` otherwise. The same rule as
+    ``body_for`` applies.
+    """
+
+    receipt_id: str
+    claimed_at: str
+    status: int
+    body_for: Callable[[T], Mapping[str, Any]]
+    events: Sequence[AuditEvent] = ()
+    status_for: Callable[[T], int] | None = None

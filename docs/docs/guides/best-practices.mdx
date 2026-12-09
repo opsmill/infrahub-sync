@@ -1,0 +1,57 @@
+---
+title: Best practices for running syncs in production
+---
+
+When a team relies on a sync, other automation reads the data that the sync writes, so the team needs to know when a sync breaks. The team also makes its own choices about which system owns which data, how often to sync, when a second person reviews changes and how to split sync configurations. Each choice below has a rule, the reason for it, and a link to the page that describes how to carry it out. Where a recommendation is not decided yet, a comment in the source marks it.
+
+{/* TODO: recommendations from the product owner and the solution architects are not available. Questions 2, 17, 24 and 27 of the best practices questions page come first. Until they are answered, practices 1, 3, 4, 6 and 7 hold only what the product does. */}
+
+## 1. Decide which system owns which data
+
+Decide the owner of each kind before the first scheduled sync. At every sync, a node that matches a source record is overwritten with the values from the source, so an edit in Infrahub to that data is replaced. Mark the values that a sync writes with the `protect` setting of the Infrahub adapter, which is off by default and marks every value the sync creates or changes as protected. See [Protection](../integrations/infrahub.mdx#protection).
+
+A plan records the Infrahub account whose token the sync uses, and applying the plan with a different account is refused. Create the plan and apply it with the same account.
+
+{/* TODO: whether to use one Infrahub account for each sync configuration is a recommendation that no source gives. Whether a sync changes attributes that its mapping does not name is not known (question 2). */}
+
+## 2. Sync no more often than the data changes
+
+Choose the interval from how old the data in Infrahub may be. Each sync reads the source and Infrahub in full and writes only the differences, so with a shorter interval, each read is repeated more often. Check that each sync ends before the next start. [Choosing a cadence](../automated-syncs/orchestration.mdx#choosing-a-cadence) lists the common intervals.
+
+## 3. Write to a review branch when someone must check the change
+
+A scheduled sync writes to a review branch by default and opens a Proposed Change, so the merge is the review. A schedule that writes to the default branch applies each sync with nobody reviewing it. When the plan leaves out records, a sync that writes to the default branch stops after the plan unless you turn on the left-out setting. See [The two write targets](../automated-syncs/orchestration.mdx#the-two-write-targets).
+
+{/* TODO: when to choose the default branch instead of a review branch is not decided. Question 17 of the best practices questions page. */}
+
+## 4. Split work between sync configurations
+
+A sync configuration has one source and one destination, and at most one schedule that is not deleted. A schedule skips a start while another sync of the same configuration is in progress, by default.
+
+{/* TODO: how to split work between sync configurations is not decided. It is not known whether configurations can refer to each other (question 23), or whether two configurations can write different attributes of the same node (question 24). */}
+
+## 5. Monitor the schedule and choose a recovery
+
+Infrahub Sync sends no notification when a scheduled sync fails, when a start is skipped or missed, or when a schedule stops. Check the schedule in the web interface or with the `schedules` commands, or connect a monitoring tool to the same Sync API routes. A schedule stops after five syncs in a row that failed, were interrupted or ended with an unknown outcome, and when its owner's account is disabled or deleted. A schedule does not run a failed start again: the next start runs as usual.
+
+After a failed write, inspect the run and the destination, then create a fresh plan. See [Check a schedule](../automated-syncs/orchestration.mdx#check-a-schedule), [A stopped schedule](../automated-syncs/orchestration.mdx#a-stopped-schedule) and [Recover from an interrupted apply](../plan-and-apply/running-a-sync.mdx#recover-from-an-interrupted-apply).
+
+{/* TODO: the monitoring that the team recommends is not decided (question 27). */}
+
+## 6. Review a large plan in samples
+
+{/* TODO: the limit for a large sync is not known. A plan of about 88,000 records was reported as 66.5 MiB and over a 64 MiB limit, but the code names 64 MiB only for a stored bundle. A maintainer can name the limit (questions 36 to 39). Link the planned page "Run large syncs" when it exists. */}
+
+To review a plan that is too large to read in full, start with the `--samples` option. See [Review the plan](../plan-and-apply/running-a-sync.mdx#review-the-plan).
+
+## 7. Treat a one-time migration and a continuous sync differently
+
+{/* TODO: the practices for a one-time migration compared with a continuous sync are not decided: when identifiers are final, whether to rehearse on a branch, and when ownership of a kind moves to Infrahub (questions 40 to 43). */}
+
+In a migration, you move the data one model at a time while the old system keeps running. See [Migrate from NetBox or Nautobot](./migrate-from-netbox-nautobot.mdx). A continuous sync from a system that another team owns is in [Keep Infrahub current from a system another team owns](./keep-in-sync.mdx).
+
+## Related pages
+
+- [Schedule sync runs](../automated-syncs/orchestration.mdx): the schedule settings, the write targets and the commands to check a schedule.
+- [Run a sync](../plan-and-apply/running-a-sync.mdx): create, review, apply and recover a sync.
+- [Supported platforms and limits](../deploy/install/platforms-and-limits.mdx): the limits of the product.

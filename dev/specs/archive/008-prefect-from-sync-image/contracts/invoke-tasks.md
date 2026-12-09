@@ -57,8 +57,8 @@ a PID file or starts a background process (FR-021).
 
 - `AGENTS.md`: the Invoke tasks list and every `preview.*`, `tests-*` or `check-310` mention.
   Its `invoke format` and `invoke lint` stay valid.
-- `docs/docs/development/guidelines/testing-tiers.md` (`check-310`),
-  `docs/docs/development-stack.mdx` and `docs/docs/development/guides/preview-stack.md`.
+- `dev/guidelines/testing-tiers.md` (`check-310`),
+  `docs/docs/development-stack.mdx` and `dev/guides/preview-stack.md`.
   The constitution, `quality-gates.md` and `adding-an-adapter.md` use `invoke format` and
   `invoke lint` only and need no change for task names.
 - `.github/workflows/workflow-linter.yml` (`invoke docusaurus`),

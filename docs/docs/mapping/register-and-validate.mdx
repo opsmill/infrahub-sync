@@ -1,0 +1,124 @@
+---
+title: Register and validate a sync configuration
+---
+
+import Tabs from '@theme/Tabs';
+import TabItem from '@theme/TabItem';
+
+Registering stores a sync configuration file as a version in Infrahub Sync. Validating a version reports the problems in it, so that you find them before the first sync reads or writes data and not in the middle of a sync.
+
+There are three separate operations:
+
+- **Check** a file that is not registered. A check stores nothing.
+- **Register** the file. Registration stores a version, and a version never changes.
+- **Validate** a registered version, with or without an Infrahub branch.
+
+## What each check covers
+
+Without a branch, a check or a validation covers the declared content of the file, which it compares with the adapter declarations of the Sync release that runs now. It also checks that each stored credential that a block names exists and holds the fields the block needs. It does not connect to the source or the destination, so it does not test URLs, tokens or the destination schema.
+
+With a branch, it also reads the schema of that Infrahub branch, with the stored credential that the destination block names, and reports:
+
+- each mapped kind, attribute or relationship that the branch schema does not hold;
+- each literal Dropdown value in the mapping that is not one of the attribute's choices;
+- each permission that the import account lacks to view, create or update a mapped kind;
+- a `source` or `owner` setting that names no node, or more than one node.
+
+A stored credential that passes the check exists and has the right fields. The check does not show that the source system accepts it.
+
+{/* TODO: confirm that neither check contacts the source system, and name the code that shows it. The documentation plan cites an older page for this; a maintainer can confirm it. */}
+
+Each finding has a `code`, a `severity` of `error` or `warning`, a `location` in the file as a JSON Pointer, and a message. The codes are listed in [Finding codes](../reference/durable-product-records.mdx#finding-codes).
+
+Validating a version again after an upgrade can report findings that the first validation did not, because validation uses the adapter declarations of the release that runs now.
+
+## Check, register and validate
+
+<Tabs groupId="method" queryString>
+  <TabItem value="web" label="Web interface" default>
+
+Sign in to the web interface; see [Open the web interface](../deploy/install/compose-deployment.mdx#open-the-web-interface). Registering needs the Configuration Manager role. For an account without it, the drop areas are disabled.
+
+1. Open the Configurations page. To register a new configuration, drop the file on **Register a configuration**. To add a version to an existing configuration, drop the file on **Add a version** on that configuration's page. Both areas have a **choose a file** button.
+2. Read the review step. It shows the configuration name, the source and destination adapters, the names of the stored credentials without their values, and, for a new version, the changes to the mappings compared with the newest version.
+3. Set **Validation branch** to the branch that the sync writes to. The field defaults to the `branch` setting of the destination in the file, or to `main`. The review step shows the validation result against that branch.
+4. Fix each error finding in the file and drop it again. **Register** is enabled only when the result is "Valid against branch B". Warnings do not disable it.
+5. Select **Register**. The web interface opens the configuration's page at the new version.
+
+When another configuration already has the name in the file, **Register** stays disabled and the review step offers **Add as a new version**. When the Sync API cannot reach the destination, the button becomes **Register without validation**, and the version carries the mark "Registered without validation". Validate such a version against the branch once the destination can be reached.
+
+  </TabItem>
+  <TabItem value="cli" label="CLI">
+
+Registering and adding a version need the Configuration Manager role or an administrator.
+
+1. Check the file against the branch that the sync writes to:
+
+   ```shell
+   infrahub-sync configs check package.yml --branch BRANCH_NAME
+   ```
+
+   The command prints `package_checksum`, `destination_read` (whether the Sync API read the branch schema), and one `finding:` line for each finding. It exits with code 1 when any page of findings has an error finding.
+
+2. Register the file:
+
+   ```shell
+   infrahub-sync configs register package.yml --reason "register NetBox import"
+   ```
+
+   The output includes the `config_id` and the `registry_version`, which is `1` for a new configuration.
+
+3. Validate the version against the branch and read every page of findings:
+
+   ```shell
+   infrahub-sync configs validate CONFIG_ID 1 --branch BRANCH_NAME
+   ```
+
+   The output is paged, with 256 findings on a page. Pass `--offset` with the printed `next_offset` to read the next page, and `--limit` to change the page size. With `--branch`, the command exits with code 1 when a finding on the printed page is an error.
+
+4. Fix each finding in the file and register the result as a new version of the same configuration:
+
+   ```shell
+   infrahub-sync configs version CONFIG_ID package.yml --reason "fix the device mapping"
+   ```
+
+   `configs register` always creates a new configuration, so do not use it for a changed file.
+
+</TabItem>
+</Tabs>
+
+{/* TODO: `configs check --branch` needs the Configuration Manager role or an administrator according to the configuration package page, and an administrator token according to the documentation plan. A maintainer can confirm which accounts may run it. */}
+
+Names are unique: a name belongs to one configuration only. A new version can keep the name of its configuration or rename it, and it cannot take the name of another configuration. Each version records the account that registered it, and each run names one version by `config_id` and version number.
+
+## When registration fails
+
+Registration checks the file before it stores anything.
+
+- `configuration-name-in-use` means another configuration has the name in the file. The message names that configuration, and the `hint` line prints the `configs version` command that adds the file to it as a new version. To keep two configurations instead, change `configuration.name` in the file and register it again.
+- `configs-validation` means the check failed, and nothing was stored. The response does not name the defect, and `configs validate` cannot check a file that was not stored. Run `configs check` on the file for the same refusal, and compare the file with the [Sync instance configuration](../reference/config.mdx) and the adapter page. Check these causes first:
+    - an adapter name that has no registered version in the Sync API; see [Choose an adapter](../integrations/overview.mdx);
+    - a setting that the adapter does not accept;
+    - a literal credential value in `settings`, instead of `credential: <name>` in the block;
+    - a `credentials` block or a `$credential` reference, which are removed;
+    - a stored credential that does not exist, or that lacks a field the block needs;
+    - a URL setting that is not an absolute URL.
+
+A configuration file for version 2 (`config.yml`) is refused with a message that names `infrahub-sync configs convert`; see [Convert a config.yml file](./configuration-package.mdx#convert-a-configyml-file).
+
+{/* TODO: registration refuses a sync configuration that names a local adapter. The reason the Sync API gives, if any, is not known; a maintainer can supply it. */}
+
+## Check the result
+
+A registered version with no error finding against the branch that the sync writes to is ready for a plan. To view a registered version, run `infrahub-sync configs show CONFIG_ID --version VERSION`; `configs versions CONFIG_ID` lists its versions.
+
+Next:
+
+- [Update a sync configuration](./update.mdx) when the mapping or the schema changes.
+- [Manage stored credentials](../integrations/credentials.mdx) when a finding names a credential.
+- [Run a sync](../plan-and-apply/running-a-sync.mdx#create-a-plan) to create and review the first plan.
+- The Sync HTTP API and the Python client run the same steps from code; see the [Python API reference](../reference/python-api.mdx).
+
+{/* TODO: re-point the links in this section when the pages "Store source credentials" and "Create, review and apply a plan" exist. */}
+
+{/* TODO: validation against a branch reads an Infrahub branch because the current build writes only to Infrahub. What validation checks when the destination is another system, and in which release, is not known; the product owner can supply it. */}

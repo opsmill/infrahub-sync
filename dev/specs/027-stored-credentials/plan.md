@@ -98,7 +98,7 @@ credential.
 
 - The API stays `v3-unstable`.
 - No value in a response other than the worker route, a CLI output, a log line, an audit event, a
-  mutation receipt or a run record ([`secret-redaction.md`](../../../docs/docs/development/guidelines/secret-redaction.md)).
+  mutation receipt or a run record ([`secret-redaction.md`](../../../dev/guidelines/secret-redaction.md)).
 - The base install stays free of the `service` extra and of `cryptography`. The worker client uses
   `httpx`, a base dependency.
 - The vendored `opsmill_prefect_extras` stays byte-identical.

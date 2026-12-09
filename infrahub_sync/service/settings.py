@@ -1,10 +1,5 @@
 """Service-wide settings of the Sync API that admission reads per request.
 
-``INFRAHUB_SYNC_REQUIRE_APPROVAL`` makes ``apply`` refuse a run without a matching approval and
-makes ``sync`` refuse to start. It is read again for every request, so a restart with a new value
-takes effect without touching stored runs, and it is validated once when the application is created,
-so a malformed value stops the service instead of silently meaning "off".
-
 ``INFRAHUB_SYNC_WEB_DIRECTORY`` names the directory of the built web interface. It is read once,
 when the service application is built, and never stops the service: a value that names no usable
 directory is logged and treated as unset.
@@ -26,12 +21,27 @@ module contains a value.
 
 ``INFRAHUB_SYNC_AUTOMATIC_RESUME`` makes the Sync service resume an interrupted ``apply`` without a
 person. It is off unless set, it is read again each time an ``apply`` is found interrupted, and it
-is validated once when the application is created, like ``INFRAHUB_SYNC_REQUIRE_APPROVAL``.
+is validated once when the application is created.
+
+``INFRAHUB_SYNC_ADAPTER_UNPACKED_MAX_BYTES`` and ``INFRAHUB_SYNC_ADAPTER_MAX_MEMBERS`` are the limits
+that the directory of an installed version applies: a size once unpacked and a number of files. The
+limit on the size of one adapter file is removed with the build of adapter files on a worker, its last
+reader (spec 031, T247). ``INFRAHUB_SYNC_ADAPTER_UNPACK_DIR`` is the absolute path of the
+directory where a ``sync-worker`` keeps the directory of each installed version that its runs load;
+unset means the scratch directory of the stage. The cache of adapter files on a worker and the
+setting of its limit are removed with the adapter file (spec 031, T222).
+
+``INFRAHUB_SYNC_ADAPTER_SOURCE_MAX_BYTES`` is the limit on one source archive.
+
+The settings of the build worker are removed with it (spec 031, T247): the time limit of a build job,
+the work pool of build jobs and the package indexes of the build worker. No process reads them, so
+a value left in an environment changes nothing.
 """
 
 from __future__ import annotations
 
 import base64
+import netrc
 import os
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -40,12 +50,21 @@ from urllib.parse import urlsplit
 
 import structlog
 
+from infrahub_sync.adapter_files.archive import DEFAULT_ARCHIVE_LIMITS
+from infrahub_sync.adapter_files.build_network import (
+    PUBLIC_PACKAGE_INDEX,
+    index_address_key,
+    index_address_refusal,
+    proxy_environment,
+    proxy_secret_values,
+)
+from infrahub_sync.adapter_files.worker_download import PackageIndex, PackageIndexSetting
+
 from .credentials import TOKEN_PREFIXES, is_encodable
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
-REQUIRE_APPROVAL_ENV = "INFRAHUB_SYNC_REQUIRE_APPROVAL"
 AUTOMATIC_RESUME_ENV = "INFRAHUB_SYNC_AUTOMATIC_RESUME"
 WEB_DIRECTORY_ENV = "INFRAHUB_SYNC_WEB_DIRECTORY"
 ADMIN_ACCOUNT_PASSWORD_ENV = "INFRAHUB_SYNC_ADMIN_ACCOUNT_PASSWORD"
@@ -57,6 +76,14 @@ WORKER_API_URL_ENV = "INFRAHUB_SYNC_API_URL"
 ENCRYPTION_KEY_BYTES = 32
 HEALTH_CHECK_TIMEOUT_ENV = "INFRAHUB_SYNC_HEALTH_CHECK_TIMEOUT"
 HEALTH_MIN_WORKERS_ENV = "INFRAHUB_SYNC_HEALTH_MIN_WORKERS"
+ADAPTER_UNPACKED_MAX_BYTES_ENV = "INFRAHUB_SYNC_ADAPTER_UNPACKED_MAX_BYTES"
+ADAPTER_MAX_MEMBERS_ENV = "INFRAHUB_SYNC_ADAPTER_MAX_MEMBERS"
+ADAPTER_UNPACK_DIR_ENV = "INFRAHUB_SYNC_ADAPTER_UNPACK_DIR"
+ADAPTER_SOURCE_MAX_BYTES_ENV = "INFRAHUB_SYNC_ADAPTER_SOURCE_MAX_BYTES"
+# The package index settings of each sync worker and of the Sync API (spec 031, T228, FR-066, FR-068).
+RUNTIME_INDEX_URL_ENV = "INFRAHUB_SYNC_RUNTIME_INDEX_URL"
+RUNTIME_EXTRA_INDEX_URLS_ENV = "INFRAHUB_SYNC_RUNTIME_EXTRA_INDEX_URLS"
+RUNTIME_NETRC_FILE_ENV = "INFRAHUB_SYNC_RUNTIME_NETRC_FILE"
 
 PASSWORD_MIN_LENGTH = 12
 # The longest password that is checked or stored. A longer one is refused before any hash is
@@ -82,6 +109,16 @@ HEALTH_MIN_WORKERS_MINIMUM = 1
 HEALTH_MIN_WORKERS_MAXIMUM = 999_999_999
 _HEALTH_MIN_WORKERS_MAX_DIGITS = len(str(HEALTH_MIN_WORKERS_MAXIMUM))
 
+_MEBIBYTE = 1024 * 1024
+# The base package holds the defaults of the two limits.
+ADAPTER_UNPACKED_MAX_BYTES_DEFAULT = DEFAULT_ARCHIVE_LIMITS.max_unpacked_bytes
+ADAPTER_MAX_MEMBERS_DEFAULT = DEFAULT_ARCHIVE_LIMITS.max_members
+ADAPTER_SOURCE_MAX_BYTES_DEFAULT = 16 * _MEBIBYTE
+# The largest accepted limit, for a size in bytes (about 931 GiB) and for a number of members. The
+# cap also keeps the text short: Python refuses to convert a very long text of digits.
+ADAPTER_LIMIT_MAXIMUM = 999_999_999_999
+_ADAPTER_LIMIT_MAX_DIGITS = len(str(ADAPTER_LIMIT_MAXIMUM))
+
 logger = structlog.get_logger(__name__)
 
 _TRUE_VALUES = frozenset({"true", "1", "yes", "on"})
@@ -104,15 +141,6 @@ def _parse_flag(name: str, value: str | None) -> bool:
         return False
     msg = f"{name} must be one of true, 1, yes, on, false, 0, no or off (in any case)"
     raise ValueError(msg)
-
-
-def approval_required() -> bool:
-    """Return whether this site requires an approved plan before ``apply`` and refuses ``sync``.
-
-    Raises:
-        ValueError: ``INFRAHUB_SYNC_REQUIRE_APPROVAL`` holds a value that is not accepted.
-    """
-    return _parse_flag(REQUIRE_APPROVAL_ENV, os.environ.get(REQUIRE_APPROVAL_ENV))
 
 
 def automatic_resume_enabled() -> bool:
@@ -464,6 +492,70 @@ def health_min_workers(environ: Mapping[str, str] | None = None) -> int:
     return minimum
 
 
+class AdapterSettingsError(ValueError):
+    """An adapter file setting holds a value that is not accepted; the message names the variable, not the value."""
+
+
+def _adapter_limit(env: Mapping[str, str], name: str, default: int) -> int:
+    """Return the limit that the variable names, or the default when the variable is unset.
+
+    Raises:
+        AdapterSettingsError: the value is not a whole number from 1 to 999999999999.
+    """
+    value = env.get(name)
+    if value is None:
+        return default
+    limit = _whole_number(value.strip(), _ADAPTER_LIMIT_MAX_DIGITS)
+    if limit is None or not 1 <= limit <= ADAPTER_LIMIT_MAXIMUM:
+        msg = f"{name} must be a whole number from 1 to {ADAPTER_LIMIT_MAXIMUM}"
+        raise AdapterSettingsError(msg)
+    return limit
+
+
+def adapter_unpacked_max_bytes(environ: Mapping[str, str] | None = None) -> int:
+    """Return the largest size, in bytes, of the directory of one installed version.
+
+    Unset means the default of 256 MiB. An empty value is refused.
+
+    Raises:
+        AdapterSettingsError: the value is not a whole number from 1 to 999999999999.
+    """
+    env = os.environ if environ is None else environ
+    return _adapter_limit(env, ADAPTER_UNPACKED_MAX_BYTES_ENV, ADAPTER_UNPACKED_MAX_BYTES_DEFAULT)
+
+
+def adapter_max_members(environ: Mapping[str, str] | None = None) -> int:
+    """Return the largest number of files of the directory of one installed version.
+
+    Unset means the default of 40000. An empty value is refused.
+
+    Raises:
+        AdapterSettingsError: the value is not a whole number from 1 to 999999999999.
+    """
+    env = os.environ if environ is None else environ
+    return _adapter_limit(env, ADAPTER_MAX_MEMBERS_ENV, ADAPTER_MAX_MEMBERS_DEFAULT)
+
+
+def adapter_unpack_dir(environ: Mapping[str, str] | None = None) -> Path | None:
+    """Return the directory where a ``sync-worker`` unpacks an adapter file, or ``None`` when it is unset.
+
+    ``None`` means the scratch directory of the stage. The path is returned as written: it is not
+    resolved and the directory is not read, because the process that validates the value is not
+    always the process that unpacks.
+
+    Raises:
+        AdapterSettingsError: the value is empty, has a space at either end, or is not an absolute path.
+    """
+    env = os.environ if environ is None else environ
+    value = env.get(ADAPTER_UNPACK_DIR_ENV)
+    if value is None:
+        return None
+    if not value or value != value.strip() or not Path(value).is_absolute():
+        msg = f"{ADAPTER_UNPACK_DIR_ENV} must be an absolute path, with no space at either end"
+        raise AdapterSettingsError(msg)
+    return Path(value)
+
+
 def validate_settings() -> None:
     """Refuse to start the service when a setting holds a value that is not accepted.
 
@@ -473,8 +565,140 @@ def validate_settings() -> None:
     Raises:
         ValueError: A setting holds a value that is not accepted; the message names the variable.
     """
-    approval_required()
     automatic_resume_enabled()
     session_idle_seconds()
     health_check_timeout_seconds()
     health_min_workers()
+    adapter_unpacked_max_bytes()
+    adapter_max_members()
+    adapter_source_max_bytes()
+    runtime_package_indexes()
+
+
+def adapter_source_max_bytes(environ: Mapping[str, str] | None = None) -> int:
+    """Return the largest size, in bytes, of one source archive.
+
+    Unset means the default of 16 MiB. An empty value is refused.
+
+    Raises:
+        AdapterSettingsError: the value is not a whole number from 1 to 999999999999.
+    """
+    env = os.environ if environ is None else environ
+    return _adapter_limit(env, ADAPTER_SOURCE_MAX_BYTES_ENV, ADAPTER_SOURCE_MAX_BYTES_DEFAULT)
+
+
+def _set_value(env: Mapping[str, str], name: str) -> str | None:
+    """Return the value of a package index setting, or ``None`` when it is unset or holds only spaces."""
+    value = env.get(name)
+    return value if value is not None and value.strip() else None
+
+
+def _checked_index_address(name: str, address: str) -> str:
+    """Return ``address`` when it keeps the rules of a package index.
+
+    Raises:
+        AdapterSettingsError: the message names the variable and the rule, never the address.
+    """
+    refusal = index_address_refusal(address)
+    if refusal is not None:
+        msg = f"each address of {name} {refusal}"
+        raise AdapterSettingsError(msg)
+    return address
+
+
+def _netrc_entries(path: str, variable: str) -> dict[str, tuple[str | None, str | None]]:
+    """Return the ``login`` and the ``password`` of each ``machine`` entry of the netrc file, by host in lower case.
+
+    The ``default`` entry is left out: a password never goes to a host that the file does not name.
+
+    Raises:
+        AdapterSettingsError: the file does not exist, cannot be read, or is not a netrc file.
+    """
+    try:
+        parsed = netrc.netrc(path)
+    except (OSError, ValueError, netrc.NetrcParseError):
+        msg = f"{variable} names a file that does not exist, cannot be read or is not a netrc file"
+        raise AdapterSettingsError(msg) from None
+    entries: dict[str, tuple[str | None, str | None]] = {}
+    for host, (login, _account, password) in parsed.hosts.items():
+        if host == "default":
+            continue
+        entries.setdefault(host.lower(), (login or None, password or None))
+    return entries
+
+
+def runtime_package_indexes(environ: Mapping[str, str] | None = None) -> PackageIndexSetting:
+    """Return the package indexes of a sync worker and of the Sync API, with their user names and passwords.
+
+    ``INFRAHUB_SYNC_RUNTIME_INDEX_URL`` is the main index; empty or unset means the public Python
+    Package Index (T228). ``INFRAHUB_SYNC_RUNTIME_EXTRA_INDEX_URLS`` holds the additional indexes,
+    separated by spaces, in their order. ``INFRAHUB_SYNC_RUNTIME_NETRC_FILE`` names the optional
+    netrc file of the user names and passwords: each index takes the ``login`` and the ``password``
+    of the ``machine`` entry of its host, compared without regard to letter case; two indexes on one
+    host share one entry; the ``default`` entry is not used, and ``uv`` never reads the file.
+    A sync worker installs a version with these indexes, and the Sync API reads the metadata of
+    each locked wheel from them during an install (FR-065, FR-066, FR-068).
+
+    Raises:
+        AdapterSettingsError: an address is not HTTPS, holds a user, a password, a query or a
+            fragment, or is named twice, or the netrc file cannot be read. The message names the
+            variable, never its value.
+    """
+    env = os.environ if environ is None else environ
+    return _package_indexes(env, RUNTIME_INDEX_URL_ENV, RUNTIME_EXTRA_INDEX_URLS_ENV, RUNTIME_NETRC_FILE_ENV)
+
+
+def _package_indexes(env: Mapping[str, str], main_name: str, extra_name: str, netrc_name: str) -> PackageIndexSetting:
+    """Return the indexes that three variables of ``env`` name; see :func:`runtime_package_indexes`."""
+    main = _checked_index_address(main_name, _set_value(env, main_name) or PUBLIC_PACKAGE_INDEX)
+    additional = [
+        _checked_index_address(extra_name, address) for address in (_set_value(env, extra_name) or "").split()
+    ]
+    keys = [index_address_key(address) for address in (main, *additional)]
+    if len(set(keys)) != len(keys):
+        msg = f"{extra_name} names an address twice, or names the address of {main_name}"
+        raise AdapterSettingsError(msg)
+    netrc_file = _set_value(env, netrc_name)
+    entries = {} if netrc_file is None else _netrc_entries(netrc_file, netrc_name)
+
+    def index(address: str) -> PackageIndex:
+        host = (urlsplit(address).hostname or "").lower()
+        username, password = entries.get(host, (None, None))
+        return PackageIndex(address, username=username, password=password)
+
+    return PackageIndexSetting(index(main), tuple(index(address) for address in additional))
+
+
+@dataclass(frozen=True)
+class RuntimeNetwork:
+    """The network of a sync worker or of the Sync API: indexes, proxy variables and certificates (FR-068, FR-073a).
+
+    ``setting`` holds the package indexes with their user names and passwords. ``proxy`` holds
+    the proxy variables that the environment sets, unchanged. ``ca_bundle`` is the file of
+    certificates that ``install_custom_ca_bundle`` named in ``SSL_CERT_FILE``, or ``None``. No other
+    variable of the environment is part of it.
+    """
+
+    setting: PackageIndexSetting
+    proxy: Mapping[str, str] = field(default_factory=dict, repr=False)
+    ca_bundle: Path | None = None
+
+    @property
+    def secret_values(self) -> tuple[str, ...]:
+        """Return the passwords of the indexes and the secret parts of the proxy, for redaction."""
+        return (*self.setting.secret_values, *proxy_secret_values(self.proxy))
+
+
+def runtime_network(environ: Mapping[str, str] | None = None) -> RuntimeNetwork:
+    """Return the network settings of this sync worker or Sync API, read from its environment.
+
+    Raises:
+        AdapterSettingsError: a package index setting holds a value that is not accepted.
+    """
+    env = os.environ if environ is None else environ
+    bundle = env.get("SSL_CERT_FILE")
+    return RuntimeNetwork(
+        setting=runtime_package_indexes(env),
+        proxy=proxy_environment(env),
+        ca_bundle=Path(bundle) if bundle else None,
+    )

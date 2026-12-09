@@ -1,0 +1,95 @@
+{
+  "description": "The name of a new adapter source computed from its address (adapters-page-decision.md, 'The name of a new adapter source'). The CLI (tests/cli/test_adapter_source_names.py) and the web interface (frontend/src/domain/adapters.test.ts) both read this table, so their two implementations cannot drift.",
+  "examples": [
+    {
+      "address": "https://github.com/Acme/repo-x.git",
+      "taken": [],
+      "name": "acme-repo-x"
+    },
+    {
+      "address": "https://gitlab.com/acme/network/sync-adapters/",
+      "taken": [],
+      "name": "acme-sync-adapters"
+    },
+    {
+      "address": "https://github.com/opsmill/infrahub-sync-adapters",
+      "taken": [],
+      "name": "opsmill-infrahub-sync-adapters"
+    },
+    {
+      "address": "https://git.example.com/42net/Adapters_Repo.git",
+      "taken": [],
+      "name": "repo-42net-adapters-repo"
+    },
+    {
+      "address": "https://github.com/Acme/repo-x.git",
+      "taken": [
+        "acme-repo-x"
+      ],
+      "name": "acme-repo-x-2"
+    },
+    {
+      "address": "https://github.com/Acme/repo-x.git",
+      "taken": [
+        "acme-repo-x",
+        "acme-repo-x-2"
+      ],
+      "name": "acme-repo-x-3"
+    },
+    {
+      "address": "https://git.example.com/adapters/adapters.git",
+      "taken": [],
+      "name": "adapters"
+    },
+    {
+      "address": "https://git.example.com/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "taken": [],
+      "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-bbbbbbbbb"
+    },
+    {
+      "address": "https://git.example.com/",
+      "taken": [],
+      "name": ""
+    },
+    {
+      "address": "not an address",
+      "taken": [],
+      "name": ""
+    },
+    {
+      "address": "https://git.example.com/Café/Repo",
+      "taken": [],
+      "name": "caf-repo"
+    },
+    {
+      "address": "https://git.example.com/acme corp/repo",
+      "taken": [],
+      "name": "acme-corp-repo"
+    },
+    {
+      "address": "https://git.example.com/acme%20net/repo",
+      "taken": [],
+      "name": "acme-20net-repo"
+    },
+    {
+      "address": "https://git.example.com/acme/../repo",
+      "taken": [],
+      "name": "acme-repo"
+    },
+    {
+      "address": "https://git.example.com:99999/acme/repo",
+      "taken": [],
+      "name": ""
+    },
+    {
+      "address": "https://[::1/acme/repo",
+      "taken": [],
+      "name": ""
+    },
+    {
+      "address": "mailto:acme/repo",
+      "taken": [],
+      "name": ""
+    }
+  ]
+}

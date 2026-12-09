@@ -7,6 +7,7 @@ import { cn } from "tailwind-variants";
 import {
   configsQuery,
   describeScheduleError,
+  hasPermission,
   meQuery,
   nextStartsQuery,
   scheduleQuery,
@@ -23,7 +24,7 @@ import {
   TIMELINE_RUNS,
 } from "#/domain/schedule-page";
 import type { ActionAccess, ScheduleAction } from "#/domain/schedules";
-import { scheduleActions } from "#/domain/schedules";
+import { operationLabel, scheduleActions } from "#/domain/schedules";
 import { LINK } from "#/features/runs/form";
 import { formatAbsolute, useNow } from "#/lib/time";
 import { useDocumentTitle } from "#/lib/title";
@@ -268,6 +269,7 @@ export function SchedulePage({
                   <span className="tabular-nums">version {schedule.registry_version}</span>
                 </span>
               </li>
+              <li className="flex min-w-0 max-w-full">{operationLabel(schedule.operation)}</li>
               <li className="flex min-w-0 max-w-full">
                 <span className="[overflow-wrap:anywhere]">
                   Owner: <span className="text-foreground">{schedule.owner}</span>
@@ -312,7 +314,21 @@ export function SchedulePage({
           />
         </aside>
         <div className="min-w-0 lg:[grid-area:history]">
-          <ScheduleHistory scheduleId={scheduleId} includeAll={showAllEvents} />
+          {/* The history is read from `GET /events`, which only an administrator may list. */}
+          {hasPermission(me.data, "read-events") ? (
+            <ScheduleHistory scheduleId={scheduleId} includeAll={showAllEvents} />
+          ) : (
+            me.data && (
+              <section aria-labelledby="schedule-history" className="flex flex-col gap-3">
+                <h2 id="schedule-history" className="font-semibold">
+                  History
+                </h2>
+                <p className="text-foreground-muted text-sm">
+                  Only an administrator can view the history of a schedule.
+                </p>
+              </section>
+            )
+          )}
         </div>
         <aside
           aria-label="Settings and review branch"

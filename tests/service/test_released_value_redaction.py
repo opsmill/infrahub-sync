@@ -15,7 +15,7 @@ import contextvars
 import json
 import logging
 import threading
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 from uuid import NAMESPACE_URL, uuid5
 
@@ -216,7 +216,9 @@ class _Api:
         self.schedules = ScheduleService(
             projection, FakeOrchestration(), resolver, delivered_write_targets=(), secrets=resolver.secret_values
         )
-        self.app = create_app(self.service, resolver)
+        wired = create_app(self.service, resolver)
+        self.app = FastAPI(middleware=wired.user_middleware)
+        self.app.exception_handlers.update(wired.exception_handlers)
         self.client = TestClient(self.app, raise_server_exceptions=False)
         self.cipher, self.stored = _encrypted({"token": _TOKEN})
         # What the route saw inside the request; a test reads booleans from it only.
@@ -233,8 +235,7 @@ class _Api:
 
 
 @pytest.fixture
-def api(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> _Api:
-    monkeypatch.delenv("INFRAHUB_SYNC_REQUIRE_APPROVAL", raising=False)
+def api(tmp_path: Path) -> _Api:
     return _Api(tmp_path)
 
 
@@ -444,7 +445,7 @@ def _claimed_run(tmp_path: Path, run_id: str) -> tuple[ProductProjection, str]:
             registry_version=1,
             package_checksum="a" * 64,
             actor="owner",
-            started_at=datetime.now(timezone.utc),
+            started_at=datetime.now(UTC),
             phase="accepted",
             summary={"sync_name": "inventory"},
         )
@@ -463,7 +464,7 @@ def test_a_value_released_to_a_run_is_redacted_in_the_run_log_and_the_failure_ca
     projection, flow_run_id = _claimed_run(tmp_path, run_id)
     monkeypatch.setattr(service_flow, "_runtime", lambda: projection)
     monkeypatch.setattr(
-        service_flow, "_claim_current_execution", lambda _projection, _run_id: (flow_run_id, _WORKER_ID)
+        service_flow, "_claim_current_execution", lambda _projection, _run_id, _stage: (flow_run_id, _WORKER_ID)
     )
     monkeypatch.setattr(service_flow, "create_markdown_artifact", lambda **_kwargs: None)
     seen: dict[str, bool] = {}

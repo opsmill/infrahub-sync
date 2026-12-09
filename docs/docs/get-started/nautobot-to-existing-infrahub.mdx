@@ -1,0 +1,411 @@
+---
+title: Preview Nautobot data in an existing Infrahub
+---
+
+Preview the locations and devices from your existing Nautobot instance in an
+existing Infrahub. You will:
+
+- load two destination kinds, the Infrahub schema types that receive the data, into
+  an Infrahub branch. A branch holds changes apart from `main` until you merge them.
+- register a Sync configuration package.
+- review a saved plan: the list of creates, updates, and deletes that the Sync
+  service calculates and stores before it writes anything.
+
+This tutorial writes no inventory data. It ends with the saved plan. For a
+fresh local Infrahub and the public NetBox demo, follow the
+[local demo tutorial](../tutorials/netbox-demo-to-infrahub) instead.
+
+## Before you start
+
+- Complete [Start a Compose deployment](quickstart-compose.mdx) and confirm
+  that `/api/health` reports `healthy`.
+- Have Nautobot and Infrahub running, with API tokens for each. The worker
+  container must be able to reach both servers; the Docker host must also reach
+  Infrahub to load its schema.
+- Install the V3 `infrahub-sync` CLI on the Docker host; see
+  [Install the CLI](install.mdx#install-the-cli). Until version 3.0.0 is
+  published on PyPI, that section explains how to run each `infrahub-sync` command
+  through the deployment's `cli` service instead.
+- Have Python 3 with `venv` and `pip` on the Docker host for the separate
+  Infrahub schema tool.
+- Choose an Infrahub branch where you can load the example schema. Loading the
+  schema changes that branch's types; the later preview does not import data.
+  If `TestingSite` or `TestingDevice` already exists there with a different
+  definition, choose another suitable branch or adapt the schema and mapping
+  together before continuing.
+- Every Nautobot Location and Device you plan to sync needs a `status`, and
+  every Device needs a `role`, even though this tutorial's destination schema
+  does not map them. That is a Nautobot data requirement, not a `package.yml`
+  field, and a record missing either fails the run.
+
+Run all commands on the Docker host, from the deployment directory that holds
+`docker-compose.yml` and `.env`.
+
+The two YAML files have different purposes:
+
+- `schema.yml` defines the types and fields in Infrahub. Load it with
+  `infrahubctl`.
+- `package.yml` declares the Sync source, destination, mappings, and the names of the
+  stored credentials. Register it with the `infrahub-sync` CLI.
+
+## Measured scenario
+
+The measured run used Nautobot 2.4.41 with `depth: 1` and Infrahub 1.10.6. It
+verified five devices and their location/model relationships, matching this
+tutorial's sites-and-devices mapping. Saved run records survived deployment
+restart. These measurements do not establish compatibility with other server
+versions.
+
+`depth: 1` requests nested objects. Without it, Nautobot 2.4.41 returns a
+shallow `device_type` reference and the required `device_type.model` field is
+missing.
+
+## Set Nautobot and Infrahub credentials
+
+Have the source token and the destination token at hand. Do not write them in `.env` or in
+`package.yml`. In
+[Store the credentials and register the package](#store-the-credentials-and-register-the-package),
+an administrator stores each one in the Sync API as a stored credential:
+
+- `nautobot-token`: the Nautobot API token.
+- `infrahub-token`: the Infrahub API token.
+
+Paste the Nautobot API token exactly as issued under your user profile's API
+tokens; it has no special prefix like a NetBox token. For Infrahub, use an API
+token created under your account settings; a login password does not work here.
+Use source credentials that can read the mapped objects and an Infrahub token
+that can load schema and read those destination kinds on your chosen branch.
+
+Do not change the Sync API credentials you generated for the deployment. The CLI uses them to
+contact Sync; the stored credential `infrahub-token` authenticates to the destination Infrahub.
+Do not run `source .env`: that file contains the deployment's
+internal credentials.
+
+## Prepare the destination schema
+
+Save the following as `schema.yml` in the deployment directory. Each device
+has a name, model, serial number, and a relationship to its site. This example
+requires unique site names and unique device names in the mapped data.
+
+```yaml
+version: '1.0'
+nodes:
+  - name: Site
+    namespace: Testing
+    human_friendly_id: [name__value]
+    uniqueness_constraints: [[name__value]]
+    attributes:
+      - name: name
+        kind: Text
+        optional: false
+  - name: Device
+    namespace: Testing
+    human_friendly_id: [name__value]
+    uniqueness_constraints: [[name__value]]
+    attributes:
+      - name: name
+        kind: Text
+        optional: false
+      - name: model
+        kind: Text
+        optional: false
+      - name: serial
+        kind: Text
+        optional: false
+    relationships:
+      - name: site
+        peer: TestingSite
+        kind: Attribute
+        cardinality: one
+        optional: false
+```
+
+Install the Infrahub SDK's schema tool in a host virtual environment:
+
+```sh
+python3 -m venv .schema-tools
+.schema-tools/bin/python -m pip install 'infrahub-sdk[ctl]'
+.schema-tools/bin/infrahubctl version
+```
+
+The version command must complete successfully before you continue. Replace
+`https://infrahub.example.invalid` below with the address the **Docker host**
+uses to reach Infrahub. Each block of commands in parentheses asks for the
+destination token and does not echo it. These environment settings apply only
+inside the parentheses.
+
+```sh
+(
+  export INFRAHUB_ADDRESS="https://infrahub.example.invalid"
+  printf 'Infrahub API token: ' >&2
+  IFS= read -rs INFRAHUB_API_TOKEN && export INFRAHUB_API_TOKEN
+  .schema-tools/bin/infrahubctl branch list
+)
+```
+
+Choose a branch from the list and replace `BRANCH_NAME` in every remaining
+command with its name. If you need a new branch, run
+`.schema-tools/bin/infrahubctl branch create BRANCH_NAME` inside the same scoped
+environment block before loading the schema.
+
+```sh
+(
+  export INFRAHUB_ADDRESS="https://infrahub.example.invalid"
+  printf 'Infrahub API token: ' >&2
+  IFS= read -rs INFRAHUB_API_TOKEN && export INFRAHUB_API_TOKEN
+  .schema-tools/bin/infrahubctl schema load schema.yml --branch BRANCH_NAME
+)
+```
+
+Continue only after the schema load succeeds. In Infrahub, select that branch and inspect
+its schema: `TestingSite` and `TestingDevice` must exist, with
+`TestingDevice.site` referencing `TestingSite`. Resolve schema errors before
+continuing. Registering a Sync package does not load this schema.
+
+## Create and edit package.yml
+
+Nautobot uses locations and different relationship fields from the NetBox
+tutorial's example, so create `package.yml` in the deployment directory with this
+complete Nautobot mapping:
+
+```yaml
+---
+# Map Nautobot locations and devices to TestingSite and TestingDevice in Infrahub.
+# Replace both URLs and provide the matching destination schema before registration.
+# The blocks name the stored credentials nautobot-token and infrahub-token.
+# An administrator creates both in the Sync API before registration.
+format_version: 1
+configuration:
+  name: my-nautobot-evaluation
+  source:
+    name: nautobot
+    credential: nautobot-token
+    settings:
+      url: https://nautobot.example.invalid
+      depth: 1
+  destination:
+    name: infrahub
+    credential: infrahub-token
+    settings:
+      url: https://infrahub.example.invalid
+  schema_mapping:
+    - name: TestingSite
+      mapping: dcim.locations
+      identifiers: [name]
+      fields:
+        - name: name
+          mapping: name
+    - name: TestingDevice
+      mapping: dcim.devices
+      identifiers: [name]
+      fields:
+        - name: name
+          mapping: name
+        - name: model
+          mapping: device_type.model
+        - name: serial
+          mapping: serial
+        - name: site
+          mapping: location
+          reference: TestingSite
+```
+
+This mapping sends every Nautobot location to `TestingSite`, whatever its `location_type`.
+To import only one type, add a `filters` entry on the `TestingSite` mapping — see the
+[Schema mapping reference](../reference/schema-mapping.mdx). If you do, every location that a
+mapped device points to through `location` must still pass that same filter: `TestingDevice`
+resolves `site` from `TestingSite`, so a device whose location is filtered out has no site to
+resolve against, and planning fails.
+
+Before registering `package.yml`:
+
+- Replace both URLs with addresses the **worker container** can reach.
+  `localhost` and `127.0.0.1` inside the worker refer to that container.
+  The destination must be the same Infrahub instance where you loaded the
+  schema, even if the host uses a different address to reach it.
+- Keep the two `credential` keys and write no `token` in `settings`; the token values
+  belong in the stored credentials.
+- Keep the mapping's destination kinds and fields consistent with `schema.yml`.
+- Keep `depth: 1` so the source response includes nested values such as
+  `device_type.model`.
+
+The mapping includes locations and devices only. It does not import IP addressing
+or interfaces. Source devices need the mapped name, model, serial, and
+location relationship; review source data before expecting a complete preview.
+
+## Store the credentials and register the package
+
+Check that the deployment is ready:
+
+```sh
+curl -s http://127.0.0.1:8001/api/health
+```
+
+Continue only when the `/api/health` response shows `status` as `healthy`.
+
+The commands below use the `infrahub-sync` CLI on your machine; see
+[Connect the CLI to the Sync API](../plan-and-apply/running-a-sync.mdx#connect-the-cli-to-the-sync-api).
+Point it at this deployment, from the directory that holds `.env`:
+
+```sh
+export INFRAHUB_SYNC_API_URL=http://127.0.0.1:8001
+export INFRAHUB_SYNC_API_TOKEN="$(sed -n 's/^INFRAHUB_SYNC_API_TOKEN=//p' .env)"
+```
+
+The same commands also run from the deployment's `cli` service, as
+`docker compose run --rm --no-deps -T cli <command>`. A command that reads
+`package.yml` then needs the file mounted into the container; see
+[Registering a package](../deploy/install/compose-deployment.mdx#registering-a-package).
+
+Store the two tokens, signed in as an administrator. Each command asks for the token and does
+not echo it. No service restarts, and the worker gets the values from the Sync API for each run:
+
+```sh
+infrahub-sync credentials create nautobot-token
+infrahub-sync credentials create infrahub-token
+```
+
+From the `cli` service, send each token on standard input with `--token-stdin` instead, because
+`-T` gives the command no terminal to ask on.
+[Manage stored credentials](../integrations/credentials.mdx) describes these commands.
+
+The Sync API must hold an active version of the Nautobot adapter: the Nautobot adapter is not part of
+the Sync package or the Sync image. An Adapter Manager or an administrator installs a version from an adapter source with
+`infrahub-sync adapters install`, which makes it active. `infrahub-sync adapters list` shows the active version. Without
+one, the Sync API refuses the registration of the Nautobot package with the finding
+`missing-adapter`. See [Nautobot adapter](../integrations/nautobot.mdx#requirements) and
+[Manage adapter versions](../integrations/managing-adapters.mdx).
+
+Register your package. Registration refuses a package that names a stored credential that does
+not exist:
+
+```sh
+infrahub-sync configs register package.yml --reason 'register Nautobot first preview'
+```
+
+Sync stores the declared package, and the CLI prints `config_id` and
+`registry_version`. Record both; replace `CONFIG_ID` and `VERSION` below with
+those values.
+
+## Validate the configuration
+
+```sh
+infrahub-sync configs validate CONFIG_ID VERSION
+```
+
+Read `total_findings` and every `finding` line. If `next_offset` is not `<none>`,
+repeat with `--offset` set to that value to read the remaining findings. Resolve
+findings with `severity=error` before planning; a zero command exit alone does
+not mean the report contains no errors.
+
+This checks the registered package's declared content. It does not test source
+credentials, connectivity, or the live destination schema. The preview below
+performs the reads against both servers.
+
+If you edit `package.yml` after registration, register a new immutable version:
+
+```sh
+infrahub-sync configs version CONFIG_ID package.yml --reason 'correct first-preview package'
+```
+
+Use the returned `registry_version` as `VERSION`, then validate it again.
+
+## Preview and review the changes
+
+Use the same `BRANCH_NAME` where you loaded the schema:
+
+```sh
+infrahub-sync plan --config-id CONFIG_ID --version VERSION \
+  --branch BRANCH_NAME --reason 'preview Nautobot locations and devices'
+```
+
+The worker reads Nautobot and Infrahub and saves a plan. The CLI waits by default,
+then prints `run_id`, `plan_checksum`, `checksum_ok`, and operation counts.
+Record the run ID and inspect the complete plan:
+
+```sh
+infrahub-sync runs plan RUN_ID --detail
+```
+
+Expect `checksum_ok: true` and operations for `TestingSite` and `TestingDevice`.
+On a destination with no objects of those kinds, expect creates for the mapped
+source records. Counts depend on your source data. Check device names,
+model and serial values, and each device's site relationship. An empty plan
+can mean the source is empty or the destination already matches it; confirm
+which case applies.
+
+The preview does not create, update, or delete inventory objects in Infrahub.
+Against an existing destination, the plan can include updates and recorded
+deletes as well as creates; review every unexpected operation before proceeding.
+
+If the run fails, the CLI's own error output includes `run_id`; use that value
+to inspect the run's record:
+
+```sh
+infrahub-sync runs show RUN_ID
+infrahub-sync runs results RUN_ID
+```
+
+`runs show` reports the run's status and Prefect execution ID (`flow_run_id`).
+`runs results` prints saved failure evidence, including the stage and error types.
+The saved evidence omits exception messages. For more detail, inspect the
+[worker logs](../deploy/install/compose-deployment#logs):
+
+```sh
+docker compose logs --no-color --tail 200 sync-worker
+```
+
+Find the `flow_run_id` from `runs show` in the logs to identify the Prefect
+flow-run name. Read the messages for that name. If they report a source connection
+failure, check the source URL and reachability from the worker container. Correct the cause before creating another preview. To replace a
+token, run `infrahub-sync credentials set <name>`; after package edits, register and validate the new version.
+
+## Continue
+
+You now have a registered configuration and a saved preview to review. To apply a plan you
+reviewed, and for deployment maintenance, see the
+[Compose operator sequence](../deploy/install/compose-deployment#the-operator-sequence) and
+[Operate a Compose deployment](../deploy/observe/day-2-operations.mdx).
+
+The following notes concern larger mappings beyond this first preview.
+
+## Nautobot-specific schema notes
+
+- Nautobot 2.x has no `Site` model. Its equivalent is `dcim.locations`, where
+  each Location has a `location_type` such as `Site`.
+- A device's source relationship is `location`, not `site`; the mapping writes
+  it into the destination's `TestingDevice.site` field.
+- Every Nautobot Location and Device needs a `status`, and every Device needs a
+  `role`, even though this destination schema does not map them. That is a
+  Nautobot data requirement, not a `package.yml` field.
+
+## If you map Nautobot IP addressing
+
+Nautobot 2.0 and later has a native IPAM namespace object
+(`ipam.namespaces`). Map it directly into the prefix identity and into an
+address identity through its prefix: `InfraPrefix` is identified by
+`["prefix", "ip_namespace"]`, while `InfraIPAddress` is identified by
+`["address", "ip_prefix"]`. Do not derive a Nautobot namespace from a VRF
+name: native namespaces already separate data, and VRF-name keys can merge two
+namespaces whose VRFs share a name.
+
+See the [schema mapping reference](../reference/schema-mapping.mdx),
+[migration guidance](../guides/migrate-from-netbox-nautobot.mdx), and the [full
+Nautobot v2 example](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/examples/nautobot-v2_to_infrahub/config.yml).
+
+## Recorded deletes when mapping namespaces
+
+In the measured run, the source supplied `Global` and `a4-ns-blue` while the
+destination also contained its built-in `default`. The first plan recorded 17
+creates and one delete of `default`. Apply created the intended objects and left
+the built-in namespace unchanged in identifier, name, and description. The second plan contained
+zero creates, zero updates, and the same single recorded delete. A plan now leaves out
+the deletes of nodes that Infrahub creates itself, such as `default`, as
+[ADR 0047](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/dev/adr/0047-a-plan-leaves-out-the-deletes-of-nodes-that-infrahub-creates-itself.md)
+describes, so a plan of this configuration no longer records that delete.
+
+Under the saved-plan contract, other destination-only objects are still recorded
+as deletes, and apply never executes them. Review the identity of each recorded
+delete and verify the destination. A plan of this configuration is expected to hold
+no delete, so treat any recorded delete, create or update on a second plan as a
+change to investigate.

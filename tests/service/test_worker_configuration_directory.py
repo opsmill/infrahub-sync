@@ -8,7 +8,7 @@ anything.
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -26,6 +26,9 @@ from tests.service.execution_fixtures import serve_released_credentials
 
 if TYPE_CHECKING:
     from infrahub_sync.product_store import ProductProjection
+
+# NetBox is only the example source here; the loading step is not under test (tests/conftest.py).
+pytestmark = pytest.mark.usefixtures("netbox_runs_without_adapter_row")
 
 CONFIG_DIR_ENV = "INFRAHUB_SYNC_CONFIG_DIRECTORY"
 
@@ -45,7 +48,7 @@ def _registered_run(cache: Path, run_id: str) -> tuple[ProductProjection, tuple[
             registry_version=binding[1],
             package_checksum=binding[2],
             actor="owner",
-            started_at=datetime.now(timezone.utc),
+            started_at=datetime.now(UTC),
             phase="accepted",
         )
     )

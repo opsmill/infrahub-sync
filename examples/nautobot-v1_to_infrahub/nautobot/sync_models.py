@@ -2,14 +2,26 @@ from __future__ import annotations
 
 from typing import Any
 
-from infrahub_sync.adapters.nautobot import NautobotModel
+from infrahub_sync.plugin_loader import PluginLoader
+
+# Load model class dynamically at runtime (honor adapters_path, safe fallback)
+try:
+    _loader = PluginLoader.from_env_and_args(adapter_paths=[])
+
+    _spec = "nautobot"
+
+    _ModelBaseClass = _loader.resolve(_spec, default_class_candidates=("Model",))
+except Exception:
+    # Fallback: use DiffSyncModel to avoid import-time failure
+    from diffsync import DiffSyncModel as _FallbackModel
+
+    _ModelBaseClass = _FallbackModel
+
 
 # -------------------------------------------------------
 # Generated file - do not edit.
 # -------------------------------------------------------
-
-
-class CoreStandardGroup(NautobotModel):
+class CoreStandardGroup(_ModelBaseClass):
     _modelname = "CoreStandardGroup"
     _identifiers = ("name",)
     _attributes = ("description",)
@@ -20,7 +32,7 @@ class CoreStandardGroup(NautobotModel):
     local_data: Any | None = None
 
 
-class BuiltinTag(NautobotModel):
+class BuiltinTag(_ModelBaseClass):
     _modelname = "BuiltinTag"
     _identifiers = ("name",)
     _attributes = ("description",)
@@ -31,7 +43,7 @@ class BuiltinTag(NautobotModel):
     local_data: Any | None = None
 
 
-class InfraAutonomousSystem(NautobotModel):
+class InfraAutonomousSystem(_ModelBaseClass):
     _modelname = "InfraAutonomousSystem"
     _identifiers = ("name",)
     _attributes = ("organization", "description")
@@ -44,7 +56,7 @@ class InfraAutonomousSystem(NautobotModel):
     local_data: Any | None = None
 
 
-class InfraCircuit(NautobotModel):
+class InfraCircuit(_ModelBaseClass):
     _modelname = "InfraCircuit"
     _identifiers = ("circuit_id",)
     _attributes = ("provider", "type", "tags", "description", "vendor_id")
@@ -59,7 +71,7 @@ class InfraCircuit(NautobotModel):
     local_data: Any | None = None
 
 
-class InfraDevice(NautobotModel):
+class InfraDevice(_ModelBaseClass):
     _modelname = "InfraDevice"
     _identifiers = ("location", "organization", "name")
     _attributes = (
@@ -86,7 +98,7 @@ class InfraDevice(NautobotModel):
     local_data: Any | None = None
 
 
-class InfraFrontPort(NautobotModel):
+class InfraFrontPort(_ModelBaseClass):
     _modelname = "InfraFrontPort"
     _identifiers = ("name", "device")
     _attributes = ("rear_port", "description", "port_type")
@@ -100,7 +112,7 @@ class InfraFrontPort(NautobotModel):
     local_data: Any | None = None
 
 
-class InfraIPAddress(NautobotModel):
+class InfraIPAddress(_ModelBaseClass):
     _modelname = "InfraIPAddress"
     _identifiers = ("address", "vrf")
     _attributes = ("organization", "role", "description")
@@ -114,7 +126,7 @@ class InfraIPAddress(NautobotModel):
     local_data: Any | None = None
 
 
-class InfraInterfaceL2L3(NautobotModel):
+class InfraInterfaceL2L3(_ModelBaseClass):
     _modelname = "InfraInterfaceL2L3"
     _identifiers = ("name", "device")
     _attributes = (
@@ -141,7 +153,7 @@ class InfraInterfaceL2L3(NautobotModel):
     local_data: Any | None = None
 
 
-class InfraPlatform(NautobotModel):
+class InfraPlatform(_ModelBaseClass):
     _modelname = "InfraPlatform"
     _identifiers = ("name", "manufacturer")
     _attributes = ("description", "napalm_driver")
@@ -154,7 +166,7 @@ class InfraPlatform(NautobotModel):
     local_data: Any | None = None
 
 
-class InfraPrefix(NautobotModel):
+class InfraPrefix(_ModelBaseClass):
     _modelname = "InfraPrefix"
     _identifiers = ("prefix", "vrf", "organization")
     _attributes = ("role", "vlan", "description")
@@ -169,7 +181,7 @@ class InfraPrefix(NautobotModel):
     local_data: Any | None = None
 
 
-class InfraProviderNetwork(NautobotModel):
+class InfraProviderNetwork(_ModelBaseClass):
     _modelname = "InfraProviderNetwork"
     _identifiers = ("name",)
     _attributes = ("provider", "tags", "description", "vendor_id")
@@ -183,7 +195,7 @@ class InfraProviderNetwork(NautobotModel):
     local_data: Any | None = None
 
 
-class InfraRack(NautobotModel):
+class InfraRack(_ModelBaseClass):
     _modelname = "InfraRack"
     _identifiers = ("name",)
     _attributes = (
@@ -208,7 +220,7 @@ class InfraRack(NautobotModel):
     local_data: Any | None = None
 
 
-class InfraRearPort(NautobotModel):
+class InfraRearPort(_ModelBaseClass):
     _modelname = "InfraRearPort"
     _identifiers = ("name", "device")
     _attributes = ("description", "port_type")
@@ -221,7 +233,7 @@ class InfraRearPort(NautobotModel):
     local_data: Any | None = None
 
 
-class InfraRouteTarget(NautobotModel):
+class InfraRouteTarget(_ModelBaseClass):
     _modelname = "InfraRouteTarget"
     _identifiers = ("name", "organization")
     _attributes = ("description",)
@@ -233,13 +245,14 @@ class InfraRouteTarget(NautobotModel):
     local_data: Any | None = None
 
 
-class InfraVLAN(NautobotModel):
+class InfraVLAN(_ModelBaseClass):
     _modelname = "InfraVLAN"
     _identifiers = ("name", "vlan_id", "location", "organization")
     _attributes = ("role", "vlan_group", "description")
     name: str
     description: str | None = None
     vlan_id: int
+    location: str | None = None
     organization: str | None = None
     role: str | None = None
     vlan_group: str | None = None
@@ -248,7 +261,7 @@ class InfraVLAN(NautobotModel):
     local_data: Any | None = None
 
 
-class InfraVRF(NautobotModel):
+class InfraVRF(_ModelBaseClass):
     _modelname = "InfraVRF"
     _identifiers = ("name",)
     _attributes = ("organization", "import_rt", "export_rt", "description", "vrf_rd")
@@ -263,7 +276,7 @@ class InfraVRF(NautobotModel):
     local_data: Any | None = None
 
 
-class LocationGeneric(NautobotModel):
+class LocationGeneric(_ModelBaseClass):
     _modelname = "LocationGeneric"
     _identifiers = ("name",)
     _attributes = ("organization", "location_type", "description", "type")
@@ -277,7 +290,7 @@ class LocationGeneric(NautobotModel):
     local_data: Any | None = None
 
 
-class RoleGeneric(NautobotModel):
+class RoleGeneric(_ModelBaseClass):
     _modelname = "RoleGeneric"
     _identifiers = ("name",)
     _attributes = ("description",)
@@ -288,7 +301,7 @@ class RoleGeneric(NautobotModel):
     local_data: Any | None = None
 
 
-class StatusGeneric(NautobotModel):
+class StatusGeneric(_ModelBaseClass):
     _modelname = "StatusGeneric"
     _identifiers = ("name",)
     _attributes = ("label", "description")
@@ -300,7 +313,7 @@ class StatusGeneric(NautobotModel):
     local_data: Any | None = None
 
 
-class ChoiceCircuitType(NautobotModel):
+class ChoiceCircuitType(_ModelBaseClass):
     _modelname = "ChoiceCircuitType"
     _identifiers = ("name",)
     _attributes = ("description",)
@@ -311,7 +324,7 @@ class ChoiceCircuitType(NautobotModel):
     local_data: Any | None = None
 
 
-class ChoiceDeviceType(NautobotModel):
+class ChoiceDeviceType(_ModelBaseClass):
     _modelname = "ChoiceDeviceType"
     _identifiers = ("name", "manufacturer")
     _attributes = ("tags", "part_number", "height", "full_depth")
@@ -326,7 +339,7 @@ class ChoiceDeviceType(NautobotModel):
     local_data: Any | None = None
 
 
-class ChoiceLocationType(NautobotModel):
+class ChoiceLocationType(_ModelBaseClass):
     _modelname = "ChoiceLocationType"
     _identifiers = ("name",)
     _attributes = ("description",)

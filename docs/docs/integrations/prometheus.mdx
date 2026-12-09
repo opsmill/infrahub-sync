@@ -1,0 +1,269 @@
+---
+title: Prometheus adapter
+---
+
+The `prometheus` adapter reads metric samples from a Prometheus exporter or from a Prometheus
+server, so that a sync can create and update Infrahub nodes from the labels and values of those
+samples. For example, from `node_exporter` you can build an inventory of the hosts that run it,
+with their network interfaces, file systems and disks.
+
+{/* TODO: confirm with the product owner why teams sync Prometheus data into Infrahub. The host inventory above is a recommendation based on the `node_exporter` example; no source states it. */}
+
+## Scrape mode and API mode
+
+The adapter reads samples in one of two modes, which you choose with the `mode` setting:
+
+- **Scrape mode**, the default: the adapter reads one exporter endpoint, such as `/metrics` on a
+  host that runs `node_exporter`. Every metric that the endpoint publishes is available to the
+  mapping, and every sample comes from that one target.
+- **API mode**: the adapter sends PromQL instant queries to a Prometheus server. You get data from
+  every target that the server scrapes, but only through the queries that you list under
+  `promql.resources`. Each query must return a vector or a scalar.
+
+Each sync configuration has one `url`. To read several exporters, use API mode, or register one
+sync configuration for each exporter.
+
+## Direction
+
+The declaration of version 1.0.1 allows the adapter only as the source of a sync configuration.
+When you register a sync configuration whose destination is `prometheus`, the Sync API refuses it
+with the finding `adapter-role-mismatch`.
+
+## Requirements
+
+- **An active version of the adapter.** The Sync image does not include the `prometheus` adapter.
+  An Adapter Manager or an administrator installs it from the `opsmill/infrahub-sync-adapters`
+  repository. Until the adapter has an active version, the Sync API refuses to register a sync
+  configuration whose source is `prometheus`, with `missing-adapter`, and a run of such a sync
+  configuration fails with `adapter-not-installed`.
+
+  {/* TODO(release): confirm the tag name of this adapter version in opsmill/infrahub-sync-adapters */}
+
+  ```bash
+  infrahub-sync adapters sources create opsmill --address https://github.com/opsmill/infrahub-sync-adapters --public
+  infrahub-sync adapters install --source opsmill --ref prometheus/v1.0.1 --directory adapters/prometheus
+  ```
+
+  The first command records the repository as an adapter source, once per deployment. On the
+  "Adapters" page of the web interface, "Add the OpsMill repository" records the same repository
+  under a name of its own; give that name to `--source`. See
+  [Manage adapter versions](./managing-adapters.mdx#install-an-adapter-version) for what an install
+  checks.
+- **No extra library.** The adapter parses the Prometheus text format with `prometheus-client`,
+  which Infrahub Sync already provides.
+- **A network path from the sync worker.** The worker opens the connection to the exporter or the
+  Prometheus server, so `url` must be an address that the worker reaches. On a Compose deployment
+  the worker runs in a container, where `localhost` is the worker container itself.
+- **A trusted certificate**, when the endpoint uses HTTPS with a certificate from a private
+  certificate authority. Add the authority to `INFRAHUB_SYNC_CA_CERTIFICATES`, as described in
+  [Use custom CA certificates](../deploy/install/private-ca.mdx).
+
+## Stored credential
+
+The stored credential that the source block names depends on `auth_method`:
+
+| `auth_method` | Fields of the stored credential | What the adapter sends |
+| --- | --- | --- |
+| `none` (default) | No credential. Do not name one. | No authentication |
+| `basic` | `username` and `password` | HTTP basic authentication |
+| `bearer` | `token` | `Authorization: Bearer <token>` |
+
+A source block that names a credential while `auth_method` is `none` is reported with
+`credential-not-used`. To create the credential, see
+[Manage stored credentials](./credentials.mdx#create-a-credential).
+
+## Example sync configuration
+
+In scrape mode, the source block names the exporter and its endpoint:
+
+```yaml
+format_version: 1
+configuration:
+  name: from-node-exporter
+  source:
+    name: prometheus
+    settings:
+      mode: scrape
+      url: "http://host1.example.com:9100"
+      endpoint: "/metrics"
+  destination:
+    name: infrahub
+    credential: infrahub-token
+    settings:
+      url: "http://infrahub-server:8000"
+  schema_mapping: []  # see "Map metric samples to Infrahub nodes"
+```
+
+In API mode, each key under `promql.resources` is a resource name that you choose, and its value is
+the PromQL query. The mapping refers to the resource name, not to the query:
+
+```yaml
+  source:
+    name: prometheus
+    credential: prometheus-token
+    settings:
+      mode: api
+      url: "https://prometheus.example.com:9090"
+      auth_method: bearer
+      promql:
+        resources:
+          node_uname_info: 'node_uname_info'
+          node_cpu_idle_count: 'count(node_cpu_seconds_total{mode="idle"}) by (instance)'
+```
+
+The complete scrape-mode example, with its mapping and the Infrahub schema it expects, is
+[`examples/prometheus_to_infrahub (node_exporter)/package.yml`](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/examples/prometheus_to_infrahub%20(node_exporter)/package.yml).
+Load its `schema.yml` into Infrahub first. Its `package.yml` sets `url: "http://localhost:9100"` and
+names no Infrahub credential: change both before you register it.
+
+## Settings
+
+| Setting | Default | Description |
+| --- | --- | --- |
+| `mode` | `scrape` | `scrape` or `api`. |
+| `url` | none, required | Absolute `http` or `https` address of the exporter or the Prometheus server, without a user name, a password or a query string. |
+| `endpoint` | `/metrics` in scrape mode, `/api/v1/query` in API mode | Relative path of the request, without a query string. |
+| `timeout` | `10` | Time limit of each request, in seconds. |
+| `verify_ssl` | `true` | Whether the adapter checks the server's certificate. |
+| `auth_method` | `none` | `none`, `basic` or `bearer`. See [Stored credential](#stored-credential). |
+| `promql.resources` | none | API mode only. A mapping of resource names to PromQL queries. |
+
+The Sync API refuses to register a source block with any other setting (`undeclared-setting`), or
+with `username`, `password` or `token` written in `settings` (`inline-credential-value`).
+
+## Map metric samples to Infrahub nodes
+
+Each sample becomes one record. In a schema mapping entry, `mapping` names the metric (scrape mode)
+or the resource name (API mode) whose samples the entry maps. In a field, `mapping` takes one of these
+paths:
+
+| Path | Value |
+| --- | --- |
+| `labels.<name>` | The value of one label, such as `labels.nodename` |
+| `value` | The sample value, as a floating-point number |
+| `timestamp` | The sample timestamp, when the source gives one |
+| `help`, `type` | The help text and the metric type |
+| `__metric__` | The metric name; in API mode, the resource name when the result has no `__name__` label |
+
+Infrahub Sync identifies each record by its metric name and its sorted labels. This entry from the
+repository example maps each `node_uname_info` sample to a virtual machine node:
+
+```yaml
+schema_mapping:
+  - name: VirtualizationVirtualMachine
+    mapping: node_uname_info
+    identifiers: ["name"]
+    fields:
+      - name: name
+        mapping: labels.nodename
+      - name: os_name
+        mapping: labels.sysname
+      - name: os_kernel
+        mapping: labels.release
+```
+
+Choose labels and values that change rarely. When you map an attribute from a value that changes on
+every scrape, such as free memory, every plan records an update for it. When a sample is no longer
+published, the plan records a delete, which `apply` does not execute. See
+[Validating a mapping](../reference/schema-mapping.mdx#validating-a-mapping).
+
+### Join another metric with `lookup()`
+
+Use `lookup()` in a `transforms` expression to read a value from another metric. Its arguments are
+`lookup(metric, match_path, value_path, default)`:
+
+| Argument | Description |
+| --- | --- |
+| `metric` | The metric or resource name to read from. |
+| `match_path` | A dotted path, such as `labels.device`, that the current record and the other metric both have. The adapter uses the sample whose value at that path equals the current record's value. |
+| `value_path` | The path to read from that sample, such as `value` or `labels.address`. |
+| `default` | The value returned when no sample matches. Always pass it; see [Limits](#limits). |
+
+This entry sets each interface's operational status from `node_network_up`, matched on the
+`device` label:
+
+```yaml
+  - name: VirtualizationVMNetworkInterface
+    mapping: node_network_mtu_bytes
+    identifiers: ["virtual_machine", "name"]
+    fields:
+      - name: virtual_machine
+        mapping: vm_name
+      - name: name
+        mapping: labels.device
+      - name: mtu
+        mapping: value
+      - name: operational_status
+        mapping: op_status
+    transforms:
+      - field: vm_name
+        expression: "{{ lookup('node_uname_info', {}, 'labels.nodename', 'unknown') }}"
+      - field: op_status
+        expression: "{{ 'up' if (lookup('node_network_up', 'labels.device', 'value', 0) | float) > 0 else 'down' }}"
+```
+
+An empty `match_path` (`{}`, `''` or `'*'`) returns the first sample of the metric without
+comparing it with the current record. The `vm_name` transform above is correct only because a
+scrape-mode sync reads one target, so `node_uname_info` has one sample. Where the samples come
+from several targets, as in API mode, `lookup()` with an empty `match_path` returns the first
+target's value for every record. Match on a label that identifies the target instead, and check
+that your query keeps it: the result of an aggregating query has only the labels that its `by`
+clause names.
+
+## Limits
+
+- `lookup()` with a `match_path` and no `default` returns the text `None` when no sample matches,
+  and `or` in the expression does not replace it. Always pass a `default`.
+- With a `match_path` that has no dot, such as `'device'`, `lookup()` compares the label
+  `dialer_name`, not the label you named. Always write the full path, such as `'labels.device'`.
+- When several samples of a metric have the same value at `match_path`, `lookup()` uses the last
+  one. A `device` label repeats across targets, so join interfaces in scrape mode, one target per
+  sync configuration.
+- In scrape mode, `help` and `type` are empty for samples whose name differs from the metric name
+  in the `# HELP` and `# TYPE` lines: counter samples that end in `_total`, and the `_bucket`,
+  `_sum` and `_count` samples of histograms and summaries. No setting changes this.
+- In API mode, `help` is empty and `type` is `vector` on every record.
+- `value` is always a floating-point number: an MTU of 1500 is `1500.0`.
+  {/* TODO: confirm with the adapter owner whether an Infrahub Number attribute accepts 1500.0, and whether a plan shows a change on every sync. */}
+- `url` and `endpoint` cannot hold a query string, so the adapter sends no query parameters in a
+  scrape.
+- A run fails when a field maps a list attribute with a plain `mapping`.
+- The values `false`, `0`, `""` and `[]` are kept, not dropped.
+
+## Troubleshooting
+
+At registration:
+
+- `undeclared-setting`: a setting not in [Settings](#settings), such as `headers` or `params`. Remove it.
+- `inline-credential-value`: `username`, `password` or `token` in `settings`. Move the value to a
+  stored credential.
+- `endpoint-not-absolute` for `url`, or `endpoint-not-relative` for `endpoint`: give `url` with its
+  `http://` or `https://` scheme, and `endpoint` as a path only.
+- `credential-not-used`: the source block names a credential while `auth_method` is `none`.
+- `missing-adapter`: the adapter has no active version. See [Requirements](#requirements).
+
+When a plan runs, the run fails with one of these messages:
+
+- `Prometheus 'url' must be specified`: the source block has no `url`.
+- `Unknown mode '<mode>'. Use 'scrape' or 'api'.`: correct `mode`.
+- `settings.promql.resources must be a mapping of resource_name -> query string`: write each query
+  as `name: 'query'`.
+- `Prometheus API query failed for '<resource>'`, followed by the cause: the query of that
+  resource failed. Run it in the Prometheus web interface, and check `url`, `endpoint` and the
+  credential. When the cause is `Unsupported result type: matrix` or `string`, rewrite the query
+  as an instant query that returns a vector or a scalar.
+
+When the plan has no operations for an entry, check that its `mapping` is exactly the metric name
+as the endpoint publishes it, or a key of `promql.resources`. A counter sample is named with its
+`_total` suffix. When a `lookup()` value is empty or `None`, check that both metrics have the label
+at `match_path`, with the same value.
+
+## Related pages
+
+- [Manage adapter versions](./managing-adapters.mdx): install and update the adapter, and what to
+  do when a run cannot load it.
+- [Manage stored credentials](./credentials.mdx): create the credential that the source block names.
+- [Schema mapping reference](../reference/schema-mapping.mdx): identifiers, references, filters
+  and transforms, for every adapter.
+- [Use custom CA certificates](../deploy/install/private-ca.mdx): trust a private certificate
+  authority for the endpoint.

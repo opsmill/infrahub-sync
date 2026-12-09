@@ -1,14 +1,16 @@
-"""A stand-in for the Sync API client the development tasks store credentials with.
+"""A stand-in for the Sync API client of the development tasks.
 
-`dev.start` stores the development credentials through the Sync API after the stack starts.
-No test of the development tasks may reach a Sync API, so every test in this directory gets
-this stand-in in place of the real client. It keeps a digest of each value, never the value.
+`dev.start` stores the development credentials through the Sync API after the stack starts,
+and `dev.demo` installs the NetBox adapter from `opsmill/infrahub-sync-adapters`. No test of the
+development tasks may reach a Sync API, so every test in this directory gets this stand-in in
+place of the real client. It keeps a digest of each value, never the value.
 """
 
 from __future__ import annotations
 
 import hashlib
 from dataclasses import dataclass, field
+from types import SimpleNamespace
 from typing import TYPE_CHECKING
 
 import pytest
@@ -18,8 +20,7 @@ from tasks import dev
 
 if TYPE_CHECKING:
     from types import TracebackType
-
-    from typing_extensions import Self
+    from typing import Self
 
 
 def digest(value: str) -> str:
@@ -39,6 +40,12 @@ class CredentialStore:
     calls: list[tuple[str, str, str]] = field(default_factory=list)
     existing: set[str] = field(default_factory=set)
     refusal: tuple[int, str] | None = None
+    # The adapter sources the Sync API holds, by name, with their address.
+    adapter_sources: dict[str, str] = field(default_factory=dict)
+    # The digest of the token each adapter source was created with, or None.
+    adapter_source_tokens: dict[str, str | None] = field(default_factory=dict)
+    # The status and code an install is refused with, when set.
+    install_refusal: tuple[int, str] | None = None
 
     def open(self, service_url: str, token: str) -> CredentialClient:
         """Stand in for `dev._open_client`; records the address and the digest of the API token."""
@@ -47,7 +54,7 @@ class CredentialStore:
 
 
 class CredentialClient:
-    """The two calls of `SyncClient` the development tasks use."""
+    """The calls of `SyncClient` the development tasks use: two for credentials, three for the demo adapter."""
 
     def __init__(self, store: CredentialStore) -> None:
         self._store = store
@@ -76,6 +83,35 @@ class CredentialClient:
         self._refuse()
         assert name in self._store.existing
         self._store.calls.append(("set", name, digest(token)))
+
+    def get_adapter_source(self, name: str) -> SimpleNamespace:
+        self._refuse()
+        if name not in self._store.adapter_sources:
+            raise APIError(404, "adapter-source-not-found")
+        return SimpleNamespace(name=name, address=self._store.adapter_sources[name])
+
+    def create_adapter_source(self, name: str, address: str, *, token: str | None = None) -> SimpleNamespace:
+        self._refuse()
+        self._store.adapter_sources[name] = address
+        self._store.adapter_source_tokens[name] = None if token is None else digest(token)
+        self._store.calls.append(("create-adapter-source", name, address))
+        return SimpleNamespace(name=name, address=address)
+
+    def install_from_adapter_source(
+        self, adapter_source: str, reference: str, *, directory: str, reason: str
+    ) -> SimpleNamespace:
+        assert reason, "an install says why"
+        self._refuse()
+        if self._store.install_refusal is not None:
+            raise APIError(*self._store.install_refusal)
+        self._store.calls.append(("install", adapter_source, f"{reference} {directory}"))
+        return SimpleNamespace(adapter=SimpleNamespace(name="netbox", version="1.0.0"))
+
+
+@pytest.fixture(autouse=True)
+def sync_api_answers(monkeypatch: pytest.MonkeyPatch) -> None:
+    """`dev.smoke` asks whether the Sync API answers before it installs; no test here reaches a real port."""
+    monkeypatch.setattr(dev, "_sync_api_reachable", lambda _address: True, raising=False)
 
 
 @pytest.fixture(autouse=True)

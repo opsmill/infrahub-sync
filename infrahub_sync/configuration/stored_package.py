@@ -32,7 +32,7 @@ def parse_stored_configuration_package(value: object) -> StoredConfigurationPack
     for new input. The build before the removal of the credential format wrote an empty
     ``credentials`` block into every version, and the stored checksum of such a version digests
     that block. This function ignores the empty block and returns the checksum of the content
-    with it, so the version keeps the checksum that its runs, its saved plans and its approvals
+    with it, so the version keeps the checksum that its runs and its saved plans
     hold. For any other content the checksum is ``package.checksum()``.
 
     Raises:

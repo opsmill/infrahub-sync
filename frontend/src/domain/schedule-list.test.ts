@@ -24,6 +24,7 @@ function schedule(over: Partial<Schedule> = {}): Schedule {
     registry_version: 3,
     cron: "0 2 * * *",
     timezone: "Europe/Paris",
+    operation: "sync",
     write_target: "branch-review",
     write_when_left_out: false,
     overlap_policy: "reject",
@@ -47,12 +48,19 @@ const localIso = (day: number, hour: number, minute = 0) =>
 describe("needsAction", () => {
   it.each<[string, string, string]>([
     ["owner-not-found", "Take over", "schedule"],
-    ["approval-required", "Change the write target", "schedule"],
     ["repeated-failures", "Resume", "schedule"],
     ["some-new-reason", "Open", "schedule"],
   ])("a schedule stopped for %s offers %s", (reason, step, target) => {
     const s = schedule({ state: "stopped", state_reason: reason, consecutive_failures: 5 });
-    expect(needsAction(s)).toEqual({ text: stopReasonText(reason, 5), step, target });
+    const text =
+      reason === "owner-not-found"
+        ? `The account that owns this schedule, ${s.owner}, is disabled or deleted.`
+        : stopReasonText(reason, 5);
+    expect(needsAction(s)).toEqual({ text, step, target });
+  });
+
+  it("a schedule a person paused needs no action", () => {
+    expect(needsAction(schedule({ state: "paused" }))).toBeNull();
   });
 
   it("a stopped schedule without a reason opens the schedule", () => {
@@ -125,6 +133,8 @@ describe("groupSchedules", () => {
     expect(g.activeResting).toEqual([active2, active10]);
     expect(g.active).toEqual([failing, active2, active10]);
     expect(g.paused).toEqual([paused]);
+    // A paused schedule needs no action, so the "Paused" group of the "All" tab lists it.
+    expect(g.pausedResting).toEqual([paused]);
   });
 
   it("finds a schedule by its configuration's name", () => {
@@ -134,10 +144,10 @@ describe("groupSchedules", () => {
 
 describe("tabShows", () => {
   it.each([
-    ["all", { needsAction: true, active: "resting", paused: true, deleted: false }],
+    ["all", { needsAction: true, active: "resting", paused: "resting", deleted: false }],
     ["attention", { needsAction: true, active: false, paused: false, deleted: false }],
     ["active", { needsAction: false, active: "all", paused: false, deleted: false }],
-    ["paused", { needsAction: false, active: false, paused: true, deleted: false }],
+    ["paused", { needsAction: false, active: false, paused: "all", deleted: false }],
     ["deleted", { needsAction: false, active: false, paused: false, deleted: true }],
   ] as const)("%s", (tab, expected) => {
     expect(tabShows(tab)).toEqual(expected);

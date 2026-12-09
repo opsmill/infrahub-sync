@@ -13,24 +13,24 @@
 
 ## Knowledge Updated
 
-- `docs/docs/development/knowledge/sync-architecture.md`, section "One registered run":
+- `dev/knowledge/sync-architecture.md`, section "One registered run":
     - step 4 corrected: the person gives the plan's checksum to `apply`, and `approve` is a
       separate request that a site can require (from R6, R9);
     - the sentence on the separate verification stage corrected: for a run of a registered
       configuration the stage checks the destination (from R1, R2);
     - new subsection "Requests the Sync API answers without a flow run" (from R7, R8, R9, R11).
-- `docs/docs/development/knowledge/execution-surface.md`, section "Operations and return types":
+- `dev/knowledge/execution-surface.md`, section "Operations and return types":
   a paragraph on what the service's `verify` stage adds to `execute_run(operation="verify")`
   (from R1, R2)
-- `docs/docs/development/knowledge/planned-write-and-apply.md`, section "The apply loop": new
+- `dev/knowledge/planned-write-and-apply.md`, section "The apply loop": new
   subsection "The pre-write gate" (from R1, R4)
 - `docs/docs/reference/durable-product-records.mdx`, section "Record and identity contract": a
   paragraph on the approval of a run (from R6 and `data-model.md`)
-- `dev/adr/README.md` and `docs/docs/development/adr-index.mdx` (ADR index)
+- `dev/adr/README.md` and `dev/adr/README.md` (ADR index)
 
 ## Guidelines Updated
 
-- `docs/docs/development/guidelines/testing.md`: new section "Test a shared check on every path
+- `dev/guidelines/testing.md`: new section "Test a shared check on every path
   that runs it" (from R1)
 
 ## Not extracted
@@ -40,7 +40,7 @@
 - R12 (CLI surface: `approve`, the approval lines of `runs show`, the check list of `verify`, and
   `approval_required` in `whoami`): already in `docs/docs/reference/cli.mdx`,
   `docs/docs/running-a-sync.mdx` and `AGENTS.md` ("CLI Commands").
-- R3 (no write guard for `verify`): already in `docs/docs/development/knowledge/apply-guard.md`.
+- R3 (no write guard for `verify`): already in `dev/knowledge/apply-guard.md`.
   ADR 0036 also states it.
 - `contracts/http-api.md`: already in `docs/docs/reference/sync-http-api.mdx` ("Verify the
   reviewed plan", "Approve the reviewed plan", "Require an approved plan" and "Withdraw a plan by
@@ -54,7 +54,7 @@
   a message that does not show the value: in ADR 0037. No guideline page covers service
   settings.
 - Approval of a resumable run: already ADR 0027 and
-  `docs/docs/development/knowledge/planned-write-and-apply.md`.
+  `dev/knowledge/planned-write-and-apply.md`.
 - `plan.md`, `tasks.md`, `checklists/`, `critiques/`, `alignment-check.md` and
   `opsmill-implement-report.md`: execution records.
 

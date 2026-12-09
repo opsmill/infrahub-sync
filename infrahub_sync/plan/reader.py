@@ -368,7 +368,7 @@ def load_manifest_mapping(manifest_bytes: bytes) -> Any:
 
     `json.loads` keeps the **last** of two duplicate keys and canonical re-encoding collapses
     them, so a manifest carrying one field twice can be re-checksummed into a self-consistent,
-    operator-approvable artifact whose recorded value depends on decode order. Its bindings
+    artifact that an operator could review and apply, whose recorded value depends on decode order. Its bindings
     are then ambiguous rather than wrong, which no later comparison can detect. Every reader
     of the manifest goes through this one function so the ambiguity is refused once, before
     interpretation, rather than resolved differently in two places.

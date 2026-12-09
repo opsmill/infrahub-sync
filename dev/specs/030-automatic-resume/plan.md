@@ -42,7 +42,7 @@ appearing (the check) plus the check's own duration.
 - With the setting off (the default), nothing changes for operators: no row and no event is written (FR-004).
   Every existing test passes unchanged.
 - No secret, source value or destination value in a decision row, an event, a log or an error
-  (`docs/docs/development/guidelines/secret-redaction.md`). Rows hold codes, counts and identifiers only.
+  (`dev/guidelines/secret-redaction.md`). Rows hold codes, counts and identifiers only.
 - The vendored `opsmill_prefect_extras` stays byte-identical.
 - No HTTP credential can resolve to the actor `sync:automatic-resume`.
 - Only the background loop (`reconcile_once`) submits a check or a resume; request-time reconciliation never does.

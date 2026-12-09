@@ -9,8 +9,7 @@ release is cut.
 
 ## Prerequisites
 
-- Python 3.11–3.13 for the full development profile (3.12 recommended). Python 3.10 runs
-  everything except the Sync service.
+- Python 3.11–3.13 (3.12 recommended). Python 3.10 is not supported.
 - [uv](https://docs.astral.sh/uv/) for dependency management
 - Git
 - Docker with the Compose plugin. The unit tests call `docker compose config`, and both
@@ -24,7 +23,7 @@ release is cut.
 For V3 development, clone the `feature/v3-develop` branch. The default `main` branch
 contains V2 and does not define the `prefect` and `service` extras required below.
 This is the "Run from source" route. To run the container image instead, follow
-[Install Infrahub Sync](./installation.mdx).
+[Install Infrahub Sync](./get-started/install.mdx).
 
 ```bash
 git clone --branch feature/v3-develop https://github.com/opsmill/infrahub-sync.git
@@ -57,15 +56,8 @@ uv sync --extra dev --extra prefect --extra service
 
 The `prefect` and `service` extras are required for development. Without them the type
 checker cannot resolve the imports in `infrahub_sync/orchestration/` and
-`infrahub_sync/service/`, and the tests that cover them skip themselves. On Python 3.11 to
-3.13 the `dev` extra also installs `infrahubctl`, which the integration checks use to load schemas.
-
-On Python 3.10 the Sync service is unavailable. Install the direct Prefect profile
-instead. `invoke lint` then excludes the service from type checking:
-
-```bash
-uv sync --python 3.10 --extra dev --extra prefect
-```
+`infrahub_sync/service/`, and the tests that cover them skip themselves. The `dev` extra
+also installs `infrahubctl`, which the integration checks use to load schemas.
 
 ### Verify your setup
 
@@ -92,7 +84,7 @@ elsewhere first.
 
 ### Find your way around the tree
 
-[Repository tour](development/knowledge/repository-tour.md) maps the current modules — the
+[Repository tour](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/dev/knowledge/repository-tour.md) maps the current modules — the
 command-line client, configuration admission, the service and its worker, plans, product
 storage, adapters, the cache and the engine — and separates them from the material that is
 development-only or historical. Start there before changing code you have not touched before.
@@ -113,20 +105,10 @@ Pylint reports existing diagnostics on a clean checkout. The Pylint check compar
 recorded baseline and fails only on a new diagnostic code or a count above the recorded maximum.
 `ty` also prints warnings about unused suppression comments; they do not fail the check.
 
-See [Quality gates](development/knowledge/quality-gates.md) for the complete lint and formatter
+See [Quality gates](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/dev/knowledge/quality-gates.md) for the complete lint and formatter
 workflow.
 
-Also run `uv run invoke tests.check-310` before you push. It runs the three CI checks that a
-Python 3.11–3.13 environment does not cover:
-
-- `ty` with the Python 3.10 exclusions
-- the unit tests on Python 3.10 with the `prefect` extra
-- the unit tests on Python 3.10 with the base install, which has no service dependencies
-
-The task builds its environments under `.dev/check-310-venv` and does not change your
-`.venv`. If Python 3.10 is not installed, the task prints that it checked nothing and exits 0.
-Install it with `uv python install 3.10`, then run the task again. See
-[Testing tiers](development/guidelines/testing-tiers.md).
+See [Testing tiers](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/dev/guidelines/testing-tiers.md) for the tests to run before you push.
 
 ### Validate the CLI
 
@@ -149,9 +131,9 @@ uv run invoke tests.tests-unit
 
 The run takes 10 to 20 minutes and ends with a pass count and no failures.
 
-See [Testing tiers](development/guidelines/testing-tiers.md) for what each other tier needs, what
+See [Testing tiers](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/dev/guidelines/testing-tiers.md) for what each other tier needs, what
 it writes, and why a skipped test does not count as a pass. See
-[Testing](development/guidelines/testing.md) for the repository-wide rules about individual tests.
+[Testing](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/dev/guidelines/testing.md) for the repository-wide rules about individual tests.
 
 ### Run the Sync service locally
 
@@ -199,8 +181,7 @@ lands can differ from it.
 
 ### Python style
 
-- Python 3.10–3.13 compatible, except `infrahub_sync/service/` and its tests, which require
-  Python 3.11–3.13
+- Python 3.11–3.13 compatible
 - Type hints on new or changed code
 - Ruff-formatted and lint-clean
 - Clean under `ty`; do not add `[[tool.ty.overrides]]` blocks to mask an error
@@ -342,14 +323,14 @@ Do not edit `CHANGELOG.md` or the version in `pyproject.toml` manually. Both are
 
 ## Adding a new adapter
 
-[Adding an adapter](development/guides/adding-an-adapter.md) is the single procedure. It covers the
-connector itself, the capability declaration that makes a package naming it admissible, the two
-conformance tests that guard that declaration, the example and its registry envelope, the
-documentation page, and the read-only `plan` validation to run before any write.
+[Adding an adapter](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/dev/guides/adding-an-adapter.md) is the single procedure. A new source
+adapter is a project of its own under `adapters/<name>/` of `opsmill/infrahub-sync-adapters`, which an
+administrator installs from a Git repository through the Sync API. The guide covers the project, its declaration, its tests, the
+example and its registry envelope, the documentation
+page, and the read-only `plan` to run in a development deployment before any write.
 
-The registered Sync service runs only the adapters that ship in this repository. A package
-that names any other adapter is refused at registration. The guide explains this limit in
-[The current boundary for adapters outside the distribution](development/guides/adding-an-adapter.md#the-current-boundary-for-adapters-outside-the-distribution).
+Sync provides only the `infrahub` adapter. For every other source,
+registration requires an active adapter version in the Sync API. The worker loads that version for the run.
 
 ## Invoke tasks
 

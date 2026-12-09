@@ -49,7 +49,7 @@ if TYPE_CHECKING:
 # here: this is the module the review surface is read from.
 __all__ = [
     "RUN_ID_LISTING_LIMIT",
-    "ChecksumApprovalRefusal",
+    "ChecksumMismatchRefusal",
     "SavedPlan",
     "artifact_checksum",
     "expected_checksum_refusal",
@@ -275,8 +275,8 @@ def require_stored_run(sync_name: str, run_id: str, *, base_directory: Path | No
 def artifact_checksum(artifact: RawPlanArtifact) -> str | None:
     """Recompute a plan's checksum from the bytes it was read as, or `None` when it cannot be.
 
-    Recomputed rather than read out of the manifest: the approval check asks whether these are
-    the bytes that were approved, and the manifest's recorded value is only a claim about them —
+    Recomputed rather than read out of the manifest: the checksum comparison asks whether these
+    are the bytes that were reviewed, and the manifest's recorded value is only a claim about them —
     one the pre-apply verifier is what tests. The mapping step is the verifier's own
     `manifest_mapping_or_none` rather than a second copy of it here: a copy caught
     `JSONDecodeError` alone, and non-UTF-8 manifest bytes raise `UnicodeDecodeError` from
@@ -290,8 +290,8 @@ def artifact_checksum(artifact: RawPlanArtifact) -> str | None:
     return compute_plan_checksum(mapping, artifact.operations_bytes)
 
 
-class ChecksumApprovalRefusal(NamedTuple):
-    """Why an approved checksum does not hold, with the cause and the remedy kept apart.
+class ChecksumMismatchRefusal(NamedTuple):
+    """Why the reviewed checksum does not match the plan, with the cause and the remedy kept apart.
 
     Split because the two callers frame a refusal differently: the command prints one line,
     and the engine raises a taxonomy error that appends `next_action` itself (AD059). One
@@ -309,33 +309,33 @@ class ChecksumApprovalRefusal(NamedTuple):
 
 def expected_checksum_refusal(
     *, artifact: RawPlanArtifact, run_id: str, expected: str, destination_contacted: bool = False
-) -> ChecksumApprovalRefusal | None:
-    """Return why `artifact` is not the plan `expected` approved, or `None` when it is.
+) -> ChecksumMismatchRefusal | None:
+    """Return why `artifact` is not the plan whose checksum is `expected`, or `None` when it is.
 
     The operator's half of the immutability guarantee: immutable generations stop a plan being
-    replaced under its run id, and an approved checksum names the exact bytes it approved — for a
+    replaced under its run id, and the reviewed checksum names the exact bytes that were reviewed — for a
     plan reviewed on one host and applied on another, or a pipeline that carries the checksum
     forward rather than the run id alone. Surrounding whitespace and hex case are tolerated;
     nothing else about `expected` is interpreted.
 
     The subject is the artifact **as read**, never a run directory, so the caller decides which
-    bytes an approval is answered about — and the authoritative answer is the one given about the
+    bytes the checksum is compared with — and the authoritative answer is the one given about the
     bytes that are applied.
 
     It fails **closed**. A plan that cannot be hashed is refused rather than passed on to the
     pre-apply verifier, which tests the artifact's self-consistency and never compares the
-    operator's value: passing it on would skip the control the approval asked for, not defer it.
+    operator's value: passing it on would skip the checksum comparison, not defer it.
 
     Args:
         artifact: The plan artifact's bytes, as read.
         run_id: The run the refusal names.
-        expected: The operator's approved checksum.
+        expected: The checksum of the plan the operator reviewed.
         destination_contacted: Whether a destination has been constructed by the time this
             answer is given. It selects the assurance the refusal may truthfully make; both
             forms promise that nothing was written.
 
     Returns:
-        A `ChecksumApprovalRefusal`, or `None`. It raises nothing of its own, so the caller
+        A `ChecksumMismatchRefusal`, or `None`. It raises nothing of its own, so the caller
         decides how a refusal reaches its operator and nothing here renders it a second way.
     """
     assurance = (
@@ -344,31 +344,31 @@ def expected_checksum_refusal(
         else "Nothing was written and no destination was contacted."
     )
     actual = artifact_checksum(artifact)
-    approved = expected.strip().lower()
+    reviewed = expected.strip().lower()
     if actual is None:
-        return ChecksumApprovalRefusal(
+        return ChecksumMismatchRefusal(
             reason=(
-                f"The plan stored for run {run_id!r} could not be hashed, so the checksum this apply "
-                f"approved cannot be checked: the artifact's manifest or operations file is missing, "
+                f"The plan stored for run {run_id!r} could not be hashed, so the checksum you reviewed "
+                f"cannot be checked: the artifact's manifest or operations file is missing, "
                 f"unreadable or unparseable. {assurance}"
             ),
             next_action=(
                 f"Review the stored plan with `runs plan {run_id}`, which names what the "
-                f"artifact is missing, then re-plan under a fresh run id and approve the checksum of "
-                f"the plan that replaces it."
+                f"artifact is missing, then re-plan under a fresh run id, review the plan that replaces it "
+                f"and apply it with its checksum."
             ),
         )
-    if actual == approved:
+    if actual == reviewed:
         return None
-    return ChecksumApprovalRefusal(
+    return ChecksumMismatchRefusal(
         reason=(
-            f"The plan stored for run {run_id!r} is not the plan this apply approved: "
-            f"--expected-checksum names {approved!r} and the stored artifact hashes to "
+            f"The plan stored for run {run_id!r} is not the plan you reviewed: "
+            f"--expected-checksum names {reviewed!r} and the stored artifact hashes to "
             f"{actual!r}. {assurance}"
         ),
         next_action=(
-            f"Review the stored plan with `runs plan {run_id}` and approve its checksum, or "
-            f"apply the run whose checksum you already approved."
+            f"Review the stored plan with `runs plan {run_id}` and apply it with its checksum, or "
+            f"apply the run whose checksum you reviewed."
         ),
     )
 

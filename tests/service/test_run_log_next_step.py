@@ -9,7 +9,7 @@ store keeps the run nonterminal (plan.md, "Stage exits").
 from __future__ import annotations
 
 import logging
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Literal, cast
 from uuid import NAMESPACE_URL, uuid5
 
@@ -107,7 +107,7 @@ def _claimed_run(tmp_path: Path, run_id: str, operation: Literal["plan", "apply"
             registry_version=1,
             package_checksum="a" * 64,
             actor="owner",
-            started_at=datetime.now(timezone.utc),
+            started_at=datetime.now(UTC),
             phase="accepted",
             summary={"sync_name": "inventory"},
         )
@@ -221,6 +221,15 @@ def test_record_failure_returns_none_and_warns_when_the_claim_is_lost(
         def commit_claimed_execution(*_args: object, **_kwargs: object) -> bool:
             return False
 
+        # The failure record reads the adapter version that the run loaded (spec 031, T063).
+        @staticmethod
+        def read_run_adapter_use(run_id: str) -> object:
+            return projection.read_run_adapter_use(run_id)
+
+        @staticmethod
+        def read_adapter_version(adapter_name: str, adapter_version: str) -> object:
+            return projection.read_adapter_version(adapter_name, adapter_version)
+
     with caplog.at_level(logging.WARNING, logger="test-service"):
         recorded = _record(
             cast("ProductProjection", _LostClaim()),
@@ -281,7 +290,7 @@ def test_commit_success_still_commits_when_the_receipt_lookup_fails(
             writeback=service_flow.ExecutionFinishWriteback(
                 phase="planned",
                 outcome="succeeded",
-                finished_at=datetime.now(timezone.utc),
+                finished_at=datetime.now(UTC),
                 summary={},
                 results={},
             ),
@@ -306,7 +315,9 @@ def flow_calls(monkeypatch: pytest.MonkeyPatch) -> list[tuple[Any, ...]]:
     logger = _RecordingLogger(calls)
     monkeypatch.setattr(service_flow, "_run_logger", lambda: (logger, False))
     monkeypatch.setattr(service_flow, "_runtime", object)
-    monkeypatch.setattr(service_flow, "_claim_current_execution", lambda _projection, _run_id: ("flow", _WORKER_ID))
+    monkeypatch.setattr(
+        service_flow, "_claim_current_execution", lambda _projection, _run_id, _stage: ("flow", _WORKER_ID)
+    )
 
     def commit(*_args: object, **_kwargs: object) -> None:
         calls.append(("commit",))
@@ -501,7 +512,7 @@ class _StoredRun:
             config_id="config-001",
             registry_version=1,
             package_checksum="a" * 64,
-            started_at=datetime.now(timezone.utc),
+            started_at=datetime.now(UTC),
             phase="accepted",
             summary={"by_kind": {_REDACTION_PROBE: 1}},
         )
@@ -598,7 +609,7 @@ def test_a_refused_claim_publishes_nothing(
 ) -> None:
     calls, created = published
 
-    def refuse(_projection: object, run_id: str) -> tuple[str, str]:
+    def refuse(_projection: object, run_id: str, _stage: str) -> tuple[str, str]:
         raise service_flow.ExecutionClaimRefusedError(run_id)
 
     monkeypatch.setattr(service_flow, "_claim_current_execution", refuse)
@@ -685,7 +696,7 @@ def test_the_failure_line_carries_the_sync_prefix(
 def test_the_refused_claim_line_carries_the_sync_prefix(
     monkeypatch: pytest.MonkeyPatch, flow_calls: list[tuple[Any, ...]]
 ) -> None:
-    def refuse(_projection: object, run_id: str) -> tuple[str, str]:
+    def refuse(_projection: object, run_id: str, _stage: str) -> tuple[str, str]:
         raise service_flow.ExecutionClaimRefusedError(run_id)
 
     monkeypatch.setattr(service_flow, "_claim_current_execution", refuse)
@@ -720,7 +731,7 @@ def test_the_unpersisted_evidence_warning_carries_the_sync_prefix(
 
     monkeypatch.setattr(service_flow, "_runtime", _FailingCommit)
     monkeypatch.setattr(
-        service_flow, "_claim_current_execution", lambda _projection, _run_id: (flow_run_id, _WORKER_ID)
+        service_flow, "_claim_current_execution", lambda _projection, _run_id, _stage: (flow_run_id, _WORKER_ID)
     )
     _stage_raises(monkeypatch)
 
@@ -769,7 +780,7 @@ def _interrupted_run(
             registry_version=1,
             package_checksum="a" * 64,
             actor="owner",
-            started_at=datetime.now(timezone.utc),
+            started_at=datetime.now(UTC),
             phase="apply-interrupted",
             reconciliation_required=True,
             summary={"sync_name": "inventory"},

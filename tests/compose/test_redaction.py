@@ -284,3 +284,23 @@ def test_capture_runs_the_command_and_redacts_in_one_step() -> None:
     assert result.returncode == 0
     assert PLANTED not in result.output
     assert PLANTED in result.unredacted()
+
+
+def test_the_raw_standard_output_holds_no_warning_from_standard_error() -> None:
+    """A JSON model is parsed from standard output alone.
+
+    Some Compose versions warn on standard error about an unset variable that the
+    file names, for example `NO_PROXY`. Parsing both streams would read that
+    warning as data after the JSON document.
+    """
+    completed = subprocess.CompletedProcess(
+        args=["docker"],
+        returncode=0,
+        stdout=json.dumps({"token": PLANTED}),
+        stderr='level=warning msg="The \\"NO_PROXY\\" variable is not set."\n',
+    )
+
+    wrapped = Captured(completed)
+
+    assert json.loads(wrapped.unredacted_stdout()) == {"token": PLANTED}
+    assert "NO_PROXY" in wrapped.unredacted()

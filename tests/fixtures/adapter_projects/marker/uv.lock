@@ -1,0 +1,22 @@
+version = 1
+revision = 3
+requires-python = ">=3.11, <3.14"
+
+[[package]]
+name = "infrahub-sync-marker"
+version = "1.0.0"
+source = { editable = "." }
+dependencies = [
+    { name = "marker-lib" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "marker-lib", specifier = "==1.0.0" }]
+
+[[package]]
+name = "marker-lib"
+version = "1.0.0"
+source = { registry = "https://pypi.org/simple" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/marker_lib-1.0.0-py3-none-any.whl", hash = "sha256:dfc5ac272c5513e503b0805821d7f5e4c93dd515a71f37004c5e6465e3ec452b", size = 1695 },
+]

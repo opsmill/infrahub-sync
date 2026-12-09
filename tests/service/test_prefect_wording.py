@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import ast
 import logging
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
@@ -92,7 +92,7 @@ class _PrefectLogClient:
             SimpleNamespace(
                 id=f"log-{index}",
                 flow_run_id=flow_run_id,
-                timestamp=datetime.fromtimestamp(record.created, tz=timezone.utc),
+                timestamp=datetime.fromtimestamp(record.created, tz=UTC),
                 level=record.levelno,
                 message=record.getMessage(),
             )
@@ -131,7 +131,7 @@ def _failed_run(
             registry_version=1,
             package_checksum="a" * 64,
             actor="owner",
-            started_at=datetime.now(timezone.utc),
+            started_at=datetime.now(UTC),
             phase="accepted",
             summary={"sync_name": "inventory"},
         )
@@ -140,7 +140,9 @@ def _failed_run(
     append_execution(projection, RUN_ID, PrefectExecutionLink(flow_run_id=flow_run_id, purpose="plan", attempt=1))
     assert projection.claim_execution(RUN_ID, flow_run_id, worker_id=WORKER_ID)
     monkeypatch.setattr(service_flow, "_runtime", lambda: projection)
-    monkeypatch.setattr(service_flow, "_claim_current_execution", lambda _projection, _run_id: (flow_run_id, WORKER_ID))
+    monkeypatch.setattr(
+        service_flow, "_claim_current_execution", lambda _projection, _run_id, _stage: (flow_run_id, WORKER_ID)
+    )
 
     def fail(*_args: object, **_kwargs: object) -> None:
         raise DestinationBranchNotFoundError(branch="demo-test-017")
@@ -198,7 +200,7 @@ def test_no_message_line_or_output_points_at_prefect(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, prefect_api_address: str, mode: str
 ) -> None:
     projection, flow_run_id, records = _failed_run(monkeypatch, tmp_path)
-    resolver = seed_accounts(projection, {"owner": {"token": OWNER_TOKEN}}).resolver
+    resolver = seed_accounts(projection, {"owner": {"token": OWNER_TOKEN, "administrator": True}}).resolver
     log_client = _PrefectLogClient(flow_run_id, records)
     log_client.mode = mode
     orchestration = PrefectOrchestration(log_client)  # ty: ignore[invalid-argument-type] - the log reader's two calls only.

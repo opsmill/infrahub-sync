@@ -1,0 +1,44 @@
+---
+title: Prepare the Infrahub schema
+---
+
+Infrahub Sync writes only to kinds, attributes and relationships that already exist in the Infrahub schema of the branch it writes to. Registering a sync configuration does not load a schema, and Infrahub Sync does not create or change one. The schema is managed in Infrahub, and this deployment's CLI does not load it.
+
+NetBox and Nautobot come with a predefined data model. Infrahub needs the data model of your team, so the schema is the first thing to settle, before any data is synced.
+
+Load the schema before you validate the sync configuration against a branch. That validation reports each mapped kind, attribute or relationship that the schema of the branch does not hold, so loading the schema first means you fix the schema once and not one finding at a time. See [Register and validate a sync configuration](./register-and-validate.mdx).
+
+## Find the schema to load
+
+- For NetBox, the [`infrahub/traditional-infrastructure-sot` collection](https://marketplace.infrahub.app/collections/infrahub/traditional-infrastructure-sot) of the Infrahub Marketplace. The [NetBox adapter page](../integrations/netbox.mdx) describes how the mapping uses it.
+- For Nautobot, IP Fabric, Peering Manager and Slurp'it, the schema file that the adapter page links: [Nautobot](../integrations/nautobot.mdx), [IP Fabric](../integrations/ipfabric.mdx), [Peering Manager](../integrations/peering-manager.mdx) and [Slurp'it](../integrations/slurpit.mdx).
+- For a data model of your own, design the schema in Infrahub. The [Infrahub schema documentation](https://docs.infrahub.app/schema/overview) explains nodes, attributes and relationships, and [Create and load a schema](https://docs.infrahub.app/schema/create-and-load) explains loading.
+
+{/* TODO: the example schemas and configurations will be renamed. The stable address of each example schema, and the location of the ready-made schema for NetBox and Nautobot data, are not known; a maintainer can supply them. */}
+
+## Load the schema into the branch
+
+The order of these steps matters: the branch must exist before you load the schema into it, and you validate after the schema is loaded.
+
+1. Install `infrahubctl`. For example, `python3 -m venv .schema-tools` and then `.schema-tools/bin/python -m pip install 'infrahub-sdk[ctl]'`.
+2. Set the address of the Infrahub instance in `INFRAHUB_ADDRESS` and an API token in `INFRAHUB_API_TOKEN` for the command. Use the URL in `destination.settings.url` of the sync configuration.
+3. Create the branch that the sync writes to, if it does not exist: `infrahubctl branch create BRANCH_NAME`. `infrahubctl branch list` lists the existing branches.
+4. Load the schema into that branch. Without `--branch`, the schema loads into the default branch of Infrahub.
+
+   ```shell
+   infrahubctl schema load schema.yml --branch BRANCH_NAME
+   ```
+
+5. Validate the sync configuration against the same branch, to check that every mapped kind exists.
+
+{/* TODO: choose one way to load a schema for every example. The pages currently show three: exported variables in a virtual environment, a shell that prompts for the token (compose-deployment.mdx), and `uv run infrahubctl` with the Marketplace. The documentation owner decides. */}
+
+Use this branch for the later plan and apply. If the sync configuration declares a branch in `destination.settings.branch`, every run writes to that branch.
+
+## Check the result
+
+The branch holds every kind, attribute and relationship that the mapping names. To confirm, validate the registered version against the branch and read every finding:
+
+```shell
+infrahub-sync configs validate CONFIG_ID VERSION --branch BRANCH_NAME
+```

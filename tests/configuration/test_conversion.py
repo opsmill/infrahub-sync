@@ -12,7 +12,10 @@ import pytest
 import yaml
 
 from infrahub_sync.configuration import conversion
-from infrahub_sync.configuration.capabilities import BUILTIN_ADAPTER_CAPABILITIES, credential_field_map
+from infrahub_sync.configuration.capabilities import (
+    PACKAGED_DECLARATIONS,
+    credential_field_map,
+)
 from infrahub_sync.configuration.conversion import (
     V2_ENVIRONMENT_FIRST,
     ConversionResult,
@@ -30,6 +33,11 @@ from infrahub_sync.configuration.models import (
     parse_configuration_package,
 )
 from infrahub_sync.configuration.validation import collect_findings
+from tests.declaration_sources import capabilities_with_projects
+
+# The NetBox declaration left the Sync package (spec 031, T063); `tests/conftest.py` gives it to
+# `PACKAGED_DECLARATIONS` for each test, so the conversion here still knows the NetBox adapter.
+PACKAGED_CAPABILITIES = capabilities_with_projects()
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -92,7 +100,13 @@ def test_environment_first_has_no_other_rows() -> None:
 
 
 def test_environment_first_covers_every_bundled_adapter() -> None:
-    assert set(V2_ENVIRONMENT_FIRST) == set(BUILTIN_ADAPTER_CAPABILITIES)
+    """Every adapter with a declaration but Microsoft Graph and Webex, which research R2 has no row for.
+
+    The Microsoft Graph and Webex adapters never had a packaged declaration; their modules left the
+    Sync package with T071 and T069, and their declarations are the ones of `adapters/msgraphsync/` and
+    `adapters/webex/`.
+    """
+    assert set(V2_ENVIRONMENT_FIRST) == set(PACKAGED_CAPABILITIES) - {"msgraphsync", "webex"}
 
 
 @pytest.mark.parametrize(
@@ -101,7 +115,7 @@ def test_environment_first_covers_every_bundled_adapter() -> None:
 )
 def test_credential_row_is_a_declared_credential_setting(adapter: str, setting: str) -> None:
     """Every ``credential`` row is a ``credential_setting_paths`` entry of the adapter."""
-    assert setting in BUILTIN_ADAPTER_CAPABILITIES[adapter].credential_setting_paths
+    assert setting in PACKAGED_CAPABILITIES[adapter].credential_setting_paths
 
 
 @pytest.mark.parametrize(
@@ -109,7 +123,7 @@ def test_credential_row_is_a_declared_credential_setting(adapter: str, setting: 
     [(row[0], row[1]) for row in _R2_ROWS if row[3] != "credential"],
 )
 def test_non_credential_row_is_not_a_credential_setting(adapter: str, setting: str) -> None:
-    assert setting not in BUILTIN_ADAPTER_CAPABILITIES[adapter].credential_setting_paths
+    assert setting not in PACKAGED_CAPABILITIES[adapter].credential_setting_paths
 
 
 # --- credential_name ---------------------------------------------------------------------
@@ -135,7 +149,7 @@ _EXPECTED_NAMES: dict[tuple[str, tuple[str, ...]], str] = {
 )
 def test_credential_name(adapter: str, settings: tuple[str, ...]) -> None:
     """One setting gives ``<adapter>-<setting>``; a username and a password give ``<adapter>-account``."""
-    name = credential_name(adapter, settings)
+    name = credential_name(adapter, settings, declarations=PACKAGED_DECLARATIONS)
     assert name == _EXPECTED_NAMES[adapter, settings]
     assert re.fullmatch(CREDENTIAL_NAME_PATTERN, name)
 
@@ -143,12 +157,12 @@ def test_credential_name(adapter: str, settings: tuple[str, ...]) -> None:
 @pytest.mark.parametrize(("adapter", "setting"), [("netbox", "url"), ("aci", "verify"), ("infrahub", "branch")])
 def test_credential_name_refuses_a_setting_that_is_not_a_credential(adapter: str, setting: str) -> None:
     with pytest.raises(ValueError, match="is not a credential setting"):
-        credential_name(adapter, (setting,))
+        credential_name(adapter, (setting,), declarations=PACKAGED_DECLARATIONS)
 
 
 def test_credential_name_refuses_no_setting() -> None:
     with pytest.raises(ValueError, match="needs no credential"):
-        credential_name("prometheus", ())
+        credential_name("prometheus", (), declarations=PACKAGED_DECLARATIONS)
 
 
 # --- visible_v2_variables ---------------------------------------------------------------
@@ -246,7 +260,11 @@ def _convert(
     destination_url: str | None = None,
 ) -> ConversionResult:
     return convert_v2_configuration(
-        data, {} if visible is None else visible, source_url=source_url, destination_url=destination_url
+        data,
+        {} if visible is None else visible,
+        source_url=source_url,
+        destination_url=destination_url,
+        declarations=PACKAGED_DECLARATIONS,
     )
 
 
@@ -381,7 +399,7 @@ def test_block_credential_follows_the_authentication_method(
     address = "base_url" if source_name == "ipfabricsync" else "url"
     result = _convert(_config({address: "https://source.example.com", **settings}, source_name=source_name))
     source = _configuration(result)["source"]
-    declared = set(BUILTIN_ADAPTER_CAPABILITIES[source_name].credential_setting_paths)
+    declared = set(PACKAGED_CAPABILITIES[source_name].credential_setting_paths)
     assert source.get("credential") == name
     assert declared & set(source["settings"]) == set()
     entries = [entry for entry in result.credentials if entry.location == "source.credential"]
@@ -482,9 +500,13 @@ def test_device42_package_needs_the_fields_the_report_lists() -> None:
     assert result.package is not None
     package = parse_configuration_package(copy.deepcopy(dict(result.package)))
     source = package.configuration.source
-    needed = credential_field_map(source.name, dict(source.settings or {})).fields
+    needed = credential_field_map(source.name, dict(source.settings or {}), declarations=PACKAGED_DECLARATIONS).fields
     assert needed == set(_credential(result, "source.credential").fields)
-    assert [finding for finding in collect_findings(package) if finding.severity == "error"] == []
+    assert [
+        finding
+        for finding in collect_findings(package, declarations=PACKAGED_DECLARATIONS)
+        if finding.severity == "error"
+    ] == []
 
 
 def test_setting_without_v2_variable_and_value_has_origin_none() -> None:
@@ -940,12 +962,14 @@ def test_generation_note_is_present() -> None:
 
 
 @pytest.mark.parametrize("adapter", ["infrahub_sync.adapters.netbox", "infrahub_sync.adapters.netbox:NetboxAdapter"])
-def test_bundled_module_adapter_is_noted_and_left_out(adapter: str) -> None:
+def test_v2_module_of_a_registered_adapter_is_noted_and_left_out(adapter: str) -> None:
     data = _config()
     data["source"]["adapter"] = adapter
     result = _convert(data)
     assert "adapter" not in _configuration(result)["source"]
-    assert any("source.adapter" in note.text and "bundled adapter" in note.text for note in result.notes)
+    assert any(
+        "source.adapter" in note.text and "V3 uses the registered netbox adapter" in note.text for note in result.notes
+    )
 
 
 # --- T012: the pre-write check (FR-020) -------------------------------------------------
@@ -956,14 +980,16 @@ def test_netbox_example_package_parses_without_error_findings() -> None:
     assert result.refusals == ()
     assert result.package is not None
     package = parse_configuration_package(copy.deepcopy(dict(result.package)))
-    assert [item for item in collect_findings(package) if item.severity == "error"] == []
+    assert [
+        item for item in collect_findings(package, declarations=PACKAGED_DECLARATIONS) if item.severity == "error"
+    ] == []
 
 
 def test_error_finding_becomes_a_refusal_naming_its_code(monkeypatch: pytest.MonkeyPatch) -> None:
     forced = ValidationFinding(
         code="forced-error", severity="error", location="/configuration/name", message="forced for the test"
     )
-    monkeypatch.setattr(conversion, "collect_findings", lambda _package: (forced,))
+    monkeypatch.setattr(conversion, "collect_findings", lambda _package, **_declarations: (forced,))
     result = _convert(_config())
     assert result.package is None
     assert any("forced-error" in item.reason for item in result.refusals)
@@ -973,7 +999,7 @@ def test_warning_finding_is_reported(monkeypatch: pytest.MonkeyPatch) -> None:
     warning = ValidationFinding(
         code="forced-warning", severity="warning", location="/configuration/name", message="forced for the test"
     )
-    monkeypatch.setattr(conversion, "collect_findings", lambda _package: (warning,))
+    monkeypatch.setattr(conversion, "collect_findings", lambda _package, **_declarations: (warning,))
     result = _convert(_config())
     assert result.package is not None
     assert result.findings == (warning,)
@@ -1008,7 +1034,7 @@ def test_v1_netbox_example_converts_like_the_v2_example() -> None:
 
 # --- T020: refusals (FR-015, FR-016) ----------------------------------------------------
 
-_BUNDLED_NAMES = ", ".join(sorted(BUILTIN_ADAPTER_CAPABILITIES))
+_KNOWN_NAMES = ", ".join(sorted(PACKAGED_CAPABILITIES))
 _CUSTOM_ADAPTER_REASON = "custom adapters are not available in this release (INFP-654, planned for 3.0)"
 
 
@@ -1029,7 +1055,7 @@ _REFUSAL_CASES: list[tuple[dict[str, Any], str, str | None, str]] = [
         _config({"db_path": "./mock_db.json"}, source_name="mockdb"),
         "source.name",
         "mockdb",
-        f"mockdb is not a bundled adapter; the bundled adapters are {_BUNDLED_NAMES}",
+        f"mockdb is not a registered adapter; the known adapters are {_KNOWN_NAMES}",
     ),
     (
         _with_source_adapter("./custom_adapter.py:MockdbAdapter"),
@@ -1060,7 +1086,7 @@ _REFUSAL_CASES: list[tuple[dict[str, Any], str, str | None, str]] = [
         _config({"url": "https://netbox.example.com", "site_filter": "paris"}),
         "source.settings.site_filter",
         None,
-        "the bundled netbox adapter does not accept this setting",
+        "the netbox adapter does not accept this setting",
     ),
     (
         _config(destination_settings={"url": "http://infrahub.example.com:8000", "branch": "${SYNC_BRANCH}"}),
@@ -1076,7 +1102,7 @@ _REFUSAL_CASES: list[tuple[dict[str, Any], str, str | None, str]] = [
     ("data", "location", "value", "reason"),
     _REFUSAL_CASES,
     ids=[
-        "name-not-bundled",
+        "name-not-registered",
         "adapter-filesystem-path",
         "adapter-dotted-path",
         "adapter-entry-point",
@@ -1118,13 +1144,13 @@ def test_every_refusal_in_one_file_is_reported_in_location_order() -> None:
     assert first.refusals == second.refusals
 
 
-def test_unbundled_names_on_both_sides_are_both_reported() -> None:
+def test_unregistered_names_on_both_sides_are_both_reported() -> None:
     data = _config({"db_path": "./mock_db.json"}, source_name="mockdb")
     data["destination"] = {"name": "mysink", "settings": {"url": "https://sink.example.com"}}
     data["source"]["adapter"] = "./custom_adapter.py:MockdbAdapter"
     result = _convert(data)
     assert [item.location for item in result.refusals] == ["source.name", "source.adapter", "destination.name"]
-    assert all(_BUNDLED_NAMES in item.reason for item in result.refusals if item.location.endswith(".name"))
+    assert all(_KNOWN_NAMES in item.reason for item in result.refusals if item.location.endswith(".name"))
 
 
 def test_generic_rest_env_vars_settings_are_not_refused_as_unaccepted() -> None:
@@ -1142,7 +1168,7 @@ def test_generic_rest_env_vars_settings_are_not_refused_as_unaccepted() -> None:
         _config({"url": "https://netbox.example.com", "token": _CANARY, "site_filter": "paris"}),
         _config({"url": f"https://user:{_CANARY}@netbox.example.com", "token": _CANARY}),
     ],
-    ids=["destination", "adapter", "unbundled-name", "unaccepted-setting", "address-user-information"],
+    ids=["destination", "adapter", "unregistered-name", "unaccepted-setting", "address-user-information"],
 )
 def test_a_refusal_never_carries_a_credential_value(data: dict[str, Any]) -> None:
     data["source"]["settings"]["token"] = _CANARY
@@ -1189,7 +1215,7 @@ def test_setting_origin_entry_derives_loopback_from_its_value(value: str, *, is_
 @pytest.mark.parametrize(
     ("package", "refusals"),
     [
-        ({"format_version": 1}, (conversion.RefusalEntry("source.name", "not bundled"),)),
+        ({"format_version": 1}, (conversion.RefusalEntry("source.name", "not registered"),)),
         (None, ()),
     ],
     ids=["package-and-refusals", "neither"],

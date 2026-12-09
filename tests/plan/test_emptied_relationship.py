@@ -28,10 +28,7 @@ from infrahub_sync import SchemaMappingField, SchemaMappingFilter, SchemaMapping
 from infrahub_sync.plan.derive import derive_deletes, operations_from_diff
 from infrahub_sync.plan.models import PlannedOperation, RelationshipReference
 from infrahub_sync.plan.problems import find_problems, select_operations
-
-pytest.importorskip("pynetbox")
-
-from infrahub_sync.adapters.netbox import NetboxAdapter, NetboxModel
+from tests.netbox_project import NetboxAdapter, NetboxModel
 
 DERIVE_LOGGER = "infrahub_sync.plan.derive"
 
@@ -313,7 +310,8 @@ def test_a_kind_that_refers_to_a_filtered_peer_reads_cold(monkeypatch: pytest.Mo
 
 
 def _require_peer_in_destination(destination: NetboxAdapter) -> None:
-    destination.schema = {  # ty: ignore[unresolved-attribute] -- the destination schema the plan step reads
+    # The destination schema the plan step reads.
+    destination.schema = {
         "Example": SimpleNamespace(human_friendly_id=None, relationships=[SimpleNamespace(name="peer", optional=False)])
     }
 

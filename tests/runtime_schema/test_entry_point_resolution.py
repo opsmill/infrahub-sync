@@ -229,42 +229,33 @@ def test_an_entry_point_naming_an_unusable_object_refuses(
         resolve_installed_adapter_class(adapter)
 
 
-def test_a_class_valued_entry_point_reaches_a_runtime_model_plan(
+def test_a_class_valued_entry_point_source_is_refused_for_a_registered_run(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    """The execution-level case: a plan built on a class-valued entry-point source."""
-    from infrahub_sync.configuration import parse_configuration_package
-    from infrahub_sync.configuration.runtime import resolve_runtime_instance
-    from infrahub_sync.runtime_schema import build_runtime_model_plan
-    from infrahub_sync.runtime_schema import worker as worker_module
-    from tests.configuration.validation_packages import credential_package_data
+    """The execution-level case, since spec 031: a published entry point serves no registered run.
 
-    snapshot = {
-        "BuiltinTag": {
-            "human_friendly_id": ["name__value"],
-            "uniqueness_constraints": [["name__value"]],
-            "attributes": {"name": {"kind": "Text", "optional": False, "default_value": None, "unique": True}},
-            "relationships": {},
-        }
-    }
+    The loader above still resolves a class-valued entry point for the development loading. A
+    registered run loads the adapter file of its configuration, and a package that names the
+    entry point in `source.adapter` is refused at registration and at run start.
+    """
+    from infrahub_sync.configuration import parse_configuration_package
+    from tests.configuration.validation_packages import credential_package_data
+    from tests.runtime_schema.override_refusals import (
+        assert_registration_refuses_the_override,
+        assert_run_start_refuses_the_override,
+    )
+
     module = _plugin_module(with_model=True)
     _publish(monkeypatch, module, value=module.PluginAdapter)
-    monkeypatch.setattr(worker_module, "read_destination_schema_snapshot", lambda _package, _branch: snapshot)
-    # The fields that the Sync API released to the run for each block of the package.
-    released = {"source": {"token": "entry-point-canary"}, "destination": {"token": "entry-point-canary"}}
     content = credential_package_data()
     content["configuration"]["schema_mapping"] = [
         {"name": "BuiltinTag", "mapping": "extras.tags", "fields": [{"name": "name", "mapping": "name"}]}
     ]
     content["configuration"]["source"]["adapter"] = ENTRY_POINT
     package = parse_configuration_package(content)
-    instance = resolve_runtime_instance(package, directory=str(tmp_path), released=released)
 
-    plan = build_runtime_model_plan(package=package, instance=instance, run_branch=None, scope="both")
-
-    assert plan.source is not None
-    assert plan.source.adapter_class is module.PluginAdapter
-    assert issubclass(plan.source.models["BuiltinTag"], module.PluginModel)
+    assert_registration_refuses_the_override(package)
+    assert_run_start_refuses_the_override(package, tmp_path)
 
 
 @pytest.fixture(autouse=True)

@@ -1,0 +1,1 @@
+Sync reads the `uv.lock` of an adapter project as data, without running `uv`: it follows the requirements of the project for the target, leaves out Sync and the libraries that Sync provides, and refuses a lock that does not agree with `pyproject.toml` or that takes a library from a local path, a Git repository or an address.

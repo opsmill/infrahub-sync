@@ -54,7 +54,7 @@ one destination schema read and an adapter construction, the same work `apply` d
 
 ## Constitution Check
 
-Constitution: `docs/docs/development/constitution.md` (`.specify/memory/constitution.md`).
+Constitution: `dev/constitution.md` (`.specify/memory/constitution.md`).
 
 | Principle | Assessment |
 | --- | --- |

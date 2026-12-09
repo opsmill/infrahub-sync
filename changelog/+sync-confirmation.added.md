@@ -1,0 +1,1 @@
+`infrahub-sync sync` asks you to confirm the destination and the branch it writes to before it sends the run. Pass `--yes` to skip the question; without a terminal, `sync` needs `--yes` and otherwise sends nothing and exits with the code 2. Add `--yes` to scripts and cron entries that run `sync`.

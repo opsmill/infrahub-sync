@@ -106,7 +106,7 @@ Path prefixes used below:
 - Cost on a 10,000-node plan: the number of requests stays 10,000 / 50 = 200 pages for each kind
   read, the same as today. Each response grows by the metadata fields, and the server does more
   work for each attribute. The size of the growth is not known. Tasks measure it with the
-  existing benchmark runner (`docs/docs/development/guides/netbox-benchmark-runner.md`) on
+  existing benchmark runner (`dev/guides/netbox-benchmark-runner.md`) on
   Infrahub 1.11.9 (the first measurements below ran on 1.10.6), on the default branch and on another branch, and record the destination
   read time with and without metadata in the plan's notes. The sources set no threshold, so the
   result is information only and does not block the merge.

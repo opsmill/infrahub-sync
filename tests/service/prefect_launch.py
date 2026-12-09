@@ -9,11 +9,10 @@ only what needs a Prefect server and a real process: state proposals and the spa
 from __future__ import annotations
 
 from types import SimpleNamespace
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Self
 
 import anyio
 from prefect.workers import process as prefect_process
-from typing_extensions import Self
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable

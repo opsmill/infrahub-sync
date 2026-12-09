@@ -1,5 +1,11 @@
 # REST request corpus
 
+> **Retired in 3.0.** The direct Prefect flow refuses every request. The flow run that
+> request 2 or 5 creates now ends `FAILED`, and its state message says that the flow is
+> retired and names the registered run through the Sync API (`infrahub-sync plan`). The
+> expected responses below describe the flow as it was before; the lookup of the deployment
+> and the refusal of an invalid operation at run creation are unchanged.
+
 Every remote interaction the example uses, against Prefect's own API under
 `$PREFECT_API_URL` (default `http://127.0.0.1:4200/api`). The walkthrough in
 [`../README.md`](../README.md) runs these in order.

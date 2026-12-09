@@ -1,0 +1,1 @@
+`configs convert` uses Sync’s own declaration for `infrahub`. For other sources it reads the declaration of the active version from the Sync API. Conversion through the API requires an active version that supports the API’s Sync version. If that version is unsupported, the command refuses the conversion without trying a kept version.

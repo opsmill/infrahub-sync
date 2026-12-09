@@ -9,13 +9,13 @@
 
 ## Knowledge Updated
 
-- `docs/docs/development/knowledge/orchestration-prefect.md` (new subsection "What a stage
+- `dev/knowledge/orchestration-prefect.md` (new subsection "What a stage
   leaves in Prefect", under "Registered service integration"; from R1–R7)
-- `dev/adr/README.md` and `docs/docs/development/adr-index.mdx` (ADR index)
+- `dev/adr/README.md` and `dev/adr/README.md` (ADR index)
 
 ## Guidelines Updated
 
-- `docs/docs/development/guidelines/secret-redaction.md` (boundary table, "Registered service
+- `dev/guidelines/secret-redaction.md` (boundary table, "Registered service
   worker" row; from R4 and R5)
 
 ## Not extracted

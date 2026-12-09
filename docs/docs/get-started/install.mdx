@@ -1,0 +1,84 @@
+---
+title: Install Infrahub Sync
+---
+
+Infrahub Sync V3 runs as a service. The service includes the Sync API, a worker,
+Prefect, PostgreSQL, and object storage. You use the `infrahub-sync`
+command-line client to send requests to the Sync API.
+
+**Moving from V2?** [Move from V2 to V3](../deploy/maintain/v2-to-v3.mdx) compares the two lines and states
+what to prepare first. A switch starts a fresh deployment; there is no in-place state
+migration. The [PyPI package](https://pypi.org/project/infrahub-sync/) holds both lines:
+versions 2.x are V2, and versions 3.0.0 and later are V3.
+
+## Two ways to run V3
+
+- **Run from source** — to try the latest changes. Build and start the service from a
+  checkout of `feature/v3-develop`, on any platform Docker supports, including Apple
+  Silicon.
+- **Run the container image** — to run a fixed release. Every release publishes a
+  signed image for Linux amd64 and arm64 to the OpsMill registry.
+
+Both run the same Sync service.
+
+| | Run from source | Run the container image |
+| --- | --- | --- |
+| You need | Docker, Git, [uv](https://docs.astral.sh/uv/), and Python 3.11 to 3.13 | Docker with Docker Compose, and an existing NetBox or Nautobot and Infrahub that the Sync worker can reach |
+| Start here | [Run from source](../development-stack.mdx#run-from-source) | [Run the container image](#run-the-container-image) below |
+
+See [Supported platforms and limits](../deploy/install/platforms-and-limits.mdx)
+for the current product limits.
+
+## Run the container image {#run-the-container-image}
+
+The image lives at `registry.opsmill.io/opsmill/infrahub-sync`, tagged with each
+release's version. You can pull it without signing in to the registry.
+
+- [Container image](../deploy/install/container-image.mdx) covers the tags, the supported platforms,
+  pulling, and checking the image's signature and bills of materials.
+- [Compose deployment](../deploy/install/compose-deployment.mdx) runs the full service from that
+  image: the Sync API, the worker, Prefect, PostgreSQL, and object storage.
+
+## Install the CLI {#install-the-cli}
+
+You run the `infrahub-sync` CLI on any machine that can reach the Sync API, such as your
+workstation, a CI runner, or the Docker host. The CLI is published on
+[PyPI](https://pypi.org/project/infrahub-sync/) and needs Python 3.11 to 3.13.
+
+Install the version of the image that your deployment runs. The Sync API reports it as
+`server_version` at `/api/version`. Until version 3.0.0, PyPI holds only pre-releases of V3.
+pip and uv install a pre-release only when you name it, so a range such as
+`infrahub-sync>=3,<4` fails until then.
+
+To install the CLI with uv:
+
+```bash
+uv tool install "infrahub-sync==<version>"
+```
+
+To install it with pip instead, use a virtual environment:
+
+```bash
+python3 -m venv .venv
+. .venv/bin/activate
+pip install "infrahub-sync==<version>"
+```
+
+Replace `<version>` with the version of your deployment. The CLI depends on the Infrahub SDK,
+not on `infrahubctl`.
+
+You can also run the CLI through the Compose deployment's `cli` service, without installing
+it. From the directory that holds `.env`, run
+`docker compose run --rm --no-deps -T cli <command>`, for example
+`docker compose run --rm --no-deps -T cli configs list`. A command that reads a package
+file needs that file mounted into the container; see
+[Registering a package](../deploy/install/compose-deployment.mdx#registering-a-package).
+
+Run `infrahub-sync configs --help` to confirm that you installed V3. V2 has no `configs`
+command. Then [connect the CLI to the Sync API](../plan-and-apply/running-a-sync.mdx#connect-the-cli-to-the-sync-api).
+
+## Next step
+
+Choose the tutorial for your source in the [Quick Start](./quickstart-compose.mdx#choose-your-source).
+The tutorial ends with a saved preview. To apply a reviewed plan, continue with the
+[operator sequence](../deploy/install/compose-deployment.mdx#the-operator-sequence) in the deployment guide.

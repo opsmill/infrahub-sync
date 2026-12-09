@@ -6,6 +6,14 @@ service deployment, with the identifier of the Sync schedule as its slug (spec 0
 The store is written first and Prefect second. One step, `match_prefect_schedules`, makes the
 schedules of the deployment match the stored schedules. It runs after each schedule request, when
 the API process starts, and at the end of the bootstrap job (research R13).
+
+Idempotency (spec 037, research R5): a request that writes the schedule stores its answer and its
+accepted event in the transaction of the write, with a body built from the written row, which says
+``prefect_synced`` false. After the match with Prefect, the stored body is replaced with the body
+read after the match. A stop between the two leaves the first body: a repeat with the same key
+returns it and runs the match again. A request that finds the schedule already as it asks writes
+no schedule and stores its answer with its claim time. A first attempt whose claim a newer attempt
+took writes nothing and answers ``409 idempotency-in-progress``.
 """
 
 from __future__ import annotations
@@ -13,7 +21,7 @@ from __future__ import annotations
 import asyncio
 import re
 from dataclasses import dataclass, replace
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from typing import TYPE_CHECKING, Any, Final, Literal, get_args
 from uuid import uuid4
@@ -21,6 +29,7 @@ from uuid import uuid4
 import structlog
 from pydantic import ValidationError
 
+from infrahub_sync.account_roles import permission_requirement, schedule_permission
 from infrahub_sync.configuration import (
     ConfigurationPackageParseError,
     RemovedCredentialFormatError,
@@ -38,6 +47,8 @@ from infrahub_sync.product_store import (
     MutationReceipt,
     ProductProjection,
     ProductStoreProviderError,
+    ReceiptAnswer,
+    ReceiptClaimLostError,
     RunFilters,
     ScheduleChangedError,
     ScheduleDeletedError,
@@ -47,12 +58,21 @@ from infrahub_sync.product_store import (
     ScheduleNotFoundError,
     ScheduleRecord,
     ScheduleSettingChange,
+    ScheduleVersionNotValidForAdapterError,
     VersionCredentialsMissingError,
+    configs,
+    receipt_claim_time,
 )
-from infrahub_sync.product_store.models import DEFAULT_START_LATE_SECONDS, SCHEDULE_ID_PATTERN, ScheduleSettingName
+from infrahub_sync.product_store.models import (
+    DEFAULT_START_LATE_SECONDS,
+    SCHEDULE_ID_PATTERN,
+    ScheduleSettingName,
+    sync_adapter_refusal,
+)
 
 from . import schedule_cadence
 from .events import SCHEDULE_START, SCHEDULE_STOPPED, schedule_decision_type, schedule_event
+from .failure_cause import ADAPTER_CAUSES_AN_ADAPTER_ACTION_REPAIRS
 from .models import EmittedSchedulePage, EmittedScheduleResource, ScheduleNextStarts
 from .orchestration import (
     DeploymentSchedule,
@@ -62,10 +82,12 @@ from .orchestration import (
 )
 from .paging import FilterValue, decode_cursor, timestamp_cursor, timestamp_key
 from .service import ServiceAPIError, page_size_or_refuse
-from .settings import REQUIRE_APPROVAL_ENV, approval_required
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Collection, Sequence
+    from collections.abc import Callable, Collection, Mapping, Sequence
+
+    from infrahub_sync.configuration.validation import AdapterValidation
+    from infrahub_sync.product_store import ConfigurationSummary, ProductRun
 
     from .auth import Principal, PrincipalResolver
     from .models import (
@@ -90,6 +112,9 @@ _SCHEDULE_ID = re.compile(SCHEDULE_ID_PATTERN)
 _SCHEDULE_STATES: Final = frozenset({"active", "paused", "stopped", "deleted"})
 # How many times a request reads the schedule again when another writer changed it in between.
 _SAVE_ATTEMPTS: Final = 3
+# The refusal of a schedule that names a configuration version with an error finding for the
+# active version of its adapter (spec 031, FR-026b).
+SCHEDULE_VERSION_NOT_VALID_FOR_ADAPTER: Final = "schedule-version-not-valid-for-adapter"
 # How many times the start of the API process runs its stop step when the store fails, and the
 # wait in seconds between two attempts.
 _STOP_ATTEMPTS: Final = 3
@@ -110,17 +135,12 @@ _MatchFailure = Literal["orchestration", "product-store"]
 # What a stopped schedule needs before a resume is accepted, by the reason it stopped for.
 _RESUME_ACTIONS: Final = {
     "owner-not-found": (
-        "the owner's account is disabled or deleted; enable the account, or have an administrator take the "
-        "schedule over"
-    ),
-    "approval-required": (
-        f"this Sync API requires approval ({REQUIRE_APPROVAL_ENV}) and the schedule writes to the default "
-        "branch; change the write target of the schedule to branch-review"
+        "the owner's account is disabled or deleted; enable the account, or have another account take the schedule over"
     ),
 }
 
 # The reasons for which the Sync API stops a schedule that cannot run.
-_StopReason = Literal["owner-not-found", "approval-required"]
+_StopReason = Literal["owner-not-found"]
 
 # How far ahead `POST /schedules/next-starts` searches for start times: 1830 days, five years of
 # 366 days, so the search covers at least five calendar years.
@@ -131,6 +151,33 @@ def _secret_message(name: str) -> str:
     """Return the refusal message of a request value that holds a credential; it never quotes the value."""
     return f"{name} must not hold a credential"
 
+
+# The stored fields of a schedule that its resource shows.
+_RESOURCE_FIELDS: Final = frozenset(
+    {
+        "schedule_id",
+        "name",
+        "config_id",
+        "registry_version",
+        "cron",
+        "timezone",
+        "operation",
+        "write_target",
+        "write_when_left_out",
+        "left_out_set_by",
+        "left_out_set_at",
+        "overlap_policy",
+        "start_late_by_at_most_seconds",
+        "waiting_start_at",
+        "state",
+        "state_reason",
+        "owner",
+        "prefect_synced",
+        "consecutive_failures",
+        "created_at",
+        "updated_at",
+    }
+)
 
 # The stored settings that a change can alter, in the order of the change request's fields.
 _CHANGEABLE_SETTINGS: Final[tuple[ScheduleSettingName, ...]] = get_args(ScheduleSettingName)
@@ -338,7 +385,6 @@ class _Request:
     schedule_id: str | None = None
     config_id: str | None = None
     registry_version: int | None = None
-    administrator: bool = False
 
     def of(self, schedule: ScheduleRecord) -> _Request:
         """Return the request with the schedule, its configuration and its version named."""
@@ -348,6 +394,77 @@ class _Request:
             config_id=schedule.config_id,
             registry_version=schedule.registry_version,
         )
+
+
+def _newer_version(schedule: ScheduleRecord, summary: ConfigurationSummary | None) -> int | None:
+    """Return the highest registered version of the configuration when it is higher than the schedule's (FR-007)."""
+    latest = None if summary is None else summary.latest_version
+    return latest if latest is not None and latest > schedule.registry_version else None
+
+
+def _same_revision(body: Mapping[str, Any], schedule: ScheduleRecord) -> bool:
+    """Say whether ``schedule`` holds the revision that a stored answer body shows, by its ``updated_at``.
+
+    A body whose ``updated_at`` is missing or cannot be read shows no revision that can be
+    compared, so it is not the same revision.
+    """
+    shown = body.get("updated_at")
+    if not isinstance(shown, str):
+        return False
+    try:
+        return datetime.fromisoformat(shown) == schedule.updated_at
+    except ValueError:
+        return False
+
+
+def adapter_refusal(
+    schedule: ScheduleRecord, latest_run: ProductRun | None, summary: ConfigurationSummary | None
+) -> dict[str, Any] | None:
+    """Say that the runs of an active schedule are refused for their adapter, from its latest run (spec 031).
+
+    Returns the facts of the refusal while the latest run was refused for its adapter
+    (``adapter_unavailable``) and the version that the run could not load is still the active
+    version of the adapter of the configuration (``summary.adapter``). After an install, another
+    version is active, and ``None`` is returned, although the latest run is still the refused one
+    until the next start. A schedule that is paused, stopped or deleted does not run, so ``None`` is
+    returned: an install does not start it again (FR-041a). `adapter_action_fields` splits the
+    result by whether an install repairs the cause.
+    """
+    if schedule.state != "active" or latest_run is None:
+        return None
+    record = sync_adapter_refusal(latest_run.results)
+    if record is None:
+        return None
+    refused = record.get("adapter")
+    name = refused.get("name") if isinstance(refused, dict) else None
+    version = refused.get("version") if isinstance(refused, dict) else None
+    used = None if summary is None else summary.adapter
+    if used is not None and (used.name, used.version) != (name, version):
+        return None
+    reason = record.get("reason")
+    return {
+        "run_id": latest_run.run_id,
+        "config_id": schedule.config_id,
+        "configuration_name": None if summary is None else summary.name,
+        "reason": reason if isinstance(reason, str) else None,
+        "adapter_name": name if isinstance(name, str) else None,
+        "adapter_version": version if isinstance(version, str) else None,
+    }
+
+
+def adapter_action_fields(refusal: dict[str, Any] | None) -> dict[str, dict[str, Any] | None]:
+    """Return ``waiting_for_adapter_action`` and ``refused_for_adapter`` of the schedule resource.
+
+    A refusal whose cause an install repairs
+    (``ADAPTER_CAUSES_AN_ADAPTER_ACTION_REPAIRS``) is ``waiting_for_adapter_action``; any other
+    cause, ``adapter-version-not-validated`` included, or a refusal with no cause code, is
+    ``refused_for_adapter`` (FR-026c). At most one of the two is set.
+    """
+    repaired = refusal is not None and refusal["reason"] in ADAPTER_CAUSES_AN_ADAPTER_ACTION_REPAIRS
+    return {
+        "waiting_for_adapter_action": refusal if repaired else None,
+        "refused_for_adapter": None if repaired else refusal,
+    }
 
 
 class ScheduleService:  # pylint: disable=too-many-instance-attributes
@@ -365,7 +482,7 @@ class ScheduleService:  # pylint: disable=too-many-instance-attributes
         *,
         delivered_write_targets: Collection[str],
         secrets: tuple[str, ...] = (),
-        clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
+        clock: Callable[[], datetime] = lambda: datetime.now(UTC),
     ) -> None:
         self._projection = projection
         self._orchestration = orchestration
@@ -393,6 +510,7 @@ class ScheduleService:  # pylint: disable=too-many-instance-attributes
     def list_schedules(
         self,
         *,
+        operation: str | None = None,
         config_id: str | None = None,
         state: str | None = None,
         cursor: str | None = None,
@@ -409,10 +527,17 @@ class ScheduleService:  # pylint: disable=too-many-instance-attributes
             raise self._error(422, "request-invalid", "the request does not match the API schema")
         page_size = page_size_or_refuse(limit, secrets=self._secrets)
         try:
-            store_filters = ScheduleFilters.model_validate({"config_id": config_id, "state": state})
+            store_filters = ScheduleFilters.model_validate(
+                {"config_id": config_id, "state": state, "operation": operation}
+            )
         except ValidationError:
             raise self._error(422, "request-invalid", "the request does not match the API schema") from None
-        filters: dict[str, FilterValue] = {"list": "schedules", "config_id": config_id, "state": state}
+        filters: dict[str, FilterValue] = {
+            "list": "schedules",
+            "config_id": config_id,
+            "state": state,
+            "operation": operation,
+        }
         after = None if cursor is None else timestamp_key(decode_cursor(cursor, filters))
         page = self._projection.list_schedules(store_filters, after=after, limit=page_size)
         last = page.items[-1] if page.has_more else None
@@ -476,6 +601,14 @@ class ScheduleService:  # pylint: disable=too-many-instance-attributes
             timezone=request.timezone,
         )
         context = _Request(principal.actor, CREATE, request.reason, None, request.config_id, request.registry_version)
+        self._require_management(context, request.operation)
+        if request.operation == "plan" and request.model_fields_set.intersection(
+            {"write_target", "write_when_left_out"}
+        ):
+            raise self._refusal(
+                context, 422, "schedule-plan-write-settings", "a plan schedule accepts no write settings"
+            )
+        write_target = request.write_target if request.operation == "sync" else None
         receipt = self._receipt(
             context, idempotency_key, None, f"s-{uuid4().hex}", request.model_dump(mode="json"), now
         )
@@ -483,44 +616,62 @@ class ScheduleService:  # pylint: disable=too-many-instance-attributes
         if replayed is not None:
             return replayed
         # Checked before the configuration is read, so a caller can ask whether a write target is
-        # delivered without registering a configuration first. The approval refusal comes first.
-        self._require_approval_allows(context, write_target=request.write_target)
-        self._require_delivered(context, write_target=request.write_target)
+        # delivered without registering a configuration first.
+        self._require_delivered(context, write_target=write_target)
         declared_branch = self._declared_branch(context, request.config_id, request.registry_version)
         self._require_cadence(context, request.cron, request.timezone)
         self._require_write_settings(
             context,
-            write_target=request.write_target,
+            write_target=write_target,
             write_when_left_out=request.write_when_left_out,
             declared_branch=declared_branch,
         )
+        self._require_valid_for_adapter(context, request.config_id, request.registry_version)
         reserved = self._reserve(receipt, context)
-        schedule = ScheduleRecord(
-            schedule_id=reserved.resource_id,
-            name=request.name,
-            config_id=request.config_id,
-            registry_version=request.registry_version,
-            cron=request.cron,
-            timezone=request.timezone,
-            write_target=request.write_target,
-            write_when_left_out=request.write_when_left_out,
-            left_out_set_by=principal.actor if request.write_when_left_out else None,
-            left_out_set_at=now if request.write_when_left_out else None,
-            overlap_policy=request.overlap_policy,
-            start_late_by_at_most_seconds=(
-                DEFAULT_START_LATE_SECONDS
-                if request.start_late_by_at_most_seconds is None
-                else request.start_late_by_at_most_seconds
-            ),
-            state="active",
-            owner=principal.actor,
-            created_at=now,
-            updated_at=now,
-        )
+        if reserved.state == "accepted":
+            return await self._replay(reserved, context)
+        # From the claim on, the receipt is released on every exit but an answer, a stop that is not an `Exception`
+        # included, so a retry with the same key runs again instead of answering
+        # `409 idempotency-in-progress` (issue 469). The release names the claim time: after the
+        # transaction that stored the answer the receipt is `accepted`, and after a lost claim a newer
+        # attempt holds it, so in both cases the release changes nothing.
+        created = False
         try:
-            self._projection.create_schedule(schedule, secrets=self._secrets)
+            schedule = ScheduleRecord(
+                schedule_id=reserved.resource_id,
+                name=request.name,
+                config_id=request.config_id,
+                registry_version=request.registry_version,
+                operation=request.operation,
+                cron=request.cron,
+                timezone=request.timezone,
+                write_target=write_target,
+                write_when_left_out=request.write_when_left_out,
+                left_out_set_by=principal.actor if request.write_when_left_out else None,
+                left_out_set_at=now if request.write_when_left_out else None,
+                overlap_policy=request.overlap_policy,
+                start_late_by_at_most_seconds=(
+                    DEFAULT_START_LATE_SECONDS
+                    if request.start_late_by_at_most_seconds is None
+                    else request.start_late_by_at_most_seconds
+                ),
+                state="active",
+                owner=principal.actor,
+                created_at=now,
+                updated_at=now,
+            )
+            # The refusals below name no schedule, because none was stored; the accepted event does.
+            written = context.of(schedule)
+            answer = self._receipt_answer(reserved, 201, written, now)
+            self._projection.create_schedule(
+                schedule, authorized_by=principal.actor, secrets=self._secrets, answer=answer
+            )
+            created = True
+        except ReceiptClaimLostError:
+            raise self._claim_lost(context, reserved.receipt_id) from None
+        except PermissionError:
+            raise self._forbidden(context, request.operation) from None
         except ScheduleNameInUseError:
-            self._projection.release_mutation(reserved.receipt_id, secrets=self._secrets)
             raise self._refusal(
                 context,
                 409,
@@ -528,7 +679,6 @@ class ScheduleService:  # pylint: disable=too-many-instance-attributes
                 f"a schedule that is not deleted already has the name {request.name!r}",
             ) from None
         except ScheduleExistsForConfigurationError as error:
-            self._projection.release_mutation(reserved.receipt_id, secrets=self._secrets)
             raise self._refusal(
                 context,
                 409,
@@ -536,25 +686,30 @@ class ScheduleService:  # pylint: disable=too-many-instance-attributes
                 f"the configuration {request.config_id!r} already has the schedule {error.name!r} "
                 f"({error.schedule_id}); a configuration has one schedule",
             ) from None
+        except ScheduleVersionNotValidForAdapterError as error:
+            # An install committed after the check above: the transaction of the
+            # insert validated the version with the version that is active now.
+            raise self._not_valid_for_adapter(context, request.registry_version, error.validation) from None
         except VersionCredentialsMissingError as error:
-            self._projection.release_mutation(reserved.receipt_id, secrets=self._secrets)
             raise self._credentials_missing(context, error) from None
-        return await self._answer(reserved, 201, context.of(schedule), now)
+        finally:
+            if not created:
+                self._release(reserved)
+        return await self._matched_answer(reserved, written)
 
     async def change(
         self, schedule_id: str, request: ChangeScheduleRequest, principal: Principal, idempotency_key: str
     ) -> tuple[int, dict[str, Any]]:
         """Change one or more settings of a schedule; a setting that the request leaves out keeps its value.
 
-        A change of the write target to ``branch-review`` makes a schedule active again that was
-        stopped because the Sync API requires approval, and sets ``write_when_left_out`` to
+        A change of the write target to ``branch-review`` sets ``write_when_left_out`` to
         false. ``left_out_set_by`` and ``left_out_set_at`` are set when the setting changes from
         false to true, and cleared when it changes to false.
 
         Raises:
             ServiceAPIError: one of the refusals of ``POST /schedules/{schedule_id}/change``.
         """
-        context = _Request(principal.actor, CHANGE, request.reason, administrator=principal.administrator)
+        context = _Request(principal.actor, CHANGE, request.reason)
 
         def changed(schedule: ScheduleRecord, now: datetime) -> ScheduleRecord:
             target = context.of(schedule)
@@ -562,6 +717,19 @@ class ScheduleService:  # pylint: disable=too-many-instance-attributes
                 name: value for name, value in request.model_dump(exclude={"reason"}).items() if value is not None
             }
             merged = {**schedule.model_dump(), **values}
+            if merged["operation"] == "plan":
+                if request.model_fields_set.intersection({"write_target", "write_when_left_out"}):
+                    raise self._refusal(
+                        target, 422, "schedule-plan-write-settings", "a plan schedule accepts no write settings"
+                    )
+                merged.update(write_target=None, write_when_left_out=False)
+            elif schedule.operation == "plan" and request.write_target is None:
+                raise self._refusal(
+                    target,
+                    422,
+                    "schedule-write-target-required",
+                    "changing a plan schedule to sync requires a write target",
+                )
             if merged["write_target"] == "branch-review" and request.write_when_left_out is None:
                 # The setting applies only to the default branch, so a change to branch review
                 # turns it off (FR-004); a request that turns it on as well is refused below.
@@ -576,12 +744,16 @@ class ScheduleService:  # pylint: disable=too-many-instance-attributes
                 declared_branch=declared_branch,
             )
             self._require_delivered(target, write_target=request.write_target)
+            if request.registry_version is not None:
+                self._require_valid_for_adapter(target, schedule.config_id, request.registry_version)
             if merged["write_when_left_out"] and not schedule.write_when_left_out:
                 merged.update(left_out_set_by=principal.actor, left_out_set_at=now)
             elif not merged["write_when_left_out"]:
                 merged.update(left_out_set_by=None, left_out_set_at=None)
-            if schedule.state_reason == "approval-required" and merged["write_target"] == "branch-review":
-                merged.update(state="active", state_reason=None)
+            if merged["state"] == "active" and any(
+                getattr(schedule, name) != merged[name] for name in _CHANGEABLE_SETTINGS
+            ):
+                merged["owner"] = principal.actor
             return ScheduleRecord.model_validate(merged)
 
         return await self._act(
@@ -601,7 +773,7 @@ class ScheduleService:  # pylint: disable=too-many-instance-attributes
         Raises:
             ServiceAPIError: ``403 forbidden``, ``404 schedule-not-found`` or ``409 schedule-deleted``.
         """
-        context = _Request(principal.actor, PAUSE, request.reason, administrator=principal.administrator)
+        context = _Request(principal.actor, PAUSE, request.reason)
 
         def paused(schedule: ScheduleRecord, now: datetime) -> ScheduleRecord:
             del now
@@ -618,8 +790,7 @@ class ScheduleService:  # pylint: disable=too-many-instance-attributes
 
         A resume of an active schedule changes nothing. A stopped schedule whose stored reason
         still holds stays as it is, and the resume is refused. Otherwise, a paused or stopped
-        schedule whose owner's account is disabled or deleted, or that writes to the default branch
-        while the Sync API requires approval, cannot run: the resume stores it in the state
+        schedule whose owner's account is disabled or deleted cannot run: the resume stores it in the state
         ``stopped`` with that reason and its ``schedule.stopped`` event, in one write, and is
         refused. A schedule that stopped for ``repeated-failures`` becomes active only when no
         such reason holds, and the store then sets its count of failed runs to zero.
@@ -628,14 +799,14 @@ class ScheduleService:  # pylint: disable=too-many-instance-attributes
             ServiceAPIError: ``403 forbidden``, ``404 schedule-not-found``, ``409 schedule-deleted``,
                 or ``409 schedule-stopped`` when a reason to stop the schedule holds.
         """
-        context = _Request(principal.actor, RESUME, request.reason, administrator=principal.administrator)
+        context = _Request(principal.actor, RESUME, request.reason)
 
         def resumed(schedule: ScheduleRecord, now: datetime) -> ScheduleRecord:
             del now
             if schedule.state == "active":
                 return schedule
             reason = schedule.state_reason
-            if reason is not None and reason != "repeated-failures" and self._reason_holds(schedule, reason):
+            if reason == "owner-not-found" and self._owner_missing(schedule):
                 raise self._stopped_refusal(context.of(schedule), reason)
             # A paused schedule, or a stopped one whose stored reason no longer holds (also
             # `repeated-failures`), that cannot run is stopped with the reason that holds now
@@ -643,7 +814,7 @@ class ScheduleService:  # pylint: disable=too-many-instance-attributes
             stop_reason = self._stop_reason(schedule)
             if stop_reason is not None:
                 raise _StopRequiredError(stop_reason)
-            return schedule.model_copy(update={"state": "active", "state_reason": None})
+            return schedule.model_copy(update={"state": "active", "state_reason": None, "owner": principal.actor})
 
         return await self._act(schedule_id, context, request.model_dump(mode="json"), idempotency_key, resumed)
 
@@ -658,7 +829,7 @@ class ScheduleService:  # pylint: disable=too-many-instance-attributes
         Raises:
             ServiceAPIError: ``403 forbidden`` or ``404 schedule-not-found``.
         """
-        context = _Request(principal.actor, DELETE, request.reason, administrator=principal.administrator)
+        context = _Request(principal.actor, DELETE, request.reason)
 
         def deleted(schedule: ScheduleRecord, now: datetime) -> ScheduleRecord:
             del now
@@ -669,103 +840,50 @@ class ScheduleService:  # pylint: disable=too-many-instance-attributes
     async def take_over(
         self, schedule_id: str, request: ScheduleActionRequest, principal: Principal, idempotency_key: str
     ) -> tuple[int, dict[str, Any]]:
-        """Make the calling administrator the owner of a schedule (FR-026).
+        """Make the caller the account responsible for future starts of the schedule.
 
-        A schedule stopped because its owner's account is disabled or deleted becomes active, unless it
-        writes to the default branch while the Sync API requires approval: it then stays stopped
-        with the reason ``approval-required``, as the start of the API process would stop it, and
-        the ``schedule.stopped`` event records the new reason. A schedule stopped for another
-        reason keeps its state, and a paused schedule stays paused. A take-over by the owner
-        changes nothing.
+        A schedule stopped because its owner's account is disabled or deleted becomes active. A
+        schedule stopped for another reason keeps its state. A manually paused schedule stays paused.
 
         Raises:
-            ServiceAPIError: ``403 forbidden`` for a caller who is not an administrator,
+            ServiceAPIError: ``403 forbidden`` for a caller without the right to manage the schedule,
                 ``404 schedule-not-found`` or ``409 schedule-deleted``.
         """
-        context = _Request(principal.actor, TAKE_OVER, request.reason, administrator=principal.administrator)
-        if not principal.administrator:
-            schedule = self._projection.lookup_schedule(schedule_id).value
-            if schedule is None:
-                raise self._refusal(context, 404, "schedule-not-found", "the requested schedule does not exist")
-            raise self._refusal(
-                context.of(schedule),
-                403,
-                "forbidden",
-                "only an administrator may take over a schedule",
-                outcome="refused-authorization",
-            )
-
-        # Set by the last decision: whether the schedule stays stopped for another reason.
-        stopped_again: list[ScheduleRecord] = []
+        context = _Request(principal.actor, TAKE_OVER, request.reason)
 
         def taken_over(schedule: ScheduleRecord, now: datetime) -> ScheduleRecord:
             del now
-            stopped_again.clear()
             changes: dict[str, Any] = {}
             if schedule.owner != principal.actor:
                 changes["owner"] = principal.actor
             if schedule.state_reason == "owner-not-found":
-                if self._reason_holds(schedule, "approval-required"):
-                    changes["state_reason"] = "approval-required"
-                    stopped_again.append(schedule)
-                else:
-                    changes.update(state="active", state_reason=None)
+                changes.update(state="active", state_reason=None)
             return schedule.model_copy(update=changes) if changes else schedule
 
-        try:
-            answer = await self._act(schedule_id, context, request.model_dump(mode="json"), idempotency_key, taken_over)
-        except ServiceAPIError as error:
-            # The change is stored when only the task manager could not be reached.
-            if error.code == "orchestration-unavailable":
-                self._record_stopped_again(stopped_again, principal.actor)
-            raise
-        self._record_stopped_again(stopped_again, principal.actor)
-        return answer
-
-    def _record_stopped_again(self, schedules: Sequence[ScheduleRecord], actor: str) -> None:
-        """Write the ``schedule.stopped`` event of a take-over that left the schedule stopped for approval."""
-        for schedule in schedules:
-            self._projection.record_audit(
-                schedule_event(
-                    event_type=SCHEDULE_STOPPED,
-                    actor=actor,
-                    operation=TAKE_OVER,
-                    reason=None,
-                    outcome="approval-required",
-                    schedule_id=schedule.schedule_id,
-                    config_id=schedule.config_id,
-                    registry_version=schedule.registry_version,
-                    created_at=self._clock(),
-                ),
-                secrets=self._secrets,
-            )
-            logger.warning(
-                "schedules.stopped",
-                schedule_id=schedule.schedule_id,
-                state_reason="approval-required",
-                step="take-over",
-            )
+        return await self._act(schedule_id, context, request.model_dump(mode="json"), idempotency_key, taken_over)
 
     # ------------------------------------------------------------------
     # The match with Prefect, and the start of the API process
     # ------------------------------------------------------------------
 
+    async def match_paused_schedules(self) -> None:
+        """Reconcile worker-initiated pauses after the transaction recording the skipped start."""
+        pending = self._projection.list_schedules(ScheduleFilters(state="paused", prefect_synced=False), limit=1)
+        if pending.items:
+            await self._matched(step="worker-pause")
+
     async def start(self) -> None:
         """Run the step of the start of the API process; it never stops the process from starting.
 
-        The step stops each active schedule whose owner's account is disabled or deleted, or
-        that writes to the default branch while the Sync API requires approval, and
+        The step stops each active schedule whose owner's account is disabled or deleted, and
         writes the event of each stop. It then makes the Prefect schedules match the stored
         schedules. When Prefect or the product store fails, the failure is logged and the
         schedules that Prefect does not hold keep ``prefect_synced`` false.
 
         A store error of the stop step is tried again ``_STOP_ATTEMPTS`` times in all, with a
         wait between the attempts. When every attempt fails, the error is logged and the match
-        is skipped, so Prefect does not turn on a schedule that should be stopped. A worker that
-        reads the approval setting checks it before each scheduled run as well (research R6), so
-        a schedule that this step could not stop writes nothing to the default branch there. The
-        Compose files pass the setting to the worker; the Helm chart does not yet, so on
-        Kubernetes this step is the only stop.
+        is skipped, so Prefect does not turn on a schedule that should be stopped. The worker
+        checks the owner's account before each scheduled run as well.
         """
         for attempt in range(1, _STOP_ATTEMPTS + 1):
             try:
@@ -783,18 +901,14 @@ class ScheduleService:  # pylint: disable=too-many-instance-attributes
                 await asyncio.sleep(_STOP_RETRY_SECONDS)
         await self._matched(step="start")
 
-    def _reason_holds(self, schedule: ScheduleRecord, reason: _StopReason) -> bool:
-        """Return whether one reason to stop the schedule holds now."""
-        if reason == "owner-not-found":
-            return self._resolver.principal_of(schedule.owner) is None
-        return schedule.write_target == "default-branch" and approval_required()
+    def _owner_missing(self, schedule: ScheduleRecord) -> bool:
+        """Return whether the owner of the schedule is disabled or deleted now (``owner-not-found``)."""
+        return self._resolver.principal_of(schedule.owner) is None
 
     def _stop_reason(self, schedule: ScheduleRecord) -> _StopReason | None:
         """Return the reason for which the Sync API stops the schedule when it starts, or ``None``."""
-        if self._reason_holds(schedule, "owner-not-found"):
+        if self._owner_missing(schedule):
             return "owner-not-found"
-        if self._reason_holds(schedule, "approval-required"):
-            return "approval-required"
         return None
 
     def _stop_schedules_that_cannot_run(self) -> None:
@@ -887,7 +1001,7 @@ class ScheduleService:  # pylint: disable=too-many-instance-attributes
         ``details_of`` returns the details of the accepted event from the schedule as it was read
         and the schedule that the write stores; the event is saved with the answer (ADR 0033).
         """
-        schedule = self._owned(schedule_id, context)
+        schedule = self._managed_schedule(schedule_id, context, body.get("operation"))
         context = context.of(schedule)
         now = self._clock()
         receipt = self._receipt(context, idempotency_key, schedule_id, schedule_id, body, now)
@@ -895,57 +1009,103 @@ class ScheduleService:  # pylint: disable=too-many-instance-attributes
         if replayed is not None:
             return replayed
         reserved: MutationReceipt | None = None
-        for _attempt in range(_SAVE_ATTEMPTS):
-            if not context.administrator and schedule.owner != context.actor:
-                # An administrator took the schedule over after it was first read: the caller
-                # no longer owns the schedule that a retry would change.
-                raise self._released(reserved, self._forbidden(context))
-            if schedule.state == "deleted" and context.operation != DELETE:
-                raise self._released(
-                    reserved,
-                    self._refusal(context, 409, "schedule-deleted", "the schedule is deleted and accepts no action"),
-                )
-            try:
-                wanted = schedule if schedule.state == "deleted" else decide(schedule, now)
-            except ServiceAPIError as error:
-                raise self._released(reserved, error) from None
-            except _StopRequiredError as required:
+        # From the claim on, the receipt is released on every exit but an answer, a stop that is not an `Exception`
+        # included, so a retry with the same key runs again instead of answering
+        # `409 idempotency-in-progress` (issue 469). The release names the claim time: after the
+        # transaction that stored the answer the receipt is `accepted`, and after a lost claim a newer
+        # attempt holds it, so in both cases the release changes nothing.
+        answered = False
+        try:
+            for _attempt in range(_SAVE_ATTEMPTS):
+                if schedule.state == "deleted" and context.operation != DELETE:
+                    raise self._refusal(
+                        context, 409, "schedule-deleted", "the schedule is deleted and accepts no action"
+                    )
                 try:
-                    self._save_stop(schedule, required.reason, context, now)
-                except (ScheduleChangedError, ScheduleDeletedError):
-                    reread = self._projection.lookup_schedule(schedule_id).value
-                    assert reread is not None
-                    schedule, now = reread, self._clock()
+                    wanted = schedule if schedule.state == "deleted" else decide(schedule, now)
+                except _StopRequiredError as required:
+                    try:
+                        self._save_stop(schedule, required.reason, context, now)
+                    except (ScheduleChangedError, ScheduleDeletedError):
+                        schedule = self._managed_schedule(schedule_id, context, body.get("operation"))
+                        now = self._clock()
+                        continue
+                    raise self._stopped_refusal(context, required.reason) from None
+                if reserved is None:
+                    reserved = self._reserve(receipt, context)
+                    if reserved.state == "accepted":
+                        # Nothing to release: the receipt holds no claim of this request.
+                        answered = True
+                        return await self._replay(reserved, context)
+                # The write below is refused when the stored schedule changed after it was read
+                # (`expected_updated_at`), so when it succeeds, `schedule` holds the values it replaced.
+                details = None if details_of is None else details_of(schedule, wanted)
+                if wanted is schedule:
+                    failure, completed = await self._unchanged_answer(reserved, context, now, details=details)
+                    answered = True
+                    if failure is not None:
+                        raise self._unavailable(failure, reserved.receipt_id)
+                    assert completed.response_status is not None
+                    assert completed.response_body is not None
+                    return completed.response_status, completed.response_body
+                # A fixed or adjusted service clock must still produce a new revision.
+                now = max(now, schedule.updated_at + timedelta(microseconds=1))
+                wanted = wanted.model_copy(update={"prefect_synced": False, "updated_at": now})
+                written = context.of(wanted)
+                answer = self._receipt_answer(reserved, 200, written, now, details=details)
+                if not self._saved(schedule, wanted, context, answer):
+                    # Another writer, such as the worker that stops a schedule, saved a change in between.
+                    schedule = self._managed_schedule(schedule_id, context, body.get("operation"))
+                    now = self._clock()
                     continue
-                raise self._released(reserved, self._stopped_refusal(context, required.reason)) from None
-            if reserved is None:
-                reserved = self._reserve(receipt, context)
-            # The write below is refused when the stored schedule changed after it was read
-            # (`expected_updated_at`), so when it succeeds, `schedule` holds the values it replaced.
-            details = None if details_of is None else details_of(schedule, wanted)
-            if wanted is schedule:
-                return await self._answer(reserved, 200, context, now, details=details)
-            wanted = wanted.model_copy(update={"prefect_synced": False, "updated_at": now})
-            try:
-                self._projection.update_schedule(wanted, expected_updated_at=schedule.updated_at, secrets=self._secrets)
-            except VersionCredentialsMissingError as error:
-                raise self._released(reserved, self._credentials_missing(context, error)) from None
-            except (ScheduleChangedError, ScheduleDeletedError):
-                # Another writer, such as the worker that stops a schedule, saved a change in between.
-                reread = self._projection.lookup_schedule(schedule_id).value
-                assert reread is not None
-                schedule, now = reread, self._clock()
-                continue
-            return await self._answer(reserved, 200, context.of(wanted), now, details=details)
-        raise self._released(
-            reserved,
-            self._refusal(
+                answered = True
+                return await self._matched_answer(reserved, written)
+            raise self._refusal(
                 context,
                 409,
                 "schedule-changed",
                 "the schedule changed while the request was processed; send the request again",
-            ),
-        )
+            )
+        finally:
+            if not answered:
+                self._release(reserved)
+
+    def _saved(
+        self,
+        schedule: ScheduleRecord,
+        wanted: ScheduleRecord,
+        context: _Request,
+        answer: ReceiptAnswer[ScheduleRecord],
+    ) -> bool:
+        """Write ``wanted`` in place of ``schedule`` with the answer of the request; return whether it was written.
+
+        Returns ``False`` when another writer changed or deleted the schedule after it was read;
+        nothing was written and the receipt keeps its claim. The caller releases the receipt on a
+        refusal.
+
+        Raises:
+            ServiceAPIError: the refusal of the write, or ``409 idempotency-in-progress`` when a
+                newer attempt claimed the receipt.
+        """
+        try:
+            self._projection.update_schedule(
+                wanted,
+                expected_updated_at=schedule.updated_at,
+                authorized_by=context.actor,
+                secrets=self._secrets,
+                answer=answer,
+            )
+        except ReceiptClaimLostError:
+            raise self._claim_lost(context.of(wanted), answer.receipt_id) from None
+        except PermissionError:
+            raise self._forbidden(context, wanted.operation) from None
+        except ScheduleVersionNotValidForAdapterError as error:
+            raise self._not_valid_for_adapter(context, wanted.registry_version, error.validation) from None
+        except VersionCredentialsMissingError as error:
+            raise self._credentials_missing(context, error) from None
+        except (ScheduleChangedError, ScheduleDeletedError):
+            return False
+        return True
 
     def _save_stop(self, schedule: ScheduleRecord, reason: _StopReason, context: _Request, now: datetime) -> None:
         """Store a paused or stopped schedule as stopped with ``reason``, with its event, in one write.
@@ -994,35 +1154,37 @@ class ScheduleService:  # pylint: disable=too-many-instance-attributes
         administrator runs to create each one (contracts/http-api.md); a name is not secret.
         """
         commands = ", ".join(f"`infrahub-sync credentials create {name}`" for name in error.names)
-        message = f"{error}; an administrator creates each one with {commands}"
+        message = f"{error}; a Credential Manager creates each one with {commands}"
         return self._refusal(context, 422, "credential-not-found", message)
 
-    def _released(self, receipt: MutationReceipt | None, error: ServiceAPIError) -> ServiceAPIError:
-        """Make the receipt of a refused request available for a later attempt, and return the refusal."""
+    def _release(self, receipt: MutationReceipt | None) -> None:
+        """Return the receipt to ``reserved`` while it holds this request's claim time; a newer claim stays."""
         if receipt is not None:
-            self._projection.release_mutation(receipt.receipt_id, secrets=self._secrets)
-        return error
+            self._projection.release_mutation(
+                receipt.receipt_id, claimed_at=receipt_claim_time(receipt), secrets=self._secrets
+            )
 
-    def _owned(self, schedule_id: str, context: _Request) -> ScheduleRecord:
-        """Return the schedule when the caller is its owner or an administrator.
-
-        Raises:
-            ServiceAPIError: ``404 schedule-not-found`` or ``403 forbidden``.
-        """
+    def _managed_schedule(self, schedule_id: str, context: _Request, requested: str | None) -> ScheduleRecord:
+        """Check rights for both sides of a transition at the revision used to decide the request."""
         schedule = self._projection.lookup_schedule(schedule_id).value
         if schedule is None:
             raise self._refusal(context, 404, "schedule-not-found", "the requested schedule does not exist")
-        if not context.administrator and schedule.owner != context.actor:
-            raise self._forbidden(context.of(schedule))
+        self._require_management(context.of(schedule), schedule.operation)
+        if requested is not None:
+            self._require_management(context.of(schedule), requested)
         return schedule
 
-    def _forbidden(self, context: _Request) -> ServiceAPIError:
-        """Return the refusal of a caller who is neither the owner of the schedule nor an administrator."""
+    def _require_management(self, context: _Request, operation: str) -> None:
+        principal = self._resolver.principal_of(context.actor)
+        if principal is None or schedule_permission(operation) not in principal.permissions:
+            raise self._forbidden(context, operation)
+
+    def _forbidden(self, context: _Request, operation: str) -> ServiceAPIError:
         return self._refusal(
             context,
             403,
             "forbidden",
-            "only the owner of the schedule or an administrator may change, pause, resume or delete it",
+            permission_requirement((schedule_permission(operation),)),
             outcome="refused-authorization",
         )
 
@@ -1076,6 +1238,17 @@ class ScheduleService:  # pylint: disable=too-many-instance-attributes
 
         A replay also runs the match with Prefect, so a request that was answered with
         ``orchestration-unavailable`` hands the schedule to Prefect when it is sent again.
+
+        A stored body that still says ``prefect_synced`` false was not replaced after a match
+        that succeeded: the process stopped before the replacement, or the match failed. After a
+        match that succeeds, the replay replaces it with the body read after the match, as
+        :meth:`_matched_answer` does, and returns that body; later replays return it unchanged
+        (research R5). A body that says ``prefect_synced`` true is returned unchanged.
+
+        The replacement is made only while the schedule holds the revision that the stored body
+        shows (its ``updated_at``). After a later request changed the schedule, the schedule as
+        stored now is the answer of that request, not of this one, so the stored body is returned
+        unchanged.
         """
         existing = self._projection.lookup_mutation(receipt.actor, receipt.key_digest).value
         if existing is None:
@@ -1083,24 +1256,51 @@ class ScheduleService:  # pylint: disable=too-many-instance-attributes
         self._require_matching(existing, receipt, context)
         if existing.state != "accepted":
             return None
+        return await self._replay(existing, context)
+
+    async def _replay(self, existing: MutationReceipt, context: _Request) -> tuple[int, dict[str, Any]]:
+        """Return the stored answer of the ``accepted`` receipt ``existing``, as :meth:`_replayed` describes."""
         assert existing.response_status is not None
         assert existing.response_body is not None
         schedule = self._projection.lookup_schedule(existing.resource_id).value
+        if schedule is not None:
+            self._require_management(context.of(schedule), schedule.operation)
+        self._require_management(context, existing.response_body.get("operation", "sync"))
         self._audit(context if schedule is None else context.of(schedule), "replayed")
-        failure = await self._match()
+        if schedule is None or existing.response_body.get("prefect_synced") is not False:
+            failure = await self._match()
+            if failure is not None:
+                raise self._unavailable(failure, existing.receipt_id)
+            return existing.response_status, existing.response_body
+        failure, current = await self._after_match(context.of(schedule))
         if failure is not None:
             raise self._unavailable(failure, existing.receipt_id)
-        return existing.response_status, existing.response_body
+        if not _same_revision(existing.response_body, current):
+            # A later request changed the schedule: its state is not the answer of this request.
+            return existing.response_status, existing.response_body
+        completed = self._projection.replace_accepted_response_body(
+            existing.receipt_id, response_body=self._resource(current), secrets=self._secrets
+        )
+        assert completed.response_status is not None
+        assert completed.response_body is not None
+        return completed.response_status, completed.response_body
 
     def _reserve(self, receipt: MutationReceipt, context: _Request) -> MutationReceipt:
         """Reserve the receipt and make this request its one caller in progress.
+
+        Returns the stored receipt unclaimed when it is ``accepted`` already: an earlier attempt
+        stored its answer after the lookup of :meth:`_replayed`, and the caller returns
+        :meth:`_replay` of it (FR-005).
 
         Raises:
             ServiceAPIError: ``409 idempotency-conflict`` or ``409 idempotency-in-progress``.
         """
         stored, _created = self._projection.reserve_mutation(receipt, secrets=self._secrets)
         self._require_matching(stored, receipt, context)
-        if stored.state == "accepted" or not self._projection.claim_mutation(stored.receipt_id, secrets=self._secrets):
+        if stored.state == "accepted":
+            return stored
+        claimed_at = self._projection.claim_mutation(stored.receipt_id, secrets=self._secrets)
+        if claimed_at is None:
             raise self._refusal(
                 context,
                 409,
@@ -1108,9 +1308,10 @@ class ScheduleService:  # pylint: disable=too-many-instance-attributes
                 "the matching request is still being processed",
                 mutation_id=stored.receipt_id,
             )
-        return stored
+        # The returned receipt carries the claim, so ``receipt_claim_time`` gives the claim time back.
+        return stored.model_copy(update={"state": "processing", "updated_at": datetime.fromisoformat(claimed_at)})
 
-    async def _answer(  # pylint: disable=too-many-arguments
+    def _receipt_answer(
         self,
         receipt: MutationReceipt,
         status: int,
@@ -1118,38 +1319,91 @@ class ScheduleService:  # pylint: disable=too-many-instance-attributes
         now: datetime,
         *,
         details: EventDetails | None = None,
-    ) -> tuple[int, dict[str, Any]]:
-        """Match Prefect to the store, then save the answer of an accepted request with its event.
+    ) -> ReceiptAnswer[ScheduleRecord]:
+        """Build the answer that the schedule write stores on the receipt, with the accepted event.
 
-        The event carries ``now``, the time of the request's decision that the schedule record
-        also carries, not the time the match with Prefect ended, and ``details``.
+        The body is built from the written schedule row only (`_written_resource`). The event
+        carries ``now``, the time of the request's decision that the schedule record also carries,
+        and ``details``.
+        """
+        return ReceiptAnswer(
+            receipt_id=receipt.receipt_id,
+            claimed_at=receipt_claim_time(receipt),
+            status=status,
+            body_for=self._written_resource,
+            events=(self._event(context, "accepted", created_at=now, details=details),),
+        )
+
+    def _claim_lost(self, context: _Request, mutation_id: str) -> ServiceAPIError:
+        """Return the refusal of a first attempt whose claim a newer attempt took; nothing was stored."""
+        logger.warning("schedules.claim_lost", operation=context.operation, mutation_id=mutation_id)
+        return self._refusal(
+            context,
+            409,
+            "idempotency-in-progress",
+            "the matching request is still being processed",
+            mutation_id=mutation_id,
+        )
+
+    async def _after_match(self, context: _Request) -> tuple[_MatchFailure | None, ScheduleRecord]:
+        """Match Prefect to the store, and return the failure, or ``None``, and the schedule read after it."""
+        assert context.schedule_id is not None
+        failure = await self._match()
+        schedule = self._projection.lookup_schedule(context.schedule_id).value
+        assert schedule is not None
+        if failure is None and schedule.state == "deleted" and not schedule.prefect_synced:
+            # Prefect holds no schedule for a deleted schedule, which is what the record asks for.
+            self._projection.record_schedule_prefect_sync(schedule.schedule_id, prefect_schedule_id=None, synced=True)
+            schedule = schedule.model_copy(update={"prefect_schedule_id": None, "prefect_synced": True})
+        return failure, schedule
+
+    async def _matched_answer(self, receipt: MutationReceipt, context: _Request) -> tuple[int, dict[str, Any]]:
+        """Match Prefect to the store after a write that stored the answer, then replace the stored body.
+
+        The write stored the answer with a body that says ``prefect_synced`` false; the body read
+        after the match replaces it, also when the match failed (research R5).
 
         Raises:
             ServiceAPIError: ``503 orchestration-unavailable`` when Prefect could not be reached.
                 The schedule and the answer are stored, and a repeated request returns the answer.
         """
-        assert context.schedule_id is not None
-        failure = await self._match()
-        synced = failure is None
-        schedule = self._projection.lookup_schedule(context.schedule_id).value
-        assert schedule is not None
-        if synced and schedule.state == "deleted" and not schedule.prefect_synced:
-            # Prefect holds no schedule for a deleted schedule, which is what the record asks for.
-            self._projection.record_schedule_prefect_sync(schedule.schedule_id, prefect_schedule_id=None, synced=True)
-            schedule = schedule.model_copy(update={"prefect_schedule_id": None, "prefect_synced": True})
-        completed = self._projection.complete_mutation(
-            receipt.receipt_id,
-            response_status=status,
-            response_body=self._resource(schedule),
-            flow_run_id=None,
-            events=(self._event(context, "accepted", created_at=now, details=details),),
-            secrets=self._secrets,
+        failure, schedule = await self._after_match(context)
+        completed = self._projection.replace_accepted_response_body(
+            receipt.receipt_id, response_body=self._resource(schedule), secrets=self._secrets
         )
         if failure is not None:
             raise self._unavailable(failure, receipt.receipt_id)
         assert completed.response_status is not None
         assert completed.response_body is not None
         return completed.response_status, completed.response_body
+
+    async def _unchanged_answer(
+        self, receipt: MutationReceipt, context: _Request, now: datetime, *, details: EventDetails | None = None
+    ) -> tuple[_MatchFailure | None, MutationReceipt]:
+        """Match Prefect to the store, then save the answer of a request that wrote no schedule, with its event.
+
+        The answer is stored only while the receipt holds this request's claim time. Returns the
+        failure of the match, or ``None``, and the completed receipt; the caller answers
+        ``503 orchestration-unavailable`` for a failure, after the answer is stored.
+
+        Raises:
+            ServiceAPIError: ``409 idempotency-in-progress`` when a newer attempt claimed the
+                receipt, and nothing is stored.
+        """
+        failure, schedule = await self._after_match(context)
+        try:
+            completed = self._projection.complete_mutation(
+                receipt.receipt_id,
+                response_status=200,
+                response_body=self._resource(schedule),
+                flow_run_id=None,
+                events=(self._event(context, "accepted", created_at=now, details=details),),
+                secrets=self._secrets,
+                claimed_at=receipt_claim_time(receipt),
+            )
+        except ReceiptClaimLostError:
+            raise self._claim_lost(context, receipt.receipt_id) from None
+        return failure, completed
 
     # ------------------------------------------------------------------
     # The checks of a create and of a change
@@ -1201,28 +1455,60 @@ class ScheduleService:  # pylint: disable=too-many-instance-attributes
         declared = (package.configuration.destination.settings or {}).get("branch")
         return declared if isinstance(declared, str) and declared else None
 
+    def _require_valid_for_adapter(self, context: _Request, config_id: str, registry_version: int) -> None:
+        """Validate a configuration version with the active version of its adapter (spec 031, FR-026b).
+
+        The store validates the stored version and records the validation when it has no error
+        finding, in one transaction. A version whose adapter has no active version is not
+        validated here: nothing is refused for it, and its runs are refused with
+        ``adapter-not-installed``. The caller read the version before, so it exists and it is a
+        package.
+
+        The transaction that writes the schedule checks again, under the lock of the active
+        version (``ScheduleVersionNotValidForAdapterError``), because an install
+        can commit between this check and that write.
+
+        Raises:
+            ServiceAPIError: ``422 schedule-version-not-valid-for-adapter`` when the version has
+                an error finding. ``details.findings`` holds every finding, redacted with the
+                secrets of this server, and no value of a setting.
+        """
+        validation = self._projection.validate_version_for_adapter(
+            config_id, registry_version, secrets=self._secrets, now=self._clock()
+        )
+        if validation is None or validation.valid:
+            return
+        raise self._not_valid_for_adapter(context, registry_version, validation)
+
+    def _not_valid_for_adapter(
+        self, context: _Request, registry_version: int, validation: AdapterValidation
+    ) -> ServiceAPIError:
+        """Record and return the refusal ``422 schedule-version-not-valid-for-adapter`` with its findings."""
+        self._audit(context, f"refused-{SCHEDULE_VERSION_NOT_VALID_FOR_ADAPTER}")
+        return ServiceAPIError(
+            422,
+            SCHEDULE_VERSION_NOT_VALID_FOR_ADAPTER,
+            f"configuration version {registry_version} has an error finding with the active version of its "
+            "adapter; `details.findings` lists each finding",
+            details={
+                "findings": [
+                    configs.redact_finding(finding, self._secrets).model_dump(mode="json")
+                    for finding in validation.findings
+                ]
+            },
+            secrets=self._secrets,
+        )
+
     def _require_cadence(self, context: _Request, cron: str, timezone_name: str) -> None:
         try:
             schedule_cadence.validate(cron, timezone_name)
         except schedule_cadence.InvalidCadenceError as error:
             raise self._refusal(context, 422, _cadence_code(error), error.reason) from None
 
-    def _require_approval_allows(self, context: _Request, *, write_target: str) -> None:
-        """Refuse the write target `default-branch` while the Sync API requires an approved plan."""
-        if write_target == "default-branch" and approval_required():
-            raise self._refusal(
-                context,
-                409,
-                "approval-required-for-schedule",
-                f"this Sync API requires an approved plan before any write ({REQUIRE_APPROVAL_ENV}), so a "
-                "schedule cannot write to the default branch; use the write target branch-review",
-            )
-
     def _require_write_settings(
-        self, context: _Request, *, write_target: str, write_when_left_out: bool, declared_branch: str | None
+        self, context: _Request, *, write_target: str | None, write_when_left_out: bool, declared_branch: str | None
     ) -> None:
-        """Refuse a write target that the approval setting or the configuration version does not allow."""
-        self._require_approval_allows(context, write_target=write_target)
+        """Refuse a write target that the configuration version does not allow."""
         if write_target == "branch-review" and declared_branch is not None:
             raise self._refusal(
                 context,
@@ -1251,15 +1537,31 @@ class ScheduleService:  # pylint: disable=too-many-instance-attributes
     # Resources, events and errors
     # ------------------------------------------------------------------
 
+    def _next_start_at(self, schedule: ScheduleRecord) -> datetime | None:
+        """Return the next start of an active schedule, or ``None``."""
+        if schedule.state != "active":
+            return None
+        try:
+            return schedule_cadence.next_start(schedule.cron, schedule.timezone, self._clock())
+        except schedule_cadence.InvalidCadenceError:
+            return None
+
+    def _written_resource(self, schedule: ScheduleRecord) -> dict[str, Any]:
+        """Return the resource of a schedule built from its row only, as the write stores it on the receipt.
+
+        It runs inside the transaction of the write, so it makes no store call: the fields that
+        need other reads (``newer_version``, ``last_run_id``, ``open_branch`` and the adapter
+        refusals) are left empty, and the body read after the match replaces it.
+        """
+        return EmittedScheduleResource.model_validate(
+            {**schedule.model_dump(include=set(_RESOURCE_FIELDS)), "next_start_at": self._next_start_at(schedule)}
+        ).model_dump(mode="json")
+
     def _emitted(self, schedule: ScheduleRecord) -> Any:
         """Build the bounded resource of a schedule, with the values that are computed and not stored."""
-        next_start_at: datetime | None = None
-        if schedule.state == "active":
-            try:
-                next_start_at = schedule_cadence.next_start(schedule.cron, schedule.timezone, self._clock())
-            except schedule_cadence.InvalidCadenceError:
-                next_start_at = None
+        next_start_at = self._next_start_at(schedule)
         runs = self._projection.list_runs(RunFilters(schedule_id=schedule.schedule_id), limit=1).items
+        summary = self._projection.lookup_configuration(schedule.config_id).value
         open_branches = self._projection.schedule_branches(schedule.schedule_id, states=("open",))
         open_branch = None
         if open_branches:
@@ -1271,42 +1573,14 @@ class ScheduleService:  # pylint: disable=too-many-instance-attributes
             }
         return EmittedScheduleResource.model_validate(
             {
-                **schedule.model_dump(
-                    include={
-                        "schedule_id",
-                        "name",
-                        "config_id",
-                        "registry_version",
-                        "cron",
-                        "timezone",
-                        "write_target",
-                        "write_when_left_out",
-                        "left_out_set_by",
-                        "left_out_set_at",
-                        "overlap_policy",
-                        "start_late_by_at_most_seconds",
-                        "waiting_start_at",
-                        "state",
-                        "state_reason",
-                        "owner",
-                        "prefect_synced",
-                        "consecutive_failures",
-                        "created_at",
-                        "updated_at",
-                    }
-                ),
+                **schedule.model_dump(include=set(_RESOURCE_FIELDS)),
                 "next_start_at": next_start_at,
-                "newer_version": self._newer_version(schedule),
+                "newer_version": _newer_version(schedule, summary),
                 "last_run_id": runs[0].run_id if runs else None,
                 "open_branch": open_branch,
+                **adapter_action_fields(adapter_refusal(schedule, runs[0] if runs else None, summary)),
             }
         )
-
-    def _newer_version(self, schedule: ScheduleRecord) -> int | None:
-        """Return the highest registered version of the configuration when it is higher than the schedule's (FR-007)."""
-        summary = self._projection.lookup_configuration(schedule.config_id).value
-        latest = None if summary is None else summary.latest_version
-        return latest if latest is not None and latest > schedule.registry_version else None
 
     def _resource(self, schedule: ScheduleRecord) -> dict[str, Any]:
         """Return the schedule resource as the API answers it."""

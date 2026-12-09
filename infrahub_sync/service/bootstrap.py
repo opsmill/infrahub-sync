@@ -1,20 +1,23 @@
 """Converge the durable objects one deployment needs, and change nothing else.
 
 This is the one-off job a Compose deployment runs before its API and its worker
-start: the product schema, the artifact bucket, the Prefect process work pool,
-the installed deployment, and the Prefect schedule of each stored schedule, which the
+start: the product schema, the artifact bucket, the Prefect process work pool of
+runs, the installed service deployment, the Prefect schedule of each stored schedule, which the
 match step makes equal to the store. Everything here is safe to repeat — a second run
 observes what the first created and, apart from Prefect schedules that differ from the
 store, writes nothing.
 
-The bootstrap record is the last step: the Sync version and the work pool this run
-set up. The API and the worker read it when they start and refuse to start when it
-is missing or names another version or pool (`start_check`). A repeated run for the
-same version and pool leaves the record as it is.
+The bootstrap record is the last step: the Sync version and the service work pool
+this run set up. The API and the worker read it when they start and refuse to start
+when it is missing or names another version or pool (`start_check`). A repeated
+run for the same version and pool leaves the record as it is.
 
 The configuration registry is not one of those objects. A deployment converges
 infrastructure and starts empty; which package it runs is a decision an operator
 makes through the API, and one nothing here may make for them.
+
+The Sync image carries no adapter, so bootstrap installs no adapter version (spec 031,
+FR-004, T222).
 
 Two further boundaries are deliberate. Nothing in the long-running services does
 any of this: an API or a worker that converged bootstrap state on startup would
@@ -69,9 +72,13 @@ from .trust_store import TrustStoreError, install_custom_ca_bundle
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from infrahub_sync.product_store import ProductProjection
+    from infrahub_sync.product_store import BootstrapRecord, ProductProjection
 
-logger = structlog.get_logger(__name__)
+# Named, not `__name__`: the Compose file runs this module with `python -m`, where `__name__`
+# is `__main__`. That logger is outside the `infrahub_sync` package logger, so it would not get
+# the INFO level that `configure_service_logging` sets, and every progress line would be dropped.
+LOGGER_NAME = "infrahub_sync.service.bootstrap"
+logger = structlog.get_logger(LOGGER_NAME)
 
 # The pool type this deployment's worker joins. Prefect's own process worker
 # supplies the template, so a pool created here is the one `prefect work-pool
@@ -295,10 +302,16 @@ def _required(name: str) -> str:
     return value
 
 
-async def _converge_pool(name: str) -> bool:
-    """Own one Prefect client for the one step that needs one."""
+async def _converge_pool(*names: str) -> bool:
+    """Create each work pool that is absent, with one Prefect client; return whether one was created.
+
+    The one name is the service work pool; the build work pool is removed (spec 031, T247).
+    """
+    created = False
     async with get_client() as client:
-        return await converge_work_pool(client, name)
+        for name in names:
+            created = await converge_work_pool(client, name) or created
+    return created
 
 
 async def _match_schedules(projection: ProductProjection) -> None:
@@ -347,6 +360,17 @@ def _restore_schedules(projection: ProductProjection) -> None:
         # Only the class name: the text of a provider error can hold an address or a credential.
         logger.error("%s: %s", SCHEDULES_NOT_MATCHED, type(error).__name__)  # noqa: TRY400 - the class only.
         raise BootstrapError(SCHEDULES_NOT_MATCHED) from None
+
+
+def _log_converged(*, created_bucket: bool, created_pool: bool, record: BootstrapRecord) -> None:
+    """Report each step of a bootstrap that completed, one line for each."""
+    logger.info("bucket %s", "created" if created_bucket else "present")
+    logger.info("object store refuses a second create-only write")
+    logger.info("work pool %s", "created" if created_pool else "present")
+    logger.info("deployment applied")
+    logger.info("product schema converged; the configuration registry is the operator's to fill")
+    logger.info("schedules handed to the task manager")
+    logger.info("bootstrap recorded for Sync version %s and work pool %s", record.sync_version, record.work_pool)
 
 
 def _converge() -> None:
@@ -410,13 +434,7 @@ def _converge() -> None:
     except Exception:  # noqa: BLE001  # pylint: disable=broad-exception-caught
         raise BootstrapError(BOOTSTRAP_RECORD_FAILED) from None
 
-    logger.info("bucket %s", "created" if created_bucket else "present")
-    logger.info("object store refuses a second create-only write")
-    logger.info("work pool %s", "created" if created_pool else "present")
-    logger.info("deployment applied")
-    logger.info("product schema converged; the configuration registry is the operator's to fill")
-    logger.info("schedules handed to the task manager")
-    logger.info("bootstrap recorded for Sync version %s and work pool %s", record.sync_version, record.work_pool)
+    _log_converged(created_bucket=created_bucket, created_pool=created_pool, record=record)
 
 
 def _configure_logging() -> None:

@@ -12,7 +12,7 @@ pytest.importorskip("fastapi")
 from infrahub_sync.client.models import ChangeScheduleRequest
 from infrahub_sync.product_store import AuditEvent, EventDetails, ScheduleSettingChange
 from infrahub_sync.product_store.models import ScheduleSettingName
-from tests.service.schedule_fixtures import OWNER_TOKEN, ScheduleApi, headers, package, schedule_api
+from tests.service.schedule_fixtures import ADMIN_TOKEN, ScheduleApi, headers, package, schedule_api
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -118,7 +118,7 @@ def test_the_events_route_returns_the_changes(api: ScheduleApi) -> None:
 
     response = api.client.get(
         "/events",
-        headers={"Authorization": f"Bearer {OWNER_TOKEN}"},
+        headers={"Authorization": f"Bearer {ADMIN_TOKEN}"},
         params={"related": f"schedule:{created['schedule_id']}", "event_type": _CHANGED},
     )
 

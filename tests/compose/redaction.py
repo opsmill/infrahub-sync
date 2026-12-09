@@ -145,7 +145,8 @@ class Captured:
         self.returncode = completed.returncode
         self.stdout = redact(completed.stdout or "")
         self.stderr = redact(completed.stderr or "")
-        self._raw = (completed.stdout or "") + (completed.stderr or "")
+        self._raw_stdout = completed.stdout or ""
+        self._raw = self._raw_stdout + (completed.stderr or "")
 
     @property
     def output(self) -> str:
@@ -160,6 +161,15 @@ class Captured:
         the evidence.
         """
         return self._raw
+
+    def unredacted_stdout(self) -> str:
+        """Raw standard output only, for a model parsed as JSON and checked by name.
+
+        Compose writes warnings, such as one about an unset variable, to standard
+        error. Parsing both streams would read a warning as data after the
+        document. The same obligation as `unredacted` applies: never render it.
+        """
+        return self._raw_stdout
 
 
 def capture(

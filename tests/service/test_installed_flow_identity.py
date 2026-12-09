@@ -33,8 +33,9 @@ from infrahub_sync.service.orchestration import SERVICE_DEFINITION
 INSTALLED_FLOW_FILE = Path(installed_flow.__file__ or "").resolve()
 
 if TYPE_CHECKING:
+    from typing import Self
+
     from prefect.client.schemas.actions import DeploymentUpdate
-    from typing_extensions import Self
 
 INSTALLED_IDENTITY = "infrahub_sync.service.flow.service_sync_run"
 
@@ -109,7 +110,11 @@ def test_the_service_declares_no_flow_working_directory_setting() -> None:
 
 
 class _ExistingDeploymentClient:
-    """A Prefect client holding one deployment that still carries a pull step."""
+    """A Prefect client holding the service deployment, which still carries a pull step.
+
+    The build deployment is removed with the build worker (spec 031, T247), so only the service
+    deployment is read.
+    """
 
     def __init__(self, pull_steps: list[dict[str, Any]] | None) -> None:
         self.deployment_id = uuid4()
@@ -207,6 +212,7 @@ async def test_deploying_the_service_needs_no_working_directory_in_the_environme
     assert await deploy._deploy() == 0
 
     assert client.pull_steps == []
+    # The service catalogue only: the build catalogue is removed with the build worker (spec 031, T247).
     assert offline_catalogue_apply == ["catalogue"]
 
 

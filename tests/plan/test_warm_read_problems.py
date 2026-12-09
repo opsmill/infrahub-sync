@@ -7,7 +7,7 @@ warm run's plan problems with those of a cold read of the same source records.
 
 `WarmFixtureSource` returns the raw changed records through `list_changed_records`, which the
 engine filters and admits through `load_record` (research R22), and advertises a safe cursor for
-every kind, which no bundled adapter does today.
+every kind, which no maintained adapter does today.
 """
 
 from __future__ import annotations

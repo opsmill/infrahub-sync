@@ -15,7 +15,7 @@ value.
 from __future__ import annotations
 
 import hashlib
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, cast
 
@@ -48,6 +48,9 @@ from tests.helpers.removed_credential_format import (
 if TYPE_CHECKING:
     from infrahub_sync.product_store import ProductProjection
     from infrahub_sync.product_store.models import ScheduleBranch, ScheduleRecord
+
+# NetBox is only the example source here; the loading step is not under test (tests/conftest.py).
+pytestmark = pytest.mark.usefixtures("netbox_runs_without_adapter_row")
 
 SOURCE_TOKEN = "stage-marker-source-token-18be"  # noqa: S105 - a test value, not a secret.
 DESTINATION_TOKEN = "stage-marker-destination-token-6f03"  # noqa: S105 - a test value, not a secret.
@@ -95,10 +98,27 @@ class _Projection:
                 registry_version=self.binding[1],
                 package_checksum=self.binding[2],
                 actor="owner",
-                started_at=datetime.now(timezone.utc),
+                started_at=datetime.now(UTC),
                 phase="reserved",
             )
         )
+
+    def read_active_version(self, adapter_name: str) -> None:  # noqa: PLR6301 - a method of the projection
+        """The adapter has no active version: the worker reads the declarations of the Sync package."""
+        del adapter_name
+
+    def has_registered_adapter_version(self, adapter_name: str) -> bool:  # noqa: PLR6301 - a method of the projection
+        """The adapter has no registered version: the run loads no adapter file (spec 031, the fallback)."""
+        del adapter_name
+        return False
+
+    def read_run_adapter_use(self, run_id: str) -> None:  # noqa: PLR6301 - a method of the projection
+        """The run recorded no adapter version."""
+        del run_id
+
+    def read_pending_installs(self) -> tuple[()]:  # noqa: PLR6301 - a method of the projection
+        """No start left an install of the adapter pending (FR-097, T267): the adapter is not installed."""
+        return ()
 
     def lookup_configuration_version(self, config_id: str, registry_version: int) -> LookupResult[ConfigurationVersion]:
         return LookupResult(
@@ -107,7 +127,7 @@ class _Projection:
                 registry_version=registry_version,
                 package_checksum=self.binding[2],
                 declared_content=self.package.model_dump(mode="json"),
-                created_at=datetime.now(timezone.utc),
+                created_at=datetime.now(UTC),
             )
         )
 
@@ -130,7 +150,9 @@ class _SyncApi:
 
 @pytest.fixture(autouse=True)
 def _no_destination_request(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(worker_module, "read_destination_schema_snapshot", lambda _package, _branch: SNAPSHOT)
+    monkeypatch.setattr(
+        worker_module, "read_destination_schema_snapshot", lambda _package, _branch, **_declarations: SNAPSHOT
+    )
     # A worker of these tests holds no variable to reach the Sync API: a stage that asks fails.
     monkeypatch.delenv(WORKER_API_URL_ENV, raising=False)
     monkeypatch.delenv(WORKER_TOKEN_ENV, raising=False)
@@ -237,7 +259,7 @@ def test_a_stage_of_a_version_stored_in_the_removed_format_fails_with_that_cause
                 registry_version=registry_version,
                 package_checksum=projection.binding[2],
                 declared_content=removed,
-                created_at=datetime.now(timezone.utc),
+                created_at=datetime.now(UTC),
             )
         ),
     )
@@ -271,7 +293,7 @@ def test_a_stage_of_a_version_stored_with_an_empty_credentials_block_runs_with_t
                 registry_version=registry_version,
                 package_checksum=projection.binding[2],
                 declared_content=earlier_build_content(declared),
-                created_at=datetime.now(timezone.utc),
+                created_at=datetime.now(UTC),
             )
         ),
     )
@@ -422,7 +444,7 @@ def test_the_destination_of_a_scheduled_start_is_read_without_a_token(
     _refuse_requests(monkeypatch)
     tokens: list[object] = []
 
-    def read(package: ConfigurationPackage, branch: str) -> dict[str, Any]:
+    def read(package: ConfigurationPackage, branch: str, **_declarations: object) -> dict[str, Any]:
         _, sdk_config = capabilities_module._resolved_client_settings(package, branch)
         tokens.append(sdk_config["api_token"])
         message = "the destination schema read failed"
@@ -430,7 +452,7 @@ def test_the_destination_of_a_scheduled_start_is_read_without_a_token(
 
     monkeypatch.setattr(worker_module, "read_destination_schema_snapshot", read)
     projection = _Projection(_package())
-    start = datetime(2026, 11, 20, 2, 0, tzinfo=timezone.utc)
+    start = datetime(2026, 11, 20, 2, 0, tzinfo=UTC)
 
     not_ready = service_flow._destination_not_ready(
         cast("ProductProjection", projection), _schedule(projection), start, start + timedelta(seconds=5)

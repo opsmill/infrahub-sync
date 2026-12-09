@@ -1,0 +1,118 @@
+---
+title: Use the web interface
+---
+
+The web interface and the CLI call the same Sync API. Open the Sync service address in a
+browser and sign in with your account name and password. The screenshots on this page show
+the real interface with **illustrative data**; the names, runs, counts and dates are examples.
+
+For the CLI commands below, first [connect to the Sync API](../plan-and-apply/running-a-sync.mdx#connect-the-cli-to-the-sync-api).
+From a repository checkout, prefix each command with `uv run`.
+
+## Find and register configurations
+
+The **Configurations** page groups packages by the state of their latest run. Search by name,
+source, destination, branch or mapped kind. An administrator can drop a package file onto the
+page, inspect its validation result and register it. Open a configuration to see its versions,
+source and destination, mapping and recent runs.
+
+![Configurations grouped by their latest run state](../media/web-interface/configurations.png)
+
+![A configuration's source, destination, mapping and latest runs](../media/web-interface/configuration-detail.png)
+
+The CLI equivalents are:
+
+```bash
+infrahub-sync configs list
+infrahub-sync configs show CONFIG_ID --version VERSION
+infrahub-sync configs versions CONFIG_ID
+infrahub-sync configs register package.yml --reason "register inventory import"
+```
+
+See [Configuration package](../mapping/configuration-package.mdx) for validation and versioning.
+
+## Follow runs
+
+The **Runs** page lists plans and syncs, including runs that need review, failed runs and
+applied runs. Filter by configuration or state, then open a run for its timeline, files,
+credentials used and results.
+
+![Runs with plans ready for review, applied runs and a failed run](../media/web-interface/runs.png)
+
+![A run whose plan is waiting for review](../media/web-interface/run-plan-ready.png)
+
+The CLI equivalents are:
+
+```bash
+infrahub-sync runs list
+infrahub-sync runs list --config CONFIG_ID --version VERSION
+infrahub-sync runs show RUN_ID
+infrahub-sync runs artifacts RUN_ID
+infrahub-sync runs results RUN_ID
+```
+
+## Review a plan before writing
+
+From a run that has a saved plan, select **Review** to inspect the creates, updates and
+deletes listed by the plan. The plan review can filter by action or kind and search for a
+node. Deletes are listed for review but are not applied.
+
+![The saved plan filtered to creates](../media/web-interface/plan-review.png)
+
+The CLI can show the same plan at different levels of detail:
+
+```bash
+infrahub-sync runs plan RUN_ID
+infrahub-sync runs plan RUN_ID --samples 3
+infrahub-sync runs plan RUN_ID --detail --action create
+```
+
+To continue, **Check the plan** runs the pre-write checks without writing, and **Apply**
+writes the reviewed plan with its checksum. The CLI commands are:
+
+```bash
+infrahub-sync verify RUN_ID
+infrahub-sync apply RUN_ID --expected-checksum CHECKSUM --branch BRANCH
+```
+
+Review [Run a sync](../plan-and-apply/running-a-sync.mdx#review-the-plan) for the checksum, branch and left-out-record
+rules before applying.
+
+## Manage credentials
+
+The **Credentials** page shows the names and fields of stored credentials, their revisions,
+and who last changed them. It never shows stored values. Every signed-in account can view
+the list; an administrator can create or change a credential.
+
+![Stored credentials without their values](../media/web-interface/credentials.png)
+
+```bash
+infrahub-sync credentials list
+infrahub-sync credentials show NAME
+infrahub-sync credentials create NAME
+infrahub-sync credentials set NAME
+```
+
+See [Manage stored credentials](../integrations/credentials.mdx) for supported fields, prompts and deletion
+rules.
+
+## Manage accounts
+
+An administrator uses **Accounts** to see each account's level and state, create an account,
+and open its actions. If you sign in with a locally created account, open **My account** in
+the account menu to change your password or create and delete API tokens. If you sign in as
+`admin`, you can view the token list there. The Sync service environment sets the password
+and API token for `admin`.
+
+![Account levels and states in the administrator's Accounts page](../media/web-interface/accounts.png)
+
+```bash
+infrahub-sync accounts list
+infrahub-sync accounts create NAME
+infrahub-sync accounts disable NAME
+infrahub-sync accounts enable NAME
+infrahub-sync tokens list
+```
+
+See [Manage accounts](../deploy/security/accounts.mdx) for administrator permissions, token creation and
+account recovery.

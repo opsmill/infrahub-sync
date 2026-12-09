@@ -25,12 +25,12 @@ SEARCHED = (
 )
 
 # Each pattern names a removed task, and leaves its replacement alone: `tests.tests-unit`
-# keeps `tests-unit` after a dot, and `tests.check-310` keeps `check-310` after one.
+# keeps `tests-unit` after a dot. `tests.check-310` left with Python 3.10, so no form of it stays.
 REMOVED = {
     "invoke docusaurus": re.compile(r"invoke docusaurus\b"),
     "generate-doc": re.compile(r"(?<![\w.-])generate-doc\b"),
     "tests-unit, tests-integration or tests-all": re.compile(r"(?<![\w.-])tests-(?:unit|integration|all)\b"),
-    "check-310": re.compile(r"(?<![\w./-])check-310\b"),
+    "check-310": re.compile(r"check-310\b"),
     "preview tasks and files": re.compile(
         r"\bpreview\.(?:up|down|seed|smoke|status|logs|env|local\.env)\b|docker-compose\.preview|tasks/preview|tests/preview"
     ),

@@ -44,11 +44,10 @@ jobs:
     needs: ["files-changed"]
     if: needs.files-changed.outputs.sync == 'true'
     runs-on: "ubuntu-22.04"
-    timeout-minutes: 15
+    timeout-minutes: 25
     strategy:
       matrix:
         python-version:
-          - "3.10"
           - "3.11"
           - "3.12"
           - "3.13"
@@ -64,15 +63,13 @@ jobs:
       - name: "Set up Python ${{ matrix.python-version }}"
         run: uv python install ${{ matrix.python-version }}
 
-      - name: "Install direct Prefect dependencies on Python 3.10"
-        if: matrix.python-version == '3.10'
-        run: uv sync --python 3.10 --frozen --extra dev --extra prefect
-
-      # The Sync HTTP service is Python 3.11+; the separate 3.10 leg still proves
-      # the direct Prefect orchestration profile.
-      - name: "Install service dependencies on Python 3.11+"
-        if: matrix.python-version != '3.10'
+      - name: "Install service dependencies"
         run: uv sync --python ${{ matrix.python-version }} --frozen --extra dev --extra prefect --extra service
+
+      # `tests.tests-unit` leaves out `tests/service` when a runtime of the `service` extra is
+      # missing, as in the base install; this leg must collect them.
+      - name: "Assert service runtime dependencies are installed"
+        run: uv run --no-sync python -c "import boto3, fastapi, prefect, psycopg, uvicorn"
 
       # Runs only `-m "not integration"`. Integration tests need a live
       # Infrahub instance and are opted into via `invoke tests.tests-integration`
@@ -131,7 +128,7 @@ jobs:
     # the base package neither imports nor needs Prefect; only an install where
     # Prefect is genuinely absent proves the base install still imports and the CLI
     # still runs. The flow suite skips here, by design.
-    name: "Unit Tests (base install, Python 3.10, no service runtimes)"
+    name: "Unit Tests (base install, Python 3.11, no service runtimes)"
     needs: ["files-changed"]
     if: needs.files-changed.outputs.sync == 'true'
     runs-on: "ubuntu-22.04"
@@ -145,14 +142,22 @@ jobs:
         with:
           version: "latest"
 
-      - name: "Set up Python 3.10"
-        run: uv python install 3.10
+      - name: "Set up Python 3.11"
+        run: uv python install 3.11
 
+      # The `dev` extra holds `infrahub-testcontainers`, which brings `prefect-client`,
+      # FastAPI and Uvicorn. They are left out, so that this leg stays a base install.
       - name: "Install dependencies"
-        run: uv sync --python 3.10 --frozen --extra dev
+        run: >-
+          uv sync --python 3.11 --frozen --extra dev
+          --no-install-package infrahub-testcontainers
+          --no-install-package testcontainers
+          --no-install-package prefect-client
+          --no-install-package fastapi
+          --no-install-package uvicorn
 
-      - name: "Assert Python 3.10 is active"
-        run: uv run --no-sync python -c "import sys; assert sys.version_info[:2] == (3, 10), sys.version"
+      - name: "Assert Python 3.11 is active"
+        run: uv run --no-sync python -c "import sys; assert sys.version_info[:2] == (3, 11), sys.version"
 
       # opsmill_prefect_extras is vendored first-party code shipped with the package,
       # so it is present on disk in every install; the base-package guarantee that
@@ -170,6 +175,11 @@ jobs:
             echo "uvicorn is importable — this leg must be a base install"
             exit 1
           fi
+
+      # Spec 031 SC-007: no vendor client of a moved source adapter is installed, and the Sync
+      # package imports no moved source adapter. The image suite runs the same file with Docker.
+      - name: "Assert no vendor client of a moved source adapter is installed or imported"
+        run: uv run --no-sync pytest tests/image/test_no_vendor_client.py -m "not docker" -p no:cacheprovider
 
       - name: "pytest: unit tests"
         run: uv run --no-sync invoke tests.tests-unit

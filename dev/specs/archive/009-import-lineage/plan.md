@@ -55,7 +55,7 @@ feature merges. The sources set no threshold, so the result is information only.
 before the upgrade can still be reviewed, and apply refuses them (FR-012).
 
 **Scale/Scope**: imports of about 10,000 nodes (the benchmark size in
-`docs/docs/development/guides/netbox-benchmark-runner.md`).
+`dev/guides/netbox-benchmark-runner.md`).
 
 ## Constitution Check
 
@@ -120,7 +120,7 @@ tests/
 └── integration/     # quickstart scenarios against Infrahub 1.11.9 (opt-in)
 
 docs/docs/adapters/infrahub.mdx                      # lineage section rewritten (FR-010)
-docs/docs/development/knowledge/plan-artifact.md     # new file and manifest fields
+dev/knowledge/plan-artifact.md     # new file and manifest fields
 changelog/                                            # news fragment, type `changed`; PR label `changes/minor`
 ```
 
@@ -179,7 +179,7 @@ above.
   were.
 - Open, follow-up work, not part of this feature (product owner, 2026-10-23): the package logs
   with the standard `logging` module, and this feature keeps it. The constitution
-  (`docs/docs/development/constitution.md`) says "Use `structlog` for structured logging", and `AGENTS.md` says the same. Either move the package
+  (`dev/constitution.md`) says "Use `structlog` for structured logging", and `AGENTS.md` says the same. Either move the package
   to `structlog`, or amend that line of the constitution to match the code.
 
 ## Complexity Tracking

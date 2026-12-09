@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -82,7 +82,7 @@ def _run(run_id: str = "run-bundle-001") -> ProductRun:
         operation="plan",
         configuration_reference="sha256:configuration",
         actor="operator@example.com",
-        started_at=datetime(2026, 9, 3, 12, tzinfo=timezone.utc),
+        started_at=datetime(2026, 9, 3, 12, tzinfo=UTC),
         phase="planning",
     )
 

@@ -1,0 +1,15 @@
+# The marker project of spec 031 (SC-012, critique E9). Its build backend and its modules write a
+# file named MARKER-* next to themselves when they run, and the wheel of `marker-lib` in its lock
+# writes one from a `.pth` file and from a console script. A build of this project leaves no such
+# file: no code of the project or of its libraries runs during a build.
+[project]
+name = "infrahub-sync-marker"
+version = "1.0.0"
+description = "Test adapter project of infrahub-sync whose code writes marker files when it runs."
+requires-python = ">=3.11,<3.14"
+dependencies = ["marker-lib==1.0.0"]
+
+[build-system]
+requires = []
+build-backend = "_build_backend"
+backend-path = ["infrahub_sync_marker"]

@@ -8,6 +8,7 @@ import { WarningIcon } from "#/components/icons";
 import { Bar, CLICKABLE, SectionHeading, STRETCHED, textAction } from "#/components/page";
 import { cadenceWords, formFromCron } from "#/domain/cadence";
 import { type NextStarts, needsAction } from "#/domain/schedule-list";
+import { operationLabel, stateReasonText } from "#/domain/schedules";
 import { startsIn, zonedTitle } from "#/domain/start-times";
 import { useNow } from "#/lib/time";
 
@@ -40,12 +41,16 @@ function NameLink({ s }: { s: Schedule }) {
   );
 }
 
-/** The configuration and its version, a newer version when there is one, and the owner. */
+/**
+ * The configuration and its version, a newer version when there is one, what each run does and
+ * the owner.
+ */
 function Meta({ s, configName }: { s: Schedule; configName: string }) {
   return (
     <p className="min-w-0 text-foreground-muted text-xs [overflow-wrap:anywhere]">
       {configName}
       <span className="text-subtle"> · version {s.registry_version}</span>
+      <span className="text-subtle"> · {operationLabel(s.operation)}</span>
       {s.newer_version != null && (
         <span className="text-accent"> · version {s.newer_version} available</span>
       )}
@@ -141,7 +146,7 @@ export function RestingRow({ s, configName }: { s: Schedule; configName: string 
         <ScheduleStateLabel schedule={s} className="text-sm" />
       </div>
       {s.state_reason && s.state === "paused" && (
-        <p className="text-pretty text-foreground-muted text-sm">“{s.state_reason}”</p>
+        <p className="text-pretty text-foreground-muted text-sm">{stateReasonText(s)}</p>
       )}
       <Meta s={s} configName={configName} />
     </li>

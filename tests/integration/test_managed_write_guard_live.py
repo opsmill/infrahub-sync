@@ -51,11 +51,10 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from itertools import pairwise
 from operator import itemgetter
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Self
 
 import httpx
 import pytest
-from typing_extensions import Self
 
 from tasks import dev
 from tasks.smoke_dataset import SHARED_DEVICE_NAME, SMOKE_BRANCH, SMOKE_KIND
@@ -498,7 +497,7 @@ def test_two_live_apply_workers_serialize_on_one_configuration(api: httpx.Client
     config_id, registry_version = _register_configuration(api, live_stack, "guard-live-apply")
     _seed_one_source_update(live_stack)
 
-    approved: dict[str, tuple[str, str]] = {}
+    reviewed: dict[str, tuple[str, str]] = {}
     for label in ("A", "B"):
         created = api.post(
             "/runs",
@@ -512,17 +511,17 @@ def test_two_live_apply_workers_serialize_on_one_configuration(api: httpx.Client
             },
         )
         assert created.status_code == 202, created.text
-        approved[label] = (created.json()["run"]["run_id"], "")
-    for label, (run_id, _) in list(approved.items()):
+        reviewed[label] = (created.json()["run"]["run_id"], "")
+    for label, (run_id, _) in list(reviewed.items()):
         _await_phase(api, run_id, "planned")
         plan = api.get(f"/runs/{run_id}/plan")
         assert plan.status_code == 200, plan.text
         summary = plan.json()["summary"]
         assert summary["by_action"].get("update", 0) >= 1, f"plan {label} carries no update to contend over: {summary}"
-        approved[label] = (run_id, plan.json()["checksum"])
+        reviewed[label] = (run_id, plan.json()["checksum"])
 
     def apply(label: str) -> httpx.Response:
-        run_id, checksum = approved[label]
+        run_id, checksum = reviewed[label]
         return api.post(
             f"/runs/{run_id}/apply",
             headers=_idempotency_headers(),
@@ -545,7 +544,7 @@ def test_two_live_apply_workers_serialize_on_one_configuration(api: httpx.Client
         holder.release()
         records = {
             label: _await_terminal(api, run_id, "applied", allow_failure=True)
-            for label, (run_id, _) in approved.items()
+            for label, (run_id, _) in reviewed.items()
         }
 
     _assert_serialized(sampler.observations, holder_pid=holder.backend_pid)

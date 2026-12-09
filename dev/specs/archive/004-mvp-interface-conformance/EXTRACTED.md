@@ -39,7 +39,7 @@ None.
 ## Not extracted
 
 - "Saved-plan apply records delete operations but does not execute them": already ADR 0004 and
-  `docs/docs/development/knowledge/planned-write-and-apply.md`.
+  `dev/knowledge/planned-write-and-apply.md`.
 - The release gaps "configuration-package registration" and "released Prefect Extras dependency":
   both closed since. Configuration packages are registered with `infrahub-sync configs`, and
   Prefect Extras is vendored at `opsmill_prefect_extras/`.
@@ -55,7 +55,7 @@ directory was archived:
 
 - The release gap "qualification of the unbounded shipped NetBox example", not tracked. Whether
   the shipped NetBox example is qualified today is not known. The current check of that example
-  is described in `docs/docs/development/guidelines/testing-tiers.md` ("The `from-netbox`
+  is described in `dev/guidelines/testing-tiers.md` ("The `from-netbox`
   example check").
 - The interface and LAG defect that made a second `diff` fail after a sync, not tracked. Whether
   the defect still exists is not known.

@@ -27,13 +27,12 @@ import hashlib
 import math
 import re
 from contextlib import contextmanager, suppress
-from datetime import datetime, timezone
-from typing import TYPE_CHECKING, Any, Protocol
+from datetime import UTC, datetime
+from typing import TYPE_CHECKING, Any, LiteralString, Protocol
 
 import psycopg
 import structlog
 from psycopg import conninfo
-from typing_extensions import LiteralString
 
 from infrahub_sync.execution import (
     MIN_SECRET_LENGTH,
@@ -464,7 +463,7 @@ def _acquire(
 
 def _utc_now() -> datetime:
     """Return the current time in UTC. Tests replace it to record when the guard reads it."""
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 def _acquisition_failure(exc: Exception, secrets: Sequence[str]) -> ApplyGuardError:

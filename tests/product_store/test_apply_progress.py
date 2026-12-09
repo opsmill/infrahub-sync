@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 import sqlite3
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
 import pytest
@@ -28,7 +28,7 @@ _MARKER = ApplyProgress(
     operation_id="op_0123456789abcdef",
     total=120,
     start_after=None,
-    saved_at=datetime(2026, 11, 12, 9, 30, tzinfo=timezone.utc),
+    saved_at=datetime(2026, 11, 12, 9, 30, tzinfo=UTC),
 )
 
 
@@ -86,7 +86,7 @@ def test_a_later_marker_replaces_the_earlier_one(tmp_path: Path, profile: str) -
 def test_a_write_after_the_execution_is_terminal_changes_nothing(tmp_path: Path, profile: str) -> None:
     projection = _projection_with_execution(tmp_path, profile)
     assert projection.record_apply_progress("run-001", _FLOW_RUN_ID, _MARKER) == "saved"
-    assert projection.abandon_execution("run-001", _FLOW_RUN_ID, terminal_at=datetime.now(timezone.utc))
+    assert projection.abandon_execution("run-001", _FLOW_RUN_ID, terminal_at=datetime.now(UTC))
 
     late = _MARKER.model_copy(update={"position": 99})
     # The store says why nothing changed, so the worker stops at once (review item 1).

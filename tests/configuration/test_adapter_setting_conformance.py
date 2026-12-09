@@ -1,4 +1,8 @@
-"""Static drift guards for bundled adapter setting declarations."""
+"""Static drift guards: the settings that an adapter's source reads are the settings its declaration allows.
+
+The sources are the adapters of the Sync package (spec 031, FR-076). The declaration of each one is next
+to its module. The maintained source adapters and their guards are in `opsmill/infrahub-sync-adapters`.
+"""
 
 from __future__ import annotations
 
@@ -7,37 +11,31 @@ from pathlib import Path
 
 import pytest
 
-from infrahub_sync.configuration import BUILTIN_ADAPTER_CAPABILITIES
+from tests.declaration_sources import PACKAGED_CAPABILITIES
 
-_ADAPTERS_DIRECTORY = Path(__file__).parents[2] / "infrahub_sync" / "adapters"
+_CAPABILITIES = PACKAGED_CAPABILITIES
+_SYNC_ADAPTERS = Path(__file__).parents[2] / "infrahub_sync" / "adapters"
 
-# PeeringManager extends GenericREST, so both modules form its effective runtime surface.
-_RUNTIME_MODULES = {adapter_name: (adapter_name,) for adapter_name in BUILTIN_ADAPTER_CAPABILITIES} | {
-    "peeringmanager": ("genericrestapi", "peeringmanager")
-}
 
-# These runtime knobs are intentionally unavailable to registered packages. Keep each
-# refusal with the module that reads it so inherited reads remain accounted for.
-_DELIBERATELY_REFUSED_BY_MODULE = {
-    "genericrestapi": frozenset(
-        {
-            "params",
-            "password_env_vars",
-            "token_env_vars",
-            "url_env_vars",
-            "username_env_vars",
-        }
-    ),
-    "prometheus": frozenset({"headers", "params"}),
-}
+def _source_file(module: str) -> Path:
+    """Return the source file of `module`, an adapter of the Sync package."""
+    return _SYNC_ADAPTERS / f"{module}.py"
 
-# These adapters forward the closed registered surface to optional clients. This proves
-# only that the local boundary remains a **settings call; upstream signature conformance
-# is deliberately deferred to INFP-654.
-_DYNAMIC_FORWARDING_BOUNDARIES = {
-    "ipfabricsync": ("IPFClient", frozenset({"auth", "base_url", "verify_ssl"})),
-    "slurpitsync": ("slurpit.api", frozenset({"api_key", "token", "url", "verify_ssl"})),
-}
+
+_CHECKED = tuple(sorted(_CAPABILITIES))
+_RUNTIME_MODULES = {adapter_name: (adapter_name,) for adapter_name in _CHECKED}
+
+# Runtime knobs that are intentionally unavailable to registered packages, by the module that reads them.
+_DELIBERATELY_REFUSED_BY_MODULE: dict[str, frozenset[str]] = {}
+
+# Deprecated settings that registration still accepts and the runtime ignores, by the module that ignores them.
+_ACCEPTED_WITHOUT_EFFECT_BY_MODULE: dict[str, frozenset[str]] = {"infrahub": frozenset({"parallel_read_kinds"})}
+
+
+def test_the_guard_reads_every_adapter_of_the_sync_package() -> None:
+    """The parametrized tests below must not loop over nothing."""
+    assert _CHECKED
+    assert all(_source_file(name).is_file() for name in _CAPABILITIES)
 
 
 def _is_settings_reference(node: ast.AST) -> bool:
@@ -77,7 +75,7 @@ def _registered_credential_access(node: ast.AST) -> str | None:
 
 
 def _literal_setting_accesses(module_name: str) -> frozenset[str]:
-    tree = ast.parse((_ADAPTERS_DIRECTORY / f"{module_name}.py").read_text(encoding="utf-8"))
+    tree = ast.parse(_source_file(module_name).read_text(encoding="utf-8"))
     setting_names: set[str] = set()
 
     for node in ast.walk(tree):
@@ -117,7 +115,7 @@ def _call_name(node: ast.AST) -> str | None:
 
 
 def _settings_forwarding_targets(module_name: str) -> frozenset[str]:
-    tree = ast.parse((_ADAPTERS_DIRECTORY / f"{module_name}.py").read_text(encoding="utf-8"))
+    tree = ast.parse(_source_file(module_name).read_text(encoding="utf-8"))
     return frozenset(
         call_name
         for node in ast.walk(tree)
@@ -127,23 +125,21 @@ def _settings_forwarding_targets(module_name: str) -> frozenset[str]:
     )
 
 
-@pytest.mark.parametrize("adapter_name", BUILTIN_ADAPTER_CAPABILITIES)
-def test_bundled_literal_setting_accesses_are_declared_or_deliberately_refused(adapter_name: str) -> None:
-    capability = BUILTIN_ADAPTER_CAPABILITIES[adapter_name]
+@pytest.mark.parametrize("adapter_name", _CHECKED)
+def test_literal_setting_accesses_are_declared_or_deliberately_refused(adapter_name: str) -> None:
+    capability = _CAPABILITIES[adapter_name]
     runtime_modules = _RUNTIME_MODULES[adapter_name]
     runtime_settings = frozenset().union(*(_literal_setting_accesses(name) for name in runtime_modules))
     deliberately_refused = frozenset().union(
         *(_DELIBERATELY_REFUSED_BY_MODULE.get(name, frozenset()) for name in runtime_modules)
     )
 
-    if adapter_name not in _DYNAMIC_FORWARDING_BOUNDARIES:
-        assert runtime_settings == capability.allowed_settings | deliberately_refused
-        return
+    ignored = frozenset().union(
+        *(_ACCEPTED_WITHOUT_EFFECT_BY_MODULE.get(name, frozenset()) for name in runtime_modules)
+    )
 
-    expected_target, closed_surface = _DYNAMIC_FORWARDING_BOUNDARIES[adapter_name]
-    assert runtime_settings <= capability.allowed_settings | deliberately_refused
-    assert capability.allowed_settings == closed_surface
-    assert _settings_forwarding_targets(adapter_name) == {expected_target}
+    assert runtime_settings | ignored == capability.allowed_settings | deliberately_refused
+    assert not runtime_settings & ignored
 
 
 # Implementing incremental extraction means overriding both of these; the base class raises
@@ -152,27 +148,22 @@ _INCREMENTAL_OVERRIDES = frozenset({"cursor_tier_for", "list_changed_since"})
 
 
 def _defined_function_names(module_name: str) -> frozenset[str]:
-    tree = ast.parse((_ADAPTERS_DIRECTORY / f"{module_name}.py").read_text(encoding="utf-8"))
+    tree = ast.parse(_source_file(module_name).read_text(encoding="utf-8"))
     return frozenset(node.name for node in ast.walk(tree) if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)))
 
 
-@pytest.mark.parametrize("adapter_name", BUILTIN_ADAPTER_CAPABILITIES)
+@pytest.mark.parametrize("adapter_name", _CHECKED)
 def test_incremental_qualification_matches_the_runtime_overrides(adapter_name: str) -> None:
     # `incremental_extraction=True` must co-occur with the incremental-extraction overrides,
     # so a new incremental adapter cannot keep the unqualified-optional-feature warning
     # firing forever, and a declaration cannot qualify a feature its runtime never reads.
-    capability = BUILTIN_ADAPTER_CAPABILITIES[adapter_name]
+    capability = _CAPABILITIES[adapter_name]
     runtime_modules = _RUNTIME_MODULES[adapter_name]
     defined = frozenset().union(*(_defined_function_names(name) for name in runtime_modules))
 
     assert capability.incremental_extraction == (defined >= _INCREMENTAL_OVERRIDES)
 
 
-@pytest.mark.parametrize("adapter_name", BUILTIN_ADAPTER_CAPABILITIES)
-def test_dynamic_settings_forwarding_is_explicit(adapter_name: str) -> None:
-    boundary = _DYNAMIC_FORWARDING_BOUNDARIES.get(adapter_name)
-    expected_targets = frozenset() if boundary is None else frozenset({boundary[0]})
-
-    targets = _settings_forwarding_targets(adapter_name)
-
-    assert targets == expected_targets
+@pytest.mark.parametrize("adapter_name", _CHECKED)
+def test_no_adapter_of_the_sync_package_forwards_its_settings(adapter_name: str) -> None:
+    assert _settings_forwarding_targets(adapter_name) == frozenset()

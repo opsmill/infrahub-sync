@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from math import isfinite
 from typing import TYPE_CHECKING, Any, Final, Protocol, cast
 from uuid import UUID
@@ -38,7 +38,7 @@ SERVICE_DEPLOYMENT_NAME = "run"
 SERVICE_WORKER_NAME_PREFIX: Final = "infrahub-sync-service"
 _TERMINAL_STATE_TYPES = frozenset({StateType.COMPLETED, StateType.FAILED, StateType.CRASHED, StateType.CANCELLED})
 # Freshness uses three intervals; cap it at the largest age two datetimes can express.
-_MAX_DATETIME_AGE = datetime.max.replace(tzinfo=timezone.utc) - datetime.min.replace(tzinfo=timezone.utc)
+_MAX_DATETIME_AGE = datetime.max.replace(tzinfo=UTC) - datetime.min.replace(tzinfo=UTC)
 _MAX_HEARTBEAT_INTERVAL_SECONDS = (_MAX_DATETIME_AGE.days * 24 * 60 * 60 + _MAX_DATETIME_AGE.seconds) // 3
 # The installed dotted identity of the flow, and deliberately colon-free. Prefect
 # routes an entrypoint containing a colon through its source-file branch, which

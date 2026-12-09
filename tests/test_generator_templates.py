@@ -54,6 +54,16 @@ def test_generated_models_are_valid_python(
         context={"schema": {node.kind: node}, "adapter": adapter, "config": config},
     )
 
+    render_template(
+        template_file=Path("diffsync_adapter.j2"),
+        output_dir=tmp_path,
+        output_file=Path("sync_adapter.py"),
+        context={"schema": {node.kind: node}, "adapter": adapter, "config": config},
+    )
+    adapter_module = (tmp_path / "sync_adapter.py").read_text(encoding="utf-8")
+    assert f"_loader = {loader_call}" in adapter_module
+    assert '_AdapterBaseClass = _loader.resolve("package.module:CustomModel")' in adapter_module
+
     generated = (tmp_path / "sync_models.py").read_text(encoding="utf-8")
     compile(generated, "sync_models.py", "exec")
 

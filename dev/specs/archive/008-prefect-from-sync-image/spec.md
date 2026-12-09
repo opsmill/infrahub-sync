@@ -437,11 +437,11 @@ image, and complete a plan and an apply.
 
 - **FR-026**: The CI end-to-end tier, the nightly workflow and the benchmark runner MUST use the
   new task names or the fixture. `AGENTS.md` and the documentation MUST name only the current
-  tasks. `invoke format` and `invoke lint` in `AGENTS.md`, `docs/docs/development/constitution.md`,
-  `docs/docs/development/knowledge/quality-gates.md` and
-  `docs/docs/development/guides/adding-an-adapter.md` stay valid; the removed names (for example
+  tasks. `invoke format` and `invoke lint` in `AGENTS.md`, `dev/constitution.md`,
+  `dev/knowledge/quality-gates.md` and
+  `dev/guides/adding-an-adapter.md` stay valid; the removed names (for example
   `invoke docusaurus` in `.github/workflows/workflow-linter.yml`, `check-310` in
-  `docs/docs/development/guidelines/testing-tiers.md`, and every `preview.*` task) MUST be
+  `dev/guidelines/testing-tiers.md`, and every `preview.*` task) MUST be
   replaced. The benchmark runner (`tasks/bench.py`) reads `development/preview.env` today; it MUST
   read the same settings from the development Compose file or its defaults (planning settled how,
   in [research.md R6](research.md#r6-how-tasksbenchpy-reads-the-development-settings-planning-check-4)).
@@ -489,7 +489,7 @@ image, and complete a plan and an apply.
 
 ## Constitution Alignment
 
-Against the [project constitution](../../../../docs/docs/development/constitution.md):
+Against the [project constitution](../../../../dev/constitution.md):
 
 - **VII. Simplicity and maintainability**: supported. Fewer Compose files, fewer tasks, no
   background process handling.

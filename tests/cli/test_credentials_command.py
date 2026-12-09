@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, cast
 
 import httpx
@@ -29,7 +29,7 @@ URL = "http://127.0.0.1:8001"
 SESSION_TOKEN = "ifs_session_canary"  # noqa: S105 - a canary that must never be printed.
 MARKER = "marker-7f3a9c51-credential-value"  # the value of a credential: no output may hold it.
 MARKER_DIGEST = hashlib.sha256(MARKER.encode()).hexdigest()
-NOW = datetime(2026, 11, 20, 10, tzinfo=timezone.utc)
+NOW = datetime(2026, 11, 20, 10, tzinfo=UTC)
 NOW_JSON = "2026-11-20T10:00:00Z"
 RUNNER = CliRunner()
 _ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
@@ -260,7 +260,7 @@ def test_a_name_that_no_credential_can_have_is_refused_before_the_value_is_asked
 
 
 def test_the_fixed_text_of_a_credential_route_is_not_printed_for_the_same_code_at_the_start_of_a_run() -> None:
-    # `plan`, `sync`, `apply`, `verify`, `approve` and `runs resume` answer `422 credential-not-found`
+    # `plan`, `sync`, `apply`, `verify` and `runs resume` answer `422 credential-not-found`
     # when a configuration names a credential that does not exist: no name was typed.
     _label, at_run_start = _error_fields(APIError(422, "credential-not-found"))
     _label, at_credential_route = _error_fields(APIError(404, "credential-not-found"))
@@ -777,3 +777,36 @@ def test_each_command_documents_its_options_and_takes_no_value(
         assert option in text
     assert "--password " not in text
     assert "--token " not in text
+
+
+def test_forbidden_rotation_names_the_credential_manager_role(sync_api: FakeSyncAPI) -> None:
+    sync_api.answers["PUT /credentials/netbox-lab/value"] = httpx.Response(
+        403,
+        json={
+            "error": {
+                "status": 403,
+                "code": "forbidden",
+                "message": MARKER,
+                "details": {"permission": "manage-credentials"},
+            }
+        },
+    )
+    result = _invoke("credentials", "set", "netbox-lab", "--token-stdin", stdin=f"{MARKER}\n")
+    assert result.exit_code == 1
+    assert "Credential Manager" in result.stderr
+    _assert_no_value(result)
+
+
+@pytest.mark.parametrize(
+    ("command", "role"),
+    [
+        (("credentials", "create"), "Credential Manager"),
+        (("credentials", "set"), "Credential Manager"),
+        (("credentials", "describe"), "Credential Manager"),
+        (("credentials", "delete"), "Credential Manager"),
+        (("adapters", "install"), "Adapter Manager"),
+        (("adapters", "remove"), "administrator"),
+    ],
+)
+def test_mutation_help_names_the_required_role(command: tuple[str, str], role: str) -> None:
+    assert role in _help(*command)

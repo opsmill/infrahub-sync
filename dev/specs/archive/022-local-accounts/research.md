@@ -165,7 +165,7 @@ line "Changed during implementation:" gives what the first text said and why it 
   A session found idle costs a second call, which deletes it. No result is cached, because a
   cache would accept a request after an account is disabled (FR-027).
 - **`GET /me`** keeps its fields: `actor` is the account name, taken from `Principal.name`.
-- **Free text** (FR-024, [`secret-redaction.md`](../../../../docs/docs/development/guidelines/secret-redaction.md)):
+- **Free text** (FR-024, [`secret-redaction.md`](../../../../dev/guidelines/secret-redaction.md)):
   the service cannot list tokens it stores as digests. So:
     - a free-text parameter that contains `ifs_pat_` or `ifs_ses_` is refused with the existing
       `422`, code `secret-parameter-refused`, whoever the token belongs to;

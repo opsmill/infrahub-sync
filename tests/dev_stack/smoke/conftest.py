@@ -4,6 +4,8 @@ These tests run against the development stack that `invoke dev.start` (or `dev.d
 `dev.api` and `dev.worker`) starts, and confirm the simple things on every surface (Python
 API, Sync HTTP API, Prefect) so a tester never starts from a broken stack. They are not a
 replacement for human testing, and they skip — never fail — when the stack is not running.
+They also skip when the container that publishes the Sync API port belongs to another Compose
+project than the one `invoke dev.smoke` names, so they never write to another stack.
 `invoke dev.smoke` seeds Infrahub and runs them.
 
 They share one Infrahub branch and one Prefect deployment, and the collection
@@ -20,6 +22,7 @@ from typing import TYPE_CHECKING, Any
 
 import httpx
 import pytest
+from invoke import Context
 
 from tasks import dev
 from tasks.utils import REPO_BASE as REPO_ROOT
@@ -64,6 +67,17 @@ def evidence_dir() -> Path:
     return path
 
 
+def skip_unless_the_stack_publishes_the_api(context: Context, settings: dev.DevSettings) -> None:
+    """Skip when the Sync API port belongs to another Compose project than the one `dev.smoke` names.
+
+    The suite writes to the Sync API and the Infrahub it answers at, so a port that another stack
+    publishes, such as a second checkout or a test stack, would take those writes (spec 031, FR-070).
+    """
+    reason = dev.smoke_stack_mismatch(context, settings)
+    if reason is not None:
+        pytest.skip(f"{reason}; the smoke suite runs only against its own stack")
+
+
 @pytest.fixture(scope="session")
 def smoke_settings() -> dict[str, Any]:
     """The development stack's settings, with derived URLs and tokens.
@@ -80,6 +94,7 @@ def smoke_settings() -> dict[str, Any]:
         settings = dev.dev_settings()
     except dev.DevStackError as exc:
         pytest.skip(f"development stack settings unavailable ({exc}); start with `invoke dev.start`")
+    skip_unless_the_stack_publishes_the_api(Context(), settings)
     return {
         "work_pool": settings.work_pool,
         "urls": {

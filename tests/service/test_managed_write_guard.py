@@ -15,11 +15,14 @@ own unit suite drives. Its provider facts are proven against a real server in
 from __future__ import annotations
 
 import ast
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from typing import TYPE_CHECKING, Any
 
 import pytest
+
+from infrahub_sync.configuration.capabilities import PACKAGED_DECLARATIONS
+from tests.helpers.write_account import write_account
 
 pytest.importorskip("prefect")
 pytest.importorskip("opsmill_prefect_extras")
@@ -60,6 +63,11 @@ from tests.service.execution_fixtures import (  # noqa: E402
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
+
+    from infrahub_sync.product_store import ProductProjection
+
+# NetBox is only the example source here; the loading step is not under test (tests/conftest.py).
+pytestmark = pytest.mark.usefixtures("netbox_runs_without_adapter_row")
 
 # The fields that the Sync API releases for each block of the registered package.
 RELEASED = {"source": {"token": "managed-netbox-canary"}, "destination": {"token": "managed-infrahub-canary"}}
@@ -122,11 +130,11 @@ def _lock_timeout() -> BaseException:
     return psycopg.errors.LockNotAvailable("canceling statement due to lock timeout")
 
 
-def _receipt(receipt_id: str, *, run_id: str, operation: str) -> MutationReceipt:
-    now = datetime.now(timezone.utc)
+def _receipt(projection: ProductProjection, receipt_id: str, *, run_id: str, operation: str) -> MutationReceipt:
+    now = datetime.now(UTC)
     return MutationReceipt(
         receipt_id=receipt_id,
-        actor="owner",
+        actor=write_account(projection),
         key_digest=sha256(receipt_id.encode()).hexdigest(),
         operation=operation,
         target_run_id=run_id,
@@ -181,24 +189,25 @@ def _prepare(  # noqa: PLR0913, PLR0915 - one harness knob per collaborator a ca
             registry_version=binding[1],
             package_checksum=binding[2],
             actor="owner",
-            started_at=datetime.now(timezone.utc),
+            started_at=datetime.now(UTC),
             phase="planned",
         )
     )
     admitted, _created = projection.reserve_mutation(
-        _receipt("m-write", run_id=run_id, operation=stage), admit_write=True
+        _receipt(projection, "m-write", run_id=run_id, operation=stage), admit_write=True
     )
     projection.add_prefect_execution(
         run_id,
-        PrefectExecutionLink(
-            flow_run_id=FLOW_RUN_ID, purpose=stage, attempt=1, submitted_at=datetime.now(timezone.utc)
-        ),
+        PrefectExecutionLink(flow_run_id=FLOW_RUN_ID, purpose=stage, attempt=1, submitted_at=datetime.now(UTC)),
         receipt_id=admitted.receipt_id,
     )
     stored = projection.lookup_configuration_version(binding[0], binding[1]).value
     assert stored is not None
     runtime = resolve_runtime_instance(
-        ConfigurationPackage.model_validate(stored.declared_content), directory=str(tmp_path), released=RELEASED
+        ConfigurationPackage.model_validate(stored.declared_content),
+        directory=str(tmp_path),
+        released=RELEASED,
+        declarations=PACKAGED_DECLARATIONS,
     )
     runtime._configuration_binding = binding
     authored = tmp_path / "runs" / runtime.name / run_id
@@ -380,17 +389,17 @@ def _open_write_of_another_run(
             registry_version=registry_version,
             package_checksum=package_checksum,
             actor="owner",
-            started_at=datetime.now(timezone.utc),
+            started_at=datetime.now(UTC),
             phase="accepted",
         )
     )
     admitted, _created = projection.reserve_mutation(
-        _receipt(f"m-{run_id}", run_id=run_id, operation="sync"), admit_write=True
+        _receipt(projection, f"m-{run_id}", run_id=run_id, operation="sync"), admit_write=True
     )
     projection.add_prefect_execution(
         run_id,
         PrefectExecutionLink(
-            flow_run_id=_HOLDER_FLOW_RUN_ID, purpose="sync", attempt=1, submitted_at=datetime.now(timezone.utc)
+            flow_run_id=_HOLDER_FLOW_RUN_ID, purpose="sync", attempt=1, submitted_at=datetime.now(UTC)
         ),
         receipt_id=admitted.receipt_id,
     )
@@ -500,7 +509,7 @@ def test_a_holder_whose_write_ended_before_the_wait_began_is_reported_as_ended(
         tmp_path, monkeypatch, acquire_failure=_lock_timeout(), holder_label="infrahub-sync-guard:managed-holder"
     )
     _open_write_of_another_run(prepared, "managed-holder")
-    _end_write_of_another_run(prepared, "managed-holder", datetime.now(timezone.utc) - timedelta(hours=1))
+    _end_write_of_another_run(prepared, "managed-holder", datetime.now(UTC) - timedelta(hours=1))
 
     with pytest.raises(RuntimeError, match="ApplyGuardContentionError"):
         _apply(prepared)
@@ -522,7 +531,7 @@ def test_a_holder_whose_write_ended_during_the_wait_is_reported_as_writing(
     """
     from infrahub_sync.service import apply_guard
 
-    wait_started_at = datetime.now(timezone.utc) - timedelta(minutes=5)
+    wait_started_at = datetime.now(UTC) - timedelta(minutes=5)
     monkeypatch.setattr(apply_guard, "_utc_now", lambda: wait_started_at)
     prepared = _prepare(
         tmp_path, monkeypatch, acquire_failure=_lock_timeout(), holder_label="infrahub-sync-guard:managed-holder"
@@ -557,7 +566,7 @@ def test_a_holder_with_no_open_write_and_no_write_end_time_is_reported_as_writin
             registry_version=registry_version,
             package_checksum=package_checksum,
             actor="owner",
-            started_at=datetime.now(timezone.utc),
+            started_at=datetime.now(UTC),
             phase="accepted",
         )
     )
@@ -579,12 +588,12 @@ def test_a_contention_error_without_a_wait_start_assumes_the_largest_deadline() 
         ApplyGuardContentionError,
     )
 
-    stamped = datetime(2026, 11, 23, 9, tzinfo=timezone.utc)
+    stamped = datetime(2026, 11, 23, 9, tzinfo=UTC)
     assert service_flow._wait_started_at(ApplyGuardContentionError("x", wait_started_at=stamped)) == stamped
 
-    before = datetime.now(timezone.utc)
+    before = datetime.now(UTC)
     started = service_flow._wait_started_at(ApplyGuardContentionError("x"))
-    after = datetime.now(timezone.utc)
+    after = datetime.now(UTC)
     earliest = timedelta(seconds=MAX_DEADLINE_SECONDS + HOLDER_LOOKUP_TIMEOUT_SECONDS)
     assert before - earliest <= started <= after - earliest
 
@@ -834,7 +843,7 @@ def test_a_managed_apply_without_an_ownership_boundary_is_refused_at_run_time() 
         )
 
 
-def test_a_stale_approved_checksum_is_refused_before_any_guard_session(
+def test_a_stale_reviewed_checksum_is_refused_before_any_guard_session(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A request that was never going to succeed must not make another writer wait."""

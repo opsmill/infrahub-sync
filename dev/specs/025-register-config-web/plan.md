@@ -47,7 +47,7 @@ spec D-11); no new dependency.
 
 *GATE: Must pass before Phase 0 research. Re-checked after Phase 1 design.*
 
-Constitution: [`docs/docs/development/constitution.md`](../../../docs/docs/development/constitution.md).
+Constitution: [`dev/constitution.md`](../../../dev/constitution.md).
 
 | Principle | Assessment |
 |---|---|

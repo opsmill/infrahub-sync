@@ -51,6 +51,12 @@ jobs:
         run: |
           uv lock --upgrade-package "infrahub-sdk==${INFRAHUB_SDK_VERSION}"
 
+      # infrahub_sync/provided_libraries.json states the locked version of every
+      # service library, infrahub-sdk among them, and tests/test_provided_libraries.py
+      # compares it with uv.lock. `--extra dev` installs `invoke`.
+      - name: Write the provided libraries
+        run: uv run --extra=dev invoke adapters.provided-libraries
+
       - name: Prepare the branch for the update
         id: prepare-branch
         run: |
@@ -67,6 +73,7 @@ jobs:
           files: |
             pyproject.toml
             uv.lock
+            infrahub_sync/provided_libraries.json
           name: opsmill-bot
           email: github-bot@opsmill.com
           rebase: ${{ env.BRANCH_EXISTS == 1 }}

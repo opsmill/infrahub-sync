@@ -61,13 +61,13 @@
   environment variables (`INFRAHUB_SYNC_API_URL`, and the token variable the CLI already reads). The
   Infrahub token comes from `INFRAHUB_API_TOKEN`. No token is accepted as a command argument. Errors
   from both clients are printed through the CLI's existing redacting error handler.
-- **Rationale**: FR-010; `docs/docs/development/guidelines/secret-redaction.md`.
+- **Rationale**: FR-010; `dev/guidelines/secret-redaction.md`.
 
 ## R-6. Pre-release images
 
 - **Decision**: no code. `ci-docker-image.yml` `workflow_dispatch` takes `ref`, `tags`, `labels` and
   `version`, and builds both platforms, signs and attaches the SBOM.
-  `docs/docs/development/guides/publishing-an-image.md` documents "a pre-release image for testers,
+  `dev/guides/publishing-an-image.md` documents "a pre-release image for testers,
   under a tag such as `3.0.0a6-rc1`" and "Why a dispatch leaves `latest` alone".
 - **Rationale**: FR-012 and FR-013 are already met; the work is to point to the guide.
 

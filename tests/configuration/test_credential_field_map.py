@@ -6,15 +6,15 @@ from typing import Any
 
 import pytest
 
-from infrahub_sync.configuration import capabilities, parse_configuration_package
+from infrahub_sync.configuration import parse_configuration_package
 from infrahub_sync.configuration.capabilities import (
-    BUILTIN_ADAPTER_CAPABILITIES,
+    PACKAGED_DECLARATIONS,
     UnknownAdapterCapabilitiesError,
     UnknownCredentialMethodError,
     credential_field_map,
 )
-from infrahub_sync.configuration.conversion_authentication import V2_AUTHENTICATION_METHODS
 from infrahub_sync.configuration.validation import collect_findings
+from tests.declaration_sources import PACKAGED_CAPABILITIES, packaged_declaration
 
 _TOKEN = {"token": "token"}
 _BASIC = {"username": "username", "password": "password"}
@@ -50,39 +50,41 @@ _CASES = [
 
 @pytest.mark.parametrize(("adapter", "settings", "expected"), _CASES)
 def test_the_setting_each_stored_field_fills(adapter: str, settings: dict[str, Any], expected: dict[str, str]) -> None:
-    field_map = credential_field_map(adapter, settings)
+    field_map = credential_field_map(adapter, settings, declarations=PACKAGED_DECLARATIONS)
 
     assert dict(field_map.settings) == expected
     assert field_map.fields == frozenset(expected.values())
     assert field_map.needs_credential is bool(expected)
 
 
-@pytest.mark.parametrize("adapter", sorted(BUILTIN_ADAPTER_CAPABILITIES))
+@pytest.mark.parametrize("adapter", sorted(PACKAGED_CAPABILITIES))
 def test_every_bundled_adapter_has_a_field_map_within_its_credential_settings(adapter: str) -> None:
-    declared = set(BUILTIN_ADAPTER_CAPABILITIES[adapter].credential_setting_paths)
+    declared = set(PACKAGED_CAPABILITIES[adapter].credential_setting_paths)
 
-    assert set(credential_field_map(adapter, {}).settings) <= declared
+    assert set(credential_field_map(adapter, {}, declarations=PACKAGED_DECLARATIONS).settings) <= declared
 
 
 @pytest.mark.parametrize(
     "adapter",
-    sorted(name for name, item in BUILTIN_ADAPTER_CAPABILITIES.items() if item.credential_setting_paths),
+    sorted(name for name, item in PACKAGED_CAPABILITIES.items() if item.credential_setting_paths),
 )
 def test_every_bundled_adapter_with_credential_settings_has_a_declared_field_map(adapter: str) -> None:
-    """A new adapter must be added to the map; falling through would report its credential as not used."""
-    assert adapter in capabilities._FIXED_CREDENTIAL_FIELDS or adapter in V2_AUTHENTICATION_METHODS
+    """A declaration with credential settings must state a field map; without one its credential reads as not used."""
+    fields = packaged_declaration(adapter).credential_fields
+
+    assert fields.fixed or fields.by_setting is not None
 
 
 @pytest.mark.parametrize("adapter", ["genericrestapi", "peeringmanager", "prometheus"])
 @pytest.mark.parametrize("method", ["oauth", "", "Token", 3, None])
 def test_an_unknown_auth_method_is_refused_rather_than_read_as_needing_nothing(adapter: str, method: object) -> None:
     with pytest.raises(UnknownCredentialMethodError, match="auth_method"):
-        credential_field_map(adapter, {"auth_method": method})
+        credential_field_map(adapter, {"auth_method": method}, declarations=PACKAGED_DECLARATIONS)
 
 
 def test_an_adapter_without_a_declaration_has_no_field_map() -> None:
     with pytest.raises(UnknownAdapterCapabilitiesError):
-        credential_field_map("custom-adapter", {})
+        credential_field_map("custom-adapter", {}, declarations=PACKAGED_DECLARATIONS)
 
 
 def _package(source: dict[str, Any]) -> dict[str, Any]:
@@ -121,7 +123,7 @@ def _package(source: dict[str, Any]) -> dict[str, Any]:
 def test_a_block_whose_method_needs_no_credential_reports_credential_not_used(source: dict[str, Any]) -> None:
     source = {**source, "credential": "unused"}
 
-    findings = collect_findings(parse_configuration_package(_package(source)))
+    findings = collect_findings(parse_configuration_package(_package(source)), declarations=PACKAGED_DECLARATIONS)
 
     assert [(item.code, item.severity, item.location) for item in findings] == [
         ("credential-not-used", "error", "/configuration/source/credential")
@@ -141,7 +143,7 @@ def test_a_block_whose_method_needs_a_credential_has_no_credential_not_used(sour
     source = {**source, "credential": "lab"}
     source["settings"] = {"url": "http://localhost:8080", **source["settings"]}
 
-    findings = collect_findings(parse_configuration_package(_package(source)))
+    findings = collect_findings(parse_configuration_package(_package(source)), declarations=PACKAGED_DECLARATIONS)
 
     assert "credential-not-used" not in {item.code for item in findings}
 
@@ -149,6 +151,6 @@ def test_a_block_whose_method_needs_a_credential_has_no_credential_not_used(sour
 def test_a_block_that_names_no_credential_has_no_credential_not_used() -> None:
     source = {"name": "prometheus", "settings": {"url": "http://localhost:9090", "auth_method": "none"}}
 
-    findings = collect_findings(parse_configuration_package(_package(source)))
+    findings = collect_findings(parse_configuration_package(_package(source)), declarations=PACKAGED_DECLARATIONS)
 
     assert "credential-not-used" not in {item.code for item in findings}

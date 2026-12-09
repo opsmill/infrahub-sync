@@ -1,0 +1,26 @@
+{
+  "format_version": 1,
+  "name": "sample",
+  "version": "1.1.0",
+  "sync_versions": ">=3.0.0a1,<4",
+  "python_tag": "py3",
+  "platform": "any",
+  "roles": [
+    "source"
+  ],
+  "allowed_settings": [
+    "records_path"
+  ],
+  "credential_setting_paths": [],
+  "credential_fields": {
+    "fixed": {},
+    "by_setting": null
+  },
+  "incremental_extraction": false,
+  "rules": [],
+  "entry": {
+    "adapter": "infrahub_sync_sample.adapter:SampleAdapter",
+    "model": "infrahub_sync_sample.adapter:SampleModel"
+  },
+  "request_error_modules": []
+}

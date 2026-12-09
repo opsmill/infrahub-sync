@@ -45,7 +45,7 @@ byte-identical; secrets never appear in responses, tags or logs.
 
 *GATE: Must pass before Phase 0 research. Re-check after Phase 1 design.*
 
-| Principle (`docs/docs/development/constitution.md`) | Status |
+| Principle (`dev/constitution.md`) | Status |
 | --- | --- |
 | Non-applying commands stay safe; `sync`/`apply` need explicit approval | Pass. `plan`, `verify`, `runs *`, `whoami`, `configs *` reads do not write to a destination. `runs cancel` is an existing API mutation that already requires the run's actor or an administrator. The constitution line naming `diff` is updated to `plan` (wording only). |
 | New mutating behavior behind explicit flags | Pass. No new destination mutation. The new `runs cancel` CLI command requires `--yes` or an interactive confirmation (critique E3). |

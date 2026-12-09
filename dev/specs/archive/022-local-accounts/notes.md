@@ -497,7 +497,7 @@ and implements it on `EnvironmentPrincipalResolver`, which this branch removes
   (`0045-the-kubernetes-deployment-orders-its-start-with-a-hashed-job-and-a-bootstrap-record.md`)
   and on `origin/compose-default-internal-credentials`
   (`0045-the-compose-file-defaults-its-internal-credentials.md`).
-- `docs/docs/development/adr-index.mdx` on this branch does not list 0043, 0046 or 0047, which
+- `dev/adr/README.md` on this branch does not list 0043, 0046 or 0047, which
   `dev/adr/README.md` lists.
 
 ## T054: User Story 2 checks (2026-11-18)
