@@ -1,0 +1,21 @@
+tests/service/test_worker_credentials_route.py
+  s_0d23ea8744f689::t_b7a64e6f36d186 634-638
+infrahub_sync/service/service.py
+  s_0d23ea8744f689::t_e43043d49d7876 598-605,611-613,643,1958-1960
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "fb76120dc24c5841d4093e3a3e0f96598adb720a",
+  "prompts": {},
+  "sessions": {
+    "s_0d23ea8744f689": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5e430f5b-a0de-4ff1-8af8-4f2a92870eaa",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
