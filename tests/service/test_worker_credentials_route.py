@@ -631,6 +631,11 @@ def test_a_run_whose_installed_destination_names_a_stored_credential_gets_the_fi
     blocks = response.json()["blocks"]
     assert sorted(blocks) == ["destination"]
     assert sorted(blocks["destination"]["fields"]) == ["password", "username"]
+    # The admission of the next stage of the run checks the same fields as the release.
+    run = store.lookup_run(run_id).value
+    assert run is not None
+    for stage in ("verify", "apply", "resume"):
+        released.api.service._require_supported_run_configuration(run, stage)
 
 
 def test_a_missing_credential_is_refused_and_names_the_block(released: Released) -> None:

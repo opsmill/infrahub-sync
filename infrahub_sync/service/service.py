@@ -595,14 +595,22 @@ class RunService:  # pylint: disable=too-many-public-methods  # the routes and t
         }
         return await self._submit(reserved, parameters, principal, request.reason)
 
-    def _registered_configuration(
-        self, config_id: str, registry_version: int, *, stage: str, expected_checksum: str | None = None
+    def _registered_configuration(  # pylint: disable=too-many-arguments
+        self,
+        config_id: str,
+        registry_version: int,
+        *,
+        stage: str,
+        expected_checksum: str | None = None,
+        run_id: str | None = None,
     ) -> tuple[ConfigurationPackage, str]:
         """Read the immutable registered package before allocating any run-side state.
 
         ``stage`` is the operation that is about to start. The stored credentials that the
         blocks of that stage name must exist and hold the fields the blocks need, because a
-        credential can be deleted or changed after registration (spec 027, FR-008).
+        credential can be deleted or changed after registration (spec 027, FR-008). ``run_id``
+        is the run that the stage continues: the fields come from the adapter versions that it
+        recorded, as for the credential release.
 
         Raises:
             ServiceAPIError: ``404`` for a version that does not exist, ``503`` for one that
@@ -632,7 +640,7 @@ class RunService:  # pylint: disable=too-many-public-methods  # the routes and t
             raise self._error(503, "configuration-version-invalid", "the registered configuration version is invalid")
         if package.configuration.store is not None:
             raise self._error(422, UNSUPPORTED_STORE_REASON, UNSUPPORTED_STORE_MESSAGE)
-        refused = self._stored_credential_refusal(package, stage)
+        refused = self._stored_credential_refusal(package, stage, run_id=run_id)
         if refused is not None:
             raise self._error(422, refused.code, refused.message, details=refused.details())
         return package, stored.package_checksum
@@ -1947,7 +1955,9 @@ class RunService:  # pylint: disable=too-many-public-methods  # the routes and t
         """Validate the immutable binding, and the stored credentials of ``stage``, before another execution."""
         binding = run.configuration_binding
         if binding is not None:
-            self._registered_configuration(binding[0], binding[1], stage=stage, expected_checksum=binding[2])
+            self._registered_configuration(
+                binding[0], binding[1], stage=stage, expected_checksum=binding[2], run_id=run.run_id
+            )
 
     async def _resume_or_replay(
         self,
