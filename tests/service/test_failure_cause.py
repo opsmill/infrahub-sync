@@ -37,6 +37,7 @@ from infrahub_sync.runtime_schema.errors import DestinationBranchNotFoundError
 from infrahub_sync.service.failure_cause import (
     ADAPTER_CAUSES_AN_ADAPTER_ACTION_REPAIRS,
     FAILURE_RECORD_KEYS,
+    MAX_DESTINATION_RESPONSE_READ_BYTES,
     RESUMABLE_WRITE_NEXT_ACTION,
     adapter_load_details,
     failure_record,
@@ -1161,6 +1162,37 @@ def test_a_secret_far_into_the_body_of_a_refused_write_is_redacted(prefix: str, 
 
     assert "Wq7Zm" not in recorded["destination_response"]
     assert recorded["destination_response"] == "token *** refused"
+
+
+def test_a_secret_that_the_read_limit_splits_leaves_none_of_its_characters() -> None:
+    """Only the start of a large body is redacted; a secret cut at that limit is dropped, not quoted in part."""
+    secret = "Wq7Zm-" + "k" * 40
+    # The secret starts 10 bytes before the read limit, so the limit splits it.
+    body = ("x" * (MAX_DESTINATION_RESPONSE_READ_BYTES - 10) + secret + " refused").encode()
+
+    recorded = failure_record(
+        "apply",
+        _refused_write(body),
+        secrets=(secret,),
+        destination_adapter="peeringmanager",
+        declarations=PACKAGED_DECLARATIONS,
+    )
+
+    excerpt = recorded["destination_response"]
+    assert "Wq7Zm" not in excerpt
+    assert set(excerpt.rstrip("…")) == {"x"}
+
+
+def test_a_body_far_larger_than_the_read_limit_is_recorded_from_its_start() -> None:
+    body = b"refused " + b"y" * (8 * MAX_DESTINATION_RESPONSE_READ_BYTES)
+
+    recorded = failure_record(
+        "apply", _refused_write(body), destination_adapter="peeringmanager", declarations=PACKAGED_DECLARATIONS
+    )
+
+    excerpt = recorded["destination_response"]
+    assert excerpt.startswith("refused y")
+    assert len(excerpt) <= MAX_DESTINATION_RESPONSE_TEXT
 
 
 def test_the_body_of_a_refused_write_is_capped_and_stripped_of_control_characters() -> None:

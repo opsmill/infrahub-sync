@@ -285,14 +285,18 @@ def _http_status(link: BaseException, request_error_modules: tuple[str, ...]) ->
     return status if isinstance(status, int) and not isinstance(status, bool) else None
 
 
-def _response_body(response: object) -> str | None:
-    """The whole body of `response`, decoded, else `None` when it has none or cannot be read.
+# The most bytes of a refused write's answer that are decoded and redacted for `destination_response`.
+# A destination can answer with a body of any size; the excerpt keeps 1,000 characters.
+MAX_DESTINATION_RESPONSE_READ_BYTES = 1024 * 1024
 
-    The whole body, not its start: it is redacted before it is cut to
-    `MAX_DESTINATION_RESPONSE_TEXT`, and a start of any length could split a secret, whose
-    remaining prefix would then not match. Spaces are joined after redaction too, so text from
-    far into the body can reach the excerpt. Reads `content` only: never the request, its address
-    or a header. A streamed `httpx` answer that was never read raises here, and gives `None`.
+
+def _response_body(response: object) -> tuple[str, bool] | None:
+    """The body of `response`, decoded, and whether it was cut, else `None` when it has none or cannot be read.
+
+    At most `MAX_DESTINATION_RESPONSE_READ_BYTES` are decoded. A body cut there can end with the start of a
+    secret, which redaction would not match: `destination_response` drops that end. Reads
+    `content` only: never the request, its address or a header. A streamed `httpx` answer that was
+    never read raises here, and gives `None`.
     """
     try:
         content = getattr(response, "content", None)
@@ -300,7 +304,8 @@ def _response_body(response: object) -> str | None:
         return None
     if not isinstance(content, (bytes, bytearray)) or not content:
         return None
-    return bytes(content).decode("utf-8", errors="replace")
+    cut = len(content) > MAX_DESTINATION_RESPONSE_READ_BYTES
+    return bytes(content[:MAX_DESTINATION_RESPONSE_READ_BYTES]).decode("utf-8", errors="replace"), cut
 
 
 def destination_response(
@@ -334,10 +339,16 @@ def destination_response(
         ),
         None,
     )
-    body = None if response is None else _response_body(response)
-    if body is None:
+    read = None if response is None else _response_body(response)
+    if read is None:
         return None
-    redacted = redact(body, json_string_forms((*secrets, *registered_secret_values())))
+    body, cut = read
+    forms = json_string_forms((*secrets, *registered_secret_values()))
+    redacted = redact(body, forms)
+    if cut and forms:
+        # A secret that the cut split is not matched, and its start is within the last characters
+        # of the body, which no replacement follows: drop as many as the longest form, less one.
+        redacted = redacted[: max(len(redacted) - (max(len(form) for form in forms) - 1), 0)]
     return quotable_text(redacted, limit=MAX_DESTINATION_RESPONSE_TEXT) or None
 
 
