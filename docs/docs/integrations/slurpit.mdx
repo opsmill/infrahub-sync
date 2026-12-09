@@ -2,73 +2,76 @@
 title: Slurp’it adapter
 ---
 
-import ReferenceLink from "../../src/components/Card";
+The Slurp’it adapter reads the devices, sites and planning results that Slurp’it collects from your network, and gives them to a sync as source records. Your sync configuration maps those records to Infrahub nodes, so that Infrahub holds the devices, interfaces, prefixes, IP addresses, VLANs, hardware and software versions that Slurp’it discovered.
 
-## Use this adapter
+## What the adapter reads
 
-In a [configuration package](../mapping/configuration-package.mdx), name `slurpitsync` as the source. Then register the package, create and review a plan, and apply the plan, as described in [Run a sync](../plan-and-apply/running-a-sync.mdx).
+The adapter reads three kinds of Slurp’it data through the Slurp’it SDK:
 
-The worker gets the values of the stored credential that the block names from the Sync API for each run. For a registered package, it reads no token, username or password from its environment, and address variables do not replace the declared URLs. The environment variables on this page apply only to direct adapter use. See [Credentials](./overview.mdx#credentials).
+- devices, with the mapping name `device.get_devices`;
+- sites, with `site.get_sites`;
+- the results of a planning, with `planning_results.<slug>`, where `<slug>` is the slug of the planning in Slurp’it, for example `routing-table` or `interfaces`.
 
-The example package is [`examples/slurpit_to_infrahub/package.yml`](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/examples/slurpit_to_infrahub/package.yml).
+Each sync reads all of this data again, every page of it. The adapter does not read only the records that changed since the last sync.
 
-<!-- vale off -->
-## What is Slurp’it?
-<!-- vale on -->
+The example sync configuration maps Slurp’it data to these Infrahub kinds:
 
-Slurp’it retrieves and stores network data — devices, sites, interfaces, and planning results — in a structured database, discovered by scanning a network with its installation wizard.
+| Slurp’it data | Mapping name | Infrahub kind |
+| --- | --- | --- |
+| Device brands | `unique_vendors` | `OrganizationGeneric` |
+| Sites | `site.get_sites` | `LocationGeneric` |
+| Device types and operating systems | `unique_device_type` | `ChoiceDeviceType`, `InfraPlatform` |
+| Devices | `device.get_devices` | `InfraDevice` |
+| Plannings `hardware-info`, `software-versions`, `vlans` | `planning_results.<slug>` | `InfraHardwareInfo`, `InfraVersion`, `InfraVLAN` |
+| Planning `routing-table` | `planning_results.routing-table`, `filter_networks` | `InfraVRF`, `InfraPrefix` |
+| Planning `interfaces` | `planning_results.interfaces`, `filter_interfaces` | `InfraInterface`, `InfraIPAddress` |
+
+## Direction
+
+Version 1.0.1 of the adapter declares the source role only. When a sync configuration names `slurpitsync` as its destination, registration refuses it with `adapter-role-mismatch`.
 
 ## Requirements
 
-The `slurpitsync` adapter is an adapter project of its own, in [`adapters/slurpitsync/`](https://github.com/opsmill/infrahub-sync-adapters/tree/001-adapters-workspace/adapters/slurpitsync) of the `opsmill/infrahub-sync-adapters` repository. The adapter uses the [Slurp’it SDK](https://pypi.org/project/slurpit-sdk), distributed as `slurpit-sdk` on PyPI (`slurpit-sdk>=0.9.52,<0.10`). Sync does not provide the SDK, so each sync worker installs it, with `python-toon`, which the SDK requires, in the directory of the installed version. No custom image is needed.
+- **An installed version of the adapter.** The Sync image does not include it. An administrator records the `opsmill/infrahub-sync-adapters` repository once as an [adapter source](./managing-adapters.mdx#record-an-adapter-source). An Adapter Manager or an administrator then installs the adapter from it, as [Manage adapter versions](./managing-adapters.mdx#install-an-adapter-version) describes:
 
-A run loads the active version of the Slurp’it adapter. The Sync image carries no `slurpitsync` adapter: an Adapter Manager or an administrator installs a version from Git, as [Manage adapter versions](./managing-adapters.mdx#install-an-adapter-version) describes. `infrahub-sync adapters list` shows the active version. Without an active version, the Sync API refuses to register a configuration whose source names `slurpitsync`, with the finding `missing-adapter`.
+  {/* TODO(release): confirm the tag name of this adapter version in opsmill/infrahub-sync-adapters */}
 
-A run of a Slurp’it configuration loads the active version of the adapter. While the adapter has no active version, its runs are refused with `adapter-not-installed`.
+  ```bash
+  infrahub-sync adapters sources create opsmill --address https://github.com/opsmill/infrahub-sync-adapters
+  infrahub-sync adapters install --source opsmill --ref v1.0.1 --directory adapters/slurpitsync
+  ```
 
-## Sync directions supported
+  Until a version is installed, registration refuses a sync configuration whose source is `slurpitsync`, with `missing-adapter`.
 
-- Slurp’it → Infrahub
+- **Access to a package index from the sync workers.** Each sync worker installs the Slurp’it SDK (`slurpit-sdk`, version 0.9.52 or later and earlier than 0.10) and `python-toon` for the installed version, from the package index that [Set the package indexes](./managing-adapters.mdx#set-the-package-indexes) configures. You do not build a custom image.
 
-Slurp’it is a source only. Infrahub Sync does not write to Slurp’it.
+- **The address of the Slurp’it API and an API key.** The sync workers must reach that address.
 
-## Schema
+- **The plannings that your mapping reads, in Slurp’it.** Each `planning_results.<slug>` mapping reads the planning with that slug. `filter_networks` always reads the planning `routing-table`, and `filter_interfaces` always reads `interfaces`.
 
-Our `infrahub` repository contains an **example schema** that serves as a starting point for syncing Slurp’it data into Infrahub.
-This schema follows best practices for Infrahub, **but it does not map the Slurp’it data model one-to-one** since Infrahub may have additional use cases and Slurp’it can be customizable.
+  {/* TODO: are the planning slugs (`routing-table`, `interfaces`, `hardware-info`, `software-versions`, `vlans`) and their column names (`Interface`, `MAC_normalized`, `Vrf`, `Network`, `Mask`, `IP`) the same in every Slurp’it installation, or set by each team? The adapter owner can confirm. */}
 
-<ReferenceLink title="Schema" url="https://github.com/opsmill/infrahub/blob/stable/models/examples/slurpit/slurpit.yml" openInNewTab />
+- **A schema in Infrahub that holds the kinds you map.** OpsMill publishes an [example schema for Slurp’it](https://github.com/opsmill/infrahub/blob/stable/models/examples/slurpit/slurpit.yml) that matches the example sync configuration. Load it as [Load an example schema into Infrahub](./overview.mdx#load-an-example-schema-into-infrahub) describes. Registering a sync configuration does not load a schema.
 
-### Installing the example schema
+## The fields of the stored credential
 
-Download the schema, then load it into the destination Infrahub as described in [Load an example schema into Infrahub](./overview.mdx#load-an-example-schema-into-infrahub):
+The adapter needs a stored credential with one field, `token`, which holds the Slurp’it API key. The worker passes that value to the Slurp’it SDK as its API key, for each sync.
+
+A Credential Manager or an administrator creates the credential before the sync configuration is registered. The command asks for the API key and does not display it:
 
 ```bash
-curl -o schema.yml https://raw.githubusercontent.com/opsmill/infrahub/refs/heads/stable/models/examples/slurpit/slurpit.yml
+infrahub-sync credentials create slurpit-api-key
 ```
 
-## Configuration
+[Store source credentials](./credentials.mdx) describes the Credentials page of the web interface, and how to change the value when the API key changes.
 
-`infrahub-sync` allows defining what gets synchronized from a source to a destination. Register
-`examples/slurpit_to_infrahub/package.yml` — a complete [configuration package](../mapping/configuration-package.mdx) —
-directly. Its `configuration:` body matches `config.yml`, kept alongside it for reference only:
-the legacy `config.yml` discovery path does not read a stored credential.
+## Example sync configuration
 
-<ReferenceLink title="package.yml" url="https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/examples/slurpit_to_infrahub/package.yml" openInNewTab />
+The source block names the adapter, the stored credential and the address of the Slurp’it API. The full sync configuration, with its mapping, is [`examples/slurpit_to_infrahub/package.yml`](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/examples/slurpit_to_infrahub/package.yml).
 
-### Configuration parameters
-
-The `source.name` is set to `slurpitsync`, instructing `infrahub-sync` to use the Slurp’it adapter.
-
-The settings dictionary is passed directly to the Slurp’it Python SDK for authentication and connection details.
-Some of these parameters may be found in the [Slurp’it SDK Repository](https://gitlab.com/slurpit.io/slurpit_sdk).
-
-Below is a snippet from the example `package.yml` file. Each block names a stored credential,
-and the package holds no value. The worker fills `api_key` from the field `token` of the
-credential that the source block names, so the package does not write `api_key`:
+{/* TODO(release): link the example at the Git reference of the release instead of feature/v3-develop. */}
 
 ```yaml
----
 format_version: 1
 configuration:
   name: from-slurpit
@@ -76,69 +79,98 @@ configuration:
     name: slurpitsync
     credential: slurpit-api-key
     settings:
-      url: "https://<SLURPIT-ENDPOINT>"
-
+      url: "https://slurpit.example.com"
   destination:
     name: infrahub
     credential: infrahub-token
     settings:
       url: "http://localhost:8000"
-  # ... schema_mapping omitted, see the full file
+  # schema_mapping: see the full file
 ```
 
-A Credential Manager or an administrator creates both credentials before the package is registered. The first command
-asks for the Slurp’it API key, the second for the Infrahub token, and neither echoes it:
+## Settings
 
-```bash
-infrahub-sync credentials create slurpit-api-key
-infrahub-sync credentials create infrahub-token
-```
-
-| Key of the block | Required | Description |
+| Setting | Default | Description |
 | --- | --- | --- |
-| `credential` | Yes | Name of a stored credential that holds the field `token`: the Slurp’it API key, which fills `api_key`. The setting `token` is not filled. See [Manage stored credentials](credentials.mdx). |
+| `url` | No default | Address of the Slurp’it API. It must be an absolute `http` or `https` address, with no user name, password, query or fragment. |
+| `verify_ssl` | `true` | Whether the SDK checks the certificate of the Slurp’it server. Set it to `false` only to test against a server whose certificate the worker does not trust. |
 
-The worker gets both values from the Sync API for each run, and needs no credential variable in
-its environment.
+The API key comes from the stored credential. Registration refuses an `api_key` value in the settings with `inline-credential-value`, and a setting that the adapter does not declare with `undeclared-setting`.
 
-The worker of the bundled [Compose deployment](../deploy/install/compose-deployment.mdx) runs this package once a
-version of the Slurp’it adapter is installed: each sync worker installs the Slurp’it SDK with the
-version, so the worker image needs no change.
+The SDK waits up to 30 seconds for each request to Slurp’it. No setting changes this.
 
-See [Configuration package](../mapping/configuration-package.mdx) for the full envelope reference.
+## Example mapping
 
-### Schema mapping
+Each entry of `schema_mapping` names, in `mapping`, where the adapter reads its records:
 
-The configuration file allows mapping Slurp’it data to the Infrahub schema, which has been designed to loosely align with the Slurp’it data model.
-Below is an example showing how to:
+| Mapping name | Records |
+| --- | --- |
+| `device.get_devices` | The devices. |
+| `site.get_sites` | The sites. |
+| `planning_results.<slug>` | One record for each unique result of the planning with that slug. |
+| `unique_vendors` | One record for each distinct device `brand`. |
+| `unique_device_type` | One record for each distinct combination of `brand`, `device_type` and `device_os`. |
+| `filter_networks` | The rows of the planning `routing-table`, with `normalized_prefix` set to the network address and prefix length. It leaves out host routes (`/32` and `/128`) and the default, multicast, link-local, loopback and broadcast networks. |
+| `filter_interfaces` | The rows of the planning `interfaces` that have an IP address, with `normalized_address`, and with `prefix` and `vrf` taken from the first `filter_networks` prefix that contains the address. |
 
-- Set the destination Infrahub model (`OrganizationGeneric`)
-- Map source data from Slurp’it and run a custom function `unique_vendors`
-- Specify field mappings between Slurp’it and Infrahub models
+The adapter refuses any other name that contains a dot, with `Unsupported Slurp'it SDK mapping`, so that a mapping cannot call an SDK method that changes data in Slurp’it.
+
+This entry maps devices to `InfraDevice`, using the field names of a Slurp’it device. `brand`, `device_type`, `device_os` and `site` refer to nodes of other mapped kinds:
 
 ```yaml
-schema_mapping:
-  - name: OrganizationGeneric
-    mapping: unique_vendors
-    fields:
-      - name: name
-        mapping: brand
-      - name: type
-        static: "Vendor"
+- name: InfraDevice
+  identifiers: ["hostname"]
+  mapping: device.get_devices
+  fields:
+    - name: hostname
+      mapping: hostname
+    - name: fqdn
+      mapping: fqdn
+    - name: manufacturer
+      mapping: brand
+      reference: OrganizationGeneric
+    - name: device_type
+      mapping: device_type
+      reference: ChoiceDeviceType
+    - name: platform
+      mapping: device_os
+      reference: InfraPlatform
+    - name: location
+      mapping: site
+      reference: LocationGeneric
 ```
 
-Schema mapping connects Slurp’it fields to Infrahub's Node attributes and relationships.
+A planning entry uses the column names of the planning, for example `Interface`, `Description`, `MAC_normalized` and `hostname` for `planning_results.interfaces`. Identifiers, filters, transforms and references work as the [schema mapping reference](../reference/schema-mapping.mdx) describes for every adapter.
 
-Each field can either map directly to a Slurp’it field or be statically defined.
-This table highlights the available `mappings` the adapter has to gather and normalize data from Slurp’it
+## Limits
 
-| Name | Description |
-| --- | --- |
-| `unique_vendors` | Retrieves devices through the async SDK and returns each distinct brand. |
-| `unique_device_type` | Retrieves devices through the async SDK and returns each distinct brand, device type, and operating system combination. |
-| `device.get_devices` or `site.get_sites` | Retrieves devices or sites through the SDK. Other dotted SDK methods are rejected so a data load cannot call an SDK write method. |
-| `planning_results`.`<planning_name>` | Retrieves results for the planning whose SDK `slug` matches the suffix. For example, `planning_results.routing-table` uses the planning slug `routing-table`. |
-| `filter_networks` | The `filter_networks` function processes a list of network entries, normalizing the network and mask fields, and filters out unwanted networks based on predefined "ignore" prefixes (such as 0.0.0.0/0 and 127.0.0.0/8). It returns a list of filtered, normalized networks, excluding those with prefixes deemed unnecessary or invalid. `normalized_prefix` holds the network address and CIDR prefix length, so a prefix that Slurp’it reports with host bits (for example `10.0.0.5/24`) becomes `10.0.0.0/24`. A `Network` and `Mask` pair, including a mask written in dotted IPv4 form, gives the same value as the equivalent CIDR text. |
-| `filter_interfaces` | Normalizes interface IP addresses and matches them against previously loaded network prefixes. The `prefix` it sets uses the same network-address/CIDR form as `normalized_prefix`, so an address is related to its prefix whether or not Slurp’it reported the prefix with host bits. |
+- **Addresses get their prefix from the same sync.** `filter_interfaces` matches each address against the prefixes that `filter_networks` returned earlier in the sync. When no entry uses `filter_networks`, or the address kind loads before the prefix kind, the addresses have no `prefix` and no `vrf`. In the example, `InfraIPAddress` refers to `InfraPrefix`, so the order that infrahub-sync computes loads prefixes first.
+- **Records with a missing peer are left out.** When a single-value reference names a node that the sync did not load, the adapter leaves the whole record out. For a list reference, it leaves out only the missing peer. The adapter logs the number of values it left out, at `info` level.
+- **A `static` value of `false`, `0` or `""` is not written.**
+- **A list attribute cannot take a plain `mapping`.** The sync fails with `NotImplementedError`.
+- **Nodes removed from Slurp’it stay in Infrahub.** The plan records the delete, and apply never runs it, as [Review the plan](../plan-and-apply/running-a-sync.mdx#review-the-plan) describes.
+- **Each sync reads every device first,** to check the connection, also when your mapping reads no device.
+- **Private certificate authorities:** whether the Slurp’it SDK trusts the certificates of `INFRAHUB_SYNC_CA_CERTIFICATES` has not been checked. See [Trust a private certificate authority](../deploy/install/private-ca.mdx).
 
-The current SDK has a `site.get_sites` API, which the example maps to locations.
+## Troubleshooting
+
+| What you see | Cause | What to change |
+| --- | --- | --- |
+| Registration reports `missing-adapter` | No version of `slurpitsync` is installed | Install a version, as in [Requirements](#requirements) |
+| Registration reports `adapter-role-mismatch` | The sync configuration names `slurpitsync` as its destination | Name it as the source |
+| Registration reports `inline-credential-value` | The source settings hold an `api_key` value | Remove the value, and name a stored credential with `credential` |
+| Registration reports `endpoint-not-absolute` or `setting-contains-credential-material` | `url` is not an absolute `http` or `https` address, or holds a user name, password, query or fragment | Correct `url` |
+| A sync fails with `adapter-not-installed`, `adapter-package-index-unavailable` or `adapter-library-no-wheel` | The worker cannot load or install the adapter version | See [When a run cannot load its adapter](./managing-adapters.mdx#when-a-run-cannot-load-its-adapter) |
+| `Unable to connect to Slurpit API: ...` | Wrong address, a refused API key, or a server certificate that the worker does not trust | Check `url`, the value of the stored credential and the certificate of the Slurp’it server |
+| `No planning found for name: <slug>` | Slurp’it has no planning with that slug | Create the planning in Slurp’it, or correct the slug in `mapping` |
+| `Unsupported Slurp'it SDK mapping: <name>` | The mapping names an SDK method other than `device.get_devices` or `site.get_sites` | Use a mapping name from [Example mapping](#example-mapping) |
+| Fewer nodes than Slurp’it holds | Records left out because a peer was missing | Map the referenced kind, or check its identifiers |
+
+{/* TODO: where the messages of the adapter (the last four rows) appear in `infrahub-sync runs show` and on a sync's page in the web interface has not been checked. The Sync maintainers can confirm. */}
+
+## Related pages
+
+- [Store source credentials](./credentials.mdx): create the credential that holds the Slurp’it API key, and change it when the key changes.
+- [Manage adapter versions](./managing-adapters.mdx): install, list and remove versions of the adapter.
+- [Run a sync](../plan-and-apply/running-a-sync.mdx): register the sync configuration, then create, review and apply a plan.
+- [Schema mapping reference](../reference/schema-mapping.mdx): identifiers, filters, transforms and references for every adapter.

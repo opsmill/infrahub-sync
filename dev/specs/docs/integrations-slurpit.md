@@ -6,9 +6,13 @@
   [Infrahub Sync 3.0 documentation plan](https://app.notion.com/p/opsmill/Infrahub-Sync-3-0-documentation-plan-42a228b83025812a9d7cc04648eb4d93)
   ("plan" below; line numbers refer to the text export of that page). The template is "Use one
   template for every adapter page", plan lines 419–444.
-- Base: commit `72e373027`. Adapter code: `infrahub-sync-adapter/adapters/slurpitsync/` at commit
-  `68f8c6c` of the local adapter repository ("adapter repo" below), declaration version `1.0.0`.
-- Status: outline only. Nothing is drafted. Gate summaries and open questions are at the end.
+- Base: commit `72e373027`. Adapter code: `adapters/slurpitsync/` on `main` of
+  `opsmill/infrahub-sync-adapters` at `ed49176` ("adapter repo" below), declaration version `1.0.1`.
+  Every adapter-repo `file:line` in this outline was checked again against `ed49176`: `adapter.py`
+  and the tests are unchanged, and the declaration has the same lines, with `"version": "1.0.1"` at
+  line 4. The outline first cited an earlier local copy that declared `1.0.0`.
+- Status: drafted on 9 December 2026 (`docs/docs/integrations/slurpit.mdx`). The user's decisions
+  of that day and the changes made while drafting are under "Decisions and changes while drafting".
 
 ## Decision summary
 
@@ -305,9 +309,45 @@ at this commit, so heading changes break no link.
   has no limits and no troubleshooting section, and does not say which plannings must exist.
     - Taken into the outline: the table of Slurp'it data to Infrahub kinds in section 1, and the
   planning prerequisite in section 3, which neither page states.
+- Slurp'it's NetBox plugin (`slurpit_netbox`), read before drafting:
+  [README](https://gitlab.com/slurpit.io/slurpit_netbox/-/raw/main/README.md),
+  [product page](https://slurpit.io/netbox-plugin/) and
+  [Populate NetBox guide](https://slurpit.io/netbox-plugin/populate-netbox/). It imports devices,
+  interfaces, IP addresses, prefixes, VLANs and VRFs, and configures the Slurp'it address and API key
+  with a connection test. It documents no TLS setting, no required plannings and no
+  troubleshooting, and does not say whether planning names are fixed ("Create custom plannings on
+  which data you want to collect", slurpit.io home page).
+    - Taken into the page: nothing new; it confirms that no vendor source answers open question 5,
+  which is now a TODO comment for the adapter owner.
 - Meltano and dlt connector pages: not read again for this page. The plan read them for the
-  template (plan lines 421–429), which this outline follows. This is fewer than the two to four
-  comparables that `02-workflow/step-2.7-content-audit.md` asks for.
+  template (plan lines 421–429), which this outline follows. With the two Slurp'it integrations
+  above, two comparables were read directly, the minimum of
+  `02-workflow/step-2.7-content-audit.md`.
+
+## Decisions and changes while drafting
+
+User decisions of 9 December 2026, applied:
+
+- Install source: `opsmill/infrahub-sync-adapters`, version 1.0.1, tag form of
+  `managing-adapters.mdx`, with a `TODO(release)` comment for the tag name (open question 1).
+- Direction: the page describes the source role of the 1.0.1 declaration (open question 3).
+- Planning slugs and column names: the page states what the adapter expects, with a TODO comment for
+  the adapter owner (open question 5).
+- The `token` setting stays off the page; it goes to the backlog as a possible bug (open question 2).
+  The troubleshooting row for `inline-credential-value` names only `api_key`.
+- No environment variables of direct adapter use on the page.
+
+Changes from the outline (spec drift, recorded per `01-principles/spec-drift.md`):
+
+- Requirements add `infrahub-sync adapters sources create opsmill ...` before the install, because
+  the release installs no adapter by itself and only an administrator records an adapter source
+  (`managing-adapters.mdx` lines 27–41, 83 and 248–256).
+- Length: 176 lines, above the 110 to 150 planned, because of the two code blocks, the mapping-name
+  table and the nine-row troubleshooting table. No section was cut.
+- Open questions 6 (registration without `url`), 10 (tested Slurp'it versions) and 11 (schema link)
+  are not on the page: the settings table says `url` has no default, no tested version is stated,
+  and the schema link goes to `overview.mdx#load-an-example-schema-into-infrahub`.
+- `.vale/styles/spelling-exceptions.txt` gains `multicast`, which Vale flagged on the page.
 
 ## Corrections ledger
 
@@ -443,3 +483,39 @@ No corrections from the user in this session. House rules carried from the plan:
   `01-principles/tutorial-shape-test.md`, because the pattern is a single page and no tutorial is in
   scope; `03-patterns/comparison-page.md` and `03-patterns/section-wide-migration.md`, because the
   page is not a comparison page and no section moves.
+
+### Step 9: pre-PR audit
+
+- Factual pass: every claim on `docs/docs/integrations/slurpit.mdx` checked again against
+  `adapter.py`, `infrahub-sync-adapter.json` (adapter repo `ed49176`), `validation.py`,
+  `package.yml` and the linked pages. Finding fixed: the install commands lacked the step that records
+  the adapter source (`managing-adapters.mdx` lines 248–256); added. Finding fixed: the error text
+  `Unsupported Slurp'it SDK mapping` uses a straight apostrophe in `adapter.py` line 242; the page
+  had a curly one.
+- Placement pass: path, sidebar entry and Integrations section match the outline.
+- Customer-data pass: no names, no hostnames or addresses outside `example.com` and `localhost`.
+- Voice pass: three layers of `01-principles/checking-prose.md`; subject walk 50 sentences, 0
+  rewritten; verb walk 25 verbs, 2 replaced; in `dev/specs/docs/integrations-slurpit.checks.md`.
+  Naturalness read done; sections open with different constructions.
+- Terminology pass: "sync configuration" throughout; "run" as a noun only in the title of a linked heading ("When a run cannot load its adapter") and in `runs show`;
+  identifiers checked against the code.
+- Corrections ledger: the three plan vocabulary rules hold.
+- Overview content and thin input: the page says what the adapter reads and what the reader ends
+  with; when a team would choose it rests on `overview.mdx` line 21 only (open question 12).
+- Build: `pnpm run build` passed. Lint: rumdl no issues, Vale 0 errors, word check no match.
+- Rules read since the last gate: `02-workflow/step-4-create-files.md`,
+  `01-principles/voice-and-tone.md`, `01-principles/actors-and-causality.md`,
+  `01-principles/right-altitude.md`, `01-principles/explain-and-describe.md`,
+  `01-principles/steps-vs-sections.md`, `01-principles/failure-modes.md`,
+  `01-principles/checking-prose.md`, `02-workflow/step-6-build-verify.md`,
+  `02-workflow/step-8-cross-reference.md`, `02-workflow/step-5-sidebar.md`,
+  `02-workflow/step-7-redirects.md`, `01-principles/audit-rigor.md`, `01-principles/spec-drift.md`,
+  `02-workflow/step-9-pre-pr-audit.md`. Steps 5, 7 and 8 changed nothing: the path and the anchors
+  that other pages link to did not change.
+
+### Step 10: PR description
+
+- Written to `dev/specs/docs/integrations-slurpit.pr.md`, on the skill's headings because the
+  repository has no PR template. No pull request opened.
+- Rules read since the last gate: `02-workflow/step-10-pr-description.md`,
+  `02-workflow/step-11-lint-commit-push.md`.
