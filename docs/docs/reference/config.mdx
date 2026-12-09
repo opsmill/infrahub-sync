@@ -5,11 +5,11 @@ title: Sync instance configuration
 import Tabs from '@theme/Tabs';
 import TabItem from '@theme/TabItem';
 
-The `configuration` object of a [configuration package](../configuration-package.mdx)
+The `configuration` object of a [configuration package](../mapping/configuration-package.mdx)
 defines the source, the destination, and the mappings of one sync. A package also has an
 optional `format_version` (only `1`, the default). A package holds no credential value: each
 block that uses authentication names a
-[stored credential](../guides/credentials.mdx) with `credential: <name>`. For a complete
+[stored credential](../integrations/credentials.mdx) with `credential: <name>`. For a complete
 package, see `examples/netbox_to_infrahub/package.yml`.
 
 Write the package as YAML or JSON and register it with `infrahub-sync configs register`.
@@ -28,7 +28,7 @@ Describes the overall synchronization configuration.
 | `destination` | `SyncAdapter` | Configuration for the destination adapter. | Yes |
 | `order` | List of strings | Order in which objects should be synchronized. Optional — when omitted, infrahub-sync auto-computes tiers from schema_mapping. | No |
 | `schema_mapping` | List of `SchemaMappingModel` | Defines how data is mapped from source to destination. | No; a package without mappings registers but synchronizes nothing. |
-| `diffsync_flags` | List of DiffSync flag names | Changes which operations a plan contains. `SKIP_UNMATCHED_SRC` removes creates. `SKIP_UNMATCHED_DST` is always in effect. No flag makes apply execute a delete. See [Creates, updates, and deletes](../creating-a-sync-project.mdx#creates-updates-and-deletes). | No |
+| `diffsync_flags` | List of DiffSync flag names | Changes which operations a plan contains. `SKIP_UNMATCHED_SRC` removes creates. `SKIP_UNMATCHED_DST` is always in effect. No flag makes apply execute a delete. See [Creates, updates, and deletes](../mapping/write-a-configuration.mdx#creates-updates-and-deletes). | No |
 
 ### Automatic write order
 
@@ -95,8 +95,8 @@ Configuration for source and destination adapters.
 
 | Property | Type | Description | Mandatory |
 | -------- | ---- | ----------- | --------- |
-| name | string | Use `infrahub` for the destination. For a source, use the built-in `infrahub`, or an adapter with an active version in the Sync API. See [Choose an adapter](../adapters/choosing-an-adapter.mdx). | Yes |
-| credential | string | Name of the stored credential that holds the token, or the username and the password, of this block. Omit it when the adapter's authentication method needs none. See [Credentials](../configuration-package.mdx#credentials). | No |
+| name | string | Use `infrahub` for the destination. For a source, use the built-in `infrahub`, or an adapter with an active version in the Sync API. See [Choose an adapter](../integrations/overview.mdx). | Yes |
+| credential | string | Name of the stored credential that holds the token, or the username and the password, of this block. Omit it when the adapter's authentication method needs none. See [Credentials](../mapping/configuration-package.mdx#credentials). | No |
 | settings | Dictionary | Adapter-specific settings such as `url`. A credential setting, such as `token`, `username` or `password`, is not written here; the block names a stored credential instead. | No |
 
 #### Settings in a registered package
@@ -121,7 +121,7 @@ and `IPF_TIMEOUT`, and a `.env` file in the worker's working directory.
 
 Direct adapter use without a registered package is different: each adapter reads its
 environment variables, such as `NETBOX_URL`, before the declared settings, and each adapter page
-lists its variables. The [Prefect remote run](./prefect-remote-run.mdx), which loaded the
+lists its variables. The Prefect remote run, which loaded the
 `config.yml` files under its configuration directory in this way, is retired in 3.0 and refuses
 every request.
 

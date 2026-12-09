@@ -5,7 +5,7 @@ it, follow the [NetBox demo tutorial](../../docs/docs/tutorials/netbox-demo-to-i
 through **Register the configuration package**. The tutorial is the setup authority for
 the schema-library source revision and a current `nbt_...` token. The Sync API must hold an
 active version of the NetBox adapter, whose lock names `pynetbox`: see
-[NetBox adapter](../../docs/docs/adapters/netbox.mdx#requirements).
+[NetBox adapter](../../docs/docs/integrations/netbox.mdx#requirements).
 
 Use a fresh Infrahub instance for the tutorial schema. Loading the schema library over an
 incompatible schema can fail when existing kinds define different relationships.
@@ -13,7 +13,7 @@ incompatible schema can fail when existing kinds define different relationships.
 To run it against a local NetBox with the official demo data, follow
 [Run from source](../../docs/docs/development-stack.mdx#run-from-source) instead. That
 path writes a copy of this package with the addresses the local worker container uses.
-[Import NetBox demo data in one command](../../docs/docs/tutorials/try-the-netbox-demo.mdx)
+[Import NetBox demo data in one command](../../docs/docs/get-started/demo.mdx)
 prepares the same local path with `uv run invoke dev.demo`, and prepares a Sync service you
 already run with `infrahub-sync demo prepare netbox`.
 
@@ -26,7 +26,7 @@ of the package before you register it, or register a new version of it with
 `infrahub-sync credentials create netbox-token` and
 `infrahub-sync credentials create infrahub-token` before registering the package.
 
-Connect to a Sync service that holds an [active version of the NetBox adapter](../../docs/docs/adapters/netbox.mdx#requirements), then
+Connect to a Sync service that holds an [active version of the NetBox adapter](../../docs/docs/integrations/netbox.mdx#requirements), then
 register, plan, review, and apply:
 
 ```bash

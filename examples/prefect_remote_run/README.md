@@ -454,6 +454,6 @@ What was left on disk:
 
 ## Reference
 
-- Reference page: [Prefect remote run](../../docs/docs/reference/prefect-remote-run.mdx)
+- Reference page: Prefect remote run
 - The sync project this example runs: [`examples/custom_adapter`](../custom_adapter)
 - The REST corpus: [`requests/README.md`](requests/README.md)

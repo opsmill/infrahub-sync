@@ -2,7 +2,7 @@
 
 `config.yml` reads the locations, the workspaces and the devices of a Webex organization, and maps them
 to the kinds of `schema.yml`: `WebexLocation`, `WebexWorkspace` and `WebexDevice`. The
-[Webex adapter page](../../docs/docs/adapters/webex.mdx) explains each setting.
+[Webex adapter page](../../docs/docs/integrations/webex.mdx) explains each setting.
 
 ## Why this example has no `package.yml`
 

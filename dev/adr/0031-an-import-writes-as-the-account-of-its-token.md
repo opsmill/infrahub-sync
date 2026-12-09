@@ -76,7 +76,7 @@ off. A reviewed plan also did not say which account would write it.
   (`dev/knowledge/plan-artifact.md`, "The last-change file"), so an unchanged
   value also gets the import's source.
 - The import account needs `view` on the kind of a named `source` or `owner`, and on the peer
-  kinds the apply reads. `docs/docs/adapters/infrahub.mdx` lists the permissions.
+  kinds the apply reads. `docs/docs/integrations/infrahub.mdx` lists the permissions.
 
 ## Alternatives considered
 

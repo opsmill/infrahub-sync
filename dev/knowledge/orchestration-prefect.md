@@ -439,4 +439,4 @@ for the optional-package boundary.
 - [The shared execution surface](execution-surface.md) — what the flow actually calls.
 - [Quality gates](quality-gates.md) — the two CI test legs this integration adds.
 - [Direct-flow example](https://github.com/opsmill/infrahub-sync/tree/f98a845986d1f03503d321ce5561b65a3946bf74/examples/prefect_remote_run) — the schema and sample requests.
-- [Direct Prefect reference](../../docs/docs/reference/prefect-remote-run.mdx) — configure and call the direct integration.
+- Direct Prefect reference — configure and call the direct integration.

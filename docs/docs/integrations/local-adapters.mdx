@@ -1,0 +1,192 @@
+---
+title: Local adapters
+---
+
+import ReferenceLink from "../../src/components/Card";
+
+Sync provides the `infrahub` adapter. For every other source, the worker loads the active version of the adapter that the configuration names, from the
+directory where it installed that version from its stored source, after it compared the directory with
+its manifest. It never loads an adapter from a file path, from the working directory, from
+`INFRAHUB_SYNC_ADAPTER_PATHS`, or from a package installed next to Sync. This page describes what
+adapter code you can still run on your own computer while you write an adapter, and how you test it
+in a deployment.
+
+## Adapters of your own in a registered package
+
+For a source other than `infrahub`, a registered package must name an adapter that has an active
+version in the Sync API. Registration refuses any other name with the finding `missing-adapter`. It also
+refuses a package that sets `source.adapter`, with the finding `adapter-override-not-supported`, or
+`destination.adapter`, so a package cannot choose the code of its adapter. Installing your adapter next
+to Sync does not add its name.
+
+To run an adapter of your own in a deployment, write it as an adapter project, push it to an HTTPS Git
+repository, and have an Adapter Manager or an administrator install it from that repository at a tag or a commit.
+[Write an adapter](./authoring-adapters.mdx) describes the project and the install. The name `infrahub`
+is reserved for the adapter that is part of Sync.
+
+[Manage adapter versions](./managing-adapters.mdx) describes how an Adapter Manager or an administrator installs adapter
+versions, and how an administrator records adapter sources.
+
+## Test an adapter in a development deployment
+
+An adapter is a project of its own: a `pyproject.toml`, a `uv.lock` and the source of its declaration,
+`infrahub-sync-adapter.json`, in the root of the project. The adapters that OpsMill maintains are under
+`adapters/<name>/` in the `opsmill/infrahub-sync-adapters` repository. You test an
+adapter by running `plan` with it in a local development deployment.
+
+The Sync API of that deployment installs the adapter from a Git repository, so commit the project to a
+repository that the Sync API reaches over HTTPS, record that repository once as an adapter source, and
+install from a tag or a full commit SHA:
+
+```bash
+infrahub-sync adapters sources create mine --address https://git.example.com/me/sync-adapters
+infrahub-sync adapters install --source mine --ref <commit> --directory <project directory> \
+  --reason "test the adapter"
+infrahub-sync configs register <package> --reason "test the adapter"
+infrahub-sync plan --config-id <configuration> --version 1 --branch <branch> --reason "test the adapter"
+```
+
+- The Sync API reads the libraries of the lock from its package index settings, the public Python
+  Package Index by default, and each sync worker installs them from its own settings.
+- The [development stack](../development-stack.mdx) serves no Git repository of its own: push the
+  project to a repository that the stack reaches over HTTPS.
+- A version never changes. After you change the adapter, give it a new version before you install it
+  again: an install of the same name and version with another checksum is refused with
+  `adapter-version-exists`.
+
+The developer guide [Adding an adapter](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/dev/guides/adding-an-adapter.md) describes the
+project of a maintained adapter.
+
+## Loading an adapter from a file path, for development only
+
+The plugin loader of the Sync package resolves the adapter of a run that does not go through the Sync
+API. The direct Prefect flow, which ran a `config.yml`
+file on a trusted development computer, was such a run; it is retired in 3.0 and refuses every request.
+What remains is a run that a test or a development script builds itself. The Sync API and its worker
+never load an adapter from a file path.
+
+The loader takes the adapter name, or the `adapter` value of the source or the destination, and tries
+in this order:
+
+1. A dotted import path, such as `my_package.adapter:MyAdapter`.
+2. A file path, such as `./my_adapter.py:MyAdapter`. The loader looks in each directory that
+   `INFRAHUB_SYNC_ADAPTER_PATHS` names, then relative to the working directory.
+   On Windows, separate directories with `;` (for example, `C:\adapters;D:\plugins`).
+   On Unix, use `:` or `;`. When the list contains a `;`, colons are part of the directory names.
+3. An installed package that declares an entry point in the group `infrahub_sync.adapters`.
+4. An adapter of the Sync package.
+
+None of these makes a name registrable, and none of them changes what a deployment runs.
+
+## Write an adapter class
+
+A minimal adapter extends `diffsync.Adapter` and implements two methods:
+
+```python
+from diffsync import Adapter
+
+from infrahub_sync import DiffSyncMixin
+
+class MyCustomAdapter(DiffSyncMixin, Adapter):
+    def __init__(self, target, adapter, config, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.target = target
+        self.settings = adapter.settings or {}
+        self.config = config
+
+    def list_records(self, model_name, element):
+        # Return the raw records of one schema mapping entry
+        return []
+
+    def record_to_data(self, record, element, model):
+        # Convert one raw record to model data, with `local_id` set to its source record ID
+        return {"local_id": str(record["id"])}
+```
+
+The base class reads each model: it calls `list_records`, applies the filters and transforms of the
+schema mapping on the source side, and builds each record with `record_to_data`. On the destination
+side, it builds every record it lists, without filters or transforms.
+
+The repository's [custom adapter example](https://github.com/opsmill/infrahub-sync/tree/feature/v3-develop/examples/custom_adapter)
+is development material: its package names the `mockdb` adapter, which has no installed version, so
+registration refuses it.
+
+<ReferenceLink title="Custom Adapter Example" url="https://github.com/opsmill/infrahub-sync/tree/feature/v3-develop/examples/custom_adapter" openInNewTab />
+
+## Add Jinja filters to an adapter
+
+An adapter can provide its own Jinja filters for the transform expressions of a schema mapping.
+Implement the `_add_custom_filters` class method in the model class of the adapter:
+
+```python
+from typing import Any, ClassVar
+from diffsync import DiffSyncModel
+from infrahub_sync import DiffSyncModelMixin
+
+class MyCustomModel(DiffSyncModelMixin, DiffSyncModel):
+    # Store any data needed by filters as class variables
+    _my_mapping: ClassVar[dict[str, str]] = {}
+
+    @classmethod
+    def set_my_mapping(cls, mapping: dict[str, str]) -> None:
+        """Set mapping data for use in filters."""
+        cls._my_mapping = mapping
+
+    @classmethod
+    def _add_custom_filters(cls, native_env: Any, item: dict[str, Any]) -> None:
+        """Add custom filters to the Jinja environment."""
+
+        def my_custom_filter(value: str) -> str:
+            """Transform a value with the stored mapping."""
+            return cls._my_mapping.get(str(value), value)
+
+        def format_identifier(value: str) -> str:
+            """Format an identifier."""
+            return f"ID-{value.upper()}"
+
+        native_env.filters["my_custom_filter"] = my_custom_filter
+        native_env.filters["format_identifier"] = format_identifier
+```
+
+When a filter needs data from the source, such as a mapping of identifiers to names, build it in the
+adapter and pass it to the model class:
+
+```python
+class MyCustomAdapter(DiffSyncMixin, Adapter):
+    def __init__(self, target, adapter, config, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        # ... other initialization
+
+        my_mapping = self._build_custom_mapping()
+        MyCustomModel.set_my_mapping(my_mapping)
+
+    def _build_custom_mapping(self) -> dict[str, str]:
+        """Build the mapping from the source."""
+        return {"key1": "value1", "key2": "value2"}
+```
+
+A transform expression of the schema mapping then uses the filters:
+
+```yaml
+schema_mapping:
+  - name: MyModel
+    mapping: "api/endpoint"
+    fields:
+      - name: identifier
+        mapping: "raw_id"
+      - name: formatted_name
+        mapping: "name"
+    transforms:
+      - field: identifier
+        expression: "{{ raw_id | my_custom_filter | format_identifier }}"
+      - field: status
+        expression: "{{ 'active' if enabled else 'inactive' }}"
+```
+
+Rules for a filter:
+
+- Each filter does one transformation.
+- A filter returns the input value, or another fallback value, when the data it needs is missing.
+- The data that a filter reads is held in class variables of the model.
+- Each filter has a documentation string that says what it does, and tests with the input types it
+  receives.

@@ -30,5 +30,5 @@ To use this example in a registered run, give `mockdb` its own adapter project a
 have an administrator install a version from Git, and remove the `source.adapter` override from the package.
 
 [Adding an adapter](../../dev/guides/adding-an-adapter.md) covers the project
-layout, build and installation. [Run a sync](../../docs/docs/running-a-sync.mdx) walks through
+layout, build and installation. [Run a sync](../../docs/docs/plan-and-apply/running-a-sync.mdx) walks through
 registering a runnable package, reviewing the plan and applying it.

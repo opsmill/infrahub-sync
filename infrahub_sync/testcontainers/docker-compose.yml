@@ -310,7 +310,7 @@ services:
       INFRAHUB_SYNC_WORKER_TOKEN: "${INFRAHUB_SYNC_WORKER_TOKEN:?INFRAHUB_SYNC_WORKER_TOKEN is required}"
       # Optional: the Prefect UI address that run responses and `runs show` link
       # each flow run to. The UI is off unless the operator applies the override
-      # in "Turn the Prefect UI on" (docs/docs/compose-deployment.mdx); then use
+      # in "Turn the Prefect UI on" (docs/docs/deploy/install/compose-deployment.mdx); then use
       # http://127.0.0.1:${INFRAHUB_SYNC_PREFECT_PORT:-4200}. An empty value turns
       # the link off.
       INFRAHUB_SYNC_PREFECT_UI_URL: "${INFRAHUB_SYNC_PREFECT_UI_URL:-}"

@@ -493,7 +493,9 @@ def test_documented_example_packages_use_and_parse_the_registry_envelope() -> No
 
 def test_configuration_docs_describe_registered_worker_execution() -> None:
     config = " ".join((ROOT / "docs/docs/reference/config.mdx").read_text(encoding="utf-8").split())
-    migration = " ".join((ROOT / "docs/docs/migrating-from-netbox-or-nautobot.mdx").read_text(encoding="utf-8").split())
+    migration = " ".join(
+        (ROOT / "docs/docs/guides/migrate-from-netbox-nautobot.mdx").read_text(encoding="utf-8").split()
+    )
 
     assert "register it with `infrahub-sync configs register`" in config
     assert "service worker resolves the registered configuration" in config

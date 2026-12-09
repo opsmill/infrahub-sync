@@ -144,7 +144,7 @@ vulnerabilities in development-only packages; they do not affect the Python pack
 `plan`, `sync`, `apply` and `runs resume` need a running Sync API and its destination; `verify`
 needs the Sync API and connects to the destination. Each command's flags are in `--help` and
 [`docs/docs/reference/cli.mdx`](docs/docs/reference/cli.mdx); the roles are in
-[`docs/docs/guides/accounts.mdx`](docs/docs/guides/accounts.mdx#built-in-roles).
+[`docs/docs/deploy/security/accounts.mdx`](docs/docs/deploy/security/accounts.mdx#built-in-roles).
 
 Every signed-in account except `worker`, with or without a role, views everything that is not a
 secret value and runs syncs: `plan`, `verify`, `sync`, `apply`, `runs resume` and `runs cancel` on

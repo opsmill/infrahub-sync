@@ -1,0 +1,174 @@
+---
+title: Nautobot adapter
+---
+
+import ReferenceLink from "../../src/components/Card";
+import Tabs from '@theme/Tabs';
+import TabItem from '@theme/TabItem';
+
+## Use this adapter
+
+In a [configuration package](../mapping/configuration-package.mdx), name `nautobot` as the source. Then register the package, create and review a plan, and apply the plan, as described in [Run a sync](../plan-and-apply/running-a-sync.mdx).
+
+The [Nautobot tutorial](../get-started/nautobot-to-existing-infrahub.mdx) contains a complete package.
+
+<!-- vale off -->
+## What is Nautobot?
+<!-- vale on -->
+
+Nautobot is an open-source network source of truth and automation platform, offering extended customization, plugin support, and enhanced functionality to simplify network documentation and operations.
+
+## Requirements
+
+The `nautobot` adapter is an adapter project of its own, in [`adapters/nautobot/`](https://github.com/opsmill/infrahub-sync-adapters/tree/001-adapters-workspace/adapters/nautobot) of the `opsmill/infrahub-sync-adapters` repository. An installed version holds the adapter and the [Nautobot SDK](https://pypi.org/project/pynautobot), `pynautobot`. The Sync package, its `service` extra and the Sync image no longer install `pynautobot`.
+
+A run loads the active version of the Nautobot adapter. The Sync image carries no `nautobot` adapter: an Adapter Manager or an administrator installs a version from Git, as [Manage adapter versions](./managing-adapters.mdx#install-an-adapter-version) describes. `infrahub-sync adapters list` shows the active version. Without an active version, the Sync API refuses to register a configuration whose source names `nautobot`, with the finding `missing-adapter`.
+
+A run of a Nautobot configuration loads the active version of the adapter. While the adapter has no active version, its runs are refused with `adapter-not-installed`.
+
+Developers can import the generated Python examples, `nautobot-v1_to_infrahub` and `nautobot-v2_to_infrahub`,
+with the environment of the adapter project, which installs `pynautobot` and provides the `nautobot` entry
+point for local Python code. The project is in `opsmill/infrahub-sync-adapters`.
+
+## Sync directions supported
+
+- Nautobot → Infrahub
+
+Nautobot is a source only. Infrahub Sync does not write to Nautobot.
+
+## Schema
+
+Our `infrahub` repository contains an **example schema** that serves as a starting point for syncing Nautobot data into Infrahub.
+This schema follows best practices for Infrahub, **but it does not map the Nautobot data model one-to-one** since Infrahub may have additional use cases.
+
+To reflect the breaking changes introduced in Nautobot v2, there is not one but two schemas. You can explore them to see the difference.
+
+<Tabs>
+  <TabItem value="Nautobot v1">
+  <ReferenceLink title="Schema V1" url="https://github.com/opsmill/infrahub/blob/stable/models/examples/nautobot/nautobot-v1.yml" openInNewTab />
+  </TabItem>
+  <TabItem value="Nautobot v2">
+  <ReferenceLink title="Schema V2" url="https://github.com/opsmill/infrahub/blob/stable/models/examples/nautobot/nautobot-v2.yml" openInNewTab />
+  </TabItem>
+</Tabs>
+
+### Installing the example schema
+
+Download the schema that matches your Nautobot version, then load it into the destination Infrahub as described in [Load an example schema into Infrahub](./overview.mdx#load-an-example-schema-into-infrahub):
+
+<Tabs>
+  <TabItem value="Nautobot v1">
+
+  ```bash
+  curl -o schema.yml https://raw.githubusercontent.com/opsmill/infrahub/refs/heads/stable/models/examples/nautobot/nautobot-v1.yml
+  ```
+
+  </TabItem>
+  <TabItem value="Nautobot v2">
+
+  ```bash
+  curl -o schema.yml https://raw.githubusercontent.com/opsmill/infrahub/refs/heads/stable/models/examples/nautobot/nautobot-v2.yml
+  ```
+
+  </TabItem>
+</Tabs>
+
+## Configuration
+
+The [Nautobot tutorial](../get-started/nautobot-to-existing-infrahub.mdx) contains a complete package for a small schema. The repository also contains two larger mapping examples that match the example schemas above:
+
+- [`examples/nautobot-v1_to_infrahub/config.yml`](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/examples/nautobot-v1_to_infrahub/config.yml) for Nautobot 1.x
+- [`examples/nautobot-v2_to_infrahub/config.yml`](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/examples/nautobot-v2_to_infrahub/config.yml) for Nautobot 2.x
+
+These files are `config.yml` files, not packages. Registration refuses them as they are. To use one, convert it as described in [Convert a config.yml file](../mapping/configuration-package.mdx#convert-a-configyml-file).
+
+### Configuration parameters
+
+Set `source.name` to `nautobot`. The block names a stored credential that holds the Nautobot API token; the package holds no token:
+
+```yaml
+format_version: 1
+configuration:
+  name: from-nautobot
+  source:
+    name: nautobot
+    credential: nautobot-token
+    settings:
+      url: "https://nautobot.example.com"
+      verify_ssl: true # Default value
+      depth: 1 # Optional. Omit to send no depth parameter.
+  destination:
+    name: infrahub
+    credential: infrahub-token
+    settings:
+      url: "https://infrahub.example.com"
+```
+
+A Credential Manager or an administrator creates both credentials before the package is registered. Each command asks for the token and does not echo it:
+
+```bash
+infrahub-sync credentials create nautobot-token
+infrahub-sync credentials create infrahub-token
+```
+
+| Key of the block | Required | Description |
+| --- | --- | --- |
+| `credential` | Yes | Name of a stored credential that holds the field `token`: the Nautobot API token. See [Manage stored credentials](credentials.mdx). |
+
+The worker uses the declared `url`. `NAUTOBOT_ADDRESS` and `NAUTOBOT_URL` in the worker environment do not replace it. The worker gets the token of the stored credential from the Sync API for each run, and reads no token from its environment. Do not write `token` in `settings`. For direct adapter use without a registered package, `NAUTOBOT_ADDRESS`, `NAUTOBOT_URL`, and `NAUTOBOT_TOKEN` take precedence over the declared settings.
+
+`depth` is passed straight through to Nautobot as a query parameter on every list
+request the adapter makes. It is an integer between 0 and 10; any other value is
+refused before the first request, and omitting the setting sends no depth
+parameter at all. Raise it only as far as the mappings in use require: a non-zero
+depth expands nested relations on every record of every page, so payload size and
+latency grow with it — materially so on large tables such as `dcim.interfaces`.
+
+### Schema mapping
+
+The configuration file allows mapping Nautobot data to the Infrahub schema, which has been designed to loosely align with the Nautobot data model.
+Below is an example showing how to:
+
+- Set the destination Infrahub model (`OrganizationGeneric` and `InfraPlatform`)
+- Map source data from Nautobot (`dcim.manufacturers`, and `dcim.platforms`)
+- Specify field mappings between Nautobot and Infrahub models
+
+As you can see in this example, we map different Nautobot paths to different Infrahub models, and reference one mapped model (`OrganizationGeneric`) from another (`InfraPlatform`).
+
+```yaml
+  - name: OrganizationGeneric
+    mapping: dcim.manufacturers
+    identifiers: ["name"]
+    fields:
+      - name: name
+        mapping: name
+      - name: description
+        mapping: description
+      - name: type
+        static: "Manufacturer"
+
+  - name: InfraPlatform
+    mapping: dcim.platforms
+    identifiers: ["name", "manufacturer"]
+    fields:
+      - name: name
+        mapping: name
+      - name: description
+        mapping: description
+      - name: napalm_driver
+        mapping: napalm_driver
+      - name: manufacturer
+        mapping: manufacturer
+        reference: OrganizationGeneric
+```
+
+The Nautobot API paths are listed at `/api/docs/` on your Nautobot instance.
+
+<ReferenceLink title="Nautobot API Docs" url="https://demo.nautobot.com/api/docs" openInNewTab />
+
+## Related guides
+
+- [Use NetBox or Nautobot with Infrahub](../guides/netbox-nautobot-side-by-side.mdx) — running Nautobot and Infrahub side by side
+- [Migrate from NetBox or Nautobot](../guides/migrate-from-netbox-nautobot.mdx) — gradual migration into Infrahub
+- [Schema mapping reference](../reference/schema-mapping.mdx) — mapping syntax with Nautobot examples
+- [Choose an adapter](./overview.mdx)

@@ -243,7 +243,7 @@ For cases where a field value needs to be transformed during the mapping — upp
 
 Transform expressions run in a Jinja2 sandbox. They can read the source object's fields, use Jinja filters, and call methods that return a new value, such as `split` or `replace`. They cannot call arbitrary Python methods or functions, change a value in place (for example with `append` or `update`), or access private attributes (names starting with `_`). An expression that tries fails the transform with an error naming the field. Registering a configuration package checks each expression's syntax, and a syntax error refuses the package.
 
-Adapters can also register custom Jinja filters via a `_add_custom_filters` class method on the adapter model. The ACI adapter, for example, includes an `aci_device_name` filter for resolving ACI node IDs to device names. See [Local adapters](../adapters/local-adapters.mdx) for the implementation pattern, and [Sync instance configuration](./config.mdx) for the full `transforms` syntax.
+Adapters can also register custom Jinja filters via a `_add_custom_filters` class method on the adapter model. The ACI adapter, for example, includes an `aci_device_name` filter for resolving ACI node IDs to device names. See [Local adapters](../integrations/local-adapters.mdx) for the implementation pattern, and [Sync instance configuration](./config.mdx) for the full `transforms` syntax.
 
 ## Validating a mapping
 
@@ -272,7 +272,7 @@ Review it kind by kind:
 A plan **records** deletes, but `apply` never executes one. It applies the other operations,
 completes, and reports how many deletes it skipped. Deletes are computed only when the
 destination side ran a full extract, and both review depths say which case applies. See
-[Review the plan](../running-a-sync.mdx#review-the-plan).
+[Review the plan](../plan-and-apply/running-a-sync.mdx#review-the-plan).
 
 To change the mapping, edit the package, register it with `configs version`, and create a
 new plan from the new version. Apply a plan only after its review matches your expectations.
@@ -346,7 +346,7 @@ The patterns below cover the most common NetBox → Infrahub mappings. Adapt the
 
 The namespace is what identifies the address; the VRF is kept as an ordinary relationship. `namespace_name` is produced by a transform that reads the source VRF name and falls back to Infrahub's built-in `default` namespace when there is no VRF — see the shipped `examples/netbox_to_infrahub/package.yml` for the exact expression.
 
-Because the namespace is keyed by that name, this mapping cannot carry two VRFs that share one. The namespace records come from the same VRF list, so the second one raises `ObjectAlreadyExists` and the run stops while loading the source — before a plan exists and before anything is written at the destination. It does not merge the two. A VRF named `default` is a different case: its objects share the built-in namespace with every object that has no VRF, and any prefix or address value repeated inside that shared namespace collides there. [Key the namespace on the VRF ID instead of its name](#key-the-namespace-on-the-vrf-id-instead-of-its-name) avoids both without touching NetBox. Adding either mapping to an Infrahub that already holds imported data does not move the objects a previous sync created; see [Migrate from NetBox or Nautobot](../migrating-from-netbox-or-nautobot.mdx) for how to handle that.
+Because the namespace is keyed by that name, this mapping cannot carry two VRFs that share one. The namespace records come from the same VRF list, so the second one raises `ObjectAlreadyExists` and the run stops while loading the source — before a plan exists and before anything is written at the destination. It does not merge the two. A VRF named `default` is a different case: its objects share the built-in namespace with every object that has no VRF, and any prefix or address value repeated inside that shared namespace collides there. [Key the namespace on the VRF ID instead of its name](#key-the-namespace-on-the-vrf-id-instead-of-its-name) avoids both without touching NetBox. Adding either mapping to an Infrahub that already holds imported data does not move the objects a previous sync created; see [Migrate from NetBox or Nautobot](../guides/migrate-from-netbox-nautobot.mdx) for how to handle that.
 
 ```yaml
 - name: IPAddress
@@ -433,7 +433,7 @@ This recipe covers namespaces, prefixes and addresses only. It drops the `vrf` r
 
 Changing what an object is identified by is not by itself a destination-uniqueness fix. Two prefixes or two addresses that are genuinely the same value inside one namespace still refuse, under either recipe. What the derived namespace buys you is that a repeated VRF *name* stops being what makes them collide.
 
-The derived name is only as stable as the NetBox ID behind it, and this recipe assumes a single source instance. Recreating a VRF gives it a new ID, and so a new namespace; a restore that preserves IDs preserves the namespace identity with them. IDs are local to one NetBox instance, so a second instance can reuse the same IDs for unrelated VRFs: those would collide in one namespace rather than land in separate ones. Combining instances needs a source discriminator applied consistently to the namespace, prefix and address expressions, together with a deliberate mapping and migration — this recipe does not cover that. Moving between the two recipes changes the identity as well. None of this renames data an earlier sync already wrote; see [Migrate from NetBox or Nautobot](../migrating-from-netbox-or-nautobot.mdx) for what adopting a new namespace identity actually takes.
+The derived name is only as stable as the NetBox ID behind it, and this recipe assumes a single source instance. Recreating a VRF gives it a new ID, and so a new namespace; a restore that preserves IDs preserves the namespace identity with them. IDs are local to one NetBox instance, so a second instance can reuse the same IDs for unrelated VRFs: those would collide in one namespace rather than land in separate ones. Combining instances needs a source discriminator applied consistently to the namespace, prefix and address expressions, together with a deliberate mapping and migration — this recipe does not cover that. Moving between the two recipes changes the identity as well. None of this renames data an earlier sync already wrote; see [Migrate from NetBox or Nautobot](../guides/migrate-from-netbox-nautobot.mdx) for what adopting a new namespace identity actually takes.
 
 ### Filtering by tenant or tag
 
@@ -460,11 +460,11 @@ Nautobot's API and model structure are similar to NetBox but with some differenc
 
 Start from the `examples/nautobot-v1_to_infrahub/` (Nautobot 1.x) or `examples/nautobot-v2_to_infrahub/` (Nautobot 2.0 and later) directory in the Infrahub Sync repository and adapt from there.
 
-Neither example is a registrable package: each contains only `config.yml`, and registering it as is is refused. Wrap the configuration in a package envelope (`format_version` and `configuration`, with `credential: <name>` in each adapter block in place of inline secrets) before you register it. See [Configuration package](../configuration-package.mdx).
+Neither example is a registrable package: each contains only `config.yml`, and registering it as is is refused. Wrap the configuration in a package envelope (`format_version` and `configuration`, with `credential: <name>` in each adapter block in place of inline secrets) before you register it. See [Configuration package](../mapping/configuration-package.mdx).
 
 ## Related
 
 - [Sync instance configuration](./config.mdx)
-- [Create a sync project](../creating-a-sync-project.mdx)
-- [NetBox adapter](../adapters/netbox.mdx)
-- [Nautobot adapter](../adapters/nautobot.mdx)
+- [Create a sync project](../mapping/write-a-configuration.mdx)
+- [NetBox adapter](../integrations/netbox.mdx)
+- [Nautobot adapter](../integrations/nautobot.mdx)

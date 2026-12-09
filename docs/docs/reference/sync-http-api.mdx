@@ -8,7 +8,7 @@ identity, and delegates execution to a separate Prefect deployment. Sync owns th
 authorization, plan, result, artifact, audit, and idempotency contracts. Prefect owns live
 execution state, workers, retries, logs, and cancellation.
 
-The [direct Prefect remote run](./prefect-remote-run.mdx) is retired in 3.0: its
+The direct Prefect remote run is retired in 3.0: its
 four-parameter deployment refuses every request. Use the Sync API when a trusted automation
 client needs a plan, reviewed-plan apply, durable results, artifact retrieval, or actor-scoped
 mutation control.
@@ -299,13 +299,13 @@ writes `infrahub_sync.account.refused`. A refusal with `account-not-found` for a
 `handoff-password-unchanged` or with `request-invalid` writes no event. No event holds a password or a
 token.
 
-For the CLI commands that call these routes, see [Manage accounts](../guides/accounts.mdx).
+For the CLI commands that call these routes, see [Manage accounts](../deploy/security/accounts.mdx).
 
 ## Stored credentials
 
 A Credential Manager or an administrator stores the tokens and passwords of sources and
 destinations as stored credentials. A configuration package names one in each adapter block with `credential: <name>`.
-[Manage stored credentials](../guides/credentials.mdx) describes the CLI commands.
+[Manage stored credentials](../integrations/credentials.mdx) describes the CLI commands.
 
 A credential resource holds no value:
 
@@ -624,7 +624,7 @@ and that no unfinished run uses:
   to `registered`.
 
 Workers remove the installed directory of a version that is not active and that no running stage
-uses; see [Installed adapter versions on the worker](../compose-deployment.mdx#adapter-unpack-directory).
+uses; see [Installed adapter versions on the worker](../deploy/install/compose-deployment.mdx#adapter-unpack-directory).
 
 ### Removal of an adapter version by an administrator
 
@@ -978,7 +978,7 @@ Configure the worker environment before it starts:
 | `INFRAHUB_SYNC_S3_ENDPOINT_URL` | Optional absolute `http` or `https` URL with no userinfo. The value reaches Boto3 unchanged; Boto3 owns any narrower SDK compatibility. |
 | `INFRAHUB_SYNC_S3_REGION` | Optional region passed to Boto3. |
 | `INFRAHUB_SYNC_S3_ADDRESSING_STYLE` | Optional: `path` puts the bucket in the request path, `virtual` in the host name. Unset, it is `path` when an endpoint URL is set, and Boto3 chooses when none is. Any other value stops the process. |
-| `INFRAHUB_SYNC_CA_DIRECTORY` | Optional directory of PEM CA certificate files, named `*.pem` or `*.crt`, that the process trusts next to the public roots of `certifi`. A file that holds a private key or is not a readable certificate stops the process. See [Trust a private certificate authority](../compose-deployment.mdx#trust-a-private-certificate-authority). |
+| `INFRAHUB_SYNC_CA_DIRECTORY` | Optional directory of PEM CA certificate files, named `*.pem` or `*.crt`, that the process trusts next to the public roots of `certifi`. A file that holds a private key or is not a readable certificate stops the process. See [Trust a private certificate authority](../deploy/install/compose-deployment.mdx#trust-a-private-certificate-authority). |
 | `INFRAHUB_SYNC_SERVICE_WORK_POOL` | Name of the existing Prefect pool used by the deployment, worker, and API reconciliation. It is never returned by the API. |
 | `INFRAHUB_SYNC_RUN_ADMISSION_TTL_SECONDS` | Optional decimal integer from 1 through 86400; defaults to 300. An unclaimed execution becomes abandoned at this inclusive deadline. |
 | `PREFECT_WORKER_QUERY_SECONDS` | Prefect worker polling interval. It must be a finite positive decimal no greater than 3600; the API derives its liveness thresholds from the same value. |
@@ -1757,7 +1757,7 @@ The orchestrator keeps the log of a flow run for as long as it keeps the flow ru
 longer holds a flow run that the run record names, the route returns `410 log-expired`. When
 it cannot be reached, the route returns `503 log-unavailable`; `GET /runs/{run_id}`,
 `GET /runs/{run_id}/results` and `GET /events` keep answering. The deployment page explains
-[how long Prefect keeps flow runs](../compose-deployment.mdx#how-long-run-logs-are-kept).
+[how long Prefect keeps flow runs](../deploy/install/compose-deployment.mdx#how-long-run-logs-are-kept).
 
 ### List events
 
@@ -2012,7 +2012,7 @@ curl --request POST http://127.0.0.1:8000/api/runs \
 form — `config_id`, `registry_version`, `branch`, `confirm_writes`, and `reason` — and
 forbids extra fields; it does not accept a `sync_name` or `configuration_reference` form.
 A legacy, directory-resolved configuration has no route: the
-[direct Prefect deployment](./prefect-remote-run.mdx) that ran one is retired in 3.0. Convert it
+direct Prefect deployment that ran one is retired in 3.0. Convert it
 with `infrahub-sync configs convert` and register the package.
 
 Acceptance returns `202` with the durable `ProductRun` and its first orchestration link.
@@ -2335,7 +2335,7 @@ concerns, `automatic_resumes` is an empty list and `automatic_resume_count` is `
 
 The reason codes are `not-resumable`, `no-progress`, `limit-reached`,
 `check-failed`, `check-found-differs`, `not-picked-up`, `refused` and `person-took-over`; see
-[Automatic resume of an interrupted write](../operations/day-2-operations.mdx#automatic-resume-of-an-interrupted-write).
+[Automatic resume of an interrupted write](../deploy/observe/day-2-operations.mdx#automatic-resume-of-an-interrupted-write).
 The fields are plain strings, so a client also reads a code that a later release adds.
 
 The check and the resume run with the actor `sync:automatic-resume`, which every answer shows as
@@ -2375,7 +2375,7 @@ plan run to try again.
 
 A schedule starts a `sync` run, or a plan run, of one configuration version on a cron cadence,
 with the schedule's owner as the run's actor. Every account except `worker` can create, view and
-change schedules of both operations, with or without a role. [Schedule sync runs](../orchestration.mdx) describes how a
+change schedules of both operations, with or without a role. [Schedule sync runs](../automated-syncs/orchestration.mdx) describes how a
 team uses it. Both write targets are turned on in this build: the default `branch-review`, and
 `default-branch`.
 
@@ -2690,5 +2690,5 @@ has its own overlap policy, which applies only to its starts; see [Schedules](#s
 ## Related
 
 - [Durable product records](./durable-product-records.mdx)
-- [Saved-plan review and apply](../running-a-sync.mdx)
-- [Prefect remote run](./prefect-remote-run.mdx)
+- [Saved-plan review and apply](../plan-and-apply/running-a-sync.mdx)
+- Prefect remote run

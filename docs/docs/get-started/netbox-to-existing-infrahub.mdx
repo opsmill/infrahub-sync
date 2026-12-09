@@ -1,0 +1,408 @@
+---
+title: Preview NetBox data in an existing Infrahub
+---
+
+Preview the sites and devices from your existing NetBox instance in an
+existing Infrahub. You will:
+
+- load two destination kinds, the Infrahub schema types that receive the data, into
+  an Infrahub branch. A branch holds changes apart from `main` until you merge them.
+- register a Sync configuration package.
+- review a saved plan: the list of creates, updates, and deletes that the Sync
+  service calculates and stores before it writes anything.
+
+This tutorial writes no inventory data. It ends with the saved plan. For a
+fresh local Infrahub and the public NetBox demo, follow the
+[local demo tutorial](../tutorials/netbox-demo-to-infrahub) instead.
+
+## Before you start
+
+- Complete [Start a Compose deployment](quickstart-compose.mdx) and confirm
+  that `/api/health` reports `healthy`.
+- Have NetBox and Infrahub running, with API tokens for each. The worker
+  container must be able to reach both servers; the Docker host must also reach
+  Infrahub to load its schema.
+- Install the V3 `infrahub-sync` CLI on the Docker host; see
+  [Install the CLI](install.mdx#install-the-cli). Until version 3.0.0 is
+  published on PyPI, that section explains how to run each `infrahub-sync` command
+  through the deployment's `cli` service instead.
+- Have Python 3 with `venv` and `pip` on the Docker host for the separate
+  Infrahub schema tool.
+- Choose an Infrahub branch where you can load the example schema. Loading the
+  schema changes that branch's types; the later preview does not import data.
+  If `TestingSite` or `TestingDevice` already exists there with a different
+  definition, choose another suitable branch or adapt the schema and mapping
+  together before continuing.
+
+Run all commands on the Docker host, from the deployment directory that holds
+`docker-compose.yml` and `.env`.
+
+The two YAML files have different purposes:
+
+- `schema.yml` defines the types and fields in Infrahub. Load it with
+  `infrahubctl`.
+- `package.yml` declares the Sync source, destination, mappings, and the names of the
+  stored credentials. Register it with the `infrahub-sync` CLI.
+
+## Measured scenario
+
+The measured run used NetBox 4.6.10 and Infrahub 1.10.6. It does not establish
+compatibility with other server versions.
+
+## Set NetBox and Infrahub credentials
+
+Have the source token and the destination token at hand. Do not write them in `.env` or in
+`package.yml`. In
+[Store the credentials and register the package](#store-the-credentials-and-register-the-package),
+an administrator stores each one in the Sync API as a stored credential:
+
+- `netbox-token`: the NetBox API token.
+- `infrahub-token`: the Infrahub API token.
+
+For NetBox 4.6, use a v2 API token. It starts with `nbt_` and contains a dot;
+paste the complete string. For Infrahub, use an API token created under your
+account settings; a login password does not work here. Use source credentials
+that can read the mapped objects and an Infrahub token that can load schema and
+read those destination kinds on your chosen branch.
+
+Do not change the Sync API credentials you generated for the deployment. The CLI uses them to
+contact Sync; the stored credential `infrahub-token` authenticates to the destination Infrahub.
+Do not run `source .env`: that file contains the deployment's
+internal credentials.
+
+## Prepare the destination schema
+
+Save the following as `schema.yml` in the deployment directory. Each device
+has a name, model, serial number, and a relationship to its site. This example
+requires unique site names and unique device names in the mapped data.
+
+```yaml
+version: '1.0'
+nodes:
+  - name: Site
+    namespace: Testing
+    human_friendly_id: [name__value]
+    uniqueness_constraints: [[name__value]]
+    attributes:
+      - name: name
+        kind: Text
+        optional: false
+  - name: Device
+    namespace: Testing
+    human_friendly_id: [name__value]
+    uniqueness_constraints: [[name__value]]
+    attributes:
+      - name: name
+        kind: Text
+        optional: false
+      - name: model
+        kind: Text
+        optional: false
+      - name: serial
+        kind: Text
+        optional: false
+    relationships:
+      - name: site
+        peer: TestingSite
+        kind: Attribute
+        cardinality: one
+        optional: false
+```
+
+Install the Infrahub SDK's schema tool in a host virtual environment:
+
+```sh
+python3 -m venv .schema-tools
+.schema-tools/bin/python -m pip install 'infrahub-sdk[ctl]'
+.schema-tools/bin/infrahubctl version
+```
+
+The version command must complete successfully before you continue. Replace
+`https://infrahub.example.invalid` below with the address the **Docker host**
+uses to reach Infrahub. Each block of commands in parentheses asks for the
+destination token and does not echo it. These environment settings apply only
+inside the parentheses.
+
+```sh
+(
+  export INFRAHUB_ADDRESS="https://infrahub.example.invalid"
+  printf 'Infrahub API token: ' >&2
+  IFS= read -rs INFRAHUB_API_TOKEN && export INFRAHUB_API_TOKEN
+  .schema-tools/bin/infrahubctl branch list
+)
+```
+
+Choose a branch from the list and replace `BRANCH_NAME` in every remaining
+command with its name. If you need a new branch, run
+`.schema-tools/bin/infrahubctl branch create BRANCH_NAME` inside the same scoped
+environment block before loading the schema.
+
+```sh
+(
+  export INFRAHUB_ADDRESS="https://infrahub.example.invalid"
+  printf 'Infrahub API token: ' >&2
+  IFS= read -rs INFRAHUB_API_TOKEN && export INFRAHUB_API_TOKEN
+  .schema-tools/bin/infrahubctl schema load schema.yml --branch BRANCH_NAME
+)
+```
+
+Continue only after the schema load succeeds. In Infrahub, select that branch and inspect
+its schema: `TestingSite` and `TestingDevice` must exist, with
+`TestingDevice.site` referencing `TestingSite`. Resolve schema errors before
+continuing. Registering a Sync package does not load this schema.
+
+## Create and edit package.yml {#copy-and-edit-packageyml}
+
+For an agent-assisted draft, follow
+[Use Infrahub Sync with an AI agent](../automate/ai-agent.mdx), then review
+the package here before registration.
+
+Save the following as `package.yml` in the deployment directory. It maps
+NetBox sites and devices to the `TestingSite` and `TestingDevice` kinds you
+loaded:
+
+```yaml
+---
+# Replace the URL placeholders and load a matching destination schema before registration.
+# This file holds no token value.
+# The blocks name the stored credentials netbox-token and infrahub-token.
+# An administrator creates both in the Sync API before registration.
+format_version: 1
+configuration:
+  name: netbox-evaluation
+  source:
+    name: netbox
+    credential: netbox-token
+    settings:
+      url: REPLACE_WITH_NETBOX_URL
+  destination:
+    name: infrahub
+    credential: infrahub-token
+    settings:
+      url: REPLACE_WITH_INFRAHUB_URL
+  schema_mapping:
+    - name: TestingSite
+      mapping: dcim.sites
+      identifiers: [name]
+      fields:
+        - name: name
+          mapping: name
+    - name: TestingDevice
+      mapping: dcim.devices
+      identifiers: [name]
+      fields:
+        - name: name
+          mapping: name
+        - name: model
+          mapping: device_type.model
+        - name: serial
+          mapping: serial
+        - name: site
+          mapping: site
+          reference: TestingSite
+```
+
+Before registering `package.yml`:
+
+- Replace `REPLACE_WITH_NETBOX_URL` and `REPLACE_WITH_INFRAHUB_URL` with addresses the
+  **worker container** can reach. `localhost` and `127.0.0.1` inside the worker refer to that
+  container. If NetBox or Infrahub runs in containers on the same host, publish it on an
+  address containers can reach, not only on `127.0.0.1`, and use `http://<host-IP>:<port>`.
+  The destination must be the same Infrahub instance where you loaded the
+  schema, even if the host uses a different address to reach it.
+- Keep the two `credential` keys and write no `token` in `settings`; the token values
+  belong in the stored credentials.
+- Keep the mapping's destination kinds and fields consistent with `schema.yml`.
+
+The mapping includes sites and devices only. It does not import IP addressing
+or interfaces. Source devices need the mapped name, model, serial, and
+site relationship; review source data before expecting a complete preview.
+
+If your NetBox holds the official NetBox demo data, the plan is refused as written: 22 demo
+devices have no name, and three share the name `PP:MDF`. Add these filters to the
+`TestingDevice` entry, beside `identifiers`, then register the package again:
+
+```yaml
+      filters:
+        - field: name
+          operation: is_not_empty
+        - field: name
+          operation: "not contains"
+          value: "PP:"
+```
+
+The demo devices also have no serial numbers, so each device's `serial` is written as an
+empty value.
+
+## Store the credentials and register the package
+
+Check that the deployment is ready:
+
+```sh
+curl -s http://127.0.0.1:8001/api/health
+```
+
+Continue only when the `/api/health` response shows `status` as `healthy`.
+
+The commands below use the `infrahub-sync` CLI on your machine; see
+[Connect the CLI to the Sync API](../plan-and-apply/running-a-sync.mdx#connect-the-cli-to-the-sync-api).
+Point it at this deployment, from the directory that holds `.env`:
+
+```sh
+export INFRAHUB_SYNC_API_URL=http://127.0.0.1:8001
+export INFRAHUB_SYNC_API_TOKEN="$(sed -n 's/^INFRAHUB_SYNC_API_TOKEN=//p' .env)"
+```
+
+The same commands also run from the deployment's `cli` service, as
+`docker compose run --rm --no-deps -T cli <command>`. A command that reads
+`package.yml` then needs the file mounted into the container; see
+[Registering a package](../deploy/install/compose-deployment.mdx#registering-a-package).
+
+Store the two tokens, signed in as an administrator. Each command asks for the token and does
+not echo it. No service restarts, and the worker gets the values from the Sync API for each run:
+
+```sh
+infrahub-sync credentials create netbox-token
+infrahub-sync credentials create infrahub-token
+```
+
+From the `cli` service, send each token on standard input with `--token-stdin` instead, because
+`-T` gives the command no terminal to ask on.
+[Manage stored credentials](../integrations/credentials.mdx) describes these commands.
+
+Register your package. Registration refuses a package that names a stored credential that does
+not exist:
+
+```sh
+infrahub-sync configs register package.yml --reason 'register NetBox first preview'
+```
+
+Sync stores the declared package, and the CLI prints `config_id` and
+`registry_version`. Record both; replace `CONFIG_ID` and `VERSION` below with
+those values.
+
+## Validate the configuration
+
+```sh
+infrahub-sync configs validate CONFIG_ID VERSION
+```
+
+Read `total_findings` and every `finding` line. If `next_offset` is not `<none>`,
+repeat with `--offset` set to that value to read the remaining findings. Resolve
+findings with `severity=error` before planning; a zero command exit alone does
+not mean the report contains no errors.
+
+This checks the registered package's declared content. It does not test source
+credentials, connectivity, or the live destination schema. The preview below
+performs the reads against both servers.
+
+If you edit `package.yml` after registration, register a new immutable version:
+
+```sh
+infrahub-sync configs version CONFIG_ID package.yml --reason 'correct first-preview package'
+```
+
+Use the returned `registry_version` as `VERSION`, then validate it again.
+
+## Preview and review the changes
+
+Use the same `BRANCH_NAME` where you loaded the schema:
+
+```sh
+infrahub-sync plan --config-id CONFIG_ID --version VERSION \
+  --branch BRANCH_NAME --reason 'preview NetBox sites and devices'
+```
+
+The worker reads NetBox and Infrahub and saves a plan. The CLI waits by default,
+then prints `run_id`, `plan_checksum`, `checksum_ok`, and operation counts.
+Record the run ID and inspect the complete plan:
+
+```sh
+infrahub-sync runs plan RUN_ID --detail
+```
+
+Expect `checksum_ok: true` and operations for `TestingSite` and `TestingDevice`.
+On a destination with no objects of those kinds, expect creates for the mapped
+source records. Counts depend on your source data. Check device names,
+model and serial values, and each device's site relationship. An empty plan
+can mean the source is empty or the destination already matches it; confirm
+which case applies.
+
+The preview does not create, update, or delete inventory objects in Infrahub.
+Against an existing destination, the plan can include updates and recorded
+deletes as well as creates; review every unexpected operation before proceeding.
+
+If the run fails, the CLI's own error output includes `run_id`; use that value
+to inspect the run's record:
+
+```sh
+infrahub-sync runs show RUN_ID
+infrahub-sync runs results RUN_ID
+```
+
+`runs show` reports the run's status and Prefect execution ID (`flow_run_id`).
+`runs results` prints saved failure evidence, including the stage and error types.
+The saved evidence omits exception messages. For more detail, inspect the
+[worker logs](../deploy/install/compose-deployment#logs):
+
+```sh
+docker compose logs --no-color --tail 200 sync-worker
+```
+
+Find the `flow_run_id` from `runs show` in the logs to identify the Prefect
+flow-run name. Read the messages for that name. If they report a source connection
+failure, check the source URL and reachability from the worker container. Correct the cause before creating another preview. To replace a
+token, run `infrahub-sync credentials set <name>`; after package edits, register and validate the new version.
+
+## Continue
+
+You now have a registered configuration and a saved preview to review. To apply a plan you
+reviewed, and for deployment maintenance, see the
+[Compose operator sequence](../deploy/install/compose-deployment#the-operator-sequence) and
+[Operate a Compose deployment](../deploy/observe/day-2-operations.mdx).
+
+The following notes concern larger mappings beyond this first preview.
+
+## If you map NetBox IP addressing
+
+For NetBox prefixes or IP addresses, the example uses the VRF name as the
+Infrahub namespace name. Differently named VRFs can therefore keep overlapping
+networks separate.
+
+Repeated VRF names do not merge. The name-based mapping tries to load two
+namespace records with the same identity, so Sync refuses the run before it
+produces a plan or writes to Infrahub. This can happen even when the VRFs have
+different prefixes and addresses.
+
+You do not have to rename VRFs in NetBox. The [ID-derived namespace recipe](../reference/schema-mapping.mdx#key-the-namespace-on-the-vrf-id-instead-of-its-name)
+derives distinct namespace names from NetBox VRF IDs and uses the same rule for
+every related prefix and address. It covers namespace, prefix, and address
+mappings only; copying only its namespace transform into the full NetBox
+example is insufficient because that example also loads VRF objects by name.
+
+With the default name-based mapping, no-VRF data and data in a VRF literally
+named `default` use Infrahub's built-in `default` namespace. With the ID-derived
+recipe, a VRF named `default` gets its own ID-derived namespace; no-VRF data
+still uses the built-in namespace. Neither recipe merges duplicate prefixes or
+addresses within one namespace.
+
+NetBox IDs belong to one source instance. Recreating a VRF or changing the
+naming rule changes destination identities; it does not rename an existing
+import. Review a migration before applying a changed recipe to existing data.
+
+## Recorded deletes when mapping namespaces
+
+A saved plan records destination objects absent from the mapped source,
+including Infrahub's built-in `default` namespace when no source VRF maps to
+that name. Apply never executes those deletes. In the measured run, the scoped
+name-based mapping planned eight creates and one recorded delete; after apply,
+the next plan contained only that delete and the ID, name, and
+description were unchanged. Adding a source VRF named `default` with matching
+attributes removed the delete without a configuration change. Under the
+ID-derived recipe it remained recorded, because every source VRF maps to its
+own derived name.
+
+Review exact identities in the full plan and query the destination after apply.
+Expect zero remaining creates or updates after a successful unchanged mapping;
+do not mistake a recurring recorded delete for an executed deletion or an empty
+plan. Investigate any other difference before another apply.

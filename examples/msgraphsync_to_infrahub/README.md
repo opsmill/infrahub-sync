@@ -3,7 +3,7 @@
 `config.yml` reads the enabled user accounts, the security groups and the group membership of a
 Microsoft Entra ID tenant through Microsoft Graph, and maps them to the kinds of `schema.yml`:
 `IdentityEmployee`, `IdentityServiceAccount` and `IdentityGroup`. The
-[Microsoft Graph adapter page](../../docs/docs/adapters/msgraphsync.mdx) explains each setting.
+[Microsoft Graph adapter page](../../docs/docs/integrations/msgraph.mdx) explains each setting.
 
 ## Why this example has no `package.yml`
 

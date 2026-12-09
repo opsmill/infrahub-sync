@@ -15,15 +15,15 @@ page links the documentation as of that candidate.
 
 ## Get started
 
-1. **Choose how to run V3.** [Install Infrahub Sync](./installation.mdx) describes the two
+1. **Choose how to run V3.** [Install Infrahub Sync](./get-started/install.mdx) describes the two
    ways: run from source, or run the container image.
 2. **Run a first sync.** Run from source continues to a first sync from a local NetBox. The
    container image continues to a tutorial for your own
-   [NetBox](./tutorials/netbox-to-existing-infrahub.mdx) or
-   [Nautobot](./tutorials/nautobot-to-existing-infrahub.mdx).
+   [NetBox](./get-started/netbox-to-existing-infrahub.mdx) or
+   [Nautobot](./get-started/nautobot-to-existing-infrahub.mdx).
 3. **Write your own configuration.** Continue with
-   [Create a sync project](./creating-a-sync-project.mdx) and
-   [Run a sync](./running-a-sync.mdx).
+   [Create a sync project](./mapping/write-a-configuration.mdx) and
+   [Run a sync](./plan-and-apply/running-a-sync.mdx).
 
 ## Use cases
 
@@ -72,22 +72,22 @@ executes them.
 
 After a failed write, inspect the run record and the destination before you create a
 fresh plan. A failed operation can have written part of its change, unless the run
-records that it wrote nothing. See [Run a sync](./running-a-sync.mdx) for recovery.
+records that it wrote nothing. See [Run a sync](./plan-and-apply/running-a-sync.mdx) for recovery.
 
-→ [Create a sync project](./creating-a-sync-project.mdx) · [Configuration package](./configuration-package.mdx) · [Run a sync](./running-a-sync.mdx) · [Sync CLI](./reference/cli.mdx)
+→ [Create a sync project](./mapping/write-a-configuration.mdx) · [Configuration package](./mapping/configuration-package.mdx) · [Run a sync](./plan-and-apply/running-a-sync.mdx) · [Sync CLI](./reference/cli.mdx)
 
 ### Choose a client
 
 | Client | Use it for | Runtime requirements |
 |---|---|---|
-| CLI | Configuration and run operations through the Sync API | Installed from PyPI from version 3.0.0 (see [Install the CLI](./installation.mdx#install-the-cli)); also included in the Compose image and installed by a source checkout |
+| CLI | Configuration and run operations through the Sync API | Installed from PyPI from version 3.0.0 (see [Install the CLI](./get-started/install.mdx#install-the-cli)); also included in the Compose image and installed by a source checkout |
 | Python client | Typed access to every Sync API resource | A compatible V3 Python package and Sync API access |
 | Sync HTTP API | Authenticated remote runs, durable records and artifacts, reviewed apply, idempotency, and cancellation | `service` extra, Prefect, a work pool, a worker, and shared durable storage |
 
 Use the [Python API](./reference/python-api.mdx) or
 [Sync HTTP API](./reference/sync-http-api.mdx) reference for setup and contracts. The direct
 Prefect deployment is retired in 3.0 and refuses every request; see
-[Prefect remote run](./reference/prefect-remote-run.mdx).
+Prefect remote run.
 
 ## What's included
 
@@ -103,11 +103,11 @@ Prefect deployment is retired in 3.0 and refuses every request; see
   saved plans, and artifacts. A Prefect worker reads the source and destination and
   writes the reviewed plan.
 - **Custom CA certificates** — trust an internal CA for the CLI's connection to the Sync API. A
-  Compose worker cannot trust a custom CA yet; see [Use custom CA certificates](./custom-certificates.mdx).
+  Compose worker cannot trust a custom CA yet; see [Use custom CA certificates](./deploy/install/private-ca.mdx).
 
 A package can use the built-in `infrahub` adapter. Every other source, the Generic REST API adapter
 and a custom adapter included, needs an active version in the Sync API. See
-[Local adapters](./adapters/local-adapters.mdx).
+[Local adapters](./integrations/local-adapters.mdx).
 
 ### Adapter reference
 
@@ -125,7 +125,7 @@ and a custom adapter included, needs an active version in the Sync API. See
 
 The Sync image carries no adapter. An Adapter Manager or an administrator installs each adapter version from a Git
 repository, and each sync worker installs the client libraries that the version locks. See
-[Manage adapters](./adapters/managing-adapters.mdx).
+[Manage adapters](./integrations/managing-adapters.mdx).
 
 ## Common questions
 
@@ -137,12 +137,12 @@ system keeps running.
 Yes. `infrahub-sync schedules create` starts a `sync` run of one configuration version on a cron
 cadence. By default each run writes to a new branch and opens a proposed change for review in
 Infrahub; `--write-to-default-branch` writes instead to the branch that a `sync` of the
-configuration writes to (the destination branch it declares, else the default branch). See [Schedule sync runs](./orchestration.mdx). Runs can also be
+configuration writes to (the destination branch it declares, else the default branch). See [Schedule sync runs](./automated-syncs/orchestration.mdx). Runs can also be
 started from cron, a CI job, or another scheduler you already use.
 
 **What happens if a sync run fails partway through?**
 Inspect the run record and the destination before you retry, and create a fresh plan after
-a failed write. The [run recovery guidance](./running-a-sync.mdx) explains how to read
+a failed write. The [run recovery guidance](./plan-and-apply/running-a-sync.mdx) explains how to read
 partial-write evidence.
 
 **Can a sync overwrite changes in the destination?**
@@ -152,7 +152,7 @@ before you apply a plan, and review every update in the plan.
 
 **What if my source system doesn't have a pre-built adapter?**
 Many systems with a REST/JSON API can use the
-[Generic REST API adapter](./adapters/genericrestapi.mdx).
+[Generic REST API adapter](./integrations/genericrestapi.mdx).
 
 **Can I run two sync projects at the same time?**
 Yes. Each sync project is its own registered configuration, with its own package,
@@ -162,11 +162,11 @@ configuration ID, and runs.
 
 | What you want to do | Where to go |
 |---|---|
-| Run V3 | [Install Infrahub Sync](./installation.mdx) |
-| Configure a sync project | [Create a sync project](./creating-a-sync-project.mdx) · [Sync instance configuration](./reference/config.mdx) |
-| Run a sync | [Run a sync](./running-a-sync.mdx) |
+| Run V3 | [Install Infrahub Sync](./get-started/install.mdx) |
+| Configure a sync project | [Create a sync project](./mapping/write-a-configuration.mdx) · [Sync instance configuration](./reference/config.mdx) |
+| Run a sync | [Run a sync](./plan-and-apply/running-a-sync.mdx) |
 | Look up a command | [Sync CLI](./reference/cli.mdx) |
-| Choose an adapter | [Choose an adapter](./adapters/choosing-an-adapter.mdx) |
-| Use custom CA certificates | [Use custom CA certificates](./custom-certificates.mdx) |
+| Choose an adapter | [Choose an adapter](./integrations/overview.mdx) |
+| Use custom CA certificates | [Use custom CA certificates](./deploy/install/private-ca.mdx) |
 | Contribute | [Contributing guide](./contributing.mdx) · [Local development stack](./development-stack.mdx) |
 | Read the source code | [github.com/opsmill/infrahub-sync](https://github.com/opsmill/infrahub-sync) |
