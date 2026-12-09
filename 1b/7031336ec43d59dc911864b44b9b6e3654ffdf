@@ -1,0 +1,25 @@
+dev/specs/docs/integrations-peering-manager.md
+  s_902467517a6b7a::t_47644938548f07 232-236,238-240
+  s_902467517a6b7a::t_f183426c9f6011 127-131
+  s_902467517a6b7a::t_63c08942ed3fec 331-335
+  s_902467517a6b7a::t_178e3edbb17991 118
+  s_902467517a6b7a::t_8bc85a203019c3 353-354
+  s_902467517a6b7a::t_41b075fdd8eca6 370-371
+  s_902467517a6b7a::t_f29d18d0551b35 309-312
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "1b7031336ec43d59dc911864b44b9b6e3654ffdf",
+  "prompts": {},
+  "sessions": {
+    "s_902467517a6b7a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "c2d4ca53-1788-4aa1-8861-dfc9f654507c",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
