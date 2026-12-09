@@ -1,0 +1,49 @@
+dev/adr/0073-an-adapter-lock-may-take-another-directory-of-the-same-repository.md
+  s_0d23ea8744f689::t_b353468269416c 1
+dev/adr/README.md
+  s_0d23ea8744f689::t_09d3c1fd527011 236-239,248
+dev/specs/031-registered-adapters/contracts/adapter-file.md
+  s_0d23ea8744f689::t_ecc367596b989c 59-68,242-250,482-484
+docs/docs/adapters/git-runtime.md
+  s_0d23ea8744f689::t_8b1db599b350b0 127
+infrahub_sync/adapter_files/git_runtime.py
+  s_0d23ea8744f689::t_e48755312e8fb4 88
+infrahub_sync/adapter_files/git_source.py
+  s_0d23ea8744f689::t_b83e2b791c276f 35,471
+infrahub_sync/adapter_files/lock.py
+  s_0d23ea8744f689::t_0ce372d58fa19f 23,82,396
+infrahub_sync/adapter_files/source_archive.py
+  s_0d23ea8744f689::t_2af788a16c1639 29,128,152,338,363
+infrahub_sync/adapter_files/wheel_metadata.py
+  s_0d23ea8744f689::t_a49fe7ee51ea53 483
+infrahub_sync/adapter_files/worker_download.py
+  s_0d23ea8744f689::t_c4fe48469e2d33 589
+tests/adapter_files/chain_projects.py
+  s_0d23ea8744f689::t_c70db07d373bad 1
+tests/adapter_files/test_git_runtime.py
+  s_0d23ea8744f689::t_d4546cafec67f0 75
+tests/adapter_files/test_git_source.py
+  s_0d23ea8744f689::t_e1a1d8534c0a3c 465
+tests/adapter_files/test_source_archive.py
+  s_0d23ea8744f689::t_7f8489fb4ce77e 261
+tests/adapter_files/test_wheel_metadata.py
+  s_0d23ea8744f689::t_bcb877320aca48 160
+tests/service/test_adapter_install_adapter_source.py
+  s_0d23ea8744f689::t_369a2dff9ef718 949
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "ea77be639166bac191c0d405fc0f451f5118f38e",
+  "prompts": {},
+  "sessions": {
+    "s_0d23ea8744f689": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5e430f5b-a0de-4ff1-8af8-4f2a92870eaa",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}

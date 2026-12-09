@@ -1,0 +1,37 @@
+infrahub_sync/adapter_files/git_runtime.py
+  s_0d23ea8744f689::t_cfb1d006d13dc3 72-76,87-88,93,99,220-225
+infrahub_sync/adapter_files/git_source.py
+  s_0d23ea8744f689::t_1338eca8cb3f61 35-45,69,71,74-75,79-80,85,88,110,398-400,403-404,415-428,434-495,510,519-520,562-564
+infrahub_sync/adapter_files/source_archive.py
+  s_0d23ea8744f689::t_6efa376a4dd920 91,362-374
+infrahub_sync/adapter_files/wheel_metadata.py
+  s_0d23ea8744f689::t_dce269cde6e3b6 483-489
+infrahub_sync/adapter_files/worker_download.py
+  s_0d23ea8744f689::t_4139ceb21c8242 569-576,585-603,608,611,615-616
+infrahub_sync/service/adapter_source_install.py
+  s_0d23ea8744f689::t_b24ca5bde0ef64 43,111,113,161,175,218,234
+tests/adapter_files/test_git_runtime.py
+  s_0d23ea8744f689::t_4dcfbda69c431c 73-143
+tests/adapter_files/test_git_source.py
+  s_0d23ea8744f689::t_a527c4645ee34a 34,465-562
+tests/adapter_files/test_wheel_metadata.py
+  s_0d23ea8744f689::t_44ee0c4f2e39a1 31,42,157-176
+tests/service/test_adapter_install_adapter_source.py
+  s_0d23ea8744f689::t_c1953c27ec068f 36,41,947-1097
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "43b74f4d71229340ebee43f5f48c0545ceb11afe",
+  "prompts": {},
+  "sessions": {
+    "s_0d23ea8744f689": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5e430f5b-a0de-4ff1-8af8-4f2a92870eaa",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Benoit Kohler <benoit+claude@opsmill.com>"
+    }
+  }
+}
