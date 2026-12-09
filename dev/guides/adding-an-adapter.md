@@ -43,10 +43,10 @@ needs no installed version.
 - **An installed adapter can declare the role `destination`.** Its declaration states the role
   `source`, `destination`, or both. A destination adapter follows the contract of
   [A destination adapter](#a-destination-adapter). Registration and the configuration check
-  accept a configuration whose destination is such an adapter. A run cannot write through it
-  yet: the worker writes only through the Infrahub adapter of Sync until the adapter loader of
-  spec 031 (task T281, PR #465) lands. The Infrahub adapter is part of the Sync package, in
-  `infrahub_sync/adapters/`, and has no adapter version.
+  accept a configuration whose destination is such an adapter. A `plan` and a `sync` load the
+  active version of the destination adapter and record it; `verify`, `apply` and `runs resume`
+  load the version that the plan recorded, also after a newer install. The Infrahub adapter is
+  part of the Sync package, in `infrahub_sync/adapters/`, and has no adapter version.
 
 This guide is for an adapter that OpsMill maintains in `opsmill/infrahub-sync-adapters`. An author outside OpsMill
 follows the public guide [Write an adapter](../../docs/docs/adapters/authoring-adapters.mdx): the same project
@@ -426,11 +426,12 @@ A destination adapter receives the writes of a saved plan. The contract is
 records why it has this shape. The Peering Manager adapter of `opsmill/infrahub-sync-adapters`
 is the first adapter written to it, in a separate specification of that repository.
 
-A run through an installed destination adapter is not possible yet. The worker loads an installed
-destination adapter version only after the adapter loader of spec 031 (task T281, PR #465)
-lands. Until then, the tests of Sync pass a destination class to a run directly, through the
-parameter `registered_destination` of `build_runtime_model_plan`
-(`infrahub_sync/runtime_schema/worker.py`).
+The sync worker loads the installed destination adapter version of a run (spec 031, task T281):
+`plan` and `sync` load the active version and record it, and `verify`, `apply` and
+`runs resume` load the version that the plan recorded. The run passes the loaded classes to
+`build_runtime_model_plan` through its parameter `registered_destination`
+(`infrahub_sync/runtime_schema/worker.py`), which the tests of Sync also use to pass a
+destination class directly.
 
 The adapter class provides these members:
 

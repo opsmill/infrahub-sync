@@ -134,7 +134,8 @@ These would make the work a failure even if writing works:
 - Spec 031 (newest version): the Sync package holds no adapter. Code that writes to Peering Manager, and any base class
   an adapter subclasses, lives in `opsmill/infrahub-sync-adapters`.
 - The Sync API, the registration, the install and the health check never import adapter code
-  (`infrahub_sync/adapter_files/loading.py:1-6`). Only a run loads adapter code.
+  (`infrahub_sync/adapter_files/loading.py:1-6`). Only a sync worker loads adapter code: for a run, for the check
+  that delays a scheduled start, and for a destination check job.
 - OpenAPI does not expose Django uniqueness constraints, so destination identity comes from the mapping's `identifiers`
   in the configuration.
 - The Peering Manager live demo is shared and can be reset. Tests that need a stable answer use recorded OpenAPI
@@ -212,7 +213,11 @@ A destination adapter outside Sync:
      branches. It reads the token from the same context variable as today, so no caller builds an adapter instance;
    - `new_peer_resolver()`, returning an object that satisfies the `PeerResolver` Protocol;
    - `apply_planned_operation(*, operation, peers)`, returning the node id;
-   - the `DestinationNodeReader` methods that `verify` and resume use.
+   - the `DestinationNodeReader` methods that `verify` and resume use;
+   - a `destination_binding` attribute holding a `DestinationBindingRecord` (the address, and `branch: None` for a
+     destination without branches). The plan records it and the plan checksum covers it
+     (`infrahub_sync/potenda/__init__.py:1199`). A run whose destination adapter gives none is refused before the
+     plan is saved.
 
 ### Sync spec (branch 036)
 

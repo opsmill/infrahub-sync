@@ -1,7 +1,7 @@
 # 67. Adapters are installed from Git and stored in the product store, with no build worker and no adapter file
 
-**Status**: Accepted
-**Date**: 2026-12-07 (decided on 2026-12-05 and 2026-12-07), amended 2026-12-08 (see [Amendment, 2026-12-08](#amendment-2026-12-08-what-the-implementation-changed))
+**Status**: Accepted; amended by [ADR 0073](0073-an-adapter-lock-may-take-another-directory-of-the-same-repository.md)
+**Date**: 2026-12-07 (decided on 2026-12-05 and 2026-12-07), amended 2026-12-08 (see [Amendment, 2026-12-08](#amendment-2026-12-08-what-the-implementation-changed)) and 2026-12-09 (see [Amendment, 2026-12-09](#amendment-2026-12-09-a-directory-source-replaces-workspace-members))
 **Source**: `dev/specs/031-registered-adapters/spec.md` (Clarifications, sessions of 2026-12-05 and 2026-12-07),
 `dev/specs/031-registered-adapters/handoff-2026-12-05.md` ("Amendments of the constitution and records needed",
 "Risks", "Security of the whole", "Migration"), `dev/specs/031-registered-adapters/brief-adapters-workspace.md`
@@ -163,3 +163,14 @@ The decision stands. The implementation of spec 031 changed these facts of the r
   the `+` of a local version as `%2B` in a link, as the index of `urllib3-future` does for the IP Fabric adapter.
   A deployment names such an index with `INFRAHUB_SYNC_RUNTIME_EXTRA_INDEX_URLS`, or with
   `INFRAHUB_SYNC_RUNTIME_INDEX_URL` in place of the public Python Package Index.
+
+## Amendment, 2026-12-09: a directory source replaces workspace members
+
+[ADR 0073](0073-an-adapter-lock-may-take-another-directory-of-the-same-repository.md) replaces the rule
+"The lock check accepts workspace members inside the fetched tree". An install accepts a `directory` source of
+the `uv.lock` of the adapter when its path leaves the adapter directory, stays inside the fetched repository and
+names a directory of the commit, and the directory has no build step of its own. An `editable` or `virtual`
+source, which a uv workspace member gets, is refused with `adapter-source-local-path`. The stored source holds
+the files of each directory that the adapter reaches through its lock, and the checksum of the version covers
+them. The body above is unchanged; where it describes workspace members, this amendment
+takes precedence.

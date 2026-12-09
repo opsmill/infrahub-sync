@@ -102,10 +102,10 @@ adapter outside Sync, starting with Peering Manager.
   `PeerAmbiguousError` from `infrahub_sync/plan/errors.py`.
 - `tests/plan/test_peer_resolver_protocol.py` checks that the Infrahub resolver class and the
   resolver of a test destination both satisfy the Protocol.
-- The write surface is not yet typed with the Protocol. `infrahub_sync/plan/write_surface.py`
-  still imports the resolver class of the Infrahub adapter, because the Infrahub adapter types
-  its `peers` parameter with its own class, and spec 036 does not edit `infrahub_sync/adapters/`.
-  The import changes when the Infrahub module moves out of Sync on PR #465.
+- The write surface is typed with the Protocol. `infrahub_sync/plan/write_surface.py` imports
+  `PeerResolver` from `infrahub_sync.plan.peer_resolver`, and `apply_planned_operation` of the
+  Infrahub adapter types its `peers` parameter with the same Protocol, so a destination adapter
+  outside Sync conforms without importing the Infrahub adapter.
 - The member-presence limit above applies to the new Protocol as well: `isinstance` checks
   that `remember` and `resolve` exist, and `ty` checks the signatures where a resolver is typed
   as one.

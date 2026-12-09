@@ -49,8 +49,9 @@ What spec 036 delivers on its branch:
   for Infrahub.
 - A failed HTTP write to such a destination is recorded as a failed operation and classified by
   its status code, with the new failure type `destination_unavailable` for 429 and 500 to 599.
-
-What is not available yet: a run through an installed destination adapter. The worker still
-writes only through the Infrahub adapter of Sync. A run loads an installed destination adapter
-version once the adapter loader of spec 031 T281 lands on PR #465. Until then, only tests pass a
-destination outside Sync to a run.
+- A run loads an installed destination adapter version on the sync worker (spec 031, T281).
+  `plan` and `sync` load the active version and record it; `verify`, `apply` and `runs resume`
+  load the version that the plan recorded. The run reads the destination schema with the class
+  method `read_destination_schema` of the loaded adapter and writes through that adapter. A
+  destination that names `infrahub` loads nothing and writes through the Infrahub adapter of
+  Sync.

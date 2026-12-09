@@ -7,7 +7,10 @@ edge cases, Assumptions), branch `002-peeringmanager-destination` of that reposi
 `adapters/djangorestapi`, `adapters/genericrestapi` and the README section "Dependencies between adapters")
 
 Partly amends [ADR 0067](0067-adapters-are-installed-from-git-and-stored-in-the-product-store.md): the stored
-source of a version can hold files from outside the adapter directory.
+source of a version can hold files from outside the adapter directory, and the lock check refuses a uv workspace
+member instead of accepting it. Partly amends
+[ADR 0069](0069-the-infrahub-and-generic-rest-adapters-leave-the-sync-package.md): `genericrestapi` is a
+`directory` source of the adapters that depend on it, not a member of a uv workspace.
 
 ## Context
 

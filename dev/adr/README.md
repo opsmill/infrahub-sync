@@ -60,7 +60,10 @@ sequence and a lowercase kebab-case title, no `adr-` prefix, for example `0001-u
   withholds the deletes of a kind it cannot match, and asks for a confirmation at apply.
 - [0021 — A run's failure record holds a structured cause built from allowlisted fields](0021-a-failure-record-holds-a-structured-cause.md)
   — why a failed run records a failure type, the system involved and
-  Infrahub's own message of a rejected write, and never the text of any other error.
+  Infrahub's own message of a rejected write. Its amendment of 2026-12-09 adds two texts of another system,
+  redacted and capped: `destination_response`, the start of the answer of a destination other than Infrahub to a
+  refused write, and Pydantic's message of a failed read for an allow-list of error types. No other error text
+  is recorded.
 - [0022 — Saved plan format 4 holds the plan report](0022-saved-plan-format-4.md)
   — the report file and the manifest's `report` record, how the plan checksum
   binds the left-out count the apply checks, and why formats 2 and 3 can no longer be applied.
@@ -223,7 +226,7 @@ sequence and a lowercase kebab-case title, no `adr-` prefix, for example `0001-u
   upgrade needs no migration, and why a queued write, a resume and a schedule start check that the account is
   still active. Amends 0049, 0054, 0062 and 0063.
 - [0067 — Adapters are installed from Git and stored in the product store, with no build worker and no adapter file](0067-adapters-are-installed-from-git-and-stored-in-the-product-store.md)
-  — the amendment of constitution principle VI, with record 0069 to version 3.0.0: why the Sync API fetches a
+  — **amended by 0073** — the amendment of constitution principle VI, with record 0069 to version 3.0.0: why the Sync API fetches a
   source once and stores it in PostgreSQL, why the token of an adapter source never leaves the Sync API, why
   sync workers read the package index settings, and why a deployment needs network access. Supersedes 0058 and
   0065; partly supersedes 0061, 0063 and 0064.
@@ -232,12 +235,12 @@ sequence and a lowercase kebab-case title, no `adr-` prefix, for example `0001-u
   list of a release pins each maintained adapter by commit, which adapters a start replaces, and the order of a
   Sync release. Partly supersedes 0061 and 0062.
 - [0069 — The Infrahub adapter and the Generic REST adapter leave the Sync package](0069-the-infrahub-and-generic-rest-adapters-leave-the-sync-package.md)
-  — the amendment of constitution principle III, with record 0067 to version 3.0.0: why bootstrap installs the
+  — **amended by 0073** — the amendment of constitution principle III, with record 0067 to version 3.0.0: why bootstrap installs the
   Infrahub adapter from Git, why verify, apply and resume use the version that the plan recorded, and why
   `genericrestapi` becomes a project of the adapters repository that other adapters depend on. Partly supersedes
-  0061, 0062 and 0064. Its text that names a uv workspace member is replaced by 0073: an install accepts a
-  `directory` source inside the same repository with no build step of its own, and refuses an `editable` or
-  `virtual` source, which is what a uv workspace member gets.
+  0061, 0062 and 0064. Its amendment of 2026-12-09 records that 0073 replaces its text that names a uv workspace
+  member: an install accepts a `directory` source inside the same repository with no build step of its own, and
+  refuses an `editable` or `virtual` source, which is what a uv workspace member gets.
 - [0070 — Sync workers pre-heat on a PostgreSQL notification, and check their installed directories against a local manifest](0070-sync-workers-pre-heat-on-a-notification-and-check-a-local-manifest.md)
   — why workers install every active version before a run needs it, why a notification replaces a poll, where
   installed directories live, and what the manifest check finds and does not find. Partly supersedes 0061.
@@ -256,7 +259,7 @@ sequence and a lowercase kebab-case title, no `adr-` prefix, for example `0001-u
 - [0073 — An adapter lock may take another directory of the same repository as a `directory` source](0073-an-adapter-lock-may-take-another-directory-of-the-same-repository.md)
   — why an install accepts a `directory` source inside the fetched repository with no build step of its own,
   why every other local source stays refused, how the stored source and its checksum hold each directory, and
-  how a worker installs it. Partly amends 0067.
+  how a worker installs it. Partly amends 0067 and 0069.
 
 ## Related
 

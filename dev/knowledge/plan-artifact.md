@@ -278,7 +278,7 @@ that changed most recently.
 
 A destination outside Sync, such as Peering Manager (spec 036), records no author and no time. Its
 plan still has the file, with one record for each field each update proposes to change, `updated_by`
-and `updated_at` both `null`, and the manifest's `metadata_read` set to `false`. Review learns from
+and `updated_at` both `null`, and the manifest's `last_changes.metadata_read` set to `false`. Review learns from
 these records which fields of an update change, and shows `not recorded` under "Set by". Before
 2026-12-09, such a plan had no file, and review showed every field of an update as unchanged (found
 by the live run of spec 036, T031).
