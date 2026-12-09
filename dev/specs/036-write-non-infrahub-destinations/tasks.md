@@ -340,7 +340,7 @@ acceptance scenarios of User Story 6.
   of T281 and `run_id=None`, as T030 does), and remove the
   synchronous check and the interim answer of T007. Test claim, expiry, wrong job, cross-job proof and audit in
   `tests/service/test_destination_check_job.py` and `tests/service/test_worker_credentials_route.py`.
-  - Done 2026-12-08. Constitution 4.1.0 (`docs/docs/development/constitution.md`; `.specify/memory/constitution.md`
+  - Done 2026-12-08. Constitution 4.1.0 (`dev/constitution.md`; `.specify/memory/constitution.md`
     links to it), recorded in ADR 0072 and in an amendment section of ADR 0057. The release route is
     `POST /worker/destination-checks/{check_id}/credentials` in `credential_routes.py`, with
     `CredentialActions.release_check`; the release also checks that the account that started the check is
@@ -376,7 +376,7 @@ acceptance scenarios of User Story 6.
 - [X] T035 [P] Update [ADR 0002](../../adr/0002-planned-write-destination-protocol.md) (the adapter-neutral peer
   resolver) and [ADR 0014](../../adr/0014-v3-writes-through-saved-plan-apply.md) (writes to destinations other than
   Infrahub) with a dated follow-up section each (FR-023).
-- [X] T036 [P] Update `docs/docs/development/guides/adding-an-adapter.md` and `docs/docs/adapters/authoring-adapters.mdx`
+- [X] T036 [P] Update `dev/guides/adding-an-adapter.md` and `docs/docs/adapters/authoring-adapters.mdx`
   with the destination contract of [contracts/destination-adapter.md](./contracts/destination-adapter.md) (FR-023).
 - [X] T037 [P] Update `docs/docs/adapters/infrahub.mdx`, `docs/docs/adapters/peering-manager.mdx` and
   `docs/docs/v2-to-v3.mdx`: Peering Manager as a destination, no branches and no branch review outside Infrahub, the

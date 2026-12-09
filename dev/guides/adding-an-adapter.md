@@ -468,7 +468,7 @@ chain holds one:
 - the destination did not answer in time: `requests.Timeout` or `httpx.TimeoutException`.
 
 Sync records it as a failed operation, so the run can be resumed, and classifies it by status code
-([Sync HTTP API](../../reference/sync-http-api.mdx) lists the failure types). Any other exception
+([Sync HTTP API](../../docs/docs/reference/sync-http-api.mdx) lists the failure types). Any other exception
 propagates as a defect. Make the adapter wait and retry a 429 answer as its `Retry-After` header
 says: Sync does not retry a write.
 

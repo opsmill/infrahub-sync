@@ -471,7 +471,7 @@ the page. Check that the Sync API process imports no adapter code.
 - **FR-023**: The documents that say Sync writes only to Infrahub MUST be updated:
   - [ADR 0002](../../adr/0002-planned-write-destination-protocol.md), for the adapter-neutral peer resolver;
   - [ADR 0014](../../adr/0014-v3-writes-through-saved-plan-apply.md);
-  - `docs/docs/development/guides/adding-an-adapter.md`;
+  - `dev/guides/adding-an-adapter.md`;
   - `docs/docs/adapters/infrahub.mdx`, `docs/docs/adapters/peering-manager.mdx` and `docs/docs/v2-to-v3.mdx`.
 - **FR-024**: A new ADR MUST record the schema-read method, the declaration field and the worker-job schema check.
 
