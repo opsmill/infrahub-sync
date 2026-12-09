@@ -106,7 +106,7 @@ def test_a_stopped_sync_prints_the_stop_and_its_hint_from_the_stage_result(clien
         },
     )
 
-    result = _invoke(client, "sync", "--config-id", "edge-sync", "--version", "1", "--reason", "import")
+    result = _invoke(client, "sync", "--yes", "--config-id", "edge-sync", "--version", "1", "--reason", "import")
 
     assert result.exit_code == 1, result.output
     assert "sync stopped: left_out_review_required (12 records left out)" in result.output
@@ -122,7 +122,7 @@ def test_a_stopped_sync_exits_1_when_its_stage_result_cannot_be_read(client: Mag
     client.wait_for_run.side_effect = lambda _accepted, **_kwargs: stopped
     client.get_results.side_effect = TransportError("get_results")
 
-    result = _invoke(client, "sync", "--config-id", "edge-sync", "--version", "1", "--reason", "import")
+    result = _invoke(client, "sync", "--yes", "--config-id", "edge-sync", "--version", "1", "--reason", "import")
 
     assert result.exit_code == 1, result.output
 

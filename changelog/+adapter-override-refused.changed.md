@@ -1,0 +1,1 @@
+A package that sets `source.adapter` is now refused at registration and by `configs check`, with the finding `adapter-override-not-supported`. A refused package now returns its findings in `details.findings` of the error. A configuration version that was registered with the setting stays readable; register a new version without it.

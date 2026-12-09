@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import os
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from uuid import uuid4
 
@@ -56,7 +56,7 @@ def test_independent_service_projections_share_configurations_runs_and_artifacts
         registry_version=version.registry_version,
         package_checksum=version.package_checksum,
         actor="integration",
-        started_at=datetime.now(timezone.utc),
+        started_at=datetime.now(UTC),
         phase="accepted",
     )
     api_projection.create_run(expected_run)
@@ -86,7 +86,7 @@ def _publish_bundle_run(projection: ProductProjection, run_id: str, data: bytes)
             registry_version=version.registry_version,
             package_checksum=version.package_checksum,
             actor="integration",
-            started_at=datetime.now(timezone.utc),
+            started_at=datetime.now(UTC),
             phase="accepted",
         )
     )
@@ -122,7 +122,7 @@ def test_an_internal_bundle_is_byte_identical_across_the_deployed_providers(tmp_
             "A/devices.parquet": b"PAR1integrationPAR1",
         }
     )
-    run_id = f"bundle-parity-{datetime.now(timezone.utc):%Y%m%d%H%M%S%f}"
+    run_id = f"bundle-parity-{datetime.now(UTC):%Y%m%d%H%M%S%f}"
     deployed = service_product_projection(environ=settings)
     local = local_product_projection(tmp_path.resolve())
     _publish_bundle_run(deployed, run_id, data)
@@ -145,7 +145,7 @@ def test_a_deployed_internal_bundle_is_invisible_to_the_public_paths() -> None:
     settings = _settings_or_skip()
     data = write_bundle({"plan/manifest.json": b'{"checksum": "' + b"e" * 64 + b'"}'})
     projection = service_product_projection(environ=settings)
-    run_id = f"bundle-private-{datetime.now(timezone.utc):%Y%m%d%H%M%S%f}"
+    run_id = f"bundle-private-{datetime.now(UTC):%Y%m%d%H%M%S%f}"
     _publish_bundle_run(projection, run_id, data)
 
     run = projection.lookup_run(run_id)
@@ -161,7 +161,7 @@ def test_a_deployed_bundle_over_the_bound_is_refused_before_download() -> None:
     settings = _settings_or_skip()
     data = write_bundle({"plan/manifest.json": b'{"checksum": "' + b"f" * 64 + b'"}'})
     projection = service_product_projection(environ=settings)
-    run_id = f"bundle-bound-{datetime.now(timezone.utc):%Y%m%d%H%M%S%f}"
+    run_id = f"bundle-bound-{datetime.now(UTC):%Y%m%d%H%M%S%f}"
     _publish_bundle_run(projection, run_id, data)
 
     refused = projection.lookup_internal_artifact(run_id, PLAN_CHECKPOINT_ARTIFACT_ID, limit=len(data) - 1)

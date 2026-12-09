@@ -21,6 +21,12 @@ updates:
         patterns:
           - "*"
 
+  # A pull request of this ecosystem changes pyproject.toml, uv.lock or both.
+  # infrahub_sync/provided_libraries.json states the versions of uv.lock, but
+  # Dependabot runs no step to refresh it, and no workflow can push to its
+  # branch: the repository holds no Dependabot secret, and a push with the
+  # GITHUB_TOKEN starts no checks. Refresh it on the branch by hand, as the
+  # "Invoke Tasks" section of AGENTS.md describes.
   - package-ecosystem: "pip"
     directory: "/"
     schedule:

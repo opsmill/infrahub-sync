@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from hashlib import sha256
 from typing import TYPE_CHECKING, cast
 
@@ -15,8 +15,6 @@ from typing_extensions import override
 from infrahub_sync.client import (
     APIError,
     ApplyRunRequest,
-    ApprovedRunResource,
-    ApproveRunRequest,
     CancelRunRequest,
     ClientInputError,
     ClientTimeoutError,
@@ -34,6 +32,7 @@ from infrahub_sync.client import (
     PlanReportPageResource,
     PrincipalResource,
     ProtocolError,
+    RefusedFinding,
     RunLogLine,
     RunLogPage,
     RunPage,
@@ -46,7 +45,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
 TOKEN = "x"  # noqa: S105 - one-character boundary canary.
-NOW = datetime(2026, 8, 30, 12, tzinfo=timezone.utc).isoformat()
+NOW = datetime(2026, 8, 30, 12, tzinfo=UTC).isoformat()
 
 
 def _version(**extra: object) -> dict[str, object]:
@@ -438,6 +437,97 @@ def test_register_config_403_retains_machine_fields_and_discards_secrets() -> No
     assert "server-secret" not in repr(raised.value)
     assert TOKEN not in repr(raised.value)
     assert raised.value.__cause__ is None
+
+
+_OVERRIDE_FINDING = {
+    "code": "adapter-override-not-supported",
+    "severity": "error",
+    "location": "/configuration/source/adapter",
+    "message": "source.adapter is not supported",
+}
+
+
+def _refused_package_handler(details: object) -> Callable[[httpx.Request], httpx.Response]:
+    """Answer every configuration request with a 422 validation refusal that carries ``details``."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/api/version":
+            return httpx.Response(200, json=_version())
+        return httpx.Response(
+            422,
+            json={
+                "error": {
+                    "code": "configs-validation",
+                    "message": "server message",
+                    "status": 422,
+                    "family": "validation",
+                    "reason": None,
+                    "details": details,
+                }
+            },
+        )
+
+    return handler
+
+
+@pytest.mark.parametrize(
+    "send",
+    [
+        pytest.param(
+            lambda client: client.register_config(ConfigMutationRequest(package={"format_version": 1}), "key-1"),
+            id="register",
+        ),
+        pytest.param(lambda client: client.check_package(PackageCheckRequest(document="{}")), id="check"),
+    ],
+)
+def test_refused_package_keeps_its_findings(send: Callable[[SyncClient], object]) -> None:
+    """A package that validation refuses keeps each finding of `details.findings`, in order (spec 031)."""
+    other = {"code": "missing-adapter", "severity": "error", "location": "", "message": "no adapter"}
+    details = {"findings": [_OVERRIDE_FINDING, other]}
+    client = SyncClient("https://example.test", TOKEN, transport=httpx.MockTransport(_refused_package_handler(details)))
+
+    with pytest.raises(ConfigsAPIError) as raised:
+        send(client)
+
+    assert raised.value.findings == (
+        RefusedFinding(
+            "adapter-override-not-supported",
+            "error",
+            "/configuration/source/adapter",
+            "source.adapter is not supported",
+        ),
+        RefusedFinding("missing-adapter", "error", "", "no adapter"),
+    )
+    assert raised.value.credentials == ()
+
+
+@pytest.mark.parametrize("details", [None, {}, {"credentials": []}])
+def test_refused_package_without_findings_has_none(details: object) -> None:
+    client = SyncClient("https://example.test", TOKEN, transport=httpx.MockTransport(_refused_package_handler(details)))
+
+    with pytest.raises(ConfigsAPIError) as raised:
+        client.register_config(ConfigMutationRequest(package={"format_version": 1}), "key-1")
+
+    assert raised.value.findings == ()
+
+
+@pytest.mark.parametrize(
+    "findings",
+    [
+        pytest.param("not a list", id="not-a-list"),
+        pytest.param([{"code": "x", "severity": "error", "location": ""}], id="no-message"),
+        pytest.param([{**_OVERRIDE_FINDING, "severity": "fatal"}], id="unknown-severity"),
+    ],
+)
+def test_refused_package_with_malformed_findings_is_a_protocol_error(findings: object) -> None:
+    client = SyncClient(
+        "https://example.test",
+        TOKEN,
+        transport=httpx.MockTransport(_refused_package_handler({"findings": findings})),
+    )
+
+    with pytest.raises(ProtocolError):
+        client.register_config(ConfigMutationRequest(package={"format_version": 1}), "key-1")
 
 
 def test_register_config_name_in_use_keeps_the_configuration_that_has_the_name() -> None:
@@ -945,73 +1035,6 @@ def test_iter_config_versions_follows_next_cursor_until_null() -> None:
     assert [request.url.params.get("cursor") for request in requests] == [None, "c1"]
 
 
-def _approved_run() -> dict[str, object]:
-    resource = _run()
-    run = cast("dict[str, object]", resource["run"])
-    run["phase"] = "planned"
-    run["approval"] = {
-        "approved_by": "operator",
-        "approved_at": NOW,
-        "plan_checksum": "a" * 64,
-        "reason": "reviewed",
-    }
-    return {**resource, "plan_summary": {"creates": 1, "updates": 2, "deletes_recorded": 3}}
-
-
-@pytest.mark.parametrize("method", ["approve_run", "approve"])
-def test_approve_posts_the_reviewed_checksum_and_parses_the_approved_run(method: str) -> None:
-    requests: list[httpx.Request] = []
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        requests.append(request)
-        if request.url.path == "/api/version":
-            return httpx.Response(200, json=_version())
-        return httpx.Response(200, json=_approved_run())
-
-    client = SyncClient("https://example.test", TOKEN, transport=httpx.MockTransport(handler))
-    request = ApproveRunRequest(expected_checksum="a" * 64, reason="reviewed")
-
-    approved = getattr(client, method)("run-1", request, "key-approve")
-
-    sent = requests[-1]
-    assert (sent.method, sent.url.path) == ("POST", "/api/runs/run-1/approve")
-    assert sent.headers["Idempotency-Key"] == "key-approve"
-    assert sent.headers["Authorization"] == f"Bearer {TOKEN}"
-    assert json.loads(sent.content) == {"expected_checksum": "a" * 64, "reason": "reviewed"}
-    assert isinstance(approved, ApprovedRunResource)
-    assert approved.run.approval is not None
-    assert approved.run.approval.approved_by == "operator"
-    assert approved.run.approval.plan_checksum == "a" * 64
-    assert approved.plan_summary.model_dump() == {"creates": 1, "updates": 2, "deletes_recorded": 3}
-
-
-def test_approve_refusal_is_a_typed_api_error() -> None:
-    def handler(request: httpx.Request) -> httpx.Response:
-        if request.url.path == "/api/version":
-            return httpx.Response(200, json=_version())
-        return httpx.Response(
-            409,
-            json={
-                "error": {
-                    "code": "already-approved",
-                    "message": "the run's plan is already approved",
-                    "status": 409,
-                    "run_id": "run-1",
-                    "mutation_id": "m-1",
-                    "details": {"approval": {"approved_by": "operator"}},
-                }
-            },
-        )
-
-    client = SyncClient("https://example.test", TOKEN, transport=httpx.MockTransport(handler))
-
-    with pytest.raises(APIError) as raised:
-        client.approve_run("run-1", ApproveRunRequest(expected_checksum="a" * 64), "key-approve")
-
-    assert raised.value.code == "already-approved"
-    assert raised.value.status == 409
-
-
 def test_cancel_run_accepts_the_200_of_a_withdrawn_plan() -> None:
     """Withdrawing a finished plan is answered 200 with the run, not 202 (spec 014, User Story 4)."""
     base = _run()
@@ -1062,8 +1085,8 @@ def test_list_events_sends_the_contract_query_and_parses_the_page() -> None:
     requests: list[httpx.Request] = []
     page_body = {"items": [_event_item("e-1")], "limit": 10, "offset": 5, "has_more": True}
     client = _events_client({"5": page_body}, requests)
-    since = datetime(2026, 11, 6, 10, tzinfo=timezone.utc)
-    until = datetime(2026, 11, 6, 11, tzinfo=timezone.utc)
+    since = datetime(2026, 11, 6, 10, tzinfo=UTC)
+    until = datetime(2026, 11, 6, 11, tzinfo=UTC)
 
     page = client.list_events(
         run_id="run-1",
@@ -1083,7 +1106,7 @@ def test_list_events_sends_the_contract_query_and_parses_the_page() -> None:
     assert (event.event_id, event.event_type, event.occurred_at) == (
         "e-1",
         "infrahub_sync.run.planned",
-        datetime(2026, 8, 30, 12, tzinfo=timezone.utc),
+        datetime(2026, 8, 30, 12, tzinfo=UTC),
     )
     assert event.primary_resource is not None
     assert (event.primary_resource.kind, event.primary_resource.id) == ("run", "run-1")
@@ -1213,7 +1236,7 @@ def test_read_run_logs_sends_the_contract_query_and_parses_the_page() -> None:
     (line,) = page.items
     assert isinstance(line, RunLogLine)
     assert (line.stage, line.attempt, line.level, line.source) == ("plan", 1, "ERROR", "infrahub_sync.service.flow")
-    assert line.timestamp == datetime(2026, 8, 30, 12, tzinfo=timezone.utc)
+    assert line.timestamp == datetime(2026, 8, 30, 12, tzinfo=UTC)
     assert requests[0].url.path == "/api/runs/run-1/logs"
     assert requests[0].url.params.multi_items() == [("stage", "plan"), ("limit", "50"), ("offset", "3")]
 

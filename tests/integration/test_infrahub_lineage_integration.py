@@ -67,7 +67,7 @@ import secrets
 import time
 import uuid
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, ClassVar
 from unittest.mock import MagicMock
@@ -86,6 +86,7 @@ from infrahub_sync.cache.cursors import CursorTier
 from infrahub_sync.cache.paths import cache_root_for
 from infrahub_sync.cli import NOT_RECORDED, app
 from infrahub_sync.configuration import CredentialConfigurationError, validate_package_credentials
+from infrahub_sync.configuration.capabilities import PACKAGED_DECLARATIONS
 from infrahub_sync.infrahub_errors import classify_infrahub_error
 from infrahub_sync.plan.errors import ImportAccountMismatchError, OperationApplyFailedError
 from infrahub_sync.plan.review import read_saved_plan
@@ -595,7 +596,7 @@ def _write_plan(
     """
     record = planning.lineage_record
     assert record is not None, "Precondition: the planning adapter must have resolved its lineage."
-    run_id = f"{datetime.now(tz=timezone.utc):%Y%m%dT%H%M}-{suffix}"
+    run_id = f"{datetime.now(tz=UTC):%Y%m%dT%H%M}-{suffix}"
     run_dir = tmp_path / "lineage-integration" / run_id
     run_dir.mkdir(parents=True)
     write_artifact(run_dir, operations, run_id=run_id, source_snapshot=[], lineage=record.model_dump(mode="json"))
@@ -645,7 +646,7 @@ def save_device_update_plan(
 
 
 def apply_saved_plan(plan: SavedPlan, destination: InfrahubAdapter) -> None:
-    """Apply the saved plan through the engine, as `infrahub-sync apply` does once the plan is approved."""
+    """Apply the saved plan through the engine, as `infrahub-sync apply` does with the checksum of the reviewed plan."""
     engine = Potenda(
         source=SimpleNamespace(top_level=[]),  # ty: ignore[invalid-argument-type] — apply reads no source
         destination=destination,
@@ -1275,7 +1276,7 @@ def _run_plan(
         destination = LineagePlanDestination(
             target="destination", adapter=config.destination, config=config, branch=lineage.branch
         )
-    run_id = f"{datetime.now(tz=timezone.utc):%Y%m%dT%H%M%S}-{uuid.uuid4().hex[:8]}"
+    run_id = f"{datetime.now(tz=UTC):%Y%m%dT%H%M%S}-{uuid.uuid4().hex[:8]}"
     run_dir = cache_root_for(sync_name) / run_id
     run_dir.mkdir(parents=True)
     engine = Potenda(
@@ -1609,7 +1610,7 @@ def test_registration_refuses_an_owner_given_as_a_bare_name() -> None:
     data["configuration"]["destination"]["settings"]["owner"] = "network-team"
 
     with pytest.raises(CredentialConfigurationError) as raised:
-        validate_package_credentials(package(data))
+        validate_package_credentials(package(data), declarations=PACKAGED_DECLARATIONS)
 
     message = str(raised.value)
     assert "/configuration/destination/settings/owner" in message

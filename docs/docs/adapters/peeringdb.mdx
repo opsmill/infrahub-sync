@@ -6,6 +6,8 @@ title: PeeringDB adapter
 
 In a [configuration package](../configuration-package.mdx), name `genericrestapi` as the source and set its `url` to the PeeringDB API. Then register the package, create and review a plan, and apply the plan, as described in [Run a sync](../running-a-sync.mdx).
 
+The generic REST API adapter is installed from Git, like every source adapter. See [Requirements](./genericrestapi.mdx#requirements) of the Generic REST API adapter for what a registered run needs.
+
 ## Overview
 
 [PeeringDB](https://www.peeringdb.com/) is a free, public, user-maintained database of network peering information. It catalogs autonomous systems, internet exchanges, points of presence, and facilities — the data networks use to find and arrange interconnection with one another.
@@ -48,7 +50,7 @@ configuration:
       url: "https://infrahub.example.com"
 ```
 
-An administrator creates both credentials before the package is registered. The first command asks for the PeeringDB API key, the second for the Infrahub token, and neither echoes it:
+A Credential Manager or an administrator creates both credentials before the package is registered. The first command asks for the PeeringDB API key, the second for the Infrahub token, and neither echoes it:
 
 ```bash
 infrahub-sync credentials create peeringdb-api-key

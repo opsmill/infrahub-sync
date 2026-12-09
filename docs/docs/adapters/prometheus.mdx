@@ -21,8 +21,12 @@ Prometheus is an open-source monitoring and alerting toolkit that collects and s
 ## Requirements
 
 <!-- vale Infrahub.branded-terms-case-swap = NO -->
-This adapter uses the [prometheus-client](https://pypi.org/project/prometheus-client) library for parsing the Prometheus exposition format.
+The `prometheus` adapter is an adapter project of its own, in [`adapters/prometheus/`](https://github.com/opsmill/infrahub-sync-adapters/tree/001-adapters-workspace/adapters/prometheus) of the `opsmill/infrahub-sync-adapters` repository. The adapter reads the Prometheus exposition format with the [prometheus-client](https://pypi.org/project/prometheus-client) library. The Sync package no longer requires `prometheus-client`, but Prefect, which the `service` extra and the Sync image install, does. Sync therefore still provides it, and a sync worker does not install it for the adapter.
 <!-- vale Infrahub.branded-terms-case-swap = YES -->
+
+A run loads the active version of the Prometheus adapter. The Sync image carries no `prometheus` adapter: an Adapter Manager or an administrator installs a version from Git, as [Manage adapter versions](./managing-adapters.mdx#install-an-adapter-version) describes. `infrahub-sync adapters list` shows the active version. Without an active version, the Sync API refuses to register a configuration whose source names `prometheus`, with the finding `missing-adapter`.
+
+A run of a Prometheus configuration loads the active version of the adapter. While the adapter has no active version, its runs are refused with `adapter-not-installed`.
 
 ## Sync directions supported
 

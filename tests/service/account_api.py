@@ -16,12 +16,13 @@ from __future__ import annotations
 import re
 import threading
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any, cast
 
 from fastapi.testclient import TestClient
 
 from infrahub_sync.product_store import local_product_projection
+from infrahub_sync.product_store.claim_proof import CLAIM_HEADER, new_claim_proof
 from infrahub_sync.service import credentials
 from infrahub_sync.service.app import create_app
 from infrahub_sync.service.auth import ADMIN_ACCOUNT_NAME, ADMIN_ACCOUNT_TOKEN_NAME, StoreAccountResolver
@@ -37,15 +38,18 @@ if TYPE_CHECKING:
 
     import pytest
     from httpx import Response
+    from pydantic import SecretStr
 
+    from infrahub_sync.account_roles import Role
     from infrahub_sync.product_store import Account, AuditEvent, ProductProjection
+    from infrahub_sync.service.adapter_actions import AdapterRegistrationSettings
 
 PASSWORD = "correct-horse-battery"  # noqa: S105 - a test value, not a secret.
 NEW_PASSWORD = "another-horse-battery"  # noqa: S105 - a test value, not a secret.
 WRONG_PASSWORD = "wrong-horse-battery"  # noqa: S105 - a test value, not a secret.
 ADMIN_PASSWORD = "first-admin-password"  # noqa: S105 - a test value, not a secret.
 ADMIN_TOKEN = "admin-token-canary-0022"  # noqa: S105 - a test value, not a secret.
-T0 = datetime(2026, 11, 18, 9, 0, tzinfo=timezone.utc)
+T0 = datetime(2026, 11, 18, 9, 0, tzinfo=UTC)
 SECOND = timedelta(seconds=1)
 IDLE_SECONDS = 600
 TEXT_HASH_PREFIX = "text-hash-of:"
@@ -149,6 +153,18 @@ class AccountApi:
     # The token values that a case received in an answer, to check that the store holds none of them.
     received_values: list[str] = field(default_factory=list)
 
+    _proofs: dict[str, SecretStr] = field(default_factory=dict, repr=False)
+
+    def proof(self, claim_id: str) -> SecretStr:
+        """Hold an independent test worker secret for this fixture's claim."""
+        if claim_id not in self._proofs:
+            self._proofs[claim_id] = new_claim_proof()
+        return self._proofs[claim_id]
+
+    def worker_headers(self, token: str, claim_id: str) -> dict[str, str]:
+        """Authenticate as the worker holding this fixture's claim."""
+        return {**bearer(token), CLAIM_HEADER: self.proof(claim_id).get_secret_value()}
+
     def call(self, method: str, path: str, headers: dict[str, str] | None = None, **arguments: Any) -> Response:  # noqa: ANN401
         """Send one request and check that its answer shows nothing that the store keeps secret."""
         response = self.client.request(method, path, headers=headers, **arguments)
@@ -240,17 +256,25 @@ def bearer(value: str) -> dict[str, str]:
     return {"Authorization": f"Bearer {value}"}
 
 
-def build_account_api(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, credential_key: bytes | None = None
+def build_account_api(  # noqa: PLR0913 - optional fixture providers select independent service profiles.
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    credential_key: bytes | None = None,
+    adapter_settings: AdapterRegistrationSettings | None = None,
+    alice_roles: tuple[Role, ...] = (),
+    projection: ProductProjection | None = None,
 ) -> AccountApi:
     """Return the API with ``admin``, ``root`` and ``alice``, under the text gate and a clock at ``T0``.
 
     With ``credential_key``, the credential routes encrypt with it; without, they answer ``503``.
+    With ``adapter_settings``, the adapter routes check a file against them; without, against the
+    settings of the process.
     """
     monkeypatch.setenv(SESSION_IDLE_SECONDS_ENV, str(IDLE_SECONDS))
     gate = TextGate()
     monkeypatch.setattr(credentials, "PASSWORD_VERIFICATION_GATE", gate)
-    store = local_product_projection(tmp_path.resolve())
+    store = projection if projection is not None else local_product_projection(tmp_path.resolve())
     clock = Clock()
     admin = store.create_account(
         name=ADMIN_ACCOUNT_NAME,
@@ -275,8 +299,10 @@ def build_account_api(
         from infrahub_sync.service.credential_crypto import CredentialCipher
 
         cipher = CredentialCipher(credential_key)
-    application = create_app(service, resolver, routes, credential_cipher=cipher)
+    application = create_app(service, resolver, routes, credential_cipher=cipher, adapter_settings=adapter_settings)
     api = AccountApi(client=TestClient(application), store=store, service=service, clock=clock, gate=gate)
     api.add("root", administrator=True)
-    api.add("alice")
+    alice = api.add("alice")
+    for role in alice_roles:
+        store.set_account_role(alice.account_id, role, granted=True)
     return api

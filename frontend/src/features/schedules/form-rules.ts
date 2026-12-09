@@ -11,10 +11,10 @@ export interface FieldRefusal {
 }
 
 /**
- * The refusals of a write target show the Sync API message in place of the fixed detail, because
- * it says why this version or this Sync API refuses the target (spec Edge Cases).
+ * The refusal of a write target shows the Sync API message in place of the fixed detail, because
+ * it says why this version refuses the target (spec Edge Cases).
  */
-const MESSAGE_UNDER_FIELD = new Set(["approval-required-for-schedule", "schedule-branch-declared"]);
+const MESSAGE_UNDER_FIELD = new Set(["schedule-branch-declared"]);
 
 const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
@@ -75,7 +75,7 @@ export function nameAccepted(name: string): boolean {
 }
 
 /** The fields of the schedule form that a problem can block, in the order the form checks them. */
-export type ProblemField = "name" | "config" | "cron" | "timezone" | "late";
+export type ProblemField = "name" | "config" | "cron" | "timezone" | "mode" | "target" | "late";
 
 export interface FormProblem {
   field: ProblemField;
@@ -94,8 +94,29 @@ export interface FormCheck {
   /** `null` while the cadence helper misses a value. */
   cron: string | null;
   timezone: string;
+  /** What each run does: create a saved plan only (`plan`), or plan and write (`sync`). */
+  operation: "plan" | "sync";
+  /** `null` until a target is chosen after a change to "Plan and write". */
+  writeTarget: string | null;
+  /**
+   * The operations the account may manage. Changing a schedule's operation needs the permission
+   * for both, so the change form passes the opening operation too; `undefined` while `GET /me`
+   * has not answered, and the Sync API decides.
+   */
+  allowedOperations: readonly ("plan" | "sync")[] | undefined;
   /** `lateStartProblem` of the late-start input. */
   lateProblem: string | undefined;
+}
+
+/** "Your account does not have permission to manage plan-only schedules." */
+export function modeProblem(
+  operation: "plan" | "sync",
+  allowed: readonly ("plan" | "sync")[] | undefined
+): string | undefined {
+  if (allowed === undefined || allowed.includes(operation)) return undefined;
+  return operation === "plan"
+    ? "Your account does not have permission to manage plan-only schedules."
+    : "Your account does not have permission to manage schedules that plan and write.";
 }
 
 /**
@@ -122,6 +143,10 @@ export function formProblems(check: FormCheck): FormProblem[] {
     });
   if (check.cron === null) problems.push({ field: "cron", text: "Complete the cadence." });
   if (!check.timezone.trim()) problems.push({ field: "timezone", text: "Enter a time zone." });
+  const mode = modeProblem(check.operation, check.allowedOperations);
+  if (mode) problems.push({ field: "mode", text: mode });
+  if (check.operation === "sync" && check.writeTarget === null)
+    problems.push({ field: "target", text: "Choose where each run writes." });
   if (check.lateProblem) problems.push({ field: "late", text: check.lateProblem });
   return problems;
 }

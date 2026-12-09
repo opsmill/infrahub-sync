@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 import sqlite3
 import threading
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, get_args
 
 import pytest
@@ -104,7 +104,7 @@ def test_a_write_with_no_side_is_refused(tmp_path: Path, profile: str) -> None:
 def test_a_write_to_a_terminal_execution_changes_nothing(tmp_path: Path, profile: str) -> None:
     projection, _database = _projection_with_execution(tmp_path, profile)
     projection.record_side_reads("run-001", _FLOW_RUN_ID, {"source": _READING})
-    assert projection.abandon_execution("run-001", _FLOW_RUN_ID, terminal_at=datetime.now(timezone.utc))
+    assert projection.abandon_execution("run-001", _FLOW_RUN_ID, terminal_at=datetime.now(UTC))
 
     assert projection.record_side_reads("run-001", _FLOW_RUN_ID, {"source": _SUCCEEDED}) is False
 

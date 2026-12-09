@@ -16,7 +16,7 @@ import dataclasses
 import json
 import logging
 from contextlib import suppress
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
@@ -48,7 +48,7 @@ if TYPE_CHECKING:
     from tests.service.test_verify_destination import _Harness
 
 KIND = "BuiltinTag"
-SAVED_AT = datetime(2026, 11, 12, 10, 15, tzinfo=timezone.utc)
+SAVED_AT = datetime(2026, 11, 12, 10, 15, tzinfo=UTC)
 CANARY = "verify-report-canary-value"
 # An address with user information, as a transport error's text can carry one.
 LEAKED_ADDRESS = "https://user:canary@destination.invalid"
@@ -484,7 +484,7 @@ def test_differs_and_missing_never_fail_verify(
     _requiring_reconciliation(harness, monkeypatch)
     asked = _reading_destination(harness, node=node)
 
-    verified = _execute(harness, "verify", approved=harness.recorded_checksum)
+    verified = _execute(harness, "verify", reviewed=harness.recorded_checksum)
 
     assert verified["outcome"] == "verified"
     assert verified["checks"] == ALL_CHECKS
@@ -498,7 +498,7 @@ def test_a_run_that_was_never_interrupted_gets_no_report(tmp_path: Path, monkeyp
     harness = _harness(tmp_path, monkeypatch)
     asked = _reading_destination(harness)
 
-    verified = _execute(harness, "verify", approved=harness.recorded_checksum)
+    verified = _execute(harness, "verify", reviewed=harness.recorded_checksum)
 
     assert "operations" not in verified
     assert asked == []
@@ -513,7 +513,7 @@ def test_a_failed_pre_write_check_fails_verify_and_produces_no_report(
     _break_lineage(harness)
 
     with pytest.raises(Exception) as refused:
-        _execute(harness, "verify", approved=harness.recorded_checksum)
+        _execute(harness, "verify", reviewed=harness.recorded_checksum)
 
     assert failed_checks(refused.value) == ("lineage",)
     assert asked == []
@@ -528,7 +528,7 @@ def test_a_failed_destination_read_fails_verify_without_its_text(
     _reading_destination(harness, error=httpx.ConnectError(UNREACHABLE))
 
     with pytest.raises(DestinationReadError) as raised:
-        _execute(harness, "verify", approved=harness.recorded_checksum)
+        _execute(harness, "verify", reviewed=harness.recorded_checksum)
 
     assert LEAKED_ADDRESS not in str(raised.value)
     assert harness.writes == []

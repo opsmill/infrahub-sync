@@ -42,10 +42,12 @@ release_label_files: &release_label_files
   - ".github/workflows/update-infrahub-sdk.yml"
 
 # The web interface and the submodule that holds its design system. The CI job
-# fetches that submodule, so a change to `.gitmodules` re-runs it too.
+# fetches that submodule, so a change to `.gitmodules` re-runs it too. The Vitest
+# suite also reads the source name examples that the CLI tests share with it.
 frontend_all:
   - "frontend/**"
   - ".gitmodules"
+  - "tests/fixtures/adapter_source_names.json"
 
 github_workflows: &github_workflows
   - ".github/workflows/*.yml"

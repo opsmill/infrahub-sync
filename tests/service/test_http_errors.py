@@ -22,8 +22,7 @@ if TYPE_CHECKING:
 
 
 @pytest.fixture
-def client(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> TestClient:
-    monkeypatch.delenv("INFRAHUB_SYNC_REQUIRE_APPROVAL", raising=False)
+def client(tmp_path: Path) -> TestClient:
     projection = local_product_projection(tmp_path.resolve())
     resolver = seed_accounts(projection, {"owner": {"token": "http-errors-owner-token"}}).resolver
     # No route these tests call reaches the orchestration.
@@ -50,8 +49,10 @@ def test_a_wrong_method_answers_with_the_method_envelope_and_keeps_allow(client:
 
 
 def test_another_http_exception_answers_with_the_generic_http_error_code(client: TestClient) -> None:
-    api = client.app
-    assert isinstance(api, FastAPI)
+    assert isinstance(client.app, FastAPI)
+    api = FastAPI()
+    api.exception_handlers.update(client.app.exception_handlers)
+    client = TestClient(api)
 
     @api.get("/test-only/teapot")
     def teapot() -> None:

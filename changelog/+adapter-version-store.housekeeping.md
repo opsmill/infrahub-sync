@@ -1,0 +1,1 @@
+The product store records each installed version of an adapter in the new table `adapter_versions`, and its source in the new table `adapter_version_sources`. Nothing is written to the object store for an adapter version.

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING
 
 import pytest
@@ -36,7 +36,7 @@ if TYPE_CHECKING:
 
 OWNER_TOKEN = "logs-owner-token-canary-0001"  # noqa: S105 - deliberate non-secret boundary canary.
 READ = {"Authorization": f"Bearer {OWNER_TOKEN}"}
-T0 = datetime(2026, 11, 6, 10, tzinfo=timezone.utc)
+T0 = datetime(2026, 11, 6, 10, tzinfo=UTC)
 PLAN_RUN = "11111111-1111-4111-8111-111111111111"
 VERIFY_RUN = "22222222-2222-4222-8222-222222222222"
 RUN_ID = "run-logs"
@@ -104,7 +104,13 @@ def _run(run_id: str, *links: PrefectExecutionLink) -> ProductRun:
 @pytest.fixture
 def logs_api(tmp_path: Path) -> tuple[TestClient, _FakeOrchestration]:
     projection = local_product_projection(tmp_path.resolve())
-    resolver = seed_accounts(projection, {"owner": {"token": OWNER_TOKEN}}).resolver
+    resolver = seed_accounts(
+        projection,
+        {
+            "owner": {"token": OWNER_TOKEN},
+            "event-reader": {"administrator": True, "token": "event-reader"},
+        },
+    ).resolver
     projection.create_run(
         _run(
             RUN_ID,
@@ -238,7 +244,7 @@ def test_an_unreachable_orchestrator_answers_503_while_record_and_timeline_stay_
         f"the log of run {RUN_ID} could not be read from the orchestrator (ConnectError)"
     ]
     run = client.get(f"/runs/{RUN_ID}", headers=READ)
-    events = client.get("/events", params={"run_id": RUN_ID}, headers=READ)
+    events = client.get("/events", params={"run_id": RUN_ID}, headers={"Authorization": "Bearer event-reader"})
 
     assert logs.status_code == 503
     error = _error(logs)

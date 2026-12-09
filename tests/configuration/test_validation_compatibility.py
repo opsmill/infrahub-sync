@@ -19,8 +19,10 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from infrahub_sync.configuration import CredentialConfigurationError, validate_package_credentials
+from infrahub_sync.configuration.capabilities import PACKAGED_DECLARATIONS, PackagedDeclarationSource
 from infrahub_sync.configuration.storage import UNSUPPORTED_STORE_MESSAGE
 from tests.configuration.validation_packages import credential_package_data, package
+from tests.declaration_sources import PROJECT_ADAPTER_NAMES
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -190,7 +192,7 @@ def test_the_order_two_checks_run_in_decides_the_shipped_message(
     data = mutated_package_data(mutate)
 
     with pytest.raises(CredentialConfigurationError) as caught:
-        validate_package_credentials(package(data))
+        validate_package_credentials(package(data), declarations=PACKAGED_DECLARATIONS)
 
     assert str(caught.value) == expected
 
@@ -213,7 +215,7 @@ def test_wrapper_reproduces_the_shipped_first_error_message(
     data = mutated_package_data(mutate)
 
     with pytest.raises(CredentialConfigurationError) as caught:
-        validate_package_credentials(package(data))
+        validate_package_credentials(package(data), declarations=PACKAGED_DECLARATIONS)
 
     assert str(caught.value) == expected
 
@@ -228,7 +230,7 @@ def test_every_validation_refusal_raises_one_exception_type(
     data = mutated_package_data(mutate)
 
     with pytest.raises(CredentialConfigurationError):
-        validate_package_credentials(package(data))
+        validate_package_credentials(package(data), declarations=PACKAGED_DECLARATIONS)
 
 
 def test_a_warning_only_package_does_not_raise() -> None:
@@ -237,7 +239,7 @@ def test_a_warning_only_package_does_not_raise() -> None:
     data = credential_package_data()
     data["omissions"] = [{"kind": "InfraDevice", "fields": ["serial_number"]}]
 
-    validate_package_credentials(package(data))
+    validate_package_credentials(package(data), declarations=PACKAGED_DECLARATIONS)
 
 
 def test_the_wrapper_raises_the_first_error_even_when_warnings_precede_it() -> None:
@@ -249,7 +251,7 @@ def test_the_wrapper_raises_the_first_error_even_when_warnings_precede_it() -> N
     data["omissions"] = [{"kind": "InfraCircuit"}, {"kind": "InfraDevice"}]
 
     with pytest.raises(CredentialConfigurationError) as caught:
-        validate_package_credentials(package(data))
+        validate_package_credentials(package(data), declarations=PACKAGED_DECLARATIONS)
 
     assert str(caught.value) == "omission names content a schema mapping also maps"
 
@@ -262,8 +264,39 @@ def test_a_legacy_defect_keeps_its_shipped_message_when_warnings_are_also_declar
     data["omissions"] = [{"kind": "InfraDevice"}]
 
     with pytest.raises(CredentialConfigurationError) as caught:
-        validate_package_credentials(package(data))
+        validate_package_credentials(package(data), declarations=PACKAGED_DECLARATIONS)
 
     assert str(caught.value) == (
         "adapter 'netbox' contains unsupported declared settings for the source role: [\"bogus\"]"
     )
+
+
+def test_the_checkout_has_nine_source_adapter_projects() -> None:
+    """`PROJECT_ADAPTER_NAMES` is read from `adapters/`; the tests that loop over it must not loop over nothing."""
+    assert PROJECT_ADAPTER_NAMES == (
+        "aci",
+        "ipfabricsync",
+        "msgraphsync",
+        "nautobot",
+        "netbox",
+        "peeringmanager",
+        "prometheus",
+        "slurpitsync",
+        "webex",
+    )
+
+
+@pytest.mark.parametrize("name", PROJECT_ADAPTER_NAMES)
+def test_the_sync_package_alone_refuses_a_source_adapter_as_a_missing_adapter(name: str) -> None:
+    """Every maintained source adapter left the Sync package (spec 031, T063 to T072).
+
+    Without a registered version of the adapter, the declarations of the Sync package hold none, so
+    a package whose source names it is refused with `missing-adapter`.
+    """
+    data = credential_package_data()
+    data["configuration"]["source"]["name"] = name
+
+    with pytest.raises(CredentialConfigurationError) as caught:
+        validate_package_credentials(package(data), declarations=PackagedDeclarationSource())
+
+    assert str(caught.value) == f"adapter '{name}' has no configuration capability declaration"

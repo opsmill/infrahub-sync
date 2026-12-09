@@ -2,13 +2,26 @@ from __future__ import annotations
 
 from typing import Any
 
-from infrahub_sync.adapters.prometheus import PrometheusModel
+from infrahub_sync.plugin_loader import PluginLoader
+
+# Load model class dynamically at runtime (honor adapters_path, safe fallback)
+try:
+    _loader = PluginLoader.from_env_and_args(adapter_paths=[])
+
+    _spec = "prometheus"
+
+    _ModelBaseClass = _loader.resolve(_spec, default_class_candidates=("Model",))
+except Exception:
+    # Fallback: use DiffSyncModel to avoid import-time failure
+    from diffsync import DiffSyncModel as _FallbackModel
+
+    _ModelBaseClass = _FallbackModel
 
 
 # -------------------------------------------------------
 # Generated file - do not edit.
 # -------------------------------------------------------
-class VirtualizationVMDisk(PrometheusModel):
+class VirtualizationVMDisk(_ModelBaseClass):
     _modelname = "VirtualizationVMDisk"
     _identifiers = ("virtual_machine", "device")
     _attributes = ("rotational",)
@@ -20,7 +33,7 @@ class VirtualizationVMDisk(PrometheusModel):
     local_data: Any | None = None
 
 
-class VirtualizationVMFilesystem(PrometheusModel):
+class VirtualizationVMFilesystem(_ModelBaseClass):
     _modelname = "VirtualizationVMFilesystem"
     _identifiers = ("virtual_machine", "mountpoint")
     _attributes = ("readonly", "fstype", "size_bytes", "device_error", "device")
@@ -36,7 +49,7 @@ class VirtualizationVMFilesystem(PrometheusModel):
     local_data: Any | None = None
 
 
-class VirtualizationVMNetworkInterface(PrometheusModel):
+class VirtualizationVMNetworkInterface(_ModelBaseClass):
     _modelname = "VirtualizationVMNetworkInterface"
     _identifiers = ("virtual_machine", "name")
     _attributes = ("mtu", "mac_address", "carrier", "operational_status", "speed_bps", "duplex")
@@ -53,7 +66,7 @@ class VirtualizationVMNetworkInterface(PrometheusModel):
     local_data: Any | None = None
 
 
-class VirtualizationVirtualMachine(PrometheusModel):
+class VirtualizationVirtualMachine(_ModelBaseClass):
     _modelname = "VirtualizationVirtualMachine"
     _identifiers = ("name",)
     _attributes = (

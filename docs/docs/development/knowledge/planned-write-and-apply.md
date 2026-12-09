@@ -531,7 +531,7 @@ The engine stays free of the store. `Potenda.apply_plan` takes two optional keyw
   `operations_written`: through the end of the plan for a resume that succeeded, through its own
   last marker otherwise.
 
-The CLI-local path and the direct Prefect path pass neither and behave as before.
+A call of `execute_run` that passes neither behaves as before; no route of a deployment makes one since the direct Prefect flow was retired.
 
 The service worker passes `StoreApplyProgressObserver` (`infrahub_sync/service/apply_progress.py`)
 from its apply, `sync` and resume stages. It saves through `record_apply_progress` after 500
@@ -561,8 +561,8 @@ The column stays set for such a run: ending the execution does not stop the work
 still publish its plan and write afterwards, so the absence of a plan does not prove that
 nothing will be written. The rule is checked when a request arrives, so the run becomes resumable
 once its plan is published. Until then `runs resume` answers `409 run-not-resumable`, `verify`
-answers `409 run-execution-conflict` and `approve` answers `409 run-not-approvable`, each
-before reading the plan. The three refusals are recorded in the audit history.
+answers `409 run-execution-conflict`, each before reading the plan. Both refusals are recorded in
+the audit history.
 
 On a resumable run:
 
@@ -603,10 +603,6 @@ On a resumable run:
   the nodes are read is a defect in Sync or in the shape of the data, not an unreachable
   destination: it is not mapped, the `verify` fails, and its failure record names the error class
   only, never the message.
-- `approve` accepts the run as it accepts a run in phase `planned`, so a site that requires approval
-  can resume a run that was never approved, such as a `sync` run. The service checks the run before
-  it reads the plan, and the store checks it again in the conditional update that stores the
-  approval, under the run's row lock. An approval recorded before the interruption stays valid.
 - `reserve_resume` admits a resume in one transaction on the run's locked row, when the latest
   `verify` execution comes after the latest write execution and succeeded and no earlier resume is
   unfinished. It writes a `resume_admissions` row (`run_id`, `resume_number`, `receipt_id`); the
@@ -665,9 +661,11 @@ in full, so a delete-bearing plan is the **ordinary** case, not an exception. Se
 
 ### A note on logging
 
-The code on this path creates its loggers with `structlog.get_logger(__name__)`, as the other
-modules in `infrahub_sync/` do. The one exception is `adapters/msgraphsync.py`, which wraps its
-standard `logging` logger with `structlog`. `infrahub_sync/log.py` delivers each event through the standard
+Sync modules on this path create their loggers with `structlog.get_logger(__name__)`. The Microsoft
+Graph adapter in `adapters/msgraphsync/infrahub_sync_msgraphsync/adapter.py` of
+`opsmill/infrahub-sync-adapters` wraps a standard
+`logging` logger with `structlog.wrap_logger`.
+`infrahub_sync/log.py` delivers each event through the standard
 library's `logging`, so the warning levels described above are `logging` levels, and a handler or
 `caplog` receives each line with its message text.
 

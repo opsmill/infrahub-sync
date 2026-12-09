@@ -1,6 +1,6 @@
 """The v2 ``2.0.2`` examples through ``convert_v2_configuration`` (spec SC-002, research R3).
 
-The 12 examples that read from a bundled adapter and write to Infrahub convert, and each
+The 12 examples that read from a declared adapter and write to Infrahub convert, and each
 package parses and has no error finding, so it registers with no edit. ``custom_adapter`` and
 ``infrahub_to_peering-manager`` are refused with their reasons.
 
@@ -24,6 +24,7 @@ from typing import Any
 import pytest
 import yaml
 
+from infrahub_sync.configuration.capabilities import PACKAGED_DECLARATIONS
 from infrahub_sync.configuration.conversion import ConversionResult, convert_v2_configuration
 from infrahub_sync.configuration.models import parse_configuration_package
 from infrahub_sync.configuration.validation import collect_findings
@@ -54,7 +55,7 @@ CONVERTED = [
 
 REFUSED: dict[str, list[tuple[str, str]]] = {
     "custom_adapter": [
-        ("source.name", "mockdb is not a bundled adapter; the bundled adapters are "),
+        ("source.name", "mockdb is not a registered adapter; the known adapters are "),
         ("source.adapter", "custom adapters are not available in this release (INFP-654, planned for 3.0)"),
     ],
     "infrahub_to_peering-manager": [
@@ -69,7 +70,9 @@ def _load(example: str) -> dict[str, Any]:
 
 def _convert(example: str) -> ConversionResult:
     visible = _ACI_VARIABLES if example == "aci_to_infrahub" else {}
-    return convert_v2_configuration(_load(example), visible, source_url=_PLACEHOLDER_ADDRESS.get(example))
+    return convert_v2_configuration(
+        _load(example), visible, source_url=_PLACEHOLDER_ADDRESS.get(example), declarations=PACKAGED_DECLARATIONS
+    )
 
 
 def test_the_lists_cover_the_14_v2_examples() -> None:
@@ -91,7 +94,9 @@ def test_example_converts_and_its_package_has_no_error_finding(example: str) -> 
     assert result.package["configuration"]["destination"]["name"] == "infrahub"
     errors = [
         finding
-        for finding in collect_findings(parse_configuration_package(copy.deepcopy(dict(result.package))))
+        for finding in collect_findings(
+            parse_configuration_package(copy.deepcopy(dict(result.package))), declarations=PACKAGED_DECLARATIONS
+        )
         if finding.severity == "error"
     ]
     assert errors == []
@@ -153,7 +158,7 @@ def test_example_package_has_no_credentials_block_no_env_reference_and_no_value(
 
 @pytest.mark.parametrize(("example", "reasons"), list(REFUSED.items()), ids=list(REFUSED))
 def test_example_is_refused_with_its_reasons(example: str, reasons: list[tuple[str, str]]) -> None:
-    result = convert_v2_configuration(_load(example), {})
+    result = convert_v2_configuration(_load(example), {}, declarations=PACKAGED_DECLARATIONS)
 
     assert result.package is None
     assert [refusal.location for refusal in result.refusals] == [location for location, _ in reasons]
@@ -163,7 +168,7 @@ def test_example_is_refused_with_its_reasons(example: str, reasons: list[tuple[s
 
 @pytest.mark.parametrize("example", sorted(_PLACEHOLDER_ADDRESS))
 def test_placeholder_address_without_the_flag_is_refused_as_not_absolute(example: str) -> None:
-    result = convert_v2_configuration(_load(example), {})
+    result = convert_v2_configuration(_load(example), {}, declarations=PACKAGED_DECLARATIONS)
 
     assert result.package is None
     assert [refusal.location for refusal in result.refusals] == ["/configuration/source/settings/url"]

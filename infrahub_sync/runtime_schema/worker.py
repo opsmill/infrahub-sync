@@ -7,15 +7,17 @@ disagree with the first, and no generated Python on the path.
 
 The admitted profile is an Infrahub destination — it owns both V3 seams, schema
 discovery and saved-plan writes. A package outside it refuses here, before any schema
-I/O. An installed non-bundled source paired with an Infrahub destination may execute; it
-is admitted, not qualified.
+I/O. The source is the adapter that the run loaded from its registered adapter file, or the
+Infrahub adapter of the Sync package. No class of a run is resolved through the plugin loader
+(spec 031, T073).
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from importlib import import_module
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any, Final, Literal
 
 from infrahub_sync.configuration.capabilities import (
     DestinationSchemaReadError,
@@ -27,7 +29,6 @@ from infrahub_sync.configuration.capabilities import (
 )
 from infrahub_sync.configuration.runtime import effective_destination_branch
 from infrahub_sync.plan.keying import writable_convergence_reason
-from infrahub_sync.plugin_loader import resolve_installed_adapter_class, resolve_installed_model_base
 
 from .domain import normalize_destination_schema
 from .errors import (
@@ -35,6 +36,7 @@ from .errors import (
     DestinationSchemaUnavailableError,
     MissingMappedKindError,
     UnsupportedDestinationProfileError,
+    UnsupportedSourceAdapterError,
     UnwritableConvergenceIdentityError,
 )
 from .models import build_runtime_models
@@ -46,6 +48,7 @@ if TYPE_CHECKING:
     from diffsync import DiffSyncModel
 
     from infrahub_sync import SyncAdapter, SyncConfig, SyncInstance
+    from infrahub_sync.configuration.capabilities import DeclarationSource
     from infrahub_sync.configuration.models import ConfigurationPackage
 
     from .domain import DestinationSchemaSnapshot
@@ -58,6 +61,40 @@ RuntimeModelScope = Literal["destination", "both"]
 STAGE_RUNTIME_MODEL_SCOPE: Mapping[str, RuntimeModelScope | None] = MappingProxyType(
     {"plan": "both", "sync": "both", "apply": "destination", "resume": "destination", "verify": None}
 )
+
+
+# The destination of every run, and the source of a run whose source names it: the Infrahub
+# adapter of the Sync package, imported by its module and class names (spec 031, research R10).
+# An entry point is never read for it, because entry points are read from every directory on the
+# import path, and that path holds the directory of an adapter file.
+REGISTERED_DESTINATION_NAME: Final = "infrahub"
+_REGISTERED_DESTINATION_MODULE: Final = "infrahub_sync.adapters.infrahub"
+_REGISTERED_DESTINATION_ADAPTER: Final = "InfrahubAdapter"
+_REGISTERED_DESTINATION_MODEL: Final = "InfrahubModel"
+# The source adapters of the Sync package, by name: the module, the adapter class and the model base.
+# Only the Infrahub adapter is part of Sync (spec 031, T282).
+_SYNC_SOURCE_CLASSES: Final[Mapping[str, tuple[str, str, str]]] = MappingProxyType(
+    {
+        REGISTERED_DESTINATION_NAME: (
+            _REGISTERED_DESTINATION_MODULE,
+            _REGISTERED_DESTINATION_ADAPTER,
+            _REGISTERED_DESTINATION_MODEL,
+        ),
+    }
+)
+
+
+@dataclass(frozen=True, slots=True)
+class RegisteredSourceClasses:
+    """The two classes that a run loaded from the registered adapter file of its source.
+
+    ``adapter_class`` and ``model_base`` are the classes that the field ``entry`` of the
+    declaration names. The process of the run imported them from the unpacked file
+    (``infrahub_sync.adapter_files.loading``).
+    """
+
+    adapter_class: type[Any]
+    model_base: type[Any]
 
 
 @dataclass(frozen=True, slots=True)
@@ -105,8 +142,9 @@ def mapped_dropdown_choices(
 def planned_dropdown_choices(configuration: Any) -> Mapping[str, Mapping[str, tuple[str, ...]]] | None:
     """The Dropdown choices of a run's runtime model plan, or `None` when the run has none.
 
-    A run without a runtime model plan (a direct Prefect flow run) has no destination schema
-    snapshot, so its plan cannot check Dropdown values (spec 007 research R4).
+    A run without a runtime model plan has no destination schema snapshot, so its plan cannot
+    check Dropdown values (spec 007 research R4). The direct Prefect flow started such runs
+    until it was retired; no route of a deployment starts one now.
     """
     plan = getattr(configuration, "_runtime_models", None)
     if not isinstance(plan, RuntimeModelPlan):
@@ -114,28 +152,31 @@ def planned_dropdown_choices(configuration: Any) -> Mapping[str, Mapping[str, tu
     return plan.dropdown_choices
 
 
-def read_destination_schema_snapshot(package: ConfigurationPackage, branch: str) -> Mapping[str, Any]:
+def read_destination_schema_snapshot(
+    package: ConfigurationPackage, branch: str, *, declarations: DeclarationSource
+) -> Mapping[str, Any]:
     """Read one destination schema snapshot through the declared capability accessor.
 
     The worker's single schema read, and the only place a registered run performs schema
-    I/O. Tests replace this module attribute to inject a snapshot.
+    I/O. Tests replace this module attribute to inject a snapshot. ``declarations`` gives the
+    declaration of the destination adapter.
 
     Raises:
         UnsupportedDestinationProfileError: the destination declares no schema accessor.
         DestinationSchemaReadError: the accessor's own typed read failure.
     """
-    accessor = _require_admitted_destination(package.configuration).destination_schema_accessor
+    accessor = _require_admitted_destination(package.configuration, declarations).destination_schema_accessor
     if accessor is None:  # pragma: no cover - the admission check already refused this
         msg = "destination declares no schema accessor"
         raise UnsupportedDestinationProfileError(msg)
     return accessor(package, branch)
 
 
-def _require_admitted_destination(configuration: SyncConfig) -> Any:
+def _require_admitted_destination(configuration: SyncConfig, declarations: DeclarationSource) -> Any:
     """Return the destination's declaration, refusing a destination outside the profile."""
     name = configuration.destination.name
     try:
-        capabilities = get_adapter_capabilities(name)
+        capabilities = get_adapter_capabilities(name, declarations=declarations)
     except _UnknownAdapterCapabilitiesError:
         msg = (
             f"destination adapter {name!r} is outside the supported runtime-model profile: "
@@ -159,18 +200,71 @@ def _require_mapped_kinds(configuration: SyncConfig, snapshot_kinds: Mapping[str
         raise MissingMappedKindError(msg)
 
 
-def build_runtime_model_plan(
+def _infrahub_classes() -> tuple[type[Any], type[Any]]:
+    """Return the adapter class and the model base of the Infrahub adapter of the Sync package."""
+    module = import_module(_REGISTERED_DESTINATION_MODULE)
+    return getattr(module, _REGISTERED_DESTINATION_ADAPTER), getattr(module, _REGISTERED_DESTINATION_MODEL)
+
+
+def _registered_destination_classes(adapter: SyncAdapter) -> tuple[type[Any], type[Any]]:
+    """Return the classes of the destination: the Infrahub adapter of the Sync package.
+
+    Raises:
+        UnsupportedDestinationProfileError: the destination is not the Infrahub adapter, or the
+            package sets ``destination.adapter``.
+    """
+    if adapter.name != REGISTERED_DESTINATION_NAME or adapter.adapter:
+        msg = (
+            f"destination adapter {adapter.name!r} is outside the supported runtime-model profile: "
+            "a run writes through the Infrahub adapter of Sync, "
+            "and the package must not set destination.adapter"
+        )
+        raise UnsupportedDestinationProfileError(msg)
+    return _infrahub_classes()
+
+
+def _source_classes_of_sync(adapter: SyncAdapter) -> tuple[type[Any], type[Any]]:
+    """Return the classes of a source adapter that is part of Sync: ``infrahub``.
+
+    Every other source adapter is a registered adapter file, which the run loaded before it builds
+    its models (``infrahub_sync.adapter_files.loading``).
+
+    Raises:
+        UnsupportedSourceAdapterError: the source is not an adapter of the Sync package, or the
+            package sets ``source.adapter``.
+    """
+    names = _SYNC_SOURCE_CLASSES.get(adapter.name)
+    if names is None or adapter.adapter:
+        msg = (
+            f"source adapter {adapter.name!r} is not part of Sync, and the run loaded no registered adapter file for it"
+        )
+        raise UnsupportedSourceAdapterError(msg)
+    module_name, adapter_class, model_base = names
+    module = import_module(module_name)
+    return getattr(module, adapter_class), getattr(module, model_base)
+
+
+def build_runtime_model_plan(  # pylint: disable=too-many-arguments,too-many-locals
     *,
     package: ConfigurationPackage,
     instance: SyncInstance,
     run_branch: str | None,
     scope: RuntimeModelScope,
+    declarations: DeclarationSource,
+    registered_source: RegisteredSourceClasses | None = None,
 ) -> RuntimeModelPlan:
     """Build one registered run's adapter classes, model classes, and schema fingerprint.
 
     ``scope`` is what the stage will construct: ``"both"`` for plan and sync, and
     ``"destination"`` for a saved-plan apply, which builds and resolves nothing for the
-    source. Whatever the scope covers comes from one schema read.
+    source. Whatever the scope covers comes from one schema read. ``declarations`` gives the
+    declaration of the destination adapter.
+
+    ``registered_source`` holds the classes that the run loaded from the registered adapter file
+    of its source. Without it, the source must be the Infrahub adapter of the Sync package. The
+    destination is the Infrahub adapter of the Sync package. Both Infrahub classes are imported
+    by their module and class names, never through an entry point or the plugin loader (spec 031,
+    research R10).
 
     Raises:
         UnsupportedDestinationProfileError: the destination is outside the admitted
@@ -185,19 +279,28 @@ def build_runtime_model_plan(
         MissingMappedKindError: a plan or sync schema declares no kind for a configured
             mapping. Apply preserves that absence in its live fingerprint so the retained
             plan guard can classify it as schema drift.
-        PluginLoadError: an installed adapter class or model base does not resolve.
+        UnsupportedSourceAdapterError: a plan or sync has no ``registered_source`` and its
+            source is not the Infrahub adapter; raised before any schema I/O.
     """
-    _require_admitted_destination(instance)
+    _require_admitted_destination(instance, declarations)
+    destination_class, destination_base = _registered_destination_classes(instance.destination)
+    source_classes: tuple[type[Any], type[Any]] | None = None
+    if scope == "both":
+        source_classes = (
+            _source_classes_of_sync(instance.source)
+            if registered_source is None
+            else (registered_source.adapter_class, registered_source.model_base)
+        )
     branch = effective_destination_branch(instance.destination.settings, run_branch)
     try:
         if package.configuration.destination.credential is None:
-            raw = read_destination_schema_snapshot(package, branch)
+            raw = read_destination_schema_snapshot(package, branch, declarations=declarations)
         else:
             # The destination names a stored credential: the read takes the token that
             # `resolve_runtime_instance` wrote into the instance from the released values.
             released = (instance.destination.settings or {}).get("token")
             with destination_token(released if isinstance(released, str) else None):
-                raw = read_destination_schema_snapshot(package, branch)
+                raw = read_destination_schema_snapshot(package, branch, declarations=declarations)
     except DestinationSchemaReadError as exc:
         if exc.reason == "nobranch":
             raise DestinationBranchNotFoundError(branch=branch) from None
@@ -224,21 +327,19 @@ def build_runtime_model_plan(
                 msg = f"destination kind {mapping.name!r}: {reason}"
                 raise UnwritableConvergenceIdentityError(msg)
 
-    def side(adapter: SyncAdapter) -> RuntimeSideModels:
-        return RuntimeSideModels(
-            adapter_class=resolve_installed_adapter_class(adapter),
-            models=build_runtime_models(
-                snapshot=snapshot,
-                configuration=instance,
-                model_base=resolve_installed_model_base(adapter),
-            ),
-        )
+    def models(model_base: type[Any]) -> Mapping[str, type[DiffSyncModel]]:
+        return build_runtime_models(snapshot=snapshot, configuration=instance, model_base=model_base)
 
+    destination = RuntimeSideModels(adapter_class=destination_class, models=models(destination_base))
+    source: RuntimeSideModels | None = None
+    if source_classes is not None:
+        source_class, source_base = source_classes
+        source = RuntimeSideModels(adapter_class=source_class, models=models(source_base))
     return RuntimeModelPlan(
         branch=branch,
         schema_fingerprint=schema_fingerprint,
-        destination=side(instance.destination),
-        source=side(instance.source) if scope == "both" else None,
+        destination=destination,
+        source=source,
         generic_peers=snapshot.generic_peers,
         dropdown_choices=mapped_dropdown_choices(snapshot, instance),
     )

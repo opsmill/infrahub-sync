@@ -8,7 +8,7 @@ goes away when the stage ends.
 from __future__ import annotations
 
 import os
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
@@ -31,6 +31,9 @@ from tests.service.execution_fixtures import append_execution, bind_granting_gua
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
+
+# NetBox is only the example source here; the loading step is not under test (tests/conftest.py).
+pytestmark = pytest.mark.usefixtures("netbox_runs_without_adapter_row")
 
 WORKER_ID = "3f6b1c2e-52b6-4f1a-9d7c-8a1c0e5b4d21"
 SYNC_NAME_FOR_DIAGNOSTIC = "inventory"
@@ -80,7 +83,7 @@ def _product_run(cache: Path, run_id: str, *, operation: str = "plan") -> Any:  
             registry_version=version.registry_version,
             package_checksum=version.package_checksum,
             actor="owner",
-            started_at=datetime.now(timezone.utc),
+            started_at=datetime.now(UTC),
             phase="accepted",
             summary={"sync_name": "inventory"},
         )
@@ -99,7 +102,7 @@ def _binding(projection: Any, run_id: str) -> tuple[str, int, str]:  # noqa: ANN
 def claimed(monkeypatch: pytest.MonkeyPatch) -> None:
     """Give the flow one real durable claim without a Prefect runtime."""
 
-    def claim(projection: Any, run_id: str) -> tuple[str, str]:  # noqa: ANN401
+    def claim(projection: Any, run_id: str, _stage: str) -> tuple[str, str]:  # noqa: ANN401
         flow_run_id = str(uuid5(NAMESPACE_URL, run_id))
         run = projection.lookup_run(run_id).value
         if run is not None and not any(link.flow_run_id == flow_run_id for link in run.prefect_executions):

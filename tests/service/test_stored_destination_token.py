@@ -21,6 +21,10 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
+from infrahub_sync.account_roles import Role
+from infrahub_sync.configuration.capabilities import PACKAGED_DECLARATIONS
+from tests.declaration_sources import use_adapter_code
+
 pytest.importorskip("fastapi")
 pytest.importorskip("prefect")
 pytest.importorskip("cryptography")
@@ -28,9 +32,8 @@ pytest.importorskip("cryptography")
 from fastapi.testclient import TestClient
 
 from infrahub_sync.configuration import capabilities as capabilities_module
-from infrahub_sync.configuration import parse_configuration_package, schema_validation
+from infrahub_sync.configuration import parse_configuration_package
 from infrahub_sync.configuration.capabilities import (
-    BUILTIN_ADAPTER_CAPABILITIES,
     DestinationSchemaReadError,
     destination_token,
 )
@@ -91,7 +94,7 @@ class Reads:
         self.fail_with_the_token = False
         self.refuse_with_the_token = False
 
-    def accessor(self, package: ConfigurationPackage, branch: str) -> dict[str, Any]:
+    def accessor(self, package: ConfigurationPackage, branch: str, **_declarations: object) -> dict[str, Any]:
         """Build the client settings as the Infrahub accessor does, and answer a fixed snapshot."""
         _, sdk_config = capabilities_module._resolved_client_settings(package, branch)
         token = sdk_config["api_token"]
@@ -112,11 +115,9 @@ class Reads:
 def reads(monkeypatch: pytest.MonkeyPatch) -> Reads:
     """Replace the request of the Infrahub schema read; the settings of the read stay the product's own."""
     spy = Reads()
-    table = dict(BUILTIN_ADAPTER_CAPABILITIES)
-    table["infrahub"] = replace(
-        table["infrahub"], destination_schema_accessor=spy.accessor, destination_access_accessor=None
+    use_adapter_code(
+        monkeypatch, "infrahub", destination_schema_accessor=spy.accessor, destination_access_accessor=None
     )
-    monkeypatch.setattr(schema_validation, "BUILTIN_ADAPTER_CAPABILITIES", table)
     return spy
 
 
@@ -143,7 +144,12 @@ class Validation:
 
 @pytest.fixture
 def validation(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Validation:
-    return Validation(build_account_api(tmp_path, monkeypatch, credential_key=TEST_ENCRYPTION_KEY), tmp_path)
+    return Validation(
+        build_account_api(
+            tmp_path, monkeypatch, credential_key=TEST_ENCRYPTION_KEY, alice_roles=(Role.CONFIGURATION_MANAGER,)
+        ),
+        tmp_path,
+    )
 
 
 def _codes(response: Response) -> list[str]:
@@ -250,7 +256,12 @@ def test_validation_without_an_encryption_key_is_a_finding(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, reads: Reads
 ) -> None:
     # The version is registered by an API that holds the key; the API that validates holds none.
-    with_key = Validation(build_account_api(tmp_path, monkeypatch, credential_key=TEST_ENCRYPTION_KEY), tmp_path)
+    with_key = Validation(
+        build_account_api(
+            tmp_path, monkeypatch, credential_key=TEST_ENCRYPTION_KEY, alice_roles=(Role.CONFIGURATION_MANAGER,)
+        ),
+        tmp_path,
+    )
     without_key = _without_a_key(with_key)
 
     response = without_key.validate()
@@ -337,7 +348,7 @@ def test_the_worker_reads_the_schema_with_the_token_released_to_its_run(
 ) -> None:
     seen: list[str] = []
 
-    def read(package: ConfigurationPackage, branch: str) -> dict[str, Any]:
+    def read(package: ConfigurationPackage, branch: str, **_declarations: object) -> dict[str, Any]:
         _, sdk_config = capabilities_module._resolved_client_settings(package, branch)
         seen.append(_digest(sdk_config["api_token"]))
         return SNAPSHOT
@@ -349,9 +360,12 @@ def test_the_worker_reads_the_schema_with_the_token_released_to_its_run(
         directory=str(tmp_path),
         resolve_source_credentials=False,
         released={"destination": {"token": DESTINATION_TOKEN}},
+        declarations=PACKAGED_DECLARATIONS,
     )
 
-    build_runtime_model_plan(package=package, instance=instance, run_branch=None, scope="destination")
+    build_runtime_model_plan(
+        package=package, instance=instance, run_branch=None, scope="destination", declarations=PACKAGED_DECLARATIONS
+    )
 
     assert seen == [_digest(DESTINATION_TOKEN)]
     assert REDACTED not in seen

@@ -14,7 +14,7 @@ schema, because the schedule list reads every schedule of the database.
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta, timezone
 from hashlib import sha256
 from threading import Barrier
 from typing import TYPE_CHECKING, Any
@@ -56,7 +56,9 @@ from infrahub_sync.product_store import (
     ScheduleRecord,
     ScheduleTransitionError,
 )
+from infrahub_sync.product_store.models import ADAPTER_REFUSAL_FAILURE_TYPE
 from infrahub_sync.product_store.store import FileArtifactStore, PostgreSQLRunStore, SQLiteRunStore
+from tests.helpers.write_account import write_account
 from tests.product_store.postgresql_isolation import isolated_schema_fixture
 from tests.product_store.test_contract import _named_configuration_package, _with_named_credentials
 
@@ -66,10 +68,10 @@ if TYPE_CHECKING:
 
     from tests.product_store.postgresql_isolation import IsolatedSchema
 
-_OWNER = "operator@example.com"
+_OWNER_NAME = "operator"
 _WORKER_ID = "3d6c1f2a-8b4e-4c7d-9e0f-1a2b3c4d5e6f"
-_CREATED_AT = datetime(2026, 11, 17, 9, tzinfo=timezone.utc)
-_FIRST_START = datetime(2026, 11, 18, 2, tzinfo=timezone.utc)
+_CREATED_AT = datetime(2026, 11, 17, 9, tzinfo=UTC)
+_FIRST_START = datetime(2026, 11, 18, 2, tzinfo=UTC)
 _DAY = timedelta(days=1)
 
 
@@ -100,6 +102,9 @@ def projection(request: pytest.FixtureRequest, tmp_path: Path) -> Iterator[Produ
 
 def _schedule(projection: ProductProjection, **overrides: object) -> ScheduleRecord:
     """Build a schedule of a newly registered configuration; nothing is stored for the schedule."""
+    owner = projection.lookup_account_by_name(_OWNER_NAME)
+    if owner is None:
+        owner = projection.create_account(name=_OWNER_NAME, password_hash=None)
     values: dict[str, object] = {
         "schedule_id": f"s-{uuid4().hex}",
         "name": f"nightly-{uuid4().hex[:8]}",
@@ -107,7 +112,7 @@ def _schedule(projection: ProductProjection, **overrides: object) -> ScheduleRec
         "cron": "0 2 * * *",
         "write_target": "default-branch",
         "state": "active",
-        "owner": _OWNER,
+        "owner": owner.account_id,
         "created_at": _CREATED_AT,
         "updated_at": _CREATED_AT,
     }
@@ -248,6 +253,7 @@ def _end(  # noqa: PLR0913 - the verdict of one execution.
     run_outcome: str = "failed",
     release_write_admission: bool = False,
     at: datetime = _FIRST_START + timedelta(minutes=5),
+    results: dict[str, Any] | None = None,
 ) -> None:
     assert projection.commit_claimed_execution(
         run_id,
@@ -261,7 +267,7 @@ def _end(  # noqa: PLR0913 - the verdict of one execution.
             outcome=run_outcome,
             finished_at=at,
             summary={},
-            results={},
+            results=results or {},
             release_write_admission=release_write_admission,
         ),
     )
@@ -450,14 +456,13 @@ _ACTIVE = {"state": "active", "state_reason": None}
     [
         pytest.param([{"state": "paused"}, _ACTIVE], id="pause-then-resume"),
         pytest.param([_STOPPED, _ACTIVE], id="stop-then-resume"),
-        pytest.param([{"state": "stopped", "state_reason": "approval-required"}, _ACTIVE], id="approval-stop"),
         pytest.param([{"state": "deleted"}], id="delete-active"),
         pytest.param([{"state": "paused"}, {"state": "deleted"}], id="delete-paused"),
         pytest.param([_STOPPED, {"state": "deleted", "state_reason": None}], id="delete-stopped"),
         # A resume of a paused schedule whose reason to stop holds stops it in one write.
         pytest.param([{"state": "paused"}, _STOPPED], id="paused-to-stopped"),
         pytest.param(
-            [_STOPPED, {"state": "stopped", "state_reason": "approval-required"}], id="stopped-with-another-reason"
+            [_STOPPED, {"state": "stopped", "state_reason": "repeated-failures"}], id="stopped-with-another-reason"
         ),
     ],
 )
@@ -493,17 +498,17 @@ def test_a_state_transition_outside_the_data_model_is_refused(
 def test_a_paused_schedule_is_stopped_with_its_event_in_one_write(projection: ProductProjection) -> None:
     schedule = projection.update_schedule(_changed(_created(projection), state="paused", updated_at=_FIRST_START))
     stopped_at = _FIRST_START + timedelta(minutes=1)
-    event = _start_event(schedule, _FIRST_START, outcome="approval-required").model_copy(
+    event = _start_event(schedule, _FIRST_START, outcome="owner-not-found").model_copy(
         update={"event_type": "infrahub_sync.schedule.stopped", "details": None}
     )
 
     stored = projection.update_schedule(
-        _changed(schedule, state="stopped", state_reason="approval-required", updated_at=stopped_at),
+        _changed(schedule, state="stopped", state_reason="owner-not-found", updated_at=stopped_at),
         expected_updated_at=_FIRST_START,
         events=(event,),
     )
 
-    assert (stored.state, stored.state_reason, stored.updated_at) == ("stopped", "approval-required", stopped_at)
+    assert (stored.state, stored.state_reason, stored.updated_at) == ("stopped", "owner-not-found", stopped_at)
     assert [item.event_id for item in _schedule_events(projection, schedule)] == [event.event_id]
 
 
@@ -524,12 +529,12 @@ def test_a_copy_that_the_model_refuses_is_not_stored_without_secrets(
 def test_a_schedule_stopped_again_for_another_reason_starts_counting_failures_from_zero_when_active(
     projection: ProductProjection,
 ) -> None:
-    """A stop for repeated failures, then for approval, then a change that makes it active: the count starts again."""
+    """A stop for repeated failures, then for the owner, then a change that makes it active: the count starts again."""
     schedule = _created(projection)
     _failed_runs(projection, schedule, 5)
     stopped = _stored(projection, schedule.schedule_id)
     assert (stopped.state_reason, stopped.consecutive_failures) == ("repeated-failures", 5)
-    relabelled = projection.update_schedule(_changed(stopped, state_reason="approval-required"))
+    relabelled = projection.update_schedule(_changed(stopped, state_reason="owner-not-found"))
 
     active = projection.update_schedule(_changed(relabelled, state="active", state_reason=None))
 
@@ -576,7 +581,12 @@ def test_an_admitted_start_writes_the_run_its_receipt_its_admission_and_its_clai
         schedule.schedule_id,
         _FIRST_START,
     )
-    assert (run.actor, run.config_id, run.registry_version, run.phase) == (_OWNER, schedule.config_id, 1, "accepted")
+    assert (run.actor, run.config_id, run.registry_version, run.phase) == (
+        schedule.owner,
+        schedule.config_id,
+        1,
+        "accepted",
+    )
     (link,) = run.prefect_executions
     assert (link.flow_run_id, link.purpose, link.attempt) == (f"flow-{run.run_id}", "sync", 1)
     assert (link.claiming_worker_id, link.claimed_at) == (_WORKER_ID, _FIRST_START + timedelta(seconds=1))
@@ -585,27 +595,27 @@ def test_an_admitted_start_writes_the_run_its_receipt_its_admission_and_its_clai
     assert receipt is not None
     assert (receipt.resource_kind, receipt.actor, receipt.state, receipt.run_id) == (
         "run",
-        _OWNER,
+        schedule.owner,
         "accepted",
         run.run_id,
     )
     assert (
         receipt.key_digest == sha256(f"schedule:{schedule.schedule_id}:{_FIRST_START.isoformat()}".encode()).hexdigest()
     )
-    assert projection.lookup_mutation(_OWNER, receipt.key_digest).value == receipt
+    assert projection.lookup_mutation(schedule.owner, receipt.key_digest).value == receipt
     assert [item.event_id for item in _schedule_events(projection, schedule)] == [missed.event_id]
     # The run holds its one write admission: an apply of a person on it is refused.
-    refused, _created_now = projection.reserve_mutation(_apply_receipt(run.run_id), admit_write=True)
+    refused, _created_now = projection.reserve_mutation(_apply_receipt(projection, run.run_id), admit_write=True)
     assert refused.response_body is not None
     assert refused.response_body["error"]["code"] == "run-execution-conflict"
     # The worker that admitted the start owns the execution, and commits its verdict.
     _end(projection, run.run_id, state="completed", outcome="succeeded", phase="applied", run_outcome="applied")
 
 
-def _apply_receipt(run_id: str) -> MutationReceipt:
+def _apply_receipt(projection: ProductProjection, run_id: str) -> MutationReceipt:
     return MutationReceipt(
         receipt_id=f"apply.{run_id}",
-        actor=_OWNER,
+        actor=write_account(projection),
         key_digest=sha256(f"apply:{run_id}".encode()).hexdigest(),
         operation="apply",
         target_run_id=run_id,
@@ -798,21 +808,23 @@ def test_any_other_decision_on_the_waiting_start_ends_the_wait(projection: Produ
         _skip(projection, schedule, _FIRST_START, cause="queued")
 
 
-def test_a_start_refused_for_approval_stops_the_schedule_in_the_admission(projection: ProductProjection) -> None:
-    """The worker's check of research R6: the start creates no run, and the schedule stops with its events."""
+def test_a_start_refused_for_its_owner_stops_the_schedule_in_the_admission(projection: ProductProjection) -> None:
+    """The worker's check of the owner: the start creates no run, and the schedule stops with its events."""
     schedule = _created(projection, overlap_policy="queue", prefect_synced=True)
     _skip(projection, schedule, _FIRST_START, cause="queued")
+    # An administrator disables the owner's account while a start waits.
+    assert projection.disable_account(schedule.owner)
     start = _FIRST_START + _DAY
-    skipped = _start_event(schedule, start, outcome="skipped-approval-required")
-    stopped = _start_event(schedule, start, outcome="approval-required").model_copy(
+    skipped = _start_event(schedule, start, outcome="skipped-owner-not-found")
+    stopped = _start_event(schedule, start, outcome="owner-not-found").model_copy(
         update={"event_type": "infrahub_sync.schedule.stopped", "details": None}
     )
 
-    result = _skip(projection, schedule, start, cause="approval-required", events=(skipped, stopped))
+    result = _skip(projection, schedule, start, cause="owner-not-found", events=(skipped, stopped))
 
-    assert (result.started, result.cause) == (False, "approval-required")
+    assert (result.started, result.cause) == (False, "owner-not-found")
     stored = _stored(projection, schedule.schedule_id)
-    assert (stored.state, stored.state_reason, stored.prefect_synced) == ("stopped", "approval-required", False)
+    assert (stored.state, stored.state_reason, stored.prefect_synced) == ("stopped", "owner-not-found", False)
     assert (stored.waiting_start_at, stored.last_start_at) == (None, start)
     assert stored.updated_at == start + timedelta(seconds=1)
     assert projection.list_runs(RunFilters(schedule_id=schedule.schedule_id)).items == ()
@@ -1242,9 +1254,9 @@ def test_the_fifth_failed_run_in_a_row_stops_the_schedule_with_its_event(project
         "repeated-failures",
         run_ids[-1],
     )
-    assert (event.actor, event.operation, event.details) == (_OWNER, SCHEDULE_START_OPERATION, None)
+    assert (event.actor, event.operation, event.details) == (schedule.owner, SCHEDULE_START_OPERATION, None)
     assert set(event.related) == {
-        RelatedResource(kind="account", id=_OWNER),
+        RelatedResource(kind="account", id=schedule.owner),
         RelatedResource(kind="config", id=schedule.config_id),
         RelatedResource(kind="config_version", id=f"{schedule.config_id}@1"),
         RelatedResource(kind="schedule", id=schedule.schedule_id),
@@ -1316,6 +1328,110 @@ def test_the_end_of_a_scheduled_run_sets_the_count_of_failed_runs(
     assert (stored.consecutive_failures, stored.state) == (expected, "active")
 
 
+def _plan_runs(projection: ProductProjection, schedule: ScheduleRecord, count: int, *, first: int = 0) -> list[str]:
+    """Admit ``count`` starts of a plan schedule, one a day; each run's ``plan`` stays open."""
+    run_ids: list[str] = []
+    for index in range(first, first + count):
+        start = _FIRST_START + index * _DAY
+        result = _admit(projection, schedule, start, run=_scheduled_run(projection, schedule, start, operation="plan"))
+        assert result.run_id is not None
+        run_ids.append(result.run_id)
+    return run_ids
+
+
+def test_failed_runs_of_a_plan_schedule_count_and_stop_it(projection: ProductProjection) -> None:
+    schedule = _created(projection, operation="plan", write_target=None)
+
+    for run_id in _plan_runs(projection, schedule, MAX_CONSECUTIVE_FAILURES - 1):
+        _end(projection, run_id)
+    assert _stored(projection, schedule.schedule_id).consecutive_failures == MAX_CONSECUTIVE_FAILURES - 1
+    (succeeded,) = _plan_runs(projection, schedule, 1, first=MAX_CONSECUTIVE_FAILURES - 1)
+    _end(projection, succeeded, state="completed", outcome="succeeded", phase="planned", run_outcome="planned")
+    assert _stored(projection, schedule.schedule_id).consecutive_failures == 0
+
+    for run_id in _plan_runs(projection, schedule, MAX_CONSECUTIVE_FAILURES, first=MAX_CONSECUTIVE_FAILURES):
+        _end(projection, run_id)
+
+    stopped = _stored(projection, schedule.schedule_id)
+    assert (stopped.state, stopped.state_reason, stopped.consecutive_failures) == (
+        "stopped",
+        "repeated-failures",
+        MAX_CONSECUTIVE_FAILURES,
+    )
+
+
+def _adapter_refusal(run_id: str, *, flow_run_id: str | None = None) -> dict[str, Any]:
+    """Return the results of a ``sync`` refused for its adapter, as the worker records them (spec 031)."""
+    return {
+        "sync_failure": {
+            "failure_type": ADAPTER_REFUSAL_FAILURE_TYPE,
+            "reason": "adapter-not-installed",
+            "adapter": {"name": "netbox", "version": None},
+            "flow_run_id": flow_run_id or f"flow-{run_id}",
+        }
+    }
+
+
+def _refused_runs(projection: ProductProjection, schedule: ScheduleRecord, count: int, *, first: int) -> list[str]:
+    """Admit ``count`` starts of the schedule, one a day, and end each ``sync`` as refused for its adapter."""
+    run_ids: list[str] = []
+    for index in range(first, first + count):
+        result = _admit(projection, schedule, _FIRST_START + index * _DAY)
+        run_id = result.run_id or ""
+        _end(projection, run_id, results=_adapter_refusal(run_id))
+        run_ids.append(run_id)
+    return run_ids
+
+
+def test_a_run_refused_for_its_adapter_neither_counts_nor_sets_the_count_to_zero(
+    projection: ProductProjection,
+) -> None:
+    """A refused run is skipped over: the count keeps its value (spec 031, decision of 2026-11-26)."""
+    schedule = _created(projection)
+    _failed_runs(projection, schedule, 2)
+
+    refused = _refused_runs(projection, schedule, MAX_CONSECUTIVE_FAILURES, first=2)
+
+    stored = _stored(projection, schedule.schedule_id)
+    assert (stored.state, stored.state_reason, stored.consecutive_failures) == ("active", None, 2)
+    assert _schedule_events(projection, schedule) == ()
+    # Each refused run is still in the run list, with its outcome and its failure record.
+    listed = {run.run_id: run for run in projection.list_runs(RunFilters(schedule_id=schedule.schedule_id)).items}
+    for run_id in refused:
+        assert listed[run_id].outcome == "failed"
+        assert listed[run_id].results["sync_failure"]["failure_type"] == ADAPTER_REFUSAL_FAILURE_TYPE
+
+
+def test_failed_runs_on_both_sides_of_a_refused_run_stop_the_schedule(projection: ProductProjection) -> None:
+    schedule = _created(projection)
+    _failed_runs(projection, schedule, MAX_CONSECUTIVE_FAILURES - 1)
+    _refused_runs(projection, schedule, 1, first=MAX_CONSECUTIVE_FAILURES - 1)
+    assert _stored(projection, schedule.schedule_id).consecutive_failures == MAX_CONSECUTIVE_FAILURES - 1
+
+    (last,) = _failed_runs(projection, schedule, 1, first=MAX_CONSECUTIVE_FAILURES)
+
+    stopped = _stored(projection, schedule.schedule_id)
+    assert (stopped.state, stopped.state_reason, stopped.consecutive_failures) == (
+        "stopped",
+        "repeated-failures",
+        MAX_CONSECUTIVE_FAILURES,
+    )
+    (event,) = _schedule_events(projection, schedule)
+    assert event.run_id == last
+
+
+def test_a_refusal_record_of_another_execution_does_not_skip_the_run(projection: ProductProjection) -> None:
+    """The results of a run are merged, so only a record that names the ending execution skips it."""
+    schedule = _created(projection)
+    _failed_runs(projection, schedule, 2)
+    result = _admit(projection, schedule, _FIRST_START + 2 * _DAY)
+    run_id = result.run_id or ""
+
+    _end(projection, run_id, results=_adapter_refusal(run_id, flow_run_id="flow-an-earlier-execution"))
+
+    assert _stored(projection, schedule.schedule_id).consecutive_failures == 3
+
+
 def test_an_interrupted_scheduled_run_counts_as_failed(projection: ProductProjection) -> None:
     schedule = _created(projection)
     run_ids = _failed_runs(projection, schedule, MAX_CONSECUTIVE_FAILURES - 1)
@@ -1377,7 +1493,7 @@ def _run_with_automatic_resumes(projection: ProductProjection, schedule: Schedul
     run = _scheduled_run(projection, schedule, _RESUMED_START)
     sync = f"flow-{run.run_id}"
     # A worker claims only an execution submitted recently, so the links are submitted now.
-    submitted_at = datetime.now(timezone.utc)
+    submitted_at = datetime.now(UTC)
     links = (
         PrefectExecutionLink(flow_run_id=sync, purpose="sync", attempt=1, submitted_at=submitted_at),
         *(
@@ -1387,9 +1503,13 @@ def _run_with_automatic_resumes(projection: ProductProjection, schedule: Schedul
             for attempt in range(1, resumes + 1)
         ),
     )
-    stored = run.model_copy(update={"prefect_executions": links})
+    # These historical executions already crossed their claim boundary. The
+    # schedule counter tests below exercise their terminal transitions.
+    claimed = tuple(
+        link.model_copy(update={"claimed_at": submitted_at, "claiming_worker_id": _WORKER_ID}) for link in links
+    )
+    stored = run.model_copy(update={"prefect_executions": claimed})
     projection.create_run(stored)
-    assert projection.claim_execution(run.run_id, sync, worker_id=_WORKER_ID)
     return stored
 
 
@@ -1437,7 +1557,6 @@ def _move_to_resuming(projection: ProductProjection, run_id: str, flow_run_id: s
 
 def _end_resume(projection: ProductProjection, run_id: str, resume: str, *, applied: bool, at: datetime) -> None:
     """End the automatic resume ``resume`` as its worker does: applied, or failed."""
-    assert projection.claim_execution(run_id, resume, worker_id=_WORKER_ID)
     assert projection.commit_claimed_execution(
         run_id,
         resume,
@@ -1545,7 +1664,6 @@ def test_a_chain_of_automatic_resumes_counts_once_when_the_last_one_ends(project
     first, second = f"{sync}-resume-1", f"{sync}-resume-2"
     _interrupt_with_row(projection, run.run_id, sync, _INTERRUPTED_AT)
     _move_to_resuming(projection, run.run_id, sync, first, _INTERRUPTED_AT)
-    assert projection.claim_execution(run.run_id, first, worker_id=_WORKER_ID)
 
     _interrupt_with_row(projection, run.run_id, first, _INTERRUPTED_AT + timedelta(minutes=5))
     while_waiting = _failures_of(projection, schedule)
@@ -1564,7 +1682,6 @@ def test_a_chain_left_interrupted_counts_one_failed_run(projection: ProductProje
     sync, first = f"flow-{run.run_id}", f"flow-{run.run_id}-resume-1"
     _interrupt_with_row(projection, run.run_id, sync, _INTERRUPTED_AT)
     _move_to_resuming(projection, run.run_id, sync, first, _INTERRUPTED_AT)
-    assert projection.claim_execution(run.run_id, first, worker_id=_WORKER_ID)
     at = _INTERRUPTED_AT + timedelta(minutes=5)
 
     if ends == "inserted-ended":
@@ -1598,7 +1715,7 @@ def test_a_scheduled_run_that_a_person_cancelled_does_not_change_the_count(proje
     flow_run_id = f"flow-{run_id}"
     at = _FIRST_START + 5 * _DAY + timedelta(minutes=1)
     cancel = MutationReceipt.model_validate(
-        {**_apply_receipt(run_id).model_dump(), "receipt_id": f"cancel.{run_id}", "operation": "cancel"}
+        {**_apply_receipt(projection, run_id).model_dump(), "receipt_id": f"cancel.{run_id}", "operation": "cancel"}
     )
     projection.reserve_mutation(cancel)
     assert projection.claim_mutation(cancel.receipt_id)
@@ -1656,7 +1773,7 @@ def test_a_stage_that_a_person_starts_on_a_scheduled_run_does_not_change_the_cou
         run_outcome="left-out-review-required",
         release_write_admission=True,
     )
-    apply = _apply_receipt(run_id)
+    apply = _apply_receipt(projection, run_id)
     reserved, _created_now = projection.reserve_mutation(apply, admit_write=True)
     assert reserved.state != "accepted"
     link = PrefectExecutionLink(flow_run_id="flow-apply", purpose="apply", attempt=1, submitted_at=_FIRST_START + _DAY)
@@ -1702,7 +1819,7 @@ def _manual_run(
         }
     )
     receipt = MutationReceipt.model_validate(
-        {**_apply_receipt(run.run_id).model_dump(), "receipt_id": f"plan.{run.run_id}", "operation": "plan"}
+        {**_apply_receipt(projection, run.run_id).model_dump(), "receipt_id": f"plan.{run.run_id}", "operation": "plan"}
     )
     reserved, created = projection.reserve_mutation(receipt, run=run)
     assert created
@@ -1778,14 +1895,18 @@ def test_an_unresolved_receipt_of_a_stage_counts_only_while_it_is_younger_than_t
 
 def test_an_unresolved_receipt_that_starts_no_stage_does_not_count(projection: ProductProjection) -> None:
     schedule = _created(projection)
-    run, receipt = _manual_run(projection, schedule, "approve")
+    run, receipt = _manual_run(projection, schedule, "cancel")
     flow_run_id = _submitted(projection, run, receipt)
     assert projection.claim_execution(run.run_id, flow_run_id, worker_id=_WORKER_ID, claimed_at=_FIRST_START)
     _end_plan(projection, run.run_id, flow_run_id)
-    approve = MutationReceipt.model_validate(
-        {**_apply_receipt(run.run_id).model_dump(), "receipt_id": f"approve.{run.run_id}", "operation": "approve"}
+    cancel = MutationReceipt.model_validate(
+        {
+            **_apply_receipt(projection, run.run_id).model_dump(),
+            "receipt_id": f"cancel.{run.run_id}",
+            "operation": "cancel",
+        }
     )
-    projection.reserve_mutation(approve)
+    projection.reserve_mutation(cancel)
 
     assert _in_progress(projection, schedule) is None
 

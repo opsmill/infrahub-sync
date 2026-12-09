@@ -15,7 +15,7 @@ such case first asserts the value is really collected and really present before 
 from __future__ import annotations
 
 import json
-from dataclasses import replace
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -26,11 +26,12 @@ pytest.importorskip("prefect")
 from fastapi.testclient import TestClient
 
 from infrahub_sync.configuration import capabilities as capabilities_module
-from infrahub_sync.configuration import validation as validation_module
+from infrahub_sync.configuration.capabilities import AdapterCode
 from infrahub_sync.configuration.models import ValidationFinding, safe_pointer_component
 from infrahub_sync.execution import MIN_SECRET_LENGTH, collect_secret_values
 from infrahub_sync.product_store import configs, local_product_projection
 from infrahub_sync.product_store.configs import ValidationReport
+from infrahub_sync.service import config_routes as config_routes_module
 from infrahub_sync.service import serve
 from infrahub_sync.service.app import create_app
 from infrahub_sync.service.config_routes import ConfigurationRoutes
@@ -38,6 +39,12 @@ from infrahub_sync.service.orchestration import Submission
 from infrahub_sync.service.service import RunService
 from infrahub_sync.service.settings import ADMIN_ACCOUNT_PASSWORD_ENV, ADMIN_ACCOUNT_TOKEN_ENV
 from tests.configuration.validation_packages import DESTINATION_CREDENTIAL, SOURCE_CREDENTIAL
+from tests.declaration_sources import (
+    InMemoryDeclarationSource,
+    changed_declaration,
+    packaged_declaration,
+    packaged_with,
+)
 from tests.helpers.stored_credentials import create_stored_credential_names
 from tests.service.accounts import seed_accounts
 
@@ -205,22 +212,33 @@ def _longest_exposed_prefix(secret: str, body: str) -> int:
     return next((cut for cut in range(len(secret), 0, -1) if secret[:cut] in body), 0)
 
 
-def _capabilities(*, allowed: tuple[str, ...], credential_paths: tuple[str, ...]) -> dict[str, Any]:
-    """The builtin table with netbox's source surface widened by the named settings."""
-    table = dict(capabilities_module.BUILTIN_ADAPTER_CAPABILITIES)
-    netbox = table["netbox"]
-    table["netbox"] = replace(
-        netbox,
-        allowed_settings=netbox.allowed_settings | set(allowed),
+@dataclass(frozen=True)
+class _Facts:
+    """The declarations that validation reads, and the code that Sync selects by adapter name."""
+
+    declarations: InMemoryDeclarationSource
+    code: Mapping[str, AdapterCode] = field(default_factory=lambda: dict(_SHIPPED_CODE))
+
+
+# The code that Sync selects by adapter name, as it ships.
+_SHIPPED_CODE = dict(capabilities_module.ADAPTER_CODE)
+
+
+def _capabilities(*, allowed: tuple[str, ...], credential_paths: tuple[str, ...]) -> _Facts:
+    """The packaged declarations with netbox's source surface widened by the named settings."""
+    netbox = packaged_declaration("netbox")
+    widened = changed_declaration(
+        "netbox",
+        allowed_settings=(*netbox.allowed_settings, *(name for name in allowed if name not in netbox.allowed_settings)),
         credential_setting_paths=(*netbox.credential_setting_paths, *credential_paths),
     )
-    return table
+    return _Facts(packaged_with(widened))
 
 
 def _named_source_package(adapter_name: str) -> dict[str, Any]:
     """A valid package whose source role names `adapter_name`.
 
-    No stored credential has fields for an adapter outside the bundled ones, so the source
+    No stored credential has fields for an adapter that has no declaration, so the source
     names no credential.
     """
     package = _package()
@@ -229,15 +247,21 @@ def _named_source_package(adapter_name: str) -> dict[str, Any]:
     return package
 
 
-def _with_source_adapter(adapter_name: str, overrides: Mapping[str, Any] | None = None) -> dict[str, Any]:
-    """The builtin table plus a source adapter declared under `adapter_name`.
+def _with_source_adapter(adapter_name: str, overrides: Mapping[str, Any] | None = None) -> _Facts:
+    """The packaged declarations plus a source adapter declared under `adapter_name`.
 
     `overrides` re-declare that adapter's surface, which is how each drift case below is
     produced: the package registers against the declaration, then the declaration changes.
+    A `validator` is code, which a declaration does not carry, so it becomes the code that
+    Sync selects for the adapter name.
     """
-    table = dict(capabilities_module.BUILTIN_ADAPTER_CAPABILITIES)
-    table[adapter_name] = replace(table["netbox"], adapter_name=adapter_name, **(overrides or {}))
-    return table
+    fields = dict(overrides or {})
+    validator = fields.pop("validator", None)
+    declaration = changed_declaration("netbox", name=adapter_name, **fields)
+    code = dict(_SHIPPED_CODE)
+    if validator is not None:
+        code[adapter_name] = AdapterCode(validator=validator)
+    return _Facts(packaged_with(declaration), code)
 
 
 def _raising_validator(_package: Any, _role: Any) -> Any:  # noqa: ANN401 — adapter validator contract
@@ -249,15 +273,23 @@ def _raising_validator(_package: Any, _role: Any) -> Any:  # noqa: ANN401 — ad
 # Each case: a declaration override applied *after* registration, keyed by the finding code the
 # resulting drift produces. All three quote the registered adapter name in their message.
 ADAPTER_NAME_DRIFT: dict[str, dict[str, Any]] = {
-    "adapter-role-mismatch": {"roles": frozenset({"destination"})},
-    "undeclared-setting": {"allowed_settings": frozenset({"token"})},
+    "adapter-role-mismatch": {"roles": ("destination",)},
+    "undeclared-setting": {"allowed_settings": ("token",)},
     "adapter-validator-finding": {"validator": _raising_validator},
 }
 
 
-def _install(monkeypatch: pytest.MonkeyPatch, table: dict[str, Any]) -> None:
-    """Point the finding producer at one adapter declaration table."""
-    monkeypatch.setattr(validation_module, "BUILTIN_ADAPTER_CAPABILITIES", table)
+def _install(monkeypatch: pytest.MonkeyPatch, facts: _Facts) -> None:
+    """Give the configuration routes one set of declarations, and Sync one set of adapter code."""
+    monkeypatch.setattr(config_routes_module, "PACKAGED_DECLARATIONS", facts.declarations)
+    monkeypatch.setattr(capabilities_module, "ADAPTER_CODE", facts.code)
+
+
+def _register(projection: ProductProjection, package: dict[str, Any]) -> configs.RegisteredConfiguration:
+    """Register a package with the declarations that `_install` gave the configuration routes."""
+    return configs.register(
+        package=package, projection=projection, declarations=config_routes_module.PACKAGED_DECLARATIONS
+    )
 
 
 def _register_then_narrow(
@@ -277,13 +309,13 @@ def _register_then_narrow(
     """
     if credential_path is None:
         _install(monkeypatch, _capabilities(allowed=(undeclared,), credential_paths=()))
-        registered = configs.register(package=_package(undeclared=undeclared), projection=projection)
+        registered = _register(projection, _package(undeclared=undeclared))
         _install(monkeypatch, _capabilities(allowed=(), credential_paths=()))
         return registered.version
     _install(monkeypatch, _capabilities(allowed=(undeclared, credential_path), credential_paths=()))
     package = _package(undeclared=undeclared)
     package["configuration"]["source"]["settings"][credential_path] = "declared at registration"
-    registered = configs.register(package=package, projection=projection)
+    registered = _register(projection, package)
     _install(monkeypatch, _capabilities(allowed=(credential_path,), credential_paths=(credential_path,)))
     return registered.version
 
@@ -317,6 +349,40 @@ def environment(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("SYNC_ESCAPED_TOKEN", SHAPED_SECRETS["escaped"])
     # Name-blind: the userinfo of any URL-shaped value is collected whatever the variable is called.
     monkeypatch.setenv("SYNC_ENDPOINT", f"https://{SHAPED_SECRETS['url-userinfo']}@example.invalid/api")
+
+
+@pytest.mark.parametrize(
+    ("description", "secret"),
+    [("shorter than the bound", SHORT_SECRET), ("exactly the bound", BOUND_SECRET), ("longer than it", LONG_SECRET)],
+)
+@pytest.mark.parametrize("path", ["/configs", "/configs/validate"])
+def test_a_secret_named_setting_is_absent_from_the_findings_of_a_refused_package(  # noqa: PLR0913, PLR0917 - parametrized
+    description: str,
+    secret: str,
+    path: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    environment: None,
+) -> None:
+    """A refused registration returns its findings (spec 031, FR-025), and they hold no collected value."""
+    _ = description, environment
+    projection = _projection(tmp_path)
+    monkeypatch.setenv(ADMIN_ACCOUNT_PASSWORD_ENV, "administrator-password-0001")
+    monkeypatch.setenv(ADMIN_ACCOUNT_TOKEN_ENV, BEARER)
+    app = serve.build_app(projection_factory=lambda: projection, start_check=lambda _pool: None)
+
+    response = TestClient(app).post(
+        path,
+        headers={"Authorization": f"Bearer {BEARER}", "Idempotency-Key": "refused-package-findings"},
+        json={"package": _package(undeclared=secret)},
+    )
+
+    assert response.status_code == 422, response.text
+    findings = response.json()["error"]["details"]["findings"]
+    assert [finding["code"] for finding in findings] == ["undeclared-setting"]
+    body = response.text
+    assert secret not in body, f"the whole secret reached the response:\n{body}"
+    assert secret[:64] not in body, f"a bounded prefix of the secret reached the response:\n{body}"
 
 
 @pytest.mark.parametrize(
@@ -384,7 +450,7 @@ def test_a_collected_value_of_any_shape_is_removed_from_the_serialized_findings(
     projection = _projection(tmp_path)
     package = _package()
     package["omissions"] = [{"kind": "BuiltinTag", "reason": f"Q-002 {secret}"}]
-    registered = configs.register(package=package, projection=projection)
+    registered = _register(projection, package)
 
     # What the producer emits with no secrets supplied — the leak this boundary must remove.
     pre_redaction = configs.validate(
@@ -455,8 +521,8 @@ def test_a_withdrawn_adapter_declaration_never_exposes_an_adapter_name_prefix(
     _ = environment
     projection = _projection(tmp_path)
     _install(monkeypatch, _with_source_adapter(ADAPTER_NAME_SECRET))
-    registered = configs.register(package=_named_source_package(ADAPTER_NAME_SECRET), projection=projection)
-    _install(monkeypatch, dict(capabilities_module.BUILTIN_ADAPTER_CAPABILITIES))
+    registered = _register(projection, _named_source_package(ADAPTER_NAME_SECRET))
+    _install(monkeypatch, _Facts(packaged_with()))
 
     report = _validate(monkeypatch, projection, registered.version)
     body = json.dumps(report)
@@ -483,7 +549,7 @@ def test_a_registered_adapter_name_never_reaches_a_finding_message_unredacted(
     _ = environment
     projection = _projection(tmp_path)
     _install(monkeypatch, _with_source_adapter(ADAPTER_NAME_SECRET))
-    registered = configs.register(package=_named_source_package(ADAPTER_NAME_SECRET), projection=projection)
+    registered = _register(projection, _named_source_package(ADAPTER_NAME_SECRET))
     _install(monkeypatch, _with_source_adapter(ADAPTER_NAME_SECRET, ADAPTER_NAME_DRIFT[code]))
 
     report = _validate(monkeypatch, projection, registered.version)
@@ -513,7 +579,7 @@ def test_an_omission_reason_ending_in_whitespace_never_exposes_a_secret_prefix(
     projection = _projection(tmp_path)
     package = _package()
     package["omissions"] = [{"kind": "BuiltinTag", "reason": TRAILING_SPACE_SECRET}]
-    registered = configs.register(package=package, projection=projection)
+    registered = _register(projection, package)
 
     report = _validate(monkeypatch, projection, registered.version)
     body = json.dumps(report)
@@ -536,7 +602,7 @@ def test_a_deep_declared_credential_path_never_exposes_a_secret_component_prefix
     _ = environment
     projection = _projection(tmp_path)
     _install(monkeypatch, _capabilities(allowed=(NESTED_BRANCHES[0],), credential_paths=()))
-    registered = configs.register(package=_nested_package(), projection=projection)
+    registered = _register(projection, _nested_package())
     _install(
         monkeypatch,
         _capabilities(allowed=(NESTED_BRANCHES[0],), credential_paths=(NESTED_CREDENTIAL_PATH,)),

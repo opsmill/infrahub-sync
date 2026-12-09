@@ -56,12 +56,9 @@ Use `rumdl check .` and fix violations by hand. When you only want the Python fo
 ### The Pylint gate
 
 Raw `pylint infrahub_sync/` reports no diagnostics and exits 0, and required CI runs it as
-a failing step (`uv run invoke linter.lint-pylint`) on Python 3.10–3.13. The Invoke task
+a failing step (`uv run invoke linter.lint-pylint`) on Python 3.11–3.13. The Invoke task
 reads Pylint's JSON report and fails on any diagnostic. `PYLINT_BASELINE_MAX_COUNTS` in
-`tasks/linter.py` is empty; add a code there only with a recorded reason. On Python 3.10 the
-task excludes `infrahub_sync/service`, mirroring the ty exclusion: the service tree imports
-optional dependencies that only install on Python 3.11+, and analysing it without them
-would add import-error diagnostics.
+`tasks/linter.py` is empty; add a code there only with a recorded reason.
 
 Fix a finding in the code. Where a rule cannot apply, use a line-level
 `# pylint: disable=<symbol>` with a one-line reason, not a configuration-wide ignore.
@@ -100,23 +97,11 @@ restore incidental generated-file changes before committing unrelated work.
 
 ### CI
 
-Python 3.11–3.13 linting runs in an environment synced with
+Linting runs on Python 3.11–3.13, in an environment synced with
 `--extra dev --extra prefect --extra service`. The type gate checks the full tree except
 the frozen vendored upstream tests (excluded via `[tool.ty.src]`); the former private
 `opsmill/prefect-extras` Git dependency is vendored in the repository, so no special access is
 required.
-
-Python 3.10 linting uses `--extra dev --extra prefect` and runs:
-
-```bash
-uv run ty check --exclude infrahub_sync/service --exclude tests/service --exclude infrahub_sync/testcontainers --exclude tests/testcontainers .
-```
-
-Sync supports Python 3.11–3.13 only, so this exclusion is the supported direct
-Prefect profile rather than a reduced full-service check. The `testcontainers` extra, which
-`infrahub_sync/testcontainers` and its tests import, also installs on Python 3.11 or later
-only, so the same profile excludes it. `invoke linter.lint-ty` selects
-the same command from the active Python version.
 
 A pull request into `feature/v3-develop` merges only when the one required status check,
 `Full qualification`, passes. That check is the `qualification-required` job in

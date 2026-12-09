@@ -189,6 +189,10 @@ class _StandInStore:
 class _StandInClient:
     """Stand-in for the SDK client: `all` returns the fixture's nodes of a kind; it cannot write."""
 
+    # The SDK settings a full read sets for the length of the call.
+    pagination_size = 50
+    max_concurrent_execution = 1
+
     def __init__(self, nodes: Mapping[str, list[dict[str, Any]]]) -> None:
         self.store = _StandInStore()
         self._nodes = {kind: copy.deepcopy(rows) for kind, rows in nodes.items()}

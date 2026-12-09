@@ -115,9 +115,12 @@ def _adapter_classes(
 ) -> tuple[type[Any], type[Any]]:
     """Resolve both sides' adapter classes for one run.
 
-    A registered run resolved them from installed code when it built its model plan, so
-    nothing here reads the configuration directory. Every other run keeps the legacy
-    generated-wrapper-first resolution.
+    A registered run took them from its runtime model plan: the source classes of its
+    adapter file, or the Infrahub classes of the Sync package. Nothing here reads the
+    configuration directory for it. A run with no runtime model plan keeps the
+    generated-wrapper-first resolution of :func:`import_adapter`. No route of a deployment
+    starts such a run: the direct Prefect flow, which did, is retired, and what remains is a
+    run that a test or a development script builds without the Sync API.
 
     Raises:
         ImportError: either side's adapter class could not be loaded.
@@ -163,7 +166,7 @@ def get_potenda_from_instance(  # pylint: disable=too-many-positional-arguments 
     destination_store = _in_memory_store(sync_instance)
 
     source_kwargs = {
-        "config": sync_instance,
+        "config": sync_instance.source_adapter_config(),
         "target": "source",
         "adapter": sync_instance.source,
         "internal_storage_engine": source_store,
@@ -383,7 +386,7 @@ class PlanApplier:
         that expose no binding, skip the check.
 
         `expected_checksum` travels to the engine rather than being answered here, so the
-        operator's approval is decided against the artifact the apply loop consumes.
+        checksum the operator reviewed is compared with the artifact the apply loop consumes.
         `ownership` travels with it, required and without a default, because this seam
         assembles the apply and an apply assembled without a write-ownership boundary is
         an unguarded write. `progress` and `start_after` travel to the engine unchanged

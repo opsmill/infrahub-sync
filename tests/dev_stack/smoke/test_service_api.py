@@ -69,8 +69,9 @@ def unique_config_name(prefix: str = "smoke-registered") -> str:
 def smoke_package(infrahub_url: str, name: str | None = None) -> dict[str, Any]:
     """The declared package the smoke registers, as `POST /configs` accepts it.
 
-    Both adapters are the bundled `infrahub` one, so the registered worker resolves them
-    through the installed loader with nothing generated and nothing on the filesystem. Each
+    Both adapters are the `infrahub` adapter of the Sync package, so the registered worker
+    imports its classes by module and class name, with nothing generated and nothing on the
+    filesystem. Each
     block names the stored credential `infrahub-token`, which `dev.start` stores through the
     Sync API. The Sync API releases its value to the worker for a run, so no secret value is
     ever posted or recorded here.
@@ -127,7 +128,7 @@ def create_run_request(config_id: str, registry_version: int) -> dict[str, Any]:
 
 
 def apply_run_request(checksum: str) -> dict[str, Any]:
-    """The `POST /runs/{id}/apply` body: the reviewed checksum the operator approved."""
+    """The `POST /runs/{id}/apply` body: the checksum of the plan the operator reviewed."""
     return {
         "expected_checksum": checksum,
         "confirm_writes": True,
@@ -142,7 +143,7 @@ def unwritten_plan_reasons(summary: Mapping[str, Any]) -> list[str]:
     The trap this smoke exists to catch: a plan of deletes alone. FR-016 records deletes
     and never executes them, so such an apply reaches `applied` with a valid checksum and
     a recorded schema binding while leaving the destination untouched — every signal the
-    smoke used to check stays green. A plan that exercises the approved path carries at
+    smoke used to check stays green. A plan that exercises the write path carries at
     least one create or update and no delete for the apply to skip.
     """
     by_action = dict(summary.get("by_action", {}))
@@ -310,7 +311,7 @@ def test_service_plan_and_apply_lifecycle(smoke_env: dict[str, Any], evidence_di
         # A registered plan records the destination schema semantics it was computed
         # against; the apply refuses before any write when they no longer match.
         assert plan_payload["schema_fingerprint"], plan_payload
-        # The plan must exercise the approved create/update path; a delete-only plan
+        # The plan must exercise the create/update write path; a delete-only plan
         # applies cleanly and writes nothing.
         summary = plan_payload["summary"]
         assert unwritten_plan_reasons(summary) == [], summary

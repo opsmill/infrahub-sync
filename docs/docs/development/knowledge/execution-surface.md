@@ -5,13 +5,14 @@ title: "The shared execution surface"
 ## The shared execution surface
 
 `infrahub_sync/execution.py` runs individual plan, verification and apply operations for
-the Sync service and the direct Prefect flow. The CLI submits registered runs through the
+the Sync service. The CLI submits registered runs through the
 Sync HTTP API; the worker calls this module to execute them.
 
 For tracing a registered write, start with the service stages and their
-[configuration write guard](apply-guard.md). For a direct Prefect plan, start
-with `run_remote_request`. The direct Prefect integration resolves a local
-configuration and only plans; it does not perform the registered service workflow.
+[configuration write guard](apply-guard.md). The direct Prefect flow is retired in 3.0: it
+refuses every request before it calls this module. `run_remote_request`, which was its entry
+point, resolves a local configuration and only plans; it keeps its code and its tests and has
+no caller in a deployment.
 
 The module imports no Prefect symbols or orchestration modules and remains importable
 in a base install. [ADR 9][adr-imports] explains the optional-package boundary.
@@ -23,7 +24,7 @@ The behavior below follows the [released execution source][execution-source].
 | --- | --- |
 | CLI `plan`, `sync`, `apply` | Call `SyncClient` methods over HTTP; inspect API run and plan resources. They do not call `execute_run`. |
 | Sync service worker | Call `execute_run` for each stage, passing `base_directory` for that stage's private scratch directory. A service `sync` composes plan, verify and apply. |
-| Direct Prefect flow | Call `run_remote_request`, which resolves a configuration name and calls `execute_run` in-process for a plan. |
+| Direct Prefect flow (retired in 3.0) | Refuses every request and calls nothing in this module. Before, it called `run_remote_request`, which resolves a configuration name and calls `execute_run` in-process for a plan. |
 
 The [CLI][cli-source] constructs requests through `SyncClient`.
 The [service flow][flow-source] retrieves retained plans from object storage into private
@@ -68,13 +69,16 @@ fails.
 
 ### Direct name resolution and Prefect execution
 
+The direct Prefect flow is retired in 3.0 and no longer reaches this function. What follows
+describes `run_remote_request` itself, which stays until the package of the flow is removed.
+
 `run_remote_request(sync_name, operation, confirm_writes, branch, config_directory=…)`
 resolves an exact logical name from `config.yml` files beneath `config_directory`.
-The packaged Prefect flow reads that directory from
+The packaged Prefect flow read that directory from
 `INFRAHUB_SYNC_CONFIG_DIRECTORY`. The four flow parameters contain no configuration path,
 credentials, CLI fragments or environment overrides.
 
-Only `operation="plan"` executes through this direct integration. `"sync"` is refused
+Only `operation="plan"` executes through this function. `"sync"` is refused
 before configuration resolution, even with `confirm_writes=True`.
 See [Prefect orchestration](orchestration-prefect.md#the-flow) for the flow parameters,
 logging and serve entrypoint.
@@ -106,9 +110,9 @@ do not hold:
 The data class copies `summary` into a `MappingProxyType` to prevent mutation of its counts.
 Freezing the data class alone would only prevent rebinding the field. To serialize the
 result, copy its fields and convert `summary` to a plain dictionary; `dataclasses.asdict`
-cannot deep-copy this mapping. The
+cannot deep-copy this mapping. The section on the
 [direct flow's return conversion](orchestration-prefect.md#the-return-value-is-built-by-hand-not-with-asdict)
-shows the implementation.
+describes the implementation that the flow used before it was retired.
 
 For a plan, counts come from the saved operations returned by the plan writer. Injected
 test engines whose writer returns no counts fall back to their in-memory plan rows.
@@ -132,7 +136,7 @@ The core attempts to save `run.json` with `status="failed"` when a started lifec
 If both persistence attempts fail, the core logs a warning and preserves the original
 failure. Input refusals can happen before any run file exists.
 
-`run_remote_request` is the direct integration's sanitize-and-wrap boundary:
+`run_remote_request` was the sanitize-and-wrap boundary of the direct integration, and still behaves this way when it is called:
 
 - `RunValidationError` reports a refused request or unresolved/invalid configuration.
 - `RunExecutionError` wraps other `Exception` failures, including lock contention,
@@ -170,7 +174,7 @@ destination adapter; it does not call the planning factory or reload the source.
 `plan.parquet` file for comparisons. It excludes timestamps, run identifiers and
 paths; [ADR 7][adr-fingerprint] records that comparison algorithm.
 
-The registered apply approval instead uses the saved artifact's `plan_checksum`.
+A registered `apply` instead names the saved artifact's `plan_checksum`.
 Do not substitute the legacy fingerprint for the checksum returned by `runs plan`.
 See [the saved plan artifact](plan-artifact.md) for the manifest and checksum rules.
 

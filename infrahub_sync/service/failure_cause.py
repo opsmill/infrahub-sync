@@ -1,3 +1,4 @@
+# pylint: disable=too-many-lines  # one fixed template for the cause and the next action of every failure type
 """The cause a failed run records for the operator, beside the error's class name.
 
 The service worker records a failure's class name and the class of its immediate cause, and,
@@ -27,6 +28,7 @@ from infrahub_sdk.exceptions import Error as InfrahubSDKError
 from infrahub_sdk.exceptions import GraphQLError, ServerNotReachableError, ServerNotResponsiveError
 
 from infrahub_sync import RecordLoadError, TransformError
+from infrahub_sync.adapter_files.loading import AdapterLoadError, AdapterLoadStepError
 from infrahub_sync.client.models import MAX_FAILURE_CAUSE_TEXT, MAX_FAILURE_NAME_TEXT
 from infrahub_sync.configuration.credentials import CredentialConfigurationError
 from infrahub_sync.execution import redact
@@ -62,12 +64,18 @@ from infrahub_sync.service.branch_review import (
     ProposedChangeReadFailedError,
 )
 from infrahub_sync.service.credential_client import CredentialUnavailableError
-from infrahub_sync.service.settings import WORKER_API_URL_ENV, WORKER_TOKEN_ENV, CredentialSettingsError
+from infrahub_sync.service.settings import (
+    ADAPTER_UNPACK_DIR_ENV,
+    WORKER_API_URL_ENV,
+    WORKER_TOKEN_ENV,
+    CredentialSettingsError,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
 
     from infrahub_sync.client.models import FailureType
+    from infrahub_sync.configuration.capabilities import ListedDeclarationSource
     from infrahub_sync.plan.models import ApplyRecord
 
 # The adapter an apply writes through. A V3 apply writes only to Infrahub (ADR 0014).
@@ -158,7 +166,9 @@ def operator_cause(exc: BaseException, secrets: Sequence[str]) -> dict[str, Any]
     return recorded
 
 
-def resumable_next_action(exc: BaseException, secrets: Sequence[str]) -> dict[str, Any]:
+def resumable_next_action(
+    exc: BaseException, secrets: Sequence[str], *, declarations: ListedDeclarationSource
+) -> dict[str, Any]:
     """The next action of a stopped write on a run that keeps its saved plan, or nothing.
 
     Only the default next action of `OperationApplyFailedError`, the one for an operation whose
@@ -166,9 +176,9 @@ def resumable_next_action(exc: BaseException, secrets: Sequence[str]) -> dict[st
     operation that wrote nothing keep their own advice. The link is the one `operator_cause`
     takes its next action from. A failure whose fix is in the source data or the configuration
     (`_SOURCE_FIX_TYPES`) keeps the new-plan advice of its template, as `_templates` does: a
-    resume would apply the same saved plan again.
+    resume would apply the same saved plan again. `declarations` is what `failure_class` takes.
     """
-    if _classify(exc).failure_type in _SOURCE_FIX_TYPES:
+    if _classify(exc, declarations).failure_type in _SOURCE_FIX_TYPES:
         return {}
     links = cause_chain(exc, follow_context=False)
     link = next((link for link in links if isinstance(link, PlanArtifactError) and link.next_action), None)
@@ -212,28 +222,43 @@ _UNREACHABLE_ERRORS: tuple[type[BaseException], ...] = (
     ServerNotReachableError,
     ConnectionError,
 )
-# The modules whose `RequestError` carries the refused response as `req` (pynetbox, pynautobot).
-_REQUEST_ERROR_MODULES = ("pynetbox.", "pynautobot.")
 
 
-def _http_status(link: BaseException) -> int | None:
+def _request_error_modules(declarations: ListedDeclarationSource) -> tuple[str, ...]:
+    """The module prefixes whose `RequestError` carries the refused response as `req`.
+
+    Each declaration states the prefixes of its adapter (`pynetbox.` for NetBox, `pynautobot.`
+    for Nautobot). The answer holds the prefixes of every declaration of the source.
+    """
+    prefixes: list[str] = []
+    for name in declarations.names():
+        declaration = declarations.get(name)
+        if declaration is not None:
+            prefixes.extend(prefix for prefix in declaration.request_error_modules if prefix not in prefixes)
+    return tuple(prefixes)
+
+
+def _http_status(link: BaseException, request_error_modules: tuple[str, ...]) -> int | None:
     """The HTTP status code of a refused request, from the exception's typed response attribute."""
     response: object = None
     if isinstance(link, (requests.HTTPError, httpx.HTTPStatusError)):
         response = link.response
-    elif type(link).__name__ == "RequestError" and type(link).__module__.startswith(_REQUEST_ERROR_MODULES):
+    elif type(link).__name__ == "RequestError" and type(link).__module__.startswith(request_error_modules):
         response = getattr(link, "req", None)
     status = getattr(response, "status_code", None)
     return status if isinstance(status, int) and not isinstance(status, bool) else None
 
 
-def _transport_failure_type(links: Sequence[BaseException]) -> FailureType | None:
+def _transport_failure_type(
+    links: Sequence[BaseException], declarations: ListedDeclarationSource
+) -> FailureType | None:
     """The failure type of a refused token or permission, a certificate, a timeout or a connection."""
     classification = classify_infrahub_error_chain(links[0])
     if classification is not None:
         return "token_rejected" if classification.problem == "refused_token" else "permission_missing"
+    request_error_modules = _request_error_modules(declarations)
     for link in links:
-        status = _http_status(link)
+        status = _http_status(link, request_error_modules)
         if status == REFUSED_TOKEN_STATUS:
             return "token_rejected"
         if status == MISSING_PERMISSION_STATUS:
@@ -261,6 +286,10 @@ class _Classified:
 _TYPED_ERRORS: tuple[tuple[tuple[type[BaseException], ...], FailureType], ...] = (
     (LINEAGE_REFUSALS, "lineage_refused"),
     ((DestinationSchemaUnavailableError,), "destination_schema_unavailable"),
+    # A run that could not load the registered adapter version of its configuration (spec 031,
+    # research R10). It comes before the credential errors: it is raised before any request for
+    # a credential.
+    ((AdapterLoadError,), "adapter_unavailable"),
     # A stage that could not get the stored credential values of its run (spec 027, FR-019). A
     # worker whose variables for the Sync API are unset or not accepted cannot ask at all.
     ((CredentialUnavailableError, CredentialSettingsError), "credential_unavailable"),
@@ -307,16 +336,19 @@ def _is_guard_contention(link: BaseException) -> bool:
     return (type(link).__module__, type(link).__name__) == _GUARD_CONTENTION
 
 
-def failure_class(exc: BaseException) -> FailureType:
+def failure_class(exc: BaseException, *, declarations: ListedDeclarationSource) -> FailureType:
     """The failure type of an error, from the fixed table, else `internal_error`.
 
     A scheduled run with branch review records it as `branch_review.failure` and as
     `details.cause` of its events (spec 021 data-model.md): a name from a fixed list, never text.
+
+    `declarations` states, for each adapter, the modules whose `RequestError` carries a refused
+    response. The caller gives the declarations of the adapters that the failed work used.
     """
-    return _classify(exc).failure_type
+    return _classify(exc, declarations).failure_type
 
 
-def _classify(exc: BaseException) -> _Classified:
+def _classify(exc: BaseException, declarations: ListedDeclarationSource) -> _Classified:
     """Map the cause chain to one failure type through the fixed table, else `internal_error`."""
     explicit = tuple(cause_chain(exc, follow_context=False))
     contended = next((link for link in explicit if _is_guard_contention(link)), None)
@@ -330,13 +362,13 @@ def _classify(exc: BaseException) -> _Classified:
                 # including a source that stopped answering while the record was converted (a
                 # peer kind read, for example). That failure names the system, not the record
                 # (FR-017), so the transport classification wins; the record is still named.
-                transport = _transport_failure_type(tuple(cause_chain(exc)))
+                transport = _transport_failure_type(tuple(cause_chain(exc)), declarations)
                 if transport is not None:
                     return _Classified(transport, link)
             return _Classified(failure_type, link)
     # A certificate error can be set as the `__context__` of the transport error a library
     # raises, so the transport checks walk the whole chain.
-    transport = _transport_failure_type(tuple(cause_chain(exc)))
+    transport = _transport_failure_type(tuple(cause_chain(exc)), declarations)
     if transport is not None:
         return _Classified(transport)
     if any(isinstance(link, OperationApplyFailedError) for link in explicit) and any(
@@ -368,7 +400,8 @@ _DESTINATION_TYPES: frozenset[str] = frozenset(
 def _system(exc: BaseException, failure_type: FailureType, *, destination_adapter: str) -> dict[str, str] | None:
     """The role and adapter of the one system involved, or `None` when no one system is.
 
-    A side read names its side (`SideLoadError`). Otherwise the destination is the system when
+    A side read names its side (`SideLoadError`), and a run that could not load its registered
+    adapter names the source (`AdapterLoadError`). Otherwise the destination is the system when
     the failure type is one of the destination's, when an apply operation failed, or when the
     chain holds an infrahub-sdk error: only the destination is read through the SDK outside a
     side read (the lineage resolution, the schema read, an apply).
@@ -378,6 +411,10 @@ def _system(exc: BaseException, failure_type: FailureType, *, destination_adapte
     if side is not None:
         adapter = _name(side.adapter)
         return {"role": side.role, "adapter": adapter} if adapter else None
+    refused = next((link for link in explicit if isinstance(link, AdapterLoadError)), None)
+    if refused is not None:
+        adapter = _name(refused.adapter_name)
+        return {"role": "source", "adapter": adapter} if adapter else None
     if (
         failure_type in _DESTINATION_TYPES
         or any(isinstance(link, OperationApplyFailedError) for link in explicit)
@@ -577,7 +614,7 @@ def _credential_unavailable_template(link: BaseException | None) -> _Template:
     the credential name, the field names and the refusal code come from the typed attributes
     of the error, which keeps them only when they have the form of one; no text of the error
     or of an answer is used. A missing credential names the command that creates it and says
-    that an administrator runs it (critique P5).
+    that a Credential Manager runs it (critique P5).
     """
     if not isinstance(link, CredentialUnavailableError):
         # `CredentialSettingsError`: the worker's own variables, checked before any request.
@@ -599,15 +636,15 @@ def _credential_unavailable_template(link: BaseException | None) -> _Template:
         ),
         "credential-missing": (
             f"The stored credential {name} that {block} names does not exist",
-            f"Ask an administrator to create it with {create}, {_PLAN_AGAIN}",
+            f"Ask a Credential Manager to create it with {create}, {_PLAN_AGAIN}",
         ),
         "credential-field-missing": (
             f"The stored credential {name} does not hold {fields} that {block} needs",
-            f"Ask an administrator to set its value with {change}, {_PLAN_AGAIN}",
+            f"Ask a Credential Manager to set its value with {change}, {_PLAN_AGAIN}",
         ),
         "credential-undecryptable": (
             f"The Sync API cannot decrypt the stored credential {name} with its current key",
-            f"Check {_ENCRYPTION_KEY_ENV} of the Sync API, or ask an administrator to set the value again "
+            f"Check {_ENCRYPTION_KEY_ENV} of the Sync API, or ask a Credential Manager to set the value again "
             f"with {change}, {_PLAN_AGAIN}",
         ),
         # No run of this version can start again, so the next action does not end with a new
@@ -627,6 +664,189 @@ def _credential_unavailable_template(link: BaseException | None) -> _Template:
     return templates.get(link.reason, refused)
 
 
+_ASK_ADAPTER_MANAGER = "Ask an Adapter Manager to"
+_NEW_VERSION_WITHOUT_OVERRIDE = (
+    "Register a new version of the configuration without `source.adapter`, then plan with the new version."
+)
+
+
+def adapter_load_details(exc: BaseException) -> dict[str, Any]:
+    """The cause code, the adapter and the findings of a run that could not load its adapter.
+
+    Returns `reason` (the cause code of `contracts/http-api.md`), `adapter` (the name, and the
+    version or `None` when the adapter has no active version) and, for `adapter-version-not-validated`,
+    `findings` with the code and the location of each finding. `error_type_of_import` holds the
+    class of the error of an import (`adapter-load-failed`), and `cause_type` the class of a disk
+    error (`adapter-unpack-dir-error`), and `pending_install` the cause code of the pending install
+    of the adapter by a start, for `adapter-not-installed` (FR-097, T267). Every value comes from a
+    typed attribute of `AdapterLoadError`: no message of a finding, no content of the file and no
+    value of a setting.
+
+    A store, database or internal error of the loading step (`AdapterLoadStepError`) has no
+    cause code: only `cause_type`, the class of that error (FR-030f). Returns an empty mapping
+    for any other failure.
+    """
+    links = tuple(cause_chain(exc, follow_context=False))
+    step = next((link for link in links if isinstance(link, AdapterLoadStepError)), None)
+    if step is not None:
+        return {"cause_type": _name(step.error_type)}
+    link = next((link for link in links if isinstance(link, AdapterLoadError)), None)
+    if link is None:
+        return {}
+    details: dict[str, Any] = {
+        "reason": link.code,
+        "adapter": {"name": _name(link.adapter_name), "version": _name(link.adapter_version)},
+    }
+    if link.findings:
+        details["findings"] = [
+            {"code": _name(code), "location": quotable_text(location, limit=MAX_FAILURE_CAUSE_TEXT)}
+            for code, location in link.findings
+        ]
+    if link.pending_cause is not None:
+        details["pending_install"] = {"cause": _name(link.pending_cause)}
+    if link.error_type and link.code == "adapter-load-failed":
+        details["error_type_of_import"] = _name(link.error_type)
+    elif link.error_type:
+        details["cause_type"] = _name(link.error_type)
+    return details
+
+
+# The cause codes of `AdapterLoadError` that an install of an adapter version repairs by itself
+# (decision 2 of 2026-11-30, FR-026c): the next action of each one is an install. An earlier version
+# is made active again by an install of its tag (FR-051); no activation exists.
+# The other causes need another action first: a new configuration version
+# (`adapter-override-not-supported`, `adapter-version-not-validated`), a new plan
+# (`adapter-version-changed`: an install caused it), a directory of the worker that is the same as
+# its install again (`adapter-checksum-mismatch`), a setting of the worker
+# (`adapter-unpack-dir-noexec`), or a disk of the worker (`adapter-unpack-dir-error`, decision 3).
+# The causes of the adapter file are removed with it (T222). A schedule shows that it waits for an adapter action
+# only for these. No refusal for the adapter counts toward stopping a schedule.
+ADAPTER_CAUSES_AN_ADAPTER_ACTION_REPAIRS: frozenset[str] = frozenset(
+    {
+        "adapter-not-installed",
+        "adapter-declaration-unreadable",
+        "adapter-version-removed",
+        "adapter-sync-version-unsupported",
+        "adapter-library-version",
+        "adapter-library-provided",
+        "adapter-library-missing",
+        "adapter-load-failed",
+    }
+)
+
+
+def _adapter_unavailable_template(link: BaseException | None) -> _Template:
+    """The cause and the next action of a run that could not load its registered adapter.
+
+    One text for each cause code of `AdapterLoadError` (spec 031, `contracts/http-api.md`). The
+    adapter name and version come from the typed attributes of the error. No text holds content
+    of the adapter or a value of a setting.
+    """
+    if not isinstance(link, AdapterLoadError):
+        return None, None
+    name = _name(link.adapter_name) or "of the source"
+    version = _name(link.adapter_version)
+    adapter = f"The adapter {name} {version}" if version else f"The adapter {name}"
+    install = "`infrahub-sync adapters install`"
+    action = (
+        f"{_ASK_ADAPTER_MANAGER} install another version of the adapter, or an earlier version again, "
+        f"with {install}, {_PLAN_AGAIN}"
+    )
+    ask_manager = "ask an Adapter Manager to"
+    templates: dict[str, _Template] = {
+        "adapter-override-not-supported": (
+            f"The configuration version of the run sets `source.adapter` for the adapter {name}, which Sync "
+            "does not support",
+            _NEW_VERSION_WITHOUT_OVERRIDE,
+        ),
+        "adapter-not-installed": (
+            f"The adapter {name} has no active version in this deployment"
+            + (
+                ""
+                if link.pending_cause is None
+                else f"; the install of its listed version by a start is pending ({_name(link.pending_cause)})"
+            ),
+            f"{_ASK_ADAPTER_MANAGER} install a version of the adapter with `infrahub-sync adapters install`, "
+            f"{_PLAN_AGAIN}",
+        ),
+        "adapter-version-not-validated": (
+            f"The configuration version of the run is not valid for the adapter {name} {version or ''}".rstrip()
+            + ", which is the active version",
+            "Read the findings of the failure, register a new version of the configuration that corrects them "
+            "with `infrahub-sync configs version`, then plan with the new version; for a schedule, change it to "
+            "the new version with `infrahub-sync schedules change`.",
+        ),
+        "adapter-version-removed": (f"{adapter} was removed", action),
+        "adapter-sync-version-unsupported": (f"{adapter} does not support this Sync version", action),
+        "adapter-library-version": (
+            f"{adapter} requires a version of a library that this Sync release does not provide",
+            action,
+        ),
+        "adapter-library-provided": (
+            f"{adapter} carries a library that this Sync release provides itself",
+            action,
+        ),
+        "adapter-library-missing": (
+            f"{adapter} requires a library that neither the adapter nor this Sync release has",
+            action,
+        ),
+        "adapter-checksum-mismatch": (
+            f"The installed directory of the adapter {name} {version or ''}".rstrip()
+            + " on the worker does not have the digest that its manifest records, and another stage uses it, "
+            "or its stored source does not have the checksum of the version",
+            f"Plan again once the other stages end: the worker installs the directory again. When the plan fails "
+            f"the same way, {ask_manager} install the version again with {install}.",
+        ),
+        # A failed install by the run reuses the codes of the download step (T230).
+        "adapter-package-index-unavailable": (
+            f"The worker could not install {adapter[0].lower()}{adapter[1:]}: a package index did not answer, "
+            "or refused the user name and the password",
+            "Check the package index settings of the workers (INFRAHUB_SYNC_RUNTIME_INDEX_URL, "
+            f"INFRAHUB_SYNC_RUNTIME_EXTRA_INDEX_URLS, INFRAHUB_SYNC_RUNTIME_NETRC_FILE), {_PLAN_AGAIN}",
+        ),
+        "adapter-library-hash-mismatch": (
+            f"The worker could not install {adapter[0].lower()}{adapter[1:]}: a wheel from the package index does "
+            "not have the hash that the lock of the adapter records",
+            f"Check that the package index serves the files that the lock records, {_PLAN_AGAIN}",
+        ),
+        "adapter-library-no-wheel": (
+            f"The worker could not install {adapter[0].lower()}{adapter[1:]}: the lock records no wheel of a "
+            "library for the processor type of the worker",
+            "Run the workers on linux/amd64 or linux/arm64, which every install checks, "
+            f"or ask an Adapter Manager to install a version whose lock records a wheel for this type, {_PLAN_AGAIN}",
+        ),
+        "adapter-unpack-dir-noexec": (
+            f"{adapter} holds compiled code, and the worker keeps installed adapter versions in a directory on "
+            "a mount that does not allow loading compiled code (noexec)",
+            f"Set {ADAPTER_UNPACK_DIR_ENV} on every worker to a directory on a mount that allows it, {_PLAN_AGAIN}",
+        ),
+        # A condition of the deployment (decision 3): the record holds the class of the error.
+        "adapter-unpack-dir-error": (
+            f"{adapter} cannot be loaded: the directory of the installed adapter versions of the worker gives a "
+            "disk error",
+            f"Check the free space and the permissions of that directory on every worker ({ADAPTER_UNPACK_DIR_ENV} "
+            f"when it is set, else the scratch directory of the stage), {_PLAN_AGAIN}",
+        ),
+        "adapter-declaration-unreadable": (
+            f"The stored declaration of the adapter {name} {version or ''}".rstrip() + " cannot be read",
+            action,
+        ),
+        "adapter-load-failed": (
+            f"{adapter} raised an error when the worker imported it",
+            action,
+        ),
+        # A safeguard of the loading step: an earlier execution of the run recorded another adapter
+        # version, and the row of a run never changes. The Sync API does not start a plan or a sync
+        # of a run again. Only a new run repairs it; another install does not.
+        "adapter-version-changed": (
+            f"An earlier execution of the run used another version of the adapter {name} than "
+            f"{version or 'the version'} that is active now: an install happened in between",
+            "Plan again: a new run uses the version of the adapter that is active now.",
+        ),
+    }
+    return templates.get(link.code, (f"{adapter} cannot be loaded for the run", action))
+
+
 def _templates(fields: dict[str, Any], *, resumable: bool = False, link: BaseException | None = None) -> _Template:
     """The cause and the next action of one failure type, from fixed templates over recorded fields.
 
@@ -634,6 +854,9 @@ def _templates(fields: dict[str, Any], *, resumable: bool = False, link: BaseExc
     and `runs resume` instead of a new plan. `link` is the error that decided the failure
     type: `credential_unavailable` writes its texts from the reason that error holds.
     """
+    if fields["failure_type"] == "adapter_unavailable":
+        # Never a resume: a run that could not load its adapter wrote nothing and has no plan.
+        return _adapter_unavailable_template(link)
     if fields["failure_type"] == "credential_unavailable":
         cause, next_action = _credential_unavailable_template(link)
         # Only a next action that ends with a new plan becomes a resume: a version in the
@@ -681,6 +904,7 @@ def failure_record(
     resumable: bool = False,
     active_run_id: str | None = None,
     active_run_ended: bool = False,
+    declarations: ListedDeclarationSource,
 ) -> dict[str, Any]:
     """The spec 007 fields of a `<stage>_failure` record, and a template cause and next action.
 
@@ -703,10 +927,11 @@ def failure_record(
     attributes, HTTP status codes and Infrahub's own description of a rejected write, never from
     the text of an exception (FR-019). The function does not raise: any value of an unexpected
     shape is recorded as `None`. The failure type does not depend on `stage`: the caller records
-    the stage, and the same error means the same failure in every stage.
+    the stage, and the same error means the same failure in every stage. `declarations` is what
+    `failure_class` takes.
     """
     del stage
-    classified = _classify(exc)
+    classified = _classify(exc, declarations)
     failure_type = classified.failure_type
     written = rejected_write(exc) if failure_type == "destination_rejected_write" else None
     link = classified.link

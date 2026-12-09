@@ -1,7 +1,7 @@
 """HTTP-only adapter for the shared configuration application service."""
 
 from collections.abc import Callable, Mapping, Sequence
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from functools import wraps
 from hashlib import sha256
 from typing import Annotated, Any, Literal, cast
@@ -27,6 +27,7 @@ from infrahub_sync.client.models import (
     ValidationReportResource,
 )
 from infrahub_sync.configuration import ValidationFinding
+from infrahub_sync.configuration.capabilities import PACKAGED_DECLARATIONS, DeclarationSource
 from infrahub_sync.configuration.credential_admission import STORED_CREDENTIAL_CODES, StoredCredentialFinding
 from infrahub_sync.configuration.removed_credential_format import CREDENTIAL_FORMAT_REMOVED_REASON
 from infrahub_sync.configuration.schema_validation import DestinationSchemaOptions
@@ -60,6 +61,7 @@ from .paging import (
     timestamp_key,
     version_key,
 )
+from .permissions import Permission
 from .service import REASON_REFUSED_MESSAGE, ServiceAPIError, is_free_text
 
 CONFIG_ID_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
@@ -67,6 +69,7 @@ CONFIG_ID_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$"
 # authorization, and a name or an idempotency key in use. A 400 is a `ConfigErrorEnvelope` of the
 # family `request`. A 422 has two bodies: a request that does not match the API schema is an
 # `ErrorEnvelope`, and a package that the validation refuses is a `ConfigErrorEnvelope`.
+# The refusals of the adapter version that answer 422: the request cannot succeed as it is sent.
 _MUTATION_ERRORS: dict[int | str, dict[str, Any]] = {
     400: {
         "model": ConfigErrorEnvelope,
@@ -104,7 +107,7 @@ class PackageCheckRequest(BaseModel):
 
     Exactly one field is set. The route checks that rule itself, so that breaking it is the
     `request` refusal of the contract rather than a schema refusal, and so that it is checked
-    only after the caller is known to be an administrator.
+    only after the caller is authorized to publish configurations.
     """
 
     model_config = ConfigDict(extra="forbid", frozen=True, str_strip_whitespace=False)
@@ -182,8 +185,9 @@ class ConfigurationAPIError(Exception):
         self.family = family
         self.reason = reason
         self.proven_pre_effect = proven_pre_effect
-        # Set on a refused registration that names stored credentials which cannot serve their
-        # blocks: `{"credentials": [{"block", "name", "code", "fields"}]}`, with no value.
+        # Set on a package that validation refused: `{"findings": [...]}` with the findings of
+        # the package, and `{"credentials": [{"block", "name", "code", "fields"}]}` when it names
+        # stored credentials which cannot serve their blocks. Neither holds a value.
         self.details = details
 
 
@@ -247,10 +251,14 @@ class ConfigurationRoutes:
         product_projection: ProductProjection,
         service: Any = configs,
         secrets: tuple[str, ...] = (),
+        declarations: DeclarationSource | None = None,
     ) -> None:
         self._projection = product_projection
         self._service = service
         self._secrets = secrets
+        # The declarations that every operation validates a package with. The routes are an entry
+        # point, so without a source from the caller they name the one of the Sync package.
+        self._declarations: DeclarationSource = PACKAGED_DECLARATIONS if declarations is None else declarations
         # Reads the fields of a stored credential for the destination schema read of `validate`;
         # the application sets it, with its encryption key (spec 027, FR-004).
         self._credential_values: Callable[[str], Mapping[str, str]] | None = None
@@ -283,6 +291,10 @@ class ConfigurationRoutes:
                     details={"config_id": error.config_id, "name": error.name},
                     secrets=self._secrets,
                 ) from None
+            # A test double of the service may not define the refusals of the adapter version.
+            if error_type is getattr(self._service, "ConfigsAdapterVersionError", None):
+                # Nothing was stored. The message is redacted as every public message is.
+                raise ServiceAPIError(409, error.code, str(error), secrets=self._secrets) from None
             if error_type is self._service.ConfigsRequestError:
                 raise ConfigurationAPIError(400, "request", proven_pre_effect=True) from None
             if error_type is self._service.ConfigsValidationError:
@@ -299,7 +311,7 @@ class ConfigurationRoutes:
                     "validation",
                     reason=reason,
                     proven_pre_effect=True,
-                    details=self._stored_credential_details(error.stored_credentials),
+                    details=self._refusal_details(error.findings, error.stored_credentials),
                 ) from None
             if error_type is self._service.ConfigsNotFoundError:
                 raise ConfigurationAPIError(404, "not-found", reason=error.reason, proven_pre_effect=True) from None
@@ -309,20 +321,33 @@ class ConfigurationRoutes:
                 raise ConfigurationAPIError(503, "internal") from None
             raise ConfigurationAPIError(503, "configs") from None
 
-    def _stored_credential_details(self, refused: tuple[StoredCredentialFinding, ...]) -> dict[str, Any] | None:
-        """Return the details of a registration refused for its stored credentials, or ``None``.
+    def _refusal_details(
+        self, findings: Sequence[ValidationFinding], refused: tuple[StoredCredentialFinding, ...]
+    ) -> dict[str, Any] | None:
+        """Return the details of a package that validation refused, or ``None`` when it has none.
 
-        One entry for each block whose named credential does not exist or does not hold a field
-        the block needs: the block, the credential name, the code and the field names. A name
-        comes from the package, so it is redacted as the message of a finding is. A block, a
-        code and a field name come from fixed lists. No entry holds a credential value.
+        - ``findings``: every finding of the refused package, in the order of a validation
+          report, each redacted with the secrets of this server as the findings of a report are
+          (spec 031, FR-025). A caller reads here why the package was refused, for example
+          ``missing-adapter`` or ``adapter-override-not-supported``.
+        - ``credentials``: one entry for each block whose named stored credential does not exist
+          or does not hold a field the block needs: the block, the credential name, the code and
+          the field names. A name comes from the package, so it is redacted as the message of a
+          finding is. A block, a code and a field name come from fixed lists.
+
+        No entry holds a credential value.
         """
-        if not refused:
-            return None
-        entries = [item.entry() for item in refused]
-        for entry in entries:
-            entry["name"] = configs.redact_public_field("message", str(entry["name"]), self._secrets)
-        return {"credentials": entries}
+        details: dict[str, Any] = {}
+        if findings:
+            details["findings"] = [
+                configs.redact_finding(finding, self._secrets).model_dump(mode="json") for finding in findings
+            ]
+        if refused:
+            entries = [item.entry() for item in refused]
+            for entry in entries:
+                entry["name"] = configs.redact_public_field("message", str(entry["name"]), self._secrets)
+            details["credentials"] = entries
+        return details or None
 
     def register(
         self,
@@ -345,6 +370,7 @@ class ConfigurationRoutes:
             reason=reason,
             registered_without_validation=registered_without_validation,
             secrets=self._secrets,
+            declarations=self._declarations,
         )
         return RegisteredConfigurationResource.model_validate(result, from_attributes=True)
 
@@ -361,9 +387,12 @@ class ConfigurationRoutes:
 
         ``actor`` and ``reason`` are recorded on a created version, with this server's
         secrets redacted; ``registered_without_validation`` marks it. An identical stored
-        version keeps its own values.
-        """
+        version keeps its own values. The package is validated with the active version of the
+        adapter that its source names (spec 031, FR-022).
 
+        Raises:
+            ServiceAPIError: ``409 config-adapter-changed``. Nothing was stored.
+        """
         result = self._call(
             self._service.create_version,
             config_id=config_id,
@@ -372,6 +401,7 @@ class ConfigurationRoutes:
             reason=reason,
             registered_without_validation=registered_without_validation,
             secrets=self._secrets,
+            declarations=self._declarations,
         )
         return RegisteredVersionResource.model_validate(result, from_attributes=True)
 
@@ -454,6 +484,7 @@ class ConfigurationRoutes:
             config_id=config_id,
             registry_version=registry_version,
             secrets=self._secrets,
+            declarations=self._declarations,
             **self._destination_options(branch),
         )
         return ValidationReportResource.model_validate(
@@ -490,7 +521,11 @@ class ConfigurationRoutes:
         if _is_v2_configuration(content):
             raise ConfigurationAPIError(422, "validation", reason=V2_CONFIGURATION_REASON, proven_pre_effect=True)
         checked = self._call(
-            self._service.check_package, package=content, secrets=self._secrets, **self._destination_options(branch)
+            self._service.check_package,
+            package=content,
+            secrets=self._secrets,
+            declarations=self._declarations,
+            **self._destination_options(branch),
         )
         return PackageCheckResource.model_validate(
             {
@@ -550,7 +585,7 @@ class ConfigurationRoutes:
         """
         if (package is None) == (document is None):
             raise ConfigurationAPIError(400, "request", proven_pre_effect=True)
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         fingerprinted = _mutation_fingerprint(
             resource_kind=resource_kind,
             resource_id=resource_id,
@@ -617,8 +652,9 @@ class ConfigurationRoutes:
             self._audit(actor, operation, reason, "unavailable", *_configuration_of(receipt, None))
             raise
         except ServiceAPIError as error:
-            # A name in use is refused before anything is stored, so the same key can be sent
-            # again, for example after the package is renamed.
+            # A name in use, and each refusal for the adapter version of the configuration, is
+            # given before anything is stored, so the same key can be sent again, for example
+            # after the package is renamed or after an install of its adapter.
             projection.release_mutation(stored.receipt_id, secrets=self._secrets)
             self._audit(actor, operation, reason, f"refused-{error.code}", *_configuration_of(receipt, None))
             raise
@@ -758,15 +794,20 @@ def configuration_router(routes: ConfigurationRoutes, authenticate: Any, idempot
     page_limit = Query()
     branch_parameter = Query()
 
+    def require_publisher(
+        principal: Principal, operation: str, reason: str | None = None, *, config_id: str | None = None
+    ) -> None:
+        if Permission.MANAGE_CONFIGURATIONS not in principal.permissions:
+            routes.audit_refusal(principal.actor, operation, reason, config_id=config_id)
+            raise ServiceAPIError(403, "forbidden", "the Configuration Manager role is required")
+
     @router.post("/configs", status_code=201, responses=_MUTATION_ERRORS)
     def register(
         body: ConfigMutationRequest,
         principal: Annotated[Principal, Depends(authenticate)],
         key: Annotated[str, Depends(idempotency_key)],
     ) -> Any:
-        if not principal.administrator:
-            routes.audit_refusal(principal.actor, "register-config", body.reason)
-            raise ServiceAPIError(403, "forbidden", "administrator access is required")
+        require_publisher(principal, "register-config", body.reason)
         routes.require_safe_reason(principal.actor, "register-config", body.reason)
         status, content = routes.mutate(
             actor=principal.actor,
@@ -781,28 +822,26 @@ def configuration_router(routes: ConfigurationRoutes, authenticate: Any, idempot
         )
         return JSONResponse(status_code=status, content=content)
 
-    def check_administrator(principal: Annotated[Principal, Depends(authenticate)]) -> Principal:
-        """Refuse a package check by a caller that is not an administrator.
+    def check_publisher(principal: Annotated[Principal, Depends(authenticate)]) -> Principal:
+        """Require package publishing rights before checking a package.
 
         A dependency, so the refusal comes before FastAPI validates the body and before any
         parsing or destination read: with a branch, the check connects to the address the
         package declares with the destination credential this server holds (critique E1).
         """
-        if not principal.administrator:
-            routes.audit_refusal(principal.actor, "check-config-package", None)
-            raise ServiceAPIError(403, "forbidden", "administrator access is required")
+        require_publisher(principal, "check-config-package")
         return principal
 
     # Registered before the `/configs/{config_id}` routes: `validate` is a valid configuration ID.
     @router.post("/configs/validate")
     def check_package(
         body: PackageCheckRequest,
-        _principal: Annotated[Principal, Depends(check_administrator)],
+        _principal: Annotated[Principal, Depends(check_publisher)],
         offset: Annotated[str, page_offset] = "0",
         limit: Annotated[str, page_limit] = str(_MAX_VALIDATION_FINDINGS_PAGE),
         branch: Annotated[str | None, branch_parameter] = None,
     ) -> PackageCheckResource:
-        """Validate a package without registering it; an administrator token is required."""
+        """Validate a package without registering it. Requires Configuration Manager."""
         return routes.check_package(
             package=body.package,
             document=body.document,
@@ -818,9 +857,7 @@ def configuration_router(routes: ConfigurationRoutes, authenticate: Any, idempot
         principal: Annotated[Principal, Depends(authenticate)],
         key: Annotated[str, Depends(idempotency_key)],
     ) -> Any:
-        if not principal.administrator:
-            routes.audit_refusal(principal.actor, "create-config-version", body.reason, config_id=config_id)
-            raise ServiceAPIError(403, "forbidden", "administrator access is required")
+        require_publisher(principal, "create-config-version", body.reason, config_id=config_id)
         routes.require_safe_reason(principal.actor, "create-config-version", body.reason, config_id=config_id)
         status, content = routes.mutate(
             actor=principal.actor,
@@ -859,7 +896,16 @@ def configuration_router(routes: ConfigurationRoutes, authenticate: Any, idempot
         cursor: Annotated[str | None, Query()] = None,
     ) -> ConfigurationVersionPage:
         """Return one page of a configuration's version summaries, newest version first."""
-        return routes.list_versions(config_id, cursor=cursor, limit=parse_page_limit(limit))
+        page = routes.list_versions(config_id, cursor=cursor, limit=parse_page_limit(limit))
+        if Permission.READ_RUNS in _principal.permissions:
+            return page
+        return page.model_copy(
+            update={
+                "items": tuple(
+                    item.model_copy(update={"latest_run": None, "latest_applied_run": None}) for item in page.items
+                )
+            }
+        )
 
     @router.get("/configs/{config_id}/versions/{registry_version}")
     def get_version(

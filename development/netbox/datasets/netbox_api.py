@@ -3,11 +3,10 @@
 from __future__ import annotations
 
 import os
-from typing import Any
+from typing import Any, Self
 
 import httpx
 import structlog
-from typing_extensions import Self
 
 from development.netbox.datasets.tier_data import FOUNDATION_COUNTS, RELATIONS, SKIP_COUNTS, TIER_COUNTS, Row
 

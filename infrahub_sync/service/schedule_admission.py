@@ -11,10 +11,11 @@ from __future__ import annotations
 import re
 from collections import deque
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from typing import TYPE_CHECKING, Any, Protocol
 
+from infrahub_sync.account_roles import schedule_permission
 from infrahub_sync.cache.paths import generate_run_id
 from infrahub_sync.configuration import (
     ConfigurationPackageParseError,
@@ -33,6 +34,7 @@ from infrahub_sync.product_store import (
     ScheduledStartNotRun,
     ScheduledStartRun,
 )
+from infrahub_sync.product_store.claim_proof import current_claim_proof
 
 from . import schedule_cadence
 from .events import (
@@ -47,7 +49,6 @@ from .events import (
     run_event,
     schedule_event,
 )
-from .settings import approval_required
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Mapping
@@ -138,6 +139,7 @@ class StartAdmission:
 
 
 def _not_admitted(
+    projection: ProductProjection,
     schedule: ScheduleRecord | None,
     scheduled_start_at: datetime,
     destination_not_ready: Callable[[ScheduleRecord], str | None] | None,
@@ -149,6 +151,9 @@ def _not_admitted(
         return StartAdmission(run=None, cause="schedule-not-active")
     if not _in_cadence(schedule, scheduled_start_at):
         return StartAdmission(run=None, cause="start-not-in-cadence")
+    owner = projection.lookup_account(schedule.owner)
+    if owner is None or not owner.allows(schedule_permission(schedule.operation)):
+        return None  # The admission records the refused start without contacting its destination.
     not_ready = None if destination_not_ready is None else destination_not_ready(schedule)
     if not_ready is not None:
         return StartAdmission(run=None, cause="destination-not-ready", not_ready=not_ready)
@@ -163,7 +168,7 @@ def branch_review_branch(schedule_name: str, schedule_id: str, start: datetime) 
     attempts of one start derive the same name. A schedule name may hold ``..``, which a Git
     reference, and so an Infrahub branch name, refuses: each run of dots becomes one dot.
     """
-    start_utc = start.astimezone(timezone.utc)
+    start_utc = start.astimezone(UTC)
     digest = sha256(f"{schedule_id}:{start_utc.isoformat()}".encode()).hexdigest()[:6]
     name = _DOT_RUN.sub(".", schedule_name)
     return f"sync/{name}-{start_utc:%Y%m%d}-{digest}"
@@ -199,7 +204,7 @@ def admit_scheduled_start(  # pylint: disable=too-many-arguments
     """
     for _ in range(ADMISSION_ATTEMPTS):
         schedule = projection.lookup_schedule(schedule_id).value
-        not_admitted = _not_admitted(schedule, scheduled_start_at, destination_not_ready)
+        not_admitted = _not_admitted(projection, schedule, scheduled_start_at, destination_not_ready)
         if not_admitted is not None:
             return not_admitted
         assert schedule is not None
@@ -220,6 +225,7 @@ def admit_scheduled_start(  # pylint: disable=too-many-arguments
                 now,
                 decision,
                 receipt_age_limit=receipt_age_limit,
+                proof=current_claim_proof(),
             )
         except (ScheduleChangedError, ConfigurationNotFoundError):
             # Another start, a person, a run admitted since the decision, or a removed version
@@ -253,9 +259,7 @@ def decide_start(  # noqa: PLR0911  # pylint: disable=too-many-arguments,too-man
 
     In order: the starts of the cadence that passed with no flow run are recorded as missed; a
     schedule whose owner's account is disabled or deleted creates no run and is stopped with the
-    reason ``owner-not-found``; a schedule that writes to the default branch while the Sync API requires approval
-    (``INFRAHUB_SYNC_REQUIRE_APPROVAL`` in the worker's environment) creates no run and is
-    stopped with the reason ``approval-required`` (research R6); a
+    reason ``owner-not-found``; a
     start that is not the most recent start of the cadence, or that is later than the
     schedule's ``start_late_by_at_most_seconds``, is missed (research R10); a configuration
     version that cannot be run fails the start; a further start while another start waits is
@@ -293,12 +297,6 @@ def decide_start(  # noqa: PLR0911  # pylint: disable=too-many-arguments,too-man
         # The start then runs as no one: it creates no run and the admission stops the schedule.
         events.append(_start_event(schedule, SCHEDULE_START_SKIPPED, "skipped-owner-not-found", start, now))
         return not_run("owner-not-found", _stopped_event(schedule, "owner-not-found", now))
-    if schedule.write_target == "default-branch" and approval_required():
-        # The worker's own check of research R6, so that no gap in the checks of the Sync API
-        # lets a schedule write to the default branch with no approved plan (FR-002). The
-        # admission stops the schedule in the transaction that records the start.
-        events.append(_start_event(schedule, SCHEDULE_START_SKIPPED, "skipped-approval-required", start, now))
-        return not_run("approval-required", _stopped_event(schedule, "approval-required", now))
     late = now - start
     if not waiting and (
         _later_start_passed(schedule, start, now) or late > timedelta(seconds=schedule.start_late_by_at_most_seconds)
@@ -351,7 +349,7 @@ def decide_start(  # noqa: PLR0911  # pylint: disable=too-many-arguments,too-man
         return not_run("skipped-approved-change-open", event)
     run = ProductRun(
         run_id=generate_run_id(),
-        operation="sync",
+        operation=schedule.operation,
         configuration_reference=f"{schedule.config_id}@{schedule.registry_version}",
         config_id=schedule.config_id,
         registry_version=schedule.registry_version,
@@ -374,7 +372,7 @@ def decide_start(  # noqa: PLR0911  # pylint: disable=too-many-arguments,too-man
         run,
         event_type=run_decision_type("accepted"),
         actor=schedule.owner,
-        operation="sync",
+        operation=schedule.operation,
         reason=None,
         outcome="accepted",
         created_at=now,

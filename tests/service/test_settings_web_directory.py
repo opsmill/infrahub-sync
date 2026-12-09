@@ -98,7 +98,6 @@ def test_a_directory_with_index_html_is_returned_resolved(monkeypatch: pytest.Mo
 
 
 def test_the_setting_never_fails_settings_validation(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    monkeypatch.delenv("INFRAHUB_SYNC_REQUIRE_APPROVAL", raising=False)
     monkeypatch.setenv(WEB_DIRECTORY_ENV, str(tmp_path / "missing"))
 
     validate_settings()

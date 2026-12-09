@@ -73,9 +73,12 @@ jobs:
         with:
           version: "latest"
 
+      # The tags of Sync start with a digit (`2.0.1`).
       - name: Get previous tag
         id: previoustag
         uses: WyriHaximus/github-action-get-previous-tag@v2
+        with:
+          pattern: "[0-9]*"
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
@@ -178,6 +181,15 @@ jobs:
           uv sync --frozen --extra dev
           uv run --no-sync invoke release.update-docker-compose --version "${VERSION}"
 
+      # infrahub_sync/provided_libraries.json states the version and the locked
+      # service libraries, and tests/test_provided_libraries.py compares it with
+      # uv.lock. It runs after `uv version` and `uv lock`, and after the sync
+      # above, which installs `invoke`.
+      - name: Refresh the provided libraries
+        run: |
+          set -euo pipefail
+          uv run --no-sync invoke adapters.provided-libraries
+
       - name: Assemble the changelog
         id: changelog
         env:
@@ -264,7 +276,8 @@ jobs:
           git switch -c "${BRANCH}"
 
           git add pyproject.toml uv.lock docker-compose.yml \
-            infrahub_sync/testcontainers/docker-compose.yml CHANGELOG.md changelog/
+            infrahub_sync/testcontainers/docker-compose.yml CHANGELOG.md changelog/ \
+            infrahub_sync/provided_libraries.json
           git commit -m "chore(release): ${VERSION}"
 
           # Dispatching again for the same version refreshes the same

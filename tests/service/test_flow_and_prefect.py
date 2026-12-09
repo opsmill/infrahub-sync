@@ -2,17 +2,16 @@ from __future__ import annotations
 
 import inspect
 import logging
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from hashlib import sha256
 from pathlib import Path
 from threading import Event, Thread, current_thread
 from types import SimpleNamespace
-from typing import TYPE_CHECKING, Any, Literal, NoReturn, Protocol
+from typing import TYPE_CHECKING, Any, Literal, NoReturn, Protocol, Self
 from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
 
 import httpx
 import pytest
-from typing_extensions import Self
 
 pytest.importorskip("prefect")
 pytest.importorskip("opsmill_prefect_extras")
@@ -72,6 +71,9 @@ if TYPE_CHECKING:
 
     from infrahub_sync.configuration import ConfigurationPackage
 
+# NetBox is only the example source here; the loading step is not under test (tests/conftest.py).
+pytestmark = pytest.mark.usefixtures("netbox_runs_without_adapter_row")
+
 # What a faked `_verify_registered_apply` returns: the stage reads only the plan's operation
 # count before the faked apply (spec 016, the apply progress observer's `total`).
 _UNCHECKED_MANIFEST = SimpleNamespace(operations_count=1)
@@ -82,7 +84,7 @@ def _claimed_worker_execution(monkeypatch: pytest.MonkeyPatch) -> None:
     """Explicitly give direct ``.fn`` tests one real durable worker claim."""
     worker_id = "8c1da53d-0e6b-4d3d-a0f1-97b6a9ccebf0"
 
-    def claim(projection, run_id: str) -> tuple[str, str]:
+    def claim(projection, run_id: str, _stage: str) -> tuple[str, str]:
         flow_run_id = str(uuid5(NAMESPACE_URL, run_id))
         run = projection.lookup_run(run_id).value
         if run is not None and not any(link.flow_run_id == flow_run_id for link in run.prefect_executions):
@@ -138,6 +140,7 @@ def _instance(
     *,
     directory: str,
     resolve_source_credentials: bool = True,
+    **_declarations: object,
 ) -> SimpleNamespace:
     """Build the flow's minimal runtime fake from a registered package."""
     del directory, resolve_source_credentials
@@ -209,7 +212,7 @@ def _create_product_run(
             registry_version=version.registry_version,
             package_checksum=version.package_checksum,
             actor="owner",
-            started_at=datetime.now(timezone.utc),
+            started_at=datetime.now(UTC),
             phase="accepted",
             summary={"sync_name": "inventory"},
         )
@@ -240,7 +243,7 @@ def test_worker_rejects_missing_registered_package_before_runtime_construction(
             registry_version=1,
             package_checksum="a" * 64,
             actor="owner",
-            started_at=datetime.now(timezone.utc),
+            started_at=datetime.now(UTC),
             phase="accepted",
         )
     )
@@ -270,6 +273,8 @@ def test_service_and_direct_prefect_flow_schemas_are_separate_and_exact() -> Non
         # A flow run of a Prefect schedule carries this parameter instead of run_id (spec 021).
         "schedule_id",
     )
+    # The parameter of a build job is removed with the build worker (spec 031, T247).
+    assert "build_job_id" not in inspect.signature(service_sync_run.fn).parameters
     assert tuple(inspect.signature(infrahub_sync_run.fn).parameters) == (
         "sync_name",
         "operation",
@@ -357,11 +362,16 @@ def test_service_worker_log_bridge_never_leaks_a_secret_to_stderr_on_a_failed_re
     assert stderr.count("could not be forwarded") == 1
 
 
-def test_direct_and_service_log_bridges_serialize_ownership_and_restore_state(  # noqa: PLR0914, PLR0915
+def test_two_log_bridges_serialize_ownership_and_restore_state(  # noqa: PLR0914, PLR0915
     monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
 ) -> None:
-    """Concurrent flow bridges must not share records or clobber logger state."""
+    """Concurrent bridges must not share records or clobber logger state.
+
+    The first holder enters `remote_log_bridge` itself and fails inside the block. Before the
+    direct Prefect flow was retired, that holder was a run of the direct flow; the flow now
+    refuses every request before it opens a bridge, so the block is entered here directly. The
+    second holder is the service worker's own bridge, as before.
+    """
     direct_canary = "direct-flow-secret-canary"
     service_canary = "service-flow-secret-canary"
     direct_logger = _RecordingRunLogger()
@@ -379,7 +389,7 @@ def test_direct_and_service_log_bridges_serialize_ownership_and_restore_state(  
     direct_failures: list[BaseException] = []
     service_failures: list[BaseException] = []
 
-    def fail_direct_request(*_args: object, **_kwargs: object) -> NoReturn:
+    def fail_inside_the_block() -> NoReturn:
         direct_entered.set()
         assert release_direct.wait(timeout=5)
         failure_message = "direct flow failed"
@@ -387,7 +397,8 @@ def test_direct_and_service_log_bridges_serialize_ownership_and_restore_state(  
 
     def run_direct() -> None:
         try:
-            infrahub_sync_run.fn("inventory")
+            with direct_flow.remote_log_bridge(direct_logger, secrets=[direct_canary]):
+                fail_inside_the_block()
         except BaseException as exc:  # noqa: BLE001 - retain thread failure for the main test.
             direct_failures.append(exc)
 
@@ -404,10 +415,6 @@ def test_direct_and_service_log_bridges_serialize_ownership_and_restore_state(  
         except BaseException as exc:  # noqa: BLE001 - retain thread failure for the main test.
             service_failures.append(exc)
 
-    monkeypatch.setattr("infrahub_sync.orchestration.flow.get_run_logger", lambda: direct_logger)
-    monkeypatch.setattr("infrahub_sync.orchestration.flow.collect_secret_values", lambda: (direct_canary,))
-    monkeypatch.setattr("infrahub_sync.orchestration.flow.run_remote_request", fail_direct_request)
-    monkeypatch.setenv(direct_flow.CONFIG_DIR_ENV, str(tmp_path))
     original_ownership_lock = direct_flow._REMOTE_LOGGER_OWNERSHIP_LOCK
     ownership_probe = _LoggerOwnershipProbe(original_ownership_lock)
     monkeypatch.setattr(direct_flow, "_REMOTE_LOGGER_OWNERSHIP_LOCK", ownership_probe)
@@ -503,6 +510,7 @@ def test_service_flow_redacts_worker_logs_exception_chain_and_failed_state(
         *,
         directory: str,
         resolve_source_credentials: bool = True,
+        **_declarations: object,
     ):
         del directory, resolve_source_credentials
         logging.getLogger("infrahub_sync.service.worker").warning(
@@ -1753,7 +1761,7 @@ def _stage_execution(
             registry_version=version.registry_version,
             package_checksum=version.package_checksum,
             actor="initiator",
-            started_at=datetime.now(timezone.utc),
+            started_at=datetime.now(UTC),
             phase="accepted",
             summary={"sync_name": "inventory"},
         )
@@ -1762,10 +1770,10 @@ def _stage_execution(
     if requester is None:
         append_execution(projection, run_id, link)
     else:
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         receipt = MutationReceipt(
             receipt_id=f"m-{uuid4().hex}",
-            actor=requester,
+            actor=projection.create_account(name=requester, password_hash=None, administrator=True).account_id,
             key_digest=sha256(stage.encode()).hexdigest(),
             operation=stage,
             target_run_id=run_id,
@@ -1810,7 +1818,7 @@ def test_a_successful_stage_records_its_result_event_with_the_requesting_actor(
         ExecutionMergeWriteback(results={})
         if stage == "verify"
         else ExecutionFinishWriteback(
-            phase="planned", outcome="planned", finished_at=datetime.now(timezone.utc), summary={}, results={}
+            phase="planned", outcome="planned", finished_at=datetime.now(UTC), summary={}, results={}
         )
     )
 
@@ -1826,11 +1834,13 @@ def test_a_successful_stage_records_its_result_event_with_the_requesting_actor(
     )
 
     (event,) = projection.audit_events(run_id)
+    requester = projection.lookup_account_by_name("admin")
+    assert requester is not None
     assert (event.event_type, event.operation, event.outcome, event.actor, event.reason) == (
         event_type,
         stage,
         "succeeded",
-        "admin",
+        requester.account_id,
         f"{stage} requested",
     )
     config_id, registry_version, _checksum = _binding(projection, run_id)

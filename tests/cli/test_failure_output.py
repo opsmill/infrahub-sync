@@ -114,7 +114,7 @@ def _block(output: str, stage: str) -> list[str]:
 
 _COMMANDS: dict[str, tuple[str, ...]] = {
     "plan": ("plan", "--config-id", "edge-sync", "--version", "1", "--reason", "review"),
-    "sync": ("sync", "--config-id", "edge-sync", "--version", "1", "--reason", "sync now"),
+    "sync": ("sync", "--yes", "--config-id", "edge-sync", "--version", "1", "--reason", "sync now"),
     "verify": ("verify", "service-run-1", "--reason", "recheck"),
     "apply": ("apply", "service-run-1", "--expected-checksum", CHECKSUM, "--reason", "apply reviewed plan"),
 }

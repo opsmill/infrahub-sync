@@ -1,7 +1,7 @@
 """AR6/AR8: registered apply compares the live destination schema before any write.
 
 The retained artifact is verified first, its recorded checksum must be the operator's
-approved one, and only then is the live schema read and its consumed-semantics
+reviewed one, and only then is the live schema read and its consumed-semantics
 fingerprint compared against the one the plan recorded. Every refusal below happens
 before `execute_run` — the one door to a source read or a write-capable destination — so
 the sentinel's empty call list is the "nothing was written" evidence.
@@ -14,12 +14,14 @@ import inspect
 import json
 from collections.abc import Mapping
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import pytest
 from infrahub_sdk.schema.main import AttributeKind, NodeSchemaAPI
+
+from infrahub_sync.configuration.capabilities import PACKAGED_DECLARATIONS
 
 pytest.importorskip("prefect")
 pytest.importorskip("opsmill_prefect_extras")
@@ -133,7 +135,7 @@ class _SnapshotSpy:
         self.raw_schema: dict[str, Any] | None = None
         self.branches: list[str] = []
 
-    def __call__(self, package: ConfigurationPackage, branch: str) -> Mapping[str, Any]:
+    def __call__(self, package: ConfigurationPackage, branch: str, **_declarations: object) -> Mapping[str, Any]:
         del package
         self.branches.append(branch)
         if self.failure is not None:
@@ -187,19 +189,19 @@ def _harness(
             registry_version=binding[1],
             package_checksum=binding[2],
             actor="owner",
-            started_at=datetime.now(timezone.utc),
+            started_at=datetime.now(UTC),
             phase="planned",
         )
     )
     append_execution(
         projection,
         RUN_ID,
-        PrefectExecutionLink(
-            flow_run_id=FLOW_RUN_ID, purpose="apply", attempt=1, submitted_at=datetime.now(timezone.utc)
-        ),
+        PrefectExecutionLink(flow_run_id=FLOW_RUN_ID, purpose="apply", attempt=1, submitted_at=datetime.now(UTC)),
     )
 
-    instance = resolve_runtime_instance(package, directory=str(tmp_path), released=RELEASED)
+    instance = resolve_runtime_instance(
+        package, directory=str(tmp_path), released=RELEASED, declarations=PACKAGED_DECLARATIONS
+    )
     instance._configuration_binding = binding
     recorded = (
         schema_fingerprint
@@ -524,7 +526,7 @@ def test_a_schema_binding_edited_after_review_fails_the_artifact_checksum(
 def test_a_reswapped_binding_with_a_repaired_checksum_still_refuses(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Checksum closure: repairing `plan_checksum` breaks the operator's approved value."""
+    """Checksum closure: repairing `plan_checksum` breaks the operator's reviewed value."""
     harness = _harness(tmp_path, monkeypatch)
     drifted = _mutated("BuiltinTag", **{"attributes.name.kind": "Number"})
     harness.spy.snapshot = drifted
@@ -541,26 +543,26 @@ def test_a_reswapped_binding_with_a_repaired_checksum_still_refuses(
 def test_a_duplicate_schema_binding_key_refuses_before_the_schema_is_read(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Hostile: two values for one binding, self-consistent and operator-approved.
+    """Hostile: two values for one binding, self-consistent and operator-reviewed.
 
     The checksum is repaired over the collapsed parse and that repaired value is what the
     operator passes as `expected_checksum`, so neither the artifact checksum nor the
-    approval can catch it. The manifest is refused for being ambiguous, before the live
+    reviewed value can catch it. The manifest is refused for being ambiguous, before the live
     schema is read, before any source is touched, and before execution.
     """
     harness = _harness(tmp_path, monkeypatch)
     plan_dir = harness.run_dir / PLAN_DIR_NAME
     manifest_path = plan_dir / MANIFEST_FILE_NAME
-    approved = duplicated_key_manifest_bytes(
+    reviewed = duplicated_key_manifest_bytes(
         json.loads(manifest_path.read_bytes()),
         key="schema_fingerprint",
         first=_fingerprint(harness.instance, _mutated("BuiltinTag", **{"attributes.name.kind": "Number"})),
         operations_bytes=(plan_dir / OPERATIONS_FILE_NAME).read_bytes(),
     )
-    manifest_path.write_bytes(approved)
+    manifest_path.write_bytes(reviewed)
 
     with pytest.raises(RuntimeError, match="verification failed"):
-        _apply(harness, expected_checksum=json.loads(approved)["plan_checksum"])
+        _apply(harness, expected_checksum=json.loads(reviewed)["plan_checksum"])
 
     assert harness.calls == []
     assert harness.spy.branches == []
@@ -571,7 +573,7 @@ def test_a_duplicate_schema_binding_key_refuses_before_the_schema_is_read(
 # ======================================================================================
 
 
-def test_the_early_gate_requires_the_operator_approved_checksum(
+def test_the_early_gate_requires_the_operator_reviewed_checksum(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     harness = _harness(tmp_path, monkeypatch)
@@ -582,7 +584,7 @@ def test_the_early_gate_requires_the_operator_approved_checksum(
     assert harness.calls == []
 
 
-def test_the_later_artifact_read_is_given_the_same_approved_checksum(
+def test_the_later_artifact_read_is_given_the_same_reviewed_checksum(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """One operator value gates both reads, so bytes swapped between them cannot apply."""
@@ -608,6 +610,9 @@ def test_no_worker_parameter_offers_a_schema_override() -> None:
         "confirm_left_out",
         "schedule_id",
     )
+    # The stages of a run, which the guard decides, take no build job and no other new parameter;
+    # the parameter of a build job is removed with the build worker (spec 031, T247).
+    assert "build_job_id" not in inspect.signature(service_flow._service_sync_run).parameters
 
 
 # ======================================================================================

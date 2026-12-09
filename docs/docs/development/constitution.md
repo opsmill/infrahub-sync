@@ -21,7 +21,10 @@ The non-mutating path is the default path, and applying changes is always a deli
   at any time, against any environment, without approval.
 - `sync` and `apply` mutate a destination system and MUST require explicit user instruction,
   confirmed target servers, and human approval. They MUST NOT run as an implicit side
-  effect of another command.
+  effect of another command. When a person starts the write, the human approval is:
+    - For `apply` and `runs resume`, the checksum of the plan that the person reviewed, which
+      they give with `--expected-checksum`. The write applies only the plan with that checksum.
+    - For a `sync`, the interactive confirmation, or `--yes`.
 - A schedule is the first of two cases in which a write runs with no person present: the
   schedule starts `sync`. Creating the schedule
   is the explicit user instruction, and its configuration version names the target servers. The
@@ -30,8 +33,7 @@ The non-mutating path is the default path, and applying changes is always a deli
       writes to a review branch that `infrahub-sync` created for it. Nothing reaches the default
       branch before that merge.
     - The creation of the schedule, when the schedule writes to the default branch. That write
-      target MUST be an explicit choice in the request, and MUST be refused while the Sync API
-      requires an approved plan.
+      target MUST be an explicit choice in the request (`--write-to-default-branch`).
 - Automatic resume is the second case in which a write runs with no person present: after the
   worker of an `apply`, a `sync` or a resume disappeared, the Sync API resumes that run's saved
   plan by itself. It applies only to an execution that Prefect reports as crashed, or whose
@@ -43,14 +45,17 @@ The non-mutating path is the default path, and applying changes is always a deli
       schedule started, together with the site's setting, which an operator turned on.
     - The target servers are those of the run's saved plan. A resume never reads the source and
       never creates a new plan.
-    - The human approval is the approval of the interrupted run. When the Sync API requires an
-      approved plan, a run without a recorded approval is not resumed automatically.
+    - The human approval is the interrupted run's own write, which a person or a schedule
+      started with the approval that this principle requires for it.
 - A `plan` SHOULD precede a `sync`: surface what would change before changing it.
 - New mutating behavior MUST ship behind explicit flags, never as implicit defaults.
 
 **Rationale:** A sync writes to infrastructure systems of record. Making the safe path the
 default path — and every destructive action a reviewed choice — is what prevents an accidental
-command from rewriting production data.
+command from rewriting production data. Infrahub Sync keeps no approval record of its own: the
+checksum of the reviewed plan, the confirmation of a `sync`, the creation of a schedule and the
+merge of a proposed change in Infrahub are the human approvals
+([ADR 0071](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/dev/adr/0071-plan-approval-is-removed.md)).
 
 #### II. Sync idempotency and safety
 
@@ -72,8 +77,13 @@ destination system of record.
 
 Adapters are the primary extension point; every connector MUST honor the same contract.
 
-- A new adapter MUST live in `infrahub_sync/adapters/<name>.py` and follow the existing
-  adapter patterns rather than inventing new structure.
+- A maintained adapter, the Infrahub destination adapter and `genericrestapi` included, MUST
+  live in its own project in
+  [`opsmill/infrahub-sync-adapters`](https://github.com/opsmill/infrahub-sync-adapters) and is
+  installed from Git. Until an adapter is moved to that repository, it stays in
+  `infrahub_sync/adapters/`.
+- The Sync package and the Sync image MUST NOT carry an adapter.
+- An adapter MUST follow the existing adapter patterns rather than inventing new structure.
 - It MUST provide a `diff` pathway before `sync` is enabled.
 - It MUST ship a connection configuration schema and a sanitized example under `examples/`.
 - It MUST document required environment variables and expected error cases, and add a page
@@ -83,7 +93,10 @@ Adapters are the primary extension point; every connector MUST honor the same co
 
 **Rationale:** Consistent adapters keep the CLI predictable, make each new connector
 reviewable against a known shape, and guarantee a read-only pathway exists before any
-write path is exposed.
+write path is exposed. A project for each adapter lets an adapter be released without a
+release of Sync. The maintained adapters share one uv workspace, so an adapter that builds on
+another one, such as `genericrestapi`, takes it as a workspace member
+([ADR 0069](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/dev/adr/0069-the-infrahub-and-generic-rest-adapters-leave-the-sync-package.md)).
 
 #### IV. Type safety and explicit contracts
 
@@ -134,6 +147,18 @@ Security is enforced at the boundary, and secrets never leak.
   that the published port accepts, the key that encrypts stored credentials, and a credential of
   a source or destination system MUST NOT have a default value. See
   [ADR 0059](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/dev/adr/0059-the-compose-file-defaults-its-internal-credentials.md).
+- Exception for the access tokens of adapter sources: the Sync API MAY store the access token of an adapter
+  source, with the address of that source. The token MUST be encrypted with the key that encrypts stored
+  credentials. The token MUST NOT leave the Sync API: the Sync API uses it only in its own fetch of the
+  stored address, during an install. A token MUST NOT appear in any response, CLI output, web page, log or
+  record.
+- Package indexes: the Sync API does not store the user names and passwords of package indexes. The
+  deployment gives the package index settings to the sync workers, and the same settings to the Sync API,
+  which installs the Infrahub adapter: the index address, the additional indexes, the optional `.netrc` file and
+  the proxy variables (decided by the product owner on 2026-12-07). The documented default is a public index, or a mirror or proxy that authenticates by
+  network. A password MAY be given in a `.netrc` secret; the documentation MUST state that any installed
+  adapter can read it. See
+  [ADR 0067](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/dev/adr/0067-adapters-are-installed-from-git-and-stored-in-the-product-store.md).
 - Never print or guess secrets; tracebacks and structured logs MUST NOT contain credentials.
 - Example configurations MUST be authentic but sanitized. They MUST NOT contain real tokens or
   internal hostnames; use placeholder values instead.
@@ -165,11 +190,12 @@ reversible.
 #### Security requirements
 
 - Credentials only via environment variables, a secret manager, or the stored credentials of the
-  Sync API, which are encrypted in the Sync database and released only through the worker route;
-  no secrets in code, logs, tracebacks, or example configurations. The exception is the
-  internal-credential defaults of the root `docker-compose.yml` that Principle VI allows.
-- Default to read-only; the mutating `sync` and `apply` commands require explicit approval and
-  confirmed targets.
+  Sync API, which are encrypted in the Sync database and released only through the worker route of
+  a run; no secrets in code, logs, tracebacks, or example configurations. The exceptions are the
+  internal-credential defaults of the root `docker-compose.yml` and the access tokens of adapter sources,
+  which never leave the Sync API, that Principle VI allows.
+- Default to read-only; the mutating `sync` and `apply` commands require the human approval that
+  Principle I defines, and confirmed targets.
 - Handle authentication failures (401/403) and authorization boundaries explicitly.
 
 #### Performance and reliability standards
@@ -227,7 +253,7 @@ This constitution is the authoritative reference for development standards in th
 
 - **Compliance:** All pull requests and reviews MUST verify adherence to these principles.
   Reviewers SHOULD reference principle numbers when flagging an issue (for example, "Principle I
-  violation — `sync` runs without approval").
+  violation — `apply` runs without the checksum of the reviewed plan").
 - **Amendments:** Changes require (1) a written proposal with rationale, (2) maintainer
   review and approval, (3) a migration plan when existing code or configuration is affected, and
   (4) a version increment per the scheme below.
@@ -241,4 +267,4 @@ This constitution is the authoritative reference for development standards in th
   sets the principles those documents
   implement. Where they appear to conflict, the constitution governs.
 
-**Version**: 1.5.0 | **Ratified**: 2026-06-22 | **Last Amended**: 2026-11-26
+**Version**: 4.0.0 | **Ratified**: 2026-06-22 | **Last Amended**: 2026-12-08

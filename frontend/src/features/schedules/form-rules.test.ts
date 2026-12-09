@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  type FormCheck,
   fieldRefusal,
   formProblems,
   lateStartMinutesText,
@@ -19,7 +20,6 @@ describe("fieldRefusal", () => {
     ["schedule-timezone-invalid", 422, "timezone"],
     ["schedule-name-in-use", 409, "name"],
     ["schedule-exists-for-configuration", 409, "config_id"],
-    ["approval-required-for-schedule", 409, "write_target"],
     ["schedule-branch-declared", 409, "write_target"],
     ["schedule-left-out-not-applicable", 422, "write_when_left_out"],
     ["configuration-version-not-found", 404, "registry_version"],
@@ -28,7 +28,6 @@ describe("fieldRefusal", () => {
   });
 
   it.each([
-    "approval-required-for-schedule",
     "schedule-branch-declared",
   ])("shows the Sync API message for the write target refusal %s", (code) => {
     expect(fieldRefusal(envelope(code, 409))?.detail).toBe("The sync api message");
@@ -137,6 +136,9 @@ describe("formProblems", () => {
     versionsPending: false,
     cron: "0 2 * * *",
     timezone: "Europe/Paris",
+    operation: "sync" as "plan" | "sync",
+    writeTarget: "branch-review" as string | null,
+    allowedOperations: undefined as readonly ("plan" | "sync")[] | undefined,
     lateProblem: undefined,
   };
 
@@ -168,8 +170,30 @@ describe("formProblems", () => {
     ["an incomplete cadence", { cron: null }, "cron", "Complete the cadence."],
     ["an empty time zone", { timezone: " " }, "timezone", "Enter a time zone."],
     ["a late-start problem", { lateProblem: "Enter how late." }, "late", "Enter how late."],
+    [
+      "plan and write without a chosen write target",
+      { writeTarget: null },
+      "target",
+      "Choose where each run writes.",
+    ],
+    [
+      "plan and write for an account that manages plan schedules only",
+      { allowedOperations: ["plan"] },
+      "mode",
+      "Your account does not have permission to manage schedules that plan and write.",
+    ],
+    [
+      "plan only for an account that manages write schedules only",
+      { operation: "plan", writeTarget: null, allowedOperations: ["sync"] },
+      "mode",
+      "Your account does not have permission to manage plan-only schedules.",
+    ],
   ])("%s", (_name, edit, field, text) => {
-    expect(formProblems({ ...ready, ...edit })).toEqual([{ field, text }]);
+    expect(formProblems({ ...ready, ...(edit as Partial<FormCheck>) })).toEqual([{ field, text }]);
+  });
+
+  it("needs no write target for plan only", () => {
+    expect(formProblems({ ...ready, operation: "plan", writeTarget: null })).toEqual([]);
   });
 
   it("does not check the name of the change form", () => {

@@ -1,8 +1,15 @@
 """The health of the Sync API's components and of its workers, as `GET /api/health` reports it.
 
-One round of checks runs the four component checks and the read of the work pool together, each
-under the same time limit. A round serves every caller for one second after it ended, so a
-monitoring tool that polls often does not multiply the load on the components.
+One round of checks runs the four component checks, the read of the work pool and the check
+`adapters` together, each under the same time limit. A round serves every caller for one second
+after it ended, so a monitoring tool that polls often does not multiply the load on the components.
+
+The check `adapters` (spec 031, FR-034) reports the active adapter versions that cannot run under
+this Sync release and the configurations that are not valid with the active version of their
+adapter. It reads the product database only. It does not
+change the status of the report or the status code of the answer: an install through the Sync API
+repairs what it reports, and a restart does not. The round builds the check with its lists; the
+route removes them for a caller without sign-in (decision 5), so one report serves every caller.
 
 A failure is reported as one of seven categories. The text of an error is read only to choose a
 category: it is never logged, returned or re-raised, because a client error can quote a host name,
@@ -18,7 +25,7 @@ import time
 from collections.abc import Awaitable, Callable
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from enum import Enum
 from typing import TYPE_CHECKING, Any, Final, Literal
 
@@ -36,6 +43,7 @@ from botocore.exceptions import (
 )
 
 from infrahub_sync.client.models import (
+    AdaptersHealthResource,
     DependencyHealthResource,
     HealthResource,
     WorkerHealthResource,
@@ -188,6 +196,7 @@ def classify_error(error: BaseException) -> ErrorCategory:
 # The aliases are evaluated when the module loads, so their names are imported at run time.
 Check = Callable[[], Awaitable[None]]
 PoolReader = Callable[[datetime], Awaitable[PoolStatus]]
+AdaptersReader = Callable[[], Awaitable[AdaptersHealthResource]]
 
 
 @dataclass(frozen=True, slots=True)
@@ -250,7 +259,7 @@ def overall_status(
 
 
 def _utc_now() -> datetime:
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 class HealthChecker:
@@ -266,8 +275,11 @@ class HealthChecker:
         max_report_age: float = MAX_REPORT_AGE_SECONDS,
         clock: Callable[[], float] = time.monotonic,
         wall_clock: Callable[[], datetime] = _utc_now,
+        adapters_reader: AdaptersReader | None = None,
     ) -> None:
         """Keep the checks, which must be the four components in the order of the report.
+
+        ``adapters_reader`` gives the check `adapters`. Without one, the report has no such check.
 
         Raises:
             ValueError: the checks are not exactly the four dependencies in order.
@@ -277,6 +289,7 @@ class HealthChecker:
             raise ValueError(msg)
         self._checks = tuple(checks)
         self._pool_reader = pool_reader
+        self._adapters_reader = adapters_reader
         self._minimum = minimum
         self._check_timeout = check_timeout
         self._max_report_age = max_report_age
@@ -308,9 +321,10 @@ class HealthChecker:
 
     async def _round(self) -> HealthResource:
         started = self._wall_clock()
-        dependencies, pool = await asyncio.gather(
+        dependencies, pool, adapters = await asyncio.gather(
             asyncio.gather(*(self._run_check(check) for check in self._checks)),
             self._read_pool(started),
+            self._read_adapters(),
         )
         workers = workers_health(pool, started, self._minimum)
         return HealthResource(
@@ -318,7 +332,26 @@ class HealthChecker:
             dependencies=list(dependencies),
             workers=workers,
             timestamp=started,
+            adapters=adapters,
         )
+
+    async def _read_adapters(self) -> AdaptersHealthResource | None:
+        """Run the check `adapters` within the time limit; `unknown` when the limit passed or the read failed."""
+        if self._adapters_reader is None:
+            return None
+        try:
+            return await asyncio.wait_for(self._adapters_reader(), self._check_timeout)
+        # Any failure of the read of the product database must make this check `unknown`, not
+        # replace the whole answer with the error envelope (plan.md, Complexity Tracking). The error
+        # is not re-raised, and only its type name is logged, never its text.
+        except Exception as error:  # pylint: disable=broad-exception-caught  # noqa: BLE001
+            logger.warning(
+                "health check failed",
+                component="adapters",
+                category=classify_error(error).value,
+                error_type=type(error).__name__,
+            )
+            return AdaptersHealthResource(status="unknown", versions=[])
 
     async def _run_check(self, dependency: DependencyCheck) -> DependencyHealthResource:
         try:
@@ -418,6 +451,27 @@ def object_store_check(
     return check
 
 
+def adapters_check(read: Callable[[], AdaptersHealthResource]) -> AdaptersReader:
+    """Run the blocking read of the check `adapters` on a thread of its own (spec 031, FR-034).
+
+    ``read`` reads the product database and returns the check; `adapter_health.adapters_health`
+    is that read in a served process. The round's time limit cannot stop the thread that runs
+    it. While the read that an earlier round started has not returned, the check starts no other
+    read and fails at once, so a database that does not answer holds at most one thread.
+    """
+    executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="health-adapters")
+    in_flight: list[Future[AdaptersHealthResource]] = []
+
+    async def check() -> AdaptersHealthResource:
+        if in_flight and not in_flight[0].done():
+            raise CheckStillRunningError
+        call = executor.submit(read)
+        in_flight[:] = [call]
+        return await asyncio.wrap_future(call)
+
+    return check
+
+
 def _prefect_check(url: str, limit: int, transport: httpx.AsyncBaseTransport | None) -> Check:
     async def check() -> None:
         # A plain client: the Prefect client retries a 503 before it returns.
@@ -442,6 +496,7 @@ def task_manager_db_check(api_url: str, limit: int, transport: httpx.AsyncBaseTr
 
 __all__ = [
     "DEPENDENCY_NAMES",
+    "AdaptersReader",
     "CheckStillRunningError",
     "DependencyCheck",
     "DependencyName",
@@ -449,6 +504,7 @@ __all__ = [
     "ErrorCategory",
     "HealthChecker",
     "PoolReader",
+    "adapters_check",
     "classify_error",
     "database_check",
     "object_store_check",

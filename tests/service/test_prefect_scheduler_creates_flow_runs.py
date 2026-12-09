@@ -10,7 +10,7 @@ scheduler service calls, against the Prefect test server.
 from __future__ import annotations
 
 import asyncio
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -37,7 +37,7 @@ async def _scheduled_flow_run_count() -> int:
         created = await models.deployments.schedule_runs(
             session,
             deployment_id=deployment_id,
-            end_time=datetime.now(timezone.utc) + timedelta(minutes=5),
+            end_time=datetime.now(UTC) + timedelta(minutes=5),
             min_runs=3,
             max_runs=3,
         )

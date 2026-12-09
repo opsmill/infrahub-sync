@@ -14,6 +14,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+import pytest
+
 from infrahub_sync.client import APIError
 from tests.cli.test_client_commands import (
     CHECKSUM,
@@ -94,4 +96,32 @@ def test_a_second_apply_prints_the_conflict_refusal_and_the_next_step(client: Ma
         "When it prints `resumable: yes`, run `infrahub-sync verify RUN_ID`, then `infrahub-sync runs resume RUN_ID"
         in hints[0]
     )
+    client.wait_for_run.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("command", "arguments"),
+    [
+        ("apply", ("apply", _RUN_ID, "--expected-checksum", CHECKSUM)),
+        ("verify", ("verify", _RUN_ID)),
+        ("resume", ("runs", "resume", _RUN_ID, "--expected-checksum", CHECKSUM)),
+    ],
+)
+def test_a_plan_whose_adapter_version_was_removed_prints_the_refusal_and_says_to_make_a_new_plan(
+    client: MagicMock,  # noqa: F811
+    command: str,
+    arguments: tuple[str, ...],
+) -> None:
+    """Decision of 2026-12-08: an administrator removed the adapter version that the plan was made with."""
+    getattr(client, command).side_effect = APIError(409, "adapter-version-removed", run_id=_RUN_ID)
+
+    result = _invoke(client, *arguments)
+
+    assert result.exit_code == 1, result.output
+    lines = result.output.splitlines()
+    assert "code: adapter-version-removed" in lines
+    hints = [line for line in lines if line.startswith("hint: ")]
+    assert len(hints) == 1, result.output
+    assert "new plan" in hints[0]
+    assert "`infrahub-sync plan`" in hints[0]
     client.wait_for_run.assert_not_called()

@@ -22,17 +22,17 @@ Dependencies and dependents are calculated for each network element, allowing an
 
 ## Requirements
 
-This Adapter uses the [IP Fabric SDK](https://pypi.org/project/ipfabric), distributed as `ipfabric` on PyPI.
-To use this adapter, build a custom Sync image that also installs the `ipfabric` extra, for example
-by changing the image's `uv sync` step to `--extra service --extra ipfabric`.
+The `ipfabricsync` adapter is an adapter project of its own, in [`adapters/ipfabricsync/`](https://github.com/opsmill/infrahub-sync-adapters/tree/001-adapters-workspace/adapters/ipfabricsync) of the `opsmill/infrahub-sync-adapters` repository. The adapter uses the [IP Fabric SDK](https://pypi.org/project/ipfabric), distributed as `ipfabric` on PyPI (`ipfabric>=8.0,<9`). Sync does not provide the SDK, so each sync worker installs it with the libraries it requires, in the directory of the installed version.
 
-`ipfabric` is declared in its own `ipfabric` package extra, not in the `service` extra the default
-Sync image installs, because every current `ipfabric` release depends unconditionally on `niquests`,
-whose `urllib3-future` dependency ships a `.pth` hook that replaces the real `urllib3` package in
-`site-packages` at interpreter start — for every process in the image, not just this adapter. That
-would silently move every other requests-based adapter (`pynetbox`, `pynautobot`, `slurpit-sdk`, the
-generic REST adapter) onto `urllib3-future` too. Confirm that `urllib3-future` replacing `urllib3`
-for the whole image is acceptable for your deployment before adding the `ipfabric` extra.
+`ipfabric` requires `niquests`, which requires `urllib3-future`. The `urllib3-future` package on PyPI replaces the `urllib3` package of Sync, so the lock of the project takes `urllib3-future` from a second package index, which publishes a `urllib3-future` that does not replace it: `https://jawah.github.io/urllib3.future/isolation/simple/`. The project cannot name that index. Add it to `INFRAHUB_SYNC_RUNTIME_EXTRA_INDEX_URLS` on the Sync API and on each sync worker, and restart them; without it, the install is refused with `adapter-library-no-wheel`. See [Set the package indexes](./managing-adapters.mdx#set-the-package-indexes).
+
+The installed directory holds compiled libraries. The install checks that the lock has a wheel of each library for both processor types of the image, `linux/amd64` and `linux/arm64`. The worker loads compiled libraries only from a mount that allows running code; see [Installed adapter versions on the worker](../compose-deployment.mdx#adapter-unpack-directory).
+
+The Sync image carries no `ipfabricsync` adapter. An Adapter Manager or an administrator installs a version from Git, as [Manage adapter versions](./managing-adapters.mdx#install-an-adapter-version) describes. `infrahub-sync adapters list` shows the active version. Without an active version, the Sync API refuses to register a configuration whose source names `ipfabricsync`, with the finding `missing-adapter`, and runs are refused with `adapter-not-installed`.
+
+Developers can import the generated Python example with the environment of the adapter project, which
+installs the IP Fabric SDK and provides the `ipfabricsync` entry point for local Python code. The project is
+in `opsmill/infrahub-sync-adapters`.
 
 ## Sync directions supported
 
@@ -62,7 +62,7 @@ curl -o schema.yml https://raw.githubusercontent.com/opsmill/infrahub/refs/heads
 
 ## Configuration
 
-The repository contains a mapping example that matches the example schema: [`examples/ipfabric_to_infrahub/config.yml`](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/examples/ipfabric_to_infrahub/config.yml). It is a `config.yml` file, not a package, and registration refuses it as it is. To use it, convert it as described in [Convert a config.yml file](../configuration-package.mdx#convert-a-configyml-file).
+The repository contains a mapping example that matches the example schema: [`examples/ipfabric_to_infrahub/config.yml`](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/examples/ipfabric_to_infrahub/config.yml). It is a `config.yml` file, not a package, and registration refuses it as it is. To use it, convert it as described in [Convert a config.yml file](../configuration-package.mdx#convert-a-configyml-file). The conversion reads the declaration of the IP Fabric adapter from the Sync API, which needs an active version of the IP Fabric adapter.
 
 ### Configuration parameters
 
@@ -85,7 +85,7 @@ configuration:
       url: "https://infrahub.example.com"
 ```
 
-An administrator creates both credentials before the package is registered. Each command asks for the token and does not echo it:
+A Credential Manager or an administrator creates both credentials before the package is registered. Each command asks for the token and does not echo it:
 
 ```bash
 infrahub-sync credentials create ipfabric-token

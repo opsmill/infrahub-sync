@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import sqlite3
 import traceback
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, NoReturn, cast
 
 import pytest
@@ -36,7 +36,7 @@ if TYPE_CHECKING:
 
 VERSION = "3.0.0a5"
 POOL = "infrahub-sync"
-_COMPLETED = datetime(2026, 11, 16, 9, tzinfo=timezone.utc)
+_COMPLETED = datetime(2026, 11, 16, 9, tzinfo=UTC)
 PASSWORD_CANARY = "start-check-password-canary"  # noqa: S105 - a canary, not a credential.
 # Port 1 on loopback refuses at once, so the real driver fails without a timeout.
 UNREACHABLE_URL = f"postgresql://sync:{PASSWORD_CANARY}@127.0.0.1:1/sync?connect_timeout=2"

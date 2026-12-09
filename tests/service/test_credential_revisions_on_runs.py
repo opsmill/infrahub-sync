@@ -112,14 +112,18 @@ class Runs:
         return run_id, flow_run_id
 
     def claim(self, run_id: str, flow_run_id: str) -> None:
-        assert self.api.store.claim_execution(run_id, flow_run_id, worker_id=str(uuid4()))
+        assert self.api.store.claim_execution(
+            run_id, flow_run_id, worker_id=str(uuid4()), proof=self.api.proof(flow_run_id)
+        )
 
     def release(self, run_id: str, flow_run_id: str) -> None:
         """Release the values of one stage execution, as the worker of that stage asks for them."""
         # A later release has a later time, so the entries of a run keep the order of its stages.
         self.api.clock.now += timedelta(seconds=1)
         response = self.api.client.post(
-            f"/worker/runs/{run_id}/credentials", headers=bearer(WORKER_TOKEN), json={"flow_run_id": flow_run_id}
+            f"/worker/runs/{run_id}/credentials",
+            headers=self.api.worker_headers(WORKER_TOKEN, flow_run_id),
+            json={"flow_run_id": flow_run_id},
         )
         assert response.status_code == 200, response.json()["error"]["code"]
 

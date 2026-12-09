@@ -1,9 +1,11 @@
 """FastAPI routing for the stable Sync HTTP contract."""
 
-from asyncio import CancelledError, create_task, sleep
+import platform
+from asyncio import CancelledError, create_task, sleep, to_thread
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from contextlib import asynccontextmanager, suppress
 from datetime import datetime
+from functools import partial
 from typing import Annotated, Any, Protocol
 
 import structlog
@@ -31,8 +33,15 @@ from infrahub_sync.configuration.storage import UNSUPPORTED_STORE_MESSAGE, UNSUP
 from infrahub_sync.execution import redaction_scope
 from infrahub_sync.plan.models import PROBLEM_TYPES
 from infrahub_sync.product_store import Account, EventOrder
+from infrahub_sync.product_store.pending_installs import PENDING_RETRY_SECONDS
 
+from . import route_permissions as policy
 from .account_routes import account_router
+from .adapter_access_actions import AdapterAccessActions
+from .adapter_access_routes import adapter_access_router
+from .adapter_actions import AdapterActions, AdapterRegistrationSettings, process_adapter_settings
+from .adapter_bootstrap import converge_listed_adapters
+from .adapter_routes import adapter_router
 from .auth import Principal, PrincipalResolver
 from .compatibility import API_STABILITY, API_VERSIONS, installed_sdk_version, installed_server_version
 from .config_routes import (
@@ -50,11 +59,10 @@ from .credential_actions import CredentialActions, destination_credential_values
 from .credential_crypto import CredentialCipher
 from .credential_routes import credential_router
 from .events import ACCOUNT_REFUSED
-from .liveness import AUTOMATIC_RESUME_ACTOR, RunLivenessReconciler
+from .liveness import RunLivenessReconciler
+from .maintained_adapters import MaintainedAdapter
 from .models import (
     ApplyRunRequest,
-    ApprovedRunResource,
-    ApproveRunRequest,
     ArtifactListResource,
     CancelRunRequest,
     ConfigErrorDetail,
@@ -74,11 +82,12 @@ from .models import (
     VersionResource,
 )
 from .paging import InvalidCursorError
-from .presentation import AccountNameMiddleware, AccountReader
+from .permissions import Permission
+from .presentation import RESERVED_ACTORS, AccountNameMiddleware, AccountReader
 from .schedule_routes import schedule_router
 from .schedules import ScheduleService
-from .service import MAX_EVENT_OFFSET, RunService, ServiceAPIError, parse_event_time
-from .settings import approval_required, validate_settings
+from .service import MAX_EVENT_OFFSET, RunService, ServiceAPIError, parse_event_time, require_permission
+from .settings import validate_settings
 
 logger = structlog.get_logger(__name__)
 
@@ -251,28 +260,6 @@ def plan_router(service: RunService, authenticate: Callable[..., Principal]) -> 
     return router
 
 
-def approve_router(
-    service: RunService, authenticate: Callable[..., Principal], idempotency_key: Callable[..., str]
-) -> APIRouter:
-    """Return the authenticated ``POST /runs/{run_id}/approve`` route (spec 014, contracts/http-api.md)."""
-    router = APIRouter()
-
-    @router.post(
-        "/runs/{run_id}/approve", status_code=200, response_model=ApprovedRunResource, responses=ERROR_RESPONSES
-    )
-    async def approve_run(
-        run_id: str,
-        body: ApproveRunRequest,
-        principal: Annotated[Principal, Depends(authenticate)],
-        key: Annotated[str, Depends(idempotency_key)],
-    ) -> JSONResponse:
-        """Record approval of the run's saved plan without applying it; submits no execution."""
-        status, content = await service.approve_run(run_id, body, principal, key)
-        return JSONResponse(status_code=status, content=content)
-
-    return router
-
-
 def run_logs_router(service: RunService, authenticate: Callable[..., Principal]) -> APIRouter:
     """Return the authenticated ``GET /runs/{run_id}/logs`` route (spec 012, contracts/logs-route.md)."""
     router = APIRouter()
@@ -336,11 +323,13 @@ def _include_routers(
     schedules: ScheduleService | None,
     credential_cipher: CredentialCipher | None,
     authenticate_worker: Callable[..., Principal],
+    adapter_settings: AdapterRegistrationSettings,
 ) -> None:
     """Add the routes built outside ``create_app``.
 
-    They are the configurations, the schedules, the approval, the events, the run logs, the saved
-    plan, the accounts and the stored credentials.
+    They are the configurations, the schedules, the events, the run logs, the saved
+    plan, the accounts, the stored credentials, the registered adapters, and the adapter
+    sources of their builds.
     """
     if configuration_routes is not None:
         if isinstance(configuration_routes, ConfigurationRoutes):
@@ -350,21 +339,49 @@ def _include_routers(
         application.include_router(configuration_router(configuration_routes, authenticate, idempotency_key))
     if schedules is not None:
         application.include_router(schedule_router(schedules, authenticate, idempotency_key))
-    application.include_router(approve_router(service, authenticate, idempotency_key))
     application.include_router(events_router(service, authenticate))
     application.include_router(run_logs_router(service, authenticate))
     application.include_router(plan_router(service, authenticate))
-    application.include_router(account_router(service, authenticate))
+    application.include_router(account_router(service, authenticate, idempotency_key))
     application.include_router(
         credential_router(
-            CredentialActions(service, credential_cipher), authenticate, idempotency_key, authenticate_worker
+            CredentialActions(service, credential_cipher),
+            authenticate,
+            idempotency_key,
+            authenticate_worker,
         )
+    )
+    application.include_router(
+        adapter_router(
+            AdapterActions(service, adapter_settings, credential_cipher),
+            authenticate,
+            idempotency_key,
+        )
+    )
+    application.include_router(
+        adapter_access_router(AdapterAccessActions(service, credential_cipher), authenticate, idempotency_key)
     )
 
 
 _BEARER_AUTH = HTTPBearer(auto_error=False, scheme_name="BearerAuth")
 WORKER_ONLY_MESSAGE = "the worker account is accepted on the worker routes only"
 WORKER_REQUIRED_MESSAGE = "this route accepts the worker account only"
+
+
+def _route_operation(request: Request) -> str:
+    """Identify a route by its declared template, excluding user-supplied path values."""
+    return f"{request.method} {request.scope['route'].path}"
+
+
+def _deny_undeclared(service: RunService, principal: Principal) -> None:
+    service.record_account_event(
+        ACCOUNT_REFUSED,
+        actor=principal.actor,
+        account_id=principal.actor,
+        operation="unclassified-operation",
+        outcome="refused-authorization",
+    )
+    raise ServiceAPIError(403, "forbidden", "this operation has no authorization policy")
 
 
 def _authenticator(service: RunService, resolver: PrincipalResolver) -> Callable[..., Principal]:
@@ -385,9 +402,49 @@ def _authenticator(service: RunService, resolver: PrincipalResolver) -> Callable
         if principal.worker:
             _record_refused_authorization(service, principal, request)
             raise ServiceAPIError(403, "forbidden", WORKER_ONLY_MESSAGE)
+        route = _route_operation(request)
+        if permission := policy.ROUTE_PERMISSIONS.get(route):
+            if route.startswith("POST /runs/{run_id}/") and permission not in principal.permissions:
+                service.refuse_run_permission(request.path_params["run_id"], principal, permission.value)
+            require_permission(service, principal, permission)
+        elif route in policy.SCHEDULE_READS:
+            require_permission(service, principal, Permission.READ_PLAN_SCHEDULES, Permission.READ_WRITE_SCHEDULES)
+        elif route in policy.SCHEDULE_ACTIONS:
+            require_permission(service, principal, Permission.MANAGE_PLAN_SCHEDULES, Permission.MANAGE_WRITE_SCHEDULES)
+        elif route == policy.RUN_CREATION:
+            require_permission(service, principal, Permission.PLAN, Permission.SYNC)
+        elif route == policy.RUN_CANCELLATION:
+            if not principal.permissions.intersection(
+                {Permission.CANCEL_PLAN, Permission.CANCEL_VERIFY, Permission.CANCEL_WRITE}
+            ):
+                service.refuse_run_permission(request.path_params["run_id"], principal, "cancel")
+        elif route not in policy.PERSONAL_ROUTES and route not in policy.INDEPENDENTLY_AUTHORIZED:
+            _deny_undeclared(service, principal)
         return principal
 
     return authenticate
+
+
+def _signed_in(resolver: PrincipalResolver, authorization: str | None) -> bool:
+    """Return whether a request on the health route carries a bearer value of an account that is accepted.
+
+    The route needs no sign-in and declares no security scheme, so it reads the ``Authorization``
+    header itself. A missing, unknown or expired value is not refused and not recorded: a
+    monitoring tool polls this route. The reserved actors are not signed in, and a value that
+    cannot be read gives the answer without sign-in.
+    """
+    scheme, _, value = (authorization or "").partition(" ")
+    token = value.strip(" ") if scheme.lower() == "bearer" else ""
+    if not token:
+        return False
+    try:
+        principal = resolver.resolve(token).principal
+    # The health report must answer while the product database cannot be read: the caller then
+    # gets the answer without sign-in. Only the type of the error is logged.
+    except Exception as error:  # pylint: disable=broad-exception-caught  # noqa: BLE001
+        logger.warning("health route: the bearer value was not read", error_type=type(error).__name__)
+        return False
+    return principal is not None and principal.actor not in RESERVED_ACTORS
 
 
 def require_worker(service: RunService, resolver: PrincipalResolver) -> Callable[..., Principal]:
@@ -418,7 +475,7 @@ def _record_refused_authorization(service: RunService, principal: Principal, req
         ACCOUNT_REFUSED,
         actor=principal.actor,
         account_id=principal.actor,
-        operation=request.url.path,
+        operation=request.scope["route"].path,
         outcome="refused-authorization",
     )
 
@@ -431,20 +488,22 @@ def _principal_resolver(
     def resolve(request: Request, credentials: HTTPAuthorizationCredentials | None) -> Principal:
         token = credentials.credentials.lstrip(" ") if credentials is not None else ""
         if not token:
-            service.record_authentication_refusal(request.url.path, "missing-or-invalid-authorization")
+            service.record_authentication_refusal(request.scope["route"].path, "missing-or-invalid-authorization")
             raise ServiceAPIError(401, "unauthenticated", "a valid bearer token is required")
         resolution = resolver.resolve(token)
-        if resolution.principal is not None and resolution.principal.actor == AUTOMATIC_RESUME_ACTOR:
-            # The reserved actor of the automatic check and resume is never a request's actor,
-            # whatever resolver is configured: only the liveness reconciler acts as it (research R5).
-            service.record_authentication_refusal(request.url.path, "reserved-actor")
+        if resolution.principal is not None and resolution.principal.actor in RESERVED_ACTORS:
+            # A reserved actor is never a request's actor, whatever resolver is configured: only the
+            # liveness reconciler acts as the actor of the automatic check and resume (spec 030,
+            # research R5), and only the bootstrap job as the actor that registers the adapter
+            # files of the image (spec 031).
+            service.record_authentication_refusal(request.scope["route"].path, "reserved-actor")
             raise ServiceAPIError(401, "unauthenticated", "a valid bearer token is required")
         if resolution.principal is not None:
             return resolution.principal
         if resolution.refusal == "token-expired":
-            service.record_authentication_refusal(request.url.path, "expired-bearer-token")
+            service.record_authentication_refusal(request.scope["route"].path, "expired-bearer-token")
             raise ServiceAPIError(401, "token-expired", "the API token has expired")
-        service.record_authentication_refusal(request.url.path, "invalid-bearer-token")
+        service.record_authentication_refusal(request.scope["route"].path, "invalid-bearer-token")
         raise ServiceAPIError(401, "unauthenticated", "a valid bearer token is required")
 
     return resolve
@@ -486,12 +545,43 @@ def _account_reader(service: RunService) -> AccountReader:
     return read_accounts
 
 
-def _lifespan(reconciler: RunLivenessReconciler | None, schedules: ScheduleService | None) -> Any:
-    """Return the lifespan of the application: the step of its start, then the liveness loop until it stops."""
+def _run_adapter_start(adapter_start: Callable[[], Sequence[object]]) -> Sequence[object]:
+    """Run one pass of the install of the listed adapter versions, in the redaction registry of a pass."""
+    with redaction_scope():
+        return adapter_start()
+
+
+async def _adapter_start_loop(adapter_start: Callable[[], Sequence[object]]) -> None:
+    """Run the pass at start, then again every `PENDING_RETRY_SECONDS` while an install stays pending (FR-097)."""
+    while True:
+        try:
+            pending = await to_thread(_run_adapter_start, adapter_start)
+        except CancelledError:  # pylint: disable=try-except-raise
+            raise
+        except Exception as exc:  # noqa: BLE001  # pylint: disable=broad-exception-caught
+            # The pass records its own refusals; this is an error that it did not expect.
+            logger.error("listed adapter versions not installed: %s", type(exc).__name__)  # noqa: TRY400
+            pending = (exc,)
+        if not pending:
+            return
+        await sleep(PENDING_RETRY_SECONDS)
+
+
+def _lifespan(
+    reconciler: RunLivenessReconciler | None,
+    schedules: ScheduleService | None,
+    adapter_start: Callable[[], Sequence[object]] | None = None,
+) -> Any:
+    """Return the lifespan of the application: the steps of its start, then the liveness loop until it stops.
+
+    With ``adapter_start``, the pass that installs the listed adapter versions runs in a thread, and
+    again every `PENDING_RETRY_SECONDS` while one stays pending; the start does not wait for it.
+    """
 
     @asynccontextmanager
     async def lifespan(_application: FastAPI):
         task = None
+        start_task = None if adapter_start is None else create_task(_adapter_start_loop(adapter_start))
         if schedules is not None:
             await schedules.start()
         if reconciler is not None:
@@ -500,6 +590,8 @@ def _lifespan(reconciler: RunLivenessReconciler | None, schedules: ScheduleServi
                 while True:
                     try:
                         await reconciler.reconcile_once()
+                        if schedules is not None:
+                            await schedules.match_paused_schedules()
                     except CancelledError:  # pylint: disable=try-except-raise
                         raise
                     except Exception as exc:  # noqa: BLE001  # pylint: disable=broad-exception-caught
@@ -510,10 +602,11 @@ def _lifespan(reconciler: RunLivenessReconciler | None, schedules: ScheduleServi
         try:
             yield
         finally:
-            if task is not None:
-                task.cancel()
-                with suppress(CancelledError):
-                    await task
+            for running in (task, start_task):
+                if running is not None:
+                    running.cancel()
+                    with suppress(CancelledError):
+                        await running
 
     return lifespan
 
@@ -535,6 +628,8 @@ def create_app(
     schedules: ScheduleService | None = None,
     credential_cipher: CredentialCipher | None = None,
     health_checker: HealthReporter | None = None,
+    adapter_settings: AdapterRegistrationSettings | None = None,
+    listed_adapters: Sequence[MaintainedAdapter] = (),
 ) -> FastAPI:
     """Create the service application from explicit providers.
 
@@ -551,14 +646,46 @@ def create_app(
     with ``503 credential-key-not-configured`` (spec 027). A Sync API process always has the key
     (``serve.build_process_service``); only an application built in a test has none.
 
+    The adapter routes are always served. ``adapter_settings`` holds what an install checks an
+    adapter file against. Without it, the application reads the settings of the process once, here:
+    the limits from the environment and the provided libraries from the Sync package. A test passes
+    its own.
+
+    ``listed_adapters`` is the list of maintained adapters of the Sync package. When it names an
+    adapter, the application installs the listed versions that bootstrap or the migration needs,
+    after its start and every 300 seconds while one stays pending (spec 031, FR-031, FR-032,
+    FR-097). A test that passes none starts no such pass.
+
     Raises:
-        ValueError: A service setting such as ``INFRAHUB_SYNC_REQUIRE_APPROVAL`` holds a value that
+        ValueError: A service setting such as ``INFRAHUB_SYNC_AUTOMATIC_RESUME`` holds a value that
             is not accepted, so the service does not start.
     """
     validate_settings()
+    adapter_settings = process_adapter_settings() if adapter_settings is None else adapter_settings
+    adapter_start = (
+        partial(
+            converge_listed_adapters,
+            service.accounts.projection,
+            AdapterActions(service, adapter_settings, credential_cipher),
+            tuple(listed_adapters),
+            provided=adapter_settings.provided,
+            machine=platform.machine(),
+            now=service.accounts.now,
+        )
+        if listed_adapters
+        else None
+    )
+
+    async def require_declared_route(request: Request) -> None:
+        if _route_operation(request) not in policy.DECLARED_ROUTES:
+            principal = _principal_resolver(service, resolver)(request, await _BEARER_AUTH(request))
+            _deny_undeclared(service, principal)
 
     application = FastAPI(
-        title="Infrahub Sync API", version=installed_server_version(), lifespan=_lifespan(reconciler, schedules)
+        dependencies=[Depends(require_declared_route)],
+        title="Infrahub Sync API",
+        version=installed_server_version(),
+        lifespan=_lifespan(reconciler, schedules, adapter_start),
     )
     authenticate = _authenticator(service, resolver)
 
@@ -619,24 +746,33 @@ def create_app(
         response_model=HealthResource,
         responses={503: {"model": HealthResource | ErrorEnvelope}},
     )
-    async def get_health() -> JSONResponse:
-        """Return the health of the components and workers, without authentication (spec 029)."""
-        return await health_answer()
+    async def get_health(request: Request) -> JSONResponse:
+        """Return the health of the components and workers, without authentication (spec 029).
+
+        The check ``adapters`` names the adapters, their versions and the cause codes only for a
+        signed-in caller; any other caller gets its status and its counts (spec 031, FR-034a).
+        """
+        return await health_answer(signed_in=_signed_in(resolver, request.headers.get("authorization")))
 
     # A monitoring tool can ask with HEAD: the same status and headers, and the server sends no body.
     # Left out of the OpenAPI document, which keeps one operation for the report.
     @application.head("/health", include_in_schema=False)
     async def head_health() -> JSONResponse:
         """Answer `GET /health`'s status and headers for a HEAD request."""
-        return await health_answer()
+        return await health_answer(signed_in=False)
 
-    async def health_answer() -> JSONResponse:
+    async def health_answer(*, signed_in: bool) -> JSONResponse:
         if health_checker is None:
             raise ServiceAPIError(503, "service-unavailable", "the Sync service is temporarily unavailable")
         report = await health_checker.report()
+        content = report.model_dump(mode="json")
+        if report.adapters is not None and not signed_in:
+            content["adapters"] = report.adapters.without_names().model_dump(
+                mode="json", exclude={"versions", "ready", "preheat_errors", "pending"}
+            )
         return JSONResponse(
             status_code=200 if report.status == "healthy" else 503,
-            content=report.model_dump(mode="json"),
+            content=content,
             headers={"Cache-Control": "no-store"},
         )
 
@@ -666,13 +802,17 @@ def create_app(
 
     @application.get("/me", responses=ERROR_RESPONSES)
     def get_me(principal: Annotated[Principal, Depends(authenticate)]) -> PrincipalResource:
-        """Return the caller's actor name, administrator flag and the approval setting; performs no other action."""
+        """Return the caller's actor name and administrator flag; performs no other action."""
         return PrincipalResource(
             # A principal of the product store carries its account name; the identifier in
             # `actor` is never shown.
             actor=principal.actor if principal.name is None else principal.name,
             administrator=principal.administrator,
-            approval_required=approval_required(),
+            roles=tuple(sorted(principal.roles)),
+            handoff_required_for=service.accounts.projection.handoff_required_for(principal.actor)
+            if principal.delegated_credentials
+            else (),
+            permissions=tuple(sorted(principal.permissions)),
         )
 
     @application.post("/runs", status_code=202, response_model=RunResource, responses=ERROR_RESPONSES)
@@ -791,6 +931,7 @@ def create_app(
         schedules=schedules,
         credential_cipher=credential_cipher,
         authenticate_worker=require_worker(service, resolver),
+        adapter_settings=adapter_settings,
     )
     # Added last, so it is the outermost middleware: the registry is bound before any route,
     # exception handler or other middleware of the request runs, and all of them share it.

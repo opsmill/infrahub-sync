@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -12,7 +12,7 @@ pytest.importorskip("prefect")
 from infrahub_sync.service.orchestration import FlowRunLog
 from infrahub_sync.service.run_log import MAX_MESSAGE_CHARACTERS, page, sync_lines
 
-T0 = datetime(2026, 11, 6, 10, tzinfo=timezone.utc)
+T0 = datetime(2026, 11, 6, 10, tzinfo=UTC)
 PLAN_RUN = "11111111-1111-4111-8111-111111111111"
 VERIFY_RUN = "22222222-2222-4222-8222-222222222222"
 

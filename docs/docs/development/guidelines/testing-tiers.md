@@ -13,7 +13,7 @@ settings and skip behavior below were read at that revision from
 [`tasks/__init__.py`](https://github.com/opsmill/infrahub-sync/blob/d9ef147c569a42ec4471bba78ec270c343cdfa28/tasks/__init__.py),
 the modules under [`tests/integration/`](https://github.com/opsmill/infrahub-sync/tree/d9ef147c569a42ec4471bba78ec270c343cdfa28/tests/integration) and the
 `[tool.pytest.ini_options]` markers in [`pyproject.toml`](https://github.com/opsmill/infrahub-sync/blob/d9ef147c569a42ec4471bba78ec270c343cdfa28/pyproject.toml). The unit tier
-and the Python 3.10 check (now `tests.check-310`) were run at that revision. The integration sequence below was not replayed
+and the Python 3.10 check were run at that revision; Python 3.10 is no longer supported. The integration sequence below was not replayed
 live for this revision; the nightly workflow runs a similar sequence.
 
 The Redis rows and steps were removed afterward, because V3 refuses configured sync stores; that part of the guide describes the later test classification, not this revision. The preview stack was removed afterward too: the live sequences below use the development stack (`development/docker-compose.yml`), and the smoke suite moved to `tests/dev_stack/smoke/` under the `smoke` marker.
@@ -32,8 +32,8 @@ everything — the offline default needs the `docker compose` CLI (see
 
 Where a suite does skip, **a green result only proves what actually ran**. Before claiming a
 tier passed, confirm it was collected and executed, not skipped. The two places this matters
-most are the smoke suite, where every test skips when the stack is unreachable, and
-`uv run invoke tests.check-310`, which skips all three of its legs at once.
+most are the smoke suite, where every test skips when the stack is unreachable, and an
+environment without the `service` extra, where the task does not collect the tests of the Sync service.
 
 ### The offline default
 
@@ -60,14 +60,18 @@ uv run invoke tests.tests-unit --workers 0
 the repository's Compose files. That command resolves the files and starts no service. Install
 Docker Desktop, or the Compose plugin, before treating a red offline run as a real regression.
 
-Below Python 3.11 the task adds two ignores, because the Sync service is unavailable there:
+When a library of the `service` extra cannot be imported, as in the base install, the task adds
+two ignores, because the tests of the Sync service import those libraries:
 
 ```text
 --ignore=tests/service --ignore=tests/runtime_schema/test_worker_path.py
 ```
 
-Prefer the task over a hand-written `pytest` invocation. A bare `pytest -q` collects the
-smoke and integration suites against whatever environment your shell happens to name.
+A bare `pytest` selects the same tests: `addopts` in `pyproject.toml` holds the same marker
+expression. A `-m` on the command line replaces that expression, so `pytest -m integration` or
+`pytest -m smoke` selects the live tests against whatever environment your shell happens to name.
+Prefer the task over a hand-written `pytest` invocation: it adds the parallel workers and the
+ignores of the base install.
 
 ### The tiers
 
@@ -76,7 +80,7 @@ smoke and integration suites against whatever environment your shell happens to 
 | Unit | `uv run invoke tests.tests-unit` | The installed extras, plus the `docker compose` CLI on your PATH | Nothing outside `tmp_path` |
 | Integration | `uv run invoke tests.tests-integration` | Varies by family — see below; no single set of variables covers the tier | Varies by family: read-only, temporary local state, or a disposable live target — see below |
 | Smoke | `uv run invoke dev.smoke` | The development stack with a local Infrahub, started with `dev.infrahub` | Seeds and writes to the disposable stack |
-| Image smoke | `uv run pytest -m docker tests/image/test_image_artifact.py` | A locally built image named by `INFRAHUB_SYNC_DOCKER_IMAGE` and `VERSION`, and a Docker daemon | Throwaway containers it starts and removes |
+| Image smoke | `uv run pytest -m docker tests/image/test_image_artifact.py tests/image/test_no_vendor_client.py tests/image/test_build_proxy.py` | A locally built image named by `INFRAHUB_SYNC_DOCKER_IMAGE` and `VERSION`, and a Docker daemon | Throwaway containers it starts and removes |
 | Compose (opt-in) | `INFRAHUB_SYNC_DOCKER_IMAGE=infrahub-sync VERSION=compose-test uv run pytest -m compose tests/compose` | A Docker daemon and a locally built `infrahub-sync:compose-test` image | A real container stack it brings up and tears down |
 
 #### Integration
@@ -98,8 +102,7 @@ needs, the second names each setting and where to get it.
 |---|---|---|
 | Infrahub destination | `INFRAHUB_ADDRESS`, `INFRAHUB_API_TOKEN` | destination schema read, keyed write, node conversion, replace-set shrink |
 | Apply guard | A disposable PostgreSQL at `APPLY_GUARD_TEST_POSTGRESQL_DSN`, plus `psycopg` (and Prefect for the managed variant) | apply-guard and managed write-guard |
-| Saved-plan apply | `INFRAHUB_ADDRESS` and `INFRAHUB_API_TOKEN` **plus** `NETBOX_URL` and `NETBOX_TOKEN` | saved-plan apply |
-| Remote run | `INFRAHUB_ADDRESS`, `INFRAHUB_API_TOKEN`, `PREFECT_API_URL`, and a separately served deployment the test resolves | remote-run |
+| Saved-plan apply | `INFRAHUB_ADDRESS` and `INFRAHUB_API_TOKEN` **plus** `INFRAHUB_SYNC_API_URL`, `INFRAHUB_SYNC_API_TOKEN`, `NETBOX_URL` and `NETBOX_TOKEN`, and a running development stack whose worker reaches that NetBox | saved-plan apply |
 | Durable store | `INFRAHUB_SYNC_STORAGE_INTEGRATION_DATABASE_URL`, `_S3_BUCKET` and `_S3_ENDPOINT_URL`, plus `boto3` and `psycopg` | service storage, isolated worker handoff |
 | Live stack | A running development stack, probed rather than configured | managed write-guard live |
 | Prefect idempotency | The `prefect` and `opsmill_prefect_extras` imports only | [`tests/integration/test_service_prefect_idempotency.py`](https://github.com/opsmill/infrahub-sync/blob/d9ef147c569a42ec4471bba78ec270c343cdfa28/tests/integration/test_service_prefect_idempotency.py) |
@@ -109,7 +112,6 @@ needs, the second names each setting and where to get it.
 |---|---|---|
 | `INFRAHUB_ADDRESS`, `INFRAHUB_API_TOKEN` | A disposable Infrahub | The development stack's Infrahub: `http://127.0.0.1:8000`, and the development admin token `06438eb2-8019-4776-878c-0941b1f1d1ec` that `development/docker-compose.infrahub.yml` defaults to. This token is public, so use it only while the stack publishes Infrahub on `127.0.0.1`. When `INFRAHUB_BIND_ADDRESS` publishes Infrahub on another address, export `INFRAHUB_INITIAL_ADMIN_TOKEN` with a token of your own and use the same value as `INFRAHUB_API_TOKEN`. If that address is not `0.0.0.0`, also set `INFRAHUB_ADDRESS` to `http://<that address>:8000` (or the port in `INFRAHUB_PORT`) |
 | `NETBOX_URL`, `NETBOX_TOKEN` | A NetBox with the `seed` dataset | Printed by `uv run invoke netbox.seed` |
-| `PREFECT_API_URL` | A Prefect server that has the served `infrahub-sync` deployment | The development stack's Prefect: `http://127.0.0.1:4230/api`. Start the deployment separately, as the remote-run module docstring describes |
 | `APPLY_GUARD_TEST_POSTGRESQL_DSN` | A disposable PostgreSQL database | A separate database on the development stack's PostgreSQL (port 5440). These tests terminate backends on it |
 | `PRODUCT_STORE_TEST_POSTGRESQL_DSN` | A disposable PostgreSQL database | A second separate database on the development stack's PostgreSQL |
 | `INFRAHUB_SYNC_STORAGE_INTEGRATION_DATABASE_URL` | A disposable PostgreSQL database | A third separate database on the development stack's PostgreSQL |
@@ -126,10 +128,13 @@ they receive.
 
 Three families need more detail than the tables give:
 
-- **Saved-plan apply** needs a NetBox reachable at `NETBOX_URL`, seeded with the fixed dataset
-  the test module's own docstring describes (sites `site-a`/`site-b`/`site-c`, racks
-  `rack-site-<x>-<n>`, devices `dev-01`…`dev-40`, tags `tag-01`…`tag-10`). `development/netbox/`
-  provisions exactly that NetBox, disposable and local:
+- **Saved-plan apply** plans and applies through the Sync API of the development stack: the
+  test registers a bounded package, and the worker of the stack runs it with the installed
+  NetBox adapter version. The test process resolves no source adapter. It needs a NetBox seeded with
+  the fixed dataset the test module's own docstring describes (sites `site-a`/`site-b`/`site-c`,
+  racks `rack-site-<x>-<n>`, devices `dev-01`…`dev-40`, tags `tag-01`…`tag-10`), which the worker
+  reads at `http://netbox:8080`. `NETBOX_URL` and `NETBOX_TOKEN` only switch the module on.
+  `development/netbox/` provisions exactly that NetBox, disposable and local:
 
   ```bash
   uv run invoke netbox.seed        # starts NetBox, resets it, loads the `seed` dataset, and prints the URL and token
@@ -142,10 +147,13 @@ Three families need more detail than the tables give:
   banner later without touching the already-running containers.
   `netbox.seed` accepts `--dataset`: `seed` (the default) for this test, or `demo` for
   [the `from-netbox` example check](#the-from-netbox-example-check). Each dataset replaces
-  the whole NetBox database. Point
+  the whole NetBox database. Start the development stack after NetBox, so that `dev.infrahub`
+  connects the worker to NetBox and stores the credentials `netbox-token` and `infrahub-token`,
+  which the package names. Point
   `INFRAHUB_ADDRESS` and
-  `INFRAHUB_API_TOKEN` at a disposable Infrahub with the schema library loaded (see step 4 of
-  [Run the complete tier](#run-the-complete-tier)) — the test writes to it and does not clean up, so reset it
+  `INFRAHUB_API_TOKEN` at the Infrahub of that stack with the schema library loaded, and
+  `INFRAHUB_SYNC_API_URL` and `INFRAHUB_SYNC_API_TOKEN` at its Sync API (see step 4 of
+  [Run the complete tier](#run-the-complete-tier)) — the test writes to the default branch and does not clean up, so reset it
   (`invoke dev.destroy`, `dev.infrahub`, reload the schema) between runs. Then:
 
   ```bash
@@ -253,7 +261,6 @@ not commit them. The other values are the development defaults of `development/d
    ```bash
    export INFRAHUB_ADDRESS="http://127.0.0.1:8000"
    export INFRAHUB_API_TOKEN="06438eb2-8019-4776-878c-0941b1f1d1ec"
-   export PREFECT_API_URL="http://127.0.0.1:4230/api"
    export APPLY_GUARD_TEST_POSTGRESQL_DSN="postgresql://postgres:devpassword@127.0.0.1:5440/apply_guard_test"
    export PRODUCT_STORE_TEST_POSTGRESQL_DSN="postgresql://postgres:devpassword@127.0.0.1:5440/product_store_test"
    export INFRAHUB_SYNC_STORAGE_INTEGRATION_DATABASE_URL="postgresql://postgres:devpassword@127.0.0.1:5440/storage_test"
@@ -262,10 +269,6 @@ not commit them. The other values are the development defaults of `development/d
    export AWS_ACCESS_KEY_ID="devaccesskey"
    export AWS_SECRET_ACCESS_KEY="devsecretkey"
    ```
-
-   For the remote-run test, also start the served deployment in a second terminal, as
-   [`test_remote_run_live.py`](https://github.com/opsmill/infrahub-sync/blob/d9ef147c569a42ec4471bba78ec270c343cdfa28/tests/integration/test_remote_run_live.py)
-   describes. Without it, that test skips.
 
 3. Run the tier with the skip report. Leave `NETBOX_URL` and `NETBOX_TOKEN` unset here, because
    the saved-plan family needs its own fresh Infrahub (step 4):
@@ -285,6 +288,8 @@ not commit them. The other values are the development defaults of `development/d
    uv run invoke netbox.seed
    uv run invoke dev.infrahub
    uv run infrahubctl schema load tests/data/nightly_schema --wait 120
+   export INFRAHUB_SYNC_API_URL="http://127.0.0.1:8001"
+   export INFRAHUB_SYNC_API_TOKEN="infrahub-sync-dev-token"
    export NETBOX_URL="<URL printed by netbox.seed>"
    export NETBOX_TOKEN="<token printed by netbox.seed>"
    uv run pytest -m integration -rs tests/integration/test_saved_plan_apply_integration.py
@@ -298,8 +303,6 @@ not commit them. The other values are the development defaults of `development/d
    uv run invoke dev.destroy
    uv run invoke netbox.destroy
    ```
-
-   Stop the served deployment if you started one.
 
 The nightly workflow runs the same families through `.github/scripts/nightly_e2e.py`, which
 derives the settings from the development stack's resolved Compose file.
@@ -435,7 +438,8 @@ The suite sets up the same services as the `from-netbox` check, then runs these 
    The configuration is the NetBox example of the `2.0.2` tag, because the `2.0.1` example maps
    kinds that the loaded schema does not have.
 4. It converts the same `config.yml` with `configs convert --live-schema --yes`, using the host
-   addresses of NetBox and Infrahub, then sets the package's addresses to the ones the Sync
+   addresses of NetBox and Infrahub. The conversion reads the NetBox declaration from the stack's
+   Sync API, which needs an installed NetBox adapter version. It then sets the package's addresses to the ones the Sync
    worker reaches on the stack's networks (`http://netbox:8080` and
    `http://infrahub-server:8000`). It registers the package and runs `plan` on the `v2-gate`
    branch. NetBox does not change between the v2 sync and the plan.
@@ -494,19 +498,23 @@ When you finish a local run, remove both stacks as for the `from-netbox` check.
 Three live qualifications exercise the saved-plan write surface end to end.
 
 `tests/integration/test_saved_plan_apply_integration.py` runs the full
-NetBox → Infrahub path on a **keyed slice**: `BuiltinTag`, `LocationSite`,
+NetBox → Infrahub path through the Sync API on a **keyed slice**: `BuiltinTag`, `LocationSite`,
 `LocationRack`, `OrganizationManufacturer`, `DcimPlatform` and `DcimDeviceType`
 are seeded, and `DcimDevice` is the kind under test. Every one declares
 `human_friendly_id: ['name__value']`, so every planned write renders a key. It
 needs the pinned schema library loaded, a NetBox carrying the deterministic
 dataset (sites `site-a`/`site-b`/`site-c`, devices `dev-01`…`dev-40`, tags
-`tag-01`…`tag-10`), and `NETBOX_URL` / `NETBOX_TOKEN` alongside the Infrahub
-variables — see [Saved-plan apply](#integration) above for
-provisioning. **Six tests must pass.** A seventh is optional: SC-016's ambiguous-peer
-half skips when the destination schema admits no genuinely ambiguous peer, which
-is the case on a keyed slice, since every kind is filtered on exactly the
-component its uniqueness constraint pins. The skip message names the constraint
-that establishes it.
+`tag-01`…`tag-10`), and the Sync API variables and `NETBOX_URL` / `NETBOX_TOKEN` alongside the
+Infrahub variables — see [Saved-plan apply](#integration) above for
+provisioning. **Three tests must pass**: the apply commits every create and update and applies
+no delete, a new plan after the apply holds no create and no update, and the peer sets at the
+destination match the plan.
+
+Since the source adapters left the Sync package, the plan and the apply run in the worker, not
+in the test process. Three checks that patched code in the test process are therefore gone: that
+an apply calls no extraction, that a crash injected before or after one write leaves the
+destination convergent, and the record of the query that the peer resolver sends. The
+ambiguous-peer check, which could not run on a keyed slice, is gone too.
 
 **It needs a fresh disposable Infrahub for each run.** The suite writes and does
 not clean up: it perturbs the destination with a per-run canary and then asserts
@@ -582,10 +590,19 @@ uv run invoke dev.infrahub
 uv run invoke dev.smoke
 ```
 
-`dev.smoke` seeds the smoke dataset and then runs `pytest -m smoke tests/dev_stack/smoke -q`
-against the running stack. It writes: the seed creates a device on `main` and forks the
+`dev.smoke` seeds the smoke dataset, installs the NetBox adapter that `dev.demo` installs, and then
+runs `pytest -m smoke tests/dev_stack/smoke -q` against the running stack. The install reads
+`opsmill/infrahub-sync-adapters` on GitHub at a pinned commit, so the stack needs access to the
+network, and `INFRAHUB_SYNC_DEV_ADAPTER_SOURCE_TOKEN` while that repository is private. The NetBox
+package rows of the suite register a package whose source is `netbox`, which registration refuses
+without an installed version. When the Sync API does not answer, `dev.smoke` installs nothing and the
+suite runs. When the Sync API refuses the install, `dev.smoke` stops before the suite runs. It writes: the seed creates a device on `main` and forks the
 `preview-smoke` branch, and the suite drives real plan and apply runs against that branch.
-Every test in it skips rather than fails when the stack is not reachable.
+Every test in it skips rather than fails when the stack is not reachable. Every test also
+skips when the container that publishes the Sync API port belongs to another Compose project than
+the one `dev.smoke` names, and `dev.smoke` then stops before it seeds, so neither writes to another
+stack. A stack started from another checkout with the default project name (`infrahub-sync-dev`)
+passes that check.
 
 The suite runs in a single process by design. Its modules share one Infrahub branch and one
 Prefect deployment, and a collection hook orders them against each other; a distributed run
@@ -609,16 +626,28 @@ uv run pytest -q -m "not smoke" tests/dev_stack/smoke
 [Local development stack](../../development-stack.mdx) is the full procedure for the stack
 itself.
 
+#### The NetBox adapter of the development stack
+
+`uv run invoke dev.demo` installs the NetBox adapter of `opsmill/infrahub-sync-adapters` on a live
+stack, from Git, as a deployment does: it creates the adapter source `opsmill` when it is missing and
+installs `adapters/netbox` at a pinned commit. The Sync API of the stack reads GitHub, so the stack
+needs access to the network, and, while that repository is private, a token that can read it in
+`INFRAHUB_SYNC_DEV_ADAPTER_SOURCE_TOKEN`. The stack serves no Git repository of its own.
+
+The tests of the task are offline and run in the unit tier: `tests/dev_stack/test_dev_tasks.py`
+replaces the Sync API client and checks the address and the install request with the real address
+rule and request model. No test starts a container.
+
 #### Image smoke
 
 ```bash
 docker build -f development/Dockerfile -t infrahub-sync:smoke .
-INFRAHUB_SYNC_DOCKER_IMAGE=infrahub-sync VERSION=smoke uv run pytest -m docker tests/image/test_image_artifact.py
+INFRAHUB_SYNC_DOCKER_IMAGE=infrahub-sync VERSION=smoke uv run pytest -m docker tests/image/test_image_artifact.py tests/image/test_no_vendor_client.py tests/image/test_build_proxy.py
 ```
 
 This is what the image check runs on a pull request, once per platform, on a native
 `linux/amd64` and a native `linux/arm64` runner. It checks that the CLI answers `--help`, that
-the API answers `GET /api/version`, that the image holds the built web interface, and that the image carries its OCI labels. The revision label
+the API answers `GET /api/version`, that the image holds the built web interface, that the image carries its OCI labels, and that the Python environment of the image holds no maintained source adapter and no vendor client of one, except `prometheus-client`, which Prefect requires. The revision label
 case compares the label to the commit checked out, so a local build without labels fails that
 case. Pass the same `--label` values CI passes to reproduce it in full.
 
@@ -741,27 +770,6 @@ The Infrahub version comes from `infrahub-testcontainers`: by default it is the 
 the installed `infrahub-testcontainers` package. The `testcontainers` extra requires
 `infrahub-testcontainers` 1.11.9 or later, and `uv.lock` pins 1.11.9, so the fixture runs
 Infrahub 1.11.9. Set `INFRAHUB_TESTING_IMAGE_VER` to run another Infrahub version.
-
-### `tests.check-310`
-
-```bash
-uv run invoke tests.check-310
-```
-
-This reproduces the three CI legs your active environment cannot reach:
-
-1. `ty` with the Python 3.10 exclusions — `--exclude infrahub_sync/service --exclude tests/service
-   --exclude infrahub_sync/testcontainers --exclude tests/testcontainers`;
-2. the unit tests on Python 3.10 with the `dev` and `prefect` extras;
-3. the unit tests on Python 3.10 with the `dev` extra alone, which is the base install that
-   has no service dependencies.
-
-It builds its environments under `.dev/check-310-venv` and leaves your active `.venv`
-alone, and it stops at the first failing leg.
-
-**When Python 3.10 is not installed, the task checks nothing and exits zero.** Its output
-says that it skipped and names each leg it did not check. Install an interpreter with
-`uv python install 3.10` and re-run before treating the task as evidence.
 
 ### Related
 

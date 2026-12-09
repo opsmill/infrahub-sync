@@ -1,4 +1,9 @@
-"""Run the service ProcessWorker with a canonical self-hosted Prefect identity."""
+"""Run the service ProcessWorker with a canonical self-hosted Prefect identity.
+
+The worker polls the service work pool and admits only flow runs of the service deployment. The
+build worker, its role and its settings are removed (spec 031, T247): a worker takes no ``--role``,
+and a former build setting in its environment is not read.
+"""
 
 from __future__ import annotations
 
@@ -10,7 +15,7 @@ import signal
 import sys
 from contextlib import contextmanager
 from contextvars import ContextVar
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from shutil import rmtree
 from tempfile import mkdtemp
@@ -27,6 +32,7 @@ from prefect.utilities.processutils import command_to_string, get_sys_executable
 from prefect.workers.process import ProcessJobConfiguration, ProcessWorker, ProcessWorkerResult
 from pydantic import PrivateAttr
 
+from .adapter_preheat import start_adapter_preheat
 from .orchestration import SERVICE_DEFINITION, SERVICE_WORKER_NAME_PREFIX
 from .start_check import StartRefusedError, check_bootstrap_record
 from .trust_store import TrustStoreError, install_custom_ca_bundle
@@ -37,6 +43,7 @@ if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Iterator, Sequence
 
     from anyio.abc import TaskStatus
+    from opsmill_prefect_extras.workflows import WorkflowDefinition
     from prefect.client.schemas.objects import Flow as APIFlow
     from prefect.client.schemas.objects import FlowRun, WorkPool
     from prefect.client.schemas.responses import DeploymentResponse
@@ -44,6 +51,7 @@ if TYPE_CHECKING:
 _IDENTITY_ERROR = "service worker identity is unavailable"
 _WORKER_PAGE_SIZE = 200
 _NOT_ADMITTED = "flow run was not admitted as the service deployment"
+_NOT_THE_DEPLOYMENT = "flow run is not a run of the service deployment"
 # What Prefect 3.8.6's process job configuration resolves an unset command to.
 _SERVICE_CHILD_COMMAND = command_to_string([get_sys_executable(), "-m", "prefect.engine"])
 _SUBMISSION_IDENTITY: ContextVar[tuple[bool, int | None]] = ContextVar(
@@ -87,19 +95,17 @@ def _without_worker_id(
     return PrefectLogAdapter(logger.logger, extra=extra)
 
 
-def _names_the_service(flow_run: FlowRun, deployment: DeploymentResponse, flow: APIFlow) -> bool:
-    """Whether these records are the service flow's own deployment, and this run belongs to it."""
+def _names_the_deployment(
+    flow_run: FlowRun, deployment: DeploymentResponse, flow: APIFlow, definition: WorkflowDefinition
+) -> bool:
+    """Whether these records are the deployment of ``definition``, and this run belongs to it."""
     same_records = (
         flow_run.deployment_id is not None
         and deployment.id == flow_run.deployment_id
         and deployment.flow_id == flow_run.flow_id
         and flow.id == flow_run.flow_id
     )
-    return (
-        same_records
-        and flow.name == SERVICE_DEFINITION.flow_name
-        and deployment.name == SERVICE_DEFINITION.deployment_name
-    )
+    return same_records and flow.name == definition.flow_name and deployment.name == definition.deployment_name
 
 
 def _admission_refusal(
@@ -109,7 +115,7 @@ def _admission_refusal(
     flow: APIFlow | None,
     work_pool: WorkPool | None,
 ) -> str | None:
-    """Name the first way this flow run differs from the service's own deployment, if any.
+    """Name the first way this flow run differs from the service deployment, if any.
 
     Everything that decides what a process child executes is data on the Prefect
     server: the deployment's entrypoint and pull steps, the pool's job template, and
@@ -119,11 +125,14 @@ def _admission_refusal(
     write. The reasons are fixed text: they are recorded on the flow run, and the
     values they describe are server data that may carry anything.
     """
-    if deployment is None or flow is None or not _names_the_service(flow_run, deployment, flow):
-        return "flow run is not a run of the service deployment"
+    # The child binds the requested stage to its durable execution and rechecks the
+    # writer at claim, after this process-level deployment admission.
+    definition = SERVICE_DEFINITION
+    if deployment is None or flow is None or not _names_the_deployment(flow_run, deployment, flow, definition):
+        return _NOT_THE_DEPLOYMENT
     checks = (
         (
-            deployment.entrypoint == SERVICE_DEFINITION.entrypoint,
+            deployment.entrypoint == definition.entrypoint,
             "service deployment entrypoint is not the service flow",
         ),
         (not deployment.pull_steps, "service deployment declares pull steps"),
@@ -347,7 +356,7 @@ class ServiceProcessWorker(ProcessWorker):  # pylint: disable=abstract-method
         generation = self._submission_generation()
         if generation is None:
             self._logger.debug("Service worker identity is unavailable; skipping flow run submission.")
-            self._last_polled_time = datetime.now(timezone.utc)
+            self._last_polled_time = datetime.now(UTC)
             return []
         token = _SUBMISSION_IDENTITY.set((True, generation))
         try:
@@ -435,7 +444,8 @@ class ServiceProcessWorker(ProcessWorker):  # pylint: disable=abstract-method
             offset += _WORKER_PAGE_SIZE
 
 
-def _pool_argument(argv: Sequence[str] | None = None) -> str:
+def _arguments(argv: Sequence[str] | None = None) -> str:
+    """Return the work pool of the command line."""
     parser = argparse.ArgumentParser(description="Start an Infrahub Sync service process worker")
     parser.add_argument("--pool", required=True, help="existing Prefect process work pool")
     arguments = parser.parse_args(argv)
@@ -500,8 +510,7 @@ async def run_until_terminated(start: Callable[[], Awaitable[object]]) -> None:
         # The cancellation this handler requested ends here. asyncio asks a task that
         # suppresses one to withdraw it, so a later `TaskGroup` or `timeout` in this task
         # does not count it as a cancellation still pending.
-        if sys.version_info >= (3, 11):
-            task.uncancel()
+        task.uncancel()
     finally:
         loop.remove_signal_handler(signal.SIGTERM)
 
@@ -541,12 +550,12 @@ def main(
     """Start one fail-closed service process worker.
 
     The bootstrap record is checked before the worker is built: a worker whose version or
-    work pool the bootstrap has not set up exits 1 (spec 018 FR-007b). `start_check`
-    replaces that check, for tests; unset, `check_bootstrap_record` is looked up when
-    `main` runs.
+    work pool the bootstrap has not set up exits 1 (spec 018 FR-007b). `start_check` replaces
+    that check, for tests; unset, `check_bootstrap_record` is looked up when `main` runs.
 
     The alive file of a previous process is removed first, so the Compose healthcheck fails
-    until this process writes its own.
+    until this process writes its own. The pre-heat of the active adapter versions runs in a
+    thread beside the worker, and stops with it (FR-094).
     """
     remove_alive_file(alive_file_path(os.environ))
     try:
@@ -554,7 +563,7 @@ def main(
     except TrustStoreError as error:
         sys.stderr.write(f"{error}\n")
         return 1
-    pool = _pool_argument(argv)
+    pool = _arguments(argv)
     try:
         (start_check or check_bootstrap_record)(pool)
     except StartRefusedError as error:
@@ -569,7 +578,13 @@ def main(
             create_pool_if_not_found=False,
         )
         interval_seconds = _heartbeat_interval_seconds()
-        asyncio.run(run_until_terminated(lambda: run_with_alive_file(worker.start, interval_seconds)))
+        # A thread beside the event loop: an install waits without giving control back, and the
+        # alive file keeps its timer (spec 031, T254). A pre-heat that fails never stops the worker.
+        pre_heat = start_adapter_preheat(os.environ)
+        try:
+            asyncio.run(run_until_terminated(lambda: run_with_alive_file(worker.start, interval_seconds)))
+        finally:
+            pre_heat.stop()
     return 0
 
 

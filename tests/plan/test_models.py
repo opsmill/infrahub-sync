@@ -10,7 +10,7 @@ whichever caller remembered it.
 from __future__ import annotations
 
 import json
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 import pytest
@@ -543,7 +543,7 @@ def test_a_many_peer_identity_component_disagreeing_with_the_reference_peers_is_
 
 def test_value_agreement_compares_canonical_values_not_raw_ones() -> None:
     """A payload value in a pre-canonical shape agrees once normalized (PD-002)."""
-    moment = datetime(2026, 7, 26, 18, 4, 11, tzinfo=timezone.utc)
+    moment = datetime(2026, 7, 26, 18, 4, 11, tzinfo=UTC)
     identity = {"seen_at": moment.isoformat()}
     operation = PlannedOperation(**_operation(kind="AuditEntry", identity=identity, payload={"seen_at": moment}))
     assert operation.identity["seen_at"] == "2026-07-26T18:04:11+00:00"

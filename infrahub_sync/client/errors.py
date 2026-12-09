@@ -3,6 +3,10 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from infrahub_sync.account_roles import Permission
 
 
 class SyncClientError(Exception):
@@ -91,9 +95,11 @@ class APIError(SyncClientError):
         configurations: tuple[str, ...] | None = None,
         schedules: tuple[str, ...] | None = None,
         details: dict[str, object] | None = None,
+        required_permissions: tuple[Permission, ...] = (),
     ) -> None:
         self.status = status
         self.code = code
+        self.operation: str | None = None
         self.run_id = run_id
         self.mutation_id = mutation_id
         # Set on a `left-out-confirmation-required` refusal: the count the plan leaves out.
@@ -105,6 +111,7 @@ class APIError(SyncClientError):
         self.schedules = schedules
         # The structured context of a refusal, such as the configuration that already has the
         # name of a package on `configuration-name-in-use`. Absent from most refusals.
+        self.required_permissions = required_permissions
         self.details = details
         super().__init__("the Sync API refused the request")
 
@@ -125,6 +132,21 @@ class RefusedCredential:
     fields: tuple[str, ...]
 
 
+@dataclass(frozen=True, slots=True)
+class RefusedFinding:
+    """One finding of a package that validation refused, as a validation report states it.
+
+    ``severity`` is ``error`` or ``warning``. ``location`` is the JSON Pointer of the field the
+    finding is about. The Sync API redacts its own secrets from each text before it answers, as
+    it does for the findings of a validation report.
+    """
+
+    code: str
+    severity: str
+    location: str
+    message: str
+
+
 class ConfigsAPIError(APIError):
     """Expose safe machine fields from a configuration API refusal."""
 
@@ -137,11 +159,15 @@ class ConfigsAPIError(APIError):
         *,
         mutation_id: str | None = None,
         credentials: tuple[RefusedCredential, ...] = (),
+        findings: tuple[RefusedFinding, ...] = (),
     ) -> None:
         self.family = family
         self.reason = reason
         # Set on a registration refused for the stored credentials it names; empty otherwise.
         self.credentials = credentials
+        # Set when validation refused the package (`details.findings`), in the order of a
+        # validation report; empty otherwise.
+        self.findings = findings
         super().__init__(status, code, mutation_id=mutation_id)
 
 

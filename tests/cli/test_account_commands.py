@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import re
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta, timezone
 from typing import TYPE_CHECKING, Any
 
 import httpx
@@ -29,7 +29,7 @@ SESSION_TOKEN = "ifs_session_canary"  # noqa: S105 - a canary that must never be
 TOKEN_VALUE = "ifs_token_canary"  # noqa: S105 - the value `tokens create` prints once.
 TOKEN_ID = "0b5c4e0e-9a51-4f0b-8f0e-3f1f6f6f0a11"  # noqa: S105 - an identifier, not a value.
 PASSWORD = "correct horse battery staple"  # noqa: S105 - a canary that must never be printed.
-NOW = datetime(2026, 11, 18, 12, tzinfo=timezone.utc)
+NOW = datetime(2026, 11, 18, 12, tzinfo=UTC)
 RUNNER = CliRunner()
 NO_CONTENT = httpx.Response(204)
 _ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
@@ -44,6 +44,7 @@ def _account(name: str = "alice", **extra: object) -> dict[str, object]:
         "environment_managed": False,
         "created_at": NOW.isoformat(),
         "sign_in_refused_until": None,
+        "roles": [],
         **extra,
     }
 
@@ -176,12 +177,12 @@ def test_tokens_create_prints_the_value_in_the_json_document(sync_api: FakeSyncA
 @pytest.mark.parametrize(
     ("value", "expected"),
     [
-        ("2027-01-31", datetime(2027, 1, 31, 23, 59, 59, tzinfo=timezone.utc)),
-        (" 2027-01-31 ", datetime(2027, 1, 31, 23, 59, 59, tzinfo=timezone.utc)),
-        ("2027-01-31T12:00:00+00:00", datetime(2027, 1, 31, 12, tzinfo=timezone.utc)),
-        ("2027-01-31T12:00:00Z", datetime(2027, 1, 31, 12, tzinfo=timezone.utc)),
-        ("2027-01-31T12:00:00z", datetime(2027, 1, 31, 12, tzinfo=timezone.utc)),
-        ("2027-01-31 12:00:00+00:00", datetime(2027, 1, 31, 12, tzinfo=timezone.utc)),
+        ("2027-01-31", datetime(2027, 1, 31, 23, 59, 59, tzinfo=UTC)),
+        (" 2027-01-31 ", datetime(2027, 1, 31, 23, 59, 59, tzinfo=UTC)),
+        ("2027-01-31T12:00:00+00:00", datetime(2027, 1, 31, 12, tzinfo=UTC)),
+        ("2027-01-31T12:00:00Z", datetime(2027, 1, 31, 12, tzinfo=UTC)),
+        ("2027-01-31T12:00:00z", datetime(2027, 1, 31, 12, tzinfo=UTC)),
+        ("2027-01-31 12:00:00+00:00", datetime(2027, 1, 31, 12, tzinfo=UTC)),
         ("2027-01-31T12:00:00+02:00", datetime(2027, 1, 31, 12, tzinfo=timezone(timedelta(hours=2)))),
         (
             "2027-01-31T12:00:00.250000-05:00",
@@ -352,7 +353,9 @@ def test_accounts_list_prints_json_with_the_option(sync_api: FakeSyncAPI) -> Non
     result = _invoke("accounts", "list", "--json")
 
     assert result.exit_code == 0, result.output
-    assert json.loads(result.stdout) == [{**_account(), "created_at": "2026-11-18T12:00:00Z"}]
+    assert json.loads(result.stdout) == [
+        {**_account(), "created_at": "2026-11-18T12:00:00Z", "handoff_required_for": []}
+    ]
 
 
 def test_accounts_list_by_a_caller_that_is_not_an_administrator_exits_1(sync_api: FakeSyncAPI) -> None:
@@ -384,7 +387,7 @@ def test_accounts_create_asks_for_the_password_twice_and_prints_the_account(sync
         "reason": "new colleague",
     }
     assert result.stdout.endswith(
-        "account: carol\nadministrator: true\ndisabled: false\nenvironment_managed: false\n"
+        "account: carol\nadministrator: true\nroles: none\ndisabled: false\nenvironment_managed: false\n"
         f"created_at: {NOW.isoformat()}\nsign_in_refused_until: -\n"
     )
     assert result.stderr.count("Initial password") == 2
@@ -502,7 +505,7 @@ def test_accounts_disable_and_enable_send_the_state_and_print_the_account(
     assert result.exit_code == 0, result.output
     assert sync_api.routes == ["PATCH /accounts/carol"]
     assert sync_api.body() == {"disabled": disabled, "reason": "leave"}
-    assert f"account: carol\nadministrator: false\ndisabled: {str(disabled).lower()}\n" in result.stdout
+    assert f"account: carol\nadministrator: false\nroles: none\ndisabled: {str(disabled).lower()}\n" in result.stdout
 
 
 @pytest.mark.parametrize(
@@ -675,9 +678,9 @@ def test_no_command_takes_a_password_or_a_token_as_an_argument_or_an_option_valu
             assert parameter.param_type_name == "option", where
             assert parameter.is_flag, where
             assert parameter.opts in (["--password-stdin"], ["--token-stdin"]), where
-    # login, password, accounts create, accounts set-password, and the two options of each of
-    # credentials create and credentials set.
-    assert checked == 8
+    # login, password, accounts create, accounts set-password, accounts handoff, the two options of each of
+    # credentials create and credentials set, and adapters sources create and set-token.
+    assert checked == 11
 
 
 def test_the_rule_finds_a_command_that_takes_a_password_value() -> None:
@@ -767,3 +770,129 @@ def test_the_expires_help_states_the_parsing_rule() -> None:
     assert "ISO 8601" in text
     assert "UTC" in text
     assert "time zone" in text
+
+
+@pytest.mark.parametrize(("command", "action"), [("grant-role", "grant"), ("revoke-role", "revoke")])
+def test_change_one_role_through_the_client(sync_api: FakeSyncAPI, command: str, action: str) -> None:
+    sync_api.answers["POST /accounts/alice/role-changes"] = httpx.Response(
+        200, json={"name": "alice", "role": "configuration-manager", "action": action, "state": "applied"}
+    )
+    result = _invoke("accounts", command, "alice", "configuration-manager", "--idempotency-key", "change")
+    assert result.exit_code == 0, result.output
+    assert sync_api.body() == {"role": "configuration-manager", "action": action}
+    assert f"action: {action}" in result.stdout
+    assert "account: alice" in result.stdout
+    assert "state: applied" in result.stdout
+
+
+def test_list_assigned_roles_through_the_client(sync_api: FakeSyncAPI) -> None:
+    sync_api.answers["GET /accounts/alice"] = httpx.Response(
+        200, json=_account(roles=["configuration-manager", "credential-manager"])
+    )
+    result = _invoke("accounts", "roles", "alice")
+    assert result.exit_code == 0, result.output
+    assert result.stdout.splitlines() == ["account: alice", "roles: configuration-manager, credential-manager"]
+
+
+REQUEST_ID = "req-" + "0" * 32
+
+
+def test_pending_grant_replays_the_same_key_and_prints_its_request(sync_api: FakeSyncAPI) -> None:
+    sync_api.answers["POST /accounts/alice/role-changes"] = httpx.Response(
+        202,
+        json={
+            "name": "alice",
+            "role": "configuration-manager",
+            "action": "grant",
+            "state": "pending",
+            "request_id": REQUEST_ID,
+        },
+    )
+    for _ in range(2):
+        result = _invoke("accounts", "grant-role", "alice", "configuration-manager", "--idempotency-key", "grant-one")
+        assert result.exit_code == 0, result.output
+        assert "state: pending" in result.stdout
+        assert f"request_id: {REQUEST_ID}" in result.stdout
+    assert [r.headers["Idempotency-Key"] for r in sync_api.requests] == ["grant-one", "grant-one"]
+
+
+def test_role_request_page_prints_names_and_next_cursor(sync_api: FakeSyncAPI) -> None:
+    record = {
+        "request_id": REQUEST_ID,
+        "requester": "Jo",
+        "name": "Alice",
+        "role": "credential-manager",
+        "action": "grant",
+        "state": "pending",
+        "created_at": NOW.isoformat(),
+    }
+    sync_api.answers["GET /role-requests"] = httpx.Response(200, json={"items": [record], "next_cursor": "next"})
+    result = _invoke("accounts", "role-requests", "--cursor", REQUEST_ID, "--limit", "1")
+    assert result.exit_code == 0, result.output
+    assert "Jo" in result.stdout
+    assert "Alice" in result.stdout
+    assert "pending" in result.stdout
+    assert "next_cursor: next" in result.stdout
+    assert sync_api.requests[0].url.params == httpx.QueryParams({"limit": 1, "cursor": REQUEST_ID})
+
+
+@pytest.mark.parametrize(("decision", "state"), [("approve", "approved"), ("decline", "declined")])
+def test_decide_role_request_reports_the_named_decider(sync_api: FakeSyncAPI, decision: str, state: str) -> None:
+    record = {
+        "request_id": REQUEST_ID,
+        "requester": "Jo",
+        "name": "Alice",
+        "role": "configuration-manager",
+        "action": "grant",
+        "state": state,
+        "decider": "Sam",
+        "created_at": NOW.isoformat(),
+        "decided_at": NOW.isoformat(),
+    }
+    sync_api.answers[f"POST /role-requests/{REQUEST_ID}/decision"] = httpx.Response(200, json=record)
+    result = _invoke("accounts", "decide-role-request", REQUEST_ID, decision, "--idempotency-key", "review")
+    assert result.exit_code == 0, result.output
+    assert sync_api.body() == {"decision": decision}
+    assert sync_api.requests[0].headers["Idempotency-Key"] == "review"
+    assert f"state: {state}" in result.stdout
+    assert "decider: Sam" in result.stdout
+
+
+def test_account_handoff_takes_password_on_stdin_only(sync_api: FakeSyncAPI) -> None:
+    sync_api.answers["POST /accounts/alice/handoff"] = NO_CONTENT
+    result = _invoke(
+        "accounts", "handoff", "alice", "--password-stdin", "--reason", "recipient handoff", stdin=PASSWORD
+    )
+    assert result.exit_code == 0, result.output
+    assert sync_api.body() == {"new_password": PASSWORD, "reason": "recipient handoff"}
+    assert "alice" in result.stdout
+    _assert_no_secret(result)
+
+
+@pytest.mark.parametrize(
+    ("status", "code", "guidance"),
+    [
+        (403, "forbidden", "independent administrator"),
+        (409, "account-handoff-required", "independent credential handoff"),
+        (409, "role-request-conflict", "review the request"),
+    ],
+)
+def test_role_decision_prints_fixed_refusal_guidance(
+    sync_api: FakeSyncAPI, status: int, code: str, guidance: str
+) -> None:
+    sync_api.answers[f"POST /role-requests/{REQUEST_ID}/decision"] = sync_api.error(status, code)
+    result = _invoke("accounts", "decide-role-request", REQUEST_ID, "approve")
+    assert result.exit_code == 1
+    assert guidance in result.stderr
+    _assert_no_secret(result)
+
+
+def test_roles_report_handoff_separately_from_assignments(sync_api: FakeSyncAPI) -> None:
+    sync_api.answers["GET /accounts/alice"] = httpx.Response(
+        200,
+        json=_account(roles=["configuration-manager"], handoff_required_for=["administrator", "credential-manager"]),
+    )
+    result = _invoke("accounts", "roles", "alice")
+    assert result.exit_code == 0, result.output
+    assert "roles: configuration-manager\n" in result.stdout
+    assert "handoff_required_for: administrator, credential-manager" in result.stdout

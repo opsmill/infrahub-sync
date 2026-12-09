@@ -184,14 +184,41 @@ def _requests_status(status: int, text: str) -> requests.HTTPError:
     return requests.HTTPError(text, response=response)
 
 
+def _request_error_type(module: str) -> type[Exception]:
+    """A stand-in for the `RequestError` of the vendor client `module`: the same name, module and `req` attribute.
+
+    `pynetbox` and `pynautobot` left the Sync environment with their adapters (spec 031, T063 and
+    T064). The failure cause recognizes the class by its name and by the prefix (`pynetbox.`,
+    `pynautobot.`) that the declaration of the adapter states, and reads the refused response from
+    `req`, as for the class of the vendor client.
+    """
+
+    class RequestError(Exception):
+        def __init__(self, req: requests.Response) -> None:
+            self.req = req
+            super().__init__(f"The request failed with code {req.status_code} {req.reason}: {req.text}")
+
+    RequestError.__qualname__ = "RequestError"
+    RequestError.__module__ = module
+    return RequestError
+
+
+_PynetboxRequestError = _request_error_type("pynetbox.core.query")
+_PynautobotRequestError = _request_error_type("pynautobot.core.query")
+
+
 def _netbox_status(status: int, text: str) -> Exception:
     """The `RequestError` that pynetbox raises for a refused request."""
-    import pytest
-
-    query = pytest.importorskip("pynetbox.core.query")
     response = _requests_status(status, text).response
     assert response is not None
-    return query.RequestError(response)
+    return _PynetboxRequestError(response)
+
+
+def _nautobot_status(status: int, text: str) -> Exception:
+    """The `RequestError` that pynautobot raises for a refused request."""
+    response = _requests_status(status, text).response
+    assert response is not None
+    return _PynautobotRequestError(response)
 
 
 def _infrahub_status(status: int, text: str) -> AuthenticationError:

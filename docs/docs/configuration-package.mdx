@@ -56,7 +56,7 @@ configuration:
       url: http://infrahub-server:8000
 ```
 
-An administrator creates each credential in the Sync API before the package is registered, for
+A Credential Manager or an administrator creates each credential in the Sync API before the package is registered, for
 example with `infrahub-sync credentials create netbox-token`. The Sync API stores the value
 encrypted. When a worker runs a stage, it gets the values of that run from the Sync API and
 fills the credential settings of each block from them. [Manage stored
@@ -84,7 +84,7 @@ An earlier build declared a top-level `credentials` block with the `env` provide
 - Registration refuses a package that holds a `credentials` key, empty or not, or a
   `$credential` reference. The message names `credential: <name>`.
 - A version that was registered with a `$credential` reference is refused with HTTP 422 and the
-  code `credential-format-removed` when a plan, a sync, a verify, an apply, an approval or a
+  code `credential-format-removed` when a plan, a sync, a verify, an apply or a
   resume of it starts, and when a schedule that names it is created or changed. Its read
   commands, such as `configs show` and `runs show`, still work.
 - A version that was registered with no secret holds an empty `credentials` block. It is read as
@@ -113,6 +113,12 @@ infrahub-sync configs version <config-id> package.yml --reason "update the devic
 ```
 
 [Run a sync](./running-a-sync.mdx) shows the same commands for a Compose deployment.
+
+Registering and adding a version need the Configuration Manager role, or an administrator. A
+Configuration Manager registers and versions every configuration of the instance, and each
+version records the account that registered it. The role does not allow changing a stored
+credential or installing an adapter. Every signed-in account, with or without a role, can list and
+view configurations and plan and apply their runs.
 
 - `configs register` always creates a new configuration with a new `config_id`, at version 1.
 - The configuration takes its name from `configuration.name` in the newest version. A name
@@ -163,7 +169,7 @@ file, so it does not name the defect either. Compare the file
 with [Sync instance configuration](./reference/config.mdx) and the adapter page. Check
 these causes first:
 
-- An adapter name that is not bundled. See [Choose an adapter](./adapters/choosing-an-adapter.mdx).
+- An adapter name that has no registered version in the Sync API. See [Choose an adapter](./adapters/choosing-an-adapter.mdx).
 - A setting that the adapter does not accept.
 - A literal credential value in `settings`, instead of `credential: <name>` in the block.
 - A `credentials` block or a `$credential` reference, which are removed.
@@ -181,11 +187,12 @@ infrahub-sync configs check package.yml
 infrahub-sync configs check package.yml --branch main
 ```
 
-- The command needs an administrator token, as `configs register` does. The Sync API refuses
-  any other token with HTTP 403 and records the refused attempt in the audit history. With
-  `--branch`, the Sync API connects to the destination URL that the file declares and sends
-  the token of the stored credential that the destination names, so only an administrator can
-  choose that URL.
+- The command needs the Configuration Manager role, or an administrator, as `configs register`
+  does. The Sync API refuses any other account with HTTP 403 and records the refused attempt in
+  the audit history. With `--branch`, the Sync API connects to the destination URL that the file
+  declares and sends the token of the stored credential that the destination names, so only a
+  Configuration Manager or an administrator can choose that URL; see
+  [Who can use a stored value](./guides/credentials.mdx#who-can-use-a-stored-value).
 - The file is a YAML or JSON package. The CLI reads it and sends its content to the Sync API.
 - Without `--branch`, the command checks the declared content against the adapter
   declarations of the Sync release that runs now, and whether each stored credential that a
@@ -239,9 +246,9 @@ and registers the package only when you select **Register**. See
 - To add a version to a configuration, drop the file on the area **Add a version** of that
   configuration's page.
 
-Both areas also have a **choose a file** button, which opens the browser's file dialog. With a
-token that is not an administrator token, both areas are disabled and show "Registering needs
-an administrator token".
+Both areas also have a **choose a file** button, which opens the browser's file dialog. For an
+account without the Configuration Manager role, both areas are disabled and show "Publishing
+requires the Configuration Manager role".
 
 The web interface refuses some files before it opens the review step:
 
@@ -344,7 +351,8 @@ Several examples in the repository are `config.yml` files, not packages. Registr
 refuses them as they are.
 
 `infrahub-sync configs convert config.yml` converts a v1 or v2 `config.yml` into a package. It
-prints each change it makes, asks before it writes `package.yml`, and needs no Sync API. See
+prints each change it makes and asks before it writes `package.yml`. It reads the declaration
+of the source adapter from the Sync API. See
 [Move a V2 configuration to V3](./v2-to-v3.mdx#move-a-v2-configuration-to-v3) for the report,
 the keys it drops, and the configurations it refuses.
 
@@ -361,8 +369,9 @@ To convert a file by hand instead:
 6. Write a destination `source` or `owner` group name as
    `{kind: CoreAccountGroup, name: <name>}`. A registered package refuses a bare name.
 
-A `config.yml` file is used directly only by the
-[Prefect remote run](./reference/prefect-remote-run.mdx). In that use, the adapters read
+A `config.yml` file was used directly only by the
+[Prefect remote run](./reference/prefect-remote-run.mdx), which is retired in 3.0 and refuses
+every request. In that use, the adapters read
 environment variables of the serving process, such as `NETBOX_URL` and `NETBOX_TOKEN`, before
-the declared settings, and no stored credential is used. The Sync API and its worker read no
+the declared settings, and no stored credential was used. The Sync API and its worker read no
 such variable for a registered package.

@@ -19,10 +19,12 @@ the same doubles as `tests/service/test_managed_write_guard.py`.
 from __future__ import annotations
 
 import logging
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 import pytest
+
+from infrahub_sync.configuration.capabilities import PACKAGED_DECLARATIONS
 
 pytest.importorskip("prefect")
 pytest.importorskip("opsmill_prefect_extras")
@@ -58,6 +60,9 @@ from tests.service.test_managed_write_guard import (
 
 if TYPE_CHECKING:
     from pathlib import Path
+
+# NetBox is only the example source here; the loading step is not under test (tests/conftest.py).
+pytestmark = pytest.mark.usefixtures("netbox_runs_without_adapter_row")
 
 _STOP_OUTCOME = "left-out-review-required"
 # The fields that the Sync API releases for each block of the registered package.
@@ -116,7 +121,7 @@ class _Harness:
     def admit_apply(self) -> MutationReceipt:
         """Reserve the confirmed apply through the store's normal write admission."""
         reserved, _created = self.projection.reserve_mutation(
-            _receipt("m-confirmed-apply", run_id=_RUN_ID, operation="apply"), admit_write=True
+            _receipt(self.projection, "m-confirmed-apply", run_id=_RUN_ID, operation="apply"), admit_write=True
         )
         return reserved
 
@@ -124,7 +129,7 @@ class _Harness:
         self.projection.add_prefect_execution(
             _RUN_ID,
             PrefectExecutionLink(
-                flow_run_id=_APPLY_FLOW_RUN_ID, purpose="apply", attempt=1, submitted_at=datetime.now(timezone.utc)
+                flow_run_id=_APPLY_FLOW_RUN_ID, purpose="apply", attempt=1, submitted_at=datetime.now(UTC)
             ),
             receipt_id=receipt.receipt_id,
         )
@@ -143,7 +148,7 @@ def _harness(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, report: PlanRep
     binding = (registered.config_id, registered.registry_version, registered.package_checksum)
     # Created with its write admission in one reservation, as `RunService.create_run` does.
     created, _new = projection.reserve_mutation(
-        _receipt("m-sync", run_id=_RUN_ID, operation="sync"),
+        _receipt(projection, "m-sync", run_id=_RUN_ID, operation="sync"),
         run=ProductRun(
             run_id=_RUN_ID,
             operation="sync",
@@ -152,7 +157,7 @@ def _harness(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, report: PlanRep
             registry_version=binding[1],
             package_checksum=binding[2],
             actor="owner",
-            started_at=datetime.now(timezone.utc),
+            started_at=datetime.now(UTC),
             phase="accepted",
             summary={"sync_name": "stop"},
         ),
@@ -160,9 +165,7 @@ def _harness(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, report: PlanRep
     )
     projection.add_prefect_execution(
         _RUN_ID,
-        PrefectExecutionLink(
-            flow_run_id=_SYNC_FLOW_RUN_ID, purpose="sync", attempt=1, submitted_at=datetime.now(timezone.utc)
-        ),
+        PrefectExecutionLink(flow_run_id=_SYNC_FLOW_RUN_ID, purpose="sync", attempt=1, submitted_at=datetime.now(UTC)),
         receipt_id=created.receipt_id,
     )
     projection.complete_mutation(
@@ -171,7 +174,10 @@ def _harness(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, report: PlanRep
     stored = projection.lookup_configuration_version(binding[0], binding[1]).value
     assert stored is not None
     runtime = resolve_runtime_instance(
-        ConfigurationPackage.model_validate(stored.declared_content), directory=str(tmp_path), released=RELEASED
+        ConfigurationPackage.model_validate(stored.declared_content),
+        directory=str(tmp_path),
+        released=RELEASED,
+        declarations=PACKAGED_DECLARATIONS,
     )
     runtime._configuration_binding = binding
     harness = _Harness(projection, binding, tmp_path)

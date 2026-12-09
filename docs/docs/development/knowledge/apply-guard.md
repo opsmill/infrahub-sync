@@ -27,7 +27,7 @@ contend for the same lock.
 
 | Stage | Before acquisition | While holding the guard |
 | --- | --- | --- |
-| `apply` | Retrieve the retained plan into scratch; verify its configuration binding and approved checksum. | Read the live destination schema, compare it with the plan's schema fingerprint, construct the destination and apply the saved operations. |
+| `apply` | Retrieve the retained plan into scratch; verify its configuration binding and the reviewed checksum. | Read the live destination schema, compare it with the plan's schema fingerprint, construct the destination and apply the saved operations. |
 | `sync` | Validate the registered binding and write confirmation. | Read the schema, build runtime models, plan, publish the plan, verify it and apply it. |
 
 A service `sync` calls `execute_run` separately for `plan`, `verify` and `apply`. It never

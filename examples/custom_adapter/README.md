@@ -4,31 +4,16 @@ The `custom-example` package provides a deterministic source fixture. Its custom
 adapter reads five devices from `custom_adapter_src/mock_db.json`; a live, writable
 Infrahub instance is the destination.
 
-The CLI does not load this adapter from the caller's filesystem. A Sync service worker
-must have the package and custom adapter installed in its execution environment.
+## Why registration refuses this example
 
-## This package does not register as shipped
+The package names `mockdb` and sets `source.adapter` to a local Python class. Sync resolves a
+custom source by its name and requires an active version with a capability declaration.
+This checkout supplies the class and fixture but no installable `mockdb` adapter project.
 
-**`mockdb` has no adapter capability declaration, so registering this package is refused.**
-Configuration validation resolves the package's `source.name` against a closed registry that
-holds only the adapters bundled with infrahub-sync, and `mockdb` is not one of them. The
-refusal happens before any configuration or version row is written, so nothing is registered.
-
-What the CLI shows you is the service's fixed refusal envelope — HTTP `422`, code
-`configs-validation`, family `validation`, no `reason`, and the message `the configuration
-service refused the request`. The specific cause is an *internal* finding, `missing-adapter` at
-`/configuration/source` with the message `adapter 'mockdb' has no configuration capability
-declaration`. That detail is not reachable from outside for this package: findings are returned
-by `configs validate`, which judges content already in the store, and registration never puts
-this package there. The missing public diagnostic is part of the gap.
-
-Refusing is not the same as writing nothing: the request's idempotency receipt is reserved,
-then released because the refusal is proven to precede any effect, and a durable audit event is
-recorded for the attempt with outcome `unavailable`.
-
-Installing the adapter somewhere a worker can import it does not change any of this, because
-the refusal is about the missing declaration rather than about whether the class can be
-imported.
+Registration returns HTTP 422 (`configs-validation`). The response includes the
+`adapter-override-not-supported` finding for `/configuration/source/adapter` and, on a
+deployment without an active `mockdb` version, `missing-adapter` for `/configuration/source`.
+You can also inspect the package with `infrahub-sync configs check`.
 
 ## What this directory is for
 
@@ -41,13 +26,9 @@ Treat it as a shape reference and a deterministic source fixture:
 | `config.yml` | The declared configuration |
 | `examples/custom_adapter/package.yml` | The registry envelope that wraps `config.yml` |
 
-**No runnable register-to-apply sequence is given here, because there is none for this
-package.** It cannot enter that cycle until `mockdb` has a bundled capability declaration,
-and adding one means adding the adapter to the distribution.
+To use this example in a registered run, give `mockdb` its own adapter project and declaration,
+have an administrator install a version from Git, and remove the `source.adapter` override from the package.
 
-For the current command forms and the worked register → validate → plan → review → apply →
-verify flow, follow
-[Adding an adapter](../../docs/docs/development/guides/adding-an-adapter.md), which teaches the
-supported in-repository route and records the reproduction of the refusal above.
-[Run a sync](../../docs/docs/running-a-sync.mdx) covers wait, idempotency, delete and failure
-behavior for a package that can be registered.
+[Adding an adapter](../../docs/docs/development/guides/adding-an-adapter.md) covers the project
+layout, build and installation. [Run a sync](../../docs/docs/running-a-sync.mdx) walks through
+registering a runnable package, reviewing the plan and applying it.

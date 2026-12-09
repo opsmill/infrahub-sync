@@ -11,7 +11,7 @@ import functools
 import sqlite3
 import threading
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, cast
 
@@ -55,7 +55,7 @@ if TYPE_CHECKING:
 _PASSWORD = "correct-horse-battery"  # noqa: S105 - a test value, not a secret.
 _WRONG_PASSWORD = "wrong-horse-battery"  # noqa: S105 - a test value, not a secret.
 _ADMIN_PASSWORD = "first-admin-password"  # noqa: S105 - a test value, not a secret.
-_T0 = datetime(2026, 11, 17, 9, 0, tzinfo=timezone.utc)
+_T0 = datetime(2026, 11, 17, 9, 0, tzinfo=UTC)
 _SECOND = timedelta(seconds=1)
 _IDLE_SECONDS = 600
 _NOT_ADMITTED = "the text gate did not check the password"
@@ -213,6 +213,8 @@ def test_a_sign_in_returns_a_session_token_that_resolves_to_the_account(real_gat
         "environment_managed": False,
         "created_at": "2026-11-17T09:00:00Z",
         "sign_in_refused_until": None,
+        "roles": [],
+        "handoff_required_for": [],
     }
     resolved = api.store.resolve_digest(credentials.digest(body["token"]), now=api.clock.now)
     assert resolved is not None

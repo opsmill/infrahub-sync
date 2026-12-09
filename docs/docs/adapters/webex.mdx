@@ -1,0 +1,237 @@
+---
+title: Webex adapter
+---
+
+## Use this adapter
+
+The `webex` adapter is an adapter project of its own, in [`adapters/webex/`](https://github.com/opsmill/infrahub-sync-adapters/tree/001-adapters-workspace/adapters/webex) of the `opsmill/infrahub-sync-adapters` repository. The adapter builds on the generic REST API adapter of the same repository; see [Shared REST code](./git-runtime.md#shared-rest-code). The Sync image carries no `webex` adapter: an Adapter Manager or an administrator installs a version from Git, as [Manage adapter versions](./managing-adapters.mdx#install-an-adapter-version) describes.
+
+After a version of the adapter is installed, name `webex` as the source in a [configuration package](../configuration-package.mdx). Then register the package, create and review a plan, and apply the plan, as described in [Run a sync](../running-a-sync.mdx).
+
+The Sync package holds neither the code nor a declaration of this adapter. Until a version of the adapter is installed, the Sync service does not accept a configuration package that names `webex`. A run loads the active version of the Webex adapter. While the adapter has no active version, its runs are refused with `adapter-not-installed`.
+
+For a registered package, the worker gets the Webex credentials from the Sync API for each run. The adapter reads no `WEBEX_*` variable and no other environment variable of the worker. See [Credentials](#credentials).
+
+The example configuration is [`examples/webex_to_infrahub/config.yml`](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/examples/webex_to_infrahub/config.yml).
+
+## What the adapter reads
+
+The `webex` adapter reads locations, workspaces, devices and any other JSON resource of the Webex API, and loads the records as nodes of the kinds defined in your Infrahub schema. Each schema mapping entry names the path of one `GET` request.
+
+The adapter does not:
+
+- Write to Webex. The adapter can only be the source of a sync. Every data request is a `GET` request.
+- Send a request outside the HTTPS origin of the setting `url`. It follows no redirect, and it refuses a pagination link to another origin.
+- Read only the changes since the last run. Every run reads the full resources.
+
+## Sync directions supported
+
+| Direction | Supported |
+| --- | --- |
+| Webex to Infrahub | Yes |
+| Infrahub to Webex | No |
+
+## Configuration
+
+The `source` block selects the adapter with `name: webex` and names a stored credential. Every setting is optional. This block shows each setting with its default value or an example:
+
+```yaml
+source:
+  name: webex
+  credential: webex-token        # stored credential whose field `token` holds the access token
+  settings:
+    url: "https://webexapis.com"   # default; an HTTPS origin with no path
+    timeout: 30                    # seconds per request
+    retries: 3                     # retries per request
+    max_retry_delay: 300           # seconds
+    page_size: 100                 # value of the query parameter `max`
+    org_id: "<your-organization-id>"
+    params:                        # query parameters of every request
+      type: meetingRoom
+    resources:                     # options of one schema mapping entry, by kind
+      WebexWorkspace:
+        page_size: 1000
+```
+
+### Credentials
+
+In a registered package the adapter authenticates with one Webex access token.
+
+| Value | Where a registered package states it |
+| --- | --- |
+| Access token | The field `token` of the stored credential that the source block names with `credential`. The package does not write the setting `token`: the worker fills it from the stored credential. |
+
+A Credential Manager or an administrator creates the stored credential before the package is registered. The command asks for the token and does not echo it:
+
+```bash
+infrahub-sync credentials create webex-token
+```
+
+See [Manage stored credentials](../guides/credentials.mdx).
+
+The adapter does not renew the token. When the token expires, Webex answers HTTP 401 and the run stops. A Credential Manager or an administrator then stores a new token in the stored credential.
+
+When the token is absent, the run stops before any request, and the message names the setting, never a value:
+
+```text
+Webex: the registered package gives no value for the setting token; name a stored credential with the field token in the source block
+```
+
+A registered package does not state the setting `auth_method`. The declaration of the adapter does not list it, so the Sync service refuses a package that states it. The method `service_app` of direct adapter use is not available: a service app needs a client ID, a client secret and a refresh token, and a stored credential cannot hold these three values. If the setting reaches the adapter in a registered run, the run stops before any request with:
+
+```text
+Webex: auth_method service_app is not available in a registered configuration package: a stored credential cannot hold the client ID, the client secret and the refresh token. Use auth_method token and name a stored credential in the source block.
+```
+
+A registered package does not state the settings `token_env`, `client_id_env`, `client_secret_env` and `refresh_token_env`, and it does not state an `{env: NAME}` reference. The declaration of the adapter does not list the four settings, so the Sync service refuses a package that states one. If one reaches the adapter in a registered run, the run stops before any request:
+
+```text
+Webex: the setting(s) token_env are not available in a registered configuration package: they name environment variables. Name a stored credential in the source block.
+```
+
+```text
+Webex: an env reference is not available in a registered configuration package; state the value of org_id and of each query parameter in the source settings
+```
+
+### Permissions
+
+The example needs administrator access with the scopes `spark-admin:locations_read`, `spark-admin:workspaces_read` and `spark-admin:devices_read`. Other resources need their own read scopes.
+
+### Direct adapter use
+
+This section applies only when the adapter class is used directly from Python code, outside a registered package, with the package `infrahub_sync_webex` of the project installed. It does not apply to a run of the Sync service.
+
+The adapter then reads its credentials from environment variables only, and a setting `token` is refused as an unknown setting. The setting `auth_method` selects how the adapter authenticates:
+
+- `token` (default): the adapter sends the access token of one variable, and does not renew it.
+- `service_app`: the adapter reads a client ID, a client secret and a refresh token. It sends a `POST` request to `/v1/access_token` to get an access token at the start of the run, gets a new one when it expires, and tries once more after HTTP 401. An administrator of the Webex organization must authorize the service app first.
+
+| Setting | Default | Content of the variable that the setting names |
+| --- | --- | --- |
+| `token_env` | `WEBEX_TOKEN` | The access token, with `auth_method: token`. |
+| `client_id_env` | `WEBEX_CLIENT_ID` | The client ID, with `auth_method: service_app`. |
+| `client_secret_env` | `WEBEX_CLIENT_SECRET` | The client secret, with `auth_method: service_app`. |
+| `refresh_token_env` | `WEBEX_REFRESH_TOKEN` | The refresh token, with `auth_method: service_app`. |
+
+In direct use, `org_id` and the value of a query parameter can also be an `{env: NAME}` reference, and `mapping` can hold a query, which the adapter merges with the query parameters. A variable that is not set stops the run before any request.
+
+### Settings reference
+
+| Setting | Type | Default | Description |
+| --- | --- | --- | --- |
+| `url` | string | `https://webexapis.com` | The HTTPS origin of the Webex API, with no path, query, fragment or credentials. |
+| `token` | string | none | Not written in a package. Filled by the worker from the field `token` of the stored credential. See [Credentials](#credentials). |
+| `auth_method` | string | `token` | `token` or `service_app`. [Direct adapter use](#direct-adapter-use) only. A registered package does not state it. |
+| `timeout` | number | `30` | Seconds to wait for each request. Greater than 0. |
+| `retries` | integer | `3` | Retries of one request after HTTP 429, HTTP 5xx, a timeout or a connection failure. |
+| `max_retry_delay` | number | `300` | The longest wait between two attempts, in seconds. A `Retry-After` value above it stops the run. |
+| `page_size` | integer | `100` | The value of the query parameter `max` of the first request of each resource. It does not limit the number of records that are loaded. |
+| `org_id` | string | none | The identifier of the Webex organization, sent as `orgId`. Without it, Webex uses the organization of the credential. |
+| `params` | mapping | none | Query parameters of every request. See [Query parameters](#query-parameters). |
+| `resources` | mapping | none | Options of one schema mapping entry, by the name of its kind. See [Resource options](#resource-options). |
+| `token_env`, `client_id_env`, `client_secret_env`, `refresh_token_env` | string | See above | [Direct adapter use](#direct-adapter-use) only. A registered package does not state them. |
+
+The adapter refuses any other setting with: `Webex: invalid source settings; check the documented connection/resource options`.
+
+## Schema mapping
+
+The `mapping` of each schema mapping entry is the path of its `GET` request, including `/v1/`. In a registered package the path has no scheme, no host, no query and no fragment: the Sync service refuses the package otherwise. State a query parameter in `resources.<kind>.params`.
+
+Fields, filters, transforms, identifiers and references work as described in the [schema mapping reference](../reference/schema-mapping.mdx).
+
+A reference field whose value is a text, such as `locationId`, names the peer by its identifier. In the example, the identifier of `WebexLocation` is the Webex ID of the location, so `locationId` names the location directly.
+
+### Resource options
+
+| Option | Default | Description |
+| --- | --- | --- |
+| `response_key` | `items` | The key of the response that holds the records, as a dotted path. `null` reads a response that is one object or one list. |
+| `params` | none | Query parameters of this resource. They replace the parameters of the same name in the source settings. |
+| `page_size` | The setting `page_size` | The value of the query parameter `max` of the first request. |
+| `parent` | none | The kind of another entry. The adapter sends one request for each record of that entry. |
+| `details` | none | The path of a second `GET` request for each record. The fields that it returns replace the fields of the list. |
+| `read_only` | `false` | The records are loaded for references only, and give no change in a plan. |
+
+With `parent`, the path of `mapping` and of `details` can hold a field of the parent record in braces, such as `/v1/locations/{id}/example`, and a query parameter can take its value from the parent record with `{parent: id}`. State `order` so that the parent entry loads first: the adapter does not derive the order from `parent`.
+
+```yaml
+source:
+  name: webex
+  credential: webex-token
+  settings:
+    resources:
+      WebexWorkspace:
+        parent: WebexLocation
+        params:
+          locationId:
+            parent: id
+        details: /v1/workspaces/{id}
+```
+
+A parent record whose field is empty gives no request, and the adapter logs a warning. HTTP 404 for one parent skips that parent.
+
+### Query parameters
+
+A parameter value is a text, a number, a boolean or a list. A boolean is sent as `true` or `false`, and a list as its values joined with commas. `null` removes a parameter, for example `max: null` for a resource that does not accept `max`.
+
+Every `orgId` value of a package must name one organization: the setting `org_id`, the parameter `orgId` of the source settings and of each resource. Use one configuration package for each organization.
+
+### Pagination
+
+The adapter follows the `Link` header of each response until Webex returns no next page, also through an empty page. The parameters `before` and `after` of the settings are not sent, so that a run reads every record. A pagination link to another origin, to another organization, or to a page that was already read stops the run.
+
+## Example: Webex to Infrahub
+
+The example [`examples/webex_to_infrahub/`](https://github.com/opsmill/infrahub-sync/tree/feature/v3-develop/examples/webex_to_infrahub) maps three Webex resources to three kinds of its `schema.yml`.
+
+| Infrahub kind | Webex path | Identifier | Peer |
+| --- | --- | --- | --- |
+| `WebexLocation` | `/v1/locations` | `webex_id`, from `id` | None |
+| `WebexWorkspace` | `/v1/workspaces` | `webex_id`, from `id` | `location`, from `locationId` |
+| `WebexDevice` | `/v1/devices` | `webex_id`, from `id` | `workspace`, from `workspaceId` |
+
+### Running the example
+
+1. Load the example schema into Infrahub:
+
+    ```bash
+    infrahubctl schema load examples/webex_to_infrahub/schema.yml
+    ```
+
+2. Check that the adapter has an active version, which an Adapter Manager or an administrator installs from Git:
+
+    ```bash
+    infrahub-sync adapters show webex
+    ```
+
+3. Create the two stored credentials. The first command asks for the Webex access token, the second for the Infrahub token:
+
+    ```bash
+    infrahub-sync credentials create webex-token
+    infrahub-sync credentials create infrahub-token
+    ```
+
+4. Copy `config.yml` into the `configuration` of a configuration package, and register the package. Then create and review a plan, and apply it, as described in [Run a sync](../running-a-sync.mdx).
+
+## Common issues and troubleshooting
+
+| Failure | What the adapter does |
+| --- | --- |
+| HTTP 401 | The run stops: Webex refused the access token. Store a new token in the stored credential. In direct adapter use with `service_app`, the adapter first gets a new access token once. |
+| HTTP 403 | The run stops with a message that names the resource. Check the scopes of the credential. |
+| HTTP 400 | The run stops with the path, the status and the message of Webex, without credentials and without addresses. |
+| HTTP 429 | The adapter waits for the time of `Retry-After` and tries again, up to `retries` times. A wait above `max_retry_delay` stops the run. |
+| Timeout, connection failure or HTTP 5xx | The adapter tries again up to `retries` times, and waits longer after each attempt, up to `max_retry_delay`. |
+| Response without the key of `response_key`, or not valid JSON | The run stops. The resource is not read as empty. |
+| Redirect, or pagination link to another origin | The run stops. The credential is sent to the origin of `url` only. |
+| Two different organization identifiers | The run stops before the request. |
+
+Messages and logs hold no credential, no response body and no text of the underlying request error.
+
+## Related
+
+- [Choose an adapter](./choosing-an-adapter.mdx)
+- [Generic REST API adapter](./genericrestapi.mdx)
+- [Schema mapping reference](../reference/schema-mapping.mdx)
+- [Sync instance configuration](../reference/config.mdx)
+- [Run a sync](../running-a-sync.mdx)

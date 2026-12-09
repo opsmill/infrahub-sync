@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from collections import UserDict
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, cast
 
 import httpx
@@ -29,7 +29,7 @@ VARIABLE_TOKEN = "ifs_variable_canary"  # noqa: S105 - a canary that must never 
 SESSION_TOKEN = "ifs_session_canary"  # noqa: S105 - a canary that must never be printed.
 PASSWORD = "correct horse battery staple"  # noqa: S105 - a canary that must never be printed.
 NEW_PASSWORD = "another long passphrase"  # noqa: S105 - a canary that must never be printed.
-NOW = datetime(2026, 11, 18, 12, tzinfo=timezone.utc).isoformat()
+NOW = datetime(2026, 11, 18, 12, tzinfo=UTC).isoformat()
 RUNNER = CliRunner()
 NO_CONTENT = httpx.Response(204)
 PRECEDENCE = "note: INFRAHUB_SYNC_API_TOKEN is set and takes precedence over the saved session for every other command"
@@ -52,7 +52,7 @@ def _session_answer(name: str = "alice", *, administrator: bool = False) -> http
     return httpx.Response(200, json={"token": SESSION_TOKEN, "account": account, "idle_seconds": 28800})
 
 
-ME = httpx.Response(200, json={"actor": "alice", "administrator": False, "approval_required": False})
+ME = httpx.Response(200, json={"actor": "alice", "administrator": False})
 
 
 @pytest.fixture(autouse=True)
@@ -264,7 +264,7 @@ def test_the_variable_is_presented_and_the_session_file_is_not_read(
 
     assert result.exit_code == 0, result.output
     assert sync_api.bearers == [f"Bearer {VARIABLE_TOKEN}"]
-    assert result.stdout == "actor: alice\nadministrator: false\napproval_required: false\n"
+    assert result.stdout == "actor: alice\nadministrator: false\nroles: none\npermissions: none\n"
     _assert_no_secret(result)
 
 

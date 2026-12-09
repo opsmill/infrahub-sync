@@ -8,9 +8,15 @@ from uuid import UUID, uuid4
 
 import httpx
 import pytest
+from prefect.exceptions import SignatureMismatchError
 
 from infrahub_sync.service import flow as service_flow
-from infrahub_sync.service.orchestration import PrefectOrchestration, Submission, run_name
+from infrahub_sync.service.orchestration import (
+    SERVICE_DEFINITION,
+    PrefectOrchestration,
+    Submission,
+    run_name,
+)
 
 FLOW_RUN_ID = uuid4()
 DEPLOYMENT_ID = uuid4()
@@ -26,8 +32,10 @@ class _Client:
         self.failure = failure
         self.created: list[dict[str, Any]] = []
         self.runs: dict[str, SimpleNamespace] = {}
+        self.deployments_read: list[str] = []
 
-    async def read_deployment_by_name(self, _name: str) -> SimpleNamespace:  # noqa: PLR6301 - protocol fake.
+    async def read_deployment_by_name(self, name: str) -> SimpleNamespace:
+        self.deployments_read.append(name)
         return SimpleNamespace(id=DEPLOYMENT_ID, tags=list(DEPLOYMENT_TAGS))
 
     async def create_flow_run_from_deployment(
@@ -188,6 +196,12 @@ async def test_a_creation_failure_fails_the_submission() -> None:
 
     with pytest.raises(httpx.ConnectError):
         await _gateway(client).submit(dict(REGISTERED_PARAMETERS), idempotency_key="key-1")
+
+
+def test_prefect_refuses_the_parameter_of_a_build_job_for_the_service_flow() -> None:
+    """The build deployment and its parameter are removed with the build worker (spec 031, T247)."""
+    with pytest.raises(SignatureMismatchError):
+        SERVICE_DEFINITION.load().validate_parameters({"build_job_id": "build-1"})
 
 
 def test_the_flow_gives_the_run_the_same_title_when_it_starts(monkeypatch: pytest.MonkeyPatch) -> None:

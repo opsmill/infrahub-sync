@@ -13,7 +13,7 @@ other request unchanged, `Host` included, so the requests' signatures stay valid
 The private CA cases (spec 015 user story 3, SC-004) serve the store, Infrahub and a NetBox
 stand-in over TLS with certificates from a test CA. A TLS front on the store's network answers
 as both `INFRAHUB_HOST`, which it forwards to the Infrahub fixture, and `NETBOX_HOST`, which it
-answers itself. The same front checks each bundled adapter's HTTP client inside the image.
+answers itself. The same front checks each HTTP client of the Sync package inside the image.
 """
 
 from __future__ import annotations
@@ -69,8 +69,12 @@ FRONT_PORT = 8443
 NETBOX_CREDENTIAL = "netbox-token"
 # Where the Compose file mounts the CA directory in the three Sync services.
 CA_MOUNT = "/etc/infrahub-sync/ca"
-# The bundled adapters the image can build, each with its own HTTP client.
-PROBED_ADAPTERS = ("aci", "genericrestapi", "infrahub", "nautobot", "netbox", "peeringmanager", "prometheus")
+# The HTTP clients of the Sync package that the image can build. The NetBox, Nautobot,
+# Prometheus, ACI, Peering Manager and generic REST adapters left the Sync package (spec 031, T063,
+# T064, T067, T068, T066 and T065): a run loads each one from its adapter file. `rest_api` is the
+# shared REST client of the Sync package, which the generic REST, Peering Manager and Webex adapter
+# files send their requests with.
+PROBED_ADAPTERS = ("infrahub", "rest_api")
 CHECK_PATH = "infrahub-sync/.infrahub-sync/bootstrap-check/"
 # Not the other lifecycle modules' ports, so the modules can share a session.
 API_PORTS = {"path": 8071, "virtual": 8072, "proxy": 8073, "tls": 8074, "untrusted": 8076}
@@ -159,12 +163,12 @@ server.socket = context.wrap_socket(server.socket, server_side=True)
 server.serve_forever()
 """
 
-# Builds each bundled adapter's client with the adapter's own code, after the same trust
+# Builds each probed client with the code of the Sync package, after the same trust
 # store step the Sync services run first, and sends one request through it. Prints one JSON
 # object: per adapter, "trusted" when the request completed, "certificate-refused" when the
 # client refused the server certificate, or the error class otherwise.
 ADAPTER_PROBE = """
-import importlib.util, json, os, ssl, sys
+import json, os, ssl, sys
 from infrahub_sync import SyncAdapter
 from infrahub_sync.service.trust_store import install_custom_ca_bundle
 install_custom_ca_bundle()
@@ -179,33 +183,9 @@ def infrahub_client():
     InfrahubAdapter(target="source", config=None, adapter=adapter(
         "infrahub", url=infrahub, token=os.environ["PROBE_INFRAHUB_TOKEN"], branch="main"))
 
-def netbox_client():
-    from infrahub_sync.adapters.netbox import NetboxAdapter
-    NetboxAdapter(target="source", config=None, adapter=adapter("netbox", url=stand_in, token="probe-token")).client.status()
-
-def nautobot_client():
-    from infrahub_sync.adapters.nautobot import NautobotAdapter
-    # The constructor reads the API version through the client.
-    NautobotAdapter(target="source", config=None, adapter=adapter("nautobot", url=stand_in, token="probe-token"))
-
-def aci_client():
-    from infrahub_sync.adapters.aci import AciAdapter
-    client = AciAdapter._create_aci_client(None, adapter("aci", url=stand_in, username="probe", password="probe-password"))
-    assert client._login().ok
-
-def prometheus_client():
-    from infrahub_sync.adapters.prometheus import PrometheusAdapter
-    PrometheusAdapter(target="source", config=None, adapter=adapter("prometheus", url=stand_in, mode="api")).client.instant_query("up")
-
-def genericrestapi_client():
-    from infrahub_sync.adapters.genericrestapi import GenericrestapiAdapter
-    GenericrestapiAdapter(target="source", config=None, adapter=adapter(
-        "genericrestapi", url=stand_in, auth_method="none")).client.get("devices")
-
-def peeringmanager_client():
-    from infrahub_sync.adapters.peeringmanager import PeeringmanagerAdapter
-    PeeringmanagerAdapter(target="source", config=None, adapter=adapter(
-        "peeringmanager", url=stand_in, token="probe-token")).client.get("devices")
+def rest_api_client():
+    from infrahub_sync.adapters.rest_api_client import RestApiClient
+    RestApiClient(base_url=stand_in, auth_method="none").get("devices")
 
 def refused_certificate(error):
     while error is not None:
@@ -223,9 +203,8 @@ for name, check in sorted(globals().items()):
         results[name.removesuffix("_client")] = "trusted"
     except Exception as error:
         results[name.removesuffix("_client")] = "certificate-refused" if refused_certificate(error) else type(error).__name__
-# The two adapters whose SDK the image does not install cannot be built here.
-for name, module in (("ipfabricsync", "ipfabric"), ("slurpitsync", "slurpit")):
-    results[name] = "not-installed" if importlib.util.find_spec(module) is None else "installed"
+# The Slurp'it and IP Fabric adapters, whose SDKs the image never installed, left the Sync package
+# (spec 031, T070 and T072): a run loads each from its adapter file, so none is probed here.
 print(json.dumps(results, sort_keys=True))
 """
 
@@ -577,7 +556,7 @@ def write_test_pki(directory: Path) -> Path:
     from cryptography.hazmat.primitives.asymmetric import ec
     from cryptography.x509.oid import NameOID
 
-    now = datetime.datetime.now(datetime.timezone.utc)
+    now = datetime.datetime.now(datetime.UTC)
     ca_key = ec.generate_private_key(ec.SECP256R1())
     ca_name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "Spec 015 test CA")])
     ca = (
@@ -831,8 +810,4 @@ def test_each_bundled_adapter_client_follows_the_ca_bundle(
     assert probed.returncode == 0, probed.output[-3000:]
     results = json.loads(probed.stdout.strip().splitlines()[-1])
     expected = "trusted" if trusted else "certificate-refused"
-    assert results == {
-        **dict.fromkeys(PROBED_ADAPTERS, expected),
-        "ipfabricsync": "not-installed",
-        "slurpitsync": "not-installed",
-    }
+    assert results == dict.fromkeys(PROBED_ADAPTERS, expected)

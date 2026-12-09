@@ -12,12 +12,13 @@ token the workers present on the worker routes and nowhere else.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Literal, Protocol
 
 from pydantic import BaseModel, ConfigDict, Field
 
 from .credentials import digest, hash_password, verify_password
+from .permissions import Permission, Role, effective_permissions
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -53,7 +54,15 @@ class Principal(BaseModel):
     name: str | None = None
     kind: CredentialKind | None = None
     session_id: str | None = None
+    delegated_credentials: bool = Field(default=False, exclude=True)
+    credential_id: str | None = Field(default=None, exclude=True, repr=False)
     worker: bool = False
+    roles: tuple[Role, ...] = ()
+
+    @property
+    def permissions(self) -> frozenset[Permission]:
+        """Resolve the current human operations of this principal, including administrator access."""
+        return effective_permissions(self.roles, administrator=self.administrator, worker=self.worker)
 
 
 def is_worker_account(account: Account) -> bool:
@@ -99,7 +108,7 @@ class PrincipalResolver(Protocol):
 
 
 def _utc_now() -> datetime:
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 class StoreAccountResolver:
@@ -158,8 +167,11 @@ class StoreAccountResolver:
             Principal(
                 actor=account.account_id,
                 administrator=account.administrator,
+                roles=account.roles,
                 name=account.name,
                 kind=resolved.kind,
+                credential_id=resolved.credential_id,
+                delegated_credentials=account.custodian_id is not None,
                 session_id=resolved.credential_id if resolved.kind == "session" else None,
                 worker=is_worker_account(account),
             )
@@ -178,6 +190,7 @@ class StoreAccountResolver:
         return Principal(
             actor=account.account_id,
             administrator=account.administrator,
+            roles=account.roles,
             name=account.name,
             worker=is_worker_account(account),
         )

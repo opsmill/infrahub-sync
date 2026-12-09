@@ -248,8 +248,8 @@ def _recorded_checksum(run_directory: Path) -> str:
     return str(recorded["plan_checksum"])
 
 
-def test_an_approved_checksum_matching_the_artifact_applies(tmp_path: Path) -> None:
-    """The approval is answered here, so the matching case has to pass here too."""
+def test_a_reviewed_checksum_matching_the_artifact_applies(tmp_path: Path) -> None:
+    """The checksum comparison is made here, so the matching case has to pass here too."""
     directory = _run_dir(tmp_path)
     record_written = operation_record()
     write_artifact(directory, [record_written], run_id=RUN_ID, source_snapshot=[])
@@ -263,12 +263,12 @@ def test_an_approved_checksum_matching_the_artifact_applies(tmp_path: Path) -> N
     assert applied.applied_operations == (record_written["operation_id"],)
 
 
-def test_an_unapproved_artifact_is_refused_by_the_engine_before_any_dispatch(tmp_path: Path) -> None:
-    """The authoritative approval comparison: it is made where the applied bytes are read.
+def test_an_artifact_that_is_not_the_reviewed_plan_is_refused_by_the_engine_before_any_dispatch(tmp_path: Path) -> None:
+    """The authoritative checksum comparison: it is made where the applied bytes are read.
 
     The command's own check reads the artifact before the destination exists and therefore
-    before the apply consumes it, so only this comparison can bind an approval to what is
-    written. It refuses after the verification gate — a torn artifact still gets FR-009's
+    before the apply consumes it, so only this comparison can bind the reviewed checksum to what
+    is written. It refuses after the verification gate — a torn artifact still gets FR-009's
     evaluate-all disclosure — and before the parse, so nothing is dispatched.
     """
     directory = _run_dir(tmp_path)
@@ -280,16 +280,16 @@ def test_an_unapproved_artifact_is_refused_by_the_engine_before_any_dispatch(tmp
             ownership=granted_ownership(), config_version=CONFIG_VERSION, expected_checksum="0" * 64
         )
 
-    assert destination.dispatched == [], "nothing may be dispatched for a plan no approval named"
+    assert destination.dispatched == [], "nothing may be dispatched for a plan that is not the reviewed one"
     message = str(caught.value)
-    assert "is not the plan this apply approved" in message, message
+    assert "is not the plan you reviewed" in message, message
     assert _recorded_checksum(directory) in message, message
     assert "Next action:" in message, message
     assert message.count("Next action:") == 1, f"the remedy is rendered twice: {message}"
 
 
-def test_an_unhashable_artifact_refuses_an_approval_rather_than_passing_it(tmp_path: Path) -> None:
-    """Fail closed at the engine too: an artifact that cannot be hashed matched no approval."""
+def test_an_unhashable_artifact_refuses_the_reviewed_checksum_rather_than_passing_it(tmp_path: Path) -> None:
+    """Fail closed at the engine too: an artifact that cannot be hashed matches no reviewed checksum."""
     directory = _run_dir(tmp_path)
     write_artifact(directory, [operation_record()], run_id=RUN_ID, source_snapshot=[])
     (directory / "plan" / "manifest.json").write_bytes(b'{"format_version": 2, "config_version": "\xff\xfe"}')

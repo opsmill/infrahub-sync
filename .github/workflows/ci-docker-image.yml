@@ -97,6 +97,10 @@ concurrency:
 jobs:
   build:
     runs-on: ${{ matrix.runner }}
+    # The whole build and smoke test of one platform takes a few minutes; 60 minutes
+    # leaves room for a slow package index and stops a build that hangs before
+    # GitHub's six-hour default.
+    timeout-minutes: 60
     permissions:
       contents: read
     strategy:
@@ -182,7 +186,7 @@ jobs:
           VERSION: smoke
         # `--no-sync`: the step above installed the environment, and the suite hashes
         # the checkout's uv.lock against the image's, so nothing may re-lock it here.
-        run: uv run --no-sync pytest -m docker tests/image/test_image_artifact.py
+        run: uv run --no-sync pytest -m docker tests/image/test_image_artifact.py tests/image/test_no_vendor_client.py tests/image/test_build_proxy.py
 
       - name: Login to Harbor
         if: steps.check.outputs.skip == 'false' && inputs.publish

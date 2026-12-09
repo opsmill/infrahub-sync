@@ -59,3 +59,24 @@ def package_data(name: str | None = None) -> dict[str, Any]:
 def package(data: dict[str, Any] | None = None, *, name: str | None = None) -> ConfigurationPackage:
     """Parse declared content into a package, defaulting to the valid one that names no stored credential."""
     return ConfigurationPackage.model_validate(package_data(name) if data is None else data)
+
+
+# The source settings of `_VALID_CONTENT` that an adapter does not allow, by adapter name. The
+# Microsoft Graph adapter has no setting `url`; it names its tenant and its application instead. The
+# IP Fabric adapter names its address `base_url`.
+_SOURCE_SETTINGS: dict[str, dict[str, Any]] = {
+    "ipfabricsync": {"base_url": "https://ipfabric.invalid"},
+    "msgraphsync": {
+        "tenant_id": "00000000-0000-0000-0000-000000000000",
+        "client_id": "11111111-1111-1111-1111-111111111111",
+    },
+}
+
+
+def name_source_adapter(data: dict[str, Any], adapter: str) -> dict[str, Any]:
+    """Make the source of ``data`` name the source adapter ``adapter``, with settings it allows."""
+    source = data["configuration"]["source"]
+    source["name"] = adapter
+    if adapter in _SOURCE_SETTINGS:
+        source["settings"] = dict(_SOURCE_SETTINGS[adapter])
+    return data

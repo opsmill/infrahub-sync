@@ -10,7 +10,7 @@ the same ones. Only modules of ``infrahub_sync.service`` import this module.
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Literal, TypeVar
 
 from prefect.server.schemas.schedules import CronSchedule
@@ -95,7 +95,7 @@ def starts_between(  # pylint: disable=redefined-outer-name
     return tuple(date for date in dates if date > after)[:limit]
 
 
-_UTC = timezone.utc
+_UTC = UTC
 
 
 def _schedule(cron: str, timezone_name: str) -> CronSchedule:

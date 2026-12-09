@@ -63,7 +63,8 @@ page links the documentation as of that candidate.
    exactly the reviewed plan.
 
 `infrahub-sync sync --config-id <id> --version <version> --reason <reason>` calculates a
-plan and writes it in one run, with no stop for review.
+plan and writes it in one run, with no stop for review. It first asks you to confirm the
+destination branch; a script passes `--yes`.
 
 When `order` is omitted, the write order comes from the mapping's references. A plan
 records destination objects that have no match in the source as deletes, and apply never
@@ -81,12 +82,12 @@ records that it wrote nothing. See [Run a sync](./running-a-sync.mdx) for recove
 |---|---|---|
 | CLI | Configuration and run operations through the Sync API | Installed from PyPI from version 3.0.0 (see [Install the CLI](./installation.mdx#install-the-cli)); also included in the Compose image and installed by a source checkout |
 | Python client | Typed access to every Sync API resource | A compatible V3 Python package and Sync API access |
-| Direct Prefect deployment | Starting and observing one read-only plan through Prefect's API | `prefect` extra and a Prefect server |
 | Sync HTTP API | Authenticated remote runs, durable records and artifacts, reviewed apply, idempotency, and cancellation | `service` extra, Prefect, a work pool, a worker, and shared durable storage |
 
-Use the [Python API](./reference/python-api.mdx),
-[Prefect remote run](./reference/prefect-remote-run.mdx), or
-[Sync HTTP API](./reference/sync-http-api.mdx) reference for setup and contracts.
+Use the [Python API](./reference/python-api.mdx) or
+[Sync HTTP API](./reference/sync-http-api.mdx) reference for setup and contracts. The direct
+Prefect deployment is retired in 3.0 and refuses every request; see
+[Prefect remote run](./reference/prefect-remote-run.mdx).
 
 ## What's included
 
@@ -104,8 +105,8 @@ Use the [Python API](./reference/python-api.mdx),
 - **Custom CA certificates** — trust an internal CA for the CLI's connection to the Sync API. A
   Compose worker cannot trust a custom CA yet; see [Use custom CA certificates](./custom-certificates.mdx).
 
-A registered package must name an adapter bundled with Infrahub Sync. Running a custom
-adapter from a registered package is not qualified in this release; see
+A package can use the built-in `infrahub` adapter. Every other source, the Generic REST API adapter
+and a custom adapter included, needs an active version in the Sync API. See
 [Local adapters](./adapters/local-adapters.mdx).
 
 ### Adapter reference
@@ -122,8 +123,9 @@ adapter from a registered package is not qualified in this release; see
 | Slurp’it | Slurp’it → Infrahub |
 | Generic REST API | external system → Infrahub |
 
-The IP Fabric and Slurp’it adapters need a worker image that installs their client libraries; see
-[IP Fabric](./adapters/ipfabric.mdx) and [Slurp’it](./adapters/slurpit.mdx).
+The Sync image carries no adapter. An Adapter Manager or an administrator installs each adapter version from a Git
+repository, and each sync worker installs the client libraries that the version locks. See
+[Manage adapters](./adapters/managing-adapters.mdx).
 
 ## Common questions
 
@@ -135,8 +137,7 @@ system keeps running.
 Yes. `infrahub-sync schedules create` starts a `sync` run of one configuration version on a cron
 cadence. By default each run writes to a new branch and opens a proposed change for review in
 Infrahub; `--write-to-default-branch` writes instead to the branch that a `sync` of the
-configuration writes to (the destination branch it declares, else the default branch), when the
-Sync API and its workers do not require approval. See [Schedule sync runs](./orchestration.mdx). Runs can also be
+configuration writes to (the destination branch it declares, else the default branch). See [Schedule sync runs](./orchestration.mdx). Runs can also be
 started from cron, a CI job, or another scheduler you already use.
 
 **What happens if a sync run fails partway through?**

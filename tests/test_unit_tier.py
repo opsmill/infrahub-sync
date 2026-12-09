@@ -1,6 +1,7 @@
 """The unit tier runs with the `infrahub-testcontainers` pytest plugin enabled."""
 
 import contextlib
+import re
 import shlex
 import types
 from collections.abc import Iterator
@@ -80,12 +81,13 @@ class _RecordingContext:
         self.commands.append(command)
 
 
-@pytest.mark.parametrize("version", [(3, 10), (3, 13)], ids=["py310", "py313"])
+@pytest.mark.parametrize("service", [False, True], ids=["base-install", "service"])
 def test_the_unit_command_excludes_compose_and_keeps_the_plugin(
-    monkeypatch: pytest.MonkeyPatch, version: tuple[int, int]
+    monkeypatch: pytest.MonkeyPatch,
+    service: bool,  # noqa: FBT001 -- a pytest parameter
 ) -> None:
     """`tests.tests-unit` deselects every live marker and never turns the testcontainers plugin off."""
-    monkeypatch.setattr(tests_tasks.sys, "version_info", version)
+    monkeypatch.setattr(tests_tasks, "_service_runtimes_installed", lambda: service)
     context = _RecordingContext()
 
     tests_tasks.tests_unit.body(context)  # ty: ignore[unresolved-attribute]  # the task body, without the Context type check
@@ -100,6 +102,7 @@ def test_the_unit_command_excludes_compose_and_keeps_the_plugin(
     }
     assert PLUGIN_NAME not in command
     assert "no:" not in command
+    assert ("--ignore=tests/service" in command) is not service
 
 
 @pytest.mark.parametrize(
@@ -109,3 +112,29 @@ def test_the_unit_command_excludes_compose_and_keeps_the_plugin(
 def test_no_pytest_run_disables_the_testcontainers_plugin(path: str) -> None:
     """The plugin stays enabled; `tests/conftest.py` makes its session start survive macOS arm64 instead."""
     assert f"no:{PLUGIN_NAME}" not in (REPO_ROOT / path).read_text(encoding="utf-8")
+
+
+def _addopts() -> list[str]:
+    """The options that `addopts` of `pyproject.toml` adds to each `pytest` run, as pytest splits them."""
+    found = re.search(r'^addopts = "(.*)"$', (REPO_ROOT / "pyproject.toml").read_text(encoding="utf-8"), re.MULTILINE)
+    assert found is not None, "pyproject.toml has no addopts line"
+    return shlex.split(found[1])
+
+
+def test_a_bare_pytest_runs_only_the_offline_tests() -> None:
+    """A bare `pytest` selects the tests of `invoke tests.tests-unit` and no test that reaches a stack (FR-070)."""
+    options = _addopts()
+
+    assert options.count("-m") == 1
+    assert options[options.index("-m") + 1] == tests_tasks.OFFLINE_MARKERS
+
+
+def test_the_unit_command_selects_the_offline_markers() -> None:
+    """The unit tier states the expression itself, so a change of `addopts` does not change what it runs."""
+    context = _RecordingContext()
+
+    tests_tasks.tests_unit.body(context)
+
+    (command,) = context.commands
+    arguments = shlex.split(command)
+    assert arguments[arguments.index("-m") + 1] == tests_tasks.OFFLINE_MARKERS

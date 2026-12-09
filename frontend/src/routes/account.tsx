@@ -13,6 +13,7 @@ import { describeAccountError, meQuery, myTokensQuery } from "#/api/queries";
 import type { components } from "#/api/types.generated";
 import { announce } from "#/components/announcer";
 import { Bar, EmptyPanel, ErrorPanel, Notice, SectionHeading } from "#/components/page";
+import { accessLabel, HandoffStatus } from "#/features/accounts/RoleDialog";
 import {
   AccountError,
   DateText,
@@ -65,6 +66,12 @@ function AccountPage() {
         </p>
       </header>
       <div className="flex max-w-3xl flex-col gap-8">
+        <section aria-labelledby="account-access" className="flex flex-col gap-3">
+          <SectionHeading id="account-access" title="Access" />
+          <p>Assigned roles: {me.data.roles?.map(accessLabel).join(", ") || "None"}</p>
+          <p>Effective permissions: {me.data.permissions?.map(accessLabel).join(", ") || "None"}</p>
+          <HandoffStatus rights={me.data.handoff_required_for} />
+        </section>
         {environmentManaged ? (
           <Notice title="The deployment's environment defines this account" titleAs="h2">
             <p>

@@ -1,6 +1,6 @@
 """HTTP routes of the schedules of the Sync API (spec 021, contracts/http-api.md)."""
 
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, Query
 from fastapi.responses import JSONResponse
@@ -54,16 +54,22 @@ def schedule_router(service: ScheduleService, authenticate: Any, idempotency_key
 
     @router.get("/schedules", response_model=SchedulePage, responses=_ERROR_RESPONSES)
     def list_schedules(
+        *,
         _principal: Annotated[Principal, Depends(authenticate)],
         config_id: Annotated[str | None, Query(pattern=CONFIG_ID_PATTERN)] = None,
         state: Annotated[str | None, Query()] = None,
+        operation: Literal["plan", "sync"] | None = None,
         limit: Annotated[str | None, Query()] = None,
         cursor: Annotated[str | None, Query()] = None,
     ) -> JSONResponse:
         """Return one page of schedules, newest first; without ``state``, deleted schedules are left out."""
         return JSONResponse(
             content=service.list_schedules(
-                config_id=config_id, state=state, cursor=cursor, limit=parse_page_limit(limit)
+                operation=operation,
+                config_id=config_id,
+                state=state,
+                cursor=cursor,
+                limit=parse_page_limit(limit),
             )
         )
 
@@ -123,7 +129,7 @@ def schedule_router(service: ScheduleService, authenticate: Any, idempotency_key
         principal: Annotated[Principal, Depends(authenticate)],
         key: Annotated[str, Depends(idempotency_key)],
     ) -> JSONResponse:
-        """Make the calling administrator the owner of a schedule; a schedule stopped because its owner is gone becomes active."""
+        """Make the eligible caller responsible for future starts of this schedule."""
         status, content = await service.take_over(schedule_id, body, principal, key)
         return JSONResponse(status_code=status, content=content)
 

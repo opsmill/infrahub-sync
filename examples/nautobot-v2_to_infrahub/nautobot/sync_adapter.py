@@ -12,8 +12,8 @@ from .sync_models import (
     InfraCircuit,
     InfraDevice,
     InfraFrontPort,
-    InfraInterfaceL2L3,
     InfraIPAddress,
+    InfraInterfaceL2L3,
     InfraPlatform,
     InfraPrefix,
     InfraProviderNetwork,
@@ -30,35 +30,35 @@ from .sync_models import (
 )
 
 # Load adapter class dynamically at runtime
-
-_AdapterBaseClass = PluginLoader().resolve("nautobot")
+_loader = PluginLoader.from_env_and_args(adapter_paths=[])
+_AdapterBaseClass = _loader.resolve("nautobot")
 
 
 # -------------------------------------------------------
 # Generated file - do not edit.
 # -------------------------------------------------------
 class NautobotSync(_AdapterBaseClass):
-    CoreStandardGroup = CoreStandardGroup
     BuiltinTag = BuiltinTag
+    ChoiceCircuitType = ChoiceCircuitType
+    ChoiceDeviceType = ChoiceDeviceType
+    ChoiceLocationType = ChoiceLocationType
+    CoreStandardGroup = CoreStandardGroup
     InfraAutonomousSystem = InfraAutonomousSystem
     InfraCircuit = InfraCircuit
-    ChoiceCircuitType = ChoiceCircuitType
     InfraDevice = InfraDevice
-    ChoiceDeviceType = ChoiceDeviceType
     InfraFrontPort = InfraFrontPort
-    InfraInterfaceL2L3 = InfraInterfaceL2L3
     InfraIPAddress = InfraIPAddress
-    ChoiceLocationType = ChoiceLocationType
-    NautobotNamespace = NautobotNamespace
+    InfraInterfaceL2L3 = InfraInterfaceL2L3
     InfraPlatform = InfraPlatform
-    InfraProviderNetwork = InfraProviderNetwork
     InfraPrefix = InfraPrefix
+    InfraProviderNetwork = InfraProviderNetwork
     InfraRack = InfraRack
     InfraRearPort = InfraRearPort
     InfraRouteTarget = InfraRouteTarget
     InfraVLAN = InfraVLAN
     InfraVRF = InfraVRF
-    OrganizationGeneric = OrganizationGeneric
-    StatusGeneric = StatusGeneric
-    RoleGeneric = RoleGeneric
     LocationGeneric = LocationGeneric
+    NautobotNamespace = NautobotNamespace
+    OrganizationGeneric = OrganizationGeneric
+    RoleGeneric = RoleGeneric
+    StatusGeneric = StatusGeneric

@@ -30,6 +30,9 @@ def _make_adapter(schema_kinds: list[str]) -> "InfrahubAdapter":
     fake_client = MagicMock()
     fake_client.schema.all.return_value = {k: MagicMock() for k in schema_kinds}
     fake_client.get.return_value = None
+    # The SDK settings a full read sets for the length of the call.
+    fake_client.pagination_size = 50
+    fake_client.max_concurrent_execution = 1
     # Build an adapter, then overwrite client/schema rather than running
     # the constructor's I/O. Skip __init__ entirely.
     adapter = InfrahubAdapter.__new__(InfrahubAdapter)

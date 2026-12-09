@@ -2,15 +2,17 @@
 
 ``credential_router`` builds them and ``app.py`` mounts them once:
 
-- ``GET /credentials`` and ``GET /credentials/{name}``, for every signed-in account (FR-012);
+- ``GET /credentials`` and ``GET /credentials/{name}``, with the read-credentials permission;
 - ``POST /credentials``, ``PUT /credentials/{name}/value``, ``PATCH /credentials/{name}`` and
-  ``DELETE /credentials/{name}``, for a caller that holds ``manage-credentials`` (administrators,
-  FR-015), each with ``Idempotency-Key``. The deletion answers ``409 credential-in-use`` while the
+  ``DELETE /credentials/{name}``, for a caller that holds ``manage-credentials`` (Credential Managers and
+  administrators), each with ``Idempotency-Key``. The deletion answers ``409 credential-in-use`` while the
   latest version of a configuration, or a schedule that is not deleted, names the credential
   (FR-010). No route changes the name of a credential (FR-011);
 - ``POST /worker/runs/{run_id}/credentials``, for the ``worker`` account only (FR-005). It is the
   one route whose answer holds values. It takes no ``Idempotency-Key`` and writes no mutation
-  receipt, because a receipt stores the answer;
+  receipt, because a receipt stores the answer. The route that released the token of an adapter
+  source to a build job is removed with the build worker: that token never leaves the Sync API
+  (spec 031, FR-069, T247);
 - ``POST /worker/schedules/{schedule_id}/proposed-change-states``, for the ``worker`` account only.
   The Sync API reads the states of the schedule's earlier proposed changes from Infrahub itself,
   with the stored credential of the destination, and answers with the states only. The request
@@ -29,10 +31,12 @@ thread pool, which shares the redaction registry of the request.
 from collections.abc import Callable
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, Path, Query, Response
+from fastapi import APIRouter, Depends, Header, Path, Query, Response
 from fastapi.responses import JSONResponse
+from pydantic import SecretStr
 
 from infrahub_sync.client.models import CREDENTIAL_NAME_PATTERN, DEFAULT_LIMIT, MAX_LIMIT, MIN_LIMIT
+from infrahub_sync.product_store.claim_proof import CLAIM_HEADER
 
 from .auth import Principal
 from .credential_actions import (
@@ -61,6 +65,19 @@ _RELEASE_ERRORS: dict[int | str, dict[str, Any]] = {
 }
 _STATES_ERRORS: dict[int | str, dict[str, Any]] = {
     status: {"model": ErrorEnvelope} for status in (401, 403, 404, 422, 424, 500, 503)
+}
+# Let the release action return its authorization refusal when the header is absent.
+_ClaimProof = Annotated[SecretStr | None, Header(alias=CLAIM_HEADER, include_in_schema=False)]
+_RELEASE_CONTRACT = {
+    "parameters": [
+        {
+            "in": "header",
+            "name": CLAIM_HEADER,
+            "required": True,
+            "schema": {"type": "string", "format": "password", "writeOnly": True},
+            "description": "The secret bound by the trusted worker when it claimed this execution.",
+        }
+    ]
 }
 _RunId = Annotated[str, Path(min_length=1, max_length=200)]
 _ScheduleId = Annotated[str, Path(min_length=1, max_length=200)]
@@ -151,18 +168,24 @@ def credential_router(
         status, _content = actions.delete(principal, name, key)
         return Response(status_code=status)
 
-    @router.post("/worker/runs/{run_id}/credentials", response_model=ReleasedCredentials, responses=_RELEASE_ERRORS)
+    @router.post(
+        "/worker/runs/{run_id}/credentials",
+        response_model=ReleasedCredentials,
+        responses=_RELEASE_ERRORS,
+        openapi_extra=_RELEASE_CONTRACT,
+    )
     def release_credentials(
         principal: Annotated[Principal, Depends(authenticate_worker)],
         run_id: _RunId,
         body: ReleaseCredentialsRequest,
+        proof: _ClaimProof = None,
     ) -> JSONResponse:
         """Return the values of the blocks that the stage of one claimed execution of the run needs.
 
         The answer is built here and not checked against the model again: an error of that
         check could quote a value.
         """
-        released = actions.release(principal, run_id, body)
+        released = actions.release(principal, run_id, body, proof=proof)
         return JSONResponse(status_code=200, content=released.model_dump(mode="json"))
 
     @router.post(

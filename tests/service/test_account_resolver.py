@@ -6,7 +6,7 @@ PostgreSQL store class over SQLite, and a real PostgreSQL server (``integration`
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any, cast
 
 import pytest
@@ -27,7 +27,7 @@ if TYPE_CHECKING:
     from collections.abc import Iterator
     from pathlib import Path
 
-_T0 = datetime(2026, 11, 17, 9, 0, tzinfo=timezone.utc)
+_T0 = datetime(2026, 11, 17, 9, 0, tzinfo=UTC)
 _IDLE_SECONDS = 600
 _ENVIRONMENT_TOKEN = "environment-token-0001"  # noqa: S105 - a test value, not a secret.
 # The store reads no password, so any text stands for a hash here.
@@ -98,7 +98,13 @@ def test_an_api_token_resolves_to_the_account_identifier_and_name(
     resolution = resolver.resolve(value)
 
     assert resolution == Resolution.accepted(
-        Principal(actor=account.account_id, administrator=True, name="Alice", kind="token")
+        Principal(
+            actor=account.account_id,
+            administrator=True,
+            name="Alice",
+            kind="token",
+            credential_id=projection.list_account_tokens(account.account_id)[0].token_id,
+        )
     )
     assert resolution.principal is not None
     assert resolution.principal.actor.startswith("acct_")
@@ -114,7 +120,14 @@ def test_a_session_token_resolves_to_the_account_and_names_its_session(
     resolution = resolver.resolve(value)
 
     assert resolution == Resolution.accepted(
-        Principal(actor=account.account_id, administrator=False, name="Alice", kind="session", session_id=session_id)
+        Principal(
+            actor=account.account_id,
+            administrator=False,
+            name="Alice",
+            kind="session",
+            session_id=session_id,
+            credential_id=session_id,
+        )
     )
 
 

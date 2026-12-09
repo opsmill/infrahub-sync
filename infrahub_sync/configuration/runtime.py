@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, cast
 
-from infrahub_sync import SyncInstance
+from infrahub_sync import SyncAdapter, SyncInstance
 
 from .capabilities import UnknownCredentialMethodError, credential_field_map
 from .credentials import _REGISTERED_CONTEXT, CredentialConfigurationError
@@ -13,6 +13,7 @@ from .storage import UnsupportedSyncStoreError
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
+    from .capabilities import DeclarationSource
     from .models import ConfigurationPackage
 
 
@@ -32,12 +33,17 @@ def effective_destination_branch(settings: Mapping[str, Any] | None, run_branch:
 
 
 def _fill_released_values(
-    side: str, adapter: dict[str, object], settings: dict[str, object], values: Mapping[str, str] | None
+    side: str,
+    adapter: dict[str, object],
+    settings: dict[str, object],
+    values: Mapping[str, str] | None,
+    declarations: DeclarationSource,
 ) -> None:
     """Write the released values of the block's stored credential into its settings.
 
     The field map of the block's adapter and ``auth_method`` says which stored field fills
-    which setting. Only those settings are written.
+    which setting. Only those settings are written. The declaration of the adapter, from
+    ``declarations``, states the field map.
 
     Raises:
         CredentialConfigurationError: no values were released for the block, a field the block
@@ -48,7 +54,7 @@ def _fill_released_values(
         msg = f"the {side} block names a stored credential, and no value was released for it"
         raise CredentialConfigurationError(msg)
     try:
-        field_map = credential_field_map(str(adapter.get("name")), settings)
+        field_map = credential_field_map(str(adapter.get("name")), settings, declarations=declarations)
     except UnknownCredentialMethodError:
         msg = f"the {side} block names a stored credential, and its auth_method is not one its adapter accepts"
         raise CredentialConfigurationError(msg) from None
@@ -66,12 +72,14 @@ def resolve_runtime_instance(
     directory: str,
     resolve_source_credentials: bool = True,
     released: Mapping[str, Mapping[str, str]] | None = None,
+    declarations: DeclarationSource,
 ) -> SyncInstance:
     """Resolve the credentials of a registered package without adapter ambient lookup.
 
     A block that names a stored credential (``credential: <name>``) takes its values from
     ``released``: for each block, the fields that the Sync API released to the run. The field
-    map of the block's adapter writes them into the block settings.
+    map of the block's adapter writes them into the block settings. ``declarations`` gives the
+    declaration of that adapter: for a run, the declaration of the adapter version of the run.
 
     ``resolve_source_credentials=False`` fills nothing into the ``source`` settings. A
     saved-plan apply constructs the destination only, so resolving the source's credential
@@ -106,8 +114,16 @@ def resolve_runtime_instance(
                 raise TypeError(msg)
             if named is not None and (side != "source" or resolve_source_credentials):
                 _fill_released_values(
-                    side, adapter_mapping, cast("dict[str, object]", settings), (released or {}).get(side)
+                    side,
+                    adapter_mapping,
+                    cast("dict[str, object]", settings),
+                    (released or {}).get(side),
+                    declarations,
                 )
             cast("dict[str, object]", settings)[_REGISTERED_CONTEXT] = True
     runtime["directory"] = directory
-    return SyncInstance.model_validate(runtime)
+    instance = SyncInstance.model_validate(runtime)
+    declared_destination = SyncAdapter.model_validate(package.configuration.destination.model_dump(mode="json"))
+    declared_destination.settings = {**(declared_destination.settings or {}), _REGISTERED_CONTEXT: True}
+    instance._declared_destination = declared_destination
+    return instance

@@ -13,6 +13,10 @@ class UnsupportedDestinationProfileError(RuntimeSchemaError):
     """The package's destination is outside the admitted runtime-model profile."""
 
 
+class UnsupportedSourceAdapterError(RuntimeSchemaError):
+    """A plan or sync has no loaded adapter file, and its source is not the Infrahub adapter of Sync."""
+
+
 _UNKNOWN_REASON = (
     "Infrahub could not provide the destination schema for branch `{branch}` ({reason}).",
     "Check the destination settings and that Infrahub is running, then start the run again.",

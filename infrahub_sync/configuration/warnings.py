@@ -37,12 +37,12 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from .capabilities import BUILTIN_ADAPTER_CAPABILITIES
 from .models import REDACTED, ConfigurationPackage, ValidationFinding
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
+    from .capabilities import DeclarationSource
     from .models import _OmissionDeclaration
 
 _CODE_INTENTIONAL_OMISSION = "intentional-omission"
@@ -129,17 +129,20 @@ def accumulate_intentional_omissions(
     return tuple(findings)
 
 
-def accumulate_unqualified_optional_features(package: ConfigurationPackage) -> tuple[ValidationFinding, ...]:
+def accumulate_unqualified_optional_features(
+    package: ConfigurationPackage, *, declarations: DeclarationSource
+) -> tuple[ValidationFinding, ...]:
     """Warn where a declared optional feature has no capability that qualifies it.
 
     One optional feature exists today: ``incremental``. A source adapter with no
     capability declaration reports nothing here — the core's missing-adapter error owns
-    that role and its subtree is unevaluable.
+    that role and its subtree is unevaluable. ``declarations`` gives the declaration of the
+    source adapter.
     """
     if package.configuration.incremental is None:
         return ()
-    capabilities = BUILTIN_ADAPTER_CAPABILITIES.get(package.configuration.source.name)
-    if capabilities is None or capabilities.incremental_extraction:
+    declaration = declarations.get(package.configuration.source.name)
+    if declaration is None or declaration.incremental_extraction:
         return ()
     return (
         ValidationFinding(

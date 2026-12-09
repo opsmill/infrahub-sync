@@ -1,9 +1,16 @@
-"""F3: registered packages may declare an installed source adapter, never a filesystem one."""
+"""F3, since spec 031: a package that sets ``source.adapter`` stays readable and is refused.
+
+Earlier releases admitted an installed source adapter in ``source.adapter``. The field still
+parses, so a configuration version stored by an earlier release stays readable (FR-024a), and it
+is still part of the package identity. Validation refuses it at registration, and the loading
+step refuses a stored version at run start. A filesystem specification is refused when the
+package is parsed, as before.
+"""
 
 from __future__ import annotations
 
 import copy
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pytest
 
@@ -12,8 +19,14 @@ from infrahub_sync.configuration import (
     ConfigurationPackageParseError,
     parse_configuration_package,
 )
-from infrahub_sync.plugin_loader import PluginLoader
 from tests.configuration.validation_packages import credential_package_data
+from tests.runtime_schema.override_refusals import (
+    assert_registration_refuses_the_override,
+    assert_run_start_refuses_the_override,
+)
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 INSTALLED_SOURCE_SPECS = (
     pytest.param("infrahub_sync.adapters.infrahub", id="dotted-module"),
@@ -45,10 +58,11 @@ def _content(*, source_adapter: str | None = None, destination_adapter: str | No
 
 
 @pytest.mark.parametrize("spec", INSTALLED_SOURCE_SPECS)
-def test_an_installed_source_adapter_is_admitted(spec: str) -> None:
+def test_an_installed_source_adapter_still_parses_and_is_refused_at_registration(spec: str) -> None:
     package = parse_configuration_package(_content(source_adapter=spec))
 
     assert package.configuration.source.adapter == spec
+    assert_registration_refuses_the_override(package)
 
 
 @pytest.mark.parametrize("spec", FILESYSTEM_SOURCE_SPECS)
@@ -131,13 +145,11 @@ def _registered_entry_point(monkeypatch: pytest.MonkeyPatch) -> type:
 
 
 @pytest.mark.parametrize("spec", INSTALLED_SOURCE_SPECS)
-def test_every_admitted_declaration_resolves_through_installed_only_loading(
-    spec: str, registered_entry_point: type
+def test_every_stored_declaration_is_refused_at_run_start_and_resolves_nothing(
+    spec: str, registered_entry_point: type, tmp_path: Path
 ) -> None:
+    """An entry point with the declared name is published, and the run still loads nothing."""
+    del registered_entry_point
     package: ConfigurationPackage = parse_configuration_package(_content(source_adapter=spec))
-    declared = package.configuration.source.adapter
-    assert declared is not None
 
-    resolved = PluginLoader.installed_only_loader().resolve(declared)
-
-    assert resolved is registered_entry_point
+    assert_run_start_refuses_the_override(package, tmp_path)

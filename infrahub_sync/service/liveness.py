@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 from collections.abc import Callable  # noqa: TC003 - constructor default is evaluated at runtime.
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from decimal import Decimal, InvalidOperation
 from typing import Any, Protocol
 
@@ -26,7 +26,12 @@ from infrahub_sync.product_store.models import (  # noqa: TC001 - runtime annota
     AutomaticResumeState,
 )
 
-from .events import RUN_CANCELLED, RUN_FAILED, automatic_resume_event, run_event
+from .events import (
+    RUN_CANCELLED,
+    RUN_FAILED,
+    automatic_resume_event,
+    run_event,
+)
 from .orchestration import (
     Observation,
     PoolStatus,
@@ -36,7 +41,7 @@ from .orchestration import (
     worker_is_live,
 )
 from .resume_view import AUTOMATIC_RESUME_ACTOR, run_has_saved_plan
-from .settings import approval_required, automatic_resume_enabled
+from .settings import automatic_resume_enabled
 
 RUN_ADMISSION_TTL_ENV = "INFRAHUB_SYNC_RUN_ADMISSION_TTL_SECONDS"
 # How many automatic resumes one run receives at most (FR-010).
@@ -223,16 +228,12 @@ def _no_resume_reason(
 ) -> AutomaticResumeReason | None:
     """The first reason not to resume the run automatically, or ``None`` (research R10, R11, R12).
 
-    The order is: not resumable, approval missing, no progress, limit reached.
+    The order is: not resumable, no progress, limit reached.
     """
     # The checks of `runs resume` that do not depend on the interruption being recorded yet:
     # a saved plan, not cancelled, and not a scheduled run with branch review.
     if not run_has_saved_plan(run) or run.phase == "cancelled" or branch_review:
         return "not-resumable"
-    # An approval is always recorded for the saved plan's checksum (`RunService.approve_run`),
-    # and a run's plan never changes, so a recorded approval matches the plan.
-    if approval_required() and run.approval is None:
-        return "approval-missing"
     if _automatic_resume_made_no_progress(run, link, previous_rows):
         return "no-progress"
     # A submitted resume counts even when no worker picked it up (FR-010).
@@ -316,7 +317,7 @@ class RunLivenessReconciler:
         policy: LivenessPolicy,
         work_pool_name: str,
         *,
-        clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
+        clock: Callable[[], datetime] = lambda: datetime.now(UTC),
         submitter: AutomaticResumeSubmitter | None = None,
     ) -> None:
         self._projection = projection
@@ -409,6 +410,8 @@ class RunLivenessReconciler:
                 status=outcome.status,
             )
             return
+        # A writer who lost authority leaves the run interrupted. Only the automatic
+        # attempt ends, so another account can submit a manual verification and resume.
         self._end(row, "refused", now, reason_detail={"code": str(outcome.refusal)})
 
     def _log_lost_take_over(self, row: AutomaticResume, flow_run_id: str) -> None:
@@ -439,7 +442,7 @@ class RunLivenessReconciler:
         if link.terminal_at is None:
             return
         if link.terminal_state == "abandoned":
-            self._end(row, "not-picked-up", now)
+            self._end_abandoned(row, now)
             return
         if link.terminal_state != "completed":
             self._end(row, "check-failed", now, reason_detail={"cause": _check_failure_cause(run, link)})
@@ -466,16 +469,27 @@ class RunLivenessReconciler:
         self._move(row, "waiting-resume", now, operations_not_checked=not_checked)
 
     def _step_resuming(self, row: AutomaticResume, now: datetime) -> None:
-        """End the record once the resume's execution has a verdict; an abandoned resume ends ``not-picked-up``."""
+        """End the record once the resume's execution has a verdict.
+
+        An abandoned resume ends ``not-picked-up`` while the account that sent the interrupted write
+        can still resume it, and ``refused`` with the code ``writer-not-found`` otherwise.
+        """
         run, link = self._execution(row.run_id, row.resume_flow_run_id)
         if run is not None and link is not None and link.terminal_at is None:
             return
         if link is not None and link.terminal_state == "abandoned":
-            self._end(row, "not-picked-up", now)
+            self._end_abandoned(row, now)
             return
         # Any other verdict ends the record with its decision `resume`. A resume that ended
         # `interrupted` under rule 6 or rule 8 already has the next record (data-model.md).
         self._move(row, "ended", now)
+
+    def _end_abandoned(self, row: AutomaticResume, now: datetime) -> None:
+        """Explain a refused claim and leave its interrupted write available to a manual resume."""
+        if self._projection.writer_can_resume(row.run_id):
+            self._end(row, "not-picked-up", now)
+        else:
+            self._end(row, "refused", now, reason_detail={"code": "writer-not-found"})
 
     def _execution(self, run_id: str, flow_run_id: str | None) -> tuple[ProductRun | None, PrefectExecutionLink | None]:
         """The run and its execution ``flow_run_id``, each ``None`` when the store has none."""

@@ -1,5 +1,4 @@
 import json
-import sys
 from collections import Counter
 from pathlib import Path
 from typing import Any
@@ -15,30 +14,13 @@ MAIN_DIRECTORY = "."
 PYLINT_BASELINE_MAX_COUNTS: dict[str, int] = {}
 
 
-def _ty_check_command(python_major: int, python_minor: int, *, runner: str = "uv run") -> str:
-    """Return the type-check command for the active supported runtime profile.
-
-    The service and testcontainers trees import dependencies that only install on
-    Python 3.11+, so the 3.10 profile excludes them and their tests. `runner` is the
-    command prefix; `tests.check-310` passes `uv run --no-sync` to keep its own environment.
-    """
-    if (python_major, python_minor) == (3, 10):
-        return (
-            f"{runner} ty check --exclude infrahub_sync/service --exclude tests/service "
-            "--exclude infrahub_sync/testcontainers --exclude tests/testcontainers ."
-        )
-    return f"{runner} ty check ."
+def _ty_check_command() -> str:
+    """Return the type-check command, which checks every tree."""
+    return "uv run ty check ."
 
 
-def _pylint_command(python_major: int, python_minor: int) -> str:
-    """Return the Pylint command for the active supported runtime profile.
-
-    The service and testcontainers trees import optional dependencies that only
-    install on Python 3.11+, so the documented 3.10 profile excludes them,
-    mirroring the ty exclusion.
-    """
-    if (python_major, python_minor) == (3, 10):
-        return "pylint --output-format=json2 --ignore-paths='^infrahub_sync/(service|testcontainers)/' infrahub_sync/"
+def _pylint_command() -> str:
+    """Return the Pylint command, which checks every tree of the package."""
     return "pylint --output-format=json2 infrahub_sync/"
 
 
@@ -71,7 +53,7 @@ def lint_pylint(context: Context) -> None:
     """Run Pylint and fail on any diagnostic the baseline does not allow."""
 
     print(f" - [{NAMESPACE}] Check code with pylint")
-    exec_cmd = _pylint_command(sys.version_info.major, sys.version_info.minor)
+    exec_cmd = _pylint_command()
     with context.cd(ESCAPED_REPO_PATH):
         result = context.run(exec_cmd, hide=True, warn=True)
     if result is None:
@@ -185,7 +167,7 @@ def lint_ty(context: Context) -> None:
     """Run ty type checker against project files."""
 
     print(f" - [{NAMESPACE}] Check code with ty")
-    exec_cmd = _ty_check_command(sys.version_info.major, sys.version_info.minor)
+    exec_cmd = _ty_check_command()
 
     with context.cd(ESCAPED_REPO_PATH):
         context.run(exec_cmd)

@@ -7,8 +7,9 @@
 
 from __future__ import annotations
 
+import json
 import ssl
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, get_args
 
 import httpx
 import pytest
@@ -16,12 +17,14 @@ import requests
 from infrahub_sdk.exceptions import GraphQLError, ServerNotReachableError, ServerNotResponsiveError
 
 from infrahub_sync import RecordLoadError
+from infrahub_sync.adapter_files.loading import AdapterLoadCause, AdapterLoadError, AdapterLoadStepError
 from infrahub_sync.client.models import (
     FAILURE_TYPES,
     MAX_FAILURE_CAUSE_TEXT,
     MAX_FAILURE_NAME_TEXT,
     StageFailureResource,
 )
+from infrahub_sync.configuration.capabilities import PACKAGED_DECLARATIONS
 from infrahub_sync.infrahub_errors import MAX_REJECTED_WRITE_MESSAGE
 from infrahub_sync.plan.errors import OperationApplyFailedError
 from infrahub_sync.plan.models import ApplyRecord
@@ -29,8 +32,10 @@ from infrahub_sync.potenda import SideLoadError
 from infrahub_sync.runtime_schema import DestinationSchemaUnavailableError
 from infrahub_sync.runtime_schema.errors import DestinationBranchNotFoundError
 from infrahub_sync.service.failure_cause import (
+    ADAPTER_CAUSES_AN_ADAPTER_ACTION_REPAIRS,
     FAILURE_RECORD_KEYS,
     RESUMABLE_WRITE_NEXT_ACTION,
+    adapter_load_details,
     failure_record,
     operator_cause,
     resumable_next_action,
@@ -322,7 +327,7 @@ _IPFABRIC = {"role": "source", "adapter": "ipfabricsync"}
 )
 def test_the_classification_table(stage: str, exc: BaseException, failure_type: str, system: dict[str, str]) -> None:
     """T052: the exception type and the HTTP status code decide the failure type and the system."""
-    recorded = failure_record(stage, exc)
+    recorded = failure_record(stage, exc, declarations=PACKAGED_DECLARATIONS)
 
     assert (recorded["failure_type"], recorded["system"]) == (failure_type, system)
 
@@ -343,7 +348,7 @@ def test_a_transport_failure_while_a_record_is_converted_names_the_system_and_th
     inner: BaseException, failure_type: str
 ) -> None:
     """FR-017: a source that stops answering while record 12 is converted is a transport failure, not the record's."""
-    recorded = failure_record("plan", _record_load(inner))
+    recorded = failure_record("plan", _record_load(inner), declarations=PACKAGED_DECLARATIONS)
 
     assert (recorded["failure_type"], recorded["system"]) == (failure_type, SOURCE)
     assert recorded["record"] == {"kind": "DcimInterface", "source_id": "12"}
@@ -351,7 +356,9 @@ def test_a_transport_failure_while_a_record_is_converted_names_the_system_and_th
 
 def test_a_record_load_failure_without_a_transport_cause_stays_a_record_failure() -> None:
     """A conversion error of record 12 that no transport error caused is still `record_load_failed`."""
-    recorded = failure_record("plan", _record_load(RuntimeError("conversion failed")))
+    recorded = failure_record(
+        "plan", _record_load(RuntimeError("conversion failed")), declarations=PACKAGED_DECLARATIONS
+    )
 
     assert recorded["failure_type"] == "record_load_failed"
     assert recorded["record"] == {"kind": "DcimInterface", "source_id": "12"}
@@ -361,7 +368,7 @@ def test_infrahubs_message_goes_through_the_masking_pass() -> None:
     rejected = GraphQLError(errors=[{"message": "value s3cr3t-value is not allowed"}])
     exc = _from(OperationApplyFailedError("failed", apply_record=ApplyRecord(failed_operation="op_1")), rejected)
 
-    recorded = failure_record("apply", exc, secrets=["s3cr3t-value"])
+    recorded = failure_record("apply", exc, secrets=["s3cr3t-value"], declarations=PACKAGED_DECLARATIONS)
 
     assert recorded["failure_type"] == "destination_rejected_write"
     assert "s3cr3t-value" not in recorded["infrahub_message"]
@@ -376,7 +383,7 @@ def test_a_secret_in_infrahubs_rejection_message_is_masked_before_the_message_is
     error = OperationApplyFailedError("apply failed", apply_record=ApplyRecord())
     error.__cause__ = rejected
 
-    record = failure_record("apply", error, secrets=[secret])
+    record = failure_record("apply", error, secrets=[secret], declarations=PACKAGED_DECLARATIONS)
 
     assert record["failure_type"] == "destination_rejected_write"
     recorded = record["infrahub_message"]
@@ -400,7 +407,10 @@ def test_a_secret_in_infrahubs_rejection_message_is_masked_before_the_message_is
 def test_an_unreachable_destination_names_the_next_step_of_the_run(resumable: bool, ending: str) -> None:  # noqa: FBT001
     """Spec 016: a run that keeps its saved plan continues with `verify` and `runs resume`."""
     recorded = failure_record(
-        "verify", ServerNotReachableError(address="https://infrahub.example.test"), resumable=resumable
+        "verify",
+        ServerNotReachableError(address="https://infrahub.example.test"),
+        resumable=resumable,
+        declarations=PACKAGED_DECLARATIONS,
     )
 
     assert recorded["next_action"].startswith("Check that infrahub answers at the address the configuration names")
@@ -411,7 +421,7 @@ def test_a_record_load_failure_keeps_plan_again_on_a_resumable_run() -> None:
     """A fix in the source data needs a new plan: a resume writes the saved plan's values."""
     exc = _record_load(ValueError("bad value"))
 
-    recorded = failure_record("resume", exc, resumable=True)
+    recorded = failure_record("resume", exc, resumable=True, declarations=PACKAGED_DECLARATIONS)
 
     assert recorded["failure_type"] == "record_load_failed"
     assert recorded["next_action"].endswith("then plan again.")
@@ -437,7 +447,13 @@ def _guard_contention() -> BaseException:
 )
 def test_a_contended_write_guard_names_the_active_run(resumable: bool, ending: str) -> None:  # noqa: FBT001
     """INFP-647: the record names the run that was writing, from the caller's lookup only."""
-    recorded = failure_record("apply", _guard_contention(), resumable=resumable, active_run_id="run-holder-1")
+    recorded = failure_record(
+        "apply",
+        _guard_contention(),
+        resumable=resumable,
+        active_run_id="run-holder-1",
+        declarations=PACKAGED_DECLARATIONS,
+    )
 
     assert recorded["failure_type"] == "write_guard_contended"
     assert recorded["system"] is None
@@ -450,7 +466,7 @@ def test_a_contended_write_guard_names_the_active_run(resumable: bool, ending: s
 
 def test_a_contended_write_guard_without_a_known_run_says_so() -> None:
     """No run found writing: the record says the holder is not known, and names no run."""
-    recorded = failure_record("sync", _guard_contention())
+    recorded = failure_record("sync", _guard_contention(), declarations=PACKAGED_DECLARATIONS)
 
     assert recorded["failure_type"] == "write_guard_contended"
     assert recorded["active_run_id"] is None
@@ -513,7 +529,11 @@ def test_a_contended_write_guard_has_one_cause_and_next_action_per_holder_case(
 ) -> None:
     """Spec 028 contract: the exact cause and next action of the three holder cases."""
     recorded = failure_record(
-        "sync", _guard_contention(), active_run_id=active_run_id, active_run_ended=active_run_ended
+        "sync",
+        _guard_contention(),
+        active_run_id=active_run_id,
+        active_run_ended=active_run_ended,
+        declarations=PACKAGED_DECLARATIONS,
     )
 
     assert recorded["active_run_id"] == active_run_id
@@ -524,7 +544,13 @@ def test_a_contended_write_guard_has_one_cause_and_next_action_per_holder_case(
 
 def test_a_contended_write_guard_whose_holder_write_ended_never_says_to_wait_for_it() -> None:
     """US3: a holder whose write has ended is not waited for; its worker must stop."""
-    recorded = failure_record("apply", _guard_contention(), active_run_id="run-holder-1", active_run_ended=True)
+    recorded = failure_record(
+        "apply",
+        _guard_contention(),
+        active_run_id="run-holder-1",
+        active_run_ended=True,
+        declarations=PACKAGED_DECLARATIONS,
+    )
 
     assert "wait for it to finish" not in recorded["next_action"]
     assert "runs show" not in recorded["next_action"]
@@ -535,7 +561,12 @@ def test_a_contended_write_guard_whose_holder_write_ended_never_says_to_wait_for
 def test_a_resume_contended_by_a_holder_whose_write_ended_ends_with_verify_then_resume() -> None:
     """A failed `runs resume` keeps its saved plan: the ended variant ends with verify, then resume."""
     recorded = failure_record(
-        "resume", _guard_contention(), resumable=True, active_run_id="run-holder-1", active_run_ended=True
+        "resume",
+        _guard_contention(),
+        resumable=True,
+        active_run_id="run-holder-1",
+        active_run_ended=True,
+        declarations=PACKAGED_DECLARATIONS,
     )
 
     assert recorded["next_action"] == (
@@ -547,7 +578,12 @@ def test_a_resume_contended_by_a_holder_whose_write_ended_ends_with_verify_then_
 
 def test_an_active_run_id_is_recorded_only_for_a_contended_write_guard() -> None:
     """Another failure never carries a run ID it did not look up for."""
-    recorded = failure_record("apply", ServerNotReachableError(address="https://x.test"), active_run_id="run-x")
+    recorded = failure_record(
+        "apply",
+        ServerNotReachableError(address="https://x.test"),
+        active_run_id="run-x",
+        declarations=PACKAGED_DECLARATIONS,
+    )
 
     assert recorded["active_run_id"] is None
 
@@ -567,4 +603,178 @@ def test_the_resume_advice_skips_a_failure_fixed_in_the_source(inner: BaseExcept
     """A wrapped apply failure whose fix is in the source keeps its template's new-plan advice."""
     exc = _from(OperationApplyFailedError("failed", apply_record=ApplyRecord(failed_operation="op_1")), inner)
 
-    assert resumable_next_action(exc, ()) == expected
+    assert resumable_next_action(exc, (), declarations=PACKAGED_DECLARATIONS) == expected
+
+
+def test_the_next_action_of_a_version_that_is_not_valid_names_configs_version_and_schedules_change() -> None:
+    """T135, FR-026a: the refusal is for one configuration version; a new one, and a schedule changed to it, repair it."""
+    error = AdapterLoadError("adapter-version-not-validated", adapter_name="netbox", adapter_version="1.0.0")
+
+    next_action = failure_record("sync", error, declarations=PACKAGED_DECLARATIONS)["next_action"]
+
+    assert "`infrahub-sync configs version`" in next_action
+    assert "`infrahub-sync schedules change`" in next_action
+    assert "adapters install" not in next_action
+
+
+def test_the_next_action_of_an_adapter_with_no_active_version_names_the_install() -> None:
+    error = AdapterLoadError("adapter-not-installed", adapter_name="netbox")
+
+    record = failure_record("sync", error, declarations=PACKAGED_DECLARATIONS)
+
+    assert record["cause"] == "The adapter netbox has no active version in this deployment"
+    assert "`infrahub-sync adapters install`" in record["next_action"]
+
+
+def test_a_pending_install_of_the_adapter_adds_its_cause_to_the_failure() -> None:
+    """T267, T273: the code stays `adapter-not-installed`; the detail and the text name the pending install."""
+    error = AdapterLoadError("adapter-not-installed", adapter_name="netbox", pending_cause="adapter-git-unavailable")
+
+    record = failure_record("sync", error, declarations=PACKAGED_DECLARATIONS)
+    details = adapter_load_details(error)
+
+    assert details["reason"] == "adapter-not-installed"
+    assert details["pending_install"] == {"cause": "adapter-git-unavailable"}
+    assert record["cause"] == (
+        "The adapter netbox has no active version in this deployment; the install of its listed version by a "
+        "start is pending (adapter-git-unavailable)"
+    )
+    assert "adapter-git-unavailable" not in str(
+        adapter_load_details(AdapterLoadError("adapter-not-installed", adapter_name="netbox"))
+    )
+
+
+# The repair list of decision 2 (contracts/http-api.md, "Run refusals at start"): the causes that an
+# install by an administrator repairs (FR-026c).
+_REPAIR_LIST = frozenset(
+    {
+        "adapter-not-installed",
+        "adapter-declaration-unreadable",
+        "adapter-version-removed",
+        "adapter-sync-version-unsupported",
+        "adapter-library-version",
+        "adapter-library-provided",
+        "adapter-library-missing",
+        "adapter-load-failed",
+    }
+)
+
+
+def test_the_repair_list_is_the_one_of_the_contract() -> None:
+    """``adapter-version-not-validated`` stays out: a corrected configuration version repairs it (FR-026c).
+
+    Decision 3: ``adapter-declaration-unreadable`` is in the list, and ``adapter-unpack-dir-error``,
+    a condition of the deployment, is not.
+    """
+    assert frozenset(ADAPTER_CAUSES_AN_ADAPTER_ACTION_REPAIRS) == _REPAIR_LIST
+    assert "adapter-version-not-validated" not in ADAPTER_CAUSES_AN_ADAPTER_ACTION_REPAIRS
+    assert "adapter-declaration-unreadable" in ADAPTER_CAUSES_AN_ADAPTER_ACTION_REPAIRS
+    assert "adapter-unpack-dir-error" not in ADAPTER_CAUSES_AN_ADAPTER_ACTION_REPAIRS
+    assert set(get_args(AdapterLoadCause)) >= ADAPTER_CAUSES_AN_ADAPTER_ACTION_REPAIRS
+
+
+@pytest.mark.parametrize("code", get_args(AdapterLoadCause))
+def test_a_schedule_waits_for_an_adapter_action_only_for_a_cause_whose_next_action_is_one(code: str) -> None:
+    """The causes of the repair list are the causes whose next action starts with an install.
+
+    A schedule shows that it waits for an install only for these causes (spec 031, decision 2,
+    FR-026c); the next action of every other cause asks for another action first, and no next
+    action names the removed move or the removed activation (FR-056).
+    """
+    error = AdapterLoadError(code, adapter_name="netbox", adapter_version="1.0.0")  # ty: ignore[invalid-argument-type]
+    next_action = failure_record("sync", error, declarations=PACKAGED_DECLARATIONS)["next_action"]
+
+    starts_with_an_adapter_action = next_action.startswith("Ask an Adapter Manager to install")
+    assert (code in ADAPTER_CAUSES_AN_ADAPTER_ACTION_REPAIRS) == starts_with_an_adapter_action
+    assert "adapters move" not in next_action
+    assert "adapters activate" not in next_action
+    assert "kept version" not in next_action
+
+
+@pytest.mark.parametrize("stage", ["plan", "sync"])
+def test_a_run_that_recorded_another_adapter_version_is_told_to_plan_again(stage: str) -> None:
+    """``adapter-version-changed``: an earlier execution recorded another adapter version; only a new run repairs it."""
+    error = AdapterLoadError("adapter-version-changed", adapter_name="netbox", adapter_version="1.1.0")
+
+    record = failure_record(stage, error, declarations=PACKAGED_DECLARATIONS)
+
+    assert record["failure_type"] == "adapter_unavailable"
+    assert adapter_load_details(error)["reason"] == "adapter-version-changed"
+    assert "netbox" in record["cause"]
+    assert "1.1.0" in record["cause"]
+    assert record["next_action"].startswith("Plan again")
+    assert "resume" not in record["next_action"]
+    assert "adapter-version-changed" not in ADAPTER_CAUSES_AN_ADAPTER_ACTION_REPAIRS
+
+
+# --- The cause codes of decision 3 (FR-030d to FR-030f) -----------------------------------------
+
+_MARKER = "failure-marker-db.internal-10.0.0.7"
+
+
+def test_a_disk_error_of_the_unpack_directory_names_the_directory_and_records_the_class_only() -> None:
+    """FR-030d: a condition of the deployment; the record holds the class of the error, not its text."""
+    error = AdapterLoadError(
+        "adapter-unpack-dir-error", adapter_name="netbox", adapter_version="1.0.0", error_type="PermissionError"
+    )
+
+    record = failure_record("sync", error, declarations=PACKAGED_DECLARATIONS)
+    details = adapter_load_details(error)
+
+    assert record["failure_type"] == "adapter_unavailable"
+    assert record["cause"] == (
+        "The adapter netbox 1.0.0 cannot be loaded: the directory of the installed adapter versions of the worker "
+        "gives a disk error"
+    )
+    assert "INFRAHUB_SYNC_ADAPTER_UNPACK_DIR" in record["next_action"]
+    assert "adapters install" not in record["next_action"]
+    assert (details["reason"], details["cause_type"]) == ("adapter-unpack-dir-error", "PermissionError")
+    assert "error_type_of_import" not in details
+
+
+def test_a_stored_declaration_that_cannot_be_read_names_the_install_only() -> None:
+    """FR-030e: in the repair list, so the next action is an install; no activation exists (FR-056)."""
+    error = AdapterLoadError("adapter-declaration-unreadable", adapter_name="netbox", adapter_version="1.0.0")
+
+    record = failure_record("sync", error, declarations=PACKAGED_DECLARATIONS)
+
+    assert record["failure_type"] == "adapter_unavailable"
+    assert record["cause"] == "The stored declaration of the adapter netbox 1.0.0 cannot be read"
+    assert "`infrahub-sync adapters install`" in record["next_action"]
+    assert "adapters activate" not in record["next_action"]
+    assert "an earlier version again" in record["next_action"]
+    assert adapter_load_details(error)["reason"] == "adapter-declaration-unreadable"
+
+
+def test_a_store_error_of_the_loading_step_is_an_ordinary_failure_with_its_class_and_not_its_text(
+    failure_evidence: Callable[..., dict[str, Any]], caplog: pytest.LogCaptureFixture
+) -> None:
+    """FR-030f: no adapter cause code; the record holds the class of the error and never its message."""
+
+    class OperationalError(Exception):
+        pass
+
+    def connect() -> None:
+        message = f"could not connect to {_MARKER}"
+        raise OperationalError(message)
+
+    def load() -> None:
+        # As `load_registered_adapter` raises it: from nothing, with the class of the error only.
+        try:
+            connect()
+        except OperationalError as error:
+            raise AdapterLoadStepError(adapter_name="netbox", error_type=type(error).__name__) from None
+
+    with pytest.raises(AdapterLoadStepError) as raised:
+        load()
+    failed = raised.value
+
+    evidence = failure_evidence("plan", failed, outcome="failed", record=None, secrets=())
+
+    assert evidence["failure_type"] == "internal_error"
+    assert evidence.get("reason") is None
+    assert evidence.get("adapter") is None
+    assert (evidence["error_type"], evidence["cause_type"]) == ("AdapterLoadStepError", "OperationalError")
+    assert _MARKER not in json.dumps(evidence, default=str)
+    assert _MARKER not in str(failed)
+    assert _MARKER not in caplog.text

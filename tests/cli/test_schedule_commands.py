@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 import re
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Literal
 from unittest.mock import MagicMock
 
@@ -24,6 +24,7 @@ from infrahub_sync.client import (
     RunPage,
     RunResource,
     ScheduleActionRequest,
+    ScheduleAdapterRefusalResource,
     ScheduleOpenBranchResource,
     SchedulePage,
     ScheduleResource,
@@ -34,7 +35,7 @@ from infrahub_sync.client import (
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
-NOW = datetime(2026, 11, 18, 9, tzinfo=timezone.utc)
+NOW = datetime(2026, 11, 18, 9, tzinfo=UTC)
 SCHEDULE_ID = "s-0123456789abcdef"
 NAME = "from-netbox-nightly"
 RUNNER = CliRunner()
@@ -217,28 +218,6 @@ def test_change_sends_the_write_target(
     client.change_schedule.assert_called_once_with(SCHEDULE_ID, ChangeScheduleRequest(write_target=value), "key-4")
 
 
-def test_a_default_branch_refused_while_approval_is_required_exits_1_with_the_code(client: MagicMock) -> None:
-    client.create_schedule.side_effect = APIError(409, "approval-required-for-schedule")
-
-    result = _invoke(
-        client,
-        "schedules",
-        "create",
-        "--name",
-        NAME,
-        "--config",
-        "from-netbox",
-        "--version",
-        "3",
-        "--cron",
-        "* * * * *",
-        "--write-to-default-branch",
-    )
-
-    assert result.exit_code == 1
-    assert "code: approval-required-for-schedule" in result.stderr
-
-
 def test_create_refusal_exits_1_with_the_code(client: MagicMock) -> None:
     client.create_schedule.side_effect = APIError(409, "schedule-name-in-use")
 
@@ -264,7 +243,7 @@ def test_list_prints_one_line_per_schedule(client: MagicMock) -> None:
     result = _invoke(client, "schedules", "list", "--config", "from-netbox", "--state", "active", "--limit", "5")
 
     assert result.exit_code == 0, result.output
-    client.list_schedules.assert_called_once_with(config_id="from-netbox", state="active", limit=5)
+    client.list_schedules.assert_called_once_with(config_id="from-netbox", state="active", operation=None, limit=5)
     assert result.stdout.splitlines() == [
         f"{SCHEDULE_ID}\t{NAME}\tfrom-netbox@3\tactive\t0 2 * * *\tEurope/Paris\t{NOW.isoformat()}"
     ]
@@ -274,7 +253,7 @@ def test_list_all_reads_every_page(client: MagicMock) -> None:
     result = _invoke(client, "schedules", "list", "--all")
 
     assert result.exit_code == 0, result.output
-    client.iter_schedules.assert_called_once_with(config_id=None, state=None, limit=None)
+    client.iter_schedules.assert_called_once_with(config_id=None, state=None, operation=None, limit=None)
     client.list_schedules.assert_not_called()
 
 
@@ -289,8 +268,7 @@ def test_list_says_when_more_schedules_follow(client: MagicMock) -> None:
 @pytest.mark.parametrize(
     ("reason", "action"),
     [
-        ("owner-not-found", "an administrator takes the schedule over"),
-        ("approval-required", "schedules change SCHEDULE --write-to-branch-review"),
+        ("owner-not-found", "takes the schedule over with `schedules take-over`"),
         ("repeated-failures", "check the last runs"),
     ],
 )
@@ -362,6 +340,123 @@ def test_a_newer_version_is_a_warning_on_standard_error(client: MagicMock, comma
     assert result.exit_code == 0, result.output
     assert "warning: a newer version of this configuration exists: from-netbox version 4" in result.stderr
     assert "warning" not in result.stdout
+
+
+_WAIT = ScheduleAdapterRefusalResource(
+    run_id="run-11",
+    config_id="from-netbox",
+    configuration_name="NetBox to Infrahub",
+    reason="adapter-not-installed",
+    adapter_name="netbox",
+)
+
+
+def test_show_prints_that_the_schedule_waits_for_an_adapter_action_with_the_configuration(client: MagicMock) -> None:
+    """A cause of the repair list: the lines and the hint of contracts/cli.md, which name the install only (FR-026c)."""
+    client.get_schedule.side_effect = None
+    client.get_schedule.return_value = _schedule(last_run_id="run-11", waiting_for_adapter_action=_WAIT)
+
+    result = _invoke(client, "schedules", "show", SCHEDULE_ID)
+
+    assert result.exit_code == 0, result.output
+    for line in (
+        "waiting_for_adapter_action: NetBox to Infrahub",
+        "adapter_action_adapter: netbox",
+        "adapter_action_reason: adapter-not-installed",
+        "adapter_action_refused_run_id: run-11",
+    ):
+        assert line in result.stdout
+    stderr = " ".join(result.stderr.split())
+    assert (
+        "warning: this schedule waits for an install of its adapter: the runs of the configuration "
+        "NetBox to Infrahub (from-netbox) are refused because they cannot load the adapter netbox "
+        "(adapter-not-installed); these runs do not count as failed runs"
+    ) in stderr
+    assert (
+        "hint: `infrahub-sync runs show run-11` gives the cause and the next action; an Adapter Manager installs "
+        "another version, or an earlier version again, with `infrahub-sync adapters install`"
+    ) in stderr
+    assert "move" not in stderr
+    assert "activat" not in stderr
+    assert "warning" not in result.stdout
+
+
+def test_list_names_the_schedule_that_waits_for_an_adapter_action(client: MagicMock) -> None:
+    wait = _WAIT.model_copy(
+        update={"configuration_name": None, "adapter_version": "1.0.0", "reason": "adapter-sync-version-unsupported"}
+    )
+    client.list_schedules.return_value = SchedulePage(items=(_schedule(waiting_for_adapter_action=wait),))
+
+    result = _invoke(client, "schedules", "list")
+
+    assert result.exit_code == 0, result.output
+    stderr = " ".join(result.stderr.split())
+    assert f"schedule: {SCHEDULE_ID} {NAME}" in stderr
+    assert "warning: this schedule waits for an install of its adapter" in stderr
+    assert (
+        "the runs of the configuration from-netbox are refused because they cannot load the adapter netbox 1.0.0"
+        in (stderr)
+    )
+    assert "`infrahub-sync adapters install`" in stderr
+
+
+def test_show_prints_a_refusal_that_no_adapter_action_repairs_without_naming_one(client: MagicMock) -> None:
+    refused = _WAIT.model_copy(update={"reason": "adapter-unpack-dir-noexec", "adapter_version": "1.0.0"})
+    client.get_schedule.side_effect = None
+    client.get_schedule.return_value = _schedule(refused_for_adapter=refused)
+
+    result = _invoke(client, "schedules", "show", SCHEDULE_ID)
+
+    assert result.exit_code == 0, result.output
+    for line in (
+        "refused_for_adapter: NetBox to Infrahub",
+        "adapter_refusal_adapter: netbox 1.0.0",
+        "adapter_refusal_reason: adapter-unpack-dir-noexec",
+        "adapter_refusal_run_id: run-11",
+    ):
+        assert line in result.stdout
+    assert "adapter_action" not in result.stdout
+    stderr = " ".join(result.stderr.split())
+    assert (
+        "warning: the runs of this schedule are refused for their adapter: the runs of the configuration NetBox to "
+        "Infrahub (from-netbox) are refused because they cannot load the adapter netbox 1.0.0 "
+        "(adapter-unpack-dir-noexec); these runs do not count as failed runs"
+    ) in stderr
+    assert stderr.endswith("hint: `infrahub-sync runs show run-11` gives the cause and the next action")
+    assert "adapters install" not in stderr
+    assert "adapters activate" not in stderr
+    assert "waits for an install" not in stderr
+
+
+def test_show_names_configs_version_and_schedules_change_for_a_version_that_is_not_validated(
+    client: MagicMock,
+) -> None:
+    """``adapter-version-not-validated`` is outside the repair list; a corrected configuration version repairs it."""
+    refused = _WAIT.model_copy(update={"reason": "adapter-version-not-validated", "adapter_version": "1.1.0"})
+    client.get_schedule.side_effect = None
+    client.get_schedule.return_value = _schedule(refused_for_adapter=refused)
+
+    result = _invoke(client, "schedules", "show", SCHEDULE_ID)
+
+    assert result.exit_code == 0, result.output
+    assert "adapter_refusal_reason: adapter-version-not-validated" in result.stdout
+    stderr = " ".join(result.stderr.split())
+    assert (
+        "hint: `infrahub-sync runs show run-11` gives the cause and the next action; register a corrected "
+        "configuration version with `infrahub-sync configs version`, and change the schedule to it with "
+        "`infrahub-sync schedules change`"
+    ) in stderr
+    assert "adapters install" not in stderr
+    assert "waits for an install" not in stderr
+
+
+def test_show_prints_no_adapter_action_field_when_the_schedule_does_not_wait(client: MagicMock) -> None:
+    result = _invoke(client, "schedules", "show", SCHEDULE_ID)
+
+    assert result.exit_code == 0, result.output
+    assert "adapter_action" not in result.stdout
+    assert "adapter_refusal" not in result.stdout
+    assert not result.stderr
 
 
 _CREATE = ("schedules", "create", "--name", NAME, "--config", "from-netbox", "--version", "3", "--cron", "0 2 * * *")
@@ -494,6 +589,54 @@ def test_change_sends_the_left_out_setting(client: MagicMock, option: str, value
     client.change_schedule.assert_called_once_with(
         SCHEDULE_ID, ChangeScheduleRequest(write_when_left_out=value), "key-3"
     )
+
+
+_ADAPTER_FINDING = {
+    "severity": "error",
+    "code": "undeclared-setting",
+    "location": "/configuration/source/settings/encoding",
+    "message": "the adapter declares no setting encoding",
+}
+_SCHEDULE_COMMANDS = {
+    "create": (
+        "create_schedule",
+        ("create", "--name", NAME, "--config", "from-netbox", "--version", "3", "--cron", "* * * * *"),
+    ),
+    "change": ("change_schedule", ("change", SCHEDULE_ID, "--version", "4")),
+}
+
+
+@pytest.mark.parametrize("command", list(_SCHEDULE_COMMANDS))
+def test_a_version_not_valid_for_the_adapter_prints_each_finding(client: MagicMock, command: str) -> None:
+    """``schedule-version-not-valid-for-adapter``: a fixed message and one ``finding:`` line each (spec 031)."""
+    method, arguments = _SCHEDULE_COMMANDS[command]
+    getattr(client, method).side_effect = APIError(
+        422, "schedule-version-not-valid-for-adapter", details={"findings": [_ADAPTER_FINDING, "not a finding"]}
+    )
+
+    result = _invoke(client, "schedules", *arguments)
+
+    assert result.exit_code == 1
+    printed = result.stderr.splitlines()
+    assert "code: schedule-version-not-valid-for-adapter" in printed
+    assert any(line.startswith("message: the configuration version has an error finding") for line in printed)
+    assert [line for line in printed if line.startswith("finding:")] == [
+        "finding: undeclared-setting: the adapter declares no setting encoding"
+    ]
+
+
+def test_a_finding_of_a_refused_schedule_is_printed_without_terminal_controls(client: MagicMock) -> None:
+    client.change_schedule.side_effect = APIError(
+        422,
+        "schedule-version-not-valid-for-adapter",
+        details={"findings": [{**_ADAPTER_FINDING, "message": "bad \x1b[31mred\nnext"}]},
+    )
+
+    result = _invoke(client, "schedules", "change", SCHEDULE_ID, "--version", "4")
+
+    assert result.exit_code == 1
+    assert "\x1b" not in result.stderr
+    assert "finding: undeclared-setting: bad" in result.stderr
 
 
 def test_a_left_out_setting_refused_for_branch_review_exits_1_with_the_code(client: MagicMock) -> None:
@@ -685,3 +828,39 @@ def test_events_filters_on_a_schedule_and_prints_the_details(client: MagicMock) 
             )
         )
     ]
+
+
+def test_create_plan_only_sends_the_plan_operation_and_no_write_setting(client: MagicMock) -> None:
+    result = _invoke(client, *_CREATE, "--plan-only")
+
+    assert result.exit_code == 0, result.output
+    (request, _key) = client.create_schedule.call_args.args
+    assert request.operation == "plan"
+    assert {"write_target", "write_when_left_out"}.isdisjoint(request.model_fields_set)
+
+
+@pytest.mark.parametrize(
+    "write_option", ["--write-to-default-branch", "--write-when-left-out", "--no-write-when-left-out"]
+)
+def test_create_plan_only_with_a_write_option_exits_2_before_any_request(client: MagicMock, write_option: str) -> None:
+    result = _invoke(client, *_CREATE, "--plan-only", write_option)
+
+    assert result.exit_code == 2
+    assert "--plan-only takes no" in result.stderr
+    client.create_schedule.assert_not_called()
+
+
+@pytest.mark.parametrize(("option", "operation"), [("--plan-only", "plan"), ("--plan-and-write", "sync")])
+def test_list_filters_by_operation(client: MagicMock, option: str, operation: str) -> None:
+    result = _invoke(client, "schedules", "list", option)
+
+    assert result.exit_code == 0, result.output
+    client.list_schedules.assert_called_once_with(config_id=None, state=None, operation=operation, limit=None)
+
+
+def test_change_to_plan_and_write_sends_the_operation_and_the_write_target(client: MagicMock) -> None:
+    result = _invoke(client, "schedules", "change", SCHEDULE_ID, "--plan-and-write", "--write-to-branch-review")
+
+    assert result.exit_code == 0, result.output
+    (_schedule_id, request, _key) = client.change_schedule.call_args.args
+    assert (request.operation, request.write_target) == ("sync", "branch-review")

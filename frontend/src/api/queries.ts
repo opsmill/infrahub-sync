@@ -6,11 +6,14 @@ import { DEFAULT_HISTORY_EVENT_TYPES, untilAfter } from "#/domain/schedule-event
 import { $api, fetchClient } from "./client";
 import { isEnvelope, isHealthReport, isTimeout, SyncApiUnavailable } from "./errors";
 import type {
+  Adapter,
+  AdapterSource,
   ConfigurationSummary,
   ConfigurationVersion,
   Credential,
   CredentialPage,
   HealthReport,
+  Principal,
   Run,
   RunLogLine,
   RunResource,
@@ -63,6 +66,12 @@ export const healthQuery = () =>
   });
 
 export const meQuery = () => $api.queryOptions("get", "/me", {}, { staleTime: 5 * 60_000 });
+
+/** Check the effective operations returned by the service for the current identity. */
+export const hasPermission = (
+  me: Principal | undefined,
+  permission: components["schemas"]["Permission"]
+) => me?.permissions?.includes(permission) === true;
 
 export const versionQuery = () => $api.queryOptions("get", "/version", {}, { staleTime: "static" });
 
@@ -447,7 +456,7 @@ export type AccountState = "active" | "disabled" | "all";
 export const myTokensQuery = () =>
   $api.queryOptions("get", "/me/tokens", {}, { refetchInterval: poll(LIST_REFRESH_MS) });
 
-/** Every account in a state, by name. Only an administrator can read it. */
+/** Every account in a state, by name, for an Account Manager or administrator. */
 export const accountsQuery = (state: AccountState) =>
   $api.queryOptions(
     "get",
@@ -456,7 +465,27 @@ export const accountsQuery = (state: AccountState) =>
     { refetchInterval: poll(LIST_REFRESH_MS) }
   );
 
-/** The API tokens of another account, oldest first. Only an administrator can read them. */
+/** Request pages are scoped to the current account and its review permission. */
+export const roleRequestsQuery = (actor: string, canDecide: boolean) =>
+  queryOptions({
+    queryKey: ["get", "/role-requests", actor, canDecide] as const,
+    queryFn: async ({ signal }) => {
+      const items: components["schemas"]["RoleRequestResource"][] = [];
+      for (let cursor: string | null | undefined; ; ) {
+        const { data, error } = await fetchClient.GET("/role-requests", {
+          params: { query: { cursor } },
+          signal,
+        });
+        if (!data) throw error;
+        items.push(...data.items);
+        cursor = data.next_cursor;
+        if (!cursor) return items;
+      }
+    },
+    refetchInterval: poll(LIST_REFRESH_MS),
+  });
+
+/** The API tokens of an eligible target account, oldest first. */
 export const accountTokensQuery = (name: string) =>
   $api.queryOptions(
     "get",
@@ -500,6 +529,47 @@ export const credentialQuery = (name: string) =>
     { refetchInterval: poll(LIST_REFRESH_MS) }
   );
 
+/* ---------- adapters ---------- */
+
+/**
+ * Every adapter, sorted by name, with its active version. Every signed-in account can read it.
+ * `GET /adapters` serves pages by cursor; this reads them all.
+ */
+export const adaptersQuery = () =>
+  queryOptions({
+    queryKey: ["get", "/adapters"] as const,
+    queryFn: async ({ signal }): Promise<Adapter[]> => {
+      const items: Adapter[] = [];
+      for (let cursor: string | null | undefined; ; ) {
+        const page = await fetchClient.GET("/adapters", {
+          params: { query: { limit: PAGE_LIMIT, ...(cursor ? { cursor } : {}) } },
+          signal,
+        });
+        if (page.error || !page.data) throw page.error;
+        items.push(...page.data.items);
+        cursor = page.data.next_cursor;
+        if (!cursor) break;
+      }
+      return items;
+    },
+    refetchInterval: poll(LIST_REFRESH_MS),
+  });
+
+/**
+ * Every saved adapter source, with whether a token is set and never the token. Only an
+ * administrator may read it: a page enables it for an administrator only (FR-090).
+ */
+export const adapterSourcesQuery = () =>
+  queryOptions({
+    queryKey: ["get", "/adapter-sources"] as const,
+    queryFn: async ({ signal }): Promise<AdapterSource[]> => {
+      const { data, error } = await fetchClient.GET("/adapter-sources", { signal });
+      if (error || !data) throw error;
+      return data.items;
+    },
+    refetchInterval: poll(LIST_REFRESH_MS),
+  });
+
 /** The newest run of each configuration, from one page of `GET /runs`. */
 export function latestRunByConfig(runs: Run[]): Map<string, Run> {
   const latest = new Map<string, Run>();
@@ -542,10 +612,6 @@ const ACTION_ERRORS: Record<string, { title: string; detail?: string }> = {
     title: "This run cannot start another stage",
     detail:
       "It has already applied, or another stage is queued or running. Plan again to create a new run.",
-  },
-  forbidden: {
-    title: "Only the actor that started this run, or an administrator, can do this",
-    detail: "Ask the actor that started this run, or an administrator, to continue.",
   },
   "artifact-expired": {
     title: "The saved plan has expired",
@@ -704,8 +770,8 @@ export const PASSWORD_MAX = 1024;
 /** Refusals of an account or token action, in words. The keys are the Sync API error codes. */
 const ACCOUNT_ERRORS: Record<string, { title: string; detail?: string }> = {
   forbidden: {
-    title: "Only an administrator can manage accounts",
-    detail: "Ask an administrator to make this change.",
+    title: "Your account cannot perform this action",
+    detail: "Ask an independent administrator to review this change.",
   },
   "current-password-refused": {
     title: "The current password is not accepted",
@@ -732,6 +798,27 @@ const ACCOUNT_ERRORS: Record<string, { title: string; detail?: string }> = {
     title: "The deployment's environment defines the admin account",
     detail:
       "The environment of the Sync service defines this account, which is always an active administrator. Change its password or its token there.",
+  },
+  "role-request-conflict": {
+    title: "This role request has changed",
+    detail: "Review its current state before submitting a new change.",
+  },
+  "role-request-not-found": { title: "The role request could not be found" },
+  "handoff-password-unchanged": {
+    title: "Choose a new password",
+    detail: "Give the new password only to the recipient.",
+  },
+  "handoff-password-changed": {
+    title: "The password changed during handoff",
+    detail: "Retry the handoff with a new recipient-only password.",
+  },
+  "idempotency-conflict": {
+    title: "This submission key already identifies a different action",
+    detail: "Review the current state and start a new action.",
+  },
+  "account-handoff-required": {
+    title: "Independent credential handoff is required",
+    detail: "An administrator must complete the handoff before granting additional access.",
   },
   "account-name-taken": {
     title: "An account with this name exists",
@@ -790,8 +877,8 @@ export const CREDENTIAL_NAME_PATTERN = /^[a-z][a-z0-9-]{0,62}$/;
  */
 const CREDENTIAL_ERRORS: Record<string, { title: string; detail?: string }> = {
   forbidden: {
-    title: "Only an administrator can create, change or delete credentials",
-    detail: "Ask an administrator to create or change credentials.",
+    title: "Changing credentials requires the Credential Manager role or an administrator",
+    detail: "Ask a Credential Manager to create or change credentials.",
   },
   "credential-exists": {
     title: "A credential with this name exists",
@@ -814,7 +901,7 @@ const CREDENTIAL_ERRORS: Record<string, { title: string; detail?: string }> = {
   "credential-field-missing": {
     title: "A stored credential lacks a field that the configuration needs",
     detail:
-      "Ask an administrator to change the value of the credential so that it holds the field, or register a version that names another credential.",
+      "Ask a Credential Manager to change the value of the credential so that it holds the field, or register a version that names another credential.",
   },
   "credential-method-unknown": {
     title: "No stored field is known for the adapter or the authentication method of a block",
@@ -833,7 +920,7 @@ const CREDENTIAL_ERRORS: Record<string, { title: string; detail?: string }> = {
   "credential-undecryptable": {
     title: "The Sync service cannot decrypt the stored value of a credential",
     detail:
-      "The encryption key of the Sync service may have changed. Ask an administrator to change the value of the credential, which stores it again.",
+      "The encryption key of the Sync service may have changed. Ask a Credential Manager to change the value of the credential, which stores it again.",
   },
   "destination-credential-not-named": {
     title: "The destination of this version names no stored credential",
@@ -862,20 +949,86 @@ export function describeCredentialError(error: unknown): DescribedError {
           ...described,
           title: "No stored credential with this name",
           detail:
-            "Another administrator may have deleted it. The Credentials page lists the credentials that exist.",
+            "The credential may have been deleted. The Credentials page lists the credentials that exist.",
           notFound: true,
         }
       : {
           ...described,
           title: "The configuration names a stored credential that does not exist",
           detail:
-            "Ask an administrator to create the credential on the Credentials page, then try again.",
+            "Ask a Credential Manager to create the credential on the Credentials page, then try again.",
           notFound: false,
         };
   }
   if (!Object.hasOwn(CREDENTIAL_ERRORS, code)) return described;
   const words = CREDENTIAL_ERRORS[code];
   return { ...described, title: words.title, detail: words.detail, notFound: false };
+}
+
+/* ---------- adapters: errors ---------- */
+
+/**
+ * Refusals of the adapter routes, in words. The message of the Sync API is a fixed text that names
+ * what to do, so it stays the detail unless the entry gives one.
+ */
+const ADAPTER_ERRORS: Record<string, { title: string; detail?: string }> = {
+  forbidden: {
+    title: "Adapter operation forbidden",
+    detail:
+      "An Adapter Manager or administrator can install adapter versions. Managing sources requires an administrator.",
+  },
+  "adapter-version-exists": {
+    title: "This version is already known with another checksum",
+    detail:
+      "A version number names one file. Build the change as a new version, for example with a higher patch number, and install that.",
+  },
+  "adapter-name-reserved": { title: "This adapter name is reserved" },
+  "adapter-source-exists": {
+    title: "An adapter source with this name exists",
+    detail: "Choose another name. The name of an adapter source cannot be changed later.",
+  },
+  "adapter-source-address-invalid": { title: "The Sync API refused this address" },
+  "adapter-source-not-found": {
+    title: "This adapter source is not saved any more",
+    detail:
+      "Another administrator may have deleted it. Choose an adapter source in the side column.",
+  },
+  "idempotency-conflict": {
+    title: "This request was already sent with other values",
+    detail: "Close the form and open it again.",
+  },
+  "secret-parameter-refused": {
+    title: "The reason looks like a token or a secret",
+    detail: "Change the reason, then try again.",
+  },
+  "request-invalid": { title: "The Sync API refused the values in this form" },
+  "adapter-git-unavailable": { title: "The repository did not answer" },
+  "adapter-package-index-unavailable": { title: "The package index did not answer" },
+};
+
+/**
+ * `describeError`, with the refusals of the adapter routes said for the Adapters page. `adapter`
+ * names the version the request was about, for a refusal whose title names it.
+ */
+export function describeAdapterError(
+  error: unknown,
+  adapter?: { name: string; version: string }
+): DescribedError {
+  const described = describeError(error);
+  if (described.kind !== "envelope" || !isEnvelope(error) || described.status === 401) {
+    return described;
+  }
+  const code = described.code ?? "";
+  const message = capitalize(error.error.message);
+  if (!Object.hasOwn(ADAPTER_ERRORS, code)) {
+    return { ...described, title: "The Sync API refused the request", detail: message };
+  }
+  const words = ADAPTER_ERRORS[code];
+  const title =
+    code === "adapter-version-exists" && adapter
+      ? `${adapter.name} ${adapter.version} is already known with another checksum`
+      : words.title;
+  return { ...described, title, detail: words.detail ?? message, notFound: false };
 }
 
 const strings = (value: unknown): string[] =>
@@ -930,13 +1083,20 @@ const SCHEDULE_MESSAGE_DETAIL = new Set([
   "schedule-stopped",
   "request-invalid",
   "credential-not-found",
+  // The Sync API names what the action needs: "this operation requires an administrator".
+  "forbidden",
 ]);
 
 /** Refusals of a schedule read or action, in words. The keys are the Sync API error codes. */
 const SCHEDULE_ERRORS: Record<string, { title: string; detail?: string }> = {
-  forbidden: {
-    title: "Only the owner of this schedule or an administrator can do this",
-    detail: "Ask the owner of this schedule, or an administrator, to make this change.",
+  forbidden: { title: "Your account cannot do this with this schedule" },
+  "schedule-plan-write-settings": {
+    title: "A plan schedule has no write settings",
+    detail: "Each run of a plan schedule creates a saved plan and writes nothing.",
+  },
+  "schedule-write-target-required": {
+    title: "Choose where each run writes",
+    detail: "A schedule that plans and writes needs a write target.",
   },
   "schedule-not-found": {
     title: "Schedule not found",
@@ -960,10 +1120,6 @@ const SCHEDULE_ERRORS: Record<string, { title: string; detail?: string }> = {
     title: "This configuration already has a schedule",
     detail:
       "A configuration has one schedule that is not deleted. Change or delete that schedule from the Schedules page.",
-  },
-  "approval-required-for-schedule": {
-    title: "This Sync service requires an approved plan before any write",
-    detail: "A schedule cannot write to the default branch here. Choose Branch review.",
   },
   "schedule-branch-declared": {
     title: "The configuration version declares its own destination branch",

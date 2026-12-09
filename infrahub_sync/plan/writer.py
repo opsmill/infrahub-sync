@@ -10,7 +10,7 @@ than by heuristic.
 
 A committed generation is also **final**: `require_uncommitted_plan` refuses to write into a
 run whose manifest already exists, so re-planning allocates a new run id rather than
-replacing a plan a human may have approved.
+replacing a plan a human may have reviewed.
 
 Both writes go through one helper, `_atomic_write_bytes`, in the tmp+`Path.replace`
 discipline already used for the run sidecars, so neither file is ever observed
@@ -24,7 +24,7 @@ import contextlib
 import hashlib
 import os
 import tempfile
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -116,7 +116,7 @@ def require_uncommitted_plan(run_dir: Path, *, run_id: str) -> None:
     overwritten: `diff --run-id R` used to rewrite `R/plan/` in place, so the plan a human
     reviewed could be replaced by a different one that verifies just as cleanly under the
     same run id — the checksum proves the integrity of whatever currently occupies the run,
-    not identity with what was approved. Re-planning therefore means a new run id.
+    not identity with what was reviewed. Re-planning therefore means a new run id.
 
     The condition is the manifest's presence **alone**, which is what keeps a first-write
     crash retryable: the writer publishes `operations.jsonl` first and the manifest last, so
@@ -316,7 +316,7 @@ def write_plan_artifact(
     body: dict[str, Any] = {
         "format_version": PLAN_FORMAT_VERSION,
         "run_id": run_id,
-        "created_at": datetime.now(timezone.utc).isoformat(),
+        "created_at": datetime.now(UTC).isoformat(),
         "config_version": config_version,
         "source_snapshot": [record.model_dump() for record in source_snapshot],
         "operations_count": len(ordered),

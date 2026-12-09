@@ -7,7 +7,7 @@ missing or invalid token gets no type, because the event list never returns it.
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 from uuid import uuid4
 
@@ -24,11 +24,14 @@ from infrahub_sync.product_store import (
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
+    from infrahub_sync.product_store.adapter_installs import SourceKind as AdapterSourceKind
+
 _RUN_PREFIX = "infrahub_sync.run."
 _CONFIG_PREFIX = "infrahub_sync.config."
 _SCHEDULE_PREFIX = "infrahub_sync.schedule."
 _ACCOUNT_PREFIX = "infrahub_sync.account."
 _CREDENTIAL_PREFIX = "infrahub_sync.credential."
+_ADAPTER_PREFIX = "infrahub_sync.adapter."
 # The event a successful stage records, by stage.
 _STAGE_SUCCESS_TYPES = {
     "plan": f"{_RUN_PREFIX}planned",
@@ -89,17 +92,19 @@ ACCOUNT_SIGNED_OUT = f"{_ACCOUNT_PREFIX}signed_out"
 ACCOUNT_CREATED = f"{_ACCOUNT_PREFIX}created"
 ACCOUNT_DISABLED = f"{_ACCOUNT_PREFIX}disabled"
 ACCOUNT_ENABLED = f"{_ACCOUNT_PREFIX}enabled"
-# An administrator set the password of an account.
+# An administrator or an Account Manager set the password of an account.
 ACCOUNT_PASSWORD_SET = f"{_ACCOUNT_PREFIX}password_set"
 # An account changed its own password.
 ACCOUNT_PASSWORD_CHANGED = f"{_ACCOUNT_PREFIX}password_changed"
-# An administrator ended the refusal that follows repeated failed sign-ins.
+# An administrator or an Account Manager ended the refusal that follows repeated failed sign-ins.
 ACCOUNT_UNLOCKED = f"{_ACCOUNT_PREFIX}unlocked"
 ACCOUNT_TOKEN_CREATED = f"{_ACCOUNT_PREFIX}token_created"
 ACCOUNT_TOKEN_DELETED = f"{_ACCOUNT_PREFIX}token_deleted"
+# An administrator or an Account Manager granted or revoked a role of an account.
+ACCOUNT_ROLE_CHANGED = f"{_ACCOUNT_PREFIX}role_changed"
 # An administrator changed the level of an account.
 ACCOUNT_LEVEL_SET = f"{_ACCOUNT_PREFIX}level_set"
-# An administrator deleted an account. The store writes this event in the transaction of the deletion.
+# An administrator or an Account Manager deleted an account. The store writes this event in the transaction of the deletion.
 ACCOUNT_DELETED = f"{_ACCOUNT_PREFIX}deleted"
 # A request for an account action that was refused: its outcome says why.
 ACCOUNT_REFUSED = f"{_ACCOUNT_PREFIX}refused"
@@ -197,7 +202,7 @@ def credential_event(  # pylint: disable=too-many-arguments
         operation=operation,
         reason=None,
         outcome=outcome,
-        created_at=created_at or datetime.now(timezone.utc),
+        created_at=created_at or datetime.now(UTC),
         event_type=event_type,
         related=tuple(related),
         details=details,
@@ -239,6 +244,129 @@ def credentials_released_event(  # pylint: disable=too-many-arguments
         registry_version=registry_version,
         related=tuple(related),
         details=EventDetails(revision=next(iter(revisions))) if single else None,
+    )
+
+
+# The events of the registered adapters (spec 031, contracts/http-api.md). Each names the adapter
+# version as ``<name>@<version>``, with its checksum. None holds a
+# setting value or a byte of the adapter file.
+ADAPTER_REGISTERED = f"{_ADAPTER_PREFIX}registered"
+# The removal of the stored source of a version: by the expiry task, by the reserved actor
+# ``sync:expiry`` (FR-021, FR-096, decision of T262), or by an administrator, with the account and
+# the reason (decision of the product owner of 2026-12-08). Each refusal of a removal by an
+# administrator is recorded as ``adapter.removal_refused``, with its code.
+ADAPTER_REMOVED = f"{_ADAPTER_PREFIX}removed"
+ADAPTER_REGISTRATION_REFUSED = f"{_ADAPTER_PREFIX}registration_refused"
+ADAPTER_REMOVAL_REFUSED = f"{_ADAPTER_PREFIX}removal_refused"
+# The events of an install (spec 031, phase 11). The activation and its two events are removed
+# (FR-056, T215).
+ADAPTER_INSTALLED = f"{_ADAPTER_PREFIX}installed"
+ADAPTER_INSTALL_REFUSED = f"{_ADAPTER_PREFIX}install_refused"
+# Events of adapter sources (spec 031, FR-069). The events of a build job and of the release of a
+# token to it are removed with the build worker (T247).
+ADAPTER_SOURCE_CREATED = f"{_ADAPTER_PREFIX}source_created"
+ADAPTER_SOURCE_TOKEN_CHANGED = f"{_ADAPTER_PREFIX}source_token_changed"
+ADAPTER_SOURCE_DELETED = f"{_ADAPTER_PREFIX}source_deleted"
+ADAPTER_SOURCE_REFUSED = f"{_ADAPTER_PREFIX}source_refused"
+
+
+def adapter_access_event(  # pylint: disable=too-many-arguments
+    event_type: str,
+    *,
+    actor: str,
+    operation: str,
+    sources: Sequence[str] = (),
+    outcome: str = "accepted",
+    cause: str | None = None,
+    run_id: str | None = None,
+    created_at: datetime | None = None,
+) -> AuditEvent:
+    """Build an adapter-source action event without including the token."""
+    related = [RelatedResource(kind="account", id=actor)]
+    related.extend(RelatedResource(kind="adapter_source", id=name) for name in sorted(set(sources)))
+    details = None if cause is None else EventDetails(cause=cause)
+    return AuditEvent(
+        event_id=f"a-{uuid4().hex}",
+        run_id=run_id,
+        actor=actor,
+        operation=operation,
+        reason=None,
+        outcome=outcome,
+        created_at=created_at or datetime.now(UTC),
+        event_type=event_type,
+        related=tuple(related),
+        details=details,
+    )
+
+
+def adapter_event(  # pylint: disable=too-many-arguments
+    event_type: str,
+    *,
+    actor: str,
+    operation: str,
+    name: str | None = None,
+    version: str | None = None,
+    sha256: str | None = None,
+    from_version: str | None = None,
+    config_id: str | None = None,
+    reason: str | None = None,
+    outcome: str = "accepted",
+    cause: str | None = None,
+    created_at: datetime | None = None,
+    source_kind: AdapterSourceKind | None = None,
+    git_commit: str | None = None,
+    invalid_configurations: int | None = None,
+) -> AuditEvent:
+    """Build the event of one adapter action: an install, a removal or a refusal.
+
+    ``actor`` is an account identifier, or the reserved actor of bootstrap. ``name`` and
+    ``version`` are ``None`` for a refusal that came before the declaration of the file was
+    read; the event names the adapter version only when it has both. ``reason`` is the text
+    that the administrator gave for the action. ``cause`` is the code of a refusal.
+    ``config_id`` relates the event to one configuration. For an install,
+    ``from_version`` is the version that was active before, ``source_kind`` and ``git_commit`` say where
+    the file came from, and ``invalid_configurations`` is the number of configurations of the
+    warning (contracts/http-api.md, "Events").
+    """
+    related = [RelatedResource(kind="account", id=actor)]
+    if config_id is not None:
+        related.append(RelatedResource(kind="config", id=config_id))
+    if name is not None and version is not None:
+        related.append(RelatedResource(kind="adapter_version", id=f"{name}@{version}"))
+    facts = (
+        version,
+        sha256,
+        from_version,
+        cause,
+        source_kind,
+        git_commit,
+        invalid_configurations,
+    )
+    details = (
+        None
+        if all(fact is None for fact in facts)
+        else EventDetails(
+            adapter_version=version,
+            sha256=sha256,
+            from_adapter_version=from_version,
+            cause=cause,
+            source_kind=source_kind,
+            git_commit=git_commit,
+            invalid_configurations=invalid_configurations,
+        )
+    )
+    return AuditEvent(
+        event_id=f"a-{uuid4().hex}",
+        run_id=None,
+        actor=actor,
+        operation=operation,
+        reason=reason,
+        outcome=outcome,
+        created_at=created_at or datetime.now(UTC),
+        event_type=event_type,
+        config_id=config_id,
+        related=tuple(related),
+        details=details,
     )
 
 
@@ -307,7 +435,7 @@ def run_event(  # pylint: disable=too-many-arguments
         operation=operation,
         reason=reason,
         outcome=outcome,
-        created_at=created_at or datetime.now(timezone.utc),
+        created_at=created_at or datetime.now(UTC),
         event_type=event_type,
         config_id=config_id,
         registry_version=registry_version,
@@ -382,7 +510,7 @@ def config_event(
         operation=operation,
         reason=reason,
         outcome=outcome,
-        created_at=created_at or datetime.now(timezone.utc),
+        created_at=created_at or datetime.now(UTC),
         event_type=event_type,
         config_id=config_id,
         registry_version=registry_version if config_id is not None else None,
@@ -419,7 +547,7 @@ def schedule_event(  # pylint: disable=too-many-arguments
         operation=operation,
         reason=reason,
         outcome=outcome,
-        created_at=created_at or datetime.now(timezone.utc),
+        created_at=created_at or datetime.now(UTC),
         event_type=event_type,
         config_id=config_id,
         registry_version=registry_version if config_id is not None else None,
@@ -456,7 +584,7 @@ def account_event(
         operation=operation,
         reason=reason,
         outcome=outcome,
-        created_at=created_at or datetime.now(timezone.utc),
+        created_at=created_at or datetime.now(UTC),
         event_type=event_type,
         related=tuple(related),
     )

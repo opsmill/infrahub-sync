@@ -9,7 +9,7 @@ from __future__ import annotations
 import contextlib
 import dataclasses
 import logging
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any, cast
 
 import pytest
@@ -44,7 +44,7 @@ _CANARY = "db.internal.example:5432 password=ZZ-PLAN-STEP-CANARY"
 _SERVICE_LOGGER = "infrahub_sync.service.plan_step"
 _ENGINE_LOGGER = "infrahub_sync.potenda"
 
-_T0 = datetime(2026, 11, 16, 10, 0, 0, tzinfo=timezone.utc)
+_T0 = datetime(2026, 11, 16, 10, 0, 0, tzinfo=UTC)
 
 
 def _at(seconds: float) -> datetime:

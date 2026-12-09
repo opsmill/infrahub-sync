@@ -1,4 +1,4 @@
-"""Versioned static declarations for bundled adapter configuration behavior."""
+"""The configuration facts of an adapter, read from its declaration, and the source that gives the declaration."""
 
 from __future__ import annotations
 
@@ -10,11 +10,22 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 from enum import Enum
+from functools import partial
+from importlib.resources import files
 from types import MappingProxyType
-from typing import Any, Literal, cast
-from urllib.parse import urlsplit
+from typing import Any, Literal, Protocol
 
-from .conversion_authentication import V2_AUTHENTICATION_METHODS
+from infrahub_sync.adapter_files.declaration import (
+    INFRAHUB_ADAPTER_NAME,
+    SYNC_ADAPTER_NAMES,
+    AdapterDeclaration,
+    PackagedDeclaration,
+    apply_rules,
+    declared_capabilities,
+    declared_credential_field_map,
+    parse_packaged_declaration,
+)
+
 from .infrahub_lineage import validate_infrahub_lineage_settings
 from .models import _SETTING_NAME, ConfigurationPackage, ValidationFinding, is_renderable_setting_path
 
@@ -84,7 +95,6 @@ class AdapterConfigurationCapabilities:
     # that does not is warned about the unqualified optional feature; the conformance
     # tests hold this flag to the runtime overrides so it cannot drift.
     incremental_extraction: bool = False
-    validator: ConfigurationValidator | None = None
     contract_version: Literal[1] = 1
 
     def __post_init__(self) -> None:
@@ -144,59 +154,13 @@ class AdapterConfigurationCapabilities:
             raise ValueError(msg)
 
 
-_SOURCE_ONLY: frozenset[AdapterRole] = frozenset({"source"})
-_BOTH: frozenset[AdapterRole] = frozenset({"source", "destination"})
-_CREATE_UPDATE: frozenset[WriteOperation] = frozenset({"create", "update"})
-
-
-_GENERIC_REST_SETTINGS = frozenset(
-    {
-        "api_endpoint",
-        "auth_method",
-        "password",
-        "response_key_pattern",
-        "timeout",
-        "token",
-        "url",
-        "username",
-        "verify_ssl",
-    }
-)
-
-
-def _validate_relative_rest_mapping_endpoints(
-    package: ConfigurationPackage,
-    role: AdapterRole,
-) -> tuple[ValidationFinding, ...]:
-    """Refuse schema mappings that can carry request authority or inline query values."""
-    adapter = package.configuration.source if role == "source" else package.configuration.destination
-    findings = []
-    for index, mapping in enumerate(package.configuration.schema_mapping):
-        endpoint = mapping.mapping
-        if not endpoint:
-            continue
-        try:
-            parsed = urlsplit(endpoint)
-        except ValueError:
-            parsed = None
-        if parsed is not None and not (parsed.scheme or parsed.netloc or parsed.query or parsed.fragment):
-            continue
-        findings.append(
-            ValidationFinding(
-                code="unsafe-rest-request-endpoint",
-                severity="error",
-                location=f"/configuration/schema_mapping/{index}/mapping",
-                message=(
-                    f"{adapter.name} schema mapping endpoints must be a relative request path without authority, "
-                    "user information, query parameters, or fragments"
-                ),
-            )
-        )
-    return tuple(findings)
+# The page size of the reads of the Infrahub adapter when neither the setting nor INFRAHUB_PAGINATION_SIZE
+# sets it. The SDK default is 50; larger pages need fewer requests.
+INFRAHUB_PAGINATION_SIZE = 500
 
 
 def infrahub_parallel_read_kinds(settings: Mapping[str, Any], mapped: Iterable[str]) -> frozenset[str]:
-    """Return the mapped destination kinds selected for parallel full reads."""
+    """Check the deprecated `parallel_read_kinds` list of 3.0.0a7; every full read is parallel now, so it has no effect."""
     kinds = settings.get("parallel_read_kinds", ())
     if not isinstance(kinds, (tuple, list)) or not all(isinstance(kind, str) for kind in kinds):
         msg = "parallel_read_kinds must be a list of mapped destination kind names"
@@ -208,29 +172,55 @@ def infrahub_parallel_read_kinds(settings: Mapping[str, Any], mapped: Iterable[s
     return selected
 
 
+def infrahub_positive_int_setting(name: str, value: object) -> int | None:
+    """Return the integer setting `name` of the Infrahub adapter, or None when it is not set.
+
+    Raises:
+        ValueError: The setting is not an integer of at least 1.
+    """
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+        msg = f"Infrahub adapter setting '{name}' must be an integer of at least 1, got {value!r}"
+        raise ValueError(msg)
+    return value
+
+
 def _validate_infrahub_settings(package: ConfigurationPackage, role: AdapterRole) -> tuple[ValidationFinding, ...]:
-    findings = validate_infrahub_lineage_settings(package, role)
-    adapter = package.configuration.destination if role == "destination" else package.configuration.source
-    settings = adapter.settings or {}
-    if "parallel_read_kinds" not in settings:
-        return findings
-    message = "parallel_read_kinds applies only to the Infrahub destination"
-    if role == "destination":
+    findings = list(validate_infrahub_lineage_settings(package, role))
+    settings = (package.configuration.destination if role == "destination" else package.configuration.source).settings
+    settings = settings or {}
+    mapped = (model.name for model in package.configuration.schema_mapping)
+    checks: tuple[tuple[str, str, Callable[[], object]], ...] = (
+        (
+            "pagination_size",
+            "invalid-pagination-size",
+            lambda: infrahub_positive_int_setting("pagination_size", settings["pagination_size"]),
+        ),
+        (
+            "max_concurrent_execution",
+            "invalid-max-concurrent-execution",
+            lambda: infrahub_positive_int_setting("max_concurrent_execution", settings["max_concurrent_execution"]),
+        ),
+        # A valid list of 3.0.0a7 registers and has no effect: an adapter validator reports errors only.
+        ("parallel_read_kinds", "invalid-parallel-read-kinds", lambda: infrahub_parallel_read_kinds(settings, mapped)),
+    )
+    for setting, code, check in checks:
+        if setting not in settings:
+            continue
+        message = "parallel_read_kinds applies only to the Infrahub destination"
         try:
-            infrahub_parallel_read_kinds(settings, (model.name for model in package.configuration.schema_mapping))
+            if setting != "parallel_read_kinds" or role == "destination":
+                check()
+                continue
         except ValueError as exc:
             message = str(exc)
-        else:
-            return findings
-    return (
-        *findings,
-        ValidationFinding(
-            code="invalid-parallel-read-kinds",
-            severity="error",
-            location=f"/configuration/{role}/settings/parallel_read_kinds",
-            message=message,
-        ),
-    )
+        findings.append(
+            ValidationFinding(
+                code=code, severity="error", location=f"/configuration/{role}/settings/{setting}", message=message
+            )
+        )
+    return tuple(findings)
 
 
 class _NoDestinationToken(Enum):
@@ -808,132 +798,152 @@ def _require_usable_snapshot(snapshot: Mapping[str, Any]) -> None:
             raise DestinationSchemaReadError(msg, reason="rejected")
 
 
-BUILTIN_ADAPTER_CAPABILITIES = MappingProxyType(
+class DeclarationSource(Protocol):
+    """Where a reader of configuration facts gets the declaration of an adapter.
+
+    The caller that knows where the declarations of its work come from gives the source to each
+    reader. A reader never chooses a source.
+    """
+
+    def get(self, name: str) -> AdapterDeclaration | None:
+        """Return the declaration of the adapter with exactly this name, or ``None`` when there is none."""
+        ...  # pylint: disable=unnecessary-ellipsis
+
+
+class ListedDeclarationSource(DeclarationSource, Protocol):
+    """A source that can also state the names of all its declarations."""
+
+    def names(self) -> tuple[str, ...]:
+        """Return the name of each declaration of the source, sorted."""
+        ...  # pylint: disable=unnecessary-ellipsis
+
+
+_PACKAGED_DECLARATION_SUFFIX = ".adapter.json"
+
+
+class PackagedDeclarationSource:
+    """The declarations stored as JSON documents in the Sync package.
+
+    The documents are ``infrahub_sync/adapters/<name>.adapter.json`` for each adapter that is part
+    of Sync: ``infrahub`` only (spec 031, FR-022b, T282). The declaration of
+    any other source adapter comes from a registered version of its adapter file, never from this
+    source. The documents are read on the first use of the source, not at import, and the source
+    keeps them. Reading a declaration imports and runs no code of an adapter.
+    """
+
+    def __init__(self) -> None:
+        self._declarations: Mapping[str, PackagedDeclaration] | None = None
+
+    def _read(self) -> Mapping[str, PackagedDeclaration]:
+        if self._declarations is None:
+            declarations: dict[str, PackagedDeclaration] = {}
+            for name in sorted(SYNC_ADAPTER_NAMES):
+                # Not `files("infrahub_sync.adapters")`: that would import the adapters package.
+                document = files("infrahub_sync") / "adapters" / f"{name}{_PACKAGED_DECLARATION_SUFFIX}"
+                declaration = parse_packaged_declaration(document.read_bytes())
+                if declaration.name != name:
+                    msg = f"packaged declaration {document.name!r} states another adapter name"
+                    raise ValueError(msg)
+                declarations[name] = declaration
+            self._declarations = MappingProxyType(declarations)
+        return self._declarations
+
+    def get(self, name: str) -> PackagedDeclaration | None:
+        """Return the packaged declaration of the adapter with exactly this name, or ``None``."""
+        return self._read().get(name)
+
+    def names(self) -> tuple[str, ...]:
+        """Return the name of each packaged declaration, sorted."""
+        return tuple(self._read())
+
+
+PACKAGED_DECLARATIONS = PackagedDeclarationSource()
+"""The packaged source, for the entry points that pass it to the readers. A reader never names it."""
+
+
+@dataclass(frozen=True, slots=True)
+class AdapterCode:
+    """The code of an adapter that stays in Sync, which a declaration cannot carry."""
+
+    destination_schema_accessor: DestinationSchemaAccessor | None = None
+    destination_access_accessor: DestinationAccessAccessor | None = None
+    validator: ConfigurationValidator | None = None
+
+
+_NO_ADAPTER_CODE = AdapterCode()
+# Code is selected by the adapter name, and only the Infrahub adapter has code in Sync.
+ADAPTER_CODE: Mapping[str, AdapterCode] = MappingProxyType(
     {
-        "aci": AdapterConfigurationCapabilities(
-            adapter_name="aci",
-            roles=_SOURCE_ONLY,
-            allowed_settings=frozenset({"api_endpoint", "password", "url", "username", "verify"}),
-            credential_setting_paths=("username", "password"),
-        ),
-        "genericrestapi": AdapterConfigurationCapabilities(
-            adapter_name="genericrestapi",
-            roles=_SOURCE_ONLY,
-            allowed_settings=_GENERIC_REST_SETTINGS,
-            credential_setting_paths=("token", "username", "password"),
-            validator=_validate_relative_rest_mapping_endpoints,
-        ),
-        "infrahub": AdapterConfigurationCapabilities(
-            adapter_name="infrahub",
-            roles=_BOTH,
-            allowed_settings=frozenset(
-                {"branch", "owner", "parallel_read_kinds", "protect", "source", "token", "url", "verify_ssl"}
-            ),
-            credential_setting_paths=("token",),
-            supported_destination_write_operations=_CREATE_UPDATE,
-            destination_schema_validation=True,
+        INFRAHUB_ADAPTER_NAME: AdapterCode(
             destination_schema_accessor=_read_infrahub_destination_schema,
             destination_access_accessor=_read_infrahub_destination_access,
-            incremental_extraction=True,
             validator=_validate_infrahub_settings,
-        ),
-        "ipfabricsync": AdapterConfigurationCapabilities(
-            adapter_name="ipfabricsync",
-            roles=_SOURCE_ONLY,
-            allowed_settings=frozenset({"auth", "base_url", "verify_ssl"}),
-            credential_setting_paths=("auth",),
-        ),
-        "nautobot": AdapterConfigurationCapabilities(
-            adapter_name="nautobot",
-            roles=_SOURCE_ONLY,
-            allowed_settings=frozenset({"depth", "token", "url", "verify_ssl"}),
-            credential_setting_paths=("token",),
-            incremental_extraction=True,
-        ),
-        "netbox": AdapterConfigurationCapabilities(
-            adapter_name="netbox",
-            roles=_SOURCE_ONLY,
-            allowed_settings=frozenset({"token", "url", "verify_ssl"}),
-            credential_setting_paths=("token",),
-            incremental_extraction=True,
-        ),
-        "peeringmanager": AdapterConfigurationCapabilities(
-            adapter_name="peeringmanager",
-            roles=_SOURCE_ONLY,
-            allowed_settings=_GENERIC_REST_SETTINGS,
-            credential_setting_paths=("token", "username", "password"),
-            validator=_validate_relative_rest_mapping_endpoints,
-        ),
-        "prometheus": AdapterConfigurationCapabilities(
-            adapter_name="prometheus",
-            roles=_SOURCE_ONLY,
-            allowed_settings=frozenset(
-                {
-                    "auth_method",
-                    "endpoint",
-                    "mode",
-                    "password",
-                    "promql",
-                    "timeout",
-                    "token",
-                    "url",
-                    "username",
-                    "verify_ssl",
-                }
-            ),
-            credential_setting_paths=("token", "username", "password"),
-        ),
-        "slurpitsync": AdapterConfigurationCapabilities(
-            adapter_name="slurpitsync",
-            roles=_SOURCE_ONLY,
-            allowed_settings=frozenset({"api_key", "token", "url", "verify_ssl"}),
-            credential_setting_paths=("api_key", "token"),
-        ),
+        )
     }
 )
+
+
+def adapter_capabilities(declaration: AdapterDeclaration) -> AdapterConfigurationCapabilities:
+    """Return the configuration facts of ``declaration``, with the accessors that Sync has for its name."""
+    code = ADAPTER_CODE.get(declaration.name, _NO_ADAPTER_CODE)
+    return declared_capabilities(
+        declaration,
+        destination_schema_accessor=code.destination_schema_accessor,
+        destination_access_accessor=code.destination_access_accessor,
+    )
+
+
+def adapter_validator(declaration: AdapterDeclaration) -> ConfigurationValidator | None:
+    """Return the check of a package that ``declaration`` asks for, or ``None`` when it asks for none.
+
+    The check applies the rules that the declaration names, then the check that Sync has for the
+    adapter name.
+    """
+    code = ADAPTER_CODE.get(declaration.name, _NO_ADAPTER_CODE).validator
+    if not declaration.rules:
+        return code
+    rules: ConfigurationValidator = partial(apply_rules, declaration.rules)
+    if code is None:
+        return rules
+
+    def _rules_then_code(package: ConfigurationPackage, role: AdapterRole) -> Sequence[ValidationFinding]:
+        return (*rules(package, role), *code(package, role))
+
+    return _rules_then_code
 
 
 class UnknownAdapterCapabilitiesError(ValueError):
     """An adapter has no safe declared configuration boundary."""
 
 
-def get_adapter_capabilities(name: str) -> AdapterConfigurationCapabilities:
-    """Return the bundled declaration for an exact registered adapter name."""
+def find_adapter_capabilities(name: str, *, declarations: DeclarationSource) -> AdapterConfigurationCapabilities | None:
+    """Return the configuration facts of the adapter with exactly this name, or ``None`` when it has no declaration."""
+    declaration = declarations.get(name)
+    return None if declaration is None else adapter_capabilities(declaration)
+
+
+def _require_declaration(name: str, declarations: DeclarationSource) -> AdapterDeclaration:
     # Exact, not case-folded: every consumer resolves the name verbatim (module import,
     # PluginLoader camelization, the destination check in the CLI), and the declared name is
     # hashed as written, so a folded match would admit names that split package identity.
-    try:
-        return BUILTIN_ADAPTER_CAPABILITIES[name]
-    except KeyError:
+    declaration = declarations.get(name)
+    if declaration is None:
         msg = f"adapter {name!r} has no configuration capability declaration"
-        raise UnknownAdapterCapabilitiesError(msg) from None
+        raise UnknownAdapterCapabilitiesError(msg)
+    return declaration
+
+
+def get_adapter_capabilities(name: str, *, declarations: DeclarationSource) -> AdapterConfigurationCapabilities:
+    """Return the configuration facts of the adapter with exactly this name, from ``declarations``.
+
+    Raises:
+        UnknownAdapterCapabilitiesError: the source has no declaration with this name.
+    """
+    return adapter_capabilities(_require_declaration(name, declarations))
 
 
 CredentialField = Literal["password", "token", "username"]
 """A field of a stored credential; the Sync API stores no other."""
-
-
-def _fills(settings: dict[str, CredentialField]) -> Mapping[str, CredentialField]:
-    """Freeze one setting-to-stored-field table."""
-    return MappingProxyType(settings)
-
-
-_TOKEN_FILLS_TOKEN = _fills({"token": "token"})
-_BASIC_FILLS_BASIC = _fills({"username": "username", "password": "password"})
-# Research R2: the adapters whose credential settings do not depend on an ``auth_method``.
-# IP Fabric and Slurpit hold a token under another setting name. Slurpit's ``token`` setting
-# is not filled: the adapter passes its settings to ``slurpit.api``, which takes ``api_key``
-# and has no ``token`` parameter.
-_FIXED_CREDENTIAL_FIELDS: Mapping[str, Mapping[str, CredentialField]] = MappingProxyType(
-    {
-        "aci": _BASIC_FILLS_BASIC,
-        "infrahub": _TOKEN_FILLS_TOKEN,
-        "ipfabricsync": _fills({"auth": "token"}),
-        "nautobot": _TOKEN_FILLS_TOKEN,
-        "netbox": _TOKEN_FILLS_TOKEN,
-        "slurpitsync": _fills({"api_key": "token"}),
-    }
-)
 
 
 class UnknownCredentialMethodError(ValueError):
@@ -962,28 +972,17 @@ class CredentialFieldMap:
         return bool(self.settings)
 
 
-def credential_field_map(adapter_name: str, settings: Mapping[str, Any]) -> CredentialFieldMap:
+def credential_field_map(
+    adapter_name: str, settings: Mapping[str, Any], *, declarations: DeclarationSource
+) -> CredentialFieldMap:
     """Return the stored fields a block of ``adapter_name`` with these ``settings`` needs, and where they go.
 
-    An adapter with an ``auth_method`` setting needs the fields of that method, and of the
-    adapter's default method when the setting is absent; each field fills the setting of the
-    same name. The methods are the ones ``conversion_authentication`` records for v2, which the
-    bundled V3 adapters accept unchanged.
+    The declaration of the adapter states the map. An adapter with an ``auth_method`` setting
+    needs the fields of that method, and of the adapter's default method when the setting is
+    absent.
 
     Raises:
-        UnknownAdapterCapabilitiesError: the adapter has no configuration capability declaration.
+        UnknownAdapterCapabilitiesError: ``declarations`` has no declaration of the adapter.
         UnknownCredentialMethodError: ``auth_method`` is not a method the adapter accepts.
     """
-    get_adapter_capabilities(adapter_name)
-    fixed = _FIXED_CREDENTIAL_FIELDS.get(adapter_name)
-    if fixed is not None:
-        return CredentialFieldMap(adapter_name, fixed)
-    methods = V2_AUTHENTICATION_METHODS.get(adapter_name)
-    if methods is None:
-        return CredentialFieldMap(adapter_name, _fills({}))
-    method = settings.get("auth_method", methods.default)
-    if not isinstance(method, str) or method not in methods.uses:
-        msg = f"auth_method of adapter {adapter_name!r} must be one of {', '.join(methods.uses)}"
-        raise UnknownCredentialMethodError(msg)
-    used = cast("tuple[CredentialField, ...]", methods.uses[method])
-    return CredentialFieldMap(adapter_name, _fills({setting: setting for setting in used}))
+    return declared_credential_field_map(_require_declaration(adapter_name, declarations), settings)

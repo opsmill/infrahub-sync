@@ -1,0 +1,1 @@
+The Sync image now holds the `git` program (Debian release `1:2.39.5-0+deb12u3`) and the `uv` program (0.9.7, pinned by its image digest), each at a fixed version. Sync calls these programs and depends on no Git library in Python.

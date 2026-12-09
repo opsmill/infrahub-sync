@@ -23,6 +23,7 @@ from infrahub_sync.service.credentials import digest, new_api_token
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
+    from infrahub_sync.account_roles import Role
     from infrahub_sync.product_store import Account, ProductProjection
 
 # The store reads no password, so any text stands for a hash here.
@@ -37,6 +38,7 @@ DEFAULT_ACCOUNTS: Mapping[str, AccountSpec] = {"alice": {"administrator": True},
 class AccountSpec(TypedDict, total=False):
     """What a test asks for one account. A token value is generated when none is given."""
 
+    roles: tuple[Role, ...]
     token: str
     administrator: bool
 
@@ -103,6 +105,8 @@ def seed_accounts(
             administrator=spec.get("administrator", False),
             environment_managed=from_environment,
         )
+        for role in spec.get("roles", ()):
+            projection.set_account_role(account.account_id, role, granted=True)
         value = spec.get("token") or new_api_token()
         projection.create_account_token(
             account.account_id,

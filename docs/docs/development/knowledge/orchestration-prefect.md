@@ -5,14 +5,14 @@ toc_max_heading_level: 4
 
 ## Prefect orchestration
 
-Prefect executes Sync work through two integrations. Registered runs use the Sync API and
-its service worker; the direct integration runs a read-only plan from a local configuration
-without the Sync API.
+Prefect executes Sync work through the registered service integration: registered runs use
+the Sync API and its service worker. A second integration, the direct one, ran a read-only
+plan from a local configuration without the Sync API. It is retired in 3.0.
 
 | Integration | Input | Where to inspect the result |
 | --- | --- | --- |
 | Registered service | An API-created product run, bound to a registered configuration version | Sync API run, plan and results resources, with links to Prefect executions |
-| Direct Prefect | A read-only plan for a configuration name resolved from the serving process's directory | Prefect flow-run logs and the summary line |
+| Direct Prefect (retired in 3.0) | A valid `plan` or `sync` request | The failed flow run’s state message reports `DirectFlowRetiredError`. Prefect rejects unsupported operations during parameter validation, before it creates a run. |
 
 For the Compose deployment and the lifecycle of a registered run, start with
 [Sync architecture](sync-architecture.md). The direct integration is a separate optional
@@ -114,7 +114,7 @@ it runs a v2 file outside a registered package, and its adapters still read vari
 `NETBOX_TOKEN` from the environment of the serving process. Each stage uses private
 temporary files and exchanges plans through object storage; it reads no shared cache
 location. See the [registered-run lifecycle](sync-architecture.md#one-registered-run) for
-planning, verification, approved writes and result persistence.
+planning, verification, writes and result persistence.
 
 #### What a stage leaves in Prefect
 
@@ -220,8 +220,25 @@ for each request and returns only the lines that Sync wrote (ADR 0034).
 
 ### Direct integration {#the-flow}
 
+:::warning Retired in 3.0
+
+The direct integration is retired in 3.0. `infrahub_sync_run` raises `DirectFlowRetiredError`,
+a `RunValidationError`, as its first statement: it reads no configuration, looks for no
+adapter and no longer calls `run_remote_request`. The message, `DIRECT_FLOW_RETIRED`, names
+the registered run through the Sync API (`infrahub-sync plan`). The flow name, the deployment
+name and the four parameters stay, so that a caller of the earlier contract reads the refusal
+in the state message of the failed flow run; an operation outside `plan` and `sync` is still
+refused at run creation. The serve entrypoint still serves the deployment and logs a warning
+at start.
+
+The log bridge is not retired: the Sync service worker uses it. The other parts of this
+section, from the parameters to the remote interaction, describe the flow as it was before
+it was retired, and the section will be removed with the package.
+
+:::
+
 `infrahub_sync/orchestration/` provides the optional direct integration, installed by the
-`prefect` extra. It calls `run_remote_request` in
+`prefect` extra. It called `run_remote_request` in
 [the shared execution module](execution-surface.md) in-process.
 The flow takes four parameters:
 
@@ -282,14 +299,14 @@ constructing the return value.
 
 `RunLoggerBridge` forwards records from the `infrahub_sync` logger hierarchy to the Prefect
 run logger, preserving each record's level and originating logger name and redacting secrets.
-The direct flow sets the source logger to `INFO` and disables propagation while the bridge
-is attached. In `finally`, it removes the bridge and restores both the previous level and
-propagation setting.
+The block `remote_log_bridge` sets the source logger to `INFO` and disables propagation while
+the bridge is attached. In `finally`, it removes the bridge and restores both the previous level
+and propagation setting.
 
-Those settings are process-global. `_REMOTE_LOGGER_OWNERSHIP_LOCK` covers request execution
-as well as log forwarding within a process. Concurrent direct-flow calls therefore run one
+Those settings are process-global. `_REMOTE_LOGGER_OWNERSHIP_LOCK` covers the whole block
+within a process. Concurrent holders of the block therefore run one
 at a time and cannot attach competing bridges or restore each other's logger settings. It does not serialize runs in separate processes.
-The service flow uses the same lock and bridge when a Prefect run context exists.
+The service flow enters the block when a Prefect run context exists; the retired direct flow no longer enters it.
 In offline executor tests, it catches `MissingContextError` and uses its module logger
 without attaching a bridge.
 

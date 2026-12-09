@@ -1,0 +1,36 @@
+{
+  "format_version": 1,
+  "name": "infrahub",
+  "roles": [
+    "source",
+    "destination"
+  ],
+  "allowed_settings": [
+    "branch",
+    "max_concurrent_execution",
+    "owner",
+    "pagination_size",
+    "parallel_read_kinds",
+    "protect",
+    "source",
+    "token",
+    "url",
+    "verify_ssl"
+  ],
+  "credential_setting_paths": [
+    "token"
+  ],
+  "credential_fields": {
+    "fixed": {
+      "token": "token"
+    },
+    "by_setting": null
+  },
+  "incremental_extraction": true,
+  "rules": [],
+  "destination_write_operations": [
+    "create",
+    "update"
+  ],
+  "request_error_modules": []
+}

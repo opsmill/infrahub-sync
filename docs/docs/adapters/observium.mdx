@@ -6,6 +6,8 @@ title: Observium adapter
 
 In a [configuration package](../configuration-package.mdx), name `genericrestapi` as the source and set its `url` to the Observium API. Then register the package, create and review a plan, and apply the plan, as described in [Run a sync](../running-a-sync.mdx).
 
+The generic REST API adapter is installed from Git, like every source adapter. See [Requirements](./genericrestapi.mdx#requirements) of the Generic REST API adapter for what a registered run needs.
+
 <!-- vale off -->
 ## What is Observium?
 
@@ -48,7 +50,7 @@ configuration:
       url: "https://infrahub.example.com"
 ```
 
-An administrator creates both credentials before the package is registered. The first command asks for the Observium password, the second for the Infrahub token, and neither echoes it:
+A Credential Manager or an administrator creates both credentials before the package is registered. The first command asks for the Observium password, the second for the Infrahub token, and neither echoes it:
 
 ```bash
 infrahub-sync credentials create observium-account --username <Observium username>

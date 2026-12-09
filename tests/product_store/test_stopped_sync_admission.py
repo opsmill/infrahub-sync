@@ -27,7 +27,7 @@ the two writes. `tests/service/test_sync_left_out_stop.py` covers that guard for
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from hashlib import sha256
 from typing import TYPE_CHECKING, Any, cast
 from uuid import uuid4
@@ -43,6 +43,7 @@ from infrahub_sync.product_store import (
     ProductRun,
 )
 from infrahub_sync.product_store.store import FileArtifactStore, PostgreSQLRunStore, SQLiteRunStore
+from tests.helpers.write_account import write_account
 from tests.product_store.postgresql_isolation import postgresql_schema_fixture
 
 if TYPE_CHECKING:
@@ -53,7 +54,7 @@ _SESSION = uuid4().hex[:10]
 _CONFLICT_CODE = "run-execution-conflict"
 _WORKER_ID = "7c1e2a90-3b4d-4f6e-8a1b-2c3d4e5f6a7b"
 _OTHER_WORKER_ID = "0a1b2c3d-4e5f-4a6b-8c7d-8e9f0a1b2c3d"
-_STARTED_AT = datetime(2026, 11, 11, 9, tzinfo=timezone.utc)
+_STARTED_AT = datetime(2026, 11, 11, 9, tzinfo=UTC)
 _STOP_OUTCOME = "left-out-review-required"
 
 _postgresql_schema = postgresql_schema_fixture("the stopped sync admission's PostgreSQL parameter")
@@ -96,10 +97,10 @@ def _run(run_id: str, *, operation: str, config_id: str = "config-001") -> Produ
     )
 
 
-def _receipt(receipt_id: str, *, run_id: str, operation: str) -> MutationReceipt:
+def _receipt(projection: ProductProjection, receipt_id: str, *, run_id: str, operation: str) -> MutationReceipt:
     return MutationReceipt(
         receipt_id=f"{receipt_id}.{run_id}",
-        actor="operator@example.com",
+        actor=write_account(projection),
         key_digest=sha256(f"{receipt_id}:{run_id}".encode()).hexdigest(),
         operation=operation,
         target_run_id=run_id,
@@ -126,9 +127,7 @@ def _submit(projection: ProductProjection, run_id: str, receipt: MutationReceipt
     flow_run_id = f"flow-{purpose}-{receipt.receipt_id}"
     projection.add_prefect_execution(
         run_id,
-        PrefectExecutionLink(
-            flow_run_id=flow_run_id, purpose=purpose, attempt=1, submitted_at=datetime.now(timezone.utc)
-        ),
+        PrefectExecutionLink(flow_run_id=flow_run_id, purpose=purpose, attempt=1, submitted_at=datetime.now(UTC)),
         receipt_id=receipt.receipt_id,
     )
     projection.complete_mutation(
@@ -140,7 +139,7 @@ def _submit(projection: ProductProjection, run_id: str, receipt: MutationReceipt
 
 def _claimed_sync(projection: ProductProjection, run_id: str, *, config_id: str = "config-001") -> str:
     """Create a `sync` run with its write admission, as `RunService.create_run` does, and claim its stage."""
-    receipt = _receipt("m-sync", run_id=run_id, operation="sync")
+    receipt = _receipt(projection, "m-sync", run_id=run_id, operation="sync")
     reserved, created = projection.reserve_mutation(
         receipt, run=_run(run_id, operation="sync", config_id=config_id), admit_write=True
     )
@@ -154,7 +153,7 @@ def _stop_writeback(*, release: bool = True, **overrides: Any) -> ExecutionFinis
     fields: dict[str, Any] = {
         "phase": "planned",
         "outcome": _STOP_OUTCOME,
-        "finished_at": datetime.now(timezone.utc),
+        "finished_at": datetime.now(UTC),
         "summary": {"sync_name": "inventory", "left_out": 12},
         "results": {
             "stage": "sync",
@@ -182,7 +181,7 @@ def _commit(  # noqa: PLR0913 - the store's own verdict arguments, each varied b
         run_id,
         flow_run_id,
         worker_id=worker_id,
-        terminal_at=datetime.now(timezone.utc),
+        terminal_at=datetime.now(UTC),
         terminal_state=verdict[0],  # ty: ignore[invalid-argument-type] - one of the three verdicts.
         terminal_outcome=verdict[1],  # ty: ignore[invalid-argument-type] - same.
         writeback=writeback,
@@ -192,7 +191,9 @@ def _commit(  # noqa: PLR0913 - the store's own verdict arguments, each varied b
 
 def _apply(projection: ProductProjection, run_id: str, name: str) -> MutationReceipt:
     """Request an apply on an existing run through the normal write reservation."""
-    reserved, _created = projection.reserve_mutation(_receipt(name, run_id=run_id, operation="apply"), admit_write=True)
+    reserved, _created = projection.reserve_mutation(
+        _receipt(projection, name, run_id=run_id, operation="apply"), admit_write=True
+    )
     return reserved
 
 
@@ -253,7 +254,7 @@ def test_a_second_apply_after_the_confirmed_apply_finished_is_refused(projection
         run_id,
         apply_flow,
         ExecutionFinishWriteback(
-            phase="applied", outcome="applied", finished_at=datetime.now(timezone.utc), summary={}, results={}
+            phase="applied", outcome="applied", finished_at=datetime.now(UTC), summary={}, results={}
         ),
     )
 
@@ -312,7 +313,7 @@ def test_a_sync_that_wrote_without_asking_for_a_release_keeps_its_admission(proj
         ExecutionFinishWriteback(
             phase="applied",
             outcome="applied",
-            finished_at=datetime.now(timezone.utc),
+            finished_at=datetime.now(UTC),
             summary={"create": 1},
             results={"operation": "sync"},
         ),
@@ -334,7 +335,7 @@ def test_a_stop_without_the_release_keeps_the_admission(projection: ProductProje
 def test_the_release_never_gives_back_an_apply_admission(projection: ProductProjection) -> None:
     """Only the admission a `sync` reserved at creation can be given back."""
     run_id = _rid("apply-release")
-    receipt = _receipt("m-plan", run_id=run_id, operation="plan")
+    receipt = _receipt(projection, "m-plan", run_id=run_id, operation="plan")
     projection.reserve_mutation(receipt, run=_run(run_id, operation="plan"))
     plan_flow = _submit(projection, run_id, receipt, purpose="plan")
     _commit(
@@ -342,7 +343,7 @@ def test_the_release_never_gives_back_an_apply_admission(projection: ProductProj
         run_id,
         plan_flow,
         ExecutionFinishWriteback(
-            phase="planned", outcome="planned", finished_at=datetime.now(timezone.utc), summary={}, results={}
+            phase="planned", outcome="planned", finished_at=datetime.now(UTC), summary={}, results={}
         ),
     )
     admitted = _apply(projection, run_id, "m-apply")
@@ -364,7 +365,7 @@ def _event(run_id: str) -> AuditEvent:
         operation="sync",
         reason="stopped sync admission",
         outcome=_STOP_OUTCOME,
-        created_at=datetime.now(timezone.utc),
+        created_at=datetime.now(UTC),
     )
 
 

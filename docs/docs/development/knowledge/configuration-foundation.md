@@ -37,8 +37,8 @@ records the decision. The parts in `infrahub_sync/configuration/` are:
 
 - **Which stored field fills which setting.** `credential_field_map` in `capabilities.py` returns,
   for an adapter and its settings, the stored fields (`token`, `username`, `password`) that the
-  block needs and the setting each one fills. An adapter with an `auth_method` setting needs the
-  fields of that method.
+  block needs and the setting each one fills. It reads `credential_fields` of the adapter's
+  declaration. An adapter with an `auth_method` setting needs the fields of that method.
 - **A credential setting is refused in `settings`.** A block that names a credential and also
   declares one of its credential settings is refused when the package is parsed. A block that
   names none and holds a value at a credential setting path gets the finding
@@ -53,10 +53,10 @@ records the decision. The parts in `infrahub_sync/configuration/` are:
   setting only, never an environment variable.
 
 Outside a registered package, `select_runtime_credential` still reads the adapter's environment
-variables, such as `NETBOX_TOKEN`, before the setting. The direct Prefect flow uses that branch:
-`run_remote_request` builds its instance from a v2 file without the registered marker
-(`ADAPTER_CREDENTIAL_ENV_VARS` in `infrahub_sync/execution.py` lists the variables). The Sync
-service and its worker never take that branch for a registered package.
+variables, such as `NETBOX_TOKEN`, before the setting. The adapter code names the variables in
+each call. `run_remote_request`, the entry point of the retired direct Prefect flow, uses that branch: it builds its instance from
+a v2 file without the registered marker. The Sync service and its worker never take that branch
+for a registered package.
 
 ### The removed credential format
 
@@ -70,8 +70,8 @@ An earlier build declared a top-level `credentials` block with an `env` provider
 - Content read from the product store goes through `parse_stored_configuration_package` in
   `stored_package.py`. The earlier build wrote an empty `credentials` block into every version,
   and the stored checksum covers it. The function ignores an empty block and returns the checksum
-  of the content with the block, so such a version keeps the checksum that its runs, its saved
-  plans and its approvals hold. Compare that checksum, not `package.checksum()`, with the stored
+  of the content with the block, so such a version keeps the checksum that its runs and its saved
+  plans hold. Compare that checksum, not `package.checksum()`, with the stored
   one.
 - Stored content with a `credentials` block that holds an entry, or with a `$credential`
   reference, raises `RemovedCredentialFormatError`. The routes that start a stage answer
@@ -139,24 +139,45 @@ enforcement to hold, so the existence check requires both before it skips recrea
 
 ### Declaring adapter configuration capabilities
 
-Every adapter accepted by the registry needs an
-`AdapterConfigurationCapabilities` record. The declaration is connection-free: it names
-the adapter's allowed roles, closed set of allowed settings, credential-bearing setting
-paths, qualified destination write operations, schema-validation availability, and an
-optional bounded configuration validator. Credential paths must be inside the allowed
-setting set. It must never contain clients, connections, credentials, or orchestration
-objects.
+Every adapter that a package names needs a declaration: one JSON document that Sync reads as
+data, without importing or running code of the adapter. It names the adapter's roles, its closed
+set of allowed settings, its credential setting paths, the stored fields that fill them, whether it
+extracts incrementally, the rules that Sync applies to a package, the entry of its classes, and
+the module prefixes of its request errors.
+Credential paths must be inside the allowed setting set. It never contains clients, connections,
+credentials, or orchestration objects. `infrahub_sync/adapter_files/declaration.py` reads it with
+two models, and the contract is `dev/specs/031-registered-adapters/contracts/adapter-file.md`:
 
-Bundled declarations live in `infrahub_sync.configuration.capabilities`. Package
-validation refuses adapters without a bundled declaration because Sync cannot prove
-which of their settings are credentials. A future adapter-extension and registration
-surface can contribute the same record through plugin metadata; it must preserve
-contract version 1 and the rules for credential settings above.
+- `AdapterFileDeclaration` reads the `infrahub-sync-adapter.json` of an adapter project, from the
+  source that an install fetches from Git or from the installed directory of a version. It states the
+  role `source` only, and states a version, the Sync versions it supports, its tags and its entry.
+- `PackagedDeclaration` reads a declaration stored in the Sync package. The only one is
+  `infrahub_sync/adapters/infrahub.adapter.json`, the declaration of the Infrahub adapter, which
+  states both roles and the destination write operations `create` and `update`.
+
+`capabilities.py` turns a declaration into an `AdapterConfigurationCapabilities` record. Code that
+a declaration cannot carry stays in Sync and is selected by the adapter name (`ADAPTER_CODE`): only
+the Infrahub adapter has functions there to read its schema and permissions and check its
+lineage. Sync can validate the destination schema when it has a function to read the schema
+for that adapter. A rule that a declaration names, such as
+`relative-mapping-endpoints`, is applied by `apply_rules` in `declaration.py`.
+
+A reader of these facts takes a `DeclarationSource` from its caller and never chooses one.
+Registration and validation of a package use `RegistryDeclarationSource`
+(`product_store/adapter_versions.py`): the declaration of the source adapter is the one of the
+adapter version that the configuration uses, the version that the request names, or, for a new
+configuration, the newest registered version that supports the running Sync version
+([ADR 0060](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/dev/adr/0060-a-configuration-uses-one-adapter-version.md)).
+The declaration of `infrahub` comes from the Sync package. Validation of a package whose source
+names an adapter with no registered version gives the finding `missing-adapter`, because Sync
+cannot prove which of its settings are credentials.
 
 The version-1 envelope refuses `adapters_path` and per-role `adapter` overrides. Those
-fields select machine-local or arbitrary adapter code whose credential-bearing settings
-cannot be proven by a bundled capability declaration. Because they are always absent from
-an accepted package, they are excluded from the declared content the checksum covers.
+fields select machine-local or arbitrary adapter code that no declaration describes. A package
+that sets `source.adapter` gets the finding `adapter-override-not-supported`. Because the fields
+are always absent from an accepted package, they are excluded from the declared content the
+checksum covers. A configuration version registered with `source.adapter` before this rule stays
+readable.
 Adapter names match the registered declaration exactly: a case variant is refused rather
 than folded, because the name is hashed as declared and every consumer resolves it
 verbatim. V3 keeps sync data in memory and refuses every non-null `store` block,
@@ -164,7 +185,7 @@ including Redis. Remove the block before registration. For an already registered
 package, register a new version without the block and use that version for new runs.
 
 Registered version-1 packages also refuse adapter settings
-outside each bundled declaration, including custom HTTP headers and request parameters
+outside each adapter's declaration, including custom HTTP headers and request parameters
 on Prometheus, GenericRESTAPI, and its PeeringManager subclass. Declared URLs, base URLs,
 and endpoint paths cannot contain user information, query parameters, or fragments.
 Declared `url` and `base_url` must be absolute `http` or `https` URLs; `api_endpoint` and
@@ -175,7 +196,7 @@ without authority, user information, queries, or fragments. Name a stored creden
 block instead. These restrictions apply to the registered
 package contract without changing the legacy `SyncConfig` runtime surface.
 
-The bundled `examples/` remain legacy filesystem `SyncConfig` inputs, not package
+The `config.yml` files under `examples/` remain legacy filesystem `SyncConfig` inputs, not package
 declarations ready for registration. Before registration, remove credential-bearing values
 and placeholders from `settings` and name a stored credential in each block. Convert non-secret settings and
 placeholders, such as ACI `url` and `verify`, to valid declared literal values or another

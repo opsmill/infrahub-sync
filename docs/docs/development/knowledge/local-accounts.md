@@ -206,7 +206,7 @@ Records hold account identifiers. `AccountNameMiddleware` replaces them in every
 the API application, including answers replayed for an `Idempotency-Key` from
 `mutation_receipts`:
 
-- the values of `actor`, `approved_by` and `registered_by`, at any depth;
+- the values of the fields of `ACCOUNT_FIELDS`, such as `actor` and `registered_by`, at any depth;
 - the `id` of a related resource of kind `account`, and of a primary resource of kind
   `account`.
 
@@ -275,5 +275,5 @@ until the page reloads.
   `POST /auth/sign-out` and removes the token even when the call fails.
 - The link to the "Accounts" page is shown only when `GET /me` answers that the account is an
   administrator. The Sync API refuses the account routes to other accounts.
-- Run, approval and configuration version pages show the names that the Sync API returns.
+- Run and configuration version pages show the names that the Sync API returns.
   The rule for naming accounts in the interface is in `AGENTS.md`, section "Sync frontend".

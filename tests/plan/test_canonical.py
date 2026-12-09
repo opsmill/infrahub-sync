@@ -11,7 +11,7 @@ implementation fails a named case rather than disappearing quietly.
 
 from __future__ import annotations
 
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from typing import Any
 
@@ -39,7 +39,7 @@ PD002_ROWS: list[tuple[str, Any, Any]] = [
     ("None passes through", None, None),
     (
         "datetime becomes its ISO-8601 string",
-        datetime(2026, 7, 26, 18, 4, 11, 512034, tzinfo=timezone.utc),
+        datetime(2026, 7, 26, 18, 4, 11, 512034, tzinfo=UTC),
         "2026-07-26T18:04:11.512034+00:00",
     ),
     ("naive datetime becomes its ISO-8601 string", datetime(2026, 7, 26, 18, 4, 11), "2026-07-26T18:04:11"),  # noqa: DTZ001 — a naive value is exactly what the table must handle

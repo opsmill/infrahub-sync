@@ -1,0 +1,1 @@
+Installing an adapter whose package contains compiled code (`.so`, `.pyd`, `.dylib`, `.dll`) fails with `adapter-source-compiled-code`. Compiled code in the libraries that the adapter requires is accepted.

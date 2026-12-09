@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import os
 import threading
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, cast
 
 import pytest
@@ -58,7 +58,7 @@ _ADMIN_TOKEN = "admin-token-of-the-environment"  # noqa: S105 - a test value, no
 _WORKER_PASSWORD = "a-password-written-by-hand"  # noqa: S105 - a test value, not a secret.
 # The store reads no password, so any text stands for a hash.
 _STORED_TEXT = "scrypt$16$1$1$c2FsdA$a2V5"
-_T0 = datetime(2026, 11, 20, 9, 0, tzinfo=timezone.utc)
+_T0 = datetime(2026, 11, 20, 9, 0, tzinfo=UTC)
 _SNAPSHOT_STATEMENTS = (
     "SELECT account_id, short_id, name, name_key, password_hash, administrator, disabled, environment_managed, "
     "created_at, updated_at, password_changed_at, deleted_at FROM accounts ORDER BY account_id",
@@ -76,7 +76,6 @@ def projection(request: pytest.FixtureRequest, tmp_path: Path) -> Iterator[Produ
 def _environment(monkeypatch: pytest.MonkeyPatch) -> None:
     for name in (ADMIN_ACCOUNT_PASSWORD_ENV, ADMIN_ACCOUNT_TOKEN_ENV, WORKER_TOKEN_ENV, ENCRYPTION_KEY_ENV):
         monkeypatch.delenv(name, raising=False)
-    monkeypatch.delenv("INFRAHUB_SYNC_REQUIRE_APPROVAL", raising=False)
 
 
 def _rows(projection: ProductProjection, statement: str, parameters: Sequence[Any] = ()) -> list[tuple[Any, ...]]:

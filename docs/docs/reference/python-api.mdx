@@ -84,8 +84,8 @@ The client also exposes `create_config_version`, `list_configs`, `get_config`,
 `list_config_versions`, and `get_config_version`. Configuration list methods return the complete
 server response and do not expose pagination arguments. Validation exposes the server's finding
 page fields and preserves finding order. `check_package` takes a `PackageCheckRequest` with
-`package` or `document` and validates a package that is not registered; it needs an
-administrator token.
+`package` or `document` and validates a package that is not registered; it needs the token of an
+account with the Configuration Manager role or of an administrator.
 
 ## Create and inspect runs
 
@@ -122,8 +122,9 @@ received bytes before returning `ArtifactContent`.
 
 A configuration package names a [stored credential](../guides/credentials.mdx) with
 `credential: <name>` in each adapter block that uses authentication. The client manages stored credentials with the same operations
-as `infrahub-sync credentials` and the "Credentials" page of the web interface. Every signed-in
-account can list and view them. Creating, changing and deleting need an administrator token.
+as `infrahub-sync credentials` and the "Credentials" page of the web interface. Every account
+except `worker` can list and view them. Creating, changing and deleting need a
+Credential Manager or an administrator.
 
 ```python
 import os

@@ -2,8 +2,8 @@
 title: Schedule sync runs
 ---
 
-A schedule starts a `sync` run of one registered configuration version at the times of a cron
-expression, with nobody present. This page describes how a team creates a schedule, reviews what
+A schedule starts a `sync` run, or a plan run, of one registered configuration version at the
+times of a cron expression, with nobody present. This page describes how a team creates a schedule, reviews what
 its runs write, and checks that the schedule still runs. The last part of the page describes how
 to start runs from cron, CI or another workflow tool instead.
 
@@ -17,7 +17,7 @@ change the cron expression of the existing schedule, for example from `0 2 * * *
 
 Prefect, the task manager of the Sync service, holds the cadence of each schedule and creates its
 flow runs. At each start time, a Sync worker checks the schedule and the runs in progress, then
-either creates a `sync` run or records why it created none. The Sync API takes no part in a start,
+either creates a run or records why it created none. The Sync API takes no part in a start,
 so a start still runs while the Sync API is stopped. The Prefect server and a Sync worker must be
 running.
 
@@ -26,7 +26,8 @@ A run that a schedule starts records:
 - `trigger_type: scheduled`, the `schedule_id` and the start time of the cadence in
   `scheduled_start_at`;
 - the schedule's owner as its actor. The owner is the account that created the schedule, or the
-  administrator who took it over.
+  account that later took it over, resumed it, or changed one of its settings while it was
+  active.
 
 A run that a person or another system starts records `trigger_type: manual`.
 
@@ -80,8 +81,8 @@ uses `branch-review`. To change the write target of an existing schedule, run
 
 With the write target `branch-review`, each run writes to a new Infrahub branch and opens a
 proposed change from that branch to the default branch. The team reviews and merges the proposed
-change in Infrahub. Branch review works whether or not the Sync API requires approval, and its
-runs need no approval of a plan in Infrahub Sync.
+change in Infrahub. The merge of the proposed change is the review: nobody reviews the plan of
+such a run in Infrahub Sync.
 
 A run with branch review:
 
@@ -140,18 +141,6 @@ What the destination needs for branch review:
 With the write target `default-branch`, each run writes to the branch that a `sync` started by a
 person writes to for that version: the destination branch that the configuration declares, else
 `main`. Nobody reviews the run before it writes.
-
-The Sync API refuses this write target while it requires approval
-(`approval-required-for-schedule`); the message names `INFRAHUB_SYNC_REQUIRE_APPROVAL`. When the
-Sync API is restarted with approval required, it stops each schedule that writes to the default
-branch with the reason `approval-required`.
-
-The worker checks the same setting, from its own environment, before each scheduled run. When
-approval is required, a start of a schedule that writes to the default branch creates no run: it
-is recorded as `infrahub_sync.schedule.start_skipped` with the outcome
-`skipped-approval-required`, and the schedule stops with the reason `approval-required`. Set
-`INFRAHUB_SYNC_REQUIRE_APPROVAL` to the same value on the Sync API and on every worker; the
-Compose deployment does this.
 
 ### The left-out setting
 
@@ -233,24 +222,57 @@ the next flow run of the schedule:
 
 In these cases `next_start_at` can name a start that does not run.
 
+## Schedule operations and owners
+
+A schedule has one of two operations:
+
+| Operation | What each run does |
+| --- | --- |
+| `sync` | Plans and writes to the destination, as `infrahub-sync sync` does. |
+| `plan` | Saves a plan, as `infrahub-sync plan` does. It creates no branch, writes nothing and opens no proposed change. |
+
+Every signed-in account, with or without a role, can view, create, change, pause, resume, delete
+and take over schedules of both operations.
+
+`infrahub-sync schedules create` creates a `sync` schedule, or a `plan` schedule with `--plan-only`.
+`infrahub-sync schedules change` changes the operation with `--plan-only` or `--plan-and-write`; a
+change to `--plan-and-write` also needs `--write-to-branch-review` or `--write-to-default-branch`.
+`infrahub-sync schedules list --plan-only` or `--plan-and-write` lists the schedules of one
+operation. The schedule form of the web interface offers both operations, as "Plan only" and
+"Plan and write". Through the Sync API, a request to create or change a schedule sets
+`operation` to `plan` or `sync`; a creation that omits it creates a `sync` schedule, and a change
+that omits it keeps the operation. A `plan` schedule accepts no write setting.
+
+Every account can act on a schedule, whether or not it owns it. When an account resumes the
+schedule, takes it over, or changes a setting while the schedule is active, it becomes the owner,
+and the next runs record it as their actor.
+
+At each start, the worker checks that the owner's account is still active. When the owner's
+account is disabled or deleted, the schedule stops with the reason `owner-not-found` before the
+run starts, and any other account can take it over; see [A stopped schedule](#a-stopped-schedule).
+A run that was already writing when the owner's account was disabled is not stopped and finishes.
+
 ## A stopped schedule
 
-A schedule stops, and starts no run, for one of three reasons. `schedules show` prints the reason
+A schedule stops, and starts no run, for one of two reasons. `schedules show` prints the reason
 and the action it needs:
 
 | Reason | When | What to do |
 | --- | --- | --- |
-| `owner-not-found` | The owner's account is disabled or deleted, when the worker handles a start, when the Sync API starts, or when a resume finds it. | An administrator takes the schedule over with `infrahub-sync schedules take-over`, or enables the owner's account, and the schedule is resumed. A deleted account cannot be enabled again. |
-| `approval-required` | The schedule writes to the default branch and the Sync API requires approval, when the Sync API starts, when a resume finds it, or when the worker handles a start. | Change the write target to `branch-review` with `infrahub-sync schedules change <schedule> --write-to-branch-review`. The schedule is then active again. |
+| `owner-not-found` | The owner's account is disabled or deleted, when the worker handles a start, when the Sync API starts, or when a resume finds it. | Another account takes the schedule over with `infrahub-sync schedules take-over`, or an administrator or an Account Manager enables the owner's account and the schedule is resumed. A deleted account cannot be enabled again. |
 | `repeated-failures` | Five runs in a row failed, were interrupted or ended ambiguous. | Check the last runs of the schedule, then resume it. |
 
 A run that succeeds or ends with no change sets the count of failed runs back to zero. A skipped
-or missed start, a run that a person cancelled and a run that stopped for a review of records left
-out do not change the count. A resume of a schedule stopped for another reason is refused with
-`schedule-stopped` while the reason still holds. A resume also checks the other reasons: when the
-owner's account is disabled or deleted, or the schedule writes to the default branch while approval is
-required, the resume of a paused schedule or of a schedule stopped for `repeated-failures` is
-refused with `schedule-stopped`, and the schedule stops with that reason. Otherwise a resume of a
+or missed start, a run that a person cancelled, a run that stopped for a review of records left
+out and a run refused because it could not load its adapter do not change the count. While the
+latest run of an active schedule was refused for its adapter, `schedules show` and `schedules list`
+warn that the runs are refused, and name the configuration and the cause code. When an install
+repairs the cause, the warning says that the schedule waits for one, and an Adapter Manager or an
+administrator installs another version with `infrahub-sync adapters install`. For any other cause,
+`runs show` gives the action that repairs it. An install does not start a stopped schedule again. A resume of a schedule stopped for another reason is refused with
+`schedule-stopped` while the reason still holds. A resume also checks the owner: when the
+owner's account is disabled or deleted, the resume of a paused schedule or of a schedule stopped for `repeated-failures` is
+refused with `schedule-stopped`, and the schedule stops with the reason `owner-not-found`. Otherwise a resume of a
 schedule stopped for `repeated-failures` succeeds and sets the count to zero.
 
 ## Change, pause, resume, delete and take over a schedule
@@ -261,11 +283,10 @@ schedule stopped for `repeated-failures` succeeds and sets the count to zero.
 | `infrahub-sync schedules pause <schedule>` | Starts no run until the schedule is resumed. The schedule keeps its cadence and its settings. |
 | `infrahub-sync schedules resume <schedule>` | Makes a paused schedule active, or a stopped schedule whose reason no longer holds. |
 | `infrahub-sync schedules delete <schedule>` | Keeps the schedule's record and its runs, in the state `deleted`. A run in progress is not cancelled. Asks for confirmation unless `--yes` is given. |
-| `infrahub-sync schedules take-over <schedule>` | Makes the administrator who sends it the owner. A schedule stopped for `owner-not-found` becomes active, unless it writes to the default branch while the Sync API requires approval: it then stays stopped with the reason `approval-required`. |
+| `infrahub-sync schedules take-over <schedule>` | Makes the account that sends it the owner. A schedule stopped for `owner-not-found` becomes active. |
 
-`<schedule>` is a schedule identifier or name; the identifier is tried first. Any authenticated
-actor can create a schedule. Only its owner or an administrator can change, pause, resume or
-delete it, and only an administrator can take it over.
+`<schedule>` is a schedule identifier or name; the identifier is tried first. Every signed-in
+account can use every command in this table, and `schedules create`, with or without a role.
 
 A schedule keeps running the version it names when a newer version of the configuration is
 registered. `schedules list` and `schedules show` then print
@@ -357,22 +378,19 @@ with that configuration and its latest version chosen. The form offers every set
 - The form fills in the configuration's latest version, the browser's time zone, branch review,
   the overlap policy `reject`, a late start of at most one hour, and "write when records are left
   out" off. When the browser's time zone is not UTC, the form states that the CLI fills in UTC.
-- The default branch as write target is unavailable, with the reason, while the Sync API requires
-  approval. "Write when records are left out" is unavailable, with the reason, for branch review.
+- "Write when records are left out" is unavailable, with the reason, for branch review.
 
-The actions that change a schedule depend on your account:
+Every signed-in account is offered the actions that change a schedule:
 
-| Action | Offered to |
-| --- | --- |
-| **Change**, **Delete** | The schedule's owner and administrators, for a schedule that is not deleted. For other accounts, the page shows the action as unavailable, with the reason. |
-| **Pause** | The same accounts, for an active schedule. |
-| **Resume** | The same accounts, for a paused or stopped schedule. |
-| **Take over** | Administrators, for a schedule that is not deleted and that they do not own. |
+- **Change** and **Delete**, for a schedule that is not deleted;
+- **Pause**, for an active schedule;
+- **Resume**, for a paused or stopped schedule;
+- **Take over**, for a schedule that is not deleted and that the account does not own.
 
 Each action accepts an optional reason. **Delete** asks for confirmation and states that a run in
 progress is not cancelled and that an open review branch and its proposed change stay in
 Infrahub. **Take over** asks for confirmation and states that the next runs of the schedule record
-the administrator as the account that started them.
+you as the account that started them.
 
 The form opens as a large dialog over the page, with the settings in three parts (Configuration,
 Cadence, Writing) and the reason below them. When you press **Create schedule** or **Save
@@ -462,8 +480,9 @@ run a CLI command on a schedule and capture its output can start that command. S
 
 ### Cron
 
-A cron entry submits `infrahub-sync sync --config-id <id> --version <version> --reason
-"scheduled sync"` at the times of the entry. Output and exit codes are captured by your normal
+A cron entry submits `infrahub-sync sync --yes --config-id <id> --version <version> --reason
+"scheduled sync"` at the times of the entry. A cron entry has no terminal, so `--yes` replaces the
+confirmation that `sync` asks for. Output and exit codes are captured by your normal
 cron logging.
 
 **When this works well:**
@@ -491,17 +510,14 @@ timeout limits.
 
 ### Prefect
 
-Prefect runs underneath both packaged execution surfaces — the Sync API and worker that the
-Compose deployment runs, and the direct deployment below — rather than being something you
-choose instead of Compose:
+Prefect runs underneath the Sync API and the worker that the Compose deployment runs, rather
+than being something you choose instead of Compose:
 
-- Install the `prefect` extra to serve one direct deployment that accepts read-only plan
-  requests through Prefect's API, without the rest of the Sync service; it refuses
-  `operation="sync"`. Use the Sync API for confirmed sync or reviewed-plan apply. Sync output
-  is forwarded into the flow-run log. This is a smaller alternative to a full Compose
-  deployment when you only need to start plan requests through Prefect. See the
-  [Prefect remote run reference](./reference/prefect-remote-run.mdx) and
-  `examples/prefect_remote_run/README.md` in the repository.
+- The direct deployment of the `prefect` extra, which accepted read-only plan requests
+  through Prefect's API without the rest of the Sync service, is retired in 3.0. It refuses
+  every request, a plan included, and its message names the registered run that replaces it.
+  A plan through Prefect is a registered run that the Sync API starts. See the
+  [Prefect remote run reference](./reference/prefect-remote-run.mdx).
 - Install the `service` extra to run the Sync-owned authenticated HTTP API, durable records
   and artifacts, reviewed-plan apply, idempotency, cancellation, schedules, and worker execution —
   the same surface the [Compose deployment](./compose-deployment.mdx) runs its `sync-api` and
@@ -515,11 +531,10 @@ choose instead of Compose:
 - You want one place to observe many sync projects.
 
 **Trade-offs:** Prefect itself has to be operated. If you do not already run it, this adds
-services to operate. The direct deployment runs and observes one plan; it has no schedule, retry,
-queue, or overlap policy.
+services to operate.
 
 For retry policies, triggers, or several syncs composed into a larger workflow, configure Prefect
-around either packaged surface or wrap the CLI in a flow you own. Create a schedule of the Sync
+around the Sync service or wrap the CLI in a flow you own. Create a schedule of the Sync
 service with `infrahub-sync schedules create`, not in the Prefect UI: the Sync API creates and
 changes the Prefect schedule of each Sync schedule, and the worker refuses a flow run of the
 service deployment that carries neither a Sync run nor a Sync schedule.
@@ -638,7 +653,7 @@ Whatever starts the runs, plan for these operational concerns:
 
 To run the CLI from an orchestrator in a container, use the Infrahub Sync image (or the
 Compose deployment's `cli` service) with `INFRAHUB_SYNC_API_URL` and
-`INFRAHUB_SYNC_API_TOKEN` set. An administrator stores the source and destination credentials
+`INFRAHUB_SYNC_API_TOKEN` set. A Credential Manager or an administrator stores the source and destination credentials
 in the Sync API with `infrahub-sync credentials create`, and the configuration package names
 them; see [Manage stored credentials](./guides/credentials.mdx),
 [Container image](./container-image.mdx) and [Compose deployment](./compose-deployment.mdx).
@@ -646,8 +661,8 @@ No container receives a source or destination credential in its environment: the
 the values of a run from the Sync API, and `sync-api` reads the destination schema with the
 stored value when it validates a package. `cli` receives only the Sync API URL and token.
 
-This differs from the direct Prefect flow, described in
-[Prefect remote run](./reference/prefect-remote-run.mdx). The direct Prefect flow runs a `config.yml` file outside a registered package, so it uses no stored credential: its adapters read the address, the token, the username and the password from the environment of the serving process. The Sync API and its worker read no such variable for a registered package; there, each block names a stored credential.
+The direct Prefect flow, described in
+[Prefect remote run](./reference/prefect-remote-run.mdx), was different: it ran a `config.yml` file outside a registered package, and its adapters read the address, the token, the username and the password from the environment of the serving process. It is retired in 3.0 and refuses every request. The Sync API and its worker read no such variable for a registered package; there, each block names a stored credential.
 
 ## What this release does not include
 

@@ -17,7 +17,7 @@ review document; `GET /runs/{run_id}/plan` does not return them.
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -66,7 +66,7 @@ def _service(tmp_path: Path) -> tuple[ProductProjection, TestClient]:
             registry_version=version.registry_version,
             package_checksum=version.package_checksum,
             actor=account_identifier(projection, "owner"),
-            started_at=datetime(2026, 11, 11, 12, tzinfo=timezone.utc),
+            started_at=datetime(2026, 11, 11, 12, tzinfo=UTC),
             phase="accepted",
         )
     )

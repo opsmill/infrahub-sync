@@ -18,6 +18,7 @@ from .errors import (
     RuntimeSchemaError,
     UnsupportedDestinationProfileError,
     UnsupportedSchemaSemanticsError,
+    UnsupportedSourceAdapterError,
     UnwritableConvergenceIdentityError,
 )
 from .models import ATTRIBUTE_TYPE_DOMAIN, build_runtime_models, mapped_attribute_kinds
@@ -27,6 +28,7 @@ from .projection import (
 )
 from .worker import (
     STAGE_RUNTIME_MODEL_SCOPE,
+    RegisteredSourceClasses,
     RuntimeModelPlan,
     RuntimeModelScope,
     RuntimeSideModels,
@@ -46,6 +48,7 @@ __all__ = [
     "NormalizedAttribute",
     "NormalizedKind",
     "NormalizedRelationship",
+    "RegisteredSourceClasses",
     "RuntimeModelPlan",
     "RuntimeModelScope",
     "RuntimeModelScopeError",
@@ -53,6 +56,7 @@ __all__ = [
     "RuntimeSideModels",
     "UnsupportedDestinationProfileError",
     "UnsupportedSchemaSemanticsError",
+    "UnsupportedSourceAdapterError",
     "UnwritableConvergenceIdentityError",
     "bind_runtime_models",
     "build_runtime_model_plan",

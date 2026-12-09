@@ -79,8 +79,9 @@ store at plan time, which holds the same records after a warm read as after a fu
 
 A source that does not inherit `DiffSyncMixin` keeps the earlier warm path
 (`apply_changed_rows`) and snapshot shape: it records no load report. A warm destination read
-does not record `destination_identity_ambiguities`. No bundled adapter defines
-`safe_cursor_before_load` or `list_changed_records`, so no bundled source reads warm today.
+does not record `destination_identity_ambiguities`. Neither the Infrahub adapter nor an adapter
+project of `opsmill/infrahub-sync-adapters` defines `safe_cursor_before_load` or `list_changed_records`, so no source
+reads warm today.
 
 `CursorState` (also in `cache/cursors.py`) carries the tier and the saved value (a timestamp
 or opaque watermark) from the previous run. Its `safe` flag defaults to `False`.
@@ -111,9 +112,9 @@ the path may not contain `..` traversal segments.
 
 ### Cursor safety and current reachability
 
-Current v3 service and Prefect entry points use full extraction. The service's `_plan`
+The v3 service uses full extraction. The service's `_plan`
 (`service/flow.py`) calls `execute_run` (`execution.py`) with its `full_extract=True` default.
-The Prefect flow calls `run_remote_request`, which uses the same default. Both reach
+`run_remote_request`, the entry point of the retired direct Prefect flow, uses the same default. Both reach
 `_run_plan_lifecycle`, `Potenda.load_both_sides`, and `source_load` / `destination_load`.
 Neither calls `Potenda.persist_cursors_for_run()`. Verify and apply do not extract data.
 
@@ -138,7 +139,7 @@ one-second resolution and an exclusive filter must provide a bound before the en
 start-time second, rather than rounding the start time down to that second. An HTTP Date
 header or a maximum timestamp from returned rows does not establish this guarantee.
 
-The bundled NetBox, Nautobot and Infrahub adapters currently provide neither a safe source
+The NetBox and Nautobot adapters and the Infrahub adapter currently provide neither a safe source
 watermark nor a bounded overlap. Potenda therefore extracts those resources in full,
 even when a call sets `full_extract=False`. It also extracts in full if the
 saved cursor is unqualified, the tier changed, or the current source cannot guarantee a

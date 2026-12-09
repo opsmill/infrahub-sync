@@ -1,4 +1,6 @@
-from infrahub_sync.adapters.nautobot import NautobotAdapter
+from __future__ import annotations
+
+from infrahub_sync.plugin_loader import PluginLoader
 
 from .sync_models import (
     BuiltinTag,
@@ -10,8 +12,8 @@ from .sync_models import (
     InfraCircuit,
     InfraDevice,
     InfraFrontPort,
-    InfraInterfaceL2L3,
     InfraIPAddress,
+    InfraInterfaceL2L3,
     InfraPlatform,
     InfraPrefix,
     InfraProviderNetwork,
@@ -25,13 +27,20 @@ from .sync_models import (
     StatusGeneric,
 )
 
+# Load adapter class dynamically at runtime
+_loader = PluginLoader.from_env_and_args(adapter_paths=[])
+_AdapterBaseClass = _loader.resolve("nautobot")
+
 
 # -------------------------------------------------------
 # Generated file - do not edit.
 # -------------------------------------------------------
-class NautobotSync(NautobotAdapter):
-    CoreStandardGroup = CoreStandardGroup
+class NautobotSync(_AdapterBaseClass):
     BuiltinTag = BuiltinTag
+    ChoiceCircuitType = ChoiceCircuitType
+    ChoiceDeviceType = ChoiceDeviceType
+    ChoiceLocationType = ChoiceLocationType
+    CoreStandardGroup = CoreStandardGroup
     InfraAutonomousSystem = InfraAutonomousSystem
     InfraCircuit = InfraCircuit
     InfraDevice = InfraDevice
@@ -49,6 +58,3 @@ class NautobotSync(NautobotAdapter):
     LocationGeneric = LocationGeneric
     RoleGeneric = RoleGeneric
     StatusGeneric = StatusGeneric
-    ChoiceCircuitType = ChoiceCircuitType
-    ChoiceDeviceType = ChoiceDeviceType
-    ChoiceLocationType = ChoiceLocationType

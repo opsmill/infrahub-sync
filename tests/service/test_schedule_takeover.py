@@ -8,7 +8,7 @@ reports a newer registered version and still runs its own (FR-007, FR-026).
 from __future__ import annotations
 
 import logging
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
@@ -20,10 +20,8 @@ pytest.importorskip("fastapi")
 from infrahub_sync.configuration import ConfigurationPackage
 from infrahub_sync.product_store import ExecutionFinishWriteback, ProductRun, RunFilters
 from infrahub_sync.service import flow as service_flow
-from infrahub_sync.service.settings import REQUIRE_APPROVAL_ENV
 from tests.service.schedule_fixtures import (
     ADMIN_TOKEN,
-    OTHER_TOKEN,
     OWNER_TOKEN,
     WORKER_ID,
     ScheduleApi,
@@ -55,7 +53,7 @@ def _restart_without_owner(api: ScheduleApi) -> ScheduleApi:
 def _succeeded(run_id: str, stage: str, *_args: object, **_kwargs: object) -> tuple[dict[str, Any], Any]:
     result = {"run_id": run_id, "stage": stage, "outcome": "applied"}
     return result, ExecutionFinishWriteback(
-        phase="applied", outcome="applied", finished_at=datetime.now(timezone.utc), summary={}, results=result
+        phase="applied", outcome="applied", finished_at=datetime.now(UTC), summary={}, results=result
     )
 
 
@@ -119,30 +117,6 @@ def test_an_administrator_takes_over_a_stopped_schedule_and_the_next_start_runs(
     assert run.actor == again.account_id("admin")
 
 
-def test_a_take_over_keeps_a_default_branch_schedule_stopped_while_approval_is_required(
-    api: ScheduleApi, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """FR-002: the schedule could write to the default branch with no approved plan; it stays stopped."""
-    schedule_id = api.create(write_target="default-branch")["schedule_id"]
-    again = _restart_without_owner(api)
-    assert again.stored(schedule_id).state_reason == "owner-not-found"
-    monkeypatch.setenv(REQUIRE_APPROVAL_ENV, "true")
-
-    response = again.post(schedule_id, "take-over", ADMIN_TOKEN)
-
-    assert response.status_code == 200, response.text
-    body = response.json()
-    assert (body["owner"], body["state"], body["state_reason"]) == ("admin", "stopped", "approval-required")
-    assert again.orchestration.by_slug(schedule_id).active is False
-    stopped = [
-        event for event in again.projection.audit_events() if event.event_type == "infrahub_sync.schedule.stopped"
-    ]
-    assert [(event.actor, event.operation, event.outcome) for event in stopped[1:]] == [
-        (again.account_id("admin"), "schedule-take-over", "approval-required")
-    ]
-    assert TAKEN_OVER in again.event_types()
-
-
 def test_a_take_over_of_an_active_schedule_changes_only_the_owner(api: ScheduleApi) -> None:
     schedule_id = api.create()["schedule_id"]
 
@@ -166,25 +140,6 @@ def test_a_take_over_leaves_a_schedule_stopped_for_another_reason_stopped(api: S
     assert response.status_code == 200, response.text
     assert (response.json()["owner"], response.json()["state"]) == ("admin", "stopped")
     assert api.stored(schedule_id).state_reason == "repeated-failures"
-
-
-@pytest.mark.parametrize("token", [OWNER_TOKEN, OTHER_TOKEN])
-def test_a_caller_who_is_not_an_administrator_is_refused(api: ScheduleApi, token: str) -> None:
-    """The owner of the schedule is refused too: only an administrator takes a schedule over."""
-    schedule_id = api.create()["schedule_id"]
-
-    response = api.post(schedule_id, "take-over", token)
-
-    assert response.status_code == 403, response.text
-    assert response.json()["error"]["code"] == "forbidden"
-    assert api.stored(schedule_id).owner == api.account_id("owner")
-    refused = api.projection.audit_events()[-1]
-    assert (refused.event_type, refused.operation, refused.outcome) == (
-        "infrahub_sync.schedule.refused",
-        "schedule-take-over",
-        "refused-authorization",
-    )
-    assert TAKEN_OVER not in api.event_types()
 
 
 def test_a_take_over_of_an_unknown_or_deleted_schedule_is_refused(api: ScheduleApi) -> None:

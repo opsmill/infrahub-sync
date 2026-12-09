@@ -13,15 +13,17 @@ stored results. For service components and the registered-run lifecycle, start w
 
 The module inventory was verified on 2026-09-16 against
 [`61b6a1b`][src-revision]. Inventory links retain that revision; the execution trace
-below links to the released [`f98a845`][route-revision] source.
+below links to the released [`f98a845`][route-revision] source. The modules of the registered
+adapters (specification 031) were added on 2026-11-26 from the code of that specification. They do
+not exist at the pinned revision, so they are named by path without a link.
 
 ### Execution routes {#the-one-boundary-to-hold-on-to}
 
 | Route | Purpose | Modules |
 |---|---|---|
-| Registered V3 execution | Register a configuration package with the Sync API, plan, review and approve destination writes. | [`infrahub_sync/service/`][src-infrahub-sync-service], [`infrahub_sync/product_store/`][src-infrahub-sync-product-store], [`infrahub_sync/configuration/`][src-infrahub-sync-configuration] |
+| Registered V3 execution | Register a configuration package with the Sync API, plan, review and apply destination writes. | [`infrahub_sync/service/`][src-infrahub-sync-service], [`infrahub_sync/product_store/`][src-infrahub-sync-product-store], [`infrahub_sync/configuration/`][src-infrahub-sync-configuration] |
 | Internal generation and local plugins | Render DiffSync modules and load filesystem adapters during adapter development. | [`infrahub_sync/generator/`][src-infrahub-sync-generator], [`infrahub_sync/plugin_loader.py`][src-infrahub-sync-plugin-loader-py] |
-| Direct Prefect planning | Run a read-only plan for a configuration in a local directory, without the Sync API. | [`infrahub_sync/orchestration/flow.py`][route-direct-flow], [`run_remote_request`][route-remote-request] |
+| Direct Prefect planning (retired in 3.0) | Refuse every request. Before, it ran a read-only plan for a configuration in a local directory, without the Sync API. | [`infrahub_sync/orchestration/flow.py`][route-direct-flow], [`run_remote_request`][route-remote-request] |
 
 A fourth category is historical evidence — archived specifications and decision records under
 `dev/`. It documents why the code is shaped this way; it is not a description of current
@@ -31,10 +33,11 @@ behavior.
 
 - [`infrahub_sync/cli.py`][src-infrahub-sync-cli-py] — the Typer entry point. It is a client of
   the Sync HTTP API: it constructs no HTTP request itself and reads neither the source system
-  nor a local plan file. `configs convert` is the exception: it does not call the Sync API. It
-  reads a v1 or v2 `config.yml` and writes a package on the machine where it runs. With
-  `--live-schema` it reads the destination Infrahub schema without a token, through
-  `configuration/conversion_live_schema.py`; without the flag it opens no network connection.
+  nor a local plan file. `configs convert` is the exception: it reads a v1 or v2 `config.yml`
+  and writes a package on the machine where it runs. It reads the declaration of the source
+  adapter from the Sync API, the declaration of the active version, through
+  `configuration/conversion_declarations.py`. With `--live-schema` it also reads the destination
+  Infrahub schema without a token, through `configuration/conversion_live_schema.py`.
 - [`infrahub_sync/client/`][src-infrahub-sync-client] — the only place that builds Sync API requests.
   `client.py` holds the synchronous client, `models.py` its typed request and response shapes,
   and `errors.py` its error taxonomy.
@@ -46,15 +49,18 @@ behavior.
   `show`, `create`, `set`, `describe` and `delete`. `cli.py` calls its `register` once, with the same helpers
   as the account commands. It never takes a value as an argument: it reads it from a prompt without
   echo, or from standard input with `--token-stdin` or `--password-stdin`, and it prints no value.
+- `infrahub_sync/cli_adapters.py` — the `adapters` group: `list`, `show`, `history`, `install` and the
+  `sources` subgroup. `cli.py` calls its `register` once; the module imports nothing from `cli.py`.
+  Every command is a client of the Sync API.
 - `infrahub_sync/cli_session.py` — the session file that `login` writes: `sessions.json` in the
   directory that `typer.get_app_dir("infrahub-sync")` returns, mode `0600`, one session token and
-  account name for each normalized Sync API address. It needs no `service` extra, so it works on
-  Python 3.10. The lookup is
+  account name for each normalized Sync API address. It needs no `service` extra, so it works in
+  the base install. The lookup is
   in the CLI, not in `SyncClient`, so a script that uses the client as a library reads no file.
 
 The command surface is `configs` (including the local `configs convert`), `runs`, `plan`,
-`verify`, `approve`, `sync`, `apply`, `events`, `whoami`, `login`, `logout`, `password`, `tokens`
-and `accounts`. See the
+`verify`, `sync`, `apply`, `events`, `whoami`, `login`, `logout`, `password`, `tokens`,
+`accounts`, `credentials`, `schedules`, `demo` and `adapters`. See the
 [CLI reference](../../reference/cli.mdx) for every option.
 
 To trace a registered run from a CLI command to execution, follow these modules:
@@ -79,7 +85,7 @@ destination-schema checks, or to the schema read of `configs convert --live-sche
 | Module | Owns |
 |---|---|
 | `models.py` | The package envelope, its parser, and the finding type |
-| `capabilities.py` | `AdapterConfigurationCapabilities` and the closed `BUILTIN_ADAPTER_CAPABILITIES` registry |
+| `capabilities.py` | `AdapterConfigurationCapabilities`, built from an adapter's declaration; `DeclarationSource`, which a caller gives each reader of adapter facts; the declarations of the Sync package (`PACKAGED_DECLARATIONS`); and the code that Sync selects by adapter name (`ADAPTER_CODE`), which only the Infrahub adapter has |
 | `infrahub_lineage.py` | The parser and validator for an Infrahub destination's `source`, `owner` and `protect` settings |
 | `validation.py` | The finding-producing checks and their fixed execution order |
 | `credentials.py` | How an adapter selects a credential setting at run time (`select_runtime_credential`, which reads no environment variable for a registered package), and how a declared setting name is rendered into a diagnostic |
@@ -92,6 +98,7 @@ destination-schema checks, or to the schema read of `configs convert --live-sche
 | `conversion.py` | `configs convert`: the pure conversion of a v1 or v2 `config.yml` into a package, and the tables of what v2 read from the environment |
 | `conversion_authentication.py` | Which credential settings each v2 authentication method used, so the stored credential that a converted block names needs only those fields |
 | `conversion_credentials.py` | The name of the stored credential that a converted block names, and the report entry that says which credential to create, with which fields and which command |
+| `conversion_declarations.py` | `configs convert`: the declaration of the source adapter, read from the active version of the adapter in the Sync API; the Infrahub adapter's from the Sync package |
 | `conversion_live_schema.py` | `configs convert --live-schema`: the destination-schema read without a token, and the fill of an unmapped IP namespace with `default` |
 | `conversion_report.py` | The text of the conversion report, the refusals and the next steps |
 
@@ -271,6 +278,29 @@ store holds the key identifier, the nonce and the ciphertext of a revision, neve
 code reads or writes the `worker_environments` table of an earlier build; an existing table
 stays in the database.
 
+How a run loads the registered adapter of its source:
+
+- `adapter_files/loading.py` is the only module that imports the code of an installed adapter for a
+  run. `load_registered_adapter` reads the adapter version of the configuration, validates the
+  configuration version when no validation is recorded, reads the stored source of the version from
+  the product store, compares the installed directory of the version with its manifest and installs it
+  from the stored source when it is absent or differs, appends the directory to the import path,
+  records the row of `run_adapter_uses` with the commit SHA and the SHA-256 of the lock, and imports
+  the two classes. No run reaches Git.
+- `adapter_files/unpacked_copies.py` keeps the directory of each installed version below
+  `INFRAHUB_SYNC_ADAPTER_UNPACK_DIR`. It leases a directory, publishes a new one by rename, and removes
+  the directories of versions that are no longer active and that no stage leases, under `flock` locks
+  shared by the processes that use one volume.
+- `service/flow.py` calls it in `_worker_execution_context` for a `plan` and a `sync`, before the
+  request for the stored credentials, and releases what was loaded when the stage ends.
+- `runtime_schema/worker.py` takes the classes of a run. For the source, it takes the classes
+  loaded from the installed directory; when nothing was loaded, the source must be the Infrahub adapter,
+  and `_source_classes_of_sync` imports its classes by module and class name. Any other source
+  raises `UnsupportedSourceAdapterError` before the schema read. For the destination, it imports
+  the Infrahub adapter by module and class name. No run resolves a class through
+  `plugin_loader.py`.
+- `service/failure_cause.py` maps `AdapterLoadError` to the failure type `adapter_unavailable`.
+
 How the Compose deployment reaches its object store and trusts a private CA:
 
 - `storage.s3_client_arguments` builds the arguments of every S3 client. `bootstrap.py` calls
@@ -304,14 +334,16 @@ How the Compose deployment reaches its object store and trusts a private CA:
 [`infrahub_sync/runtime_schema/`][src-infrahub-sync-runtime-schema] discovers the destination schema at run time and builds
 DiffSync models in memory from it, rather than from committed generated code. `domain.py`
 holds the domain types, `projection.py` the projection onto DiffSync models, `worker.py` the
-out-of-process discovery path, and `errors.py` its failures.
+out-of-process discovery path, and `errors.py` its failures, among them
+`UnsupportedSourceAdapterError` for a plan or sync whose source is neither a loaded installed adapter
+nor the Infrahub adapter.
 
 ### One run: the shared execution surface
 
 [`infrahub_sync/execution.py`][route-execution] provides `execute_run` for service worker
-stages and the direct Prefect flow. The CLI uses the HTTP client; the direct Prefect flow
-calls [`run_remote_request`][route-remote-request], which resolves a local configuration
-and calls `execute_run` for a plan. The execution module imports no Prefect symbols and
+stages. The CLI uses the HTTP client. The direct Prefect flow is retired in 3.0 and refuses
+every request; it called [`run_remote_request`][route-remote-request], which resolves a local
+configuration and calls `execute_run` for a plan, and which has no caller in a deployment now. The execution module imports no Prefect symbols and
 remains importable in a base install. See
 [the shared execution surface](execution-surface.md) for callers, operation inputs and
 return types.
@@ -395,11 +427,16 @@ documents the records.
 
 ### Adapters
 
-[`infrahub_sync/adapters/`][src-infrahub-sync-adapters] holds the nine bundled connectors: `aci`, `genericrestapi`,
-`infrahub`, `ipfabricsync`, `nautobot`, `netbox`, `peeringmanager`, `prometheus` and
-`slurpitsync`, plus the shared `rest_api_client.py`, `utils.py`, `references.py` and
-`endpoint_records.py`. `endpoint_records.py` holds the endpoint lookup and the record
-conversion that the `netbox` and `nautobot` adapters share.
+[`infrahub_sync/adapters/`][src-infrahub-sync-adapters] holds the one adapter of the Sync package,
+`infrahub`, with its declaration (`infrahub.adapter.json`), plus the shared helpers `rest_api_client.py`,
+`utils.py`, `references.py` and `endpoint_records.py` that the adapter projects import. A source that
+names `infrahub` records and loads no adapter version (spec 031, FR-022b). The `aci`,
+`genericrestapi`, `ipfabricsync`, `msgraphsync`, `nautobot`, `netbox`, `peeringmanager`,
+`prometheus`, `slurpitsync` and `webex` adapters left the package (spec 031): they are
+[the projects of `opsmill/infrahub-sync-adapters`](#adapter-projects), and a run loads their active
+adapter versions. `rest_api_client.py` holds the REST client that the generic REST API, Peering
+Manager and Webex adapter projects use. `endpoint_records.py` holds
+the endpoint lookup and the record conversion that the NetBox and Nautobot adapter projects import.
 `references.py` resolves a source reference to its peer (`peer_unique_id`, `peer_unique_ids`,
 `reference_is_required`). Through an optional relationship, it records a peer that is not
 loaded or not in the source in the adapter's load report, and only logs a peer that a filter
@@ -415,9 +452,88 @@ pass of a plan reads them. `infrahub_sync/warm_read.py` holds the methods a warm
 source calls on the adapter (`list_changed_records`, `load_changed_records`), so that the
 changed records go through `load_record` too.
 
-Every bundled adapter has a matching entry in `BUILTIN_ADAPTER_CAPABILITIES`; the pair is what
-makes a package using that adapter admissible. [Adapter anatomy](adapter-anatomy.md) explains
-the contract, and [Adding an adapter](../guides/adding-an-adapter.md) is the procedure.
+`infrahub.adapter.json` is the declaration of the Infrahub adapter. A source adapter's
+declaration is the `infrahub-sync-adapter.json` of its project, stored with the source of each
+installed version.
+[Adapter anatomy](adapter-anatomy.md) explains the contract, and
+[Adding an adapter](../guides/adding-an-adapter.md) is the procedure.
+
+### Registered adapters
+
+A source adapter other than Infrahub is installed from a Git repository. During the install request,
+the Sync API reads the project, checks it as data and stores its files as the stored source of the
+version; each sync worker installs the version from that stored source, and a run loads the installed
+directory. [Git adapter runtime](../../adapters/git-runtime.md) describes the path. These modules read,
+check, store, install and load the versions.
+
+`infrahub_sync/adapter_files/` reads, checks, installs and loads adapter versions. Only `loading.py`, in
+the process of a run, imports code of an adapter; an install imports nothing.
+
+| Module | Owns |
+|---|---|
+| `declaration.py` | The declaration: `AdapterFileDeclaration` for `infrahub-sync-adapter.json`, `PackagedDeclaration` for a declaration of the Sync package, the rule `relative-mapping-endpoints`, and `SYNC_ADAPTER_NAMES`, which holds `infrahub` only |
+| `libraries.py` | The libraries that Sync provides (`provided_libraries.json`), the checks of an adapter against them, and the module names of a source (`source_module_findings`) |
+| `lock.py` | Reading the `uv.lock` of a project as data, and following the requirements of the project for a target without Sync and the libraries it provides; the index, the version and the wheels with their SHA-256 of each library; the refusal of a library from a local path |
+| `source_archive.py` | The rules of a source, with one refusal code for each rule, applied to the files that an install reads |
+| `git_source.py` | The read of an adapter source: `git` over HTTPS reads the tree of a tag or a commit below a directory; the token goes to the stored address only, as a header given in the environment of `git` |
+| `git_references.py` | The rules of the tag or commit and of the directory of an install from an adapter source, shared by the route, the client and the reader |
+| `wheel_metadata.py` | `read_locked_libraries`: the requirements of each locked wheel, read from the package index for `linux/amd64` and `linux/arm64` during an install, with no file written |
+| `worker_download.py` | `uv pip install --target` of the locked wheels on a sync worker, one run of `uv` for each package index, each index with its own user name and password |
+| `git_runtime.py` | `prepare_directory`, which writes the directory of a version from the stored source and the installed wheels; `directory_digest`; and the comparison of the installed libraries with the stored ones (`adapter-library-metadata-mismatch`) |
+| `manifest.py` | The manifest of an installed directory, `<sha256>.manifest.json`, with the digest of the directory |
+| `unpacked_copies.py` | The directories of installed versions that a worker keeps below `INFRAHUB_SYNC_ADAPTER_UNPACK_DIR`, their leases and their removal |
+| `process_group.py` | Running one program in a process group of its own, which a time limit ends |
+| `loading.py` | `load_registered_adapter`: the only module that imports the code of an installed adapter for a run; `preheat_version` and `remove_inactive_versions` for the pre-heat |
+| `archive.py` | The limits of an adapter version (`ArchiveLimits`), and the reading of a zip archive, which the loading step and the tests use |
+| `build_network.py` | The address rules of a package index and the proxy variables of an install. The build code of adapter files is removed (T248 of spec 031) |
+
+The Sync API and the worker side, in `infrahub_sync/service/`:
+
+| Module | Owns |
+|---|---|
+| `adapter_routes.py` | The routes under `/adapters`: list and view for every signed-in account; the install from an adapter source, run in a thread pool, and the removal of a version that is not active, for an administrator |
+| `adapter_source_install.py` | `fetch_and_check`: the fetch of a project from Git during an install, with a time limit of 600 seconds that the reads of the package index share, its checks, and the stored source |
+| `adapter_actions.py` | The action of each route, the validation of the configurations, and the event of the removal of stored sources |
+| `adapter_checks.py` | `check_sync_adapter_name`, which refuses `infrahub` with `adapter-name-reserved` in the checks of an install from an adapter source |
+| `adapter_models.py` | The answer models of the routes |
+| `adapter_removal.py` | The removal of an adapter version that is not active by an administrator: it removes the stored source and records the account and the reason |
+| `adapter_access_routes.py`, `adapter_access_actions.py`, `adapter_access_models.py` | The adapter sources: their routes, actions and models |
+| `adapter_bootstrap.py` | The install of the versions that the list of maintained adapters names, by a start of the Sync API, with the actor `sync:bootstrap`, shown as `Sync (start)` |
+| `maintained_adapters.py` | The reader of the list of maintained adapters of the Sync package, `maintained_adapters.json`, which ships empty |
+| `adapter_health.py` | The health check `adapters` and its report at the start of the Sync API: causes, readiness, pre-heat errors and pending installs |
+| `adapter_preheat.py` | The pre-heat on a sync worker: one `LISTEN` connection on `infrahub_sync_adapters`, the install of each active version, the readiness rows every 60 seconds, and the removal of inactive versions |
+| `worker_install.py` | The install of a version on a sync worker from its stored source, and the loading settings of a worker |
+
+The product store side, in `infrahub_sync/product_store/`:
+
+| Module | Owns |
+|---|---|
+| `adapter_versions.py` | The statements of the table `adapter_versions`, and `RegistryDeclarationSource`, which gives the declaration of the active version that a package is validated with |
+| `adapter_installs.py` | The install transaction: the version, the stored source, the history entry, the active version, the PostgreSQL notification, and the removal of the stored sources that no unfinished run uses (`expire_sources`) |
+| `adapter_sources_stored.py` | The stored source of a version, `adapter_version_sources`: packing, the size limit and reading |
+| `adapter_sources.py`, `adapter_access_value.py` | The adapter sources and their encrypted tokens |
+| `pending_installs.py` | The table `adapter_pending_installs`, and the retry interval of 300 seconds |
+| `adapter_health.py` | The read behind the health check `adapters` |
+| `run_adapter_uses.py` | The statements of the table `run_adapter_uses`: the adapter name, version, checksum, commit SHA and SHA-256 of the lock that a run loaded |
+
+`provided_libraries.json` of the Sync package holds the libraries that the Sync image provides, written
+by `invoke adapters.provided-libraries`. Sync verifies no signature of an adapter: the signature,
+its key list and the list of maintained names were removed (decision F of 2026-11-30).
+
+`tasks/adapters.py` holds `adapters.provided-libraries`. The Sync image carries no adapter and no list
+of adapters.
+[Manage adapter versions](../../adapters/managing-adapters.mdx) is the operator page.
+
+#### Adapter projects {#adapter-projects}
+
+This repository holds no adapter project. `adapters/` of
+[`opsmill/infrahub-sync-adapters`](https://github.com/opsmill/infrahub-sync-adapters) holds one standalone
+project for each maintained source adapter: `aci`, `genericrestapi`, `ipfabricsync`, `msgraphsync`,
+`nautobot`, `netbox`, `peeringmanager`, `prometheus`, `slurpitsync` and `webex`, each with its unit tests
+(spec 031, T284). The parity tests and the CI job `adapters` were removed from this repository with the
+projects; spec 031 (T279) moves the parity tests to that repository, and when is not known. `tests/fixtures/maintained_adapters/` of this repository
+holds a copy of their declarations and of the NetBox module, for the tests of Sync that use them as
+example sources.
 
 `infrahub_sync/infrahub_errors.py` sits outside the adapters package because the apply, the
 destination schema read and the service worker's failure record all use it. It classifies an
@@ -444,10 +560,13 @@ These three are development and internal machinery, not the registered route:
 - `infrahub_sync/generator/` renders DiffSync adapter and model modules from
   `templates/diffsync_adapter.j2` and `templates/diffsync_models.j2`. Registered execution
   builds its models through `runtime_schema/` instead.
-- `infrahub_sync/plugin_loader.py` resolves an adapter class from a built-in name, a dotted
-  path, a filesystem path or an entry point. Filesystem targets are a development
-  convenience; a registered package cannot declare one. See
-  [Local adapters](../../adapters/local-adapters.mdx).
+- `infrahub_sync/plugin_loader.py` resolves an adapter class from a name, a dotted path, a
+  filesystem path or an entry point, for a run that does not go through the Sync API. No route of
+  a deployment starts such a run since the direct Prefect flow was retired. A registered run loads its source adapter from the installed directory of its active version
+  instead (`adapter_files/loading.py`), and a registered package cannot declare an adapter target.
+  Since spec 031 (T073) the only adapter module of the Sync package that the loader can resolve
+  by name is `infrahub`. `resolve_installed_adapter_class` and `resolve_installed_model_base`
+  have no caller outside the tests. See [Local adapters](../../adapters/local-adapters.mdx).
 - [`infrahub_sync/dependency_graph.py`][src-infrahub-sync-dependency-graph-py] computes write-order tiers from a configuration's
   `schema_mapping`, which is why `order` can be omitted.
 
@@ -466,9 +585,10 @@ For the service components and registered-run lifecycle, see
 ### Optional orchestration
 
 `infrahub_sync/orchestration/` contains the direct flow (`flow.py`) and its serve entry point
-(`serve.py`). The [direct flow][route-direct-flow] runs read-only plans through
-[`run_remote_request`][route-remote-request], which refuses `sync` requests. Registered
-writes use the service integration. See [Prefect orchestration](orchestration-prefect.md)
+(`serve.py`). The [direct flow][route-direct-flow] is retired in 3.0: it refuses every request
+and no longer calls [`run_remote_request`][route-remote-request]. `flow.py` also holds the log
+bridge that the service worker uses. Registered
+runs use the service integration. See [Prefect orchestration](orchestration-prefect.md)
 for the two integrations, their inputs and their result locations.
 
 ### The end-to-end test class
@@ -494,12 +614,13 @@ records the upstream commit and the local additions.
 |---|---|
 | `__init__.py` | The `format` and `lint` aggregates, the only top-level tasks |
 | `linter.py`, `docs.py` | The individual lint and documentation legs |
-| `tests.py` | `tests.tests-unit`, `tests.tests-integration`, `tests.all` and `tests.check-310` |
+| `tests.py` | `tests.tests-unit`, `tests.tests-integration` and `tests.all` |
 | `dev.py` | The local development stack: the `dev` namespace (`dev.start` and its presets `dev.infrahub`, `dev.preview` and `dev.demo`, `dev.deps`, `dev.api`, `dev.worker`, `dev.restart`, `dev.smoke` and the rest) |
 | `smoke_dataset.py` | The smoke dataset that `dev.seed` and `dev.smoke` load; no task of its own |
 | `netbox.py` | The local NetBox for adapter work: the `netbox` namespace (`netbox.start`, `netbox.seed`, `netbox.destroy`, and dataset dump, restore and change tasks) |
 | `bench.py` | The NetBox benchmark runner: the `bench` namespace. It reads the Infrahub port and admin token of its destination through `resolved_compose()` in `dev.py` |
 | `release.py` | Keeping the image pin in `docker-compose.yml` in step with the package version |
+| `adapters.py` | The `adapters` namespace: `adapters.provided-libraries` writes `infrahub_sync/provided_libraries.json` |
 
 [Quality gates](quality-gates.md) explains what the aggregates really run, and
 [Testing tiers](../guidelines/testing-tiers.md) which test task to reach for.
@@ -533,22 +654,24 @@ records the upstream commit and the local additions.
   alone; the byte-equal test covers the copy. The Sync image itself is pinned by tag in the
   root file (ADR 0016) and built from the checkout in the development stack.
   [Compose deployment](../../compose-deployment.mdx) is the operator page.
-- [`examples/`][src-examples] holds fifteen directories, and they are not uniform. Four —
-  `aci_to_infrahub`, `custom_adapter`, `netbox_to_infrahub` and
-  `prometheus_to_infrahub (node_exporter)` — pair a `config.yml` with the `package.yml`
-  envelope, and a product test holds each pair to its envelope. Ten carry a `config.yml`
-  alone, with no registry envelope. One, `prefect_remote_run`, has neither: it is an
+- [`examples/`][src-examples] holds seventeen directories, and they are not uniform. Five —
+  `aci_to_infrahub`, `custom_adapter`, `netbox_to_infrahub`,
+  `prometheus_to_infrahub (node_exporter)` and `slurpit_to_infrahub` — pair a `config.yml` with
+  the `package.yml` envelope, and a product test holds each pair to its envelope. Eleven carry a
+  `config.yml` alone, with no registry envelope. One, `prefect_remote_run`, has neither: it is an
   orchestration fixture holding a schema and sample flow-run request bodies. Counts verified
-  at this revision.
+  on 2026-11-26.
 
 ### Tests
 
-[`tests/`][src-tests] mirrors the source tree: `adapters/`, `api/`, `cache/`, `cli/`, `client/`,
-`configuration/`, `conformance/`, `plan/`, `product_store/`, `runtime_schema/`, `service/`,
-`orchestration/`, `release/` and `testcontainers/`, plus `dev_stack/` for the development
+[`tests/`][src-tests] mirrors the source tree: `adapters/`, `adapter_files/`, `api/`, `cache/`,
+`cli/`, `client/`, `configuration/`, `conformance/`, `plan/`, `product_store/`, `runtime_schema/`,
+`service/`, `orchestration/`, `release/` and `testcontainers/`, plus `dev_stack/` for the development
 stack's tasks, Compose file and smoke suite (`dev_stack/smoke/`, whose `smoke`-marked tests are
 opt-in), the opt-in
 `integration/`, `image/` and `compose/` suites, and the frozen `vendored_prefect_extras/` copy.
+`tests/adapters/` holds the tests of the Infrahub adapter. The tests of a source adapter are in its
+project, in `opsmill/infrahub-sync-adapters`.
 
 Two fixture directories serve the v1 and v2 conversion. `tests/data/v2_examples/` holds
 byte-for-byte copies of the example `config.yml` files of the `2.0.2` tag, and of the NetBox

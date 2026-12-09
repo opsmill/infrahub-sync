@@ -2,7 +2,7 @@
 title: Use custom CA certificates
 ---
 
-For sync sources or destinations that use TLS certificates signed by an internal CA — common in enterprise networks — the CA has to be trusted by whichever process actually opens that connection. The V3 CLI does not connect to sources or destinations itself; it submits a run to the Sync API and waits. The Sync worker is what builds the adapters and opens the source and destination connections, so a custom CA has to be trusted there.
+For sync sources or destinations that use TLS certificates signed by an internal CA — common in enterprise networks — the CA has to be trusted by whichever process actually opens that connection. The V3 CLI does not connect to sources or destinations itself; it submits a run to the Sync API and waits. The Sync worker opens the source and destination connections, so a custom CA has to be trusted there. When an adapter source or a package index uses a certificate signed by an internal CA, the Sync API and the worker must trust it too: see [The connections of an adapter install](#trusting-the-connections-of-an-adapter-install).
 
 ## Trusting the CLI-to-API connection
 
@@ -40,6 +40,18 @@ development stack in `development/docker-compose.yml` reads the same
 setting. See [Trust a private certificate authority](./compose-deployment.mdx#trust-a-private-certificate-authority)
 for the rules: no private key in the directory, read access for user ID 10001, and a restart of
 `sync-api` and `sync-worker` after a change.
+
+## Trusting the connections of an adapter install
+
+An install of an adapter version opens connections from two services. The Sync API fetches the
+adapter source from its Git server over HTTPS, and reads the metadata of each locked wheel from the
+package indexes. Each worker installs the libraries of the version from the same package indexes.
+On a Compose deployment, both services trust the certificates of `INFRAHUB_SYNC_CA_CERTIFICATES`,
+so a Git server or a package index mirror whose certificate an internal CA signed can be used. The
+fetch from Git has no option to turn off the certificate check. See
+[The network of an adapter install](./compose-deployment.mdx#adapter-install-network).
+
+## Turning off verification
 
 `verify_ssl: false` turns off verification for the Infrahub destination and for adapters that
 support that setting. It does not establish trust, so use it only for development. When

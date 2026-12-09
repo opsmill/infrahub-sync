@@ -57,7 +57,7 @@ Leave **version** empty to have the labels on the pull requests merged since the
 `trigger-push-stable.yml` then:
 
 1. Resolves the version — from the input if you gave one, otherwise from the merged PR labels
-2. Updates `pyproject.toml` with the new version and regenerates `uv.lock`
+2. Updates `pyproject.toml` with the new version, regenerates `uv.lock`, writes `infrahub_sync/provided_libraries.json` (`invoke adapters.provided-libraries`). The file states the version, so a bump without it fails `tests/test_provided_libraries.py`
 3. Assembles `CHANGELOG.md` from the news fragments with towncrier, consuming them
 4. Opens a `chore(release): {VERSION}` pull request from `release/{VERSION}` into `main`
 
@@ -71,9 +71,14 @@ Merging it triggers `release-publish.yml`, which:
 
 1. Reads the version back out of `pyproject.toml`
 2. Creates the bare tag (for example `2.0.2`, not `v2.0.2`)
-3. Publishes a GitHub Release whose body is the changelog section
+3. Publishes a GitHub Release whose body is the changelog section, with `infrahub_sync/provided_libraries.json` attached: the libraries that Sync provides to adapters and their versions. It refuses a file that states another version than the release
 
-Publishing that Release triggers `trigger-release.yml` and the PyPI upload.
+Publishing that Release triggers `trigger-release.yml`, which runs `workflow-publish.yml`:
+
+1. Publishes `infrahub-sync` to PyPI
+2. Builds, signs and publishes the image, and adds a "Container image" section to the release notes
+
+The adapters are released in `opsmill/infrahub-sync-adapters`, not from this repository.
 
 A release is only ever cut by merging a `release/*` pull request: `release-publish.yml` refuses to tag a commit that is not one, so a hand-edited version on `main` cannot publish anything on its own.
 
@@ -90,13 +95,14 @@ Update the version in `pyproject.toml`:
 ```bash
 # Edit pyproject.toml and update the version field
 uv lock
+uv run invoke adapters.provided-libraries
 ```
 
 Commit the changes on a branch and merge them through a pull request:
 
 ```bash
 git switch -c chore/release-X.Y.Z
-git add pyproject.toml uv.lock
+git add pyproject.toml uv.lock infrahub_sync/provided_libraries.json
 git commit -m "chore(release): X.Y.Z"
 git push origin chore/release-X.Y.Z
 ```
@@ -143,6 +149,17 @@ Release notes are written by contributors, not generated from pull-request title
 The seven fragment types come from `[tool.towncrier]` in `pyproject.toml`: `security`, `removed`, `deprecated`, `added`, `changed`, `fixed`, `housekeeping`. See the Changelog section of [AGENTS.md](AGENTS.md) for how to add one.
 
 Labels no longer shape the release notes — they only decide the version bump (see Step 1 above).
+
+## Releasing Sync with the list of maintained adapters
+
+From 3.0, the Sync package carries `infrahub_sync/maintained_adapters.json`: for each adapter that OpsMill maintains in `https://github.com/opsmill/infrahub-sync-adapters`, the name, the repository, the directory, the tag (`<name>/v<version>`) and the full commit SHA of the version that this Sync release installs. A start of the Sync API installs a listed version when a new deployment needs the Infrahub adapter, or when the active version came from the listed repository and directory and cannot run under the new Sync release. The list ships empty until the adapters of that repository have release tags.
+
+A Sync release follows four steps:
+
+1. The release branch fixes `infrahub_sync/provided_libraries.json`, the libraries and their versions that this Sync release provides to adapters.
+2. A workflow of `opsmill/infrahub-sync-adapters` locks each adapter again against those versions, runs its tests, and tags each adapter whose lock changed.
+3. The release pull request updates `infrahub_sync/maintained_adapters.json` with the new tags and commits. The check reads each listed adapter at its commit and runs `version_causes` under the libraries of `provided_libraries.json`, with the requirements that the package index gives for each locked wheel (`listed_version_causes` in `infrahub_sync/service/maintained_adapters.py`). A release whose list gives a cause is not published. Until the list has entries, the unit tests run the check (`tests/test_maintained_adapters_release_check.py`); the CI job that runs it over the real entries is added with the first entries.
+4. Sync is published to PyPI and the image is built, as in the methods above.
 
 ## Verifying a release
 
@@ -198,4 +215,4 @@ Ensure PRs have appropriate labels before merging. If labels are missing, the ve
 | `trigger-push-stable.yml` | Dispatched on `main` | Resolves the version, bumps `pyproject.toml`, assembles the changelog, opens the release pull request |
 | `release-publish.yml` | Push to `main` | Tags and publishes the GitHub Release when a `release/*` pull request lands |
 | `trigger-release.yml` | GitHub Release published | Invokes the publish workflow |
-| `workflow-publish.yml` | Reusable (`workflow_dispatch`) | Builds and publishes package to PyPI; invoked by `trigger-release.yml` |
+| `workflow-publish.yml` | Reusable (`workflow_dispatch`) | Builds and publishes the package and the image, and adds the image section to the release notes; invoked by `trigger-release.yml` |

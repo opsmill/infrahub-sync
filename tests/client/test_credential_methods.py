@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import json
 import traceback
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 import httpx
@@ -27,7 +27,7 @@ URL = "https://sync.example.test"
 BEARER = "bearer-value-1"
 TOKEN_VALUE = "  credential-token-canary  "  # noqa: S105 - a canary; its spaces must be kept.
 PASSWORD_VALUE = "credential-password-canary"  # noqa: S105 - a canary that must never be printed.
-NOW = datetime(2026, 11, 20, 12, tzinfo=timezone.utc)
+NOW = datetime(2026, 11, 20, 12, tzinfo=UTC)
 VERSION = {"server_version": "3.0.0", "api_versions": ["v3-unstable"], "stability": "unstable"}
 
 

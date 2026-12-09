@@ -1,7 +1,7 @@
 # 49. Sign-in uses local accounts in the product store, and the environment defines the `admin` account
 
 **Status**: Accepted
-**Date**: 2026-11-18
+**Date**: 2026-11-18, amended 2026-12-07 (see [Amendment, 2026-12-07](#amendment-2026-12-07-an-account-manager-manages-accounts))
 **Source**: `dev/specs/archive/022-local-accounts/spec.md` (decisions D-1 to D-5 and D-9,
 FR-020 to FR-023, Assumptions), `dev/specs/archive/022-local-accounts/research.md` (R2 to R6,
 R9, R10), `dev/specs/archive/022-local-accounts/plan.md` (Risks, Complexity Tracking)
@@ -133,3 +133,22 @@ own token, and to recover access when every other administrator is locked out.
 - **An "initial" password, applied once (`INFRAHUB_SYNC_INITIAL_ADMIN_*`).** Rejected: the
   `admin` account must follow the environment at every start, so that an operator can rotate the
   password and recover access by a restart.
+
+## Amendment, 2026-12-07: an Account Manager manages accounts
+
+[ADR 0066](0066-built-in-roles-grant-the-operations-of-an-account.md) adds four built-in roles, which give management operations to an account that is not an
+administrator. The body above is unchanged and records the decision as it was taken.
+
+- An Account Manager creates ordinary accounts. Disabling, enabling, deleting, unlocking, setting the
+  password, and listing or deleting the API tokens of an account are open to an Account Manager only
+  for an account that is not an administrator, is not their own, and holds nothing that the Account
+  Manager lacks. Role changes follow the next rule instead.
+- An Account Manager grants or revokes a role at once only when they hold that role and the account
+  changed is not their own, whatever other roles that account holds. Any other grant or revoke,
+  including a change to their own roles, becomes a request that an administrator other than the
+  requester and the account changed decides. When an Account Manager set the account's password, a
+  grant waits for a handoff by an administrator if the account would then hold a role that the
+  manager who set its password, or any manager who set it earlier, lacks.
+- Setting the administrator level, deciding a role request and completing a sign-in handoff still
+  need an administrator.
+- Every account except `worker` views and runs syncs without a role.

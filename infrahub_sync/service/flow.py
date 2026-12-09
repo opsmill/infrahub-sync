@@ -13,8 +13,9 @@ import re
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, contextmanager, suppress
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from tempfile import gettempdir
 from typing import Any, Literal, NoReturn
 from uuid import UUID
 
@@ -31,6 +32,13 @@ from prefect.runtime import flow_run as current_flow_run
 from prefect.states import AwaitingRetry, Completed, Failed, State
 from pydantic_core import to_json
 
+from infrahub_sync.adapter_files.declaration import AdapterDeclaration, AdapterDeclarationError
+from infrahub_sync.adapter_files.loading import (
+    AdapterLoadError,
+    AdapterLoadSettings,
+    load_registered_adapter,
+    release_loaded_adapters,
+)
 from infrahub_sync.client.models import RECOVERY_NEXT_ACTIONS, RecoveryAction
 from infrahub_sync.configuration import (
     ConfigurationPackage,
@@ -38,7 +46,12 @@ from infrahub_sync.configuration import (
     RemovedCredentialFormatError,
     parse_stored_configuration_package,
 )
-from infrahub_sync.configuration.capabilities import DestinationSchemaReadError, destination_token
+from infrahub_sync.configuration.capabilities import (
+    PACKAGED_DECLARATIONS,
+    DestinationSchemaReadError,
+    ListedDeclarationSource,
+    destination_token,
+)
 from infrahub_sync.configuration.credential_admission import (
     CREDENTIAL_BLOCKS,
     STAGE_CREDENTIAL_BLOCKS,
@@ -104,9 +117,16 @@ from infrahub_sync.product_store import (
     ScheduleRecord,
     run_apply_progress,
 )
+from infrahub_sync.product_store.adapter_versions import (
+    RegistryDeclarationSource,
+    declaration_of,
+    declarations_of_configuration,
+)
+from infrahub_sync.product_store.claim_proof import current_claim_proof, worker_claim_scope
 from infrahub_sync.product_store.models import BranchReviewKeptCause
 from infrahub_sync.runtime_schema import (
     STAGE_RUNTIME_MODEL_SCOPE,
+    RegisteredSourceClasses,
     RuntimeModelPlan,
     RuntimeModelScope,
     build_runtime_model_plan,
@@ -148,6 +168,7 @@ from .events import (
 )
 from .failure_cause import (
     FAILURE_RECORD_KEYS,
+    adapter_load_details,
     apply_progress,
     failure_class,
     failure_record,
@@ -164,8 +185,11 @@ from .run_artifact import publish_run_artifact
 from .schedule_admission import EarlierProposedChangesUnreadableError, admit_scheduled_start
 from .scratch import StageScratch, stage_scratch
 from .service import PLAN_ARTIFACT_ID, PLAN_REPORT_KEY
-from .settings import CredentialSettingsError, approval_required
+from .settings import (
+    CredentialSettingsError,
+)
 from .storage import service_guard_secrets, service_guard_session, service_product_projection
+from .worker_install import adapter_load_settings, with_stored_source_install
 
 logger = structlog.get_logger(__name__)
 _REGISTERED_VERSION_UNAVAILABLE = "registered configuration version is unavailable"
@@ -190,7 +214,7 @@ DESTINATION_RECHECK_SECONDS = 60
 # The schema read reasons of a destination that does not answer yet: no connection, a server
 # error or no answer in time. A refused token or a missing branch does not wait.
 _NOT_READY_REASONS = frozenset({"timeout", "unreachable"})
-_REGISTERED_PLAN_CHECKSUM_MISMATCH = "registered saved plan checksum does not match the approved expected_checksum"
+_REGISTERED_PLAN_CHECKSUM_MISMATCH = "registered saved plan checksum does not match the reviewed expected_checksum"
 _WORKER_BINDING_PARAMETERS_INVALID = "service worker configuration binding parameters must all be present"
 # The one refusal of a run that names no registered configuration, whichever stage it asks for
 # and whether the worker parameters or the stored run lack the binding.
@@ -215,10 +239,14 @@ _WORKER_EXECUTION_ID_INVALID = "service worker execution identity is invalid"
 _WORKER_EXECUTION_IDENTITY_UNAVAILABLE = "service worker execution identity is unavailable"
 _WORKER_EXECUTION_WRITEBACK_REFUSED = "service worker execution writeback was refused"
 _WORKER_PAGE_SIZE = 200
-# A registered run resolves both adapters from installed code and reads nothing from a
-# filesystem, so its runtime instance names no generated-code root. Empty is the value
+# A registered run takes its source classes from its adapter file, or from the Sync package for
+# the Infrahub adapter, and reads no generated code, so its runtime instance names no
+# generated-code root. Empty is the value
 # `import_adapter` already reads as "there is no such root", not a placeholder path.
 _NO_CONFIGURATION_DIRECTORY = ""
+# The declarations that this module gives to each reader of adapter facts: the ones stored in the
+# Sync package. This module is an entry point, so it names the source; no reader names one.
+_DECLARATIONS = PACKAGED_DECLARATIONS
 # The stages the managed write scope covers. A read stage has nothing to be uncertain
 # about, so it keeps its own deliberate handling where the two differ.
 _WRITE_STAGES = ("apply", "sync", "resume")
@@ -420,9 +448,9 @@ def _verify_registered_apply(
 ) -> PlanManifest:
     """Verify a retained artifact before the apply path can construct a destination.
 
-    Returns the verified manifest. Its `plan_checksum` must already be the operator's
-    approved value, which is the same value the later `PlanApplier` read is given: one
-    approval gates both reads, so bytes swapped between them cannot reach the write loop.
+    Returns the verified manifest. Its `plan_checksum` must already be the checksum the
+    operator reviewed, which is the same value the later `PlanApplier` read is given: one
+    checksum gates both reads, so bytes swapped between them cannot reach the write loop.
     """
     artifact = read_plan_artifact_bytes(resolve_run_directory(instance.name, run_id, base_directory=base_directory))
     failures = verify_plan(artifact=artifact, run_id=run_id, config_version=resolve_config_version(instance))
@@ -585,7 +613,7 @@ def _prefect_flow_run_id() -> str:
     return flow_run_id
 
 
-def _claim_current_execution(projection: ProductProjection, run_id: str) -> tuple[str, str]:
+def _claim_current_execution(projection: ProductProjection, run_id: str, stage: ServiceStage) -> tuple[str, str]:
     """Claim this Prefect execution before any configuration or adapter work begins."""
     worker_id = _canonical_uuid(os.environ.get("PREFECT__WORKER_ID"))
     flow_run_id = _prefect_flow_run_id()
@@ -598,6 +626,8 @@ def _claim_current_execution(projection: ProductProjection, run_id: str) -> tupl
         flow_run_id,
         worker_id=worker_id,
         admission_ttl_seconds=admission_ttl_seconds,
+        expected_stage=stage,
+        proof=current_claim_proof(),
     ):
         raise ExecutionClaimRefusedError(run_id)
     return flow_run_id, worker_id
@@ -605,7 +635,7 @@ def _claim_current_execution(projection: ProductProjection, run_id: str) -> tupl
 
 def _now() -> datetime:
     """Return the current time in UTC; the one clock of a scheduled start, which tests replace (research R14)."""
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 @dataclass(frozen=True)
@@ -731,6 +761,7 @@ class _Execution:  # pylint: disable=too-many-instance-attributes
     package_checksum: str | None
     branch: str | None
     confirm_writes: bool
+    schedule_operation: Literal["plan", "sync"] | None = None
     branch_review: _BranchReview | None = None
     scheduled: _ScheduledRun | None = None
 
@@ -785,7 +816,7 @@ def _admit_scheduled_flow_run(
             f"flow run {flow_run_id} names schedule {schedule_id} but no Prefect schedule created it; "
             "a scheduled run starts only from its schedule",
         )
-    start = facts.expected_start_time.astimezone(timezone.utc)
+    start = facts.expected_start_time.astimezone(UTC)
     now = _now()
     try:
         admission = admit_scheduled_start(
@@ -859,9 +890,10 @@ def _admit_scheduled_flow_run(
         # A run that writes to the default branch passes no branch, as a `sync` of a person
         # that names none; a run with branch review writes to its derived branch.
         branch=run.destination_branch if admission.branch_review else None,
-        confirm_writes=True,
+        confirm_writes=run.operation == "sync",
+        schedule_operation="plan" if run.operation == "plan" else "sync",
         branch_review=review,
-        scheduled=_ScheduledRun(confirm_left_out=admission.confirm_left_out),
+        scheduled=_ScheduledRun(confirm_left_out=admission.confirm_left_out) if run.operation == "sync" else None,
     )
 
 
@@ -876,11 +908,9 @@ def _destination_not_ready(
     cannot be reached, answers with a server error or does not answer in time makes the start
     wait. The start waits only while it can still run one recheck later, within its late-start
     duration; after that the start runs, and its run records the destination failure. A schedule
-    that is not active, a schedule that the admission stops because it writes to the default
-    branch while approval is required (or the approval setting cannot be read), and any other
-    failure, wait for nothing: the admission decides.
+    that is not active, and any other failure, wait for nothing: the admission decides.
     """
-    if schedule.state != "active" or _stopped_by_approval(schedule):
+    if schedule.state != "active":
         return None
     last_wait = start + timedelta(seconds=schedule.start_late_by_at_most_seconds - DESTINATION_RECHECK_SECONDS)
     if now > last_wait:
@@ -892,32 +922,18 @@ def _destination_not_ready(
         package = parse_stored_configuration_package(stored.declared_content).package
         branch = effective_destination_branch(package.configuration.destination.settings, None)
         if package.configuration.destination.credential is None:
-            runtime_schema_worker.read_destination_schema_snapshot(package, branch)
+            runtime_schema_worker.read_destination_schema_snapshot(package, branch, declarations=_DECLARATIONS)
         else:
             # No run exists yet, so the Sync API releases no value (spec 027, FR-004). The read
             # goes without a token: it still shows whether the destination answers, and a
             # refusal for the missing token is no reason to wait.
             with destination_token(None):
-                runtime_schema_worker.read_destination_schema_snapshot(package, branch)
+                runtime_schema_worker.read_destination_schema_snapshot(package, branch, declarations=_DECLARATIONS)
     except DestinationSchemaReadError as exc:
         return exc.reason if exc.reason in _NOT_READY_REASONS else None
     except (ConfigurationPackageParseError, RuntimeSchemaError):
         return None
     return None
-
-
-def _stopped_by_approval(schedule: ScheduleRecord) -> bool:
-    """Whether the admission stops this schedule, or creates no run, because of the approval setting.
-
-    A schedule that writes to the default branch while approval is required is stopped, and a
-    value of the setting that is not accepted creates no run: neither waits for its destination.
-    """
-    if schedule.write_target != "default-branch":
-        return False
-    try:
-        return approval_required()
-    except ValueError:
-        return True
 
 
 def _schedule_package(projection: ProductProjection, schedule: ScheduleRecord) -> ConfigurationPackage:
@@ -948,7 +964,10 @@ def _destination_settings(projection: ProductProjection, schedule: ScheduleRecor
         # the Sync API for the states and never calls this function for such a destination.
         raise EarlierProposedChangesUnreadableError(_CREDENTIAL_UNAVAILABLE)
     instance = resolve_runtime_instance(
-        package, directory=_NO_CONFIGURATION_DIRECTORY, resolve_source_credentials=False
+        package,
+        directory=_NO_CONFIGURATION_DIRECTORY,
+        resolve_source_credentials=False,
+        declarations=_DECLARATIONS,
     )
     return instance.destination.settings or {}
 
@@ -1007,9 +1026,72 @@ def _earlier_proposed_changes_reader(
             CredentialUnavailableError,
             CredentialSettingsError,
         ) as exc:
-            raise EarlierProposedChangesUnreadableError(failure_class(exc)) from exc
+            raise EarlierProposedChangesUnreadableError(failure_class(exc, declarations=_DECLARATIONS)) from exc
 
     return read
+
+
+@contextmanager
+def _loaded_adapters_released() -> Iterator[None]:
+    """Release what the loading step of the stage left in this process, however the stage ends."""
+    try:
+        yield
+    finally:
+        release_loaded_adapters()
+
+
+def _adapter_load_settings() -> AdapterLoadSettings:
+    """Return the deployment settings of the loading step of a run, read from the environment.
+
+    Raises:
+        AdapterSettingsError: a variable holds a value that is not accepted.
+    """
+    return adapter_load_settings()
+
+
+def _settings_for_run(run_id: str, credentials: _RunCredentials | None) -> AdapterLoadSettings:
+    """Return the loading settings of a stage, with the install of a version from its stored source (T241).
+
+    A worker installs a version that it does not hold from the stored source in the product store
+    and from its own package indexes (``INFRAHUB_SYNC_RUNTIME_INDEX_URL``, T239); no run reaches Git
+    (FR-030). A stage with no claimed execution installs nothing.
+
+    The package index settings are read when a run installs a version: a setting that is not
+    accepted fails that install (``AdapterSettingsError``, an ordinary failure), and a run whose
+    version is ready reads none.
+    """
+    del run_id
+    settings = _adapter_load_settings()
+    if credentials is None:
+        return settings
+    return with_stored_source_install(settings)
+
+
+def _declarations_of_run(projection: ProductProjection, source_name: str, run_id: str) -> RegistryDeclarationSource:
+    """Return the declarations that a stage of a run reads its settings with, or refuse an unreadable one.
+
+    Raises:
+        AdapterLoadError: ``adapter-declaration-unreadable`` (FR-030e), as the loading step refuses
+            it: the stored declaration of the adapter version cannot be read. The error names the
+            adapter version that the run recorded, or else the active version, and holds no field
+            and no value of the document.
+    """
+    try:
+        return declarations_of_configuration(projection, source_name, run_id=run_id, fallback=_DECLARATIONS)
+    except (ValueError, TypeError):
+        # `AdapterDeclarationError` is a `ValueError`; a stored document that is not a mapping
+        # gives a `TypeError` or a `ValueError`.
+        used = projection.read_run_adapter_use(run_id)
+        if used is not None and used.adapter_name == source_name:
+            version: str | None = used.adapter_version
+        else:
+            active = projection.read_active_version(source_name)
+            version = None if active is None else active.adapter_version
+        raise AdapterLoadError(
+            "adapter-declaration-unreadable",  # noqa: EM101 - the cause code of the error, not its message.
+            adapter_name=source_name,
+            adapter_version=version,
+        ) from None
 
 
 def _worker_execution_context(
@@ -1022,6 +1104,7 @@ def _worker_execution_context(
     build_models: bool = True,
     model_scope: RuntimeModelScope | None = None,
     credentials: _RunCredentials | None = None,
+    scratch: Path | None = None,
 ) -> tuple[ProductProjection, Any, str]:
     """Load the durable run and resolve the runtime of its registered configuration.
 
@@ -1039,6 +1122,20 @@ def _worker_execution_context(
     all for verify's file checks. `model_scope` asks for a scope the stage does not build by
     itself: verify's destination checks request the destination scope once its file checks
     have passed.
+
+    A `plan` and a `sync`, whose scope is both sides, load the registered adapter file of the
+    source here (spec 031, research R10): after the checksum of the package is verified and
+    before the stored credentials are requested, so a run whose adapter cannot be verified
+    receives no credential value. The file is unpacked below `scratch`, the scratch root of the
+    stage, unless the deployment names another directory. The load happens once in the process:
+    the second call of a `sync` gets the first result. An `apply`, a `resume` and a `verify`
+    load no source adapter. A source that names the Infrahub adapter loads nothing: that adapter is
+    part of Sync. Any other source needs the active version of its adapter; an adapter with no
+    active version is refused with `adapter-not-installed`, because the Sync package holds no
+    source adapter.
+
+    Raises:
+        AdapterLoadError: the run cannot load the adapter version of its configuration.
     """
     stored = projection.lookup_run(run_id)
     if stored.value is None:
@@ -1073,6 +1170,27 @@ def _worker_execution_context(
         # Refused before the request for the stored credentials: a stage that cannot run
         # receives no value, and the Sync API records no release for it.
         raise UnsupportedSyncStoreError
+    # Before the request for the stored credentials: a run whose adapter cannot be verified
+    # receives no credential value (spec 031, FR-027).
+    loaded = None
+    if STAGE_RUNTIME_MODEL_SCOPE.get(stage) == "both":
+        loaded = load_registered_adapter(
+            projection,
+            run_id=run_id,
+            config_id=config_id,
+            registry_version=registry_version,
+            package=package,
+            scratch=scratch if scratch is not None else Path(gettempdir()),
+            settings=_settings_for_run(run_id, credentials),
+            declarations=_DECLARATIONS,
+        )
+    # The declaration of the adapter version that the run recorded (spec 031, research R12).
+    # Before a run records one: the declaration of the active version of the adapter. The
+    # Infrahub adapter and the destination: the declaration of the Sync package. Read before
+    # the request for the stored credentials, as the loading step is: an apply, a resume and a
+    # verify load no adapter file, so this is where they meet a stored declaration that
+    # cannot be read (FR-030e).
+    declarations = _declarations_of_run(projection, package.configuration.source.name, run_id)
     released: dict[str, Mapping[str, Mapping[str, str]]] = {}
     if named_credentials(package, STAGE_CREDENTIAL_BLOCKS.get(stage, CREDENTIAL_BLOCKS)):
         if credentials is None:
@@ -1082,6 +1200,7 @@ def _worker_execution_context(
         package,
         directory=_NO_CONFIGURATION_DIRECTORY,
         resolve_source_credentials=stage not in ("apply", "resume", "verify"),
+        declarations=declarations,
         # Passed only for a configuration that names a stored credential.
         **released,
     )
@@ -1089,7 +1208,16 @@ def _worker_execution_context(
     scope = model_scope if model_scope is not None else STAGE_RUNTIME_MODEL_SCOPE.get(stage)
     if scope is not None and build_models:
         instance._runtime_models = build_runtime_model_plan(
-            package=package, instance=instance, run_branch=run_branch, scope=scope
+            package=package,
+            instance=instance,
+            run_branch=run_branch,
+            scope=scope,
+            declarations=declarations,
+            registered_source=(
+                None
+                if loaded is None
+                else RegisteredSourceClasses(adapter_class=loaded.adapter_class, model_base=loaded.model_base)
+            ),
         )
     return projection, instance, package.configuration.name
 
@@ -1316,6 +1444,7 @@ def _execute_stage(  # pylint: disable=too-many-arguments,too-many-positional-ar
         stage=stage,
         build_models=stage not in _WRITE_STAGES,
         credentials=credentials,
+        scratch=scratch.root,
     )
 
     # Merged, never replaced: the list is the run's redaction registry, and it can already hold
@@ -1349,7 +1478,7 @@ def _execute_stage(  # pylint: disable=too-many-arguments,too-many-positional-ar
         writeback: ExecutionWriteback = ExecutionFinishWriteback(
             phase="planned",
             outcome=outcome,
-            finished_at=datetime.now(timezone.utc),
+            finished_at=datetime.now(UTC),
             summary={"sync_name": sync_name, **summary.model_dump(mode="json")},
             results=result,
         )
@@ -1398,12 +1527,12 @@ def _execute_stage(  # pylint: disable=too-many-arguments,too-many-positional-ar
         # same checks in the same order, and never the plan stage or the source (spec 016
         # FR-010, FR-011, FR-017).
         run_directory = scratch.run_directory(instance.name, run_id)
-        # The plan this apply was approved for, resolved and validated whole before any
+        # The plan whose checksum this apply names, resolved and validated whole before any
         # adapter factory exists. A checkpoint that is absent, oversized, corrupt,
         # digest-mismatched, or another run's refuses here, having contacted nothing.
         rehydrate_plan_checkpoint(projection, run_id, destination=run_directory)
         # Deterministic next, and still outside the guard: a run whose rehydrated artifact
-        # does not match its binding or the operator's approved checksum is refused without
+        # does not match its binding or the checksum the operator reviewed is refused without
         # making another writer wait.
         manifest = _verify_registered_apply(
             instance=instance,
@@ -1423,6 +1552,7 @@ def _execute_stage(  # pylint: disable=too-many-arguments,too-many-positional-ar
                 run_branch=branch,
                 stage=stage,
                 credentials=credentials,
+                scratch=scratch.root,
             )
             _require_planned_schema(run_id=run_id, manifest=manifest, models=instance._runtime_models)
             # Read under the guard, so no other write of this configuration moves it; the same
@@ -1462,13 +1592,13 @@ def _execute_stage(  # pylint: disable=too-many-arguments,too-many-positional-ar
         writeback = ExecutionFinishWriteback(
             phase="applied",
             outcome=outcome,
-            finished_at=datetime.now(timezone.utc),
+            finished_at=datetime.now(UTC),
             summary={"sync_name": sync_name, **{key: applied.summary[key] for key in ACTION_KEYS}},
             results=result,
             baseline=_baseline_writeback(manifest),
         )
     else:
-        # One guard across planning, verification, and the write it approves: a plan
+        # One guard across planning, verification, and the write that follows: a plan
         # generated outside it could go stale behind another writer before being applied.
         with _configuration_write_guard(parameter_binding[0], run_id) as guard:
             ownership = ProvenWriteOwnership(prove=guard.require_ownership, tracker=tracker)
@@ -1481,6 +1611,7 @@ def _execute_stage(  # pylint: disable=too-many-arguments,too-many-positional-ar
                 run_branch=branch,
                 stage=stage,
                 credentials=credentials,
+                scratch=scratch.root,
             )
             run_directory = scratch.run_directory(instance.name, run_id)
             saved = _plan(
@@ -1558,7 +1689,7 @@ def _execute_stage(  # pylint: disable=too-many-arguments,too-many-positional-ar
         writeback = ExecutionFinishWriteback(
             phase="applied",
             outcome=applied.status,
-            finished_at=datetime.now(timezone.utc),
+            finished_at=datetime.now(UTC),
             summary={"sync_name": sync_name, **{key: applied.summary[key] for key in ACTION_KEYS}},
             results=result,
             baseline=_baseline_writeback(verified.manifest),
@@ -1641,7 +1772,7 @@ def _branch_review_stop(
     writeback = ExecutionFinishWriteback(
         phase="applied",
         outcome="no-change",
-        finished_at=datetime.now(timezone.utc),
+        finished_at=datetime.now(UTC),
         summary={"sync_name": sync_name, **dict.fromkeys(ACTION_KEYS, 0)},
         results=result,
     )
@@ -1688,7 +1819,7 @@ def _left_out_stop(
     writeback = ExecutionFinishWriteback(
         phase="planned",
         outcome=LEFT_OUT_STOP_OUTCOME,
-        finished_at=datetime.now(timezone.utc),
+        finished_at=datetime.now(UTC),
         summary={"sync_name": sync_name, **summary_data},
         results=result,
         release_write_admission=True,
@@ -1696,7 +1827,49 @@ def _left_out_stop(
     return result, writeback
 
 
-def _failure_evidence(
+class _DeclarationsWithLoadedAdapter:
+    """The declarations of the Sync package, and the declaration of the adapter version that a run loaded.
+
+    The failure of a run is classified with the declarations of the adapters that the run used
+    (`failure_class`): the request error modules of a registered adapter, such as `pynetbox.` for
+    NetBox, are in its adapter file only, not in the Sync package (spec 031).
+    """
+
+    def __init__(self, loaded: AdapterDeclaration) -> None:
+        self._loaded = loaded
+
+    def get(self, name: str) -> AdapterDeclaration | None:
+        """Return the declaration of the loaded adapter for its name, and the packaged one otherwise."""
+        return self._loaded if name == self._loaded.name else _DECLARATIONS.get(name)
+
+    def names(self) -> tuple[str, ...]:
+        """Return the names of the packaged declarations and of the loaded adapter, sorted."""
+        return tuple(sorted({*_DECLARATIONS.names(), self._loaded.name}))
+
+
+def _failure_declarations(projection: ProductProjection, run_id: str) -> ListedDeclarationSource:
+    """Return the declarations that classify the failure of a run.
+
+    They are the declarations of the Sync package, with the declaration of the adapter version that
+    the run recorded (`run_adapter_uses`) when it loaded one. A run that loaded none, or a stored
+    declaration that cannot be read, gives the declarations of the Sync package alone. A read of
+    the product store that fails gives them too: the failure record is best effort, and this read
+    must not cost the run its record.
+    """
+    try:
+        used = projection.read_run_adapter_use(run_id)
+        version = None if used is None else projection.read_adapter_version(used.adapter_name, used.adapter_version)
+        if version is None:
+            return _DECLARATIONS
+        return _DeclarationsWithLoadedAdapter(declaration_of(version))
+    except AdapterDeclarationError:
+        return _DECLARATIONS
+    except Exception as unexpected:  # noqa: BLE001  # pylint: disable=broad-exception-caught
+        logger.warning("the adapter version of the failed run could not be read (%s)", type(unexpected).__name__)
+        return _DECLARATIONS
+
+
+def _failure_evidence(  # pylint: disable=too-many-arguments
     stage: ServiceStage,
     exc: Exception,
     *,
@@ -1706,6 +1879,7 @@ def _failure_evidence(
     resumable: bool = False,
     active_run_id: str | None = None,
     active_run_ended: bool = False,
+    declarations: ListedDeclarationSource | None = None,
 ) -> dict[str, Any]:
     """Describe one failure, with whatever is known about what it wrote.
 
@@ -1748,9 +1922,14 @@ def _failure_evidence(
     }
     if isinstance(exc, UnsupportedSyncStoreError):
         evidence.update(reason=UNSUPPORTED_STORE_REASON, message=UNSUPPORTED_STORE_MESSAGE)
+    # A run that could not load its registered adapter (spec 031): the cause code, the adapter
+    # name and version, and the code and location of each finding. Never a message of a finding.
+    evidence.update(adapter_load_details(exc))
     evidence.update(operator_cause(exc, secrets))
     if resumable:
-        evidence.update(resumable_next_action(exc, secrets))
+        evidence.update(
+            resumable_next_action(exc, secrets, declarations=_DECLARATIONS if declarations is None else declarations)
+        )
     evidence.update(
         _structured_cause(
             stage,
@@ -1760,6 +1939,7 @@ def _failure_evidence(
             resumable=resumable,
             active_run_id=active_run_id,
             active_run_ended=active_run_ended,
+            declarations=declarations,
         )
     )
     if stage in ("verify", *_SAVED_PLAN_WRITE_STAGES):
@@ -1792,6 +1972,7 @@ def _structured_cause(  # pylint: disable=too-many-arguments
     resumable: bool = False,
     active_run_id: str | None = None,
     active_run_ended: bool = False,
+    declarations: ListedDeclarationSource | None = None,
 ) -> dict[str, Any]:
     """The `failure_record` fields, keeping the cause and next action `operator_cause` recorded.
 
@@ -1804,6 +1985,7 @@ def _structured_cause(  # pylint: disable=too-many-arguments
             stage,
             exc,
             secrets=secrets,
+            declarations=_DECLARATIONS if declarations is None else declarations,
             resumable=resumable,
             active_run_id=active_run_id,
             active_run_ended=active_run_ended,
@@ -1872,7 +2054,7 @@ def _wait_started_at(exc: ApplyGuardContentionError) -> datetime:
     """
     if exc.wait_started_at is not None:
         return exc.wait_started_at
-    return datetime.now(timezone.utc) - timedelta(seconds=MAX_DEADLINE_SECONDS + HOLDER_LOOKUP_TIMEOUT_SECONDS)
+    return datetime.now(UTC) - timedelta(seconds=MAX_DEADLINE_SECONDS + HOLDER_LOOKUP_TIMEOUT_SECONDS)
 
 
 @dataclass(frozen=True)
@@ -1973,6 +2155,7 @@ def _record_failure(  # pylint: disable=too-many-arguments,too-many-positional-a
             resumable=resumable,
             active_run_id=active_run_id,
             active_run_ended=active_run_ended,
+            declarations=_failure_declarations(projection, run_id),
         )
         # The execution that wrote the record: results are merged, so a later execution of the
         # same purpose that never records a failure leaves this record in place (spec 016,
@@ -1999,7 +2182,7 @@ def _record_failure(  # pylint: disable=too-many-arguments,too-many-positional-a
             writeback = ExecutionFinishWriteback(
                 phase=f"{stage}-interrupted" if ambiguous else f"{stage}-failed",
                 outcome=terminal_outcome,
-                finished_at=datetime.now(timezone.utc),
+                finished_at=datetime.now(UTC),
                 summary={**stored.summary, "failed_stage": stage, **partial},
                 results={**stored.results, **results},
             )
@@ -2010,7 +2193,7 @@ def _record_failure(  # pylint: disable=too-many-arguments,too-many-positional-a
             run_id,
             flow_run_id,
             worker_id=worker_id,
-            terminal_at=datetime.now(timezone.utc),
+            terminal_at=datetime.now(UTC),
             terminal_state=terminal_state,
             terminal_outcome=terminal_outcome,
             writeback=writeback,
@@ -2149,7 +2332,7 @@ def service_sync_run(  # pylint: disable=too-many-positional-arguments,too-many-
     confirm_left_out: bool = False,
     schedule_id: str | None = None,
 ) -> dict[str, Any] | State[Any]:
-    """Execute one API-reserved stage, or one scheduled start, and publish its durable product data.
+    """Execute one API-reserved stage or one scheduled start, and publish its durable product data.
 
     `configuration_name` is the configuration's readable name, used only for the run's
     title; the configuration is identified by `config_id`. `confirm_left_out` is the apply
@@ -2187,6 +2370,7 @@ def service_sync_run(  # pylint: disable=too-many-positional-arguments,too-many-
         )
 
 
+@worker_claim_scope()
 def _service_sync_run(  # pylint: disable=too-many-positional-arguments,too-many-locals
     run_id: str | None,
     stage: ServiceStage,
@@ -2217,10 +2401,12 @@ def _service_sync_run(  # pylint: disable=too-many-positional-arguments,too-many
         if not isinstance(admitted, _Execution):
             return _run_again_later(admitted, lines) if admitted.is_scheduled() else admitted
         execution = admitted
+        assert execution.schedule_operation is not None
+        stage = execution.schedule_operation
     else:
         assert run_id is not None
         try:
-            flow_run_id, worker_id = _claim_current_execution(projection, run_id)
+            flow_run_id, worker_id = _claim_current_execution(projection, run_id, stage)
         except ExecutionClaimRefusedError as refused:
             # Put the recovery guidance in the flow run log, where an operator who
             # pressed Retry looks for it, then fail the flow run with a returned state,
@@ -2253,6 +2439,9 @@ def _service_sync_run(  # pylint: disable=too-many-positional-arguments,too-many
         # storage, so nothing here has to survive the stage that created it.
         with (
             stage_scratch(stage) as scratch,
+            # Left before the scratch root is removed: the directory of the adapter file leaves
+            # the import path, also when it is below another directory (spec 031).
+            _loaded_adapters_released(),
             _remote_log_bridge(run_logger, prefect_context=prefect_context, secrets=secrets),
         ):
             result, writeback = _execute_stage(
@@ -2347,7 +2536,7 @@ def _service_sync_run(  # pylint: disable=too-many-positional-arguments,too-many
 
 def proposed_change_title(schedule_name: str, start: datetime) -> str:
     """The title of the proposed change of a scheduled run (contracts/branch-review.md)."""
-    return f"Scheduled sync {schedule_name} {start.astimezone(timezone.utc):%Y-%m-%d %H:%M} UTC"
+    return f"Scheduled sync {schedule_name} {start.astimezone(UTC):%Y-%m-%d %H:%M} UTC"
 
 
 def proposed_change_description(run_id: str, review: _BranchReview) -> str:
@@ -2489,7 +2678,7 @@ def _open_and_replace(  # pylint: disable=too-many-locals
         )
     except _BRANCH_REVIEW_ERRORS as exc:
         proposed_change_id = None
-        failure = failure_class(exc)
+        failure = failure_class(exc, declarations=_DECLARATIONS)
         events.append(
             event(SCHEDULE_PROPOSED_CHANGE_FAILED, "failed", EventDetails(branch=review.branch, cause=failure))
         )
@@ -2498,7 +2687,7 @@ def _open_and_replace(  # pylint: disable=too-many-locals
         # write's verdict or skip the run summary. The failure is recorded as `internal_error`.
         _log_unexpected_branch_review_error(run_id, "open", exc)
         proposed_change_id = None
-        failure = failure_class(exc)
+        failure = failure_class(exc, declarations=_DECLARATIONS)
         events.append(
             event(SCHEDULE_PROPOSED_CHANGE_FAILED, "failed", EventDetails(branch=review.branch, cause=failure))
         )
@@ -2517,7 +2706,7 @@ def _open_and_replace(  # pylint: disable=too-many-locals
                 # branch review errors is logged with its class and recorded as `internal_error`.
                 if not isinstance(exc, _BRANCH_REVIEW_ERRORS):
                     _log_unexpected_branch_review_error(run_id, "replace", exc)
-                failed = failure_class(exc)
+                failed = failure_class(exc, declarations=_DECLARATIONS)
                 failure = failure or failed
                 failed_details = about.model_copy(update={"replaced_run_id": None, "cause": failed})
                 events.append(event(SCHEDULE_PROPOSED_CHANGE_FAILED, "failed", failed_details))
@@ -2633,7 +2822,7 @@ def _commit_success(  # pylint: disable=too-many-arguments
             run_id,
             flow_run_id,
             worker_id=worker_id,
-            terminal_at=datetime.now(timezone.utc),
+            terminal_at=datetime.now(UTC),
             terminal_state="completed",
             terminal_outcome="succeeded",
             writeback=writeback,

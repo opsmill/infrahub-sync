@@ -3,18 +3,17 @@
 from __future__ import annotations
 
 import copy
-import importlib
 import sys
 import types
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
-from types import ModuleType, SimpleNamespace
+from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 
 from infrahub_sync.configuration import ConfigurationPackage, parse_configuration_package
-from infrahub_sync.configuration.capabilities import DestinationSchemaReadError
+from infrahub_sync.configuration.capabilities import PACKAGED_DECLARATIONS, DestinationSchemaReadError
 from infrahub_sync.execution import RunResult, redaction_scope
 from infrahub_sync.plan.models import PlanManifest
 from infrahub_sync.plan.review import SavedPlan
@@ -32,7 +31,10 @@ from infrahub_sync.runtime_schema import (
 from infrahub_sync.runtime_schema import worker as worker_module
 from infrahub_sync.utils import get_potenda_from_instance
 from tests.configuration.validation_packages import DESTINATION_CREDENTIAL, credential_package_data
-from tests.runtime_schema.installed_distribution import install_distribution
+from tests.runtime_schema.override_refusals import (
+    assert_registration_refuses_the_override,
+    assert_run_start_refuses_the_override,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -47,6 +49,9 @@ from infrahub_sync.plan.ownership import WriteDispatchTracker
 from infrahub_sync.service import flow as service_flow
 from infrahub_sync.service.scratch import stage_scratch
 from tests.service.execution_fixtures import bind_granting_guard, serve_released_credentials
+
+# NetBox is only the example source here; the loading step is not under test (tests/conftest.py).
+pytestmark = pytest.mark.usefixtures("netbox_runs_without_adapter_row")
 
 _SNAPSHOT: dict[str, Any] = {
     "BuiltinTag": {
@@ -98,7 +103,7 @@ class _SnapshotSpy:
         self.snapshot = _SNAPSHOT if snapshot is None else snapshot
         self.branches: list[str] = []
 
-    def __call__(self, package: ConfigurationPackage, branch: str) -> dict[str, Any]:
+    def __call__(self, package: ConfigurationPackage, branch: str, **_declarations: object) -> dict[str, Any]:
         del package
         self.branches.append(branch)
         return self.snapshot
@@ -130,30 +135,23 @@ def _run_credentials(run_id: str) -> Any:  # noqa: ANN401 - the holder of the fl
 
 
 @pytest.fixture(name="netbox_driver", autouse=True)
-def _netbox_driver(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
-    """Make the NetBox adapter importable without its optional driver installed."""
-    import infrahub_sync.adapters as adapters_package
+def _netbox_driver(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Give the NetBox adapter of its project a stand-in driver: `pynetbox` is not in the Sync environment.
 
+    The fixture `netbox_runs_without_adapter_row` imports the module of the project again when the
+    driver of `sys.modules` is not the one that the module bound.
+    """
     driver = cast("Any", types.ModuleType("pynetbox"))
     driver.api = lambda *_args, **_kwargs: types.SimpleNamespace()
     monkeypatch.setitem(sys.modules, "pynetbox", driver)
-    previous = sys.modules.pop("infrahub_sync.adapters.netbox", None)
-    missing = object()
-    previous_attribute = vars(adapters_package).get("netbox", missing)
-    yield
-    sys.modules.pop("infrahub_sync.adapters.netbox", None)
-    if previous is not None:
-        sys.modules["infrahub_sync.adapters.netbox"] = previous
-    if previous_attribute is missing:
-        vars(adapters_package).pop("netbox", None)
-    else:
-        vars(adapters_package)["netbox"] = previous_attribute
 
 
 def _instance(package: ConfigurationPackage, tmp_path: Path) -> SyncInstance:
     from infrahub_sync.configuration.runtime import resolve_runtime_instance
 
-    return resolve_runtime_instance(package, directory=str(tmp_path), released=_RELEASED)
+    return resolve_runtime_instance(
+        package, directory=str(tmp_path), released=_RELEASED, declarations=PACKAGED_DECLARATIONS
+    )
 
 
 def _plan(
@@ -164,7 +162,11 @@ def _plan(
     scope: RuntimeModelScope = "both",
 ) -> RuntimeModelPlan:
     return build_runtime_model_plan(
-        package=package, instance=_instance(package, tmp_path), run_branch=run_branch, scope=scope
+        package=package,
+        instance=_instance(package, tmp_path),
+        run_branch=run_branch,
+        scope=scope,
+        declarations=PACKAGED_DECLARATIONS,
     )
 
 
@@ -361,25 +363,25 @@ def test_a_saved_plan_apply_builds_no_source_requirements(spy: _SnapshotSpy) -> 
 
 
 def _recording_resolution(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, str]]:
-    """Record every installed-resolution call in order, passing each one through.
+    """Record every class resolution of the plan in order, passing each one through.
 
     Recording rather than refusing: the destination is resolved first, so a resolver that
     always raises reports the destination call as though it were the source.
     """
     calls: list[tuple[str, str]] = []
-    resolve_adapter = worker_module.resolve_installed_adapter_class
-    resolve_base = worker_module.resolve_installed_model_base
+    destination_classes = worker_module._registered_destination_classes
+    source_classes = worker_module._source_classes_of_sync
 
-    def _adapter(adapter: SyncAdapter) -> type:
-        calls.append(("adapter_class", adapter.name))
-        return resolve_adapter(adapter)
+    def _destination(adapter: SyncAdapter) -> tuple[type, type]:
+        calls.append(("destination", adapter.name))
+        return destination_classes(adapter)
 
-    def _base(adapter: SyncAdapter) -> type:
-        calls.append(("model_base", adapter.name))
-        return resolve_base(adapter)
+    def _source(adapter: SyncAdapter) -> tuple[type, type]:
+        calls.append(("source", adapter.name))
+        return source_classes(adapter)
 
-    monkeypatch.setattr(worker_module, "resolve_installed_adapter_class", _adapter)
-    monkeypatch.setattr(worker_module, "resolve_installed_model_base", _base)
+    monkeypatch.setattr(worker_module, "_registered_destination_classes", _destination)
+    monkeypatch.setattr(worker_module, "_source_classes_of_sync", _source)
     return calls
 
 
@@ -391,7 +393,7 @@ def test_an_apply_scoped_plan_resolves_only_destination_requirements(
     plan = _plan(_package(), tmp_path, scope="destination")
 
     assert plan.source is None
-    assert calls == [("adapter_class", "infrahub"), ("model_base", "infrahub")]
+    assert calls == [("destination", "infrahub")]
     assert spy.branches == ["main"]
 
 
@@ -403,12 +405,7 @@ def test_a_two_sided_plan_resolves_both_sides_so_the_oracle_can_tell_them_apart(
 
     _plan(_package(), tmp_path, scope="both")
 
-    assert calls == [
-        ("adapter_class", "infrahub"),
-        ("model_base", "infrahub"),
-        ("adapter_class", "netbox"),
-        ("model_base", "netbox"),
-    ]
+    assert calls == [("destination", "infrahub"), ("source", "netbox")]
     assert spy.branches == ["main"]
 
 
@@ -468,77 +465,61 @@ def test_a_non_infrahub_destination_refuses_before_any_schema_read(spy: _Snapsho
     assert spy.branches == []
 
 
-@pytest.mark.parametrize("declare_class", [False, True], ids=["module", "module-and-class"])
-def test_an_installed_dotted_source_with_an_infrahub_destination_may_execute(
-    spy: _SnapshotSpy, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, declare_class: bool
+@pytest.mark.parametrize(
+    "source_adapter",
+    [
+        pytest.param("workerpkg.adapter", id="dotted-module"),
+        pytest.param("workerpkg.adapter:WheelAdapter", id="dotted-module-and-class"),
+        pytest.param("installed_source_entry_point", id="entry-point"),
+    ],
+)
+def test_a_source_adapter_override_is_refused_at_registration_and_at_run_start(
+    spy: _SnapshotSpy, tmp_path: Path, source_adapter: str
 ) -> None:
-    # Admitted, not qualified. The source is laid out and claimed the way an install lays
-    # it out, because registered admission binds the dotted origin to a shipped file.
-    dotted = install_distribution(
-        monkeypatch, site_packages=tmp_path / "site-packages", package="workerpkg", module="adapter"
-    )
-    content = _package_content()
-    content["configuration"]["source"]["adapter"] = f"{dotted}:WheelAdapter" if declare_class else dotted
+    """The installed dotted source and the entry-point source of earlier releases (spec 031, FR-024a).
 
-    plan = _plan(parse_configuration_package(content), tmp_path)
-
-    module = importlib.import_module(dotted)
-    assert plan.source is not None
-    assert plan.source.adapter_class is module.WheelAdapter
-    assert set(plan.source.models) == {"BuiltinTag", "LocationSite"}
-    assert issubclass(plan.source.models["BuiltinTag"], module.WheelModel)
-    assert spy.branches == ["main"]
-
-
-def test_an_entry_point_source_with_an_infrahub_destination_may_execute(
-    spy: _SnapshotSpy, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    from tests.runtime_schema.installed_source_adapter import InstalledSourceAdapter, InstalledSourceModel
-
-    module = importlib.import_module("tests.runtime_schema.installed_source_adapter")
-    monkeypatch.setattr(
-        "infrahub_sync.plugin_loader.is_installed_distribution_module", lambda name: name == module.__name__
-    )
-    monkeypatch.setattr(
-        "infrahub_sync.plugin_loader.module_origin_is_admitted",
-        lambda loaded, name: loaded is module and name == module.__name__,
-    )
-    monkeypatch.setattr(
-        "infrahub_sync.plugin_loader.entry_points",
-        lambda: _EntryPoints("installed_source_entry_point", module),
-    )
-    content = _package_content()
-    content["configuration"]["source"]["adapter"] = "installed_source_entry_point"
-
-    plan = _plan(parse_configuration_package(content), tmp_path)
-
-    assert plan.source is not None
-    assert plan.source.adapter_class is InstalledSourceAdapter
-    assert issubclass(plan.source.models["BuiltinTag"], InstalledSourceModel)
-    assert spy.branches == ["main"]
-
-
-class _EntryPoints:
-    """The packaging metadata one installed plugin distribution would publish.
-
-    A real distribution points its ``infrahub_sync.adapters`` entry at the module, which
-    is what lets one entry serve both the adapter class and the model base.
+    A registered run loads the registered adapter file of its configuration. The test of that
+    route, with the adapter file of the test adapter, is `tests/service/test_flow_adapter_loading.py`.
     """
+    content = _package_content()
+    content["configuration"]["source"]["adapter"] = source_adapter
+    package = parse_configuration_package(content)
 
-    def __init__(self, name: str, target: ModuleType) -> None:
-        self._name = name
-        self._target = target
+    assert_registration_refuses_the_override(package)
+    assert_run_start_refuses_the_override(package, tmp_path)
+    # Refused before the destination schema is read.
+    assert spy.branches == []
 
-    def select(self, *, group: str, name: str) -> tuple[object, ...]:
-        if group != "infrahub_sync.adapters" or name != self._name:
-            return ()
-        return (SimpleNamespace(name=self._name, module=self._target.__name__, load=lambda: self._target),)
+
+def test_the_worker_refuses_a_stored_version_that_sets_source_adapter_before_any_schema_read(
+    spy: _SnapshotSpy, tmp_path: Path
+) -> None:
+    """The same refusal through the context of a stage, with the reads that the worker performs."""
+    from infrahub_sync.adapter_files.loading import AdapterLoadError
+
+    content = _package_content()
+    content["configuration"]["source"]["adapter"] = "workerpkg.adapter:WheelAdapter"
+    package = parse_configuration_package(content)
+    binding = ("cfg-override", 1, package.checksum())
+
+    with pytest.raises(AdapterLoadError) as refused:
+        service_flow._worker_execution_context(
+            "run-override",
+            binding,
+            projection=cast("Any", _StubProjection(package, binding)),
+            run_branch=None,
+            stage="plan",
+            scratch=tmp_path,
+        )
+
+    assert refused.value.code == "adapter-override-not-supported"
+    assert spy.branches == []
 
 
 def test_a_failed_schema_read_becomes_a_typed_failure_carrying_only_its_reason(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    def _refuse(package: ConfigurationPackage, branch: str) -> dict[str, Any]:
+    def _refuse(package: ConfigurationPackage, branch: str, **_declarations: object) -> dict[str, Any]:
         del package, branch
         msg = "third-party text with infrahub-worker-canary inside"
         raise DestinationSchemaReadError(msg, reason="timeout")
@@ -690,10 +671,27 @@ class _StubProjection:
                 registry_version=self._binding[1],
                 package_checksum=self._binding[2],
                 actor="owner",
-                started_at=datetime.now(timezone.utc),
+                started_at=datetime.now(UTC),
                 phase="reserved",
             )
         )
+
+    def read_active_version(self, adapter_name: str) -> None:  # noqa: PLR6301 - a method of the projection
+        """The adapter has no active version: the worker reads the declarations of the Sync package."""
+        del adapter_name
+
+    def has_registered_adapter_version(self, adapter_name: str) -> bool:  # noqa: PLR6301 - a method of the projection
+        """The adapter has no registered version."""
+        del adapter_name
+        return False
+
+    def read_run_adapter_use(self, run_id: str) -> None:  # noqa: PLR6301 - a method of the projection
+        """The run recorded no adapter version."""
+        del run_id
+
+    def read_pending_installs(self) -> tuple[()]:  # noqa: PLR6301 - a method of the projection
+        """No start left an install of the adapter pending (FR-097, T267): the adapter is not installed."""
+        return ()
 
     def lookup_configuration_version(self, config_id: str, registry_version: int) -> LookupResult[ConfigurationVersion]:
         assert self._binding is not None
@@ -703,6 +701,28 @@ class _StubProjection:
                 registry_version=registry_version,
                 package_checksum=self._binding[2],
                 declared_content=self._package.model_dump(mode="json"),
-                created_at=datetime.now(timezone.utc),
+                created_at=datetime.now(UTC),
             )
         )
+
+
+@pytest.mark.parametrize(("name", "classes"), [("infrahub", ("InfrahubAdapter", "InfrahubModel"))])
+def test_a_source_of_the_sync_package_takes_its_classes_from_the_sync_package(
+    name: str, classes: tuple[str, str]
+) -> None:
+    """`infrahub` is part of Sync (spec 031, FR-022b): no adapter is loaded for it."""
+    from infrahub_sync import SyncAdapter
+
+    adapter_class, model_base = worker_module._source_classes_of_sync(SyncAdapter(name=name, settings={}))
+
+    assert (adapter_class.__name__, model_base.__name__) == classes
+    assert adapter_class.__module__ == f"infrahub_sync.adapters.{name}"
+
+
+@pytest.mark.parametrize("name", ["aci", "webex", "peeringmanager", "genericrestapi"])
+def test_a_source_outside_the_sync_package_has_no_class_of_the_sync_package(name: str) -> None:
+    from infrahub_sync import SyncAdapter
+    from infrahub_sync.runtime_schema import UnsupportedSourceAdapterError
+
+    with pytest.raises(UnsupportedSourceAdapterError):
+        worker_module._source_classes_of_sync(SyncAdapter(name=name, settings={}))

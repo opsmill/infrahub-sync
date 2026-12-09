@@ -106,9 +106,6 @@ The task does not print a token or a password that you set.
 If the local NetBox already existed, the task keeps its data and prints the command that loads
 the `demo` dataset into it.
 
-The development stack starts with plan approval off (`REQUIRE_APPROVAL`), so you can apply a plan
-you reviewed without an approval step.
-
 ## Prepare a Sync service you already run
 
 `infrahub-sync demo prepare netbox` is the command that `dev.demo` runs on your machine. Run it against
@@ -128,6 +125,13 @@ three steps and never plans or applies:
 
 Use an Infrahub that holds no other schema. When the Infrahub schema conflicts with the
 destination schema, the command stops, names the conflict, and registers nothing.
+
+The Sync API must hold an active version of the NetBox adapter: the NetBox adapter is not part of
+the Sync package or the Sync image. An Adapter Manager or an administrator installs a version from an adapter source with
+`infrahub-sync adapters install`, which makes it active. `infrahub-sync adapters list` shows the active version. Without
+one, the Sync API refuses the registration of the NetBox configuration with the finding
+`missing-adapter`. See [NetBox adapter](../adapters/netbox.mdx#requirements) and
+[Manage adapter versions](../adapters/managing-adapters.mdx).
 
 1. As an administrator, store the NetBox and Infrahub tokens in the Sync API, as the stored
    credentials `netbox-token` and `infrahub-token`. The NetBox configuration names them. Each

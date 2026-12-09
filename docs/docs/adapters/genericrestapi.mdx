@@ -10,6 +10,12 @@ In a [configuration package](../configuration-package.mdx), name `genericrestapi
 
 The worker gets the values of the stored credential that the block names from the Sync API for each run. For a registered package, it reads no token, username or password from its environment, and address variables do not replace the declared URLs. The environment variables on this page apply only to direct adapter use. See [Credentials](./choosing-an-adapter.mdx#credentials).
 
+## Requirements
+
+The `genericrestapi` adapter is an adapter project of its own, in [`adapters/genericrestapi/`](https://github.com/opsmill/infrahub-sync-adapters/tree/001-adapters-workspace/adapters/genericrestapi) of the `opsmill/infrahub-sync-adapters` repository. It left the Sync package. The adapter has no vendor client: it sends its requests with the shared REST client of the Sync package and with `requests`, which Sync provides. The Device42, LibreNMS, Observium and PeeringDB pages use this adapter.
+
+The Sync image carries no `genericrestapi` adapter. An Adapter Manager or an administrator installs a version from Git, as [Manage adapter versions](./managing-adapters.mdx#install-an-adapter-version) describes. Without an active version, the Sync API refuses to register a configuration whose source names `genericrestapi`, with the finding `missing-adapter`, and runs are refused with `adapter-not-installed`. The [Peering Manager](./peering-manager.mdx) and [Webex](./webex.mdx) adapters subclass the classes of this adapter, and their projects name it as a dependency.
+
 ## Sync directions supported
 
 - REST API source → Infrahub
@@ -55,7 +61,7 @@ configuration:
           static: "Network Device"
 ```
 
-An administrator creates both credentials before the package is registered. Each command asks for the token and does not echo it:
+A Credential Manager or an administrator creates both credentials before the package is registered. Each command asks for the token and does not echo it:
 
 ```bash
 infrahub-sync credentials create rest-api-token
@@ -176,4 +182,4 @@ The [LibreNMS](./librenms.mdx), [Observium](./observium.mdx), [Device42](./devic
 
 ## For adapter developers
 
-The Peering Manager adapter extends this adapter's classes. To write an adapter for the repository, see [Adding an adapter](../development/guides/adding-an-adapter.md). A registered package must name a bundled adapter; see [Local adapters](./local-adapters.mdx).
+The Peering Manager adapter extends this adapter's classes. To write an adapter for the repository, see [Adding an adapter](../development/guides/adding-an-adapter.md). Sync provides only the `infrahub` adapter. Every other source, `genericrestapi` included, needs an active adapter version in the Sync API. See [Local adapters](./local-adapters.mdx).

@@ -17,7 +17,6 @@ pytest.importorskip("prefect")
 from infrahub_sync.client.models import (
     REASON_MAX_LENGTH,
     ApplyRunRequest,
-    ApproveRunRequest,
     CancelRunRequest,
     ConfigMutationRequest,
     CreateRunRequest,
@@ -58,10 +57,9 @@ _RUN_ROUTES: list[tuple[str, dict[str, Any]]] = [
     (f"/runs/{_RUN_ID}/verify", {}),
     (f"/runs/{_RUN_ID}/apply", {"expected_checksum": _CHECKSUM, "confirm_writes": True}),
     (f"/runs/{_RUN_ID}/resume", {"expected_checksum": _CHECKSUM, "confirm_writes": True}),
-    (f"/runs/{_RUN_ID}/approve", {"expected_checksum": _CHECKSUM}),
     (f"/runs/{_RUN_ID}/cancel", {}),
 ]
-_RUN_ROUTE_IDS = ["create", "verify", "apply", "resume", "approve", "cancel"]
+_RUN_ROUTE_IDS = ["create", "verify", "apply", "resume", "cancel"]
 
 
 @pytest.fixture(name="api")
@@ -233,7 +231,7 @@ def test_a_reason_of_512_characters_is_accepted_and_recorded(api: AccountApi) ->
 
 @pytest.mark.parametrize(
     "model",
-    [CreateRunRequest, VerifyRunRequest, ApplyRunRequest, ApproveRunRequest, CancelRunRequest, ResumeRunRequest],
+    [CreateRunRequest, VerifyRunRequest, ApplyRunRequest, CancelRunRequest, ResumeRunRequest],
 )
 def test_every_run_request_of_the_client_limits_its_reason_to_512_characters(model: type[BaseModel]) -> None:
     reason = model.model_json_schema()["properties"]["reason"]["anyOf"][0]

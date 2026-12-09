@@ -48,13 +48,14 @@ not.
 
 The `code` is the stable part of a finding. The message wording and the printed layout may
 change; the code will not. Four enumerations are emitted: the declared-content core's
-twelve error codes below, the three stored credential codes, the nine destination-schema codes
+thirteen error codes below, the three stored credential codes, the nine destination-schema codes
 (emitted only when `validate` is given an explicit destination-schema opt-in), and the
 three warning-channel codes. When two checks of the declared-content core reach the same
 pointer, the first to judge it is the one that reports.
 
 | Code | What it means | Where it points |
 | ---- | ------------- | --------------- |
+| `adapter-override-not-supported` | The source sets `adapter`, which named the Python code of the adapter. Sync selects the adapter by `name`, using its built-in implementation or its active adapter file. A registration and `configs check` refuse the package. A configuration version that was registered with the setting stays readable and reports this finding. Register a configuration version without `adapter`. | `/configuration/<role>/adapter` |
 | `adapter-role-mismatch` | The adapter named for this role cannot serve it — most often a source-only adapter declared as the destination. | `/configuration/source` or `/configuration/destination` |
 | `adapter-validator-finding` | The adapter's own configuration check failed, or handed back something unusable. Nothing the adapter said is carried into the message, so read the adapter's own findings for detail. | `/configuration/<role>` |
 | `credential-not-used` | The block names a stored credential with `credential`, but its adapter and `auth_method` use none, for example `auth_method: none`. Remove `credential`. | `/configuration/<role>/credential` |
@@ -80,7 +81,7 @@ by these checks. Parsing refuses it first, with the reason `credential-format-re
 Every `validate` call, and every registration, also checks the stored credential that each
 block names. The check reads the names of the fields that the credential holds, never a value.
 All three carry an `error` severity. The requests that start a plan, a sync, a verify, an
-apply, an approval or a resume run the same check and refuse with HTTP 422 and the same code.
+apply or a resume run the same check and refuse with HTTP 422 and the same code.
 
 | Code | What it means | Where it points |
 | ---- | ------------- | --------------- |
@@ -210,12 +211,11 @@ transition that clears it is a `resume` execution that ends `succeeded`: the sto
 A resume is admitted through its own `resume_admissions` row; the run's `write_admissions`
 row is kept.
 
-A run holds at most one approval: the actor who approved the plan, the time, the approved plan
-checksum and an optional reason (`approved_by`, `approved_at`, `approved_checksum` and
-`approval_reason`). The store writes it once, in the transaction that completes the `approve`
-request, and never changes it. Withdrawing the plan sets the run's phase to `cancelled` and keeps
-the approval. The run resource returns it as `approval`; see
-[Approve the reviewed plan](./sync-http-api.mdx#approve-the-reviewed-plan).
+`product_runs` has no approval columns: plan approval is removed
+([ADR 0071](https://github.com/opsmill/infrahub-sync/blob/feature/v3-develop/dev/adr/0071-plan-approval-is-removed.md)).
+The service refuses to start on a product database whose `product_runs` table still holds
+`approved_by`, `approved_at`, `approved_checksum` or `approval_reason`, because an earlier build
+created it. Replace that database with a new, empty one.
 
 A run also records what started it, in three columns of `product_runs`: `trigger_type`
 (`manual` or `scheduled`), `schedule_id` and `scheduled_start_at`, the start time of the
@@ -309,11 +309,10 @@ the Sync API computes it each time it returns the schedule. Two partial unique i
 schedule that is not deleted for each name and for each configuration.
 
 The store saves the end of a scheduled run and the schedule's count of failed runs in one
-transaction. A run that ends as failed, interrupted or ambiguous counts as a failed run. At the
+transaction. A run that ends as failed, interrupted or ambiguous counts as a failed run, except a
+`sync` refused for its adapter (failure type `adapter_unavailable`), which leaves the count as it is. At the
 fifth failed run in a row, the same transaction stops the schedule and saves
-its `infrahub_sync.schedule.stopped` event. When the worker handles a start of a schedule that writes to the default
-branch while approval is required, the transaction that records the start also stops the schedule
-with the reason `approval-required` and saves its event.
+its `infrahub_sync.schedule.stopped` event.
 
 The table `schedule_branches` holds one row for each run with branch review: the schedule, the
 run, the branch, the proposed change once the run opened one, the state and, for a replaced row,
@@ -375,10 +374,10 @@ secret, and the stored checksum covers that block.
 
 - A stored version whose `credentials` block is empty, and which holds no `$credential`
   reference, is read as before and keeps its stored checksum. Its saved plans can still be
-  approved and applied by checksum.
+  applied by checksum.
 - A stored version whose `credentials` block holds an entry, or which holds a `$credential`
   reference, is refused with `422 credential-format-removed` by the requests that start a plan,
-  a sync, a verify, an apply, an approval or a resume, by `validate`, and by the creation and
+  a sync, a verify, an apply or a resume, by `validate`, and by the creation and
   the change of a schedule that names it. The routes that read the version, its runs, their
   results, artifacts and logs still answer.
 - A package sent for registration is refused for any `credentials` key, empty or not, and for

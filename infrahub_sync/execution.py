@@ -5,10 +5,13 @@ Callers:
 * the Sync HTTP API's worker, which runs each managed stage -- plan, verify,
   apply, and sync -- through :func:`execute_run`, passing the explicit
   ``base_directory`` of the private scratch that stage owns, and composing a
-  managed sync as plan, verify, and apply under one configuration guard;
+  managed sync as plan, verify, and apply under one configuration guard; and
 * the direct CLI commands, which pass no ``base_directory`` and so keep the
-  cache layout derived from the environment or the working directory; and
-* the packaged Prefect flow, through :func:`run_remote_request`.
+  cache layout derived from the environment or the working directory.
+
+The packaged direct Prefect flow called :func:`run_remote_request` until it was retired in
+3.0. It now refuses every request before it gets here, so that function has no caller in a
+deployment.
 
 ``operation="sync"`` is accepted here only to be refused: a composed writer
 produces its own plan and applies it in one call, so it can offer no
@@ -34,7 +37,7 @@ from collections.abc import Mapping, Sequence
 from contextlib import AbstractContextManager, ExitStack, contextmanager, nullcontext
 from contextvars import ContextVar
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
 from types import MappingProxyType
@@ -134,8 +137,8 @@ MIN_SECRET_LENGTH = 6
 # Value-based secret collection, environment half. A variable's NAME is
 # credential-shaped when it CONTAINS one of the substrings, ENDS WITH one of the
 # suffixes, or equals one of the exact names. Substring matching is what catches
-# the bare `TOKEN`/`PASSWORD` names the genericrestapi adapter reads by default
-# (adapters/genericrestapi.py:72,90) and `AWS_SECRET_ACCESS_KEY`; the
+# the bare `TOKEN`/`PASSWORD` names the genericrestapi adapter read by default
+# in v2 and `AWS_SECRET_ACCESS_KEY`; the
 # suffixes carry the names — `*_KEY`, `*_AUTH`, and Prefect's
 # `*_AUTH_STRING` — whose bare substrings would match unrelated variables
 # (`KEYCHAIN`, `SSH_AUTH_SOCK`). Adapter credentials
@@ -152,11 +155,11 @@ SECRET_ENV_NAME_SUFFIXES = ("_KEY", "_AUTH", "_AUTH_STRING")
 # half above uses, for the same reason. `key` and `auth` are matched at a name
 # boundary rather than as bare substrings because the bare forms sweep in the
 # shipped non-secret keys `response_key_pattern` and `auth_method`
-# (adapters/genericrestapi.py:71,190) whose ordinary values (`objects`, `api-key`,
+# (the generic REST API adapter of the Sync package) whose ordinary values (`objects`, `api-key`,
 # `x-auth-token`) then shred the operator diagnostics this boundary exists to keep
 # readable — `Authentication method '***' requires a valid API token!`. The
 # boundary rules still cover every credential-shaped key the adapters read:
-# `api_key` and `secret_key` by suffix, ipfabric's bare `auth` by exact name, a
+# `api_key` and `secret_key` by suffix, the bare `auth` of the IP Fabric file by exact name, a
 # nested `headers.authorization`, `store.settings.password`, and every `token`
 # variant by substring. Values are coerced by :func:`_coerce_secret_text`, so a
 # non-string credential is collected too.
@@ -172,8 +175,8 @@ SECRET_SETTING_KEY_SUBSTRINGS = (
 SECRET_SETTING_KEY_SUFFIXES = ("_key", "_auth")
 SECRET_SETTING_KEY_NAMES = ("key", "auth")
 # A `<something>_env_vars` key names environment variables the adapter reads
-# INSTEAD of an inline value (adapters/genericrestapi.py:59-92,
-# adapters/peeringmanager.py:31-34). The names are not secrets; the values they
+# INSTEAD of an inline value (the generic REST and Peering Manager adapter
+# files). The names are not secrets; the values they
 # point at are, when the key itself is credential-shaped.
 ENV_VAR_LIST_SUFFIX = "_env_vars"
 # Userinfo of a URL-shaped value: `scheme://user:password@host/...` hides a
@@ -189,53 +192,13 @@ MAX_SETTINGS_DEPTH = 64
 
 # The redaction registry of the current run or request: one mutable list, bound by
 # `redaction_scope` and shared by reference with every thread and task that copies the
-# context. The direct Prefect flow, the service worker and each Sync API request bind one.
+# context. The service worker and each Sync API request bind one; the direct Prefect flow
+# did too before it was retired.
 # Keeping this out of ``run_remote_request``'s parameters preserves that
 # function's remote-shaped call contract while allowing the bridge's mutable
 # collection to learn configuration-derived values after resolution, and lets the code
 # that decrypts or receives a stored value add it before it returns it.
 _REMOTE_SECRET_VALUES: ContextVar[list[str] | None] = ContextVar("remote_secret_values", default=None)
-
-# Runner-environment variables each adapter reads its credentials from, keyed by
-# the adapter's normalized name. Named here, at the remote boundary, so the
-# adapter modules stay untouched and the CLI's own wording is unchanged. An
-# adapter absent from this map gets NO hint: naming the wrong system's variables
-# is worse than naming none.
-INFRAHUB_CREDENTIAL_ENV_VARS = ("INFRAHUB_ADDRESS", "INFRAHUB_API_TOKEN")
-ADAPTER_CREDENTIAL_ENV_VARS: Mapping[str, tuple[str, ...]] = MappingProxyType(
-    {
-        "infrahub": INFRAHUB_CREDENTIAL_ENV_VARS,
-        "netbox": ("NETBOX_ADDRESS", "NETBOX_TOKEN"),
-        "nautobot": ("NAUTOBOT_ADDRESS", "NAUTOBOT_TOKEN"),
-        "prometheus": ("PROM_URL", "PROM_TOKEN"),
-        "ipfabricsync": ("IPF_URL", "IPF_TOKEN"),
-        "aci": ("CISCO_APIC_URL", "CISCO_APIC_USERNAME", "CISCO_APIC_PASSWORD"),
-        "peeringmanager": (
-            "PEERING_MANAGER_ADDRESS",
-            "PEERING_MANAGER_TOKEN",
-            "PEERING_MANAGER_USERNAME",
-            "PEERING_MANAGER_PASSWORD",
-        ),
-        "genericrestapi": (
-            "GENERICRESTAPI_URL",
-            "GENERICRESTAPI_TOKEN",
-            "GENERICRESTAPI_USERNAME",
-            "GENERICRESTAPI_PASSWORD",
-        ),
-    }
-)
-_MISSING_CREDENTIAL_MARKERS = (
-    "must be specified",
-    "must be set",
-    "no token",
-    "missing credential",
-    "requires a valid api token",
-    "requires both username and password",
-)
-# `utils.get_potenda_from_instance` wraps EVERY adapter construction failure with
-# this prefix (utils.py:219,233), and it is the only place the FAILING adapter is
-# named — the adapter's own message never names itself.
-_ADAPTER_INIT_PREFIX = re.compile(r"^Error initializing (?P<adapter>.+?)Adapter:\s*(?P<detail>.*)$", re.DOTALL)
 
 
 class RunValidationError(Exception):
@@ -437,9 +400,8 @@ def collect_secret_values(
 
     The environment userinfo scan is deliberately name-blind: the runner-side
     endpoint variables (`NETBOX_ADDRESS`, `PROM_URL`, `CISCO_APIC_URL`, …) are how
-    every adapter learns where to connect (`adapters/netbox.py:42`,
-    `adapters/prometheus.py:388`, `adapters/aci.py:208`), their names are not
-    credential-shaped, and a password embedded in one would otherwise reach a
+    every adapter learns where to connect (the NetBox, Prometheus and ACI adapter
+    files), their names are not credential-shaped, and a password embedded in one would otherwise reach a
     remote caller verbatim in the first connection-refused message. Userinfo still
     has to clear :data:`MIN_SECRET_LENGTH`, so a name-blind scan over-collects
     almost nothing.
@@ -949,7 +911,7 @@ def _save_run_transition(
     run_file.status = status
     if record is not None:
         run_file.summary.update(record.as_summary_keys())
-    run_file.finished_at = None if status == "running" else datetime.now(timezone.utc).isoformat()
+    run_file.finished_at = None if status == "running" else datetime.now(UTC).isoformat()
     run_file.save()
 
 
@@ -1402,7 +1364,7 @@ def execute_run(
                     base_directory=base_directory,
                 )
 
-            run_file.finished_at = datetime.now(timezone.utc).isoformat()
+            run_file.finished_at = datetime.now(UTC).isoformat()
             run_file.save()
         except BaseException:
             # Preserved CLI pattern (cli.py:156-159 / 285-288), verbatim: mark
@@ -1423,32 +1385,6 @@ def execute_run(
 # --------------------------------------------------------------------------- #
 
 
-def _missing_credential_hint(detail: str) -> str:
-    """Return the env-var naming suffix for an adapter missing-credential refusal.
-
-    Attribution comes from the `Error initializing <Name>Adapter:` prefix
-    `utils.get_potenda_from_instance` always emits, so the variables named are the
-    FAILING adapter's — not those of whichever system the configuration happens to
-    mention (Infrahub is almost always one side, which made every adapter's missing
-    `url` read as an Infrahub credential problem). Returns `""` — no hint at all —
-    when the message carries no such prefix, when the named adapter is absent from
-    :data:`ADAPTER_CREDENTIAL_ENV_VARS`, or when the detail is not a
-    missing-credential refusal.
-    """
-    match = _ADAPTER_INIT_PREFIX.match(detail)
-    if match is None:
-        return ""
-    adapter_key = re.sub(r"[^a-z0-9]", "", match.group("adapter").lower())
-    env_vars = ADAPTER_CREDENTIAL_ENV_VARS.get(adapter_key)
-    if not env_vars:
-        return ""
-    lowered = match.group("detail").lower()
-    if not any(marker in lowered for marker in _MISSING_CREDENTIAL_MARKERS):
-        return ""
-    joined = " and ".join(env_vars) if len(env_vars) < 3 else ", ".join(env_vars[:-1]) + f", and {env_vars[-1]}"
-    return f" Set the runner-environment variables {joined}."
-
-
 def run_remote_request(
     sync_name: str,
     operation: Literal["plan", "sync"] = "plan",
@@ -1464,6 +1400,11 @@ def run_remote_request(
     _lock_timeout: float = 60.0,
 ) -> RunResult:
     """Resolve `sync_name` under `config_directory` and run it with the remote defaults.
+
+    No route of a deployment calls this function any more: it was the entry point of the
+    direct Prefect flow, which is retired in 3.0 and refuses every request before it gets
+    here (`infrahub_sync/orchestration/flow.py`). It stays, with its tests, until the
+    package of that flow is removed.
 
     No public parameter accepts paths, CLI fragments, credentials, or environment
     overrides.
@@ -1527,14 +1468,8 @@ def run_remote_request(
         # failure into one) and a `RunResult` invariant violation fall through to
         # the stage-naming clause below instead of being mislabeled a credential
         # problem.
-        # The hint is computed from the RAW detail and appended to the REDACTED one:
-        # it emits only environment-variable NAMES, never any detail text, while the
-        # `Error initializing <Name>Adapter:` prefix and the marker phrases it matches
-        # are themselves redaction targets — one collected substring away from
-        # silently dropping the hint the operator needs.
-        raw_detail = str(exc)
-        detail = redact(raw_detail, secrets)
-        msg = f"Failed to initialize the Sync Instance: {detail}{_missing_credential_hint(raw_detail)}"
+        detail = redact(str(exc), secrets)
+        msg = f"Failed to initialize the Sync Instance: {detail}"
         raise RunExecutionError(msg) from sanitize_exception_chain(exc.__cause__ or exc, secrets)
     except ImportError as exc:
         msg = redact(f"Failed to import an adapter for sync {sync_name!r}: {exc}", secrets)

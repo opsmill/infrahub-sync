@@ -3,7 +3,7 @@ import { useState } from "react";
 
 import { $api, fetchClient } from "./client";
 import { scheduleQuery } from "./queries";
-import type { Schedule } from "./types";
+import type { AdapterAnswer, Schedule } from "./types";
 
 /**
  * One idempotency key per intent. A dialog keeps its key while it is open, so pressing the
@@ -32,11 +32,6 @@ export function useCreateRun() {
 export function useVerifyRun() {
   const invalidate = useInvalidate();
   return $api.useMutation("post", "/runs/{run_id}/verify", { onSettled: invalidate });
-}
-
-export function useApproveRun() {
-  const invalidate = useInvalidate();
-  return $api.useMutation("post", "/runs/{run_id}/approve", { onSettled: invalidate });
 }
 
 export function useApplyRun() {
@@ -130,6 +125,18 @@ export function useUpdateAccount() {
   return $api.useMutation("patch", "/accounts/{name}", { onSettled: invalidate });
 }
 
+export function useChangeRole() {
+  const invalidate = useInvalidateAccounts();
+  return $api.useMutation("post", "/accounts/{name}/role-changes", { onSettled: invalidate });
+}
+
+export function useDecideRoleRequest() {
+  const invalidate = useInvalidateAccounts();
+  return $api.useMutation("post", "/role-requests/{request_id}/decision", {
+    onSettled: invalidate,
+  });
+}
+
 export function useUnlockAccount() {
   const invalidate = useInvalidate();
   return $api.useMutation("post", "/accounts/{name}/unlock", { onSettled: invalidate });
@@ -153,7 +160,7 @@ export function useDeleteAccountToken() {
 }
 
 /*
- * The four requests below carry a password or answer with a token value. They call the fetch
+ * The requests below carry a password or answer with a token value. They call the fetch
  * client directly instead of `useMutation`, because a mutation keeps its body and its answer in
  * the query client, where the developer tools display them. The caller keeps nothing after the
  * answer, and invalidates the lists with `useInvalidateAccounts` after any answer.
@@ -193,7 +200,7 @@ export const createMyToken = (name: string, expiresAt: string | null, reason: st
     })
   );
 
-/** `POST /accounts`, for an administrator. */
+/** `POST /accounts`, for an Account Manager or administrator. */
 export const createAccount = (
   name: string,
   password: string,
@@ -206,10 +213,19 @@ export const createAccount = (
     })
   );
 
-/** `PUT /accounts/{name}/password`, for an administrator. Every session of the account ends. */
+/** `PUT /accounts/{name}/password`, for an eligible account. Every session of the account ends. */
 export const setAccountPassword = (name: string, newPassword: string, reason: string) =>
   sendSecret(() =>
     fetchClient.PUT("/accounts/{name}/password", {
+      params: { path: { name } },
+      body: { new_password: newPassword, reason: optional(reason) },
+    })
+  );
+
+/** Handoff sends the recipient password outside the mutation cache. */
+export const handoffAccount = (name: string, newPassword: string, reason: string) =>
+  sendSecret(() =>
+    fetchClient.POST("/accounts/{name}/handoff", {
       params: { path: { name } },
       body: { new_password: newPassword, reason: optional(reason) },
     })
@@ -281,6 +297,85 @@ export const setCredentialValue = (
     fetchClient.PUT("/credentials/{name}/value", {
       params: { path: { name }, header: { "Idempotency-Key": idempotencyKey } },
       body: fields,
+    })
+  );
+
+/* ---------- adapters ---------- */
+
+/** After an install or a new adapter source, every list is read again, whatever the answer. */
+export function useInvalidateAdapters() {
+  return useInvalidate();
+}
+
+/**
+ * The answer of an install request: the answer of a check or an install, or the refusal to
+ * describe. The Sync API answers in the request: `201` when the active version changed, `200` when
+ * it was active already and for a check, `422` for a refused check and `502` when the repository or
+ * a package index does not answer.
+ */
+export type InstallResult =
+  | { kind: "answer"; answer: AdapterAnswer }
+  | { kind: "refused"; error: unknown };
+
+async function sendInstall(
+  request: () => Promise<{ data?: unknown; error?: unknown; response: Response }>
+): Promise<InstallResult> {
+  try {
+    const { data, error, response } = await request();
+    if (!response.ok) return { kind: "refused", error };
+    return { kind: "answer", answer: data as AdapterAnswer };
+  } catch (error) {
+    // A network failure, or an answer without a Sync API envelope.
+    return { kind: "refused", error };
+  }
+}
+
+/** What an install from an adapter source asks for: the body of the route. */
+export interface SourceInstallRequest {
+  adapterSource: string;
+  reference: string;
+  directory: string;
+  reason: string;
+  check: boolean;
+}
+
+/**
+ * `POST /adapters/install/adapter-source`, for an Adapter Manager or an administrator. The Sync API reads the repository
+ * and answers in the request, also for a check. The directory of the project is required.
+ */
+export function installFromAdapterSource(
+  { adapterSource, reference, directory, reason, check }: SourceInstallRequest,
+  idempotencyKey: string
+): Promise<InstallResult> {
+  return sendInstall(() =>
+    fetchClient.POST("/adapters/install/adapter-source", {
+      params: { header: { "Idempotency-Key": idempotencyKey } },
+      body: {
+        adapter_source: adapterSource,
+        reference: reference.trim(),
+        directory: directory.trim(),
+        reason: optional(reason),
+        check,
+      },
+    })
+  );
+}
+
+/**
+ * `POST /adapter-sources`, for an administrator. It carries the token of a private repository, so
+ * it calls the fetch client directly, as the requests that carry a password do; the caller clears
+ * the token after any answer. The answer holds whether a token is set, never the token.
+ */
+export const createAdapterSource = (
+  name: string,
+  address: string,
+  token: string | null,
+  idempotencyKey: string
+) =>
+  sendSecret(() =>
+    fetchClient.POST("/adapter-sources", {
+      params: { header: { "Idempotency-Key": idempotencyKey } },
+      body: { name: name.trim(), address: address.trim(), token },
     })
   );
 

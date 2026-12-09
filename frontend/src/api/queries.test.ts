@@ -19,16 +19,12 @@ const envelope = (code: string, status: number, message = "the sync api message"
 
 describe("describeScheduleError", () => {
   it.each([
-    ["forbidden", 403, "Only the owner of this schedule or an administrator can do this"],
+    ["schedule-plan-write-settings", 422, "A plan schedule has no write settings"],
+    ["schedule-write-target-required", 422, "Choose where each run writes"],
     ["schedule-not-found", 404, "Schedule not found"],
     ["schedule-deleted", 409, "This schedule is deleted"],
     ["schedule-changed", 409, "Another change was saved at the same time. Save again."],
     ["schedule-name-in-use", 409, "A schedule with this name exists"],
-    [
-      "approval-required-for-schedule",
-      409,
-      "This Sync service requires an approved plan before any write",
-    ],
     [
       "schedule-branch-declared",
       409,
@@ -71,6 +67,8 @@ describe("describeScheduleError", () => {
     ["schedule-timezone-invalid", 422, "The Sync service does not know this time zone"],
     ["schedule-stopped", 409, "This schedule cannot be resumed yet"],
     ["request-invalid", 422, "The Sync service refused the values in this form"],
+    // The message names the role the action needs.
+    ["forbidden", 403, "Your account cannot do this with this schedule"],
   ])("%s shows the Sync API message as its detail", (code, status, title) => {
     const described = describeScheduleError(envelope(code, status));
     expect(described.title).toBe(title);

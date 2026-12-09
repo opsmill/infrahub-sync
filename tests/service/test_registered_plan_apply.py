@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import json
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, Literal
 
 import pytest
+
+from infrahub_sync.configuration.capabilities import PACKAGED_DECLARATIONS
 
 pytest.importorskip("prefect")
 pytest.importorskip("opsmill_prefect_extras")
@@ -66,21 +68,22 @@ def _registered_apply(
             registry_version=binding[1],
             package_checksum=binding[2],
             actor="owner",
-            started_at=datetime.now(timezone.utc),
+            started_at=datetime.now(UTC),
             phase="planned",
         )
     )
     append_execution(
         projection,
         run_id,
-        PrefectExecutionLink(
-            flow_run_id=FLOW_RUN_ID, purpose="apply", attempt=1, submitted_at=datetime.now(timezone.utc)
-        ),
+        PrefectExecutionLink(flow_run_id=FLOW_RUN_ID, purpose="apply", attempt=1, submitted_at=datetime.now(UTC)),
     )
     stored = projection.lookup_configuration_version(binding[0], binding[1]).value
     assert stored is not None
     runtime = resolve_runtime_instance(
-        ConfigurationPackage.model_validate(stored.declared_content), directory=str(tmp_path), released=PLAN_TIME_VALUES
+        ConfigurationPackage.model_validate(stored.declared_content),
+        directory=str(tmp_path),
+        released=PLAN_TIME_VALUES,
+        declarations=PACKAGED_DECLARATIONS,
     )
     runtime._configuration_binding = binding
     authored = tmp_path / "runs" / runtime.name / run_id
@@ -287,22 +290,23 @@ def test_a_registered_saved_apply_runs_without_the_source_credential(
             registry_version=binding[1],
             package_checksum=binding[2],
             actor="owner",
-            started_at=datetime.now(timezone.utc),
+            started_at=datetime.now(UTC),
             phase="planned",
         )
     )
     append_execution(
         projection,
         run_id,
-        PrefectExecutionLink(
-            flow_run_id=FLOW_RUN_ID, purpose="apply", attempt=1, submitted_at=datetime.now(timezone.utc)
-        ),
+        PrefectExecutionLink(flow_run_id=FLOW_RUN_ID, purpose="apply", attempt=1, submitted_at=datetime.now(UTC)),
     )
     stored = projection.lookup_configuration_version(binding[0], binding[1]).value
     assert stored is not None
     # The plan-time runtime: the host that computed the plan could resolve both sides.
     runtime = resolve_runtime_instance(
-        ConfigurationPackage.model_validate(stored.declared_content), directory=str(tmp_path), released=PLAN_TIME_VALUES
+        ConfigurationPackage.model_validate(stored.declared_content),
+        directory=str(tmp_path),
+        released=PLAN_TIME_VALUES,
+        declarations=PACKAGED_DECLARATIONS,
     )
     runtime._configuration_binding = binding
     planned = PlannedOperation.model_validate(operation_record(identity={"name": "prod"}))

@@ -37,6 +37,18 @@ export type SyncEvent = Schemas["EventResource"];
 /** The body of `GET /health`, for a 200 and for a 503 answer. */
 export type HealthReport = Schemas["HealthResource"];
 
+/** One adapter of `GET /adapters`: its active version, its kept versions and its configurations. */
+export type Adapter = Schemas["AdapterResource"];
+/** The active version of an adapter; `null` for an adapter with no active version. */
+export type ActiveAdapterVersion = Schemas["ActiveAdapterVersionResource"];
+/** Where the file of a version came from, as the history entry copied it. Never a token. */
+export type AdapterOrigin = Schemas["AdapterSourceResource"];
+/** A saved adapter source of `GET /adapter-sources`, for an administrator. Never the token. */
+export type AdapterSource = Schemas["AdapterSourceItem"];
+/** The answer of an install, a check or an activation of an adapter version. */
+export type AdapterAnswer = Schemas["AdapterActionAnswer"];
+/** One configuration of an answer that is not valid with the new version. */
+export type AdapterNotValid = Schemas["AdapterActionConfiguration"];
 /** A source or destination as a registered package declares it. */
 export interface DeclaredAdapter {
   name: string;

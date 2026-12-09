@@ -269,6 +269,13 @@ From the `cli` service, send each token on standard input with `--token-stdin` i
 `-T` gives the command no terminal to ask on.
 [Manage stored credentials](../guides/credentials.mdx) describes these commands.
 
+The Sync API must hold an active version of the Nautobot adapter: the Nautobot adapter is not part of
+the Sync package or the Sync image. An Adapter Manager or an administrator installs a version from an adapter source with
+`infrahub-sync adapters install`, which makes it active. `infrahub-sync adapters list` shows the active version. Without
+one, the Sync API refuses the registration of the Nautobot package with the finding
+`missing-adapter`. See [Nautobot adapter](../adapters/nautobot.mdx#requirements) and
+[Manage adapter versions](../adapters/managing-adapters.mdx).
+
 Register your package. Registration refuses a package that names a stored credential that does
 not exist:
 
@@ -355,8 +362,8 @@ token, run `infrahub-sync credentials set <name>`; after package edits, register
 
 ## Continue
 
-You now have a registered configuration and a saved preview to review. For
-later approved writes and deployment maintenance, see the
+You now have a registered configuration and a saved preview to review. To apply a plan you
+reviewed, and for deployment maintenance, see the
 [Compose operator sequence](../compose-deployment#the-operator-sequence) and
 [Operate a Compose deployment](../operations/day-2-operations.mdx).
 

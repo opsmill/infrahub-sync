@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import ast
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from importlib.util import resolve_name
 from pathlib import Path
 
@@ -12,11 +12,11 @@ from pydantic import ValidationError
 
 from infrahub_sync.client.models import (
     ApplyRunRequest,
-    ApproveRunRequest,
     AutomaticResumeResource,
     CancelRunRequest,
     ChangeScheduleRequest,
     ConfigMutationRequest,
+    ConfigurationSummaryResource,
     CreateRunRequest,
     CreateScheduleRequest,
     EventDetailsResource,
@@ -27,16 +27,15 @@ from infrahub_sync.client.models import (
     HealthResource,
     OrchestrationSummary,
     PackageCheckRequest,
+    PrincipalResource,
     PublicRunResource,
-    RunApprovalResource,
-    RunResource,
     ScheduleActionRequest,
     ScheduleOpenBranchResource,
     SchedulePage,
     ScheduleResource,
     VerifyRunRequest,
 )
-from infrahub_sync.product_store.models import PrefectExecutionLink, ProductRun, RunApproval
+from infrahub_sync.product_store.models import PrefectExecutionLink, ProductRun
 from infrahub_sync.service.models import public_run_resource
 
 
@@ -122,7 +121,7 @@ def test_orchestration_timestamps_require_a_timezone(field: str) -> None:
 
 
 def test_server_projects_store_run_into_a_self_contained_resource() -> None:
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     stored = ProductRun(
         run_id="run-1",
         operation="plan",
@@ -162,7 +161,6 @@ _REQUEST_FIELDS: dict[type, dict[str, object]] = {
     CreateRunRequest: {"config_id": "cfg", "registry_version": 1},
     VerifyRunRequest: {},
     ApplyRunRequest: {"expected_checksum": "a" * 64, "confirm_writes": True},
-    ApproveRunRequest: {"expected_checksum": "a" * 64},
     CancelRunRequest: {},
     ConfigMutationRequest: {"package": {"format_version": 1}},
     CreateScheduleRequest: {"name": "nightly", "config_id": "cfg", "registry_version": 1, "cron": "0 2 * * *"},
@@ -205,6 +203,29 @@ def test_a_valid_configuration_reason_is_kept_unchanged() -> None:
     request = ConfigMutationRequest(package={"format_version": 1}, reason="register inventory")
 
     assert request.reason == "register inventory"
+
+
+def test_a_configuration_request_does_not_take_an_adapter_version() -> None:
+    """A configuration version names no adapter version (spec 031, T138): the request refuses the field."""
+    with pytest.raises(ValidationError):
+        ConfigMutationRequest(package={"format_version": 1}, adapter_version="1.4.0")  # ty: ignore[unknown-argument]
+
+
+def test_a_configuration_resource_of_an_earlier_server_has_no_adapter() -> None:
+    resource = ConfigurationSummaryResource.model_validate(
+        {"config_id": "cfg-1", "created_at": "2026-11-25T09:00:00+00:00", "name": "edge"}
+    )
+    with_adapter = ConfigurationSummaryResource.model_validate(
+        {
+            "config_id": "cfg-1",
+            "created_at": "2026-11-25T09:00:00+00:00",
+            "adapter": {"name": "netbox", "version": "1.4.0"},
+        }
+    )
+
+    assert resource.adapter is None
+    assert with_adapter.adapter is not None
+    assert (with_adapter.adapter.name, with_adapter.adapter.version) == ("netbox", "1.4.0")
 
 
 def test_a_configuration_request_carries_the_unvalidated_mark_and_defaults_it_to_false() -> None:
@@ -256,82 +277,33 @@ def _public_run(**extra: object) -> dict[str, object]:
         "run_id": "run-1",
         "operation": "plan",
         "configuration_reference": "cfg@1",
-        "started_at": datetime(2026, 11, 10, 12, tzinfo=timezone.utc).isoformat(),
+        "started_at": datetime(2026, 11, 10, 12, tzinfo=UTC).isoformat(),
         "phase": "planned",
         **extra,
     }
 
 
-_APPROVAL = {
-    "approved_by": "alice",
-    "approved_at": "2026-11-10T14:03:11Z",
-    "plan_checksum": "a" * 64,
-    "reason": "reviewed by the network team",
-}
-
-
-def test_a_run_resource_without_an_approval_reads_none() -> None:
-    resource = RunResource.model_validate({"run": _public_run(), "orchestration": []})
-
-    assert resource.run.approval is None
-    assert PublicRunResource.model_validate(_public_run(approval=None)).approval is None
-
-
-def test_a_run_resource_carries_its_approval() -> None:
-    resource = RunResource.model_validate({"run": _public_run(approval=_APPROVAL), "orchestration": []})
-
-    approval = resource.run.approval
-    assert isinstance(approval, RunApprovalResource)
-    assert approval.approved_by == "alice"
-    assert approval.approved_at == datetime(2026, 11, 10, 14, 3, 11, tzinfo=timezone.utc)
-    assert approval.plan_checksum == "a" * 64
-    assert approval.reason == "reviewed by the network team"
-
-
-@pytest.mark.parametrize(
-    "override",
-    [{"approved_by": ""}, {"approved_at": "2026-11-10T14:03:11"}, {"plan_checksum": "A" * 64}],
-    ids=["empty-actor", "naive-timestamp", "uppercase-checksum"],
-)
-def test_an_invalid_approval_is_refused(override: dict[str, object]) -> None:
-    with pytest.raises(ValidationError):
-        PublicRunResource.model_validate(_public_run(approval={**_APPROVAL, **override}))
-
-
-def test_the_server_projects_a_stored_approval_into_the_run_resource() -> None:
+def test_the_server_projects_no_approval_into_the_run_resource() -> None:
+    """Spec 035: a run resource has no `approval` field."""
     stored = ProductRun(
         run_id="run-1",
         operation="plan",
         configuration_reference="cfg@1",
-        started_at=datetime(2026, 11, 10, 12, tzinfo=timezone.utc),
+        started_at=datetime(2026, 11, 10, 12, tzinfo=UTC),
         phase="planned",
-        approval=RunApproval(
-            approved_by="alice",
-            approved_at=datetime(2026, 11, 10, 14, 3, 11, tzinfo=timezone.utc),
-            plan_checksum="a" * 64,
-        ),
     )
 
     projected = public_run_resource(stored)
 
-    assert projected.approval is not None
-    assert projected.approval.model_dump(mode="json") == {
-        "approved_by": "alice",
-        "approved_at": "2026-11-10T14:03:11Z",
-        "plan_checksum": "a" * 64,
-        "reason": None,
-    }
+    assert "approval" not in projected.model_dump(mode="json")
 
 
-def test_approve_request_refuses_unknown_fields_and_a_malformed_checksum() -> None:
-    assert ApproveRunRequest(expected_checksum="a" * 64).model_dump(mode="json") == {
-        "expected_checksum": "a" * 64,
-        "reason": None,
-    }
-    with pytest.raises(ValidationError):
-        ApproveRunRequest.model_validate({"expected_checksum": "a" * 64, "confirm_writes": True})
-    with pytest.raises(ValidationError):
-        ApproveRunRequest(expected_checksum="not-a-checksum")
+def test_me_resource_without_approval_required_parses() -> None:
+    """Spec 035: `GET /me` sends no `approval_required`, and the client reads the answer without it."""
+    principal = PrincipalResource.model_validate({"actor": "alice", "administrator": False, "source_builds": True})
+
+    assert principal.actor == "alice"
+    assert "approval_required" not in principal.model_dump(mode="json")
 
 
 def test_an_event_page_reads_a_newer_server_and_keeps_its_paging_fields() -> None:
@@ -359,7 +331,7 @@ def test_an_event_page_reads_a_newer_server_and_keeps_its_paging_fields() -> Non
     )
 
     (event,) = page.items
-    assert event.occurred_at == datetime(2026, 11, 6, 10, 15, 2, tzinfo=timezone.utc)
+    assert event.occurred_at == datetime(2026, 11, 6, 10, 15, 2, tzinfo=UTC)
     assert event.primary_resource == EventPrimaryResource(kind="config", id="cfg")
     assert event.related[1] == EventRelatedResource(kind="team", id="network")
     assert (page.limit, page.offset, page.has_more) == (50, 0, False)
@@ -398,7 +370,7 @@ def test_a_run_resource_carries_the_schedule_and_the_start_time_of_a_scheduled_r
 
     assert run.trigger_type == "scheduled"
     assert run.schedule_id == "s-" + "3f" * 16
-    assert run.scheduled_start_at == datetime(2026, 11, 18, 1, tzinfo=timezone.utc)
+    assert run.scheduled_start_at == datetime(2026, 11, 18, 1, tzinfo=UTC)
 
 
 @pytest.mark.parametrize(
@@ -461,10 +433,10 @@ def test_an_event_carries_its_details() -> None:
 
     details = event.details
     assert isinstance(details, EventDetailsResource)
-    assert details.start_at == datetime(2026, 11, 18, 1, tzinfo=timezone.utc)
+    assert details.start_at == datetime(2026, 11, 18, 1, tzinfo=UTC)
     assert (details.starts, details.left_out) == (600, 3)
-    assert details.first_start_at == datetime(2026, 11, 10, 1, tzinfo=timezone.utc)
-    assert details.last_start_at == datetime(2026, 11, 17, 1, tzinfo=timezone.utc)
+    assert details.first_start_at == datetime(2026, 11, 10, 1, tzinfo=UTC)
+    assert details.last_start_at == datetime(2026, 11, 17, 1, tzinfo=UTC)
     assert details.branch == "sync/nightly-20261117-a1b2c3"
     assert (details.proposed_change_id, details.replaced_run_id) == ("pc-1", "run-0")
     assert details.cause == "configuration-version-not-found"
@@ -489,6 +461,14 @@ def test_the_details_of_an_event_declare_only_the_closed_keys() -> None:
         "start_after",
         "operations_not_checked",
         "resume_flow_run_id",
+        # The events of a registered adapter (spec 031).
+        "adapter_version",
+        "sha256",
+        "from_adapter_version",
+        # The events of an install (spec 031, phase 11).
+        "source_kind",
+        "git_commit",
+        "invalid_configurations",
     }
     assert EventDetailsResource().model_dump() == dict.fromkeys(EventDetailsResource.model_fields)
 
@@ -537,6 +517,7 @@ def test_a_create_schedule_request_applies_the_defaults_of_the_contract() -> Non
         "registry_version": 3,
         "cron": "0 2 * * *",
         "timezone": "UTC",
+        "operation": "sync",
         "write_target": "branch-review",
         "write_when_left_out": False,
         "overlap_policy": "reject",
@@ -714,8 +695,8 @@ def test_a_schedule_resource_reads_without_the_fields_of_user_story_3() -> None:
     assert schedule.newer_version is None
     assert schedule.start_late_by_at_most_seconds is None
     assert schedule.waiting_start_at is None
-    assert schedule.next_start_at == datetime(2026, 11, 18, 1, tzinfo=timezone.utc)
-    assert schedule.created_at == datetime(2026, 11, 17, 9, 12, tzinfo=timezone.utc)
+    assert schedule.next_start_at == datetime(2026, 11, 18, 1, tzinfo=UTC)
+    assert schedule.created_at == datetime(2026, 11, 17, 9, 12, tzinfo=UTC)
     assert (schedule.prefect_synced, schedule.consecutive_failures) == (True, 0)
     assert (schedule.state, schedule.state_reason, schedule.owner) == ("active", None, "operator")
 
@@ -744,10 +725,10 @@ def test_a_schedule_resource_reads_every_field_of_the_contract() -> None:
     )
 
     assert (schedule.newer_version, schedule.start_late_by_at_most_seconds) == (4, 3600)
-    assert schedule.waiting_start_at == datetime(2026, 11, 18, 1, tzinfo=timezone.utc)
+    assert schedule.waiting_start_at == datetime(2026, 11, 18, 1, tzinfo=UTC)
     assert (schedule.left_out_set_by, schedule.left_out_set_at) == (
         "alice",
-        datetime(2026, 11, 17, 10, tzinfo=timezone.utc),
+        datetime(2026, 11, 17, 10, tzinfo=UTC),
     )
     assert (schedule.state, schedule.state_reason) == ("stopped", "repeated-failures")
     assert (schedule.consecutive_failures, schedule.prefect_synced, schedule.last_run_id) == (5, False, "run-9")
@@ -758,6 +739,7 @@ def test_a_schedule_resource_reads_every_field_of_the_contract() -> None:
 
 def test_a_schedule_resource_declares_the_fields_of_the_contract() -> None:
     assert set(ScheduleResource.model_fields) == {
+        "operation",
         "schedule_id",
         "name",
         "config_id",
@@ -780,9 +762,17 @@ def test_a_schedule_resource_declares_the_fields_of_the_contract() -> None:
         "prefect_synced",
         "consecutive_failures",
         "open_branch",
+        "waiting_for_adapter_action",
+        "refused_for_adapter",
         "created_at",
         "updated_at",
     }
+
+
+def test_a_schedule_resource_reads_an_older_sync_api_without_the_adapter_action_wait() -> None:
+    schedule = ScheduleResource.model_validate(_schedule())
+
+    assert (schedule.waiting_for_adapter_action, schedule.refused_for_adapter) == (None, None)
 
 
 def test_a_schedule_resource_reads_a_newer_sync_api() -> None:
@@ -864,7 +854,7 @@ def test_the_service_bounds_the_details_of_an_event_it_emits() -> None:
     details = page.items[0].details
     assert details is not None
     assert "infrahub_message" not in details.model_dump()
-    assert details.start_at == datetime(2026, 11, 18, 1, tzinfo=timezone.utc)
+    assert details.start_at == datetime(2026, 11, 18, 1, tzinfo=UTC)
 
 
 @pytest.mark.parametrize(

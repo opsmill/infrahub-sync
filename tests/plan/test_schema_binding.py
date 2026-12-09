@@ -290,8 +290,8 @@ def test_a_duplicated_manifest_key_cannot_be_verified(tmp_path: Path) -> None:
     assert failures[0].found == "no readable, parseable manifest"
 
 
-def test_a_duplicated_manifest_key_cannot_be_hashed_so_no_checksum_approves_it(tmp_path: Path) -> None:
-    """Fails closed: an ambiguous manifest is never the artifact an operator approved."""
+def test_a_duplicated_manifest_key_cannot_be_hashed_so_no_checksum_matches_it(tmp_path: Path) -> None:
+    """Fails closed: an ambiguous manifest is never the artifact an operator reviewed."""
     run_dir = _run_dir(tmp_path)
     manifest = _write_registered(run_dir)
     _duplicate_binding(run_dir, first="c" * 64)

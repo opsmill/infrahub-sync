@@ -1,4 +1,9 @@
-"""Converge the separate service deployment onto an existing Prefect work pool."""
+"""Converge the service deployment onto its existing Prefect work pool.
+
+The service deployment runs the stages of runs and the starts of schedules on the work pool of
+``INFRAHUB_SYNC_SERVICE_WORK_POOL``. The build deployment and its work pool are removed with the
+build worker (spec 031, T247).
+"""
 
 from __future__ import annotations
 
@@ -22,7 +27,7 @@ _NO_PULL_STEPS: list[dict[str, dict[str, str]]] = []
 
 
 async def _converge_pull_steps() -> None:
-    """Drive the live deployment's pull steps to empty.
+    """Drive the live pull steps of the service deployment to empty.
 
     Stating the empty value is required rather than tidy. Pull steps are not among the
     fields the deployment library reconciles, so omitting them leaves whatever an earlier
@@ -49,7 +54,7 @@ async def _deploy() -> int:
 
 
 def main() -> int:
-    """Validate the catalogue and apply its one service deployment."""
+    """Validate the catalogue and apply the service deployment."""
     return asyncio.run(_deploy())
 
 

@@ -23,8 +23,10 @@
 #   * the API and the worker share no mount, no writable volume, and no scratch
 #     directory. Run state crosses between them through PostgreSQL and the
 #     object store, never through a filesystem.
-#   * only PostgreSQL and the object store keep data across a restart. Every
-#     other writable path is tmpfs and disappears with its container.
+#   * only PostgreSQL and the object store keep data across a restart, with
+#     one exception that holds no state of a run: the sync workers keep their
+#     installed adapter versions on a volume, which they can install again.
+#     Every other writable path is tmpfs and disappears with its container.
 #
 # The credentials that only the services of this file use between themselves
 # have fixed defaults, so a test deployment needs only the three credentials
@@ -263,6 +265,21 @@ services:
         condition: service_completed_successfully
     environment:
       <<: *sync-storage
+      HTTPS_PROXY: "${HTTPS_PROXY:-}"
+      HTTP_PROXY: "${HTTP_PROXY:-}"
+      # The operator's entries, then the services reached inside the Compose network and loopback, so a
+      # host proxy never carries a call between containers. No comma is added when the operator sets none.
+      NO_PROXY: "${NO_PROXY:+${NO_PROXY},}sync-api,prefect-server,object-store,postgres,localhost,127.0.0.1"
+      https_proxy: "${https_proxy:-${HTTPS_PROXY:-}}"
+      http_proxy: "${http_proxy:-${HTTP_PROXY:-}}"
+      no_proxy: "${no_proxy:-${NO_PROXY:+${NO_PROXY},}}${no_proxy:+,}\
+        sync-api,prefect-server,object-store,postgres,localhost,127.0.0.1"
+      # The package indexes that installs read (spec 031, FR-066, FR-068): empty means the public
+      # index. The additional indexes are separated by spaces. The optional netrc secret below holds
+      # the user names and passwords of the indexes; any installed adapter can read it.
+      INFRAHUB_SYNC_RUNTIME_INDEX_URL: "${INFRAHUB_SYNC_RUNTIME_INDEX_URL:-}"
+      INFRAHUB_SYNC_RUNTIME_EXTRA_INDEX_URLS: "${INFRAHUB_SYNC_RUNTIME_EXTRA_INDEX_URLS:-}"
+      INFRAHUB_SYNC_RUNTIME_NETRC_FILE: "/run/secrets/runtime-netrc"
       # Loopback belongs to the host publication below. A container listening on
       # loopback alone would be unreachable from its own published port.
       INFRAHUB_SYNC_SERVICE_HOST: "0.0.0.0"
@@ -278,8 +295,6 @@ services:
       # 60. Empty or unset: 28800.
       INFRAHUB_SYNC_SESSION_IDLE_SECONDS: "${INFRAHUB_SYNC_SESSION_IDLE_SECONDS:-}"
       INFRAHUB_SYNC_RUN_ADMISSION_TTL_SECONDS: "${INFRAHUB_SYNC_RUN_ADMISSION_TTL_SECONDS:-300}"
-      # true: apply refuses a plan without a matching approval, and sync is refused.
-      INFRAHUB_SYNC_REQUIRE_APPROVAL: "${INFRAHUB_SYNC_REQUIRE_APPROVAL-false}"
       # true: after the worker of a write disappears, the Sync API runs verify and resumes the
       # run by itself. Read by sync-api only.
       INFRAHUB_SYNC_AUTOMATIC_RESUME: "${INFRAHUB_SYNC_AUTOMATIC_RESUME-false}"
@@ -305,7 +320,16 @@ services:
       INFRAHUB_SYNC_HEALTH_MIN_WORKERS: "${INFRAHUB_SYNC_HEALTH_MIN_WORKERS:-1}"
     read_only: true
     volumes: *sync-ca
-    tmpfs: *sync-scratch
+    # The three scratch roots of every Sync service, and the mount that allows loading compiled code,
+    # as on sync-worker: the Sync API installs the Infrahub adapter there (spec 031, FR-030a, FR-092).
+    secrets:
+      - source: runtime-netrc
+        target: runtime-netrc
+    tmpfs:
+      - "/var/lib/infrahub-sync:uid=10001,gid=10001,mode=0700"
+      - "/var/lib/infrahub-sync/prefect:uid=10001,gid=10001,mode=0700"
+      - "/tmp/infrahub-sync:uid=10001,gid=10001,mode=0700"
+      - "/var/lib/infrahub-sync-unpack:uid=10001,gid=10001,mode=0700,exec,size=512m"
     ports:
       - "${INFRAHUB_SYNC_BIND_ADDRESS:-127.0.0.1}:${INFRAHUB_SYNC_API_PORT:-8001}:8000"
     healthcheck:
@@ -313,7 +337,7 @@ services:
         - "CMD"
         - "python"
         - "-c"
-        - "import httpx; httpx.get('http://127.0.0.1:8000/api/version', timeout=5).raise_for_status()"
+        - "import httpx; httpx.get('http://127.0.0.1:8000/api/version', timeout=5, trust_env=False).raise_for_status()"
       interval: 5s
       timeout: 10s
       retries: 30
@@ -338,9 +362,6 @@ services:
     environment:
       <<: *sync-storage
       INFRAHUB_SYNC_RUN_ADMISSION_TTL_SECONDS: "${INFRAHUB_SYNC_RUN_ADMISSION_TTL_SECONDS:-300}"
-      # The same value as on sync-api: before a scheduled run, the worker refuses a run that
-      # writes to the default branch while approval is required, and stops its schedule.
-      INFRAHUB_SYNC_REQUIRE_APPROVAL: "${INFRAHUB_SYNC_REQUIRE_APPROVAL-false}"
       PREFECT_WORKER_QUERY_SECONDS: "${PREFECT_WORKER_QUERY_SECONDS:-10}"
       # The API ages a worker out of the live set after three missed heartbeats
       # or thirty seconds, whichever is longer. Ten seconds puts a stopped or
@@ -351,15 +372,51 @@ services:
       # address, with the token of the `worker` account: the same value as on sync-api.
       INFRAHUB_SYNC_API_URL: "http://sync-api:8000"
       INFRAHUB_SYNC_WORKER_TOKEN: "${INFRAHUB_SYNC_WORKER_TOKEN:?INFRAHUB_SYNC_WORKER_TOKEN is required}"
+      # The package indexes that installs read (spec 031, FR-066, FR-068): empty means the public
+      # index. The additional indexes are separated by spaces. The optional netrc secret below holds
+      # the user names and passwords of the indexes; any installed adapter can read it.
+      INFRAHUB_SYNC_RUNTIME_INDEX_URL: "${INFRAHUB_SYNC_RUNTIME_INDEX_URL:-}"
+      INFRAHUB_SYNC_RUNTIME_EXTRA_INDEX_URLS: "${INFRAHUB_SYNC_RUNTIME_EXTRA_INDEX_URLS:-}"
+      INFRAHUB_SYNC_RUNTIME_NETRC_FILE: "/run/secrets/runtime-netrc"
+      HTTPS_PROXY: "${HTTPS_PROXY:-}"
+      HTTP_PROXY: "${HTTP_PROXY:-}"
+      # The operator's entries, then the services reached inside the Compose network and loopback, so a
+      # host proxy never carries a call between containers. No comma is added when the operator sets none.
+      NO_PROXY: "${NO_PROXY:+${NO_PROXY},}sync-api,prefect-server,object-store,postgres,localhost,127.0.0.1"
+      https_proxy: "${https_proxy:-${HTTPS_PROXY:-}}"
+      http_proxy: "${http_proxy:-${HTTP_PROXY:-}}"
+      no_proxy: "${no_proxy:-${NO_PROXY:+${NO_PROXY},}}${no_proxy:+,}\
+        sync-api,prefect-server,object-store,postgres,localhost,127.0.0.1"
+      # The worker installs each adapter version here, below `installed/`, and keeps the cache of
+      # `uv` beside it, in `uv/` (spec 031, FR-030a, T256). Each run compares the installed
+      # directory with its manifest before the import.
+      INFRAHUB_SYNC_ADAPTER_UNPACK_DIR: "/var/lib/infrahub-sync-unpack"
     read_only: true
-    volumes: *sync-ca
-    tmpfs: *sync-scratch
+    # The read-only CA mount, and one disk volume for the installed adapter versions and the
+    # cache of `uv`. A named volume allows loading compiled code (Docker mounts it without
+    # `noexec`): an adapter whose libraries carry compiled code (ipfabricsync, msgraphsync) cannot
+    # load from a `noexec` mount. The two share one file system, so `uv` links files instead of
+    # copying them, and a restart that keeps the volume finds its versions ready. The image
+    # creates the directory owned by the runtime user, and Docker copies that owner to a new
+    # volume. Only the worker loads adapter code from a volume; the Sync API keeps a tmpfs.
+    volumes:
+      - "${INFRAHUB_SYNC_CA_CERTIFICATES:-sync-ca-certificates}:/etc/infrahub-sync/ca:ro"
+      - "sync-worker-adapters:/var/lib/infrahub-sync-unpack"
+    secrets:
+      - source: runtime-netrc
+        target: runtime-netrc
+    # The three scratch roots of every Sync service, unchanged and noexec (the Docker default for
+    # a tmpfs mount).
+    tmpfs:
+      - "/var/lib/infrahub-sync:uid=10001,gid=10001,mode=0700"
+      - "/var/lib/infrahub-sync/prefect:uid=10001,gid=10001,mode=0700"
+      - "/tmp/infrahub-sync:uid=10001,gid=10001,mode=0700"
     # Looks only at this worker's own process: its event loop writes the alive file on a
     # timer that calls no other service, so an outage of PostgreSQL or Prefect leaves this
     # container healthy, and a hung process makes it unhealthy (spec 029, R-7). Docker runs no
     # health check in a paused container, so a paused container shows as paused, not unhealthy.
     # The command is WORKER_HEALTHCHECK_COMMAND in infrahub_sync/service/worker_alive.py.
-    healthcheck:
+    healthcheck: &sync-worker-healthcheck
       test:
         - "CMD"
         - "python"
@@ -451,8 +508,16 @@ configs:
 
       echo "infrahub-sync: product and Prefect roles and databases are present"
 
+secrets:
+  # /dev/null is an empty netrc when no package index needs a user name and a password.
+  runtime-netrc:
+    file: "${INFRAHUB_SYNC_RUNTIME_NETRC_SECRET_FILE:-/dev/null}"
+
 volumes:
   postgres-data:
   object-store-data:
   # Empty, and never written: the default source of the read-only CA mount.
   sync-ca-certificates:
+  # The installed adapter versions of the sync workers and the cache of `uv` (spec 031, T256).
+  # Removing it only makes each worker install the active versions again.
+  sync-worker-adapters:

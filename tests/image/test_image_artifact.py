@@ -13,17 +13,18 @@ import pytest
 from packaging.version import Version
 
 from tests.image.conftest import (
-    BUNDLED_SOURCE_ADAPTERS,
     EXCLUDED_MODULES,
     INJECTED_SECRETS,
     READ_ONLY_ROOTS,
     REPO_ROOT,
     RUNTIME_GID,
+    RUNTIME_PROGRAMS,
     RUNTIME_TOOLS,
     RUNTIME_UID,
     SERVICE_RUNTIMES,
     WRITABLE_ROOTS,
     docker,
+    program_version,
     run_in_image,
     wait_for_api,
 )
@@ -261,18 +262,6 @@ def test_the_shipped_ruff_can_format_generated_code(image_ref: str) -> None:
     assert result.stdout.strip().splitlines()[-1] == 'x = {"a": 1}'
 
 
-@pytest.mark.parametrize("module", BUNDLED_SOURCE_ADAPTERS)
-def test_the_image_can_import_every_bundled_source_adapter(image_ref: str, module: str) -> None:
-    """A registered run resolves its adapter from installed code, so importing it is the claim.
-
-    The SDK being present is not the same property: the adapter is what binds
-    the SDK's surface, and it is the module a worker imports.
-    """
-    result = run_in_image(image_ref, ["python", "-c", f"import {module}"])
-
-    assert result.returncode == 0, f"{module}: {result.stderr}"
-
-
 @pytest.mark.parametrize("module", EXCLUDED_MODULES)
 def test_the_image_ships_no_development_only_module(image_ref: str, module: str) -> None:
     result = run_in_image(image_ref, ["python", "-c", f"import {module}"])
@@ -280,11 +269,13 @@ def test_the_image_ships_no_development_only_module(image_ref: str, module: str)
     assert result.returncode != 0, f"{module} is importable in the runtime image"
 
 
-def test_the_image_ships_no_installer(image_ref: str) -> None:
-    """uv builds the environment; carrying it into the runtime would widen the artifact."""
-    result = run_in_image(image_ref, ["python", "-c", "import shutil,sys; sys.exit(0 if shutil.which('uv') else 1)"])
+@pytest.mark.parametrize("program", sorted(RUNTIME_PROGRAMS))
+def test_the_image_holds_each_program_at_its_fixed_version(image_ref: str, program: str) -> None:
+    """FR-079: the runtime image holds `git` and `uv`, each at the version the Dockerfile fixes."""
+    result = run_in_image(image_ref, [program, "--version"])
 
-    assert result.returncode != 0, "uv is on PATH in the runtime image"
+    assert result.returncode == 0, f"{program}: {result.stderr}"
+    assert program_version(program, result.stdout) == RUNTIME_PROGRAMS[program], result.stdout
 
 
 def test_the_image_ships_the_built_web_interface_readable_by_the_runtime_user(image_ref: str) -> None:

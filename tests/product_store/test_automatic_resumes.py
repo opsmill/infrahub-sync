@@ -10,7 +10,7 @@ names one; see `tests/product_store/postgresql_isolation`.
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from typing import TYPE_CHECKING, Any
 from uuid import uuid4
@@ -28,6 +28,7 @@ from infrahub_sync.product_store import (
     ProductRun,
 )
 from infrahub_sync.product_store.store import FileArtifactStore, PostgreSQLRunStore, SQLiteRunStore
+from tests.helpers.write_account import write_account
 from tests.product_store.postgresql_isolation import postgresql_schema_fixture
 
 if TYPE_CHECKING:
@@ -35,7 +36,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 _WORKER_ID = "3d6c1f2a-8b4e-4c7d-9e0f-1a2b3c4d5e6f"
-_STARTED_AT = datetime(2026, 11, 23, 9, tzinfo=timezone.utc)
+_STARTED_AT = datetime(2026, 11, 23, 9, tzinfo=UTC)
 _INTERRUPTED_AT = _STARTED_AT + timedelta(minutes=5)
 
 _postgresql_schema = postgresql_schema_fixture("the automatic resumes' PostgreSQL parameter")
@@ -105,7 +106,7 @@ def _claimed_apply(projection: ProductProjection, name: str) -> tuple[str, str]:
     receipt, _created = projection.reserve_mutation(
         MutationReceipt(
             receipt_id=f"m-apply.{run_id}",
-            actor="operator@example.com",
+            actor=write_account(projection),
             key_digest=sha256(f"apply:{run_id}".encode()).hexdigest(),
             operation="apply",
             target_run_id=run_id,
@@ -122,9 +123,7 @@ def _claimed_apply(projection: ProductProjection, name: str) -> tuple[str, str]:
     flow_run_id = f"flow-{receipt.receipt_id}"
     projection.add_prefect_execution(
         run_id,
-        PrefectExecutionLink(
-            flow_run_id=flow_run_id, purpose="apply", attempt=1, submitted_at=datetime.now(timezone.utc)
-        ),
+        PrefectExecutionLink(flow_run_id=flow_run_id, purpose="apply", attempt=1, submitted_at=datetime.now(UTC)),
         receipt_id=receipt.receipt_id,
     )
     projection.complete_mutation(

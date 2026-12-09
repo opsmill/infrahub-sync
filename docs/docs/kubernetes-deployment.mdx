@@ -274,7 +274,7 @@ read -rs INFRAHUB_SYNC_API_TOKEN && export INFRAHUB_SYNC_API_TOKEN
 infrahub-sync whoami
 ```
 
-`whoami` prints the account, whether it is an administrator, and `approval_required`. A
+`whoami` prints the account, whether it is an administrator, its roles and permissions. A
 port forward ends when the Sync API pod is replaced, for example by an upgrade; start it again.
 
 Through the port forward, a person can sign in with an account name and password instead of a
@@ -353,7 +353,6 @@ deployment page describe each variable.
 
 | Value | Default | Variable |
 | --- | --- | --- |
-| `settings.requireApproval` | `false` | `INFRAHUB_SYNC_REQUIRE_APPROVAL` |
 | `settings.runAdmissionTtlSeconds` | `300` | `INFRAHUB_SYNC_RUN_ADMISSION_TTL_SECONDS` |
 | `settings.workPool` | `infrahub-sync` | `INFRAHUB_SYNC_SERVICE_WORK_POOL` and the worker's `--pool` |
 | `settings.workerQuerySeconds` | `10` | `PREFECT_WORKER_QUERY_SECONDS` |
@@ -365,15 +364,6 @@ deployment page describe each variable.
 A change to a setting replaces the pods that read it when you run `helm upgrade`. The chart
 refuses to render a `settings.sessionIdleSeconds` that is not a whole number of at least 60. The
 Sync API also refuses, at start, a value above 999999999999.
-
-The chart sets `INFRAHUB_SYNC_REQUIRE_APPROVAL` on the Sync API only. While approval is required,
-the Sync API refuses a schedule that writes to the default branch and stops an existing one when it
-starts ([Schedule sync runs](./orchestration.mdx)). With Compose, the worker reads the same setting
-and also refuses to start a run of such a schedule, in case the Sync API could not stop it. The
-chart does not pass the setting to the worker yet, so on Kubernetes that second check does not run.
-After you set `settings.requireApproval` to `true`, list the active schedules with
-`infrahub-sync schedules list --state active --all`, then check with `infrahub-sync schedules show`
-that none of them has `write_target: default-branch`.
 
 The chart has no `settings` value for `INFRAHUB_SYNC_AUTOMATIC_RESUME` yet, and the Sync API
 runs with automatic resume off by default. To turn it on, set the variable on the Sync API
@@ -408,6 +398,97 @@ kubectl -n infrahub-sync rollout restart deployment/infrahub-sync-api deployment
 
 The Prefect server runs with its UI off. `prefectServer.uiEnabled` turns the UI on, but the
 chart creates no route to it.
+
+### Settings for adapter installs {#adapter-files}
+
+The chart has no `settings` value for the settings of adapter installs, so the Sync API and the worker
+run with their defaults. To change one, set it through `api.extraEnv` and `worker.extraEnv`, on each
+process that reads it:
+
+| Variable | Default | Read by |
+| --- | --- | --- |
+| `INFRAHUB_SYNC_ADAPTER_UNPACKED_MAX_BYTES` | 256 MiB, for the directory of one installed version | Sync API, worker |
+| `INFRAHUB_SYNC_ADAPTER_MAX_MEMBERS` | 40000 files in the directory of one installed version | Sync API, worker |
+| `INFRAHUB_SYNC_ADAPTER_UNPACK_DIR` | unset: the scratch directory of each run | worker |
+| `INFRAHUB_SYNC_ADAPTER_SOURCE_MAX_BYTES` | 16 MiB, for the stored source of one version | Sync API |
+| `INFRAHUB_SYNC_RUNTIME_INDEX_URL` | unset: the public index, `https://pypi.org/simple/` | Sync API, worker |
+| `INFRAHUB_SYNC_RUNTIME_EXTRA_INDEX_URLS` | unset | Sync API, worker |
+| `INFRAHUB_SYNC_RUNTIME_NETRC_FILE` | unset | Sync API, worker |
+
+```yaml
+api:
+  extraEnv:
+    - name: INFRAHUB_SYNC_ADAPTER_UNPACKED_MAX_BYTES
+      value: "402653184"
+worker:
+  extraEnv:
+    - name: INFRAHUB_SYNC_ADAPTER_UNPACKED_MAX_BYTES
+      value: "402653184"
+```
+
+[Manage adapter versions](./adapters/managing-adapters.mdx#settings-of-the-deployment-for-adapter-files)
+describes each setting. Set a limit to the same value on both processes: the Sync API applies it
+during an install, and the worker applies it again when it installs the version.
+
+### Installed adapter versions on the worker {#installed-adapter-versions}
+
+Each worker installs every active adapter version into `INFRAHUB_SYNC_ADAPTER_UNPACK_DIR`, from the
+stored source of the version and the package indexes. Each install downloads its wheels into a `uv`
+cache of its own, checks each wheel against the SHA-256 that `uv.lock` records, and removes that cache
+when the install ends. The worker removes the directory of a version that is no longer active and
+that no run uses, after each install pass and every 60 seconds. The [Compose
+deployment](./compose-deployment.mdx#adapter-unpack-directory) describes the same behavior.
+
+An adapter with compiled code, such as `ipfabricsync` and `msgraphsync`, loads only from a directory
+on a mount that allows loading compiled code. The worker checks the mount and refuses the run with
+`adapter-unpack-dir-noexec` when the mount does not allow it. The chart source that this page was
+checked against mounts the three scratch directories of the worker as `emptyDir` volumes in memory,
+with no size limit, and does not set `INFRAHUB_SYNC_ADAPTER_UNPACK_DIR`. Whether these volumes allow
+loading compiled code on a cluster is not known.
+
+A worker marks the directory that a run uses with a `flock` lock. The lock holds between processes
+and containers that share one file system on one node; it does not hold between nodes on a network
+file system. Give each worker pod a volume of its own, or a volume that only pods of one node
+share. Do not mount one `ReadWriteMany` volume in worker pods on several nodes.
+
+### The network of an adapter install {#adapter-install-network}
+
+When an Adapter Manager or an administrator installs an adapter version from an adapter source, the Sync API reaches the
+HTTPS address of the adapter source with the `git` program of the image, follows no redirect, and
+then reads the metadata of each locked wheel from the package indexes. The fetch and the reads share
+one time limit of 600 seconds, counted from the start of the fetch. The Sync API stores the source in the product database. Each worker installs the version
+from the stored source with the `uv` program of the image, and reaches the package indexes and the
+file addresses that index pages give; it never reaches the Git server. An install fails when a
+package index cannot be reached, with the cause `adapter-package-index-unavailable`.
+
+Limit the network of the Sync API pod and the worker pods with a policy that permits those hosts.
+Both trust the certificates of [a private certificate authority](#trust-a-private-certificate-authority).
+Pass `HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY` and their lower-case forms to both when a proxy is
+needed. Include the Sync API, object store, Prefect, and directly reached sync sources and
+destinations in `NO_PROXY`. A sync run inherits the environment of the worker.
+
+For a private index, create a Secret with a `netrc` file that holds a `machine` entry for each index
+host, mount it in the Sync API pod and the worker pods, and set `INFRAHUB_SYNC_RUNTIME_NETRC_FILE` to
+its path. Any installed adapter can read this file, because adapter code runs as the same user as the
+worker. Give the `netrc` file an account that can only read the index.
+
+The lock of `ipfabricsync` takes `urllib3-future` from
+`https://jawah.github.io/urllib3.future/isolation/simple/`. Before you install `ipfabricsync`, add that
+address to `INFRAHUB_SYNC_RUNTIME_EXTRA_INDEX_URLS` on the Sync API and the worker.
+
+### Changes that the chart needs {#changes-that-the-chart-needs}
+
+The chart of `opsmill/infrahub-helm` must change for this release; that change is made in that
+repository, and the chart version that will contain it is not known:
+
+- No build worker Deployment. The build worker, its `--role build` option, its work pool and its
+  settings (`INFRAHUB_SYNC_BUILD_*`) are removed from Sync, and the worker accepts no role option.
+- One volume for the installed adapter versions of the worker, mounted without `noexec`, with
+  `INFRAHUB_SYNC_ADAPTER_UNPACK_DIR` set to its path. A volume on disk keeps the installed versions
+  across a restart of the pod; an `emptyDir` volume loses them, and the worker installs them again.
+  The `flock` limit above applies to the volume.
+- The package index settings and the `netrc` Secret on the Sync API and the worker, as described in
+  [The network of an adapter install](#adapter-install-network).
 
 ## Use your own PostgreSQL
 
@@ -640,7 +721,9 @@ registered package was still listed after upgrades that kept the same Sync relea
 
 The chart does not convert stored records. Whether a new Sync release reads the records of an
 earlier one depends on that release. During the alpha, Infrahub Sync promises no in-place state
-migration, and each release's notes say whether it needs a fresh deployment. For a fresh
+migration, and each release's notes say whether it needs a fresh deployment. This release needs
+one: the Sync API refuses to start on a product database that an earlier alpha created, and names
+the plan approval columns of the table `product_runs`. For a fresh
 deployment, uninstall the release, delete its volume claims as described in
 [Uninstall](#uninstall), and install again. As on the Compose deployment, nothing in the old
 volumes survives that; read

@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
@@ -22,7 +21,6 @@ from tests.demo.fakes import FakeBranches, FakeSchemaLoader, FakeSyncClient
 NETBOX_URL = "http://netbox:8080"
 INFRAHUB_URL = "http://infrahub-server:8000"
 INFRAHUB_TOKEN = "canary-infrahub-token-7f3a91"  # noqa: S105 -- test canary, not a secret
-DEMO_MODULES = sorted((Path(prepare.__file__).parent).glob("*.py"))
 
 
 def _sha12(netbox_url: str = NETBOX_URL, infrahub_url: str = INFRAHUB_URL, reason: str = "") -> str:
@@ -189,12 +187,6 @@ def test_the_result_never_holds_the_token() -> None:
     result = _prepare(FakeSyncClient(), FakeSchemaLoader())
 
     assert INFRAHUB_TOKEN not in json.dumps(result.as_dict())
-
-
-def test_nothing_in_the_demo_package_touches_the_approval_setting() -> None:
-    assert DEMO_MODULES
-    for module in DEMO_MODULES:
-        assert "INFRAHUB_SYNC_REQUIRE_APPROVAL" not in module.read_text(encoding="utf-8"), module
 
 
 class _FakeInfrahub:
