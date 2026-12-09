@@ -7,6 +7,7 @@ the ``uv`` on the path, or the program that ``INFRAHUB_SYNC_TEST_UV`` names (the
 
 from __future__ import annotations
 
+import base64
 import importlib.util
 import inspect
 import json
@@ -97,6 +98,14 @@ def _download(tmp_path: Path, packages: tuple[LockedPackage, ...], setting: Pack
 def _wheel(directory: Path, name: str, version: str, **kwargs: Any) -> Path:  # noqa: ANN401
     directory.mkdir(exist_ok=True)
     return make_wheel(directory, name, version, **kwargs)
+
+
+def _basic(username: str, password: str) -> str:
+    """The ``Authorization`` value an index receives for a username and a password.
+
+    Computed and not written out: a written value reads as a real credential to a secret scanner.
+    """
+    return "Basic " + base64.b64encode(f"{username}:{password}".encode()).decode()
 
 
 def _installed(libraries: Path) -> set[str]:
@@ -402,8 +411,8 @@ def test_the_values_of_each_index_reach_its_own_host_only(
     assert _installed(libraries) == {"alpha_lib-1.0.0.dist-info", "beta_lib-2.0.0+isolation.dist-info"}
     main_values = {seen.authorization for seen in main.seen}
     extra_values = {seen.authorization for seen in additional.seen}
-    assert main_values - {None} == {"Basic bWFpbi11c2VyOm1haW4tcGFzc3dvcmQ="}
-    assert extra_values - {None} == {"Basic ZXh0cmEtdXNlcjpleHRyYS1wYXNzd29yZA=="}
+    assert main_values - {None} == {_basic("main-user", "main-password")}
+    assert extra_values - {None} == {_basic("extra-user", "extra-password")}
     assert file_host.seen, "the main index names its files on another host"
     assert {seen.authorization for seen in file_host.seen} == {None}
     step = tmp_path / "step"
@@ -565,7 +574,7 @@ def test_the_password_of_an_index_reaches_only_its_host_through_the_proxy(
         libraries = _download(tmp_path, packages, setting, ca_bundle=bundle, proxy={"https_proxy": proxy.address})
 
     assert _installed(libraries) == {"alpha_lib-1.0.0.dist-info"}
-    assert {seen.authorization for seen in main.seen} - {None} == {"Basic bWFpbi11c2VyOm1haW4tcGFzc3dvcmQ="}
+    assert {seen.authorization for seen in main.seen} - {None} == {_basic("main-user", "main-password")}
     assert {seen.authorization for seen in file_host.seen} == {None}
     assert len(set(proxy.hosts)) == 2, "both hosts are reached through the proxy"
     assert set(proxy.proxy_authorizations) == {None}
